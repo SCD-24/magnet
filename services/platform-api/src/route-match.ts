@@ -4,6 +4,8 @@ import type { AgentConnectionsDeps } from './agent-connections.js';
 import { dispatchBrain, isBrainRoute } from './brain.js';
 import type { BrainDeps } from './brain.js';
 import { isAgentBudgetRoute } from './agent-budget.js';
+import { dispatchAgentBudgetDefault, isAgentBudgetDefaultRoute } from './agent-budget-default.js';
+import type { AgentBudgetDefaultDeps } from './agent-budget-default.js';
 import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
 import { isAgentPinsRoute } from './agent-pins.js';
@@ -96,7 +98,8 @@ function isPlanOrDevelopmentRoute(method: string | undefined, path: string): boo
  * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
  * review of agent proposals), a setup route, a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
- * change review) the task feedback route, the preferences route, the retrieval route, a shared computer route
+ * change review) the task feedback route, the preferences route, the default agent budget route,
+ * the retrieval route, a shared computer route
  * (`/v1/computer...`) or a wake route (`/v1/computer/wakes...`).
  * @param method - request method.
  * @param path - request path.
@@ -115,6 +118,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isTaskFeedbackRoute(method, path) ||
     isTaskStatusRoute(method, path) ||
     isUserPreferencesRoute(method, path) ||
+    isAgentBudgetDefaultRoute(method, path) ||
     isModelRoutingRoute(method, path) ||
     isRetrievalRoute(method, path) ||
     isSharedComputerRoute(method, path) ||
@@ -135,11 +139,15 @@ type UserSettingsDeps = SkillsDeps &
   TaskFeedbackDeps &
   TaskStatusDeps &
   UserPreferencesDeps &
+  AgentBudgetDefaultDeps &
   ModelRoutingDeps &
   RetrievalDeps &
   SharedComputerDeps;
 
-/** The `/v1/me` settings and skill routes (with versions and proposals), then the setup routes. */
+/**
+ * The `/v1/me` settings and skill routes (with versions and proposals), the setup routes, the
+ * task status routes, then the default agent budget routes.
+ */
 function dispatchSkillsAndSetups(
   deps: UserSettingsDeps,
   userId: string,
@@ -152,7 +160,8 @@ function dispatchSkillsAndSetups(
     dispatchSkillVersions(deps, userId, req, path, res) ??
     dispatchSkillProposals(deps, userId, req, path, res) ??
     dispatchSetups(deps, userId, req, path, res) ??
-    dispatchTaskStatus(deps, userId, req, path, res)
+    dispatchTaskStatus(deps, userId, req, path, res) ??
+    dispatchAgentBudgetDefault(deps, userId, req, path, res)
   );
 }
 

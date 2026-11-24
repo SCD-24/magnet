@@ -24,6 +24,7 @@ export interface TaskCompletedPayload {
  *   rate limited or past its deadline.
  * - `auth`: the user has no usable model connection (none connected, or it needs a new sign-in).
  * - `output_limit`: the model used its whole output allowance without producing a reply.
+ * - `budget`: the agent's daily or monthly spend limit is reached.
  * - `unknown`: anything else.
  */
 export const TASK_FAILURE_CODES = [
@@ -32,6 +33,7 @@ export const TASK_FAILURE_CODES = [
   'auth',
   'unknown',
   'output_limit',
+  'budget',
 ] as const;
 
 /** Zod schema of a task.failed reason code. */

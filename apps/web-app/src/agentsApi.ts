@@ -1,10 +1,14 @@
 import {
+  AgentBudget,
+  AgentBudgetDefault,
   AgentDelegatesResponse,
   AgentDetail,
   AgentUsage,
   Agent as ContractAgent,
   AgentToolGrant,
   GetAgentToolsResponse,
+  PutAgentBudget,
+  PutAgentBudgetDefault,
   PutAgentDelegatesRequest,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
@@ -52,6 +56,20 @@ export class ProfileConflictError extends Error {
     super('agent profile version conflict');
     this.name = 'ProfileConflictError';
     this.agent = agent;
+  }
+}
+
+/**
+ * A budget PUT answered 409 `version_conflict`; `budget` is the current value it carries (an
+ * {@link AgentBudget} for an agent, an {@link AgentBudgetDefault} for the caller's default).
+ */
+export class BudgetConflictError<T> extends Error {
+  readonly budget: T;
+
+  constructor(budget: T) {
+    super('budget version conflict');
+    this.name = 'BudgetConflictError';
+    this.budget = budget;
   }
 }
 
@@ -113,6 +131,26 @@ export interface AgentsApi {
    * {@link ProfileConflictError} on 409 `version_conflict`.
    */
   updateAgentProfile(agentId: string, expectedVersion: number, patch: ProfilePatch): Promise<Agent>;
+  /** The agent's spend limits, where they come from, and what it spent today and this month. */
+  getAgentBudget(agentId: string): Promise<AgentBudget>;
+  /**
+   * Saves the agent's own limits and returns the saved budget. Rejects with a ZodError, without
+   * calling the API, when the body breaks the contract, and with a {@link BudgetConflictError}
+   * carrying the current budget on 409 `version_conflict`.
+   */
+  putAgentBudget(agentId: string, body: PutAgentBudget): Promise<AgentBudget>;
+  /** Removes the agent's own limits so its default applies again. */
+  deleteAgentBudget(agentId: string): Promise<void>;
+  /** The caller's default limits for their agents, with the deployment default. */
+  getAgentBudgetDefault(): Promise<AgentBudgetDefault>;
+  /**
+   * Saves the caller's default limits and returns the saved default. Rejects with a ZodError,
+   * without calling the API, when the body breaks the contract, and with a
+   * {@link BudgetConflictError} carrying the current default on 409 `version_conflict`.
+   */
+  putAgentBudgetDefault(body: PutAgentBudgetDefault): Promise<AgentBudgetDefault>;
+  /** Removes the caller's saved default so the deployment default applies again. */
+  deleteAgentBudgetDefault(): Promise<void>;
 }
 
 /** Maps a 409 `version_conflict` (it carries the current agent) to a ProfileConflictError. */
@@ -122,6 +160,55 @@ function asConflict(err: unknown): unknown {
     if (stale.success) return new ProfileConflictError(stale.data.agent);
   }
   return err;
+}
+
+/** Puts a budget body; a 409 `version_conflict` carrying a valid `budget` becomes a conflict. */
+async function putBudget<T>(
+  config: ApiConfig,
+  url: string,
+  body: unknown,
+  schema: { parse: (value: unknown) => T },
+): Promise<T> {
+  try {
+    return schema.parse(await send<unknown>(config, url, body, 'PUT'));
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== HTTP_CONFLICT) throw err;
+    const current = (err.body as { budget?: unknown } | null)?.budget;
+    if (err.reason !== 'version_conflict' || current === undefined) throw err;
+    throw new BudgetConflictError(schema.parse(current));
+  }
+}
+
+/** The calls of one agent's budget. */
+function agentBudgetApi(
+  config: ApiConfig,
+): Pick<AgentsApi, 'getAgentBudget' | 'putAgentBudget' | 'deleteAgentBudget'> {
+  const budgetUrl = (agentId: string): string => agentUrl(config.apiUrl, agentId, '/budget');
+  return {
+    getAgentBudget: async (agentId) =>
+      AgentBudget.parse(await send<unknown>(config, budgetUrl(agentId))),
+    putAgentBudget: async (agentId, body) =>
+      putBudget(config, budgetUrl(agentId), PutAgentBudget.parse(body), AgentBudget),
+    deleteAgentBudget: async (agentId) => {
+      await send<unknown>(config, budgetUrl(agentId), undefined, 'DELETE');
+    },
+  };
+}
+
+/** The calls of the caller's default budget for their agents. */
+function defaultBudgetApi(
+  config: ApiConfig,
+): Pick<AgentsApi, 'getAgentBudgetDefault' | 'putAgentBudgetDefault' | 'deleteAgentBudgetDefault'> {
+  const defaultUrl = `${config.apiUrl}/v1/me/agent-budget-default`;
+  return {
+    getAgentBudgetDefault: async () =>
+      AgentBudgetDefault.parse(await send<unknown>(config, defaultUrl)),
+    putAgentBudgetDefault: async (body) =>
+      putBudget(config, defaultUrl, PutAgentBudgetDefault.parse(body), AgentBudgetDefault),
+    deleteAgentBudgetDefault: async () => {
+      await send<unknown>(config, defaultUrl, undefined, 'DELETE');
+    },
+  };
 }
 
 async function patchProfile(
@@ -259,5 +346,7 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     setDefaultAgent: (agentId) => setDefault(config, agentId),
     deleteAgentPermanently: (agentId) => deletePermanently(config, agentId),
     updateAgentProfile: (agentId, version, patch) => updateProfile(config, agentId, version, patch),
+    ...agentBudgetApi(config),
+    ...defaultBudgetApi(config),
   };
 }

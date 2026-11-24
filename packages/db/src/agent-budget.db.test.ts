@@ -206,3 +206,117 @@ describe.skipIf(!dbUrl)('runtime.agent_budget (0045, integration)', () => {
     });
   });
 });
+
+const DEFAULT_SQL = `INSERT INTO runtime.agent_budget_default (user_id, daily_usd_micros, monthly_usd_micros)
+  VALUES ($1, $2, $3)`;
+
+describe.skipIf(!dbUrl)('runtime.agent_budget_default (0225, integration)', () => {
+  it('re-applies cleanly on top of an already migrated database', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, '0225_agent_budget_default.sql'), 'utf8');
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
+    });
+  });
+
+  it('lets platform_api_budgets insert, update and delete, and the reader and worker only read', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      await c.query(DEFAULT_SQL, [A, 1_000_000, null]);
+      await c.query(
+        'UPDATE runtime.agent_budget_default SET monthly_usd_micros = 5, version = version + 1',
+      );
+      await c.query('RESET ROLE');
+      for (const role of ['platform_api_reader', 'agent_worker_writer']) {
+        await c.query(`SET LOCAL ROLE ${role}`);
+        const rows = await c.query(
+          'SELECT user_id, daily_usd_micros, monthly_usd_micros, version FROM runtime.agent_budget_default',
+        );
+        expect(rows.rows).toEqual([
+          { user_id: A, daily_usd_micros: '1000000', monthly_usd_micros: '5', version: 2 },
+        ]);
+        await expectDenied(c, DEFAULT_SQL, [A, 5, 5], PG_INSUFFICIENT_PRIVILEGE);
+        await expectDenied(
+          c,
+          'UPDATE runtime.agent_budget_default SET daily_usd_micros = 5',
+          [],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+        await expectDenied(
+          c,
+          'DELETE FROM runtime.agent_budget_default',
+          [],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+        await c.query('RESET ROLE');
+      }
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      const del = await c.query('DELETE FROM runtime.agent_budget_default');
+      expect(del.rowCount).toBe(1);
+    });
+  });
+
+  it("hides A's default from B and refuses B's writes for A", async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      await c.query(DEFAULT_SQL, [A, 1_000_000, 30_000_000]);
+      await c.query('RESET ROLE');
+      await asTenant(c, B);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      expect((await c.query('SELECT 1 FROM runtime.agent_budget_default')).rowCount).toBe(0);
+      expect(
+        (await c.query('UPDATE runtime.agent_budget_default SET daily_usd_micros = 1')).rowCount,
+      ).toBe(0);
+      expect((await c.query('DELETE FROM runtime.agent_budget_default')).rowCount).toBe(0);
+      await expectDenied(c, DEFAULT_SQL, [A, 1, 1], PG_INSUFFICIENT_PRIVILEGE);
+      await c.query(DEFAULT_SQL, [B, null, null]);
+      await c.query('RESET ROLE');
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      const rows = await c.query<{ user_id: string }>(
+        'SELECT user_id FROM runtime.agent_budget_default',
+      );
+      expect(rows.rows).toEqual([{ user_id: A }]);
+    });
+  });
+
+  it('rejects limits that are not positive but accepts both NULL (no limit)', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      for (const [daily, monthly] of [
+        [0, null],
+        [null, 0],
+        [-5, 10],
+      ] as const) {
+        await expectDenied(c, DEFAULT_SQL, [A, daily, monthly], PG_CHECK_VIOLATION);
+      }
+      await c.query(DEFAULT_SQL, [A, null, null]);
+    });
+  });
+
+  it('lets platform_api_budgets delete an agent budget row and nobody else', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      await c.query(BUDGET_SQL, [A, a1, 1_000_000, null]);
+      await c.query('RESET ROLE');
+      for (const role of ['platform_api_reader', 'agent_worker_writer']) {
+        await c.query(`SET LOCAL ROLE ${role}`);
+        await expectDenied(c, 'DELETE FROM runtime.agent_budget', [], PG_INSUFFICIENT_PRIVILEGE);
+        await c.query('RESET ROLE');
+      }
+      await asTenant(c, B);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      expect((await c.query('DELETE FROM runtime.agent_budget')).rowCount).toBe(0);
+      await c.query('RESET ROLE');
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE platform_api_budgets');
+      expect(
+        (await c.query('DELETE FROM runtime.agent_budget WHERE agent_id = $1', [a1])).rowCount,
+      ).toBe(1);
+    });
+  });
+});

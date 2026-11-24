@@ -1,3 +1,4 @@
+import { defaultBudgetLimit } from '@magnet/api-contract';
 import { z } from 'zod';
 
 /** Default HTTP port for agent-worker. */
@@ -24,18 +25,6 @@ export const MIN_AGENT_MAX_TOOL_ROUNDS = 4;
 export const DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS = 10_000_000;
 /** Default of AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: the monthly counterpart (micro-dollars). */
 export const DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS = 100_000_000;
-
-/**
- * A default budget limit in micro-dollars: empty or unset = `fallback`, 0 = none (opt-out),
- * otherwise a positive safe integer.
- */
-function defaultBudgetLimit(fallback: number) {
-  return z.preprocess(
-    // Empty (as `.env` and Compose pass an unset value) means the default, not 0.
-    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-    z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(fallback),
-  );
-}
 
 /** Environment keys for the Guard connection (URL plus mTLS material). */
 const GUARD_KEYS = [

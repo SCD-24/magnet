@@ -53,6 +53,8 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
+      AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS:-10000000}'
+      AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS:-100000000}'
       COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
       COMPUTER_URL: 'https://computer-runtime:4241'
       COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'

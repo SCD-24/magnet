@@ -185,6 +185,61 @@ describe('Thread pending states', () => {
     expect(screen.queryByText('Upstream status')).not.toBeInTheDocument();
   });
 
+  it('shows the budget card with the limit, a link to the budget settings and no Retry', () => {
+    const message = "The agent's daily spend limit of $5.00 is reached, so this step was stopped.";
+    renderThread({ turns: [USER, { ...failure('budget'), failureMessage: message }] });
+    expect(screen.getByRole('group')).toHaveAccessibleName(
+      'This agent reached its spending limit.',
+    );
+    expect(document.querySelector('.failure-body')).toHaveTextContent('daily limit of $5.00');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Budget settings' })).toHaveAttribute(
+      'href',
+      '/settings#agent-budget',
+    );
+  });
+
+  it('says the provider rate limits for upstream status 429 and keeps the old copy otherwise', () => {
+    const view = renderThread({ turns: [USER, { ...failure('provider'), upstreamStatus: 429 }] });
+    expect(screen.getByRole('group')).toHaveAccessibleName(
+      'The model provider is rate limiting this account or its usage limit is reached.',
+    );
+    view.unmount();
+    renderThread({ turns: [USER, { ...failure('provider'), upstreamStatus: 503 }] });
+    expect(screen.getByRole('group')).toHaveAccessibleName("The model provider didn't respond.");
+  });
+
+  it('shows the recorded failure message under Details as text, never as HTML', () => {
+    const turn: Turn = { ...failure('unknown'), failureMessage: 'bad <b>x</b> thing' };
+    const { container } = renderThread({ turns: [USER, turn] });
+    expect(screen.queryByText('Message')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Message')).toBeInTheDocument();
+    expect(screen.getByText('bad <b>x</b> thing')).toBeInTheDocument();
+    expect(container.querySelector('.failure-details b')).toBeNull();
+  });
+
+  it('omits the Message line when the failure recorded none', () => {
+    renderThread({ turns: [USER, failure('unknown')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.queryByText('Message')).not.toBeInTheDocument();
+  });
+
+  it('makes the Details toggle state visible: chevron turns and aria-expanded follows', () => {
+    renderThread({ turns: [USER, failure('unknown')] });
+    const toggle = screen.getByRole('button', { name: 'Details' });
+    const chevron = (): Element | null => toggle.querySelector('.failure-chevron');
+    expect(chevron()).not.toBeNull();
+    expect(chevron()).not.toHaveClass('failure-chevron-open');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(chevron()).toHaveClass('failure-chevron-open');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(chevron()).not.toHaveClass('failure-chevron-open');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('offers Settings instead of Retry for auth failures', () => {
     renderThread({ turns: [USER, failure('auth')] });
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();

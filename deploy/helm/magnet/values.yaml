@@ -134,6 +134,8 @@ services:
       internal: 4001
     healthPath: '/healthz'
     env:
+      AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
+      AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000'
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'

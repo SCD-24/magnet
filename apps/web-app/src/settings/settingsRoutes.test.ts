@@ -1,4 +1,4 @@
-import { SETTINGS_PAGES, legacyRedirect, settingsPageAt } from './settingsRoutes';
+import { SETTINGS_PAGES, SETTINGS_ROWS, legacyRedirect, settingsPageAt } from './settingsRoutes';
 
 describe('legacyRedirect', () => {
   it.each([
@@ -21,8 +21,13 @@ describe('legacyRedirect', () => {
     expect(legacyRedirect('/settings', '#about')).toBe('/settings/about');
     expect(legacyRedirect('/settings', '#appearance-theme')).toBe('/settings/appearance');
     expect(legacyRedirect('/settings', '#web-search')).toBe('/settings/account');
+    expect(legacyRedirect('/settings', '#agent-budget')).toBe('/settings/account');
     expect(legacyRedirect('/settings', '#nope')).toBe('/settings/account');
     expect(legacyRedirect('/settings', '#toString')).toBe('/settings/account');
+  });
+
+  it('registers the agent budget row on the Account page', () => {
+    expect(SETTINGS_ROWS['agent-budget']).toBe('account');
   });
 
   it('returns undefined for non-legacy paths', () => {

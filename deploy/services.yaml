@@ -109,6 +109,10 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
       MAGNET_ADMIN_EMAILS: ''
+      # Fail-safe spend limits (micro-dollars, UTC day / month) for an agent with no saved budget row
+      # and no user default; same values as agent-worker. 0 = no default for that period.
+      AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
+      AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000'
     secretEnv:
       DATABASE_URL:
         path: magnet/platform-api/db
@@ -187,6 +191,8 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
+        AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS:-10000000}'
+        AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS:-100000000}'
         # No MAGNET_INSECURE_DEV_AUTH: its dev-only plaintext fallbacks (registry AgentAdmin/ChannelLinks
         # on REGISTRY_URL, Computer Runtime) are unused here, as REGISTRY_MTLS_URL and COMPUTER_URL are https (#422).
       tls:

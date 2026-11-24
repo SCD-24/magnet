@@ -38,6 +38,27 @@ const limit = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(
 const spent = z.number().int().min(0);
 
 /**
+ * A deployment default budget limit read from the environment, in micro-dollars: empty or unset
+ * = `fallback`, 0 = none (opt-out), otherwise a positive safe integer.
+ * @param fallback - limit used when the variable is empty or unset.
+ */
+export function defaultBudgetLimit(fallback: number) {
+  return z.preprocess(
+    // Empty (as `.env` and Compose pass an unset value) means the default, not 0.
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(fallback),
+  );
+}
+
+/** The limits that apply to an agent right now; null = no limit for that period. */
+const effectiveLimits = z.object({
+  /** Daily limit in micro-dollars; null = unlimited. */
+  daily_usd_micros: limit,
+  /** Monthly limit in micro-dollars; null = unlimited. */
+  monthly_usd_micros: limit,
+});
+
+/**
  * An agent's spend budget as `GET /v1/agents/{id}/budget` returns it. A null limit means
  * unlimited; an agent that never saved a budget reads as both limits null, `UTC` and version 0.
  * The spent amounts sum the agent's `step.model_call` costs since the start of today and of this
@@ -48,6 +69,10 @@ export const AgentBudget = z.object({
   daily_usd_micros: limit,
   /** Monthly limit in micro-dollars; null = unlimited. */
   monthly_usd_micros: limit,
+  /** Where the limits in force come from: the agent's own row, a default, or none. */
+  source: z.enum(['agent', 'user_default', 'deployment_default', 'none']),
+  /** The limits in force for the agent (its own, else a default); null = no limit. */
+  effective: effectiveLimits,
   /** IANA zone that defines the day and month boundaries. */
   timezone,
   /** Optimistic-concurrency version; 0 while the budget was never saved. */
@@ -82,3 +107,40 @@ export const PutAgentBudget = z
   .strict();
 /** Inferred type of {@link PutAgentBudget}. */
 export type PutAgentBudget = z.infer<typeof PutAgentBudget>;
+
+/**
+ * The caller's default budget as `GET /v1/me/agent-budget-default` returns it: the limits a new agent
+ * of theirs starts under. A null limit means unlimited; a default never saved reads as version 0
+ * and `saved: false`. `deployment` is the operator's fail-safe default (null = off) that applies
+ * when the caller has no saved default.
+ */
+export const AgentBudgetDefault = z.object({
+  /** Daily limit in micro-dollars; null = unlimited. */
+  daily_usd_micros: limit,
+  /** Monthly limit in micro-dollars; null = unlimited. */
+  monthly_usd_micros: limit,
+  /** Optimistic-concurrency version; 0 while the default was never saved. */
+  version: z.number().int().min(0).max(AGENT_BUDGET_MAX_VERSION),
+  /** Whether the caller saved a default; false = the deployment default applies. */
+  saved: z.boolean(),
+  /** The deployment default limits; null = no default for that period. */
+  deployment: effectiveLimits,
+});
+/** Inferred type of {@link AgentBudgetDefault}. */
+export type AgentBudgetDefault = z.infer<typeof AgentBudgetDefault>;
+
+/** Body of `PUT /v1/me/agent-budget-default`. */
+export const PutAgentBudgetDefault = z
+  .object({
+    daily_usd_micros: limit,
+    monthly_usd_micros: limit,
+    /** The `version` the client saw (0 when never saved); a stale one is refused with 409. */
+    expected_version: z
+      .number()
+      .int()
+      .min(0)
+      .max(AGENT_BUDGET_MAX_VERSION - 1),
+  })
+  .strict();
+/** Inferred type of {@link PutAgentBudgetDefault}. */
+export type PutAgentBudgetDefault = z.infer<typeof PutAgentBudgetDefault>;

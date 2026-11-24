@@ -34,6 +34,15 @@ function makeApi(items: ChannelIdentity[] = []) {
     confirmChannelLink: jest.fn().mockResolvedValue({ identity: SLACK }),
     unlinkChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
     setDefaultChannelIdentity: jest.fn().mockResolvedValue({ ok: true }),
+    getAgentBudgetDefault: jest.fn().mockResolvedValue({
+      daily_usd_micros: null,
+      monthly_usd_micros: null,
+      version: 0,
+      saved: false,
+      deployment: { daily_usd_micros: 5_000_000, monthly_usd_micros: 50_000_000 },
+    }),
+    putAgentBudgetDefault: jest.fn(),
+    deleteAgentBudgetDefault: jest.fn(),
   };
 }
 
@@ -223,5 +232,24 @@ describe('ChannelsSettings secrets', () => {
     setup();
     await screen.findByText('No linked channels yet');
     expect(screen.queryByRole('heading', { name: 'Secrets' })).toBeNull();
+  });
+});
+
+describe('ChannelsSettings agent budget row', () => {
+  it('shows the default budget section and reveals it for /settings#agent-budget', async () => {
+    const api = makeApi();
+    render(
+      <ChannelsSettings
+        api={api as never}
+        stepUp={jest.fn()}
+        onUnauthorized={jest.fn()}
+        target={{ tab: 'account', row: 'agent-budget' }}
+      />,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Default budget for agents' });
+    const section = heading.closest('section');
+    expect(section?.id).toBe('agent-budget');
+    expect(section).toHaveAttribute('data-highlighted');
+    expect(await screen.findByText(/Server default: \$5\.00 per day/)).toBeInTheDocument();
   });
 });

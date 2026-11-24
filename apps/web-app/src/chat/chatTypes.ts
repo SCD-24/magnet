@@ -220,7 +220,7 @@ export interface Turn {
   id: string;
   /**
    * 'error' turns carry the reason a send failed; 'failure' turns are a task that failed (code,
-   * task id and time, never the backend's raw text); 'agent-message' turns are
+   * task id and time; the backend's raw text only as `failureMessage`, under Details); 'agent-message' turns are
    * agent-to-agent messages (their text is untrusted and must render as plain text); 'note'
    * turns are muted lines for a message that was refused or dropped, or a turn the user stopped.
    */
@@ -231,6 +231,8 @@ export interface Turn {
   taskId?: string;
   /** 'failure' turns: HTTP status the model provider answered with (a number, shown under Details). */
   upstreamStatus?: number | undefined;
+  /** 'failure' turns: the message the platform recorded (untrusted; render as plain text under Details only). */
+  failureMessage?: string | undefined;
   /** 'failure' turns: the user turn whose message failed. */
   userTurnId?: string;
   /** 'failure' turns: id of the event the card was made from, when it has no task (shown under Details). */

@@ -27,6 +27,7 @@ describe('taskFailedPayloadSchema', () => {
       'auth',
       'unknown',
       'output_limit',
+      'budget',
     ]);
   });
 

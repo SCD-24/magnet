@@ -87,6 +87,43 @@ describe('failureReason', () => {
     });
   });
 
+  it('maps an agent budget stop to budget and names the period and limit', () => {
+    // The details shape agent-worker throws: period, limit and spent in micro-dollars.
+    const exceeded = ApplicationFailure.nonRetryable(
+      'agent budget exceeded',
+      WORKER_FAILURE_TYPES.agentBudgetExceeded,
+      { period: 'daily', limit: 10_000_000, spent: 10_500_000 },
+    );
+    expect(failureReason(activityFailure(exceeded))).toEqual({
+      code: 'budget',
+      message: "The agent's daily spend limit of $10.00 is reached, so this step was stopped.",
+    });
+  });
+
+  it('names the monthly period and keeps spent out of the message', () => {
+    const exceeded = ApplicationFailure.nonRetryable(
+      'agent budget exceeded',
+      WORKER_FAILURE_TYPES.agentBudgetExceeded,
+      { period: 'monthly', limit: 100_000_000, spent: 123_456_789 },
+    );
+    const { code, message } = failureReason(activityFailure(exceeded));
+    expect(code).toBe('budget');
+    expect(message).toContain('monthly spend limit of $100.00');
+    expect(message).not.toContain('123');
+  });
+
+  it('keeps the cause message when a budget stop names no valid period', () => {
+    const bad = ApplicationFailure.nonRetryable(
+      'agent budget exceeded',
+      WORKER_FAILURE_TYPES.agentBudgetExceeded,
+      { period: 'weekly', limit: 1 },
+    );
+    expect(failureReason(activityFailure(bad))).toEqual({
+      code: 'budget',
+      message: 'agent budget exceeded',
+    });
+  });
+
   it('maps a gateway Unauthenticated to auth', () => {
     expect(failureReason(gatewayFailure('Unauthenticated')).code).toBe('auth');
   });

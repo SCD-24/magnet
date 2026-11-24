@@ -39,6 +39,10 @@ const TOTALS = {
   cost_complete: true,
 };
 
+/** Spend the budget mock reports: this month matches the usage totals, today is the cheaper call. */
+export const SPENT_MONTH_USD_MICROS = TOTALS.cost_usd_micros;
+export const SPENT_TODAY_USD_MICROS = 20000;
+
 /** Status the effective model reports; switched by POST /__mock/overview. */
 let status = 'ok';
 

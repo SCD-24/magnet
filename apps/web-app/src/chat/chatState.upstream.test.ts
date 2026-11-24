@@ -8,7 +8,7 @@ function apply(event: ThreadItem, state = initialChatState) {
 }
 
 describe('task.failed upstream status', () => {
-  it('keeps only the numeric upstream status of a provider failure', () => {
+  it('keeps the numeric upstream status and the recorded message apart from the turn text', () => {
     const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
     const payload = {
       taskId: 'T1',
@@ -16,12 +16,21 @@ describe('task.failed upstream status', () => {
       error: 'model provider rate limited (HTTP 429)',
     };
     const next = apply({ id: 'F1', type: 'task.failed', payload }, apply(created));
-    expect(next.turns[0]).toMatchObject({ code: 'provider', upstreamStatus: 429, text: '' });
-    expect(JSON.stringify(next.turns)).not.toContain('rate limited');
+    expect(next.turns[0]).toMatchObject({
+      code: 'provider',
+      upstreamStatus: 429,
+      text: '',
+      failureMessage: 'model provider rate limited (HTTP 429)',
+    });
     const plain = apply(
       { id: 'F2', type: 'task.failed', payload: { taskId: 'T1', code: 'provider', error: 'x' } },
       apply(created),
     );
     expect(plain.turns[0]?.upstreamStatus).toBeUndefined();
+    const none = apply(
+      { id: 'F3', type: 'task.failed', payload: { taskId: 'T1', code: 'provider' } },
+      apply(created),
+    );
+    expect(none.turns[0]?.failureMessage).toBeUndefined();
   });
 });

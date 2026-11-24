@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deploymentBudgetOf } from './agent-budget-default.js';
 import { DEFAULT_INTERNAL_PORT, DEFAULT_PORT, configSchema } from './config.js';
 import { start } from './main.js';
 
@@ -234,5 +235,26 @@ describe('production config', () => {
         WEB_ORIGIN: '',
       }),
     ).toThrow(/WEB_ORIGIN/);
+  });
+});
+
+describe('deployment default budget config', () => {
+  const limits = (env: Record<string, string>) => deploymentBudgetOf(configSchema.parse(env));
+  const daily = 'AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS';
+  const monthly = 'AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS';
+
+  it('defaults to 10 / 100 USD when unset or empty, reads 0 as no limit and keeps a set value', () => {
+    const fallback = { daily_usd_micros: 10_000_000, monthly_usd_micros: 100_000_000 };
+    expect(limits({})).toEqual(fallback);
+    expect(limits({ [daily]: '', [monthly]: ' ' })).toEqual(fallback);
+    expect(limits({ [daily]: '0', [monthly]: '5' })).toEqual({
+      daily_usd_micros: null,
+      monthly_usd_micros: 5,
+    });
+  });
+
+  it('rejects a negative or fractional limit', () => {
+    expect(configSchema.safeParse({ [daily]: '-1' }).success).toBe(false);
+    expect(configSchema.safeParse({ [monthly]: '1.5' }).success).toBe(false);
   });
 });

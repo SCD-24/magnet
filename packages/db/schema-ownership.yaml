@@ -421,9 +421,10 @@ schemas:
         tables:
           agent_bootstrap: [INSERT]
       platform_api_budgets:
-        reason: 'Platform API writes per-agent spend budgets; budgets are never deleted (0045).'
+        reason: 'Platform API writes per-agent spend budgets (0045); deleting an agent budget returns it to the user default, and the per-user default budget row is written and deleted (0225).'
         tables:
-          agent_budget: [INSERT, UPDATE]
+          agent_budget: [INSERT, UPDATE, DELETE]
+          agent_budget_default: [INSERT, UPDATE, DELETE]
       platform_api_guidance:
         reason: 'Platform API writes the per-user system guidance rows; the agent runtime reads them (0078).'
         tables:

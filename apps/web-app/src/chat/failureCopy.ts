@@ -6,6 +6,7 @@ export const FAILURE_CODES = [
   'unknown',
   'output_limit',
   'no_active_version',
+  'budget',
 ] as const;
 
 /** Why a task failed, as the Platform reports it. */
@@ -15,7 +16,7 @@ export type FailureCode = (typeof FAILURE_CODES)[number];
 export type OutcomeKind = FailureCode | 'stalled';
 
 /** What the card offers as its primary action. */
-export type FailureAction = 'retry' | 'settings';
+export type FailureAction = 'retry' | 'settings' | 'agent-budget';
 
 /** Copy of one failure card. */
 export interface FailureCopy {
@@ -23,7 +24,10 @@ export interface FailureCopy {
   message: string;
   /** Optional second line under the message, in muted text. */
   hint?: string;
-  /** 'settings' replaces Retry with a link to Settings (the fix is not a resend). */
+  /**
+   * 'settings' replaces Retry with a link to the model provider Settings, 'agent-budget' with a
+   * link to the agent budget Settings (the fix is not a resend).
+   */
   action: FailureAction;
 }
 
@@ -101,6 +105,17 @@ export function parseUpstreamStatus(payload: Record<string, unknown>): number | 
 }
 
 /**
+ * What a task.failed payload says beyond its code.
+ * @param payload - task.failed payload.
+ * @returns the recorded `error` message (non-empty text only) and the provider's HTTP status.
+ */
+export function parseFailureFacts(payload: Record<string, unknown>): FailureFacts {
+  const { error } = payload;
+  const message = typeof error === 'string' && error !== '' ? error : undefined;
+  return { message, upstreamStatus: parseUpstreamStatus(payload) };
+}
+
+/**
  * Accessible label of the typing indicator.
  * @param handle - formatted handle, e.g. '@atlas'.
  * @returns the label.
@@ -112,12 +127,39 @@ export function thinkingLabel(handle: string): string {
 /** Handles the callers pass when they do not know the agent. */
 const UNKNOWN_HANDLES: readonly string[] = ['The agent', 'Agent'];
 
-const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
+/** What the card knows about the failure beyond its code. */
+export interface FailureFacts {
+  /** The message the platform recorded on task.failed; only a budget stop's period and limit are read from it. */
+  message?: string | undefined;
+  /** HTTP status the model provider answered with. */
+  upstreamStatus?: number | undefined;
+}
+
+/** Status a provider answers with when the account is rate limited or its usage limit is reached. */
+const RATE_LIMIT_STATUS = 429;
+
+/** The period and limit the platform names in a budget stop: "The agent's daily spend limit of $5.00 …". */
+const BUDGET_LIMIT = /\b(daily|monthly) spend limit of (\$\d+(?:\.\d+)?)/;
+
+/** The hint of a budget card; names the period only when the recorded message does. */
+function budgetHint(message: string | undefined): string {
+  const [, period, amount] = (message === undefined ? null : BUDGET_LIMIT.exec(message)) ?? [];
+  const raise = 'Raise the limit in the agent budget settings, then send your message again.';
+  return period && amount ? `The ${period} limit of ${amount} is used up. ${raise}` : raise;
+}
+
+const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => FailureCopy> = {
   no_worker: (handle) => ({
     message: `${handle} couldn't start. The agent service may be down.`,
     action: 'retry',
   }),
-  provider: () => ({ message: "The model provider didn't respond.", action: 'retry' }),
+  provider: (_handle, facts) => ({
+    message:
+      facts.upstreamStatus === RATE_LIMIT_STATUS
+        ? 'The model provider is rate limiting this account or its usage limit is reached.'
+        : "The model provider didn't respond.",
+    action: 'retry',
+  }),
   auth: () => ({
     message: "Magnet couldn't reach the model. Check the API key in Settings.",
     action: 'settings',
@@ -131,6 +173,11 @@ const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
     hint: 'Nothing was sent to it. Fix the agent, then send your message again.',
     action: 'retry',
   }),
+  budget: (_handle, facts) => ({
+    message: 'This agent reached its spending limit.',
+    hint: budgetHint(facts.message),
+    action: 'agent-budget',
+  }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
   unknown: (handle) => ({
     message: `Something went wrong and ${handle} stopped.`,
@@ -139,22 +186,33 @@ const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
 };
 
 /**
- * The words of a failure card. Never contains raw error text from the backend.
+ * The words of a failure card. Never contains raw error text from the backend: of the recorded
+ * message only a budget stop's period and dollar limit are read.
  * @param kind - reported failure code or 'stalled'.
  * @param handle - formatted handle, e.g. '@atlas'.
+ * @param facts - the recorded message and provider status, when known.
  * @returns the message and action.
  */
-export function failureCopy(kind: OutcomeKind, handle: string): FailureCopy {
-  return COPY[kind](handle);
+export function failureCopy(
+  kind: OutcomeKind,
+  handle: string,
+  facts: FailureFacts = {},
+): FailureCopy {
+  return COPY[kind](handle, facts);
 }
 
 /**
  * What a screen reader hears for a failure: the message, then its hint when it has one.
  * @param kind - reported failure code or 'stalled'.
  * @param handle - formatted handle, e.g. '@atlas'.
+ * @param facts - the recorded message and provider status, when known.
  * @returns one string, announced once.
  */
-export function failureAnnouncement(kind: OutcomeKind, handle: string): string {
-  const { message, hint } = failureCopy(kind, handle);
+export function failureAnnouncement(
+  kind: OutcomeKind,
+  handle: string,
+  facts: FailureFacts = {},
+): string {
+  const { message, hint } = failureCopy(kind, handle, facts);
   return hint ? message + ' ' + hint : message;
 }

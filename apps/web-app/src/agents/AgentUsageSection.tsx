@@ -156,8 +156,14 @@ function changesUsage(item: ThreadItem, agentId: string, tasks: Set<string>): bo
   return false;
 }
 
-/** Fetches again, keeping the shown usage, once per finished task of this agent. */
-function useRefreshOnStream(
+/**
+ * Calls `refresh` once per finished task of this agent, so a section showing its spend (usage, budget)
+ * fetches again while keeping what it shows.
+ * @param stream - live stream; without it nothing refreshes.
+ * @param agentId - the agent whose finished tasks count.
+ * @param refresh - fetches again.
+ */
+export function useRefreshOnStream(
   stream: StreamFactory | undefined,
   agentId: string,
   refresh: () => void,

@@ -1,4 +1,13 @@
+import { defaultBudgetLimit } from '@magnet/api-contract';
 import { z } from 'zod';
+
+/**
+ * Default of AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: the deployment's fail-safe daily limit
+ * (micro-dollars) of an agent with no budget row and no saved user default; agent-worker's value.
+ */
+export const DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS = 10_000_000;
+/** Default of AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: the monthly counterpart (micro-dollars). */
+export const DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS = 100_000_000;
 
 /** Default HTTP port for platform-api. */
 export const DEFAULT_PORT = 4000;
@@ -135,6 +144,16 @@ export const configSchema = z
     // Server build reported by GET /v1/me; without MAGNET_VERSION the `server` field is omitted.
     MAGNET_VERSION: buildValue,
     MAGNET_BUILT_AT: buildTimestamp,
+    // The deployment default budget GET /v1/agents/:id/budget reports for an agent with no budget
+    // row and no saved user default; the same keys and parser as agent-worker, which enforces it.
+    // Empty or unset = 10 USD / 100 USD (unset parses as undefined; deploymentBudgetOf applies the
+    // fallback); 0 = no default for that period.
+    AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: defaultBudgetLimit(
+      DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS,
+    ).optional(),
+    AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: defaultBudgetLimit(
+      DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS,
+    ).optional(),
   })
   .refine(
     (env) => {

@@ -1,5 +1,5 @@
 /**
- * The deployment default budget (#809) of an agent with no budget row, over a fake pool that
+ * The user default and deployment default budgets (#809) of an agent with no budget row, over a fake pool that
  * answers the guard's two queries by their SQL text (the real SQL is covered by
  * step-budget.db.test.ts against Postgres).
  */
@@ -22,6 +22,8 @@ const DEFAULTS: DefaultBudget = { dailyUsdMicros: 10 * DOLLAR, monthlyUsdMicros:
 interface Fake {
   /** The saved budget row; undefined = the agent has none. */
   saved?: BudgetSpendRow;
+  /** The user's default budget row (runtime.agent_budget_default); undefined = none. */
+  userDefault?: Pick<BudgetSpendRow, 'daily' | 'monthly'>;
   /** Recorded spend in UTC returned to the default-budget query. */
   today?: number;
   month?: number;
@@ -39,6 +41,9 @@ function fakeDeps(fake: Fake, defaultBudget?: DefaultBudget): BudgetDeps & { rec
   const client = {
     query: (sql: string, values: unknown[] = []) => {
       rec.queries.push({ sql, values });
+      if (sql.includes('FROM runtime.agent_budget_default')) {
+        return Promise.resolve({ rows: fake.userDefault === undefined ? [] : [fake.userDefault] });
+      }
       if (sql.includes('FROM runtime.agent_budget')) {
         return Promise.resolve({ rows: fake.saved === undefined ? [] : [fake.saved] });
       }
@@ -207,5 +212,72 @@ describe('unpriced calls under the default budget', () => {
     await budget.check(0n);
     const costed = await budget.settle(unpriced);
     expect(costed.failure?.type).toBe(AGENT_BUDGET_UNPRICED);
+  });
+});
+
+describe('user default budget of an agent with no budget row', () => {
+  const own = { daily: String(2 * DOLLAR), monthly: String(20 * DOLLAR) };
+
+  it('lets the step run below the user default, read in UTC, ignoring the env default', async () => {
+    const deps = fakeDeps({ userDefault: own, today: 1 * DOLLAR, month: 5 * DOLLAR }, DEFAULTS);
+    expect(await checkFailure(deps, 0n)).toBeUndefined();
+    const [spend] = spendQueries(deps.rec);
+    expect(spend?.values).toEqual([base.agentId, 'UTC']);
+    const userQuery = deps.rec.queries.find((q) => q.sql.includes('agent_budget_default'));
+    expect(userQuery?.values).toEqual([base.userId]);
+  });
+
+  it('refuses at the user default with source user_default and no defaultBudget mark', async () => {
+    const deps = fakeDeps({ userDefault: own, today: 2 * DOLLAR, month: 0 }, DEFAULTS);
+    const failure = await checkFailure(deps, 0n);
+    expect(failure?.type).toBe(AGENT_BUDGET_EXCEEDED);
+    expect(failure?.nonRetryable).toBe(true);
+    expect(failure?.details).toEqual([
+      { period: 'daily', limit: 2 * DOLLAR, spent: 2 * DOLLAR, source: 'user_default' },
+    ]);
+  });
+
+  it('applies a user default with one period null and keeps the other', async () => {
+    const monthlyOnly = { daily: null, monthly: String(20 * DOLLAR) };
+    const ok = fakeDeps({ userDefault: monthlyOnly, today: 500 * DOLLAR, month: 1 }, DEFAULTS);
+    expect(await checkFailure(ok, 0n)).toBeUndefined();
+    const over = fakeDeps({ userDefault: monthlyOnly, month: 20 * DOLLAR }, DEFAULTS);
+    expect((await checkFailure(over, 0n))?.details).toEqual([
+      { period: 'monthly', limit: 20 * DOLLAR, spent: 20 * DOLLAR, source: 'user_default' },
+    ]);
+  });
+
+  it('is unlimited when the user default has both limits null, even with an env default', async () => {
+    const none = { daily: null, monthly: null };
+    const deps = fakeDeps({ userDefault: none, today: 1_000 * DOLLAR }, DEFAULTS);
+    expect(await checkFailure(deps, 0n)).toBeUndefined();
+    expect(spendQueries(deps.rec)).toEqual([]);
+  });
+
+  it('loses to a saved agent row, even one with null limits', async () => {
+    const saved = { daily: null, monthly: null, today: String(1_000 * DOLLAR), month: '0' };
+    const deps = fakeDeps({ saved, userDefault: own, today: 1_000 * DOLLAR }, DEFAULTS);
+    expect(await checkFailure(deps, 0n)).toBeUndefined();
+    expect(spendQueries(deps.rec)).toEqual([]);
+    const limited = { daily: String(DOLLAR), monthly: null, today: String(DOLLAR), month: '0' };
+    const failure = await checkFailure(fakeDeps({ saved: limited, userDefault: own }), 0n);
+    expect(failure?.details).toEqual([{ period: 'daily', limit: DOLLAR, spent: DOLLAR }]);
+  });
+
+  it('falls back to the env default without a user row, and to unlimited without either', async () => {
+    const env = fakeDeps({ today: 10 * DOLLAR }, DEFAULTS);
+    expect((await checkFailure(env, 0n))?.details).toEqual([
+      { period: 'daily', limit: 10 * DOLLAR, spent: 10 * DOLLAR, defaultBudget: true },
+    ]);
+    expect(await checkFailure(fakeDeps({ today: 1_000 * DOLLAR }), 0n)).toBeUndefined();
+  });
+
+  it('does not fail closed for an unpriced call under the user default; it is kept and logged', async () => {
+    const unpriced = { ...textRes('x'), provider: 'a', inputTokens: 1000, outputTokens: 100 };
+    const deps = fakeDeps({ userDefault: own, catalogue: [] }, undefined);
+    const budget = createStepBudget(deps, base);
+    await budget.check(0n);
+    expect(await budget.settle(unpriced)).toEqual({ reply: unpriced });
+    expect(deps.rec.warnings).toEqual(['budget.unpriced']);
   });
 });

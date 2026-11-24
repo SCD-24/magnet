@@ -93,7 +93,7 @@ describe('chatReducer', () => {
     expect(apply(foreign).awaiting).toBe(0);
   });
 
-  it('attaches a failure to its task as a structured failure turn without raw text', () => {
+  it('attaches a failure to its task as a structured failure turn, the raw text only as failureMessage', () => {
     const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: THREAD } };
     const at = '2026-01-02T03:04:05.000Z';
     const payload = {
@@ -103,9 +103,16 @@ describe('chatReducer', () => {
     };
     const next = apply({ id: 'F1', type: 'task.failed', payload, occurred_at: at }, apply(created));
     expect(next.turns).toEqual([
-      { id: 'task-error-T1', role: 'failure', text: '', code: 'auth', taskId: 'T1', at },
+      {
+        id: 'task-error-T1',
+        role: 'failure',
+        text: '',
+        code: 'auth',
+        taskId: 'T1',
+        at,
+        failureMessage: 'WorkflowExecutionAlreadyStarted: temporal',
+      },
     ]);
-    expect(JSON.stringify(next.turns)).not.toContain('temporal');
     expect(next.working).toBe(false);
   });
 

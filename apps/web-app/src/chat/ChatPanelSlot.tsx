@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AgentBudgetSection } from '../agents/AgentBudgetSection';
 import { AgentConnectionsSection } from '../agents/AgentConnectionsSection';
 import { AgentSkillsSection } from '../agents/AgentSkillsSection';
 import { AgentUsageSection } from '../agents/AgentUsageSection';
@@ -247,9 +248,25 @@ function AgentDevelopment(props: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
+/** 30-day usage and spend limits; the limits are keyed by agent so an open editor starts fresh. */
+function AgentSpend({ agent, api, stream, onUnauthorized }: ChatPanelProps) {
+  return (
+    <>
+      <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
+      <AgentBudgetSection
+        key={`budget:${agent.id}`}
+        api={api}
+        agent={agent}
+        stream={stream}
+        onUnauthorized={onUnauthorized}
+      />
+    </>
+  );
+}
+
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, spend limits, Notifications, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
-  const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
+  const { agent, api, onUnauthorized, onAgentChanged } = props;
   return (
     <>
       <AgentProfile {...props} />
@@ -263,7 +280,7 @@ function OverviewTab(props: ChatPanelProps) {
       />
       <AgentGate {...props} />
       <AgentDelegates {...props} />
-      <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
+      <AgentSpend {...props} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <SetupAndSkills {...props} />
       <AgentDevelopment {...props} />

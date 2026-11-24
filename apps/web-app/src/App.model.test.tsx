@@ -1,6 +1,7 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from './api';
 import { readFixture } from './test/contractFixtures';
+import { NO_BUDGET } from './test/appApi-harness';
 import { baseAppApi, makeAuth, renderApp as renderHarness } from './test/appHarness';
 import { useSession } from './useSession';
 
@@ -26,6 +27,7 @@ function makeApi() {
     getAgent: jest.fn(),
     getAgentDetail: jest.fn().mockResolvedValue({ effective_model: null }),
     getAgentUsage: jest.fn().mockResolvedValue({ totals: { calls: 0 }, by_model: [] }),
+    getAgentBudget: jest.fn().mockResolvedValue(NO_BUDGET),
     updateAgentProfile: jest.fn(),
     archiveAgent: jest.fn(),
     unarchiveAgent: jest.fn(),

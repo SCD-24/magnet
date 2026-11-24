@@ -5,7 +5,6 @@ import { PENDING_SCREENS } from './support/pending-screens';
 import {
   AGENT_HANDLE,
   MOCK_URL,
-  USERNAME,
   deliverHistory,
   expectRegion,
   expectScreen,
@@ -15,11 +14,9 @@ import {
   useFixedClock,
   type OpenOptions,
 } from './support/visual';
+import { openAccountMenu, openDrawer, openPanel, openSettings } from './support/visual-nav';
 
 const ROW_NAME = `@${AGENT_HANDLE}`;
-const PANEL_NAME = `${ROW_NAME} details`;
-/** Widest viewport where the rail lives in the header's drawer (MOBILE_MAX_WIDTH). */
-const DRAWER_MAX_WIDTH = 639;
 const LONG_HANDLE = 'quarterly-financial-reporting-and-reconciliation-assistant';
 const COMPOSER_LINES = 12;
 const FULL_THREAD_AGENT_TURNS = 2;
@@ -72,34 +69,6 @@ async function fitPanelBody(page: Page): Promise<void> {
   await page.setViewportSize({ width: size.width, height: size.height + overflow });
 }
 
-function isDrawerLayout(page: Page): boolean {
-  return (page.viewportSize()?.width ?? Infinity) <= DRAWER_MAX_WIDTH;
-}
-
-async function openDrawer(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Open agent list' }).click();
-  await expect(page.getByRole('dialog', { name: 'Agents' })).toBeVisible();
-}
-
-async function openAccountMenu(page: Page): Promise<void> {
-  if (isDrawerLayout(page)) await openDrawer(page);
-  await page.getByRole('button', { name: `Account menu for ${USERNAME}` }).click();
-  await expect(page.getByRole('menu')).toBeVisible();
-}
-
-async function openSettings(page: Page): Promise<void> {
-  await openAccountMenu(page);
-  await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
-}
-
-async function openPanel(page: Page): Promise<void> {
-  await page.locator('.chat-header-toggle').click();
-  const panel = page.getByRole('complementary', { name: PANEL_NAME });
-  await expect(panel.or(page.getByRole('dialog', { name: PANEL_NAME }))).toBeVisible();
-}
-
 async function showMain(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: `@${AGENT_HANDLE} is ready` })).toBeVisible();
 }
@@ -136,6 +105,24 @@ async function showRoutinesEmpty(page: Page, { request }: Ctx): Promise<void> {
   await openPanel(page);
   await page.getByRole('tab', { name: 'Routines' }).click();
   await expect(routinesSection(page).getByText('No routines yet.')).toBeVisible();
+}
+
+function budgetSection(page: Page): Locator {
+  return page.getByRole('region', { name: 'Spend limits', exact: true });
+}
+
+async function showAgentBudget(page: Page): Promise<void> {
+  await openPanel(page);
+  await expect(budgetSection(page).getByText('Server default')).toBeVisible();
+}
+
+function settingsBudgetSection(page: Page): Locator {
+  return page.locator('#agent-budget');
+}
+
+async function showSettingsBudget(page: Page): Promise<void> {
+  await openSettings(page);
+  await expect(settingsBudgetSection(page).getByText(/^Server default: /)).toBeVisible();
 }
 
 async function showPanelTabs(page: Page): Promise<void> {
@@ -337,6 +324,8 @@ const SCREENS: Screen[] = [
   { name: 'settings-appearance', show: showAppearance },
   { name: 'agent-panel', show: openPanel },
   { name: 'agent-panel-tabs', show: showPanelTabs },
+  { name: 'agent-budget', region: budgetSection, inPanelScroll: true, show: showAgentBudget },
+  { name: 'settings-agent-budget', region: settingsBudgetSection, show: showSettingsBudget },
   { name: 'computer-asleep', show: showComputerAsleep },
   { name: 'computer-live', before: stubComputerStream, show: showComputerLive },
   { name: 'computer-control-driving', before: stubComputerStream, show: showControlDriving },

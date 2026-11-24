@@ -25,6 +25,29 @@
   cursor: not-allowed;
 }
 
+.failure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.failure-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fast);
+}
+
+.failure-chevron-open {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .failure-chevron {
+    transition: none;
+  }
+}
+
 .pending-cancel {
   display: inline-flex;
   align-items: center;

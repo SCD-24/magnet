@@ -6,6 +6,7 @@ import { Status } from '../AppNotices';
 import { GateSettings } from '../gate/GateSettings';
 import { RetrievalSection } from '../knowledge/RetrievalSection';
 import { AboutSection } from './AboutSection';
+import { AgentBudgetDefaultSettings } from './AgentBudgetDefaultSettings';
 import { AppearanceSection } from './AppearanceSection';
 import { DecisionsSection } from './DecisionsSection';
 import { IdentitiesSection } from './IdentitiesSection';
@@ -61,10 +62,10 @@ export function AccountSettings(props: AccountSettingsProps) {
       <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
       <RetrievalSection {...{ api, onUnauthorized }} />
       <SecretsSection {...{ api, onUnauthorized }} />
+      <AgentBudgetDefaultSettings {...{ api, onUnauthorized }} />
       <LinkSection
-        {...{ api, stepUp, onUnauthorized }}
+        {...{ api, stepUp, onUnauthorized, initialCode: linkCode }}
         onLinked={identities.reload}
-        initialCode={linkCode}
       />
       <IdentitiesSection identities={identities} />
       <GateSettings {...{ api, stepUp, onUnauthorized }} resumeSkipAll={props.resumeSkipAll} />

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { Agent } from '../api';
+import { SETTINGS_BASE } from '../settings/settingsRoutes';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { AgentAvatar } from './AgentAvatar';
 import type { PendingView } from './chatState';
@@ -12,6 +13,7 @@ import {
   failureCopy,
   pausedText,
   thinkingLabel,
+  type FailureAction,
   type OutcomeKind,
 } from './failureCopy';
 import { formatHandle } from './handle';
@@ -25,10 +27,12 @@ import { timeOf } from './turnTime';
 type ReplyAgent = Pick<Agent, 'id' | 'handle'>;
 
 const PROVIDERS_HREF = settingsHref('account', 'model-providers');
+/** The settings row of the agents' default budget; the settings route resolves its page. */
+const AGENT_BUDGET_HREF = `${SETTINGS_BASE}#agent-budget`;
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version' or 'stalled'). */
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget' or 'stalled'). */
   reason: OutcomeKind;
   /** ISO time of the failure. */
   at?: string;
@@ -38,6 +42,8 @@ export interface FailureDetails {
   eventId?: string;
   /** HTTP status the model provider answered with, when the failure carried one. */
   upstreamStatus?: number;
+  /** The message the platform recorded on task.failed; shown as plain text under Details. */
+  message?: string;
 }
 
 /** Props of FailureCard. */
@@ -63,6 +69,7 @@ function detailLines(details: FailureDetails): { label: string; value: string }[
   if (details.upstreamStatus !== undefined) {
     lines.push({ label: 'Upstream status', value: String(details.upstreamStatus) });
   }
+  if (details.message) lines.push({ label: 'Message', value: details.message });
   if (time) lines.push({ label: 'Time', value: time.label });
   const id = details.taskId ?? details.eventId;
   if (id) lines.push({ label: 'ID', value: id });
@@ -106,15 +113,19 @@ function DetailsPanel({ id, details }: { id: string; details: FailureDetails }) 
 
 type RetryProps = Pick<FailureCardProps, 'onRetry' | 'retryDisabled' | 'retryLabel'>;
 
-function RetryAction(props: RetryProps & { action: 'retry' | 'settings' }) {
+function SettingsLink({ href, label }: { href: string; label: string }) {
+  return (
+    <a className="failure-retry" href={href}>
+      {label}
+    </a>
+  );
+}
+
+function RetryAction(props: RetryProps & { action: FailureAction }) {
   const { action, retryDisabled, onRetry, retryLabel } = props;
-  if (action === 'settings') {
-    return (
-      <a className="failure-retry" href={PROVIDERS_HREF}>
-        Settings
-      </a>
-    );
-  }
+  if (action === 'agent-budget')
+    return <SettingsLink href={AGENT_BUDGET_HREF} label="Budget settings" />;
+  if (action === 'settings') return <SettingsLink href={PROVIDERS_HREF} label="Settings" />;
   if (!onRetry) return null;
   return (
     <button
@@ -137,22 +148,51 @@ function StopButton({ onStop }: { onStop: () => void }) {
   );
 }
 
-function CardActions(props: FailureCardProps & { action: 'retry' | 'settings'; panelId: string }) {
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      className={open ? 'failure-chevron failure-chevron-open' : 'failure-chevron'}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M6 3.5 10.5 8 6 12.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** The Details button: a chevron that points right when closed and down when open, plus aria-expanded. */
+function DetailsToggle(props: { open: boolean; panelId: string; onToggle: () => void }) {
+  const { open, panelId, onToggle } = props;
+  return (
+    <button
+      type="button"
+      className="pending-link failure-toggle"
+      aria-expanded={open}
+      aria-controls={panelId}
+      onClick={onToggle}
+    >
+      <Chevron open={open} />
+      Details
+    </button>
+  );
+}
+
+function CardActions(props: FailureCardProps & { action: FailureAction; panelId: string }) {
   const { action, onStop, panelId } = props;
   const [open, setOpen] = useState(false);
   return (
     <>
       <div className="failure-actions">
         <RetryAction {...props} action={action} />
-        <button
-          type="button"
-          className="pending-link"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen(!open)}
-        >
-          Details
-        </button>
+        <DetailsToggle open={open} panelId={panelId} onToggle={() => setOpen(!open)} />
         {onStop && <StopButton onStop={onStop} />}
       </div>
       {open && <DetailsPanel id={panelId} details={props.details} />}
@@ -176,14 +216,15 @@ function cardClass(kind: OutcomeKind): string {
 
 /**
  * A task that ended without a reply, in the agent's reply slot: what happened, what to do next,
- * and the reason code, time and id under Details. Never shows the backend's raw error text.
+ * and the reason code, recorded message, time and id under Details. The recorded message is
+ * untrusted and appears only there, as plain text; the card's own words never contain it.
  * @param props - outcome, details, agent and actions.
  * @returns the card.
  */
 export function FailureCard(props: FailureCardProps) {
   const { kind, agent, retryCount } = props;
   const titleId = useId();
-  const copy = failureCopy(kind, agent ? formatHandle(agent.handle) : 'The agent');
+  const copy = failureCopy(kind, agent ? formatHandle(agent.handle) : 'The agent', props.details);
   return (
     <li className="turn turn-agent turn-failure">
       {agent && <AgentAvatar agent={agent} />}

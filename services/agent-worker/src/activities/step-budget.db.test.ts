@@ -36,6 +36,7 @@ const INSERT_EVENT = `INSERT INTO event_log.event
 const INSERT_BUDGET = `INSERT INTO runtime.agent_budget
   (user_id, agent_id, daily_usd_micros, monthly_usd_micros, timezone)
   VALUES ($1, $2, $3, $4, $5)`;
+const INSERT_USER_DEFAULT = `INSERT INTO runtime.agent_budget_default (user_id, daily_usd_micros) VALUES ($1, $2)`;
 /** Start of the budget day / month (in zone $1) as an ISO string. */
 const PERIOD_STARTS = `SELECT
   (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1) AS day_start,
@@ -263,6 +264,24 @@ describe.skipIf(databaseUrl === undefined)(
       const saved = await fixture({ daily: null, monthly: null, timezone: 'UTC' });
       await spend(saved, new Date(), priced(100 * ONE_DOLLAR));
       expect((await acts(limits).runAgentStep(saved)).kind).toBe('replied');
+    });
+
+    it('holds an agent with no budget row to the user default; a saved row wins', async () => {
+      const env: DefaultBudget = { dailyUsdMicros: 100 * ONE_DOLLAR, monthlyUsdMicros: 0 };
+      const setDefault = (i: RunAgentStepInput, d: number | null) =>
+        withUserContext(admin, i.userId, (c) => c.query(INSERT_USER_DEFAULT, [i.userId, d]));
+      const none = await fixture();
+      await setDefault(none, ONE_DOLLAR);
+      expect((await acts(env).runAgentStep(none)).kind).toBe('replied');
+      await spend(none, new Date(), priced(2_000_000));
+      await expect(acts(env).runAgentStep({ ...none, taskId: ulid() })).rejects.toMatchObject({
+        type: AGENT_BUDGET_EXCEEDED,
+        details: [{ period: 'daily', limit: ONE_DOLLAR, spent: 2_000_000, source: 'user_default' }],
+      });
+      const saved = await fixture({ daily: null, monthly: null, timezone: 'UTC' });
+      await setDefault(saved, ONE_DOLLAR);
+      await spend(saved, new Date(), priced(500 * ONE_DOLLAR));
+      expect((await acts(env).runAgentStep(saved)).kind).toBe('replied');
     });
 
     it('stops a multi-call step mid-loop once its own calls reach the limit', async () => {

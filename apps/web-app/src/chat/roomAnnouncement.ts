@@ -65,7 +65,10 @@ function roomLast(turns: Turn[], agents: Agent[]): string {
   if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, agents);
   if (last?.role === 'agent') return `${nameOfAgent(last.agentId, agents)} replied.`;
   if (last?.role === 'failure') {
-    return failureAnnouncement(last.code ?? 'unknown', nameOfAgent(last.agentId, agents));
+    return failureAnnouncement(last.code ?? 'unknown', nameOfAgent(last.agentId, agents), {
+      message: last.failureMessage,
+      upstreamStatus: last.upstreamStatus,
+    });
   }
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
@@ -118,7 +121,10 @@ export function threadAnnouncement(view: AnnouncementView): string {
     if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
     return thinkingLabel(name);
   }
-  if (last?.role === 'failure') return failureAnnouncement(last.code ?? 'unknown', name);
+  if (last?.role === 'failure') {
+    const facts = { message: last.failureMessage, upstreamStatus: last.upstreamStatus };
+    return failureAnnouncement(last.code ?? 'unknown', name, facts);
+  }
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
   return '';

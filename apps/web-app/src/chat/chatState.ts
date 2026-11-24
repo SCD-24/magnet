@@ -33,7 +33,8 @@ import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import {
   CANCELLED_TEXT,
   parseFailureCode,
-  parseUpstreamStatus,
+  parseFailureFacts,
+  type FailureFacts,
   type FailureCode,
 } from './failureCopy';
 import { pendingFacts } from './statusSnapshot';
@@ -94,10 +95,9 @@ function lastUserTurnId(turns: Turn[]): string | undefined {
 }
 
 /** Where and by whom a failure was reported, when the event says. */
-interface FailureMeta {
+interface FailureMeta extends FailureFacts {
   at?: string;
   agentId?: string;
-  upstreamStatus?: number | undefined;
 }
 
 function failureTurn(state: ChatState, taskId: string, code: FailureCode, meta: FailureMeta): Turn {
@@ -110,6 +110,7 @@ function failureTurn(state: ChatState, taskId: string, code: FailureCode, meta: 
     taskId,
     at: meta.at ?? new Date().toISOString(),
     upstreamStatus: meta.upstreamStatus,
+    failureMessage: meta.message,
   };
   if (meta.agentId) turn.agentId = meta.agentId;
   if (userTurnId !== undefined) {
@@ -294,8 +295,7 @@ function applyFailed(state: ChatState, event: ApiEvent, taskId: string): ChatSta
     text(event.payload, 'agentId') ||
     text(event.payload, 'ownerAgentId') ||
     (state.owners[taskId] ?? '');
-  const upstream = parseUpstreamStatus(event.payload);
-  const meta = { at: event.occurred_at, agentId, upstreamStatus: upstream };
+  const meta = { at: event.occurred_at, agentId, ...parseFailureFacts(event.payload) };
   return closeTask(state, taskId, parseFailureCode(event.payload.code), meta);
 }
 

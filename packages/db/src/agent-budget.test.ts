@@ -29,3 +29,22 @@ describe('0049_agent_period_spend (static)', () => {
     expect(sql).not.toMatch(/\bLOGIN PASSWORD\b/);
   });
 });
+
+describe('0225_agent_budget_default (static)', () => {
+  const sql = readFileSync(resolve(migrationsDir, '0225_agent_budget_default.sql'), 'utf8');
+
+  it('forces row level security, is re-runnable and grants DELETE only to platform_api_budgets', () => {
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS runtime.agent_budget_default');
+    expect(sql).toContain('ALTER TABLE runtime.agent_budget_default OWNER TO runtime_owner;');
+    expect(sql).toContain('ALTER TABLE runtime.agent_budget_default ENABLE ROW LEVEL SECURITY;');
+    expect(sql).toContain('ALTER TABLE runtime.agent_budget_default FORCE ROW LEVEL SECURITY;');
+    expect(sql).toContain(
+      'DROP POLICY IF EXISTS tenant_isolation ON runtime.agent_budget_default;',
+    );
+    expect(sql).toContain(
+      'GRANT INSERT, UPDATE, DELETE ON runtime.agent_budget_default TO platform_api_budgets;',
+    );
+    expect(sql).toContain('GRANT DELETE ON runtime.agent_budget TO platform_api_budgets;');
+    expect(sql).not.toMatch(/\bLOGIN PASSWORD\b/);
+  });
+});

@@ -1,8 +1,9 @@
 /**
- * GET/PUT /v1/agents/{id}/budget over real Postgres RLS (pool = a test role inheriting
+ * GET/PUT/DELETE /v1/agents/{id}/budget over real Postgres RLS (pool = a test role inheriting
  * platform_api_budgets and platform_api_reader, like the deployed service role): spent amounts
  * match the fixture events across midnight and month end in Europe/Berlin, cost_complete,
- * optimistic versioning, validation and isolation between users.
+ * optimistic versioning, the source of the limits in force (agent, user default, deployment
+ * default, none), DELETE back to the default, validation and isolation between users.
  *
  * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
  * cleanly without it. event_log.event is append-only, so the fixtures (unique ids per run) are
@@ -23,6 +24,7 @@ import { insertAgentPair, stubDirectory, stubVerifier } from './test-helpers.js'
 
 const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
+const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_NOT_FOUND = 404;
@@ -44,6 +46,12 @@ const INSERT_EVENT = `INSERT INTO event_log.event
 /** 12:00 in Europe/Berlin (UTC+2) on 2025-06-15. */
 const NOW = Date.parse('2025-06-15T10:00:00Z');
 const BERLIN = 'Europe/Berlin';
+/** The built-in deployment default (10 / 100 USD) a server without `deploymentBudget` applies. */
+const BUILT_IN = { daily_usd_micros: 10_000_000, monthly_usd_micros: 100_000_000 };
+const UNLIMITED = { daily_usd_micros: null, monthly_usd_micros: null };
+const UPSERT_DEFAULT = `INSERT INTO runtime.agent_budget_default (user_id, daily_usd_micros, monthly_usd_micros)
+  VALUES ($1, $2, $3) ON CONFLICT (user_id)
+  DO UPDATE SET daily_usd_micros = $2, monthly_usd_micros = $3, version = agent_budget_default.version + 1`;
 
 const priced = (cost: number): Record<string, unknown> => ({
   model: 'm',
@@ -56,16 +64,21 @@ const priced = (cost: number): Record<string, unknown> => ({
 describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_URL)', () => {
   const userA = ulid();
   const userB = ulid();
+  const userC = ulid();
   let agentX = '';
   let agentZ = '';
   let agentW = '';
   let agentB = '';
   let agentE = '';
+  let agentC = '';
   let owner = new Map<string, string>();
   let admin: pg.Pool;
   let api: pg.Pool;
   let server: HttpServer;
   let base: string;
+  /** A server whose deployment default has no limit. */
+  let serverOff: HttpServer;
+  let baseOff: string;
 
   const seed = async (
     user: string,
@@ -80,25 +93,36 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
   const call = (
     method: string,
     agent: string,
-    user: 'a' | 'b',
+    user: 'a' | 'b' | 'c',
     body?: unknown,
+    at = base,
   ): Promise<Response> =>
-    fetch(`${base}/v1/agents/${agent}/budget`, {
+    fetch(`${at}/v1/agents/${agent}/budget`, {
       method,
       headers: { authorization: `Bearer good-${user}`, 'content-type': 'application/json' },
       ...(body === undefined
         ? {}
         : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
     });
-  const get = async (agent: string, user: 'a' | 'b' = 'a'): Promise<AgentBudget> => {
-    const res = await call('GET', agent, user);
+  const get = async (
+    agent: string,
+    user: 'a' | 'b' | 'c' = 'a',
+    at = base,
+  ): Promise<AgentBudget> => {
+    const res = await call('GET', agent, user, undefined, at);
     expect(res.status).toBe(HTTP_OK);
     return AgentBudget.parse(await res.json());
   };
-  const put = (agent: string, body: unknown, user: 'a' | 'b' = 'a'): Promise<Response> =>
+  const put = (agent: string, body: unknown, user: 'a' | 'b' | 'c' = 'a'): Promise<Response> =>
     call('PUT', agent, user, body);
-  const stored = async (agent: string): Promise<unknown[]> =>
-    (await admin.query('SELECT * FROM runtime.agent_budget WHERE agent_id = $1', [agent])).rows;
+  const setUserDefault = (user: string, daily: number | null, monthly: number | null) =>
+    withUserContext(admin, user, (c) => c.query(UPSERT_DEFAULT, [user, daily, monthly]));
+  // Read as the agent's owner: row-level security hides every row outside a user context.
+  const stored = (agent: string): Promise<unknown[]> =>
+    withUserContext(admin, owner.get(agent) ?? '', async (c) => {
+      const res = await c.query('SELECT * FROM runtime.agent_budget WHERE agent_id = $1', [agent]);
+      return res.rows;
+    });
   const limits = (
     daily: number | null,
     monthly: number | null,
@@ -124,6 +148,7 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     agentB = pairB.senderAgentId;
     agentW = ulid();
     agentE = ulid();
+    agentC = (await insertAgentPair(admin, userC)).senderAgentId;
     for (const id of [agentW, agentE]) {
       await withUserContext(admin, userA, (c) =>
         c.query("INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')", [
@@ -138,28 +163,34 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       [agentZ, userA],
       [agentW, userA],
       [agentB, userB],
+      [agentC, userC],
     ]);
     const getAgent = (req: { userId: string; agentId: string }): Promise<unknown> =>
       owner.get(req.agentId) === req.userId
         ? Promise.resolve({})
         : Promise.reject(new ConnectError('agent not found', Code.NotFound));
-    server = await startHttpServer({
-      service: 'platform-api',
-      port: 0,
-      host: '127.0.0.1',
-      logger: createLogger('test', 'silent'),
-      handler: createRoutes({
-        verifier: stubVerifier,
-        userDirectory: stubDirectory({ a: userA, b: userB }, userA),
-        agents: { listAgents: () => Promise.resolve({}), getAgent } as unknown as Client<
-          typeof Agents
-        >,
-        pool: api,
-        webOrigin: 'https://app.example',
-        now: () => NOW,
-      }),
-    });
+    const start = (deploymentBudget?: typeof UNLIMITED): Promise<HttpServer> =>
+      startHttpServer({
+        service: 'platform-api',
+        port: 0,
+        host: '127.0.0.1',
+        logger: createLogger('test', 'silent'),
+        handler: createRoutes({
+          verifier: stubVerifier,
+          userDirectory: stubDirectory({ a: userA, b: userB, c: userC }, userA),
+          agents: { listAgents: () => Promise.resolve({}), getAgent } as unknown as Client<
+            typeof Agents
+          >,
+          pool: api,
+          webOrigin: 'https://app.example',
+          now: () => NOW,
+          ...(deploymentBudget === undefined ? {} : { deploymentBudget }),
+        }),
+      });
+    server = await start();
     base = `http://127.0.0.1:${server.port}`;
+    serverOff = await start(UNLIMITED);
+    baseOff = `http://127.0.0.1:${serverOff.port}`;
     // Berlin: 23:30 on the 14th (yesterday), 00:30 and 10:00 on the 15th (today), 00:30 on the
     // 1st (this month); May 31st 23:59 is last month. In UTC the 00:30 events fall a day earlier.
     await seed(userA, agentX, '2025-05-31T21:59:00Z', priced(4000));
@@ -186,14 +217,16 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
   });
 
   afterAll(async () => {
-    await server.close();
+    await Promise.all([server.close(), serverOff.close()]);
     await Promise.all([admin.end(), api.end()]);
   });
 
-  it('reads an agent that never saved a budget as unlimited, UTC, version 0', async () => {
+  it('reads an agent that never saved a budget as null limits, UTC, version 0, under the deployment default', async () => {
     expect(await get(agentX)).toEqual({
       daily_usd_micros: null,
       monthly_usd_micros: null,
+      source: 'deployment_default',
+      effective: BUILT_IN,
       timezone: 'UTC',
       version: 0,
       spent_today_usd_micros: 500,
@@ -212,6 +245,8 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     expect(saved).toEqual({
       daily_usd_micros: 1_000_000,
       monthly_usd_micros: 30_000_000,
+      source: 'agent',
+      effective: { daily_usd_micros: 1_000_000, monthly_usd_micros: 30_000_000 },
       timezone: BERLIN,
       version: 1,
       spent_today_usd_micros: 800,
@@ -227,6 +262,8 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     expect(await get(agentX)).toMatchObject({
       daily_usd_micros: null,
       monthly_usd_micros: 5_000_000,
+      source: 'agent',
+      effective: { daily_usd_micros: null, monthly_usd_micros: 5_000_000 },
       timezone: 'UTC',
       version: 2,
       spent_today_usd_micros: 500,
@@ -299,5 +336,64 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       daily_usd_micros: 7,
       spent_today_usd_micros: 9,
     });
+  });
+
+  it('resolves the limits in force: agent, else user default, else deployment default, else none', async () => {
+    const inForce = async (at = base) => {
+      const b = await get(agentC, 'c', at);
+      return { source: b.source, effective: b.effective };
+    };
+    expect(await inForce()).toEqual({ source: 'deployment_default', effective: BUILT_IN });
+    expect(await inForce(baseOff)).toEqual({ source: 'none', effective: UNLIMITED });
+
+    await setUserDefault(userC, 3_000_000, null);
+    const userDefault = { daily_usd_micros: 3_000_000, monthly_usd_micros: null };
+    expect(await inForce()).toEqual({ source: 'user_default', effective: userDefault });
+    expect(await inForce(baseOff)).toEqual({ source: 'user_default', effective: userDefault });
+    // A saved default with both limits null is the user's choice of no limit, not the deployment's.
+    await setUserDefault(userC, null, null);
+    expect(await inForce()).toEqual({ source: 'user_default', effective: UNLIMITED });
+
+    expect((await put(agentC, limits(5, null, 'UTC', 0), 'c')).status).toBe(HTTP_OK);
+    expect(await get(agentC, 'c')).toMatchObject({
+      daily_usd_micros: 5,
+      source: 'agent',
+      effective: { daily_usd_micros: 5, monthly_usd_micros: null },
+      version: 1,
+    });
+  });
+
+  it('DELETE removes the agent budget so its default applies again, and repeats as 204', async () => {
+    await setUserDefault(userC, 4_000_000, 40_000_000);
+    expect(await stored(agentC)).toHaveLength(1);
+    const res = await call('DELETE', agentC, 'c');
+    expect(res.status).toBe(HTTP_NO_CONTENT);
+    expect(await res.text()).toBe('');
+    expect(await stored(agentC)).toEqual([]);
+    expect(await get(agentC, 'c')).toMatchObject({
+      daily_usd_micros: null,
+      monthly_usd_micros: null,
+      source: 'user_default',
+      effective: { daily_usd_micros: 4_000_000, monthly_usd_micros: 40_000_000 },
+      timezone: 'UTC',
+      version: 0,
+    });
+    expect((await call('DELETE', agentC, 'c')).status).toBe(HTTP_NO_CONTENT);
+    // Saved again from version 0 after the reset.
+    expect((await put(agentC, limits(6, null, 'UTC', 0), 'c')).status).toBe(HTTP_OK);
+  });
+
+  it("answers DELETE 404 for another user's or an unknown agent and 400 for a bad id", async () => {
+    expect((await call('DELETE', agentX, 'b')).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('DELETE', agentC, 'a')).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('DELETE', ulid(), 'a')).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('DELETE', 'not-an-id', 'a')).status).toBe(HTTP_BAD_REQUEST);
+    expect(await stored(agentX)).toHaveLength(1);
+    expect(await stored(agentC)).toHaveLength(1);
+    expect(await get(agentX)).toMatchObject({ source: 'agent', version: 2 });
+  });
+
+  it("does not apply another user's default", async () => {
+    expect(await get(agentW)).toMatchObject({ source: 'deployment_default', effective: BUILT_IN });
   });
 });

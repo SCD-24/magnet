@@ -34,6 +34,7 @@ export const SETTINGS_ROWS: Record<string, SettingsPageId> = {
   'web-search': 'account',
   decisions: 'account',
   'search-memory': 'account',
+  'agent-budget': 'account',
   'link-channel': 'account',
   'linked-channels': 'account',
   'appearance-theme': 'appearance',

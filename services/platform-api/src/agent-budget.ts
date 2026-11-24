@@ -4,18 +4,24 @@ import type { AgentBudget } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
+import { deploymentOf, resolveDefaultLimits } from './agent-budget-default.js';
+import type { AgentBudgetDefaultDeps, BudgetLimits } from './agent-budget-default.js';
 import { AGENT_USAGE_PATH, handleAgentUsage, isOwnAgent } from './agent-usage.js';
 import type { AgentUsageDeps } from './agent-usage.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the per-agent budget endpoint (GET, PUT); capture 1 is the agent id. */
+/** Path of the per-agent budget endpoint (GET, PUT, DELETE); capture 1 is the agent id. */
 export const AGENT_BUDGET_PATH = /^\/v1\/agents\/([^/]+)\/budget$/;
 
-/** Dependencies of the agent budget endpoint: the same pool, registry client and clock as usage. */
-export type AgentBudgetDeps = AgentUsageDeps;
+/**
+ * Dependencies of the agent budget endpoint: the same pool, registry client and clock as usage,
+ * plus the deployment default limits.
+ */
+export type AgentBudgetDeps = AgentUsageDeps & Pick<AgentBudgetDefaultDeps, 'deploymentBudget'>;
 
 const HTTP_OK = 200;
+const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
@@ -30,7 +36,9 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
  * @param path - request path.
  */
 export function isAgentBudgetRoute(method: string | undefined, path: string): boolean {
-  return (method === 'GET' || method === 'PUT') && AGENT_BUDGET_PATH.test(path);
+  return (
+    (method === 'GET' || method === 'PUT' || method === 'DELETE') && AGENT_BUDGET_PATH.test(path)
+  );
 }
 
 interface BudgetRow {
@@ -68,33 +76,70 @@ const UPDATE_SQL = `UPDATE runtime.agent_budget
   SET daily_usd_micros = $3, monthly_usd_micros = $4, timezone = $5, version = version + 1, updated_at = now()
   WHERE user_id = $1 AND agent_id = $2 AND version = $6 RETURNING version`;
 
+const DELETE_SQL = 'DELETE FROM runtime.agent_budget WHERE user_id = $1 AND agent_id = $2';
+
 const toNumber = (v: string | null): number | null => (v === null ? null : Number(v));
 
-/** Read the budget row (defaults when never saved) and the spend in its timezone. */
-async function readBudget(
+/** Where a read budget's limits come from: the clock and the deployment default. */
+interface ReadContext {
+  nowMs: number;
+  deployment: BudgetLimits;
+}
+
+const readContext = (deps: AgentBudgetDeps): ReadContext => ({
+  nowMs: (deps.now ?? Date.now)(),
+  deployment: deploymentOf(deps),
+});
+
+type Spend = Omit<
+  AgentBudget,
+  'daily_usd_micros' | 'monthly_usd_micros' | 'source' | 'effective' | 'timezone' | 'version'
+>;
+
+/** The agent's spend today and this month in `timezone`. */
+async function readSpend(
   c: pg.PoolClient,
-  userId: string,
   agentId: string,
+  timezone: string,
   nowMs: number,
-): Promise<AgentBudget> {
-  const saved = (await c.query<BudgetRow>(BUDGET_SQL, [userId, agentId])).rows[0];
-  const timezone = saved?.timezone ?? AGENT_BUDGET_DEFAULT_TIMEZONE;
-  const at = new Date(nowMs);
+): Promise<Spend> {
   const period = async (name: string): Promise<SpendRow> =>
-    (await c.query<SpendRow>(SPEND_SQL, [agentId, name, timezone, at])).rows[0] as SpendRow;
+    (await c.query<SpendRow>(SPEND_SQL, [agentId, name, timezone, new Date(nowMs)]))
+      .rows[0] as SpendRow;
   const today = await period(PERIOD_DAY);
   const month = await period(PERIOD_MONTH);
   return {
-    daily_usd_micros: toNumber(saved?.daily_usd_micros ?? null),
-    monthly_usd_micros: toNumber(saved?.monthly_usd_micros ?? null),
-    timezone,
-    version: saved?.version ?? 0,
     spent_today_usd_micros: Number(today.spent),
     spent_month_usd_micros: Number(month.spent),
     estimated_today_usd_micros: Number(today.estimated),
     estimated_month_usd_micros: Number(month.estimated),
     cost_complete: today.complete && month.complete,
   };
+}
+
+/**
+ * Read the budget row (null limits, `UTC`, version 0 when never saved), the limits in force
+ * (the row's, else the caller's saved default, else the deployment default) and the spend in
+ * its timezone.
+ */
+async function readBudget(
+  c: pg.PoolClient,
+  userId: string,
+  agentId: string,
+  at: ReadContext,
+): Promise<AgentBudget> {
+  const saved = (await c.query<BudgetRow>(BUDGET_SQL, [userId, agentId])).rows[0];
+  const timezone = saved?.timezone ?? AGENT_BUDGET_DEFAULT_TIMEZONE;
+  const own = {
+    daily_usd_micros: toNumber(saved?.daily_usd_micros ?? null),
+    monthly_usd_micros: toNumber(saved?.monthly_usd_micros ?? null),
+  };
+  const limits =
+    saved === undefined
+      ? await resolveDefaultLimits(c, userId, at.deployment)
+      : { source: 'agent' as const, effective: own };
+  const spend = await readSpend(c, agentId, timezone, at.nowMs);
+  return { ...own, ...limits, timezone, version: saved?.version ?? 0, ...spend };
 }
 
 /** The validated PUT body, or undefined after answering 400 / 413. */
@@ -144,11 +189,11 @@ async function put(
 ): Promise<void> {
   const input = await parsePut(req, res);
   if (input === undefined) return;
-  const nowMs = (deps.now ?? Date.now)();
+  const at = readContext(deps);
   try {
     const out = await withUserContext(deps.pool, userId, async (c) => {
       const outcome = await save(c, userId, agentId, input);
-      return { outcome, budget: await readBudget(c, userId, agentId, nowMs) };
+      return { outcome, budget: await readBudget(c, userId, agentId, at) };
     });
     replyToPut(res, out.outcome, out.budget);
   } catch (err) {
@@ -160,13 +205,40 @@ async function put(
   }
 }
 
+async function get(
+  deps: AgentBudgetDeps,
+  userId: string,
+  agentId: string,
+  res: ServerResponse,
+): Promise<void> {
+  const at = readContext(deps);
+  const budget = await withUserContext(deps.pool, userId, (c) =>
+    readBudget(c, userId, agentId, at),
+  );
+  sendJson(res, HTTP_OK, budget);
+}
+
+/** Remove the agent's own budget row so its default applies again (204, also when none). */
+async function remove(
+  deps: AgentBudgetDeps,
+  userId: string,
+  agentId: string,
+  res: ServerResponse,
+): Promise<void> {
+  await withUserContext(deps.pool, userId, (c) => c.query(DELETE_SQL, [userId, agentId]));
+  res.writeHead(HTTP_NO_CONTENT).end();
+}
+
 /**
- * Handle `GET` and `PUT /v1/agents/:id/budget`: the agent's daily and monthly spend limits with
- * what it has spent today and this month (summed from its step.model_call events in the budget's
- * timezone). A never-saved budget reads as unlimited, `UTC`, version 0. PUT replaces both limits
+ * Handle `GET`, `PUT` and `DELETE /v1/agents/:id/budget`: the agent's daily and monthly spend
+ * limits with what it has spent today and this month (summed from its step.model_call events in
+ * the budget's timezone). A never-saved budget reads as null limits, `UTC`, version 0; `source`
+ * and `effective` report the limits in force: the agent's own row, else the caller's saved default
+ * budget, else the deployment default (`none` when that has no limit). PUT replaces both limits
  * and the timezone under optimistic versioning: 200 with the saved budget, 400 for bad values or
  * an unknown zone, 409 `version_conflict` (carrying the current budget) for a stale
- * `expected_version`. Both answer 404 for an unknown agent or one owned by another user.
+ * `expected_version`. DELETE removes the agent's own budget so its default applies (204). All
+ * answer 404 for an unknown agent or one owned by another user.
  * @param deps - pool, registry client and clock.
  * @param userId - authenticated caller.
  * @param path - request path.
@@ -192,15 +264,13 @@ export async function handleAgentBudget(
   }
   if (!own) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
   if (req.method === 'PUT') return put(deps, userId, agentId, req, res);
-  const nowMs = (deps.now ?? Date.now)();
-  const budget = await withUserContext(deps.pool, userId, (c) =>
-    readBudget(c, userId, agentId, nowMs),
-  );
-  sendJson(res, HTTP_OK, budget);
+  if (req.method === 'DELETE') return remove(deps, userId, agentId, res);
+  return get(deps, userId, agentId, res);
 }
 
 /**
- * Route an agent's spend endpoints: `GET /v1/agents/:id/usage` and `GET|PUT /v1/agents/:id/budget`.
+ * Route an agent's spend endpoints: `GET /v1/agents/:id/usage` and
+ * `GET|PUT|DELETE /v1/agents/:id/budget`.
  * @param deps - pool, registry client and clock.
  * @param userId - authenticated caller.
  * @param req - request.

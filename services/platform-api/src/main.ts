@@ -11,6 +11,8 @@ import {
   startHttpServer,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
+import { deploymentBudgetOf } from './agent-budget-default.js';
+import type { BudgetLimits } from './agent-budget-default.js';
 import { createAgentRoutinesHandler } from './agent-routines.js';
 import { buildClients } from './clients.js';
 import { COMPUTER_STREAM_PATH, createComputerStream } from './computer-stream.js';
@@ -63,6 +65,7 @@ type FullDeps = ClientDeps & {
   nativeDevelopment?: boolean;
   webSearchProvider?: string;
   server?: ServerBuild | undefined;
+  deploymentBudget?: BudgetLimits;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -89,6 +92,16 @@ function withUserCache(clients: ReturnType<typeof buildClients>) {
   };
 }
 
+/** The settings {@link createRoutes} takes from the full deps as they are. */
+const routeSettings = (deps: FullDeps) => ({
+  computerTicketSecret: deps.computerTicketSecret,
+  computerVmsAvailable: deps.computerVmsAvailable,
+  nativeDevelopment: deps.nativeDevelopment,
+  webSearchProvider: deps.webSearchProvider,
+  server: deps.server,
+  deploymentBudget: deps.deploymentBudget,
+});
+
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
   const verifier = bearerVerifierOf(deps);
@@ -100,11 +113,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     pool,
     webOrigin: deps.origin,
     sharedFiles,
-    computerTicketSecret: deps.computerTicketSecret,
-    computerVmsAvailable: deps.computerVmsAvailable,
-    nativeDevelopment: deps.nativeDevelopment,
-    webSearchProvider: deps.webSearchProvider,
-    server: deps.server,
+    ...routeSettings(deps),
     logger,
     ...withUserCache(clients),
   });
@@ -346,7 +355,8 @@ export function start(config: Config): Promise<HttpServer> {
   assertGuardWired(config, logger);
   checkGrpcPeers(config, logger);
   const full = { db, issuer, audience, registry, origin, server: serverBuild(config) };
-  return startFull(config, logger, { ...full, ...optionalDeps(config) });
+  const deploymentBudget = deploymentBudgetOf(config);
+  return startFull(config, logger, { ...full, deploymentBudget, ...optionalDeps(config) });
 }
 
 await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

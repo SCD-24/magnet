@@ -224,6 +224,14 @@ describe('secrets HTTP schemas', () => {
   });
 });
 
+describe('agent budget default exports', () => {
+  it('exports the default schemas and the env-limit helper from the main entry', () => {
+    expect(main.AgentBudgetDefault).toBeInstanceOf(z.ZodType);
+    expect(main.PutAgentBudgetDefault).toBeInstanceOf(z.ZodType);
+    expect(main.defaultBudgetLimit(7).parse('')).toBe(7);
+  });
+});
+
 describe('main entry is browser-safe', () => {
   it('does not export the node-only fixture loader', () => {
     const keys = Object.keys(main);
@@ -314,6 +322,7 @@ describe('main entry is browser-safe', () => {
       'pathSegments',
       'selectRoute',
       'renameFirstPartyActions',
+      'defaultBudgetLimit',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {

@@ -2,6 +2,7 @@ import {
   FAILURE_CODES,
   failureCopy,
   parseFailureCode,
+  parseFailureFacts,
   parseUpstreamStatus,
   thinkingLabel,
   type OutcomeKind,
@@ -44,6 +45,21 @@ describe('parseUpstreamStatus', () => {
   });
 });
 
+describe('parseFailureFacts', () => {
+  it('reads the recorded message and status', () => {
+    expect(parseFailureFacts({ error: 'x (HTTP 429)' })).toEqual({
+      message: 'x (HTTP 429)',
+      upstreamStatus: 429,
+    });
+  });
+
+  it('keeps no message for a missing, empty or non-text error', () => {
+    for (const error of [undefined, '', 42, {}]) {
+      expect(parseFailureFacts({ error }).message).toBeUndefined();
+    }
+  });
+});
+
 describe('failureCopy', () => {
   const kinds: OutcomeKind[] = [...FAILURE_CODES, 'stalled'];
   const expected: Record<OutcomeKind, string> = {
@@ -54,6 +70,7 @@ describe('failureCopy', () => {
     stalled: 'No response from @atlas.',
     output_limit: '@atlas ran out of room before replying.',
     no_active_version: '@atlas has no active version, so it did not get your message.',
+    budget: 'This agent reached its spending limit.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {
@@ -62,10 +79,42 @@ describe('failureCopy', () => {
     expect(copy.message).not.toMatch(/temporal|workflow|activity|exception/i);
   });
 
-  it('offers Settings instead of Retry only for auth', () => {
+  it('offers Settings instead of Retry only for auth, and the budget link for budget', () => {
+    const special: Partial<Record<OutcomeKind, string>> = {
+      auth: 'settings',
+      budget: 'agent-budget',
+    };
     for (const kind of kinds) {
-      expect(failureCopy(kind, '@atlas').action).toBe(kind === 'auth' ? 'settings' : 'retry');
+      expect(failureCopy(kind, '@atlas').action).toBe(special[kind] ?? 'retry');
     }
+  });
+
+  it('names the period and limit of a budget stop from the recorded message', () => {
+    const message =
+      "The agent's monthly spend limit of $12.50 is reached, so this step was stopped.";
+    expect(failureCopy('budget', '@atlas', { message }).hint).toContain('monthly limit of $12.50');
+    expect(
+      failureCopy('budget', '@atlas', { message: 'daily spend limit of $0.0500' }).hint,
+    ).toContain('daily limit of $0.0500');
+  });
+
+  it('does not invent a period when the budget message names none', () => {
+    for (const facts of [{}, { message: 'boom' }, { message: 'weekly spend limit of $1.00' }]) {
+      expect(failureCopy('budget', '@atlas', facts).hint).not.toMatch(/daily|monthly|weekly|\$/);
+    }
+  });
+
+  it('says the provider rate limits only for status 429', () => {
+    const rate = 'The model provider is rate limiting this account or its usage limit is reached.';
+    expect(failureCopy('provider', '@atlas', { upstreamStatus: 429 }).message).toBe(rate);
+    for (const upstreamStatus of [undefined, 500, 503, 529]) {
+      expect(failureCopy('provider', '@atlas', { upstreamStatus }).message).toBe(
+        "The model provider didn't respond.",
+      );
+    }
+    expect(failureCopy('unknown', '@atlas', { upstreamStatus: 429 }).message).toBe(
+      'Something went wrong and @atlas stopped.',
+    );
   });
 
   it('uses the handle', () => {

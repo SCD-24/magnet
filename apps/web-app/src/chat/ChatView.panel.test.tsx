@@ -90,9 +90,7 @@ function header() {
   };
 }
 
-afterEach(() => {
-  delete (window as { matchMedia?: unknown }).matchMedia;
-});
+afterEach(() => delete (window as { matchMedia?: unknown }).matchMedia);
 
 describe('ChatView agent panel (desktop)', () => {
   beforeEach(() => stubMatchMedia(false));
@@ -277,6 +275,7 @@ describe('ChatView agent panel placeholder sections', () => {
       'Model for @atlas',
       'Delegation',
       'Usage, last 30 days',
+      'Spend limits',
       'Notifications for @atlas',
       'Setup for @atlas',
       'Skills for @atlas',

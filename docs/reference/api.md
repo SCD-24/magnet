@@ -127,7 +127,6 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/tasks/:taskId/feedback` |  |
 | **GET** | `/v1/computer/stream` |  |
 | **GET** | `/v1/gate/status` |  |
-| **POST** | `/v1/gate/bundles/from-template` | body `{template}` (`web-reach`): adds the built-in destination bundle of that name for the caller, switched off; a repeat answers the caller's existing bundle `{id, name, hosts, allowed}` and adds none. `400 invalid_body`, `400 unknown_template` |
 | **GET** | `/v1/me/review/summary` |  |
 | **DELETE** | `/v1/secrets/:id/record` |  |
 | **GET** | `/v1/me/skills/:key/versions` |  |
@@ -142,7 +141,6 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/admin/users` | Admin only (403 otherwise): list pending sign-ups |
 | **POST** | `/v1/admin/users/:id/approve` | Admin only: approve a sign-up |
 | **POST** | `/v1/admin/users/:id/reject` | Admin only: reject a sign-up |
-| **GET** | `/v1/admin/decisions` | Admin only (403 otherwise): approve/reject history, newest first, 50 per page. Query `?cursor=` (the previous page's `nextCursor`; 400 `invalid_cursor` if malformed). Returns `{decisions: [{id, decidedAt, decision: approved\|rejected, admin: {username, deleted}, person: {username, deleted}}], nextCursor: string\|null}`; a removed account has username "Deleted user". No emails. Automatic sign-in approvals of configured admins write no row |
 | **GET** | `/v1/computer` |  |
 | **POST** | `/v1/computer/restart` |  |
 | **GET** | `/v1/computer/packages` |  |
@@ -190,9 +188,28 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/plans/:id/standards/decide` | Approve or reject the values of the plan's repository standards file that wait for the user, bound to the sha256 shown (409 standards_changed, 404 standards_none); answers the PlanDetail |
 | **GET** | `/v1/me/dev-settings` | Read the user's development follow-up setting (runtime.dev_settings_for over runtime.dev_setting; the defaults while the user has no value) |
 | **PUT** | `/v1/me/dev-settings` | Update the user's development follow-up setting through runtime.dev_user_setting_set, which writes runtime.dev_setting |
+| **GET** | `/v1/agents/:id/budget` | Agent's daily/monthly limits, spend today and this month, and where the limit comes from (agent, user_default, deployment_default, none) |
+| **DELETE** | `/v1/agents/:id/budget` | Remove the agent's own budget so the user default or deployment default applies |
+| **GET** | `/v1/me/agent-budget-default` | User's default agent budget and the deployment default |
+| **PUT** | `/v1/me/agent-budget-default` | Set the user's default agent budget (expected_version; 409 version_conflict) |
+| **DELETE** | `/v1/me/agent-budget-default` | Clear the user's default so the deployment default applies |
 <!-- generated:end comp:platform-api -->
 
-The plan view's `check_setup` and the answer of the checks routes carry `health`: the slowest tests, the flaky tests (a test name that failed in one run and passed in another run of the same commit), the flaky checks and the checks over their time budget, or `{state:'unavailable'}` when the lists could not be read.
+### Agent spend budget
+
+`GET /v1/agents/:id/budget` returns the agent's budget with the limits in force. `source` says where those limits come from: `agent` (the agent's own saved budget), `user_default` (the caller's default), `deployment_default` (the deployment's `AGENT_DEFAULT_*_BUDGET_USD_MICROS` fail-safe) or `none` (no limit). `effective` = `{daily_usd_micros, monthly_usd_micros}` holds the limits in force (`null` = no limit for that period). `spent_today_usd_micros` and `spent_month_usd_micros` are the spend in `timezone`.
+
+`DELETE /v1/agents/:id/budget` removes the agent's own budget (204), so the user default or the deployment default applies from then on.
+
+### User agent budget default
+
+`GET /v1/me/agent-budget-default` returns the caller's default budget (`daily_usd_micros`, `monthly_usd_micros`, `version`, `saved`) and the deployment default (`deployment`, the `AGENT_DEFAULT_*` limits). `saved: false` means the deployment default applies.
+
+`PUT /v1/me/agent-budget-default` body `{daily_usd_micros, monthly_usd_micros, expected_version}` saves the default. A stale `expected_version` answers 409 `version_conflict`.
+
+`DELETE /v1/me/agent-budget-default` clears the user's default (204), so the deployment default applies.
+
+ `check_setup` and the answer of the checks routes carry `health`: the slowest tests, the flaky tests (a test name that failed in one run and passed in another run of the same commit), the flaky checks and the checks over their time budget, or `{state:'unavailable'}` when the lists could not be read.
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
 

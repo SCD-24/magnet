@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { AGENT_A_ID } from './mock/ids';
+import { ACCESS_TOKEN } from './mock/oidc';
 import { MOCK_URL } from './support/visual';
 
 const PANEL_NAME = '@triage-bot details';
@@ -106,6 +108,80 @@ test('a model that is no longer available moves focus to the model picker', asyn
   await expect(model.getByRole('status')).toContainText('Model no longer available, pick another');
   await model.getByRole('button', { name: 'Choose a model' }).click();
   await expect(panel.getByRole('combobox', { name: 'Model' })).toBeFocused();
+});
+
+const AUTH = { Authorization: `Bearer ${ACCESS_TOKEN}` };
+const AGENT_BUDGET_URL = `${MOCK_URL}/v1/agents/${AGENT_A_ID}/budget`;
+
+async function budgetSection(page: Page): Promise<Locator> {
+  const panel = await openOverview(page);
+  const section = panel.getByRole('region', { name: 'Spend limits' });
+  await expect(section).toBeVisible();
+  return section;
+}
+
+function stat(section: Locator, label: string): Locator {
+  return section.locator('dt', { hasText: label }).locator('xpath=following-sibling::dd[1]');
+}
+
+test('spend limits show the server default, limits and spend', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  const section = await budgetSection(page);
+  await expect(stat(section, 'Limits from')).toHaveText('Server default');
+  await expect(stat(section, 'Daily limit')).toHaveText('$5.00');
+  await expect(stat(section, 'Monthly limit')).toHaveText('$50.00');
+  await expect(stat(section, 'Spent today')).toHaveText('$0.02');
+  await expect(stat(section, 'Spent this month')).toHaveText('$0.15');
+  await expect(section.getByRole('button', { name: 'Use default' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the user default shows as the source of the limits', async ({ page, request }) => {
+  const put = await request.put(`${MOCK_URL}/v1/me/agent-budget-default`, {
+    headers: AUTH,
+    data: { daily_usd_micros: 2_000_000, monthly_usd_micros: null, expected_version: 0 },
+  });
+  expect(put.ok()).toBe(true);
+  const section = await budgetSection(page);
+  await expect(stat(section, 'Limits from')).toHaveText('Your default');
+  await expect(stat(section, 'Daily limit')).toHaveText('$2.00');
+  await expect(stat(section, 'Monthly limit')).toHaveText('No limit');
+});
+
+test('editing saves the agent own limits, Use default removes them', async ({ page, request }) => {
+  const errors = collectPageErrors(page);
+  const section = await budgetSection(page);
+  await section.getByRole('button', { name: 'Edit limits' }).click();
+  const form = section.getByRole('form', { name: 'Edit spend limits' });
+  await form.getByLabel('Daily limit (USD)').fill('1.50');
+  await form.getByRole('checkbox', { name: 'No monthly limit' }).check();
+  await form.getByRole('button', { name: 'Save limits' }).click();
+  await expect(stat(section, 'Limits from')).toHaveText('Set for this agent');
+  await expect(stat(section, 'Daily limit')).toHaveText('$1.50');
+  await expect(stat(section, 'Monthly limit')).toHaveText('No limit');
+  const saved = await request.get(AGENT_BUDGET_URL, { headers: AUTH });
+  expect(await saved.json()).toMatchObject({
+    daily_usd_micros: 1_500_000,
+    monthly_usd_micros: null,
+    source: 'agent',
+    version: 1,
+  });
+  await section.getByRole('button', { name: 'Use default' }).click();
+  await expect(stat(section, 'Limits from')).toHaveText('Server default');
+  await expect(stat(section, 'Daily limit')).toHaveText('$5.00');
+  await expect(section.getByRole('button', { name: 'Use default' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('an invalid amount is refused before anything is saved', async ({ page, request }) => {
+  const section = await budgetSection(page);
+  await section.getByRole('button', { name: 'Edit limits' }).click();
+  const form = section.getByRole('form', { name: 'Edit spend limits' });
+  await form.getByLabel('Daily limit (USD)').fill('abc');
+  await form.getByRole('button', { name: 'Save limits' }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  const read = await request.get(AGENT_BUDGET_URL, { headers: AUTH });
+  expect(await read.json()).toMatchObject({ source: 'deployment_default', version: 0 });
 });
 
 for (const [name, size] of [

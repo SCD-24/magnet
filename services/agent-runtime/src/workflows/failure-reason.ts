@@ -79,6 +79,15 @@ function upstreamStatus(error: unknown): number | undefined {
   return undefined;
 }
 
+/** Budget periods agent-worker names in an AgentBudgetExceeded failure's details. */
+const BUDGET_PERIODS: ReadonlySet<string> = new Set(['daily', 'monthly']);
+
+/** Budget limits are stored as micro-dollars (USD x 1e6). */
+const MICROS_PER_USD = 1_000_000;
+const DOLLAR_DECIMALS = 2;
+/** Under one dollar, show more digits so small limits stay distinguishable. */
+const SUB_DOLLAR_DECIMALS = 4;
+
 /** Classify from structured fields only (failure type, timeout type, gateway code). */
 function failureCode(error: unknown): TaskFailureCode {
   if (isScheduleToStartTimeout(error)) return 'no_worker';
@@ -86,10 +95,31 @@ function failureCode(error: unknown): TaskFailureCode {
   if (failure === undefined) return 'unknown';
   if (failure.type === WORKER_FAILURE_TYPES.modelProviderNotConnected) return 'auth';
   if (failure.type === WORKER_FAILURE_TYPES.modelOutputLimit) return 'output_limit';
+  if (failure.type === WORKER_FAILURE_TYPES.agentBudgetExceeded) return 'budget';
   const code = gatewayCode(failure);
   if (code === undefined) return 'unknown';
   if (AUTH_GATEWAY_CODES.has(code)) return 'auth';
   return PROVIDER_GATEWAY_CODES.has(code) ? 'provider' : 'unknown';
+}
+
+/**
+ * The message for a budget stop: the period and limit agent-worker put in the failure details.
+ * Nothing else from the details is read.
+ * @param failure - the AgentBudgetExceeded failure.
+ * @returns the message, or undefined when the details name no valid period and limit.
+ */
+function budgetMessage(failure: ApplicationFailure): string | undefined {
+  for (const detail of failure.details ?? []) {
+    if (typeof detail !== 'object' || detail === null) continue;
+    const { period, limit } = detail as Record<string, unknown>;
+    if (typeof period !== 'string' || !BUDGET_PERIODS.has(period)) continue;
+    if (typeof limit !== 'number' || !Number.isFinite(limit) || limit < 0) continue;
+    // Limits are micro-dollars (USD x 1e6); show dollars, with more digits under one dollar.
+    const dollars = limit / MICROS_PER_USD;
+    const amount = `$${dollars.toFixed(dollars < 1 ? SUB_DOLLAR_DECIMALS : DOLLAR_DECIMALS)}`;
+    return `The agent's ${period} spend limit of ${amount} is reached, so this step was stopped.`;
+  }
+  return undefined;
 }
 
 /**
@@ -129,7 +159,9 @@ export function failureReason(error: unknown): TaskFailure {
   const code = failureCode(error);
   if (code === 'no_worker') return { code, message: NO_WORKER_ERROR };
   const fallback = error instanceof Error ? error.message : String(error);
-  const message = capMessage(causeMessage(error) ?? fallback);
+  const failure = applicationFailure(error);
+  const budget = code === 'budget' && failure !== undefined ? budgetMessage(failure) : undefined;
+  const message = capMessage(budget ?? causeMessage(error) ?? fallback);
   const status = upstreamStatus(error);
   return status === undefined ? { code, message } : { code, message, upstreamStatus: status };
 }

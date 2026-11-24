@@ -15,6 +15,7 @@ import type {
   UserDirectory,
 } from '@magnet/guard-proto';
 import type pg from 'pg';
+import type { BudgetLimits } from './agent-budget-default.js';
 import type { AuthDeps } from './route-auth.js';
 import type { SecretsDeps } from './secrets.js';
 import type { SharedFilesService } from './shared-files.js';
@@ -66,6 +67,8 @@ export interface RoutesDeps extends SecretsDeps {
   sharedFiles?: SharedFilesService | undefined;
   /** Deadline for the /v1/me ListConnections call; defaults to `ME_PROVIDERS_TIMEOUT_MS`. */
   providersTimeoutMs?: number | undefined;
+  /** Deployment default budget limits (AGENT_DEFAULT_*_BUDGET_USD_MICROS); absent = built-in. */
+  deploymentBudget?: BudgetLimits | undefined;
   /** Server build (MAGNET_VERSION / MAGNET_BUILT_AT); absent means /v1/me has no `server` field. */
   server?: { version: string; builtAt?: string } | undefined;
   /** Receives warnings the routes cannot answer with. */

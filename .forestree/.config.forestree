@@ -2829,6 +2829,31 @@
                   "desc": "Update the user's development follow-up setting through runtime.dev_user_setting_set, which writes runtime.dev_setting",
                   "method": "PUT",
                   "path": "/v1/me/dev-settings"
+                },
+                {
+                  "desc": "Agent's daily/monthly limits, spend today and this month, and where the limit comes from (agent, user_default, deployment_default, none)",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/budget"
+                },
+                {
+                  "desc": "Remove the agent's own budget so the user default or deployment default applies",
+                  "method": "DELETE",
+                  "path": "/v1/agents/:id/budget"
+                },
+                {
+                  "desc": "User's default agent budget and the deployment default",
+                  "method": "GET",
+                  "path": "/v1/me/agent-budget-default"
+                },
+                {
+                  "desc": "Set the user's default agent budget (expected_version; 409 version_conflict)",
+                  "method": "PUT",
+                  "path": "/v1/me/agent-budget-default"
+                },
+                {
+                  "desc": "Clear the user's default so the deployment default applies",
+                  "method": "DELETE",
+                  "path": "/v1/me/agent-budget-default"
                 }
               ]
             },

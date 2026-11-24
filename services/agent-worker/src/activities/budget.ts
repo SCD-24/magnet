@@ -35,6 +35,15 @@ const DEFAULT_SPEND_SQL = `SELECT d.spent::text AS today, m.spent::text AS month
   FROM usage.agent_period_spend($1, 'day', $2) d
   CROSS JOIN usage.agent_period_spend($1, 'month', $2) m`;
 
+/**
+ * The user's own default budget (runtime.agent_budget_default, migration 0225) for their agents
+ * with no budget row. No row = no user default; a row with both limits NULL = the user chose no
+ * limit. Its spend is read with DEFAULT_SPEND_SQL (UTC).
+ */
+const USER_DEFAULT_SQL = `SELECT daily_usd_micros::text AS daily, monthly_usd_micros::text AS monthly
+  FROM runtime.agent_budget_default
+  WHERE user_id = $1`;
+
 /** Model prices the worker can read from the gateway catalogue (USD per million tokens). */
 export interface CatalogueModel {
   provider: string;
@@ -55,8 +64,8 @@ export interface DefaultBudget {
 /** Where the per-step budget guard reads its collaborators from. */
 export type BudgetDeps = Pick<ActivityDeps, 'pool' | 'model' | 'logger' | 'now' | 'defaultBudget'>;
 
-/** A row read for the guard, marked when its limits are the deployment default. */
-type GuardRow = BudgetSpendRow & { isDefault?: true };
+/** A row read for the guard, marked when its limits are the user's or the deployment default. */
+type GuardRow = BudgetSpendRow & { isDefault?: true; source?: 'user_default' };
 
 /** A default limit as a row limit: null (none) for 0 or absent. */
 function defaultLimit(micros: number | undefined): string | null {
@@ -145,6 +154,7 @@ function enforce(row: GuardRow, pending: bigint): void {
       limit: Number(limit),
       spent: Number(total),
       ...(row.isDefault === true && { defaultBudget: true }),
+      ...(row.source === 'user_default' && { source: 'user_default' }),
     };
     throw ApplicationFailure.nonRetryable('agent budget exceeded', AGENT_BUDGET_EXCEEDED, details);
   }
@@ -168,10 +178,27 @@ function catalogueLoader(
   };
 }
 
+/** A default budget's limits with the agent's recorded spend in UTC; undefined when no limit. */
+async function defaultRow(
+  c: pg.PoolClient,
+  agentId: string,
+  limits: Pick<BudgetSpendRow, 'daily' | 'monthly'> | undefined,
+  mark: Pick<GuardRow, 'isDefault' | 'source'>,
+): Promise<GuardRow | undefined> {
+  if (limits === undefined || (limits.daily === null && limits.monthly === null)) return undefined;
+  const spend = await c.query<Pick<BudgetSpendRow, 'today' | 'month'>>(DEFAULT_SPEND_SQL, [
+    agentId,
+    AGENT_BUDGET_DEFAULT_TIMEZONE,
+  ]);
+  const { today, month } = spend.rows[0] ?? { today: '0', month: '0' };
+  return { daily: limits.daily, monthly: limits.monthly, today, month, ...mark };
+}
+
 /**
- * Read the budget row and recorded spend. An agent with no budget row gets the deployment default
- * limits (marked `isDefault`) with its spend in UTC; undefined when it has no row and there is no
- * default (unlimited).
+ * Read the budget row and recorded spend. An agent with no budget row gets the user's default
+ * budget (`source: 'user_default'`), else the deployment default limits (marked `isDefault`), with
+ * its spend in UTC. A user default with both limits null, or no row and no deployment default, is
+ * unlimited (undefined).
  */
 async function readSpend(
   deps: BudgetDeps,
@@ -180,13 +207,14 @@ async function readSpend(
   const fallback = defaultLimits(deps.defaultBudget);
   return withUserContext(deps.pool, input.userId, async (c: pg.PoolClient) => {
     const saved = await c.query<BudgetSpendRow>(BUDGET_SPEND_SQL, [input.userId, input.agentId]);
-    if (saved.rows[0] !== undefined || fallback === undefined) return saved.rows[0];
-    const spend = await c.query<Pick<BudgetSpendRow, 'today' | 'month'>>(DEFAULT_SPEND_SQL, [
-      input.agentId,
-      AGENT_BUDGET_DEFAULT_TIMEZONE,
+    if (saved.rows[0] !== undefined) return saved.rows[0];
+    const own = await c.query<Pick<BudgetSpendRow, 'daily' | 'monthly'>>(USER_DEFAULT_SQL, [
+      input.userId,
     ]);
-    const { today, month } = spend.rows[0] ?? { today: '0', month: '0' };
-    return { ...fallback, today, month, isDefault: true };
+    if (own.rows[0] !== undefined) {
+      return defaultRow(c, input.agentId, own.rows[0], { source: 'user_default' });
+    }
+    return defaultRow(c, input.agentId, fallback, { isDefault: true });
   });
 }
 
@@ -230,7 +258,7 @@ function unpricedWarning(deps: BudgetDeps, input: RunAgentStepInput): (model: st
  * shared period-spend function plus this step's unrecorded calls with the limits; the recorded
  * spend is read at the first check and refreshed as budget-running.ts describes (always near a
  * limit). An agent with no budget row is held to the deployment default budget
- * (`deps.defaultBudget`, UTC periods) when one is set. The model catalogue is loaded at most once,
+ * (`deps.defaultBudget`, UTC periods) when one is set, after the user's own default budget. The model catalogue is loaded at most once,
  * only when a reply needs an estimate.
  * @param deps - pool (row-level security keyed on the user), gateway client, logger, clock and
  *   the deployment default budget (absent = none).
@@ -247,7 +275,7 @@ export function createStepBudget(deps: BudgetDeps, input: RunAgentStepInput): St
     async check(pendingMicros) {
       const row: GuardRow | undefined = await spend(pendingMicros);
       limited = row !== undefined && (row.daily !== null || row.monthly !== null);
-      byDefault = row?.isDefault === true;
+      byDefault = row?.isDefault === true || row?.source === 'user_default';
       if (row !== undefined) enforce(row, pendingMicros);
     },
     async settle(reply) {

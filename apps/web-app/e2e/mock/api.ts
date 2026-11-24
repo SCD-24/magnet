@@ -9,6 +9,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { handleBudgets, resetBudgets } from './budget.js';
 import { handleComputer } from './computer.js';
 import { handleLifecycle, isArchived } from './archive.js';
 import { recordWrite } from './audit.js';
@@ -69,6 +70,7 @@ export function resetDefaultAgent(): void {
   resetPrApproval();
   resetDevSettings();
   resetDevelopment();
+  resetBudgets();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -238,7 +240,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname) || handleDev(req, res, url)) return true;
-  if (handleDefaultAgent(req, res, url.pathname)) return true;
+  if (handleDefaultAgent(req, res, url.pathname) || handleBudgets(req, res, url)) return true;
   if (handleLifecycle(req, res, url, LIFECYCLE)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {
     return true;
