@@ -24,13 +24,17 @@ import {
   versionInput,
 } from './mcp-admin.js';
 import type { PinTarget } from './mcp-admin.js';
-import { canonicalJson, mcpToolId, schemaHash } from './mcp-introspector.js';
+import { canonicalJson, schemaHash, toolIdsOf } from './mcp-introspector.js';
 import type { McpIntrospector, McpToolInfo } from './mcp-introspector.js';
 import { CALLERS, STRICTEST_CLASS, fetchTools, invalid, review } from './mcp-preview.js';
 import {
   insertMcpVersion,
   latestVersions,
   liveVersions,
+  mcpToolOf,
+  ownersOf,
+  revokeByName,
+  revokedIds,
   loadOwnServer,
   parsePinned,
   revokeTools,
@@ -109,14 +113,17 @@ function pinnedInputSchema(schema: unknown): unknown {
 /**
  * A version runs only while its pinned input schema is the server's current one: other approved
  * versions of a tool the server still lists are paused; paused ones whose schema is current again resume.
+ * Rows are matched to the server's tools by the raw name they were pinned for, not by id: a refresh
+ * can change a tool's id (see toolSlugs), and the old id's row must still follow the schema.
  */
 async function reconcilePauses(
   c: pg.PoolClient,
   rows: readonly LiveVersionRow[],
-  freshById: ReadonlyMap<string, McpToolInfo>,
+  freshByName: ReadonlyMap<string, McpToolInfo>,
 ): Promise<void> {
   for (const row of rows) {
-    const fresh = freshById.get(row.tool_id);
+    const name = mcpToolOf(row.schema);
+    const fresh = name === undefined ? undefined : freshByName.get(name);
     if (fresh === undefined) continue;
     const target = sameSchema(pinnedInputSchema(row.schema), fresh.inputSchema) ? APPROVED : PAUSED;
     if (row.status !== target) await setVersionStatus(c, row, target);
@@ -141,11 +148,6 @@ function assertCustom(row: ServerRow): void {
   }
 }
 
-async function goneTools(c: pg.PoolClient, serverId: string): Promise<Set<string>> {
-  const latest = await latestVersions(c, serverId);
-  return new Set(latest.filter((r) => r.status === REVOKED).map((r) => r.tool_id));
-}
-
 /**
  * Apply a refresh: tools removed from the server are revoked, versions whose schema is no longer
  * the server's are paused (others stay live), and any difference from the approved pin (new tools,
@@ -160,15 +162,12 @@ async function applyRefresh(
   const row = await requireServer(c, userId, id, true);
   assertCustom(row);
   const pinned = parsePinned(row.pinned_tools);
-  const gone = await goneTools(c, id);
-  const changes = diffTools(pinned.tools, fresh, (name) => gone.has(mcpToolId(id, name)));
-  const removed = changes.filter((ch) => ch.kind === 'removed');
-  await revokeTools(
-    c,
-    removed.map((ch) => mcpToolId(id, ch.name)),
-  );
-  const freshById = new Map(fresh.map((t) => [mcpToolId(id, t.name), t]));
-  await reconcilePauses(c, await liveVersions(c, id), freshById);
+  const latest = await latestVersions(c, id);
+  const [gone, freshIdOf] = [revokedIds(latest), toolIdsOf(id, fresh, ownersOf(latest))];
+  const changes = diffTools(pinned.tools, fresh, (name) => gone.has(freshIdOf(name)));
+  const removed = changes.filter((ch) => ch.kind === 'removed').map((ch) => ch.name);
+  await revokeByName(c, id, removed);
+  await reconcilePauses(c, await liveVersions(c, id), new Map(fresh.map((t) => [t.name, t])));
   const { credentialHandle, tools } = pinned;
   const pending =
     changes.length === 0 ? {} : { pending: { schemaHash: schemaHash(fresh), tools: fresh } };
@@ -243,16 +242,17 @@ export async function applyTool(
   c: pg.PoolClient,
   server: PinTarget,
   tool: McpToolInfo,
-  prev: ToolVersionRow | undefined,
+  found: ToolVersionRow | undefined,
   given: Classes | undefined,
 ): Promise<void> {
+  // an id is only ever reused for the raw name it was minted for: grants and policies key on it
+  const prev = found !== undefined && mcpToolOf(found.schema) === tool.name ? found : undefined;
   const unchanged = isUnchanged(prev, tool);
   const prevClasses = unchanged ? stringRecord(prev.risk_classes) : undefined;
   const fallback = prevClasses ?? { call: STRICTEST_CLASS };
   const classes = requiredClasses(tool, given ?? fallback);
   if (unchanged && canonicalJson(classes) === canonicalJson(prevClasses)) return;
-  const input = versionInput(server, tool, (prev?.version ?? 0) + 1, classes);
-  await insertMcpVersion(c, { ...input, toolId: prev?.tool_id ?? input.toolId });
+  await insertMcpVersion(c, versionInput(server, tool, (prev?.version ?? 0) + 1, classes));
 }
 
 /** Lock the server row and return its pending change, or FailedPrecondition 'no_pending_change'. */
@@ -273,13 +273,16 @@ export async function applyTools(
   tools: readonly McpToolInfo[],
   riskClasses: Classes,
 ): Promise<void> {
-  const latest = new Map((await latestVersions(c, target.id)).map((r) => [r.tool_id, r]));
+  const rows = await latestVersions(c, target.id);
+  const latest = new Map(rows.map((r) => [r.tool_id, r]));
   const grouped = groupRiskClasses(tools, riskClasses);
+  const idOf = toolIdsOf(target.id, tools, ownersOf(rows));
   for (const tool of tools) {
-    const prev = latest.get(mcpToolId(target.id, tool.name));
-    await applyTool(c, target, tool, prev, collapseClasses(grouped.get(tool.name)));
+    const prev = latest.get(idOf(tool.name));
+    const given = collapseClasses(grouped.get(tool.name));
+    await applyTool(c, { ...target, idOf }, tool, prev, given);
   }
-  const keep = new Set(tools.map((t) => mcpToolId(target.id, t.name)));
+  const keep = new Set(tools.map((t) => idOf(t.name)));
   await revokeTools(
     c,
     [...latest.keys()].filter((id) => !keep.has(id)),
@@ -362,13 +365,18 @@ async function pendingChanges(
   if (row.approval_status !== PENDING_REAPPROVAL || pending === undefined) {
     return { serverId: row.id, schemaHash: '', changes: [] };
   }
-  const latest = new Map((await latestVersions(c, row.id)).map((r) => [r.tool_id, r.status]));
-  const statusOf = (name: string) => latest.get(mcpToolId(row.id, name));
-  const changes = diffTools(tools, pending.tools, (name) => statusOf(name) === REVOKED);
+  const rows = await latestVersions(c, row.id);
+  const status = new Map(rows.map((r) => [r.tool_id, r.status]));
+  const pendingIdOf = toolIdsOf(row.id, pending.tools, ownersOf(rows));
+  const isGone = (name: string) => status.get(pendingIdOf(name)) === REVOKED;
+  // paused is read by raw name: the paused row can carry the id from before a refresh changed it
+  const paused = rows.filter((r) => r.status === PAUSED).map((r) => mcpToolOf(r.schema));
+  const pausedNames = new Set(paused);
+  const changes = diffTools(tools, pending.tools, isGone);
   return {
     serverId: row.id,
     schemaHash: pending.schemaHash,
-    changes: changes.map((ch) => toChange(ch, statusOf(ch.name) === PAUSED)),
+    changes: changes.map((ch) => toChange(ch, pausedNames.has(ch.name))),
   };
 }
 

@@ -63,13 +63,45 @@ export function sanitizeToolName(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
+const SUFFIX_HEX_CHARS = 8;
+
 /**
- * Tool id for an MCP tool: `mcp_<server ULID>_<sanitized name>`; never contains '@', ':' or whitespace.
+ * The id and model-name part of each raw tool name of ONE server, unique within it. A name keeps its
+ * sanitized form unless a different raw name sanitizes to the same string (`files.read` and
+ * `files:read`); then every such name that sanitize changed gets `_<8 hex of sha256(raw name)>`.
+ * A name sanitize leaves alone is never suffixed, so ids that were unique before do not change.
+ * Deterministic: depends only on the raw names of the server.
+ * @param names - raw names of every tool the server lists.
+ */
+export function toolSlugs(names: readonly string[]): Map<string, string> {
+  const raw = new Set(names);
+  const count = new Map<string, number>();
+  for (const name of raw) {
+    const slug = sanitizeToolName(name);
+    count.set(slug, (count.get(slug) ?? 0) + 1);
+  }
+  return new Map(
+    [...raw].map((name) => {
+      const slug = sanitizeToolName(name);
+      const clash = slug !== name && (count.get(slug) ?? 0) > 1;
+      const suffix = createHash('sha256').update(name).digest('hex').slice(0, SUFFIX_HEX_CHARS);
+      return [name, clash ? `${slug}_${suffix}` : slug];
+    }),
+  );
+}
+
+/**
+ * Tool id for an MCP tool: `mcp_<server ULID>_<slug>`; never contains '@', ':' or whitespace.
  * @param serverId - MCP server ULID.
  * @param name - raw MCP tool name.
+ * @param slugs - toolSlugs of the server's tools; without it the plain sanitized name is used.
  */
-export function mcpToolId(serverId: string, name: string): string {
-  return `mcp_${serverId}_${sanitizeToolName(name)}`;
+export function mcpToolId(
+  serverId: string,
+  name: string,
+  slugs?: ReadonlyMap<string, string>,
+): string {
+  return `mcp_${serverId}_${slugs?.get(name) ?? sanitizeToolName(name)}`;
 }
 
 /** Upper bound on pages per introspection; the Guard caps a chain at the same number. */
@@ -151,4 +183,27 @@ export function createMcpIntrospector(
   });
   const client = createClient(PolicyGuard, transport);
   return (req) => collectPages(client, req);
+}
+
+/**
+ * Id of each tool of one server by raw name (see toolSlugs). An id that a stored version already
+ * carries for a DIFFERENT raw name is never reused (grants and policies key on the id): that name
+ * gets `<id>_<8 hex of sha256(raw name)>` instead.
+ * @param serverId - MCP server ULID.
+ * @param tools - every tool the server lists.
+ * @param owners - raw name each stored tool id was minted for (see ownersOf in mcp-store).
+ */
+export function toolIdsOf(
+  serverId: string,
+  tools: readonly { name: string }[],
+  owners?: ReadonlyMap<string, string>,
+) {
+  const slugs = toolSlugs(tools.map((t) => t.name));
+  return (name: string): string => {
+    const id = mcpToolId(serverId, name, slugs);
+    const owner = owners?.get(id);
+    if (owner === undefined || owner === name) return id;
+    const suffix = createHash('sha256').update(name).digest('hex').slice(0, SUFFIX_HEX_CHARS);
+    return `${id}_${suffix}`;
+  };
 }

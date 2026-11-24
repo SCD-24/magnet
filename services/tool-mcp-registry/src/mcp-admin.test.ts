@@ -3,8 +3,20 @@ import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
-import { collapseClasses, createMcpAdmin, groupRiskClasses } from './mcp-admin.js';
-import { canonicalJson, createMcpIntrospector, mcpToolId, schemaHash } from './mcp-introspector.js';
+import {
+  assertTools,
+  collapseClasses,
+  createMcpAdmin,
+  groupRiskClasses,
+  versionInput,
+} from './mcp-admin.js';
+import {
+  canonicalJson,
+  createMcpIntrospector,
+  mcpToolId,
+  schemaHash,
+  toolSlugs,
+} from './mcp-introspector.js';
 import type { McpToolInfo } from './mcp-introspector.js';
 import { codeOf, ctx, logger, post, search } from './test-support.js';
 
@@ -21,6 +33,41 @@ describe('schema hash and ids (no DB)', () => {
 
   it('builds tool ids without @, : or whitespace', () => {
     expect(mcpToolId('SRV', 'post:msg @x y')).toBe('mcp_SRV_post_msg__x_y');
+  });
+
+  it('gives two tools that sanitize to one string different ids and model names (#868)', () => {
+    const a = { ...search, name: 'files.read' };
+    const b = { ...search, name: 'files:read' };
+    const slugs = toolSlugs([a.name, b.name]);
+    const ids = [a, b].map((t) => mcpToolId('SRV', t.name, slugs));
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(/^mcp_SRV_files_read_[0-9a-f]{8}$/);
+    // stable across runs and across the order the server lists its tools in
+    expect(toolSlugs([b.name, a.name])).toEqual(slugs);
+    expect(mcpToolId('SRV', a.name, slugs)).toBe('mcp_SRV_files_read_601e4eb6');
+    const target = { id: 'SRV', userId: 'U', prefix: 'p', slugs };
+    const names = [a, b].map((t) => versionInput(target, t, 1, { call: 'read' }).name);
+    expect(new Set(names).size).toBe(2);
+    expect(() => assertTools('SRV', [a, b])).not.toThrow();
+  });
+
+  it('leaves ids of uniquely sanitizing names unchanged and still rejects exact duplicates', () => {
+    const tools = [
+      search,
+      post,
+      { ...search, name: 'files.read' },
+      { ...search, name: 'files_read' },
+    ];
+    const slugs = toolSlugs(tools.map((t) => t.name));
+    // `files_read` needs no sanitizing, so it keeps its id; only the changed name is suffixed
+    expect(mcpToolId('SRV', 'files_read', slugs)).toBe('mcp_SRV_files_read');
+    expect(mcpToolId('SRV', 'files.read', slugs)).toMatch(/^mcp_SRV_files_read_[0-9a-f]{8}$/);
+    expect(mcpToolId('SRV', 'post:msg @x y', toolSlugs(['post:msg @x y']))).toBe(
+      'mcp_SRV_post_msg__x_y',
+    );
+    expect(mcpToolId('SRV', 'search', toolSlugs(['search']))).toBe(mcpToolId('SRV', 'search'));
+    expect(() => assertTools('SRV', [search, search])).toThrow(/duplicate or empty/);
+    expect(() => assertTools('SRV', [{ ...search, name: '' }])).toThrow(/duplicate or empty/);
   });
 
   it('never gives a user or MCP tool a first-party id (#861)', () => {

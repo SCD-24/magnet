@@ -3,12 +3,14 @@ import type pg from 'pg';
 import { pinnedTools, riskClassesOf } from './listed-admin.js';
 import type { ListedConnector } from './listed-connectors.js';
 import { assertTools } from './mcp-admin.js';
-import { mcpToolId, schemaHash } from './mcp-introspector.js';
+import { schemaHash, toolIdsOf } from './mcp-introspector.js';
 import { applyTools, diffTools } from './mcp-refresh.js';
 import {
   latestVersions,
   liveVersions,
   loadOwnServer,
+  mcpToolOf,
+  ownersOf,
   parsePinned,
   saveRefreshed,
   setVersionStatus,
@@ -63,9 +65,9 @@ async function pauseChanged(
   serverId: string,
   names: readonly string[],
 ): Promise<void> {
-  const ids = new Set(names.map((name) => mcpToolId(serverId, name)));
+  const changed = new Set(names);
   for (const row of await liveVersions(c, serverId)) {
-    if (ids.has(row.tool_id)) await setVersionStatus(c, row, PAUSED);
+    if (changed.has(mcpToolOf(row.schema) ?? '')) await setVersionStatus(c, row, PAUSED);
   }
 }
 
@@ -81,11 +83,6 @@ async function currentRevision(c: pg.PoolClient, id: string): Promise<string | n
   return res.rows[0]?.listed_revision ?? null;
 }
 
-async function revokedTools(c: pg.PoolClient, serverId: string): Promise<Set<string>> {
-  const latest = await latestVersions(c, serverId);
-  return new Set(latest.filter((v) => v.status === REVOKED).map((v) => v.tool_id));
-}
-
 /** Version the catalogue's tools, pause the changed ones, keep the catalogue as the pending change. */
 async function applyCatalogue(
   c: pg.PoolClient,
@@ -96,8 +93,10 @@ async function applyCatalogue(
   const pinned = parsePinned(row.pinned_tools);
   const tools = pinnedTools(connector);
   assertTools(row.id, tools);
-  const gone = await revokedTools(c, row.id);
-  const changes = diffTools(pinned.tools, tools, (name) => gone.has(mcpToolId(row.id, name)));
+  const latest = await latestVersions(c, row.id);
+  const gone = new Set(latest.filter((v) => v.status === REVOKED).map((v) => v.tool_id));
+  const idOf = toolIdsOf(row.id, tools, ownersOf(latest));
+  const changes = diffTools(pinned.tools, tools, (name) => gone.has(idOf(name)));
   if (changes.length === 0) return;
   const target = { id: row.id, userId: owner, prefix: row.prefix ?? '' };
   await applyTools(c, target, tools, riskClassesOf(connector));

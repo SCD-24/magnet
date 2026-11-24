@@ -231,6 +231,86 @@ describe.skipIf(!process.env.DATABASE_URL)('MCP refresh and approval against Pos
     expect((await rejection(other)).code).toBe(Code.NotFound);
   });
 
+  describe('two names that sanitize alike (#868)', () => {
+    const dot: McpToolInfo = { name: 'files.read', description: 'Reads', inputSchema: { d: 1 } };
+    const colon: McpToolInfo = {
+      name: 'files:read',
+      description: 'Reads too',
+      inputSchema: { c: 1 },
+    };
+
+    async function pinned(tools: McpToolInfo[]) {
+      const user = newUlid();
+      served = tools;
+      const riskClasses = Object.fromEntries(tools.map((t) => [t.name, 'read']));
+      const server = await admin.registerMcpServer(
+        {
+          ...{ userId: user, url: 'https://mcp.example.com', authMethod: 'bearer' },
+          ...{ credentialHandle: 'h1', riskClasses, prefix: 'pfx' },
+          expectedSchemaHash: schemaHash(tools),
+        },
+        ctx,
+      );
+      const id = server.id ?? '';
+      const approve = async (names: string[]) => {
+        const { schemaHash: expected } = await getChanges({
+          userId: user,
+          serverId: id,
+          connectionId: '',
+        });
+        const classes = Object.fromEntries(names.map((n) => [n, 'read']));
+        const req = {
+          userId: user,
+          serverId: id,
+          riskClasses: classes,
+          expectedSchemaHash: expected,
+        };
+        await admin.approveMcpServerChange(req, ctx);
+      };
+      const refresh = () => admin.refreshMcpServer({ userId: user, serverId: id }, ctx);
+      const rows = async () =>
+        (
+          await withUserContext(pool, user, (c) =>
+            c.query<{ tool_id: string; version: number; status: string; mcp_tool: string }>(
+              `SELECT v.tool_id, v.version, v.status, v.schema->>'mcp_tool' AS mcp_tool
+               FROM tools.tool_version v JOIN tools.tool t ON t.id = v.tool_id
+               WHERE t.mcp_server_id = $1 ORDER BY v.tool_id, v.version`,
+              [id],
+            ),
+          )
+        ).rows;
+      return { user, id, approve, refresh, rows };
+    }
+
+    it('a refresh that changes a tool id still pauses the old approved row whose schema changed', async () => {
+      const s = await pinned([dot]);
+      const oldId = mcpToolId(s.id, dot.name);
+      served = [{ ...dot, inputSchema: { d: 2 } }, colon];
+      await s.refresh();
+      const old = (await s.rows()).filter((r) => r.tool_id === oldId);
+      expect(old.map((r) => [r.mcp_tool, r.status])).toEqual([['files.read', 'paused']]);
+    });
+
+    it('a revoked id is never reused for a different raw name', async () => {
+      const s = await pinned([dot]);
+      const oldId = mcpToolId(s.id, dot.name);
+      served = [dot, colon];
+      await s.refresh();
+      await s.approve([dot.name, colon.name]);
+      served = [colon];
+      await s.refresh();
+      await s.approve([colon.name]);
+      const rows = await s.rows();
+      expect(rows.filter((r) => r.tool_id === oldId).map((r) => [r.mcp_tool, r.status])).toEqual([
+        ['files.read', 'revoked'],
+      ]);
+      const live = rows.filter((r) => r.status === 'approved');
+      expect(live.map((r) => r.mcp_tool)).toEqual(['files:read']);
+      expect(live[0]?.tool_id).not.toBe(oldId);
+      expect(live[0]?.tool_id).toMatch(/^mcp_[0-9A-Z]{26}_files_read_[0-9a-f]{8}$/);
+    });
+  });
+
   it('a listed server is not refreshed from the live server', async () => {
     const user = newUlid();
     const req = { userId: user, url: 'https://mcp.example.com', authMethod: 'oauth' };

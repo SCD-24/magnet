@@ -9,7 +9,7 @@ import { newUlid, requireUserId } from './admin-common.js';
 import { assertBindable, bindConnection } from './connections-admin.js';
 import type { Req } from './admin-common.js';
 import { formatFindings, lintDescription } from './lint.js';
-import { mcpToolId, sanitizeToolName } from './mcp-introspector.js';
+import { mcpToolId, toolIdsOf, toolSlugs } from './mcp-introspector.js';
 import type { McpIntrospector, McpToolInfo } from './mcp-introspector.js';
 import {
   CALLERS,
@@ -33,12 +33,19 @@ const MODEL_TOOL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 type ServerInit = MessageInitShape<typeof McpServerSchema>;
 type Classes = Readonly<Record<string, string>>;
-/** Server a tool version is pinned on: id, owner and tool name prefix. */
-export type PinTarget = { id: string; userId: string; prefix: string };
+/** Server a tool version is pinned on: id, owner, tool name prefix and the toolSlugs of its tools. */
+export type PinTarget = {
+  id: string;
+  userId: string;
+  prefix: string;
+  slugs?: ReadonlyMap<string, string>;
+  /** Id of a tool by raw name (toolIdsOf); wins over `slugs` and is what stored versions are keyed on. */
+  idOf?: (name: string) => string;
+};
 
-/** `<prefix>_<sanitized name>`; InvalidArgument unless it is a valid model tool name. */
-function modelToolName(prefix: string, name: string): string {
-  const full = `${prefix}_${sanitizeToolName(name)}`;
+/** `<prefix>_<slug>`; InvalidArgument unless it is a valid model tool name. */
+function modelToolName(prefix: string, name: string, slug: string): string {
+  const full = `${prefix}_${slug}`;
   if (!MODEL_TOOL_NAME_RE.test(full)) throw invalid(`tool name out of range: ${name}`);
   return full;
 }
@@ -46,6 +53,7 @@ function modelToolName(prefix: string, name: string): string {
 /** @throws ConnectError InvalidArgument when a description fails lint or a tool name is empty or collides. */
 export function assertTools(serverId: string, tools: readonly McpToolInfo[]): void {
   const ids = new Set<string>();
+  const idOf = toolIdsOf(serverId, tools);
   for (const tool of tools) {
     const findings = lintDescription(tool.description);
     if (findings.length > 0) {
@@ -53,7 +61,7 @@ export function assertTools(serverId: string, tools: readonly McpToolInfo[]): vo
         `tool ${tool.name}: description failed lint: ${formatFindings(findings).join('; ')}`,
       );
     }
-    const id = mcpToolId(serverId, tool.name);
+    const id = idOf(tool.name);
     if (tool.name === '' || ids.has(id))
       throw invalid(`duplicate or empty tool name: ${tool.name}`);
     ids.add(id);
@@ -124,11 +132,13 @@ export function versionInput(
   version: number,
   classes: Classes,
 ) {
+  const toolId = server.idOf?.(tool.name) ?? mcpToolId(server.id, tool.name, server.slugs);
   return {
     serverId: server.id,
     userId: server.userId,
-    toolId: mcpToolId(server.id, tool.name),
-    name: modelToolName(server.prefix, tool.name),
+    toolId,
+    // the model name ends in the same slug as the id, so the two never disagree
+    name: modelToolName(server.prefix, tool.name, toolId.slice(`mcp_${server.id}_`.length)),
     description: tool.description,
     version,
     schema: schemaOf(tool, classes),
@@ -162,7 +172,8 @@ export async function pinServer(
   hash: string,
   listed?: ListedPin,
 ): Promise<ServerInit> {
-  const s = { id: newUlid(), userId: req.userId, prefix: req.prefix };
+  const slugs = toolSlugs(tools.map((t) => t.name));
+  const s = { id: newUlid(), userId: req.userId, prefix: req.prefix, slugs };
   assertTools(s.id, tools);
   const grouped = groupRiskClasses(tools, req.riskClasses);
   const strictest = { [DEFAULT_ACTION]: STRICTEST_CLASS };

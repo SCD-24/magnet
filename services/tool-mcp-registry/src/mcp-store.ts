@@ -7,6 +7,8 @@ import { TOOL_VERSION_COLUMNS, TOOL_VERSION_FROM, toToolVersion } from './admin-
 import type { ToolVersionRow } from './admin-common.js';
 import type { McpToolInfo } from './mcp-introspector.js';
 
+const REVOKED = 'revoked';
+
 const toolSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -160,6 +162,24 @@ export interface LiveVersionRow {
   schema: unknown;
 }
 
+/** Raw MCP tool name a stored version was pinned for (`schema.mcp_tool`), if it has one. */
+export function mcpToolOf(schema: unknown): string | undefined {
+  const parsed = z.object({ mcp_tool: z.string().min(1) }).safeParse(schema);
+  return parsed.success ? parsed.data.mcp_tool : undefined;
+}
+
+/** Raw tool name each stored tool id was minted for; ids that are not MCP-pinned are left out. */
+export function ownersOf(
+  rows: readonly { tool_id: string; schema: unknown }[],
+): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const r of rows) {
+    const name = mcpToolOf(r.schema);
+    if (name !== undefined) owners.set(r.tool_id, name);
+  }
+  return owners;
+}
+
 /** Every approved or paused version of the server's tools. */
 export async function liveVersions(c: pg.PoolClient, serverId: string): Promise<LiveVersionRow[]> {
   const res = await c.query<LiveVersionRow>(
@@ -190,6 +210,24 @@ export async function revokeTools(c: pg.PoolClient, toolIds: readonly string[]):
     "UPDATE tools.tool_version SET status = 'revoked' WHERE tool_id = ANY($1) AND status <> 'revoked'",
     [toolIds],
   );
+}
+
+/** Revoke every live version pinned for one of the raw tool names (whatever id it carries). */
+export async function revokeByName(
+  c: pg.PoolClient,
+  serverId: string,
+  names: readonly string[],
+): Promise<void> {
+  const live = await liveVersions(c, serverId);
+  await revokeTools(
+    c,
+    live.filter((r) => names.includes(mcpToolOf(r.schema) ?? '')).map((r) => r.tool_id),
+  );
+}
+
+/** Ids of the tools whose latest version is revoked. */
+export function revokedIds(latest: readonly ToolVersionRow[]): Set<string> {
+  return new Set(latest.filter((r) => r.status === REVOKED).map((r) => r.tool_id));
 }
 
 /** Record an approved pin: new hash, tools and pinned_at. */
