@@ -24,6 +24,14 @@ cleanup:
     tag: 'v1.35.10'
     digest: 'sha256:4e1d541a3d62f74637974e4c71f3cea91b9a36ffd059ab45e355648898783837'
     pullPolicy: 'IfNotPresent'
+realmSecurity:
+  enabled: true
+  activeDeadlineSeconds: 900
+  image:
+    repository: 'quay.io/keycloak/keycloak'
+    tag: '26.8.2'
+    digest: 'sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3'
+    pullPolicy: 'IfNotPresent'
 dbBootstrap:
   enabled: false
   host: 'magnet-pg-rw.magnet-data.svc'

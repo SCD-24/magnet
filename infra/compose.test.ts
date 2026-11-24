@@ -455,6 +455,7 @@ describe('docker-compose.yml', () => {
       migrate: 'no',
       'tls-init': 'no',
       'db-bootstrap': 'no',
+      'keycloak-realm-security': 'no',
       'vault-init': 'no',
       'seed-agent': 'no',
       'minio-init': 'no',
@@ -787,6 +788,7 @@ describe('docker-compose.yml', () => {
       ...envLines().map((l) => l.split('=')[0]),
       'MAGNET_NODE_ENV',
       'MAGNET_INSECURE_DEV_AUTH',
+      'KC_ALLOW_WEAKER',
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);
   });

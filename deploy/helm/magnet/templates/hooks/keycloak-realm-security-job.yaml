@@ -1,0 +1,98 @@
+{{- if and .Values.keycloak.enabled .Values.realmSecurity.enabled }}
+{{- /*
+Applies the realm lockout and password policy to an EXISTING realm (#823 item A): Keycloak's
+--import-realm skips a realm that already exists. Runs infra/keycloak-upgrade/apply-realm-security.sh
+through its retry wrapper after every install and upgrade, once Keycloak answers. The scripts are
+byte-identical copies under files/keycloak (infra/keycloak-realm-security-wiring.test.ts checks).
+The admin credentials come from the magnet-keycloak-admin Secret as environment variables, never as
+arguments. Exit 3 (realm is stricter) and 4 (realm unreadable) fail the Job and so the Helm release;
+set realmSecurity.enabled=false to skip the Job. backoffLimit 0: the wrapper does the retrying and
+exits 3 and 4 are final. A failed Job is kept (only a successful one is deleted) so its logs stay.
+*/ -}}
+{{- $name := include "magnet.releaseScopedName" (dict "root" $ "suffix" "keycloak-realm-security") }}
+{{- $kc := .Values.keycloak }}
+{{- $kcName := default "keycloak" $kc.fullnameOverride }}
+{{- $kcPath := default "" (($kc.http | default dict).relativePath) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  apply-realm-security.sh: |-
+    {{- .Files.Get "files/keycloak/apply-realm-security.sh" | nindent 4 }}
+  apply-realm-security-retry.sh: |-
+    {{- .Files.Get "files/keycloak/apply-realm-security-retry.sh" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+    app.kubernetes.io/name: keycloak-realm-security
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "events" "post-install,post-upgrade" "weight" 0 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ int .Values.realmSecurity.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "magnet.labels" . | nindent 8 }}
+        app.kubernetes.io/name: keycloak-realm-security
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: realm-security
+          image: {{ include "magnet.image" (dict "root" $ "image" .Values.realmSecurity.image "name" "realmSecurity.image") }}
+          {{- with include "magnet.pullPolicy" (dict "root" $ "image" .Values.realmSecurity.image) }}
+          {{ . }}
+          {{- end }}
+          command: ["/bin/sh", "/scripts/apply-realm-security-retry.sh"]
+          env:
+            - name: HOME
+              value: /tmp
+            # Keycloak and its database may still be starting after the install: retry up to ~10 min.
+            - name: KC_WAIT_ATTEMPTS
+              value: "120"
+            - name: KC_URL
+              value: {{ printf "http://%s-http%s" $kcName $kcPath | quote }}
+            - name: KEYCLOAK_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: magnet-keycloak-admin
+                  key: KEYCLOAK_ADMIN
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: magnet-keycloak-admin
+                  key: KEYCLOAK_ADMIN_PASSWORD
+          securityContext:
+            {{- include "magnet.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ $name }}
+            defaultMode: 0555
+{{- end }}

@@ -36,7 +36,35 @@ means no admins; installs that never set it keep booting.
 1. Hook ExternalSecrets (weight -20)
 2. `db-bootstrap` Job (weight -10)
 3. `migrate` Job (weight 0)
-4. Post-delete uninstall cleanup (ServiceAccount/Role/RoleBinding weight -5, Job weight 0)
+4. `keycloak-realm-security` Job (post-install,post-upgrade, only with `keycloak.enabled`): applies the realm lockout and password policy to an existing realm (see below)
+5. Post-delete uninstall cleanup (ServiceAccount/Role/RoleBinding weight -5, Job weight 0)
+
+## Realm security hook
+
+Keycloak's `--import-realm` skips a realm that already exists, so the brute-force lockout and password
+policy in `infra/keycloak/magnet-realm.json` would reach fresh installs only. With `keycloak.enabled`
+and `realmSecurity.enabled` (both default true) a post-install/post-upgrade hook Job
+(`<release>-keycloak-realm-security`) runs `infra/keycloak-upgrade/apply-realm-security.sh` through
+`apply-realm-security-retry.sh` (copies under `files/keycloak`, kept byte-identical by a test). It uses
+the Keycloak image (`realmSecurity.image`, same tag as `keycloak.image.tag`), reaches Keycloak at
+`http://keycloak-http/auth` and reads the admin credentials from the `magnet-keycloak-admin` Secret as
+environment variables, never as arguments.
+
+- Exit 1 (Keycloak not ready yet, realm not found) is retried for about 10 minutes.
+- Exit 3 (the realm is stricter than the script's values) and 4 (the realm's values cannot be read)
+  change nothing and fail the Job, and so the install/upgrade. The failed Job is kept: read its logs with
+  `kubectl logs job/<release>-keycloak-realm-security -n <namespace>`.
+- A wrong `magnet-keycloak-admin` credential most likely also exits 1, so the Job retries it up to 120
+  times (failed master-realm logins). If brute-force protection is on for the master realm, fix the
+  Secret first.
+- The Job sends the admin password to `http://keycloak-http/auth` over the pod network in plain HTTP.
+  Use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the script
+  inside the Keycloak pod instead.
+- The Job can retry for about 10 minutes (`activeDeadlineSeconds` 900) but `helm install/upgrade` waits
+  5 minutes for a hook by default: pass `--timeout 15m` on a slow first install. With `--atomic`, a
+  refused realm (exit 3) rolls the upgrade back.
+- To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
+  the hook, set `realmSecurity.enabled=false`.
 
 ## Cleanup
 

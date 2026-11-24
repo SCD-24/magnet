@@ -32,6 +32,15 @@
         "image": { "$ref": "#/definitions/image" }
       }
     },
+    "realmSecurity": {
+      "type": "object",
+      "required": ["enabled", "image"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/definitions/image" }
+      }
+    },
     "dbBootstrap": {
       "type": "object",
       "required": ["enabled"],

@@ -210,6 +210,28 @@ services:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:8080:8080'
     restart: '${MAGNET_RESTART_POLICY:-no}'
 
+  # One-shot (#823): applies the realm lockout and password policy to an EXISTING `magnet` realm on
+  # every `up` (`--import-realm` skips a realm that already exists). It retries while Keycloak is
+  # still starting, then runs infra/keycloak-upgrade/apply-realm-security.sh. Exit 3 (the realm is
+  # stricter than the script's values) and 4 (the realm cannot be read) change nothing and leave this
+  # service failed: `docker compose ps -a` shows it and `up --wait` fails. Set KC_ALLOW_WEAKER=1 in .env
+  # only to accept a deliberate weakening. The admin password is passed as an environment variable,
+  # never as an argument. No other service waits for it.
+  keycloak-realm-security:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ['/bin/sh', '/upgrade/apply-realm-security-retry.sh']
+    volumes:
+      - ./infra/keycloak-upgrade:/upgrade:ro
+    depends_on:
+      keycloak:
+        condition: service_started
+    environment:
+      KC_URL: http://keycloak:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?set in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
+      KC_ALLOW_WEAKER: ${KC_ALLOW_WEAKER:-}
+    restart: 'no'
+
   # Persistent (file-storage) Vault, not dev mode: secrets such as users' provider API keys survive
   # `docker compose down`/`up` and restarts. entrypoint.sh auto-unseals it with the key vault-init
   # stored on the vault-init-data volume. Only `down -v` wipes the data.

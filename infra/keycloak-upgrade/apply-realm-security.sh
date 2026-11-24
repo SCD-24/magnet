@@ -14,6 +14,8 @@
 # the values anyway. If the current realm cannot be read (kcadm output that is empty, one line, or an
 # error text, so `bruteForceProtected` is neither true nor false), it changes nothing and exits 4.
 #
+# Docker Compose (service keycloak-realm-security) and Helm (post-install,post-upgrade hook Job) run this
+# automatically through apply-realm-security-retry.sh (#823). To run it by hand:
 # Compose (from the repo root):
 #   docker compose exec -T keycloak sh -s < infra/keycloak-upgrade/apply-realm-security.sh
 # Helm (admin credentials come from the magnet-keycloak-admin secret, already in the pod env):
