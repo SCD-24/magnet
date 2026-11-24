@@ -22,6 +22,10 @@ Agent VMs share no workspace: each agent has its own home and checkout, and anot
 5. **Say what was run.** A PR body lists the checks that actually ran, with counts, and the checks that did not run (for example no Docker or Postgres on the VM, `pnpm audit` blocked) under a "Not verified" heading. Do not write "reviewed" or "tested" for something that was only partly covered (for example one theme of two).
 6. **Check-ins stay quiet.** Answer a keep-awake check-in silently unless something changed; do not send the user a status message for "nothing new".
 
+## Attribution
+
+All agents push through one shared GitHub account, so the author of a commit does not say who wrote it. A commit made by an agent carries an `Agent: <handle>` trailer (for example `Agent: dev-mag`) in the last paragraph of its message, and a PR body carries the matching `Agent:` line from the PR template (`human` when a person wrote the change). The trailer is a convention for now: nothing sets or checks it automatically.
+
 ## Merge rules
 
 GitHub Actions is off, so the local gate is the only gate; see [merge gate](merge-gate.md).
