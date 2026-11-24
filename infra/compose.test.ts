@@ -677,6 +677,9 @@ describe('docker-compose.yml', () => {
     expect(init?.depends_on).toContain('vault');
     expect(init?.restart).toBe('no');
     expect(init?.volumes).toContain('./infra/vault/init.sh:/vault/init.sh:ro');
+    expect(init?.volumes).toContain(
+      './infra/vault/magnet-services.hcl:/vault/magnet-services.hcl:ro',
+    );
     expect(init?.volumes).toContain('vault-init-data:/vault/init');
     expect(envEntries(init as Service)).toContainEqual([
       'VAULT_DEV_ROOT_TOKEN',

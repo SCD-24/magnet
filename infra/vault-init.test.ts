@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const read = (rel: string): string => readFileSync(path(rel), 'utf8');
 const INIT = path('./vault/init.sh');
+const POLICY = path('./vault/magnet-services.hcl');
 const ENTRYPOINT = path('./vault/entrypoint.sh');
 
 const ROOT = 'hvs.fake-root';
@@ -58,9 +59,30 @@ case "$1 $2" in
   "secrets list")
     if [ -f "$d/kv" ]; then printf '{"secret/": {"type": "kv"}, "sys/": {}}\\n'; else printf '{"sys/": {}}\\n'; fi ;;
   "secrets enable") touch "$d/kv" ;;
-  "token lookup") grep -qx "$3" "$d/tokens" 2>/dev/null || exit 2 ;;
+  "policy write")
+    [ -s "$4" ] || { echo "no policy file" >&2; exit 2; }
+    cp "$4" "$d/policy.$3" ;;
+  "token lookup")
+    for a in "$@"; do id="$a"; done
+    grep -qx "$id" "$d/tokens" 2>/dev/null || exit 2
+    case " $* " in *" -format=json "*)
+      [ -f "$d/garbage" ] && { echo 'not json'; exit 0; }
+      pols="$(cat "$d/pol.$id" | sed 's/,/,\\n      /g')"
+      ids="$(cat "$d/idpol.$id" 2>/dev/null || true)"
+      printf '{\\n  "data": {\\n    "id": "%s",\\n    "identity_policies": [%s],\\n    "policies": [\\n      %s\\n    ]\\n  }\\n}\\n' "$id" "$ids" "$pols" ;;
+    esac ;;
+  "token revoke")
+    [ -f "$d/revoke-fails" ] && { echo "revoke failed" >&2; exit 2; }
+    grep -vx "$3" "$d/tokens" > "$d/tokens.new" || true
+    mv "$d/tokens.new" "$d/tokens"; rm -f "$d/pol.$3" ;;
   "token create")
-    for a in "$@"; do case "$a" in -id=*) echo "\${a#-id=}" >> "$d/tokens" ;; esac; done ;;
+    q='"'; pols='"default"'
+    for a in "$@"; do case "$a" in
+      -id=*) id="\${a#-id=}" ;;
+      -policy=*) [ "\${a#-policy=}" = default ] || pols="$pols,$q\${a#-policy=}$q" ;;
+    esac; done
+    echo "$id" >> "$d/tokens"
+    echo "$pols" > "$d/pol.$id" ;;
   *) echo "unexpected: $*" >&2; exit 3 ;;
 esac
 `;
@@ -94,6 +116,7 @@ beforeEach(() => {
     FAKE_VAULT_DIR: state,
     VAULT_INIT_DIR: initDir,
     VAULT_DEV_ROOT_TOKEN: DEV_TOKEN,
+    VAULT_POLICY_FILE: POLICY,
     VAULT_INIT_TRIES: '3',
     VAULT_INIT_SLEEP: '0',
   };
@@ -111,6 +134,12 @@ describe('infra/vault/init.sh', () => {
     expect(readFileSync(join(initDir, 'root-token'), 'utf8').trim()).toBe(ROOT);
     expect(existsSync(join(state, 'kv'))).toBe(true);
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim()).toBe(DEV_TOKEN);
+    expect(readFileSync(join(state, 'policy.magnet-services'), 'utf8')).toBe(
+      read('./vault/magnet-services.hcl'),
+    );
+    expect(readFileSync(join(state, `pol.${DEV_TOKEN}`), 'utf8').trim()).toBe(
+      '"default","magnet-services"',
+    );
     expect(calls().filter((c) => c.startsWith('operator init'))).toHaveLength(1);
   });
 
@@ -125,6 +154,7 @@ describe('infra/vault/init.sh', () => {
     expect(after.some((c) => c.startsWith('operator unseal'))).toBe(true);
     expect(after.some((c) => c.startsWith('secrets enable'))).toBe(false);
     expect(after.some((c) => c.startsWith('token create'))).toBe(false);
+    expect(after.some((c) => c.startsWith('token revoke'))).toBe(false);
     expect(existsSync(join(state, 'unsealed'))).toBe(true);
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([DEV_TOKEN]);
   });
@@ -139,12 +169,108 @@ describe('infra/vault/init.sh', () => {
     ]);
   });
 
-  it('creates the dev token as an orphan root-policy token with the configured id', () => {
+  it('creates the services token as an orphan with the configured id and only the magnet-services policy', () => {
     run(INIT);
-    const create = calls().find((c) => c.startsWith('token create')) ?? '';
-    expect(create).toContain(`-id=${DEV_TOKEN}`);
-    expect(create).toContain('-policy=root');
-    expect(create).toContain('-orphan');
+    const creates = calls().filter((c) => c.startsWith('token create'));
+    expect(creates).toHaveLength(1);
+    expect(creates[0]).toContain(`-id=${DEV_TOKEN}`);
+    expect(creates[0]).toContain('-policy=magnet-services');
+    expect(creates[0]).not.toContain('-policy=root');
+    expect(creates[0]).toContain('-orphan');
+    expect(calls().some((c) => c.startsWith('policy write magnet-services '))).toBe(true);
+    expect(calls().some((c) => c.startsWith('token revoke'))).toBe(false);
+  });
+
+  it('upgrade: revokes an existing root-policy token with the configured id and recreates it scoped', () => {
+    expect(run(INIT).status).toBe(0);
+    // An install from before #819: same id, root policy.
+    writeFileSync(join(state, `pol.${DEV_TOKEN}`), '"root"\n');
+    const before = calls().length;
+    const res = run(INIT);
+    expect(res.status, res.stderr).toBe(0);
+    const after = calls().slice(before);
+    const revoke = after.findIndex((c) => c === `token revoke ${DEV_TOKEN}`);
+    const create = after.findIndex((c) => c.startsWith('token create'));
+    expect(revoke).toBeGreaterThanOrEqual(0);
+    expect(create).toBeGreaterThan(revoke);
+    expect(after[create]).toContain('-policy=magnet-services');
+    expect(after[create]).not.toContain('-policy=root');
+    expect(readFileSync(join(state, `pol.${DEV_TOKEN}`), 'utf8').trim()).toBe(
+      '"default","magnet-services"',
+    );
+    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([DEV_TOKEN]);
+  });
+
+  it('upgrade: a token with magnet-services plus any extra policy is revoked too', () => {
+    expect(run(INIT).status).toBe(0);
+    writeFileSync(join(state, `pol.${DEV_TOKEN}`), '"default","magnet-services","admin"\n');
+    expect(run(INIT).status).toBe(0);
+    expect(readFileSync(join(state, `pol.${DEV_TOKEN}`), 'utf8').trim()).toBe(
+      '"default","magnet-services"',
+    );
+  });
+
+  it('a second run after the upgrade changes nothing', () => {
+    expect(run(INIT).status).toBe(0);
+    writeFileSync(join(state, `pol.${DEV_TOKEN}`), '"root"\n');
+    expect(run(INIT).status).toBe(0);
+    const before = calls().length;
+    const res = run(INIT);
+    expect(res.status, res.stderr).toBe(0);
+    const after = calls().slice(before);
+    expect(after.some((c) => c.startsWith('token revoke'))).toBe(false);
+    expect(after.some((c) => c.startsWith('token create'))).toBe(false);
+  });
+
+  it('upgrade: a token with extra identity policies is revoked too', () => {
+    expect(run(INIT).status).toBe(0);
+    writeFileSync(join(state, `idpol.${DEV_TOKEN}`), '"root"');
+    const before = calls().length;
+    expect(run(INIT).status).toBe(0);
+    expect(calls().slice(before)).toContain(`token revoke ${DEV_TOKEN}`);
+  });
+
+  it('fails closed: an unreadable token lookup revokes and recreates the token', () => {
+    expect(run(INIT).status).toBe(0);
+    writeFileSync(join(state, 'garbage'), '');
+    const before = calls().length;
+    const res = run(INIT);
+    expect(res.status, res.stderr).toBe(0);
+    const after = calls().slice(before);
+    expect(after).toContain(`token revoke ${DEV_TOKEN}`);
+    expect(after.some((c) => c.startsWith('token create'))).toBe(true);
+  });
+
+  it('fails (non-zero) when revoking the old token fails, and does not create a new one', () => {
+    expect(run(INIT).status).toBe(0);
+    writeFileSync(join(state, `pol.${DEV_TOKEN}`), '"root"\n');
+    writeFileSync(join(state, 'revoke-fails'), '');
+    const before = calls().length;
+    const res = run(INIT);
+    expect(res.status).not.toBe(0);
+    expect(
+      calls()
+        .slice(before)
+        .some((c) => c.startsWith('token create')),
+    ).toBe(false);
+  });
+
+  it('refuses to use the Vault initial root token as the services token, changing nothing', () => {
+    expect(run(INIT).status).toBe(0);
+    const before = calls().length;
+    const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: ROOT });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('initial root token');
+    const after = calls().slice(before);
+    expect(after.some((c) => c.startsWith('token revoke'))).toBe(false);
+    expect(after.some((c) => c.startsWith('token create'))).toBe(false);
+  });
+
+  it('fails when the policy file is missing, before touching tokens', () => {
+    const res = run(INIT, { VAULT_POLICY_FILE: join(work, 'nope.hcl') });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('policy file');
+    expect(calls().some((c) => c.startsWith('token create'))).toBe(false);
   });
 
   it('fails with a reset hint when Vault is initialised but the key volume is gone', () => {
@@ -202,6 +328,32 @@ describe('vault scripts and config', () => {
     for (const script of [INIT, ENTRYPOINT]) {
       const res = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
       expect(res.status, `${script}: ${res.stderr}`).toBe(0);
+    }
+  });
+
+  it('magnet-services.hcl grants only secret/{data,metadata}/users/* and no sys/, auth/ or sudo', () => {
+    const hcl = read('./vault/magnet-services.hcl');
+    const code = hcl
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    const paths = [...code.matchAll(/path\s+"([^"]+)"/g)].map((m) => m[1]);
+    expect(paths.sort()).toEqual(['secret/data/users/*', 'secret/metadata/users/*']);
+    expect(code).not.toMatch(/sys\/|auth\/|sudo|root/);
+    for (const m of code.matchAll(/capabilities\s*=\s*\[([^\]]*)\]/g)) {
+      for (const cap of (m[1] ?? '').split(',').map((c) => c.trim().replace(/"/g, ''))) {
+        expect(['create', 'read', 'update', 'delete', 'list']).toContain(cap);
+      }
+    }
+  });
+
+  it('no script or compose file hands out a root-policy token', () => {
+    for (const rel of [
+      './vault/init.sh',
+      '../docker-compose.yml',
+      '../deploy/compose/services.generated.yml',
+    ]) {
+      expect(read(rel), rel).not.toMatch(/-policy[= ]['"]?root\b/);
     }
   });
 

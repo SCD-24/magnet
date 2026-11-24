@@ -261,7 +261,8 @@ services:
     restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # One-shot: initialises Vault on first boot, makes sure it is unsealed, enables KV v2 at secret/
-  # and creates the VAULT_DEV_ROOT_TOKEN token. Safe on every `up`; services that use Vault wait
+  # and creates the VAULT_DEV_ROOT_TOKEN services token with the scoped magnet-services policy (not
+  # root; an older root-policy token is revoked and recreated). Safe on every `up`; services that use Vault wait
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
     image: hashicorp/vault:2.2.2
@@ -273,6 +274,7 @@ services:
       VAULT_DEV_ROOT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
     volumes:
       - ./infra/vault/init.sh:/vault/init.sh:ro
+      - ./infra/vault/magnet-services.hcl:/vault/magnet-services.hcl:ro
       - vault-init-data:/vault/init
     depends_on:
       - vault

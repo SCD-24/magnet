@@ -5,10 +5,13 @@
 #      initial root token on the `vault-init-data` volume (read by infra/vault/entrypoint.sh).
 #   2. Make sure Vault is unsealed.
 #   3. Enable the KV v2 engine at `secret/` (where platform-api stores provider keys).
-#   4. Make sure a root-policy token with the id $VAULT_DEV_ROOT_TOKEN exists, so services
-#      configured with that .env value keep working across restarts.
+#   4. Write the `magnet-services` policy (infra/vault/magnet-services.hcl: only secret/*/users/*,
+#      no sys/, auth/ or sudo) and make sure a token with the id $VAULT_DEV_ROOT_TOKEN and exactly
+#      that policy exists, so services configured with that .env value keep working across
+#      restarts. A token with that id that has any other policy (an install from before #819 has a
+#      root-policy one) is revoked and recreated, so the fix also reaches existing installs.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
-# Overrides (tests): VAULT_ADDR, VAULT_INIT_DIR, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
+# Overrides (tests): VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
 set -eu
 
 : "${VAULT_DEV_ROOT_TOKEN:?VAULT_DEV_ROOT_TOKEN is required}"
@@ -18,6 +21,7 @@ tries="${VAULT_INIT_TRIES:-60}"
 pause="${VAULT_INIT_SLEEP:-2}"
 key_file="$dir/unseal-key"
 token_file="$dir/root-token"
+policy_file="${VAULT_POLICY_FILE:-/vault/magnet-services.hcl}"
 
 # `vault status` exits 0 (unsealed), 2 (sealed or uninitialised) or 1 (unreachable).
 status_code() {
@@ -81,10 +85,42 @@ if ! vault secrets list -format=json | grep -q '"secret/"'; then
   vault secrets enable -path=secret -version=2 kv >/dev/null
 fi
 
+# The services token is revoked below when it has more than the scoped policy. If .env sets it to the
+# initial root token itself, that would revoke the token this script runs with and lock Vault.
+if [ "$VAULT_DEV_ROOT_TOKEN" = "$VAULT_TOKEN" ]; then
+  echo "vault-init: VAULT_DEV_ROOT_TOKEN equals the Vault initial root token ($token_file)." >&2
+  echo "vault-init: set VAULT_DEV_ROOT_TOKEN in .env to a different random string; nothing was changed." >&2
+  exit 1
+fi
+
+if [ ! -s "$policy_file" ]; then
+  echo "vault-init: policy file $policy_file is missing" >&2
+  exit 1
+fi
+vault policy write magnet-services "$policy_file" >/dev/null
+
+# True when the token exists and its policies and identity policies are only the default and
+# magnet-services ones. An unreadable lookup or an empty policy list counts as "not scoped", so it
+# fails closed.
+token_is_scoped() {
+  out="$(vault token lookup -format=json "$VAULT_DEV_ROOT_TOKEN" 2>/dev/null)" || return 1
+  flat="$(printf '%s' "$out" | tr -d ' \t\r\n')"
+  list="$(printf '%s' "$flat" | sed -n 's/.*"policies":\[\([^]]*\)\].*/\1/p')"
+  [ -n "$list" ] || return 1
+  idlist="$(printf '%s' "$flat" | sed -n 's/.*"identity_policies":\[\([^]]*\)\].*/\1/p')"
+  extra="$(printf '%s,%s\n' "$list" "$idlist" | tr ',' '\n' | grep -v -e '^$' -e '^"default"$' -e '^"magnet-services"$' || true)"
+  [ -z "$extra" ]
+}
+
+if vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1 && ! token_is_scoped; then
+  echo "vault-init: revoking the services token: it has more than the magnet-services policy"
+  vault token revoke "$VAULT_DEV_ROOT_TOKEN" >/dev/null
+fi
+
 if ! vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1; then
-  echo "vault-init: creating the dev root token"
-  vault token create -id="$VAULT_DEV_ROOT_TOKEN" -policy=root -orphan -ttl=87600h \
-    -display-name=dev-root >/dev/null
+  echo "vault-init: creating the services token with the magnet-services policy"
+  vault token create -id="$VAULT_DEV_ROOT_TOKEN" -policy=magnet-services -orphan -ttl=87600h \
+    -display-name=magnet-services >/dev/null
 fi
 
 echo "vault-init: vault is initialised, unsealed and ready"
