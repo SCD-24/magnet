@@ -109,6 +109,19 @@ releases of 43-53 chars can get different object names on `helm upgrade`. Delete
 ExternalSecrets/Secrets (and any leftover hook Jobs) after upgrading, or use a release name of at
 most 42 chars, which never truncates.
 
+## Upgrading an existing release: NULL-action grants (#832, #837)
+
+Since #832 a non-deny grant with a NULL `actions` list blocks every action of its tool
+(`action_not_granted`). Before policy-guard serves traffic on an existing database (and after any
+restore of an older backup), run `infra/policy-upgrade/check-null-grant-actions.sql` as the Postgres
+admin role, after the migrator Job: `psql -X -v ON_ERROR_STOP=1 -d magnet -f infra/policy-upgrade/check-null-grant-actions.sql`
+(admin login in `PGHOST`/`PGUSER`, password from `~/.pgpass`, `PGSSLMODE=verify-full` for a remote
+server). It only reads. Exit 0 means the upgrade may proceed; otherwise it lists the tools to fix.
+The chart does not run it for you. At run time the Guard logs a `WARN` record with
+`event: "policy.grant_actions_null"` (at most one per minute per pod); route that event to your
+alerting. The chart ships no log or alert pipeline. Details:
+`services/policy-guard/README.md#grants-without-an-action-list`.
+
 ## Destination gate
 
 Helm installs run the Policy Guard with `GATE_MODE=enforce` and the Egress Proxy with
@@ -136,6 +149,7 @@ Docker Compose enforces the same way by default.
 
 Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE_MODE` and
 `services.egress-proxy.env.EGRESS_VM_GATE_MODE` to the same mode (`shadow`, or `off`) and upgrade.
+In production (`NODE_ENV=production`, set by the saas and self-host overlays) the Guard also refuses to start with `GATE_MODE` `off` unless `GATE_MODE_ALLOW_OFF` is exactly `1` in the same overlay (`services.policy-guard.env`); `shadow` needs nothing extra.
 Override both. Production (`NODE_ENV=production` on the proxy in the saas and self-host overlays)
 refuses to start when the VM gate is `off` and `GUARD_URL` is set and non-empty, whatever
 `EGRESS_VM_GATE_ALLOW_OFF` says. The chart sets `GUARD_URL` for the proxy, so use `shadow` for a

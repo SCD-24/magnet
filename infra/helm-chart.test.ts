@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
@@ -316,6 +316,18 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(worker.ROUTINES_API_TLS_CERT).toBe('/var/run/magnet/tls/tls.crt');
     expect(worker.ROUTINES_API_TLS_KEY).toBe('/var/run/magnet/tls/tls.key');
     expect(worker.ROUTINES_API_TLS_CA).toBe('/var/run/magnet/tls/bundle.pem');
+  });
+
+  it('documents the NULL-action grant check and the production GATE_MODE=off opt-in (#837, #905)', () => {
+    for (const file of ['README.md', 'templates/NOTES.txt']) {
+      const text = read(file);
+      expect(text, file).toContain('check-null-grant-actions.sql');
+      expect(text, file).toContain('policy.grant_actions_null');
+      expect(text, file).toContain('GATE_MODE_ALLOW_OFF');
+    }
+    expect(
+      existsSync(join(chart, '../../../infra/policy-upgrade/check-null-grant-actions.sql')),
+    ).toBe(true);
   });
 
   it('rejects an overlay that still sets insecureDevAuth', () => {

@@ -49,11 +49,18 @@ EGRESS_VM_GATE_MODE=enforce. GATE_MODE applies to every tool call, not only VM e
 connector or HTTP call to a host outside the user's allow list asks for approval. Seed that
 allow list (and EGRESS_VM_SYSTEM_ALLOWLIST for package mirrors) before relying on unattended
 runs. To roll back, upgrade with both services overridden together (GATE_MODE=shadow and the
-same EGRESS_VM_GATE_MODE). Production refuses an off VM gate while the proxy has a Guard URL
+same EGRESS_VM_GATE_MODE). Production also refuses GATE_MODE=off unless GATE_MODE_ALLOW_OFF=1 is set
+on the Guard. Production refuses an off VM gate while the proxy has a Guard URL
 (the chart sets it), whatever EGRESS_VM_GATE_ALLOW_OFF says. To hide the feature, set the shared
 NATIVE_DEVELOPMENT flag off for the four services that read it; the registry and proxy keep their
 safeguards, as they have no flag. To run the gate in off, remove the Guard URL from the proxy too;
 that proxy then has no dev rules. See the chart README.
+
+UPGRADING an existing database: after the migrator Job and before policy-guard serves traffic, run
+infra/policy-upgrade/check-null-grant-actions.sql as the Postgres admin role (psql -X -v
+ON_ERROR_STOP=1 -d magnet -f ...). A non-zero exit lists tools whose grants have no action list;
+every action of those tools is blocked until they are fixed. The chart does not run it. Alert on
+policy-guard log records with event "policy.grant_actions_null". See the chart README.
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
 their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade
