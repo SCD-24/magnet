@@ -226,3 +226,15 @@ describe('configSchema', () => {
     expect(res.success).toBe(true);
   });
 });
+
+describe('Temporal client mTLS config (#906)', () => {
+  it('accepts all three TEMPORAL_TLS_* files or none, refuses a partial set', () => {
+    const all = { TEMPORAL_TLS_CERT: 'c', TEMPORAL_TLS_KEY: 'k', TEMPORAL_TLS_CA: 'a' };
+    expect(configSchema.safeParse({}).success).toBe(true);
+    expect(configSchema.safeParse(all).success).toBe(true);
+    expect(configSchema.safeParse({ TEMPORAL_TLS_CERT: 'c', TEMPORAL_TLS_KEY: 'k' }).success).toBe(
+      false,
+    );
+    expect(configSchema.safeParse({ TEMPORAL_TLS_SERVER_NAME: 'x' }).success).toBe(false);
+  });
+});

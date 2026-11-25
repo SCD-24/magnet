@@ -9,6 +9,7 @@ import {
   loadConfig,
   runAsMain,
   startHealthServer,
+  temporalConnectOptions,
 } from '@magnet/service-kit';
 import type { GrpcTlsOptions, HealthServer, Logger } from '@magnet/service-kit';
 import { readFileSync } from 'node:fs';
@@ -218,7 +219,7 @@ async function startWorker(
   let worker: Worker;
   try {
     guard = guardResolver(config, logger);
-    connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
+    connection = await NativeConnection.connect(temporalConnectOptions(config));
     worker = await createWorker(config, pool, gateway, connection, logger, guard.resolve);
   } catch (err) {
     guard.close();

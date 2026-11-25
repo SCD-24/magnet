@@ -62,12 +62,27 @@ networkPolicy:
       - 'policy-guard'
     extraIngress: []
     extraInternalIngress: []
+temporalTls:
+  enabled: false
+  allowPlaintext: false
+  serverName: ''
 temporal:
   enabled: true
   externalAddress: ''
   fullnameOverride: 'temporal'
   server:
     replicaCount: 1
+    tls:
+      internode:
+        enabled: false
+        secretName: 'magnet-temporal-internode-tls'
+        serverName: 'temporal-internode'
+        requireClientAuth: true
+      frontend:
+        enabled: false
+        secretName: 'magnet-temporal-frontend-tls'
+        serverName: 'temporal-frontend'
+        requireClientAuth: true
     config:
       persistence:
         datastores:

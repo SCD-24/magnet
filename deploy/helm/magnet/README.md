@@ -52,9 +52,44 @@ networkPolicy:
     extraInternalIngress: *prom
 ```
 
+## Temporal frontend mTLS (client certificates)
+
+`temporalTls.enabled=true` (set by `values-selfhost.yaml` and `values-saas.yaml`; off in the dev defaults and the kind
+overlay) makes the in-cluster Temporal frontend require a client certificate and makes every Temporal client present
+one (#906):
+
+- **Server:** the overlays turn on `temporal.server.tls.frontend` and `.internode` (subchart 1.8.0, `requireClientAuth: true`).
+  The chart creates the two ExternalSecrets `magnet-temporal-frontend-tls` and `magnet-temporal-internode-tls` from
+  the Vault paths `magnet/temporal/frontend-tls` and `magnet/temporal/internode-tls`, each with `tls.crt`, `tls.key`
+  and `ca.crt`. **You must create these in Vault** (issue both from a CA the other trusts; the frontend certificate
+  needs the SAN `temporal-frontend` (`temporal.server.tls.frontend.serverName`), the internode one `temporal-internode`;
+  the internode certificate must be valid for `clientAuth` and `serverAuth`).
+- **Clients:** agent-runtime, agent-worker, task-scheduler and policy-guard get `TEMPORAL_TLS_CERT`, `TEMPORAL_TLS_KEY`,
+  `TEMPORAL_TLS_CA` (their own `<svc>-tls` mTLS files) and `TEMPORAL_TLS_SERVER_NAME`. The frontend must trust the CA
+  that issued the service certificates: put that CA (`bundle.pem` of the services) into the `ca.crt` of
+  `magnet/temporal/frontend-tls`, together with the CA that issued the frontend certificate itself (the chart's own
+  admin pods present the frontend certificate as their client certificate). Services read the files at start-up; an unreadable file stops the service, it never
+  falls back to plaintext.
+- **Trust model (read this):** there is no authorizer yet, so every certificate that chains to the frontend's `ca.crt`
+  is a full Temporal client with namespace-wide rights, and the same `ca.crt` verifies the frontend itself. If you
+  put the shared service CA there, any service certificate from it (not only the four clients) is a Temporal admin
+  client, and a service certificate with the SAN `temporal-frontend` would pass as the frontend. Prefer an issuer
+  that only signs the four Temporal clients, and a separate CA for the frontend certificate. In-cluster, the
+  frontend NetworkPolicy limits who can reach port 7233; with `temporal.externalAddress` there is no such policy
+  and you must restrict the network yourself.
+- **Production refuses plaintext:** a service with `NODE_ENV=production` and a `TEMPORAL_ADDRESS` fails the render
+  unless `temporalTls.enabled=true` (the check looks at each service's `NODE_ENV`, as for #905); with the in-cluster
+  Temporal the render also needs frontend and internode TLS with `requireClientAuth`, no `temporal.server.config.tls`
+  override (it can undo them) and the NetworkPolicy. An empty `TEMPORAL_TLS_*` env or a Temporal client without an
+  `mtls` block fails the render. The services themselves also refuse a partial `TEMPORAL_TLS_*` set. `temporalTls.allowPlaintext=true` is the explicit opt-out.
+  With an external Temporal (`temporal.externalAddress`) the clients still send the certificate; the external
+  server's TLS is yours to configure.
+- Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
+  Docker Compose (plaintext, dev), an authorizer/claim mapper and a payload codec (later slices of #906).
+
 It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's
-default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and mTLS/authorisation on the
-frontend (later slices of #906). The Temporal UI (`temporal.web.enabled`, off by default) is a Temporal subchart pod, so
+default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and authorisation on the
+frontend (later slices of #906; see the mTLS section above). The Temporal UI (`temporal.web.enabled`, off by default) is a Temporal subchart pod, so
 it is allowed to reach the frontend, and the policies do not restrict who can reach the UI itself: keep it off or
 restrict it separately (it has no authentication by default). `extraIngress` items must have a `from` (the schema
 requires it; a rule without one would open the frontend to everything).

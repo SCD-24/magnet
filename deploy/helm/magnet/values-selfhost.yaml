@@ -7,10 +7,20 @@ dbBootstrap:
 ingress:
   enabled: false
 
+# Temporal frontend mTLS (#906): client certificates required, every client presents one. The Vault paths
+# magnet/temporal/frontend-tls and magnet/temporal/internode-tls must exist (see the chart README).
+temporalTls:
+  enabled: true
+
 temporal:
   enabled: true
   server:
     replicaCount: 1
+    tls:
+      internode:
+        enabled: true
+      frontend:
+        enabled: true
     config:
       persistence:
         datastores:

@@ -2,7 +2,7 @@ import { createPool } from '@magnet/db';
 import { ChannelLinks } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { RuntimeActivities } from '@magnet/runtime-contracts';
-import { checkPeerUrls, createGrpcClient } from '@magnet/service-kit';
+import { checkPeerUrls, createGrpcClient, temporalConnectOptions } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { Context } from '@temporalio/activity';
 import { Client, Connection } from '@temporalio/client';
@@ -88,7 +88,7 @@ async function startWorker(
   config: RuntimeConfig,
   activities: RuntimeActivities & DeliveryActivities,
 ): Promise<{ connection: NativeConnection; worker: Worker }> {
-  const connection = await NativeConnection.connect({ address: config.TEMPORAL_ADDRESS });
+  const connection = await NativeConnection.connect(temporalConnectOptions(config));
   const entry = workflowsPath();
   const worker = await Worker.create({
     connection,
@@ -104,7 +104,7 @@ async function startWorker(
 async function connectClient(
   config: RuntimeConfig,
 ): Promise<{ clientConn: Connection; temporal: Client }> {
-  const clientConn = await Connection.connect({ address: config.TEMPORAL_ADDRESS });
+  const clientConn = await Connection.connect(temporalConnectOptions(config));
   const temporal = new Client({ connection: clientConn, namespace: config.TEMPORAL_NAMESPACE });
   return { clientConn, temporal };
 }

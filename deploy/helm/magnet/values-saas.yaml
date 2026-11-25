@@ -12,12 +12,22 @@ ingress:
     enabled: true
     secretName: magnet-tls
 
+# Temporal frontend mTLS (#906): client certificates required, every client presents one. The Vault paths
+# magnet/temporal/frontend-tls and magnet/temporal/internode-tls must exist (see the chart README).
+temporalTls:
+  enabled: true
+
 temporal:
   enabled: true
   # Set to use an external Temporal frontend instead of the in-cluster subchart address.
   externalAddress: ''
   server:
     replicaCount: 2
+    tls:
+      internode:
+        enabled: true
+      frontend:
+        enabled: true
 
 keycloak:
   enabled: true

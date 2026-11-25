@@ -18,6 +18,16 @@ export {
   invalidArgument,
 } from './grpc.js';
 export type { GrpcServer, GrpcServerOptions, GrpcTlsOptions } from './grpc.js';
+/** Temporal client mTLS (#906): TEMPORAL_TLS_* env schema, refinement and file reader. */
+export {
+  TEMPORAL_TLS_KEYS,
+  temporalTlsShape,
+  partialTemporalTls,
+  refineTemporalTls,
+  readTemporalTls,
+  temporalConnectOptions,
+} from './temporal-tls.js';
+export type { TemporalTlsConfig, TemporalTlsOptions } from './temporal-tls.js';
 /** Service entrypoint helpers: run-as-main with graceful shutdown, and startup-failure cleanup. */
 export { runAsMain, cleanupThenThrow } from './main.js';
 /** HTTP server with /healthz plus JSON/CORS helpers. */

@@ -8,6 +8,7 @@ import {
   readGrpcTls,
   runAsMain,
   startHealthServer,
+  temporalConnectOptions,
 } from '@magnet/service-kit';
 import type { HealthServer, Logger } from '@magnet/service-kit';
 import { Client, Connection } from '@temporalio/client';
@@ -105,7 +106,7 @@ async function startScheduler(
   const pool = createPool(config.DATABASE_URL);
   let connection: Connection | undefined;
   try {
-    connection = await Connection.connect({ address: config.TEMPORAL_ADDRESS });
+    connection = await Connection.connect(temporalConnectOptions(config));
     const temporal = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE });
     const deps = fireDeps(config, { pool, temporal, logger });
     const loops = buildLoops(config, deps, registryClient(config));

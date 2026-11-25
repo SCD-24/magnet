@@ -112,6 +112,19 @@ networkPolicy:
     extraIngress: []
     extraInternalIngress: []
 
+# Temporal client mTLS (#906). enabled=false (dev, kind, Compose) leaves every Temporal client plaintext. With
+# enabled=true each Temporal client (agent-runtime, agent-worker, task-scheduler, policy-guard) presents its own
+# service certificate (the same <svc>-tls Secret it uses for gRPC mTLS) to the frontend and verifies the frontend
+# certificate against bundle.pem. A service with NODE_ENV=production and a TEMPORAL_ADDRESS refuses to render
+# unless enabled=true (allowPlaintext=true is the explicit opt-out). With the in-cluster Temporal the chart also
+# requires temporal.server.tls (frontend + internode, client auth required) and creates the ExternalSecrets for
+# those two Secrets from Vault (magnet/temporal/frontend-tls, magnet/temporal/internode-tls: tls.crt, tls.key,
+# ca.crt). serverName = the name in the frontend certificate SAN; '' = temporal.server.tls.frontend.serverName.
+temporalTls:
+  enabled: false
+  allowPlaintext: false
+  serverName: ''
+
 # Subchart (go.temporal.io/helm-charts, 1.x) values: sql persistence only (the chart no longer
 # bundles cassandra/elasticsearch/prometheus/grafana/mysql/postgresql, and fails if they are set). The DB password comes from the
 # existingSecret created by the chart's External Secrets (Vault).
@@ -121,6 +134,18 @@ temporal:
   fullnameOverride: temporal
   server:
     replicaCount: 1
+    # TLS is off here (dev); the production overlays enable it together with temporalTls.enabled.
+    tls:
+      internode:
+        enabled: false
+        secretName: magnet-temporal-internode-tls
+        serverName: temporal-internode
+        requireClientAuth: true
+      frontend:
+        enabled: false
+        secretName: magnet-temporal-frontend-tls
+        serverName: temporal-frontend
+        requireClientAuth: true
     config:
       persistence:
         datastores:

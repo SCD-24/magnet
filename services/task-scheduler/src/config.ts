@@ -1,3 +1,4 @@
+import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
 import { z } from 'zod';
 
 /** Default HTTP port for task-scheduler. */
@@ -32,6 +33,7 @@ export const configSchema = z
     REGISTRY_URL: z.string().min(1).optional(),
     TEMPORAL_ADDRESS: z.string().min(1).optional(),
     TEMPORAL_NAMESPACE: z.string().default('default'),
+    ...temporalTlsShape,
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
@@ -42,6 +44,7 @@ export const configSchema = z
     ROUTINE_MAX_RUNS_PER_DAY: intervalMs(DEFAULT_ROUTINE_MAX_RUNS_PER_DAY),
     USER_ROUTINE_MAX_RUNS_PER_DAY: intervalMs(DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY),
   })
+  .superRefine(refineTemporalTls)
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;
     for (const key of SCHEDULER_KEYS) {

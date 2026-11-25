@@ -1,0 +1,50 @@
+{{- /*
+Renders nothing; fails the render for a Temporal TLS setup that cannot work or is unsafe (#906).
+The client side (production service without temporalTls.enabled) is checked per service in
+magnet.env; this file checks the in-cluster Temporal server side against it.
+*/ -}}
+{{- $tt := default dict .Values.temporalTls }}
+{{- if .Values.temporal.enabled }}
+{{- $tls := default dict (dig "server" "tls" nil .Values.temporal) }}
+{{- $fe := default dict $tls.frontend }}
+{{- $in := default dict $tls.internode }}
+{{- if $tt.enabled }}
+{{- if not $fe.enabled }}
+{{- fail "temporalTls.enabled=true needs temporal.server.tls.frontend.enabled=true: the clients present certificates to a frontend that would not ask for them (#906)." }}
+{{- end }}
+{{- if not $fe.requireClientAuth }}
+{{- fail "temporalTls.enabled=true needs temporal.server.tls.frontend.requireClientAuth=true: without it any TLS client is accepted (#906)." }}
+{{- end }}
+{{- if not $in.requireClientAuth }}
+{{- fail "temporalTls.enabled=true needs temporal.server.tls.internode.requireClientAuth=true: history, matching and the internal frontend accept SignalWorkflowExecution, so they must verify client certificates too (#906)." }}
+{{- end }}
+{{- if not (empty (dig "server" "config" "tls" nil .Values.temporal)) }}
+{{- fail "temporal.server.config.tls is set: the subchart merges it over server.tls and it can switch client authentication off or swap the certificates. Use temporal.server.tls.* only while temporalTls.enabled=true (#906)." }}
+{{- end }}
+{{- if not $in.enabled }}
+{{- fail "temporalTls.enabled=true needs temporal.server.tls.internode.enabled=true: the frontend's own history, matching and worker services must present a certificate once client auth is required (#906)." }}
+{{- end }}
+{{- if and .Values.temporal.web .Values.temporal.web.enabled (not (dig "web" "tls" "enabled" false .Values.temporal)) }}
+{{- fail "temporal.web.enabled=true with frontend client auth needs temporal.web.tls.enabled=true (and a secret) or the Web UI cannot connect (#906). Keep temporal.web.enabled=false otherwise." }}
+{{- end }}
+{{- else if $fe.enabled }}
+{{- fail "temporal.server.tls.frontend.enabled=true needs temporalTls.enabled=true: the clients would connect in plaintext to a TLS frontend (#906)." }}
+{{- end }}
+{{- /* A production release must not leave the in-cluster frontend open, whatever the clients do. */ -}}
+{{- $production := false }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (eq (toString (default "" (dig "env" "NODE_ENV" "" $svc))) "production") (ne (toString (default "" (dig "env" "TEMPORAL_ADDRESS" "" $svc))) "") }}
+{{- $production = true }}
+{{- end }}
+{{- end }}
+{{- if and $production (not $tt.allowPlaintext) }}
+{{- if not (and $fe.enabled $fe.requireClientAuth) }}
+{{- fail "production release with the in-cluster Temporal needs temporal.server.tls.frontend.enabled=true and requireClientAuth=true (#906). To accept plaintext deliberately set temporalTls.allowPlaintext=true." }}
+{{- end }}
+{{- $np := default dict .Values.networkPolicy }}
+{{- $tfe := default dict $np.temporalFrontend }}
+{{- if eq (toString $tfe.enabled) "false" }}
+{{- fail "production release with the in-cluster Temporal needs networkPolicy.temporalFrontend.enabled=true (#906). To accept that deliberately set temporalTls.allowPlaintext=true." }}
+{{- end }}
+{{- end }}
+{{- end }}

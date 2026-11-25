@@ -8,10 +8,11 @@ use guard_proto::temporal::api::common::v1::{Payload, Payloads, WorkflowExecutio
 use guard_proto::temporal::api::workflowservice::v1::workflow_service_client::WorkflowServiceClient;
 use guard_proto::temporal::api::workflowservice::v1::SignalWorkflowExecutionRequest;
 use serde_json::json;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 use tonic::Code;
 
 use super::{ClientError, WorkflowSignals};
+use crate::config::TemporalTls;
 
 /// Name of the approval signal (matches `runtime-contracts`).
 pub const SIGNAL_APPROVAL_RESOLVED: &str = "approvalResolved";
@@ -19,6 +20,8 @@ pub const SIGNAL_APPROVAL_RESOLVED: &str = "approvalResolved";
 const SIGNAL_IDENTITY: &str = "policy-guard";
 /// Payload encoding metadata value for JSON.
 const ENCODING_JSON: &[u8] = b"json/plain";
+/// Start of a PEM certificate block.
+const PEM_CERT_MARKER: &[u8] = b"-----BEGIN CERTIFICATE-----";
 
 /// How often and how fast a failing signal is retried.
 #[derive(Debug, Clone, Copy)]
@@ -69,6 +72,44 @@ pub fn signal_request(
     }
 }
 
+/// PEM material for the Temporal frontend mTLS connection.
+#[derive(Clone)]
+pub struct TemporalTlsMaterial {
+    /// Client certificate chain in PEM.
+    pub cert_pem: Vec<u8>,
+    /// Client private key in PEM.
+    pub key_pem: Vec<u8>,
+    /// CA bundle in PEM the frontend's certificate must chain to.
+    pub ca_pem: Vec<u8>,
+    /// Name the frontend's certificate is verified for; `None` uses the address host.
+    pub server_name: Option<String>,
+}
+
+impl std::fmt::Debug for TemporalTlsMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TemporalTlsMaterial")
+            .field("server_name", &self.server_name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TemporalTlsMaterial {
+    /// Reads the PEM files named by `tls`; the error names the file that could not be read.
+    pub fn read(tls: &TemporalTls) -> Result<Self, std::io::Error> {
+        let read = |p: &std::path::Path| {
+            std::fs::read(p).map_err(|e| {
+                std::io::Error::new(e.kind(), format!("cannot read {}: {e}", p.display()))
+            })
+        };
+        Ok(Self {
+            cert_pem: read(&tls.cert)?,
+            key_pem: read(&tls.key)?,
+            ca_pem: read(&tls.ca)?,
+            server_name: tls.server_name.clone(),
+        })
+    }
+}
+
 /// Lazily connecting Temporal frontend client.
 #[derive(Clone)]
 pub struct TemporalSignals {
@@ -87,6 +128,56 @@ impl TemporalSignals {
         };
         let channel = Endpoint::from_shared(url)
             .map_err(|e| ClientError::Unavailable(e.to_string()))?
+            .connect_lazy();
+        Ok(Self {
+            channel,
+            namespace: namespace.to_string(),
+            retry: DEFAULT_RETRY,
+        })
+    }
+
+    /// Builds a lazy mTLS channel to the Temporal frontend at `address` (`host:port` means
+    /// `https://host:port`), presenting the client certificate of `tls` and trusting only its
+    /// CA. A plaintext `http://` address or unusable PEM material is an error, never a panic.
+    pub fn connect_tls(
+        address: &str,
+        namespace: &str,
+        tls: &TemporalTlsMaterial,
+    ) -> Result<Self, ClientError> {
+        let url = if address.contains("://") {
+            address.to_string()
+        } else {
+            format!("https://{address}")
+        };
+        if !url
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        {
+            return Err(ClientError::Unavailable(
+                "TEMPORAL_ADDRESS must be https:// (or have no scheme) when TEMPORAL_TLS_* is set"
+                    .to_string(),
+            ));
+        }
+        // tonic reads a CA bundle without certificates as an empty trust store; refuse it here
+        // so a broken TEMPORAL_TLS_CA fails at startup rather than on every signal.
+        if !tls
+            .ca_pem
+            .windows(PEM_CERT_MARKER.len())
+            .any(|w| w == PEM_CERT_MARKER)
+        {
+            return Err(ClientError::Unavailable(
+                "temporal tls: the CA bundle holds no PEM certificate".to_string(),
+            ));
+        }
+        let mut config = ClientTlsConfig::new()
+            .ca_certificate(Certificate::from_pem(&tls.ca_pem))
+            .identity(Identity::from_pem(&tls.cert_pem, &tls.key_pem));
+        if let Some(name) = &tls.server_name {
+            config = config.domain_name(name.clone());
+        }
+        let channel = Endpoint::from_shared(url)
+            .and_then(|e| e.tls_config(config))
+            .map_err(|e| ClientError::Unavailable(format!("temporal tls: {e}")))?
             .connect_lazy();
         Ok(Self {
             channel,

@@ -13,7 +13,8 @@ use guard_proto::temporal::api::workflowservice::v1::{
     SignalWorkflowExecutionRequest, SignalWorkflowExecutionResponse,
 };
 use policy_guard::clients::{
-    ClientError, GrpcClients, Retry, TemporalSignals, UserDirectory, WorkflowSignals,
+    ClientError, GrpcClients, Retry, TemporalSignals, TemporalTlsMaterial, UserDirectory,
+    WorkflowSignals,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -140,4 +141,118 @@ async fn resolve_user_maps_replies_and_errors() {
     );
     let down = client.resolve_user(idp, "other").await.unwrap_err();
     assert!(matches!(down, ClientError::Unavailable(_)));
+}
+
+/// mTLS material for a Temporal client issued by `ca`, verified as `server_name`.
+fn temporal_material(ca: &TestCa, server_name: Option<&str>) -> TemporalTlsMaterial {
+    let svid = ca.issue("spiffe://magnet.local/policy-guard");
+    TemporalTlsMaterial {
+        cert_pem: svid.cert_pem.into_bytes(),
+        key_pem: svid.key_pem.into_bytes(),
+        ca_pem: ca.ca_pem().into_bytes(),
+        server_name: server_name.map(str::to_string),
+    }
+}
+
+/// A stub Temporal frontend that requires a client certificate issued by `ca`.
+async fn temporal_mtls(ca: &TestCa, calls: Arc<AtomicUsize>) -> u16 {
+    let svid = ca.issue("spiffe://magnet.local/temporal");
+    let server = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem());
+    serve::<Temporal, _, _>(
+        move |_: SignalWorkflowExecutionRequest| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(SignalWorkflowExecutionResponse {})
+        },
+        Some(server.server_tls()),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn connect_tls_signals_over_mtls() {
+    let ca = TestCa::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let port = temporal_mtls(&ca, calls.clone()).await;
+    // No scheme: https is implied and the host name is verified.
+    let client = TemporalSignals::connect_tls(
+        &format!("{TEST_DNS_NAME}:{port}"),
+        "magnet-ns",
+        &temporal_material(&ca, None),
+    )
+    .unwrap()
+    .with_retry(NO_WAIT);
+    client.signal_approval("T1", "A1", true).await.unwrap();
+    // An IP address verified against the configured server name.
+    let named = TemporalSignals::connect_tls(
+        &format!("https://127.0.0.1:{port}"),
+        "magnet-ns",
+        &temporal_material(&ca, Some(TEST_DNS_NAME)),
+    )
+    .unwrap()
+    .with_retry(NO_WAIT);
+    named.signal_approval("T1", "A1", true).await.unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn an_mtls_frontend_rejects_a_client_without_a_trusted_certificate() {
+    use guard_proto::temporal::api::workflowservice::v1::workflow_service_client::WorkflowServiceClient;
+    use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
+
+    let ca = TestCa::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let port = temporal_mtls(&ca, calls.clone()).await;
+    let url = format!("https://{TEST_DNS_NAME}:{port}");
+    // TLS that trusts the server but presents no client certificate.
+    let no_cert = Endpoint::from_shared(url.clone())
+        .unwrap()
+        .tls_config(ClientTlsConfig::new().ca_certificate(Certificate::from_pem(ca.ca_pem())))
+        .unwrap()
+        .connect_lazy();
+    let req =
+        guard_proto::temporal::api::workflowservice::v1::SignalWorkflowExecutionRequest::default();
+    // Under TLS 1.3 the server's refusal may surface as a handshake or a stream error;
+    // either way the call fails and the handler never runs.
+    let refused = WorkflowServiceClient::new(no_cert)
+        .signal_workflow_execution(req)
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+    // A client certificate from another CA (whose CA it also trusts, so the server is refused
+    // too): the handshake fails and the signal is never delivered.
+    let other = TestCa::new();
+    let mut foreign = temporal_material(&other, None);
+    foreign.ca_pem = ca.ca_pem().into_bytes();
+    let client = TemporalSignals::connect_tls(&url, "magnet-ns", &foreign)
+        .unwrap()
+        .with_retry(NO_WAIT);
+    let err = client.signal_approval("T1", "A1", true).await.unwrap_err();
+    assert!(matches!(err, ClientError::Unavailable(_)), "{err:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn connect_tls_refuses_garbage_pem_and_a_plaintext_address() {
+    let ca = TestCa::new();
+    let garbage = |f: fn(&mut TemporalTlsMaterial)| {
+        let mut m = temporal_material(&ca, None);
+        f(&mut m);
+        TemporalSignals::connect_tls("temporal:7233", "ns", &m).err()
+    };
+    for (what, err) in [
+        ("cert", garbage(|m| m.cert_pem = b"not a pem".to_vec())),
+        ("key", garbage(|m| m.key_pem = b"not a pem".to_vec())),
+        ("ca", garbage(|m| m.ca_pem = b"not a pem".to_vec())),
+    ] {
+        assert!(
+            matches!(err, Some(ClientError::Unavailable(_))),
+            "{what}: {err:?}"
+        );
+    }
+    let plain =
+        TemporalSignals::connect_tls("http://temporal:7233", "ns", &temporal_material(&ca, None))
+            .err();
+    assert!(
+        matches!(plain, Some(ClientError::Unavailable(_))),
+        "{plain:?}"
+    );
 }

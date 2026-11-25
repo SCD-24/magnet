@@ -205,6 +205,56 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Client certificate of the Temporal frontend connection (PEM file paths).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemporalTls {
+    /// Client certificate chain (`TEMPORAL_TLS_CERT`).
+    pub cert: PathBuf,
+    /// Client private key (`TEMPORAL_TLS_KEY`).
+    pub key: PathBuf,
+    /// CA bundle the frontend's certificate must chain to (`TEMPORAL_TLS_CA`).
+    pub ca: PathBuf,
+    /// Name the frontend's certificate is verified for (`TEMPORAL_TLS_SERVER_NAME`); `None`
+    /// verifies the host of `TEMPORAL_ADDRESS`.
+    pub server_name: Option<String>,
+}
+
+/// Variables naming the Temporal client certificate files; all set or all unset.
+const TEMPORAL_TLS_FILE_VARS: [&str; 3] =
+    ["TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_CA"];
+
+impl TemporalTls {
+    /// Reads the Temporal TLS variables; empty counts as unset. `None` when none of the files
+    /// is set; an error naming the variables when only some are.
+    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, ConfigError> {
+        let set = |k: &str| get(k).filter(|v| !v.is_empty());
+        let [cert, key, ca] = TEMPORAL_TLS_FILE_VARS.map(set);
+        match (cert, key, ca) {
+            (None, None, None) if set("TEMPORAL_TLS_SERVER_NAME").is_some() => Err(ConfigError(
+                "TEMPORAL_TLS_SERVER_NAME needs TEMPORAL_TLS_CERT, TEMPORAL_TLS_KEY and TEMPORAL_TLS_CA"
+                    .to_string(),
+            )),
+            (None, None, None) => Ok(None),
+            (Some(cert), Some(key), Some(ca)) => Ok(Some(Self {
+                cert: PathBuf::from(cert),
+                key: PathBuf::from(key),
+                ca: PathBuf::from(ca),
+                server_name: set("TEMPORAL_TLS_SERVER_NAME"),
+            })),
+            _ => {
+                let missing: Vec<&str> = TEMPORAL_TLS_FILE_VARS
+                    .into_iter()
+                    .filter(|k| set(k).is_none())
+                    .collect();
+                Err(ConfigError(format!(
+                    "{}: TEMPORAL_TLS_CERT, TEMPORAL_TLS_KEY and TEMPORAL_TLS_CA must be set together",
+                    missing.join(", ")
+                )))
+            }
+        }
+    }
+}
+
 /// Service configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -246,6 +296,9 @@ pub struct Config {
     pub temporal_address: String,
     /// Temporal namespace.
     pub temporal_namespace: String,
+    /// Client certificate for the Temporal frontend (`TEMPORAL_TLS_*`); `None` connects in
+    /// plaintext (dev).
+    pub temporal_tls: Option<TemporalTls>,
     /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
     /// Most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
@@ -335,6 +388,7 @@ impl Config {
             step_up_max_age_secs: max_age,
             temporal_address: req("TEMPORAL_ADDRESS")?,
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
+            temporal_tls: TemporalTls::from_lookup(&get)?,
             computer_decision_ttl_secs: computer_ttl,
             gate_mode,
             vm_gate_mode,
@@ -563,6 +617,78 @@ mod tests {
         assert_eq!(
             set.keyset_root_key_dir,
             Some(PathBuf::from("/var/run/magnet/guard-root-key"))
+        );
+    }
+
+    #[test]
+    fn temporal_tls_is_unset_when_no_file_is_set() {
+        assert_eq!(parse(&env(&[])).unwrap().temporal_tls, None);
+        let empty = parse(&env(&[
+            ("TEMPORAL_TLS_CERT", ""),
+            ("TEMPORAL_TLS_KEY", ""),
+            ("TEMPORAL_TLS_CA", ""),
+            ("TEMPORAL_TLS_SERVER_NAME", ""),
+        ]))
+        .unwrap();
+        assert_eq!(empty.temporal_tls, None);
+    }
+
+    #[test]
+    fn a_temporal_server_name_without_files_is_an_error() {
+        let err = parse(&env(&[("TEMPORAL_TLS_SERVER_NAME", "temporal")])).unwrap_err();
+        assert!(
+            err.to_string().contains("TEMPORAL_TLS_SERVER_NAME needs"),
+            "{err}"
+        );
+    }
+
+    const TEMPORAL_TLS_FILES: [(&str, &str); 3] = [
+        ("TEMPORAL_TLS_CERT", "/tls/client.crt"),
+        ("TEMPORAL_TLS_KEY", "/tls/client.key"),
+        ("TEMPORAL_TLS_CA", "/tls/ca.crt"),
+    ];
+
+    #[test]
+    fn temporal_tls_is_read_when_every_file_is_set() {
+        let cfg = parse(&env(&TEMPORAL_TLS_FILES)).unwrap();
+        assert_eq!(
+            cfg.temporal_tls,
+            Some(TemporalTls {
+                cert: PathBuf::from("/tls/client.crt"),
+                key: PathBuf::from("/tls/client.key"),
+                ca: PathBuf::from("/tls/ca.crt"),
+                server_name: None,
+            })
+        );
+        let mut named = TEMPORAL_TLS_FILES.to_vec();
+        named.push(("TEMPORAL_TLS_SERVER_NAME", "temporal-frontend"));
+        let tls = parse(&env(&named)).unwrap().temporal_tls.unwrap();
+        assert_eq!(tls.server_name.as_deref(), Some("temporal-frontend"));
+        let mut empty_name = TEMPORAL_TLS_FILES.to_vec();
+        empty_name.push(("TEMPORAL_TLS_SERVER_NAME", ""));
+        let tls = parse(&env(&empty_name)).unwrap().temporal_tls.unwrap();
+        assert_eq!(tls.server_name, None);
+    }
+
+    #[test]
+    fn a_partial_temporal_tls_set_is_an_error_naming_the_missing_variables() {
+        for skip in 0..TEMPORAL_TLS_FILES.len() {
+            let mut vars = TEMPORAL_TLS_FILES.to_vec();
+            let (missing, _) = vars.remove(skip);
+            let err = parse(&env(&vars)).unwrap_err();
+            assert!(err.0.starts_with(&format!("{missing}:")), "{}", err.0);
+            assert!(err.to_string().contains("must be set together"), "{err}");
+            vars.push((missing, ""));
+            let err = parse(&env(&vars)).unwrap_err();
+            assert!(err.0.starts_with(&format!("{missing}:")), "{}", err.0);
+        }
+        let only_cert = parse(&env(&TEMPORAL_TLS_FILES[..1])).unwrap_err();
+        assert!(
+            only_cert
+                .0
+                .starts_with("TEMPORAL_TLS_KEY, TEMPORAL_TLS_CA:"),
+            "{}",
+            only_cert.0
         );
     }
 

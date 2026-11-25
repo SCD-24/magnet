@@ -4,8 +4,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use policy_guard::api::{run_resignal_loop, Deps, Guard};
-use policy_guard::clients::TemporalSignals;
 use policy_guard::clients::{check_peers, GrpcClients};
+use policy_guard::clients::{TemporalSignals, TemporalTlsMaterial};
 use policy_guard::config::{
     check_gate_mode_in_production, check_oidc_https_in_production, Config, APPROVAL_TTL_SECS,
     KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL, TLS_ENV_PREFIX,
@@ -41,6 +41,18 @@ fn grpc_peers(cfg: &Config) -> [(&'static str, Option<&str>); 7] {
         ("EGRESS_KEYS_URL", Some(cfg.egress_keys_url.as_str())),
         ("COMPUTER_KEYS_URL", cfg.computer_keys_url.as_deref()),
     ]
+}
+
+/// Connects to the Temporal frontend: with mTLS when `TEMPORAL_TLS_*` is set (an `http://`
+/// address is then refused), in plaintext otherwise.
+fn connect_temporal(cfg: &Config) -> Result<TemporalSignals, Box<dyn std::error::Error>> {
+    let (address, namespace) = (&cfg.temporal_address, &cfg.temporal_namespace);
+    let Some(tls) = &cfg.temporal_tls else {
+        tracing::warn!("TEMPORAL_TLS_* is unset; the Temporal frontend connection is plaintext");
+        return Ok(TemporalSignals::connect(address, namespace)?);
+    };
+    let material = TemporalTlsMaterial::read(tls)?;
+    Ok(TemporalSignals::connect_tls(address, namespace, &material)?)
 }
 
 #[tokio::main]
@@ -96,10 +108,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             max_age_secs: cfg.step_up_max_age_secs,
         },
         users: Arc::new(GrpcClients::connect(&cfg.user_directory_url, &tls)?),
-        signals: Arc::new(TemporalSignals::connect(
-            &cfg.temporal_address,
-            &cfg.temporal_namespace,
-        )?),
+        signals: Arc::new(connect_temporal(&cfg)?),
     });
     tokio::spawn(run_resignal_loop(deps.clone()));
     tokio::spawn(run_sweep_loop(deps.store.clone()));

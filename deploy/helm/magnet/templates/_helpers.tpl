@@ -179,6 +179,36 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* Temporal client mTLS (#906): the service's own <svc>-tls Secret is the client certificate. */ -}}
+{{- $tt := default dict $root.Values.temporalTls }}
+{{- $temporalAddr := include "magnet.envValue" (dict "root" $root "key" "TEMPORAL_ADDRESS" "value" (toString (default "" $env.TEMPORAL_ADDRESS))) }}
+{{- if ne (toString (default "" $env.TEMPORAL_ADDRESS)) "" }}
+{{- if $tt.enabled }}
+{{- if not $svc.mtls }}
+{{- fail (printf "service %s has TEMPORAL_ADDRESS but no mtls block: temporalTls.enabled=true needs its <svc>-tls Secret as the Temporal client certificate (#906)." $name) }}
+{{- end }}
+{{- range $key := list "TEMPORAL_TLS_CERT" "TEMPORAL_TLS_KEY" "TEMPORAL_TLS_CA" }}
+{{- if and (hasKey $env $key) (eq (toString (index $env $key)) "") }}
+{{- fail (printf "service %s sets %s to an empty value: that would drop the Temporal client certificate (#906)." $name $key) }}
+{{- end }}
+{{- end }}
+{{- $mount := trimSuffix "/" $svc.mtls.mountPath }}
+{{- range $key, $file := dict "TEMPORAL_TLS_CERT" "tls.crt" "TEMPORAL_TLS_KEY" "tls.key" "TEMPORAL_TLS_CA" "bundle.pem" }}
+{{- if not (hasKey $env $key) }}
+- name: {{ $key }}
+  value: {{ printf "%s/%s" $mount $file | quote }}
+{{- end }}
+{{- end }}
+{{- $inClusterName := ternary "" (dig "server" "tls" "frontend" "serverName" "" $root.Values.temporal) (ne (toString (default "" $root.Values.temporal.externalAddress)) "") }}
+{{- $serverName := default $inClusterName $tt.serverName }}
+{{- if and $serverName (not (hasKey $env "TEMPORAL_TLS_SERVER_NAME")) }}
+- name: TEMPORAL_TLS_SERVER_NAME
+  value: {{ $serverName | quote }}
+{{- end }}
+{{- else if and (eq (toString (default "" $env.NODE_ENV)) "production") (not $tt.allowPlaintext) }}
+{{- fail (printf "service %s has NODE_ENV=production and TEMPORAL_ADDRESS %q but temporalTls.enabled is false: the Temporal frontend would be reached without TLS or a client certificate (#906). Set temporalTls.enabled=true (and enable temporal.server.tls, see the chart README). To accept plaintext deliberately set temporalTls.allowPlaintext=true." $name $temporalAddr) }}
+{{- end }}
+{{- end }}
 {{- range $svc.secretFiles }}
 {{- if and .env (not (hasKey $env .env)) }}
 - name: {{ .env }}

@@ -1,4 +1,5 @@
 import { defaultBudgetLimit } from '@magnet/api-contract';
+import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
 import { z } from 'zod';
 
 /** Default HTTP port for agent-worker. */
@@ -81,6 +82,7 @@ export const configSchema = z
     NODE_ENV: z.string().optional(),
     TEMPORAL_ADDRESS: z.string().default('localhost:7233'),
     TEMPORAL_NAMESPACE: z.string().default('default'),
+    ...temporalTlsShape,
     DATABASE_URL: z.string().min(1).optional(),
     MODEL_GATEWAY_URL: z.string().min(1).optional(),
     MODEL_GATEWAY_TLS_CERT: z.string().min(1).optional(),
@@ -160,6 +162,7 @@ export const configSchema = z
       z.string().min(1).optional(),
     ),
   })
+  .superRefine(refineTemporalTls)
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;
     for (const key of ['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const) {

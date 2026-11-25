@@ -112,6 +112,15 @@
         }
       }
     },
+    "temporalTls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowPlaintext": { "type": "boolean" },
+        "serverName": { "type": "string" }
+      }
+    },
     "temporal": {
       "type": "object",
       "properties": {
