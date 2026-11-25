@@ -250,7 +250,9 @@ services:
   # stricter than the script's values) and 4 (the realm cannot be read) change nothing and leave this
   # service failed: `docker compose ps -a` shows it and `up --wait` fails. Set KC_ALLOW_WEAKER=1 in .env
   # only to accept a deliberate weakening. The admin password is passed as an environment variable,
-  # never as an argument. No other service waits for it.
+  # never as an argument. It also hardens the `master` realm (#933): a lockout there (up to 15 minutes) can
+  # outlast this service's retry window (5 minutes), so it can fail while the admin is locked; re-run `up`.
+  # No other service waits for it.
   keycloak-realm-security:
     image: quay.io/keycloak/keycloak:26.8.2
     entrypoint: ['/bin/sh', '/upgrade/apply-realm-security-retry.sh']

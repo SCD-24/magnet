@@ -69,7 +69,7 @@ usually read `magnet-keycloak-admin` anyway.
 Not covered: a NetworkPolicy cannot filter by URL path, so the controller can still request `/auth/admin` (hidden by the
 ingress routes only, #930); it needs a CNI that enforces NetworkPolicy (Calico, Cilium, ...; without one it is inert);
 there is no egress policy; it was rendered and unit-tested, not tried on a live cluster (the kind CI install runs with
-`keycloak.enabled=false`). Open on #933: master-realm lockout, admin MFA, live check, and making the separate admin
+`keycloak.enabled=false`). Open on #933: admin MFA, live check, and making the separate admin
 hostname the default (next sections).
 
 ## Temporal frontend NetworkPolicy
@@ -166,13 +166,25 @@ the Keycloak image (`realmSecurity.image`, same tag as `keycloak.image.tag`), re
 `http://keycloak-http/auth` and reads the admin credentials from the `magnet-keycloak-admin` Secret as
 environment variables, never as arguments.
 
+- It hardens the `magnet` realm AND the `master` realm (#933; Keycloak creates `master` itself and it holds
+  the admin accounts): the same lockout (5 failures, temporary, wait up to 15 minutes, never permanent) and
+  password policy (`length(12) and notUsername and notEmail`). Both realms are read before either is
+  changed: if one is stricter (exit 3) or unreadable (exit 4), neither is changed. The password policy only
+  applies to passwords set after the Job ran; an existing short admin password stays valid until changed.
+  A stranger can pause the admin login for up to 15 minutes by guessing wrongly (the accepted trade-off;
+  the realm is not locked permanently). `KC_REALMS` (space-separated) overrides the realm list when you run the
+  script by hand.
 - Exit 1 (Keycloak not ready yet, realm not found) is retried for about 10 minutes.
 - Exit 3 (the realm is stricter than the script's values) and 4 (the realm's values cannot be read)
   change nothing and fail the Job, and so the install/upgrade. The failed Job is kept: read its logs with
   `kubectl logs job/<release>-keycloak-realm-security -n <namespace>`.
 - A wrong `magnet-keycloak-admin` credential most likely also exits 1, so the Job retries it up to 120
-  times (failed master-realm logins). If brute-force protection is on for the master realm, fix the
-  Secret first.
+  times (failed master-realm logins). Once the master realm has the lockout (after the first run of this
+  Job), those failures also lock the admin user out for up to 15 minutes, and a later upgrade with a stale
+  Secret keeps it locked while the Job retries. Fix the Secret first. A lockout (up to 15 minutes) can
+  outlast the Job's retry window (about 10 minutes; Compose: 5), so with the right Secret the Job can still
+  fail while the admin is locked: wait for the lock to end (or clear it in the admin console, Users, the
+  admin user) and re-run `helm upgrade`. Making the Job tell a lockout from "not ready" is open on #933.
 - The Job sends the admin password to `http://keycloak-http/auth` over the pod network in plain HTTP.
   Use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the script
   inside the Keycloak pod instead.
@@ -199,8 +211,8 @@ lists. Not covered: this is an ingress route filter, not a Keycloak setting. Unl
 (next section; even then Keycloak still answers `/auth/admin` on the public URL), the admin console is served on
 the public hostname by Keycloak itself, so anything else that reaches the Keycloak
 Service (another ingress or a LoadBalancer you add, a mesh gateway) can still reach it; the Keycloak NetworkPolicy
-(next section) narrows who can connect, not which path. The `master` realm still has no brute-force lockout (follow-up on #930); it is only
-reachable through the port-forward now. If `keycloak.externalUrl` points at another host, that host's own routing
+(next section) narrows who can connect, not which path. The `master` realm gets the same brute-force lockout and password policy as `magnet` from the
+realm security hook (see "Realm security hook"); it is only reachable through the port-forward now. If `keycloak.externalUrl` points at another host, that host's own routing
 is yours to restrict.
 
 ## Keycloak admin console URL (`--hostname-admin`, #933)

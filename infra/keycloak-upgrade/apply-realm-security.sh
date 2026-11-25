@@ -8,6 +8,14 @@
 #
 # Keep the values below equal to the realm file (infra/keycloak.test.ts checks that).
 #
+# It hardens the application realm AND the master realm (#933): Keycloak creates `master` itself, so no
+# import file ever carried a lockout or password policy for it, and it holds the admin accounts. The same
+# values apply to both (the master admin is the account an attacker wants). The temporary lockout means a
+# stranger can pause the admin login for up to maxFailureWaitSeconds by guessing wrongly; that is the
+# accepted trade-off (permanentLockout stays false). It reads EVERY realm before it changes any: one stricter
+# or unreadable realm stops the run with nothing changed. The password policy only applies to passwords
+# set after this runs; an existing short admin password stays valid until it is changed.
+#
 # It never weakens a stricter realm (#823): it reads the current values first and, if applying a
 # value would lower the lockout or drop/lower a password-policy rule, it changes nothing and exits 3.
 # Pass --force (or KC_ALLOW_WEAKER=1 or KC_ALLOW_WEAKER=true; any other value does not force) to apply
@@ -23,7 +31,8 @@
 #     < infra/keycloak-upgrade/apply-realm-security.sh
 # Add `-- --force` after `sh -s` (or `KC_ALLOW_WEAKER=1` to env/-e) to override the check.
 #
-# Environment: KC_URL (default http://localhost:8080), KC_REALM (default magnet),
+# Environment: KC_URL (default http://localhost:8080), KC_REALMS (space-separated realm names; default
+# "$KC_REALM master"), KC_REALM (the application realm, default magnet; ignored when KC_REALMS is set),
 # KC_ADMIN_USER / KC_ADMIN_PASSWORD (default KC_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD, then the
 # legacy KEYCLOAK_ADMIN / KEYCLOAK_ADMIN_PASSWORD that the Helm secret provides).
 set -eu
@@ -45,7 +54,25 @@ done
 
 KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
 URL="${KC_URL:-http://localhost:8080}"
-REALM="${KC_REALM:-magnet}"
+REALMS="${KC_REALMS:-${KC_REALM:-magnet} master}"
+# The names go into a URL path (realms/<name>): allow only plain realm-name characters.
+# set -f: the list is split by the shell below, so a '*' or '?' must stay a (rejected) name and not expand
+# to the file names of the working directory.
+set -f
+_n=0
+for _r in $REALMS; do
+  case "$_r" in
+    '' | *[!A-Za-z0-9._-]* | . | ..)
+      echo "invalid realm name in KC_REALMS/KC_REALM: '$_r'" >&2
+      exit 2
+      ;;
+  esac
+  _n=$((_n + 1))
+done
+if [ "$_n" -eq 0 ]; then
+  echo "KC_REALMS names no realm" >&2
+  exit 2
+fi
 USER_NAME="${KC_ADMIN_USER:-${KC_BOOTSTRAP_ADMIN_USERNAME:-${KEYCLOAK_ADMIN:-}}}"
 USER_PASS="${KC_ADMIN_PASSWORD:-${KC_BOOTSTRAP_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-}}}"
 if [ -z "$USER_NAME" ] || [ -z "$USER_PASS" ]; then
@@ -156,41 +183,49 @@ for arg in "$@"; do
   [ "$arg" = "-s" ] && continue
   FIELDS="${FIELDS:+$FIELDS,}${arg%%=*}"
 done
-CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields "$FIELDS")"
-LOCKOUT_ON="$(current_value bruteForceProtected)"
-# Fail closed: if the output is not the pretty JSON we parse (empty, one line, 'HTTP 403 Forbidden', ...),
-# we cannot tell whether the realm is stricter, so do not overwrite it.
-case "$LOCKOUT_ON" in
-  true | false) ;;
-  *)
-    echo "cannot read the current values of realm \"$REALM\" (bruteForceProtected is not true or false); nothing changed" >&2
-    exit 4
-    ;;
-esac
-
+# Every realm is read and checked before any is changed, so a refusal (exit 3) or an unreadable realm
+# (exit 4) in one realm leaves all of them as they were. A realm that does not exist yet makes kcadm exit 1
+# (the retry wrapper waits for it).
 WEAKER=""
-for arg in "$@"; do
-  [ "$arg" = "-s" ] && continue
-  key="${arg%%=*}"
-  want="${arg#*=}"
-  have="$(current_value "$key")"
-  if weakens "$key" "$want" "$have" "$LOCKOUT_ON"; then
-    WEAKER="${WEAKER}  $key: realm has '$have', this script sets '$want'
+SEEN=""
+for REALM in $REALMS; do
+  case " $SEEN " in *" $REALM "*) continue ;; esac
+  SEEN="${SEEN:+$SEEN }$REALM"
+  CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields "$FIELDS")"
+  LOCKOUT_ON="$(current_value bruteForceProtected)"
+  # Fail closed: if the output is not the pretty JSON we parse (empty, one line, 'HTTP 403 Forbidden', ...),
+  # we cannot tell whether the realm is stricter, so do not overwrite it.
+  case "$LOCKOUT_ON" in
+    true | false) ;;
+    *)
+      echo "cannot read the current values of realm \"$REALM\" (bruteForceProtected is not true or false); nothing changed" >&2
+      exit 4
+      ;;
+  esac
+  for arg in "$@"; do
+    [ "$arg" = "-s" ] && continue
+    key="${arg%%=*}"
+    want="${arg#*=}"
+    have="$(current_value "$key")"
+    if weakens "$key" "$want" "$have" "$LOCKOUT_ON"; then
+      WEAKER="${WEAKER}  realm $REALM, $key: realm has '$have', this script sets '$want'
 "
-  fi
+    fi
+  done
 done
 
 if [ -n "$WEAKER" ]; then
   if [ -z "$FORCE" ]; then
-    printf 'refusing to weaken the realm "%s"; nothing changed:\n%s' "$REALM" "$WEAKER" >&2
+    printf 'refusing to weaken the realm(s) "%s"; nothing changed:\n%s' "$SEEN" "$WEAKER" >&2
     echo "re-run with --force (or KC_ALLOW_WEAKER=1) to apply these values anyway" >&2
     exit 3
   fi
-  printf 'WARNING: weakening the realm "%s" (forced):\n%s' "$REALM" "$WEAKER" >&2
+  printf 'WARNING: weakening the realm(s) "%s" (forced):\n%s' "$SEEN" "$WEAKER" >&2
 fi
 
-"$KCADM" update "realms/$REALM" --config "$CONFIG" "$@"
-
-echo "applied; current values:"
-"$KCADM" get "realms/$REALM" --config "$CONFIG" \
-  --fields bruteForceProtected,permanentLockout,failureFactor,maxFailureWaitSeconds,passwordPolicy
+for REALM in $SEEN; do
+  "$KCADM" update "realms/$REALM" --config "$CONFIG" "$@"
+  echo "applied to realm \"$REALM\"; current values:"
+  "$KCADM" get "realms/$REALM" --config "$CONFIG" \
+    --fields bruteForceProtected,permanentLockout,failureFactor,maxFailureWaitSeconds,passwordPolicy
+done
