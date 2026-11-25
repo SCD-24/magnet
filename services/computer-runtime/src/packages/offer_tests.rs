@@ -9,7 +9,7 @@ use crate::driver::FakeDriver;
 use crate::lifecycle::Lifecycle;
 use crate::machine::VmKind;
 use crate::memory::MemStore;
-use crate::packages::PackagesMem;
+use crate::packages::{OfferStatus, PackagesMem};
 use crate::store::VmKey;
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -201,4 +201,54 @@ async fn checks_never_exceed_the_daemon_limit() {
     let sizes: Vec<usize> = f.desktops.package_checks().iter().map(Vec::len).collect();
     assert_eq!(sizes, vec![MAX_PACKAGES_PER_CALL, 1]);
     assert_eq!(f.opened().len(), 1);
+}
+
+/// #925: a missing local `.deb` is never reinstalled without an answer, whatever the switch
+/// says: the offer opens, stays pending and nothing is sent to the daemon.
+#[tokio::test(start_paused = true)]
+async fn a_missing_deb_waits_for_an_answer_even_with_auto_reinstall_on() {
+    let f = fixture().await;
+    f.packages.set_auto_reinstall(USER, true).await.unwrap();
+    f.start_then_approve(&["htop"]).await;
+    f.approve_deb("hello").await;
+    f.lc.reset(&key()).await.unwrap();
+    f.lc.ensure_running(&key()).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    let row = f.lc.store.get(&key()).await.unwrap().unwrap();
+    let offer = f
+        .packages
+        .offer_for_vm(USER, &row.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(offer.status, OfferStatus::Pending);
+    assert_eq!(
+        offer.packages,
+        vec!["htop".to_string(), "hello".to_string()]
+    );
+    assert!(
+        f.desktops.package_reinstalls().is_empty(),
+        "something was sent"
+    );
+    let payload = json!({ "vm_id": row.id, "offer_id": offer.id, "packages": offer.packages });
+    assert_eq!(f.opened(), vec![payload], "the offer is not marked auto");
+    assert!(!row.root_tainted, "nothing ran as root");
+}
+
+/// #925: the switch still reinstalls apt names on its own when no deb is missing.
+#[tokio::test(start_paused = true)]
+async fn apt_names_still_reinstall_on_their_own_when_only_a_present_deb_is_approved() {
+    let f = fixture().await;
+    f.packages.set_auto_reinstall(USER, true).await.unwrap();
+    f.start_then_approve(&["htop"]).await;
+    f.approve_deb("hello").await;
+    f.desktops.set_installed(&["hello"]);
+    f.lc.reset(&key()).await.unwrap();
+    f.lc.ensure_running(&key()).await.unwrap();
+    tokio::time::sleep(SETTLED).await;
+    assert_eq!(f.desktops.reinstalls(), vec![vec!["htop".to_string()]]);
+    assert!(f.desktops.deb_reinstalls().is_empty(), "a deb was sent");
+    let opened = f.opened();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0]["auto"], json!(true));
 }

@@ -4,7 +4,8 @@
 //! the offer finished and its outcome event appended. A VM that does not come up fails every
 //! name. Apt names install first, then approved local debs from their recorded file; a deb
 //! row never goes through apt. Every other name, and every name when the approvals cannot be
-//! read, goes to apt as before.
+//! read, goes to apt as before. A deb batch counts as a root action (#925): the VM's root taint is
+//! written before it is sent, and when that fails the debs are skipped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,6 +30,10 @@ use crate::store::{VmKey, VmRow, VmStore};
 pub(super) const REASON_BUSY: &str = "install_busy";
 /// Failure reason of every name left when a daemon call failed.
 pub(super) const REASON_DRIVER: &str = "driver_failed";
+/// Failure reason of every deb left when the VM's root taint could not be written (#925).
+pub(super) const REASON_TAINT: &str = "root_taint_not_recorded";
+/// Failure reason of every deb an automatic reinstall was handed: only an answer installs one.
+pub(super) const REASON_DEB_NEEDS_ANSWER: &str = "deb_needs_answer";
 /// Activity touches per pause timeout while a reinstall runs.
 const TOUCHES_PER_PAUSE: u32 = 10;
 /// Shortest wait between two activity touches, however short the pause timeout.
@@ -222,8 +227,7 @@ impl Reinstaller {
 
     /// [`Self::install`] on the RUNNING `vm`, touching its activity every `activity` meanwhile.
     async fn install_active(&self, vm: &VmRow, base_delay: Duration) -> OfferResult {
-        let spec = vm.spec();
-        let install = self.install(&spec, base_delay);
+        let install = self.install(vm, base_delay);
         tokio::pin!(install);
         let mut ticker = tokio::time::interval(self.activity);
         loop {
@@ -278,17 +282,24 @@ impl Reinstaller {
 
     /// Reinstalls the names: apt names [`REINSTALL_PACKAGES_PER_CALL`] at a time, then the deb
     /// rows among them [`REINSTALL_DEBS_PER_CALL`] at a time; once a call fails, every name
-    /// not yet installed fails with its reason.
-    async fn install(&self, spec: &VmSpec, base_delay: Duration) -> OfferResult {
-        let split = self.routed().await;
+    /// not yet installed fails with its reason. An automatic reinstall installs no deb.
+    async fn install(&self, vm: &VmRow, base_delay: Duration) -> OfferResult {
+        let mut split = self.routed().await;
         let mut result = OfferResult::default();
+        if self.auto() && !split.debs.is_empty() {
+            // The offer check never hands an automatic reinstall a deb (#925); if one ever did,
+            // it is refused here rather than installed without the user's answer.
+            let debs = std::mem::take(&mut split.debs);
+            let names: Vec<String> = debs.into_iter().map(|d| d.package).collect();
+            result.failed = failed(&names, REASON_DEB_NEEDS_ANSWER).failed;
+        }
         let apt = split
             .apt
             .chunks(REINSTALL_PACKAGES_PER_CALL)
             .map(Batch::Apt);
         let debs = split.debs.chunks(REINSTALL_DEBS_PER_CALL).map(Batch::Debs);
         let batches: Vec<Batch> = apt.chain(debs).collect();
-        self.install_batches(spec, &batches, base_delay, &mut result)
+        self.install_batches(vm, &batches, base_delay, &mut result)
             .await;
         result
     }
@@ -297,13 +308,14 @@ impl Reinstaller {
     /// its reason.
     async fn install_batches(
         &self,
-        spec: &VmSpec,
+        vm: &VmRow,
         batches: &[Batch<'_>],
         base_delay: Duration,
         result: &mut OfferResult,
     ) {
+        let spec = vm.spec();
         for (i, batch) in batches.iter().enumerate() {
-            match self.chunk(spec, *batch, base_delay).await {
+            match self.chunk(vm, &spec, *batch, base_delay).await {
                 Ok(done) => absorb(result, done),
                 Err(reason) => {
                     let rest = batches[i..].iter().flat_map(|b| b.names());
@@ -316,6 +328,36 @@ impl Reinstaller {
         }
     }
 
+    /// Before each send of a deb batch, records on `vm` that root-authored code is about to run
+    /// there (`computer.vm.root_tainted`, #925): a deb is a file a root command installed, and
+    /// its maintainer scripts run as root, so this is a root action even when the user approved
+    /// the offer. Fails closed like `exec_root` does: the reason when the taint cannot be
+    /// written, and the debs are not sent. Any apt batch passes. It is written before every
+    /// attempt, not once per batch: a busy retry can come minutes later, and a Reset that
+    /// cold-boots on a fresh disk meanwhile clears the taint.
+    async fn taint_before_debs(&self, vm: &VmRow, batch: Batch<'_>) -> Result<(), &'static str> {
+        if !matches!(batch, Batch::Debs(_)) {
+            return Ok(());
+        }
+        self.vms.mark_root_tainted(vm).await.map_err(|e| {
+            tracing::error!(vm_id = %vm.id, error = %e, "root taint not recorded: debs skipped");
+            REASON_TAINT
+        })
+    }
+
+    /// After a deb batch was sent, records the taint again, as `exec_root` does (#924): a Reset
+    /// that settled on a fresh disk while the call was in flight cleared it, and the debs then
+    /// ran in that new guest. The answer of the call is not changed (root may have run); a
+    /// failed write is logged at error level.
+    async fn taint_after_debs(&self, vm: &VmRow, batch: Batch<'_>) {
+        if !matches!(batch, Batch::Debs(_)) {
+            return;
+        }
+        if let Err(e) = self.vms.mark_root_tainted(vm).await {
+            tracing::error!(vm_id = %vm.id, error = %e, "root taint not re-recorded after the debs were sent");
+        }
+    }
+
     /// The daemon call for `batch`.
     async fn call(&self, spec: &VmSpec, batch: Batch<'_>) -> Result<Reinstall, ReinstallError> {
         match batch {
@@ -325,16 +367,21 @@ impl Reinstaller {
     }
 
     /// One daemon call for `batch`, retried with doubling waits from `base_delay` while the
-    /// daemon is busy, at most [`BUSY_ATTEMPTS`] calls; the failure reason when it never ran.
+    /// daemon is busy, at most [`BUSY_ATTEMPTS`] calls; the failure reason when it never ran. Deb
+    /// calls are tainted before and after every attempt.
     async fn chunk(
         &self,
+        vm: &VmRow,
         spec: &VmSpec,
         batch: Batch<'_>,
         base_delay: Duration,
     ) -> Result<Reinstall, &'static str> {
         let mut delay = base_delay;
         for attempt in 1..=BUSY_ATTEMPTS {
-            match self.call(spec, batch).await {
+            self.taint_before_debs(vm, batch).await?;
+            let called = self.call(spec, batch).await;
+            self.taint_after_debs(vm, batch).await;
+            match called {
                 Ok(done) => return Ok(done),
                 Err(ReinstallError::Driver(e)) => {
                     tracing::warn!(vm_id = %spec.id, error = %e, "package reinstall failed");

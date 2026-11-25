@@ -2,8 +2,11 @@
 //! its own task once the bring-up settled RUNNING, so it never delays or fails the bring-up.
 //! With the user's `auto_reinstall` switch on, the offer is started at once and the missing
 //! packages are installed without an answer; with it off, or unreadable, it installs nothing:
-//! the offer waits for the user's answer.
+//! the offer waits for the user's answer. A missing local `.deb` is never reinstalled without
+//! an answer, whatever the switch says (#925): root authored that file, and its maintainer
+//! scripts would run as root on a VM whose root taint a Reset just cleared.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +14,7 @@ use serde_json::json;
 
 use super::budget::BUSY_BASE_DELAY_S;
 use super::settle::{OfferGate, OfferHold};
-use super::store::{Offer, PackageStore, EVENT_OFFER_OPENED};
+use super::store::{Offer, PackageSource, PackageStore, EVENT_OFFER_OPENED};
 use crate::api::packages::reinstall::{activity_interval, Reinstaller};
 use crate::clock::Clock;
 use crate::desktop::{PackageDriver, MAX_PACKAGES_PER_CALL};
@@ -62,8 +65,16 @@ impl OfferCheck {
             tracing::debug!(vm_id = %vm_id, "vm not running: no package check");
             return;
         }
-        let names: Vec<String> = match self.packages.approved(&self.row.user_id).await {
-            Ok(rows) => rows.into_iter().map(|r| r.package).collect(),
+        let (names, debs) = match self.packages.approved(&self.row.user_id).await {
+            Ok(rows) => {
+                let debs: HashSet<String> = rows
+                    .iter()
+                    .filter(|r| r.source == PackageSource::Deb)
+                    .map(|r| r.package.clone())
+                    .collect();
+                let names: Vec<String> = rows.into_iter().map(|r| r.package).collect();
+                (names, debs)
+            }
             Err(e) => {
                 tracing::warn!(vm_id = %vm_id, error = %e, "approved packages unreadable");
                 return;
@@ -73,14 +84,16 @@ impl OfferCheck {
             return;
         }
         if let Some(missing) = self.missing(&names).await.filter(|m| !m.is_empty()) {
-            self.act_on(&missing, held).await;
+            let has_deb = missing.iter().any(|m| debs.contains(m));
+            self.act_on(&missing, has_deb, held).await;
         }
     }
 
-    /// Reinstalls `missing` at once, under `held`, when the user's switch is on; otherwise opens
-    /// an offer that waits for the answer.
-    async fn act_on(&self, missing: &[String], held: OfferHold) {
-        if self.auto().await {
+    /// Reinstalls `missing` at once, under `held`, when the user's switch is on and none of it is
+    /// a local `.deb` (`has_deb`); otherwise opens an offer that waits for the answer. The
+    /// switch is not even read when a deb is missing.
+    async fn act_on(&self, missing: &[String], has_deb: bool, held: OfferHold) {
+        if !has_deb && self.auto().await {
             self.reinstall(missing, held).await;
         } else if let Some(offer) = self.open(missing).await {
             self.record_opened(&offer, false).await;

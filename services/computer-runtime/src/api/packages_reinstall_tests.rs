@@ -122,9 +122,11 @@ pub(super) struct Fx {
     pub(super) lc: Lifecycle,
     pub(super) desktops: Arc<FakeDesktopDriver>,
     pub(super) packages: Arc<dyn PackageStore>,
+    /// The VM store `lc` runs on, to read the root taint and to inject write faults.
+    pub(super) mem: Arc<MemStore>,
     clock: Arc<FakeClock>,
     /// Every event appended so far, as `(type, payload)`.
-    events: Box<dyn Fn() -> Vec<(String, Value)>>,
+    pub(super) events: Box<dyn Fn() -> Vec<(String, Value)>>,
 }
 
 /// The in-memory lifecycle over `packages`.
@@ -134,8 +136,9 @@ fn fixture_over(
 ) -> Fx {
     let desktops = Arc::new(FakeDesktopDriver::new());
     let clock = Arc::new(FakeClock::new(START));
+    let mem = Arc::new(MemStore::new());
     let lc = Lifecycle::new(
-        Arc::new(MemStore::new()),
+        mem.clone(),
         Arc::new(FakeDriver::new()),
         clock.clone(),
         "img-1".into(),
@@ -146,6 +149,7 @@ fn fixture_over(
         lc,
         desktops,
         packages,
+        mem,
         clock,
         events,
     }
