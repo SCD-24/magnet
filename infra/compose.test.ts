@@ -737,6 +737,21 @@ describe('docker-compose.yml', () => {
     expect(services.vault?.volumes).toContain('vault-init-data:/vault/init:ro');
   });
 
+  it('passes VAULT_SERVICES_TOKEN_TTL to vault-init only, defaulting to the old 87600h, and documents it', () => {
+    expect(envEntries(services['vault-init'] as Service)).toContainEqual([
+      'VAULT_SERVICES_TOKEN_TTL',
+      '${VAULT_SERVICES_TOKEN_TTL:-87600h}',
+    ]);
+    for (const [name, svc] of Object.entries(allServices)) {
+      if (name === 'vault-init') continue;
+      expect(
+        envEntries(svc).map(([k]) => k),
+        name,
+      ).not.toContain('VAULT_SERVICES_TOKEN_TTL');
+    }
+    expect(envText).toMatch(/^VAULT_SERVICES_TOKEN_TTL=$/m);
+  });
+
   it('makes services that depend on vault wait for vault-init to complete', () => {
     for (const [name, svc] of Object.entries(generated)) {
       const deps = (svc as { depends_on?: Record<string, { condition: string }> }).depends_on ?? {};

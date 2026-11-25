@@ -13,6 +13,10 @@
 #   Also hands the unseal key file to $VAULT_UNSEAL_FILE_OWNER (compose: the non-root `vault` user
 #   that runs the server and must read it) with mode 0400. The root token file stays root-only.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
+# The services token's lifetime is VAULT_SERVICES_TOKEN_TTL (default 87600h, the previous fixed value;
+# digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
+# token keeps its old lifetime, and the services do not renew it, so a short value means a token that
+# expires and is only recreated on the next `up` (the services must then be restarted).
 # Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
 set -eu
 
@@ -24,6 +28,23 @@ pause="${VAULT_INIT_SLEEP:-2}"
 key_file="$dir/unseal-key"
 token_file="$dir/root-token"
 policy_file="${VAULT_POLICY_FILE:-/vault/magnet-services.hcl}"
+token_ttl="${VAULT_SERVICES_TOKEN_TTL:-87600h}"
+
+# Checked first so a typo changes nothing in Vault: a positive integer and one unit (s, m, h, d).
+ttl_ok=0
+case "$token_ttl" in
+  *[smhd])
+    ttl_digits="${token_ttl%?}"
+    case "$ttl_digits" in
+      '' | 0* | *[!0-9]*) ;;
+      *) ttl_ok=1 ;;
+    esac
+    ;;
+esac
+if [ "$ttl_ok" -ne 1 ]; then
+  echo "vault-init: VAULT_SERVICES_TOKEN_TTL='$token_ttl' is not a duration like 24h, 30d or 90m; nothing was changed." >&2
+  exit 1
+fi
 
 # `vault status` exits 0 (unsealed), 2 (sealed or uninitialised) or 1 (unreachable).
 status_code() {
@@ -131,7 +152,7 @@ fi
 
 if ! vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1; then
   echo "vault-init: creating the services token with the magnet-services policy"
-  vault token create -id="$VAULT_DEV_ROOT_TOKEN" -policy=magnet-services -orphan -ttl=87600h \
+  vault token create -id="$VAULT_DEV_ROOT_TOKEN" -policy=magnet-services -orphan -ttl="$token_ttl" \
     -display-name=magnet-services >/dev/null
 fi
 
