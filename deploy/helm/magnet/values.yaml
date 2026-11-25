@@ -52,6 +52,8 @@ ingress:
   tls:
     enabled: false
     secretName: ''
+  keycloak:
+    exposeAdmin: false
 networkPolicy:
   temporalFrontend:
     enabled: true

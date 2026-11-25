@@ -41,6 +41,25 @@ resource "helm_release" "traefik" {
     value = "true"
   }
 
+  # The chart publishes Keycloak by allow-list (/auth/realms/magnet, /auth/resources; #930), which only holds if a
+  # Prefix path matches whole segments and an encoded slash cannot hide a ".." from the router: Traefik's default
+  # is plain string-prefix matching, and %2F stays encoded unless refused. Both are asserted in
+  # infra/helm-ingress-keycloak.test.ts.
+  set {
+    name  = "providers.kubernetesIngress.strictPrefixMatching"
+    value = "true"
+  }
+
+  set {
+    name  = "ports.websecure.http.encodedCharacters.allowEncodedSlash"
+    value = "false"
+  }
+
+  set {
+    name  = "ports.websecure.http.encodedCharacters.allowEncodedBackSlash"
+    value = "false"
+  }
+
   # Keep the cert-manager http01 solver (/.well-known/acme-challenge on :80) out of the redirect so the
   # self-check and Let's Encrypt validation still succeed.
   set {

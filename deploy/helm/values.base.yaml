@@ -96,6 +96,11 @@ ingress:
   tls:
     enabled: false
     secretName: ''
+  keycloak:
+    # false (default): the public host routes only /auth/realms/magnet and /auth/resources to Keycloak, so the admin
+    # console, the admin REST API and the master realm are not on the internet (#930). true routes the whole /auth
+    # prefix again (not recommended; put your own IP allow-list or SSO in front of it).
+    exposeAdmin: false
 
 # NetworkPolicy for the in-cluster Temporal frontend (#906): it has no authentication or TLS, so only the
 # services listed here (the platform's Temporal clients, see TEMPORAL_ADDRESS in deploy/services.yaml)

@@ -135,6 +135,26 @@ environment variables, never as arguments.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.
 
+## Keycloak on the public ingress (#930)
+
+With `ingress.enabled` and `keycloak.enabled` the public host routes only `/auth/realms/magnet` (login, OIDC
+discovery, token, JWKS, account console) and `/auth/resources` (the static assets those pages load) to
+Keycloak. The admin console and admin REST API (`/auth/admin/...`), the `master` realm
+(`/auth/realms/master/...`), the welcome page and the rest of `/auth` have no route; they fall through to the
+web-app. Reach the admin console with `kubectl -n <ns> port-forward svc/keycloak-http 8080:80` and
+`http://localhost:8080/auth/admin`. The allow-list needs the controller to match a Prefix path by whole segments and
+to refuse `%2F` in a path. On Traefik that is not the default: set `providers.kubernetesIngress.strictPrefixMatching=true`
+and `ports.websecure.http.encodedCharacters.allowEncodedSlash=false` (and `allowEncodedBackSlash=false`); the tofu
+cluster module does. ingress-nginx decodes and normalises the path before matching, but still forwards the original
+URI to Keycloak. `ingress.keycloak.exposeAdmin=true` restores the old route for the whole
+`/auth` prefix (not recommended). `infra/helm-ingress-keycloak.test.ts` renders the SaaS values and checks both
+lists. Not covered: this is an ingress route filter, not a Keycloak setting. The admin console is still served on
+the public hostname by Keycloak itself (no `--hostname-admin`), so anything else that reaches the Keycloak
+Service (another ingress or a LoadBalancer you add, a mesh gateway) can still reach it; the chart also ships no
+NetworkPolicy for Keycloak. The `master` realm still has no brute-force lockout (follow-up on #930); it is only
+reachable through the port-forward now. If `keycloak.externalUrl` points at another host, that host's own routing
+is yours to restrict.
+
 ## OIDC issuer must be https in production (#905)
 
 With `NODE_ENV=production` (the SaaS and self-host overlays) policy-guard, platform-api and event-ingestion

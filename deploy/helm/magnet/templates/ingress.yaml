@@ -1,8 +1,17 @@
 {{- /*
 Host-based routing (platform-api and event-ingestion serve /v1/... themselves, so no path rewrite):
-  <host>         /auth -> keycloak (when keycloak.enabled), / -> web-app
+  <host>         /auth/realms/magnet and /auth/resources -> keycloak (when keycloak.enabled), / -> web-app
   <apiHost>      / -> platform-api      (default api.<host>)
   <eventsHost>   / -> event-ingestion   (default events.<host>)
+
+Keycloak is published by allow-list, not by the whole /auth prefix (#930): the admin console and admin REST API
+(/auth/admin/...), the master realm (/auth/realms/master/...) and the welcome page (/auth/) get no route, so the
+ingress falls through to the web-app. Only the magnet realm (login, OIDC, account console) and the static
+assets its pages load are public. The Kubernetes spec makes Prefix match whole path segments, but Traefik does
+that only with providers.kubernetesIngress.strictPrefixMatching=true, and it keeps %2F in a path unless
+encodedCharacters.allowEncodedSlash=false (so /auth/realms/magnet%2f..%2fmaster must be refused at the edge). The
+tofu cluster module sets both; on any other Traefik set them too (README, #930). ingress.keycloak.exposeAdmin=true restores the old route for the whole /auth prefix (opt in, not
+recommended). Operators reach the admin console with kubectl port-forward (see NOTES.txt).
 */ -}}
 {{- if .Values.ingress.enabled }}
 {{- $host := required "ingress.host is required when ingress.enabled=true" .Values.ingress.host }}
@@ -35,13 +44,16 @@ spec:
       http:
         paths:
           {{- if .Values.keycloak.enabled }}
-          - path: /auth
+          {{- $kcPaths := ternary (list "/auth") (list "/auth/realms/magnet" "/auth/resources") (dig "keycloak" "exposeAdmin" false .Values.ingress) }}
+          {{- range $kcPaths }}
+          - path: {{ . }}
             pathType: Prefix
             backend:
               service:
                 name: keycloak-http
                 port:
                   number: 80
+          {{- end }}
           {{- end }}
           {{- if and $web $web.enabled }}
           - path: /

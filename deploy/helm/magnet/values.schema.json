@@ -71,6 +71,13 @@
         "apiHost": { "type": "string" },
         "eventsHost": { "type": "string" },
         "className": { "type": "string" },
+        "keycloak": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "exposeAdmin": { "type": "boolean" }
+          }
+        },
         "tls": {
           "type": "object",
           "properties": {

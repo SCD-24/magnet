@@ -16,7 +16,7 @@ Services are named after the service (not the release); install one release per 
 {{- $apiHost := default (printf "api.%s" $host) .Values.ingress.apiHost }}
 {{- $eventsHost := default (printf "events.%s" $host) .Values.ingress.eventsHost }}
 
-Ingress hosts: {{ $host }} (web-app{{ if .Values.keycloak.enabled }}, keycloak at /auth{{ end }}), {{ $apiHost }} (platform-api), {{ $eventsHost }} (event-ingestion).
+Ingress hosts: {{ $host }} (web-app{{ if .Values.keycloak.enabled }}, keycloak realm magnet at /auth/realms/magnet{{ if (dig "keycloak" "exposeAdmin" false .Values.ingress) }} and the WHOLE /auth prefix incl. the admin console (ingress.keycloak.exposeAdmin=true){{ end }}{{ end }}), {{ $apiHost }} (platform-api), {{ $eventsHost }} (event-ingestion).
 Build the web-app image with these (public) build args:
   VITE_PLATFORM_API_URL={{ $scheme }}://{{ $apiHost }}
   VITE_PLATFORM_WS_URL={{ ternary "wss" "ws" (eq $scheme "https") }}://{{ $apiHost }}
@@ -30,9 +30,18 @@ Build the web-app image with these (public) build args:
 {{- if .Values.keycloak.enabled }}
 
 ACTION REQUIRED: the imported realm only allows redirect URIs/web origins for
-http://localhost:5173. In the Keycloak admin console (/auth/admin) add
+http://localhost:5173. In the Keycloak admin console add
 {{ $scheme }}://{{ $host }}/* to the web-app client's Valid redirect URIs and
 {{ $scheme }}://{{ $host }} to its Web origins, or login through the ingress fails.
+{{- if (dig "keycloak" "exposeAdmin" false .Values.ingress) }}
+The console is on the public host at {{ $scheme }}://{{ $host }}/auth/admin because ingress.keycloak.exposeAdmin=true.
+That exposes the admin login to the internet; prefer the port-forward below and set it back to false.
+{{- else }}
+The admin console and the master realm are NOT published on the ingress. Reach them from your workstation with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/keycloak-http 8080:80
+and open http://localhost:8080/auth/admin (the master realm login there is the admin account from the
+magnet-keycloak-admin Secret). Keep the port-forward closed when you are done.
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if and (not .Values.keycloak.externalUrl) (not (and .Values.keycloak.enabled .Values.ingress.enabled)) }}
