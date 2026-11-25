@@ -9,6 +9,7 @@ import {
   RUST_SERVICE_UID,
   run,
   serviceTlsUid,
+  writeVaultCert,
 } from '../scripts/dev-tls-init.mjs';
 
 const manifestPath = fileURLToPath(new URL('../deploy/services.yaml', import.meta.url));
@@ -94,6 +95,56 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
       expect(statSync(join(proxy, 'ca.key')).uid).toBe(RUST_SERVICE_UID);
       expect(statSync(join(runtime, 'ca.crt')).uid).toBe(RUST_SERVICE_UID);
     }
+  });
+
+  it('issues a Vault server cert from the dev CA for vault, localhost and 127.0.0.1 (#819)', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const vault = join(dir, 'vault');
+    const ossl = (args: string[]): string =>
+      execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    expect(ossl(['verify', '-CAfile', join(dir, 'ca.crt'), join(vault, 'tls.crt')])).toContain(
+      'OK',
+    );
+    const ext = ossl([
+      'x509',
+      '-in',
+      join(vault, 'tls.crt'),
+      '-noout',
+      '-ext',
+      'subjectAltName,extendedKeyUsage,basicConstraints',
+    ]);
+    expect(ext).toMatch(/DNS:vault, DNS:localhost, IP Address:127\.0\.0\.1/);
+    expect(ext).toContain('TLS Web Server Authentication');
+    expect(ext).not.toContain('TLS Web Client Authentication');
+    expect(ext).toContain('CA:FALSE');
+    expect(readFileSync(join(vault, 'ca.crt'), 'utf8')).toBe(
+      readFileSync(join(dir, 'ca.crt'), 'utf8'),
+    );
+    expect(modeOf(join(vault, 'tls.key'))).toBe(MODE_PRIVATE);
+    expect(modeOf(join(vault, 'tls.crt'))).toBe(MODE_PUBLIC);
+    expect(existsSync(join(vault, 'tls.csr'))).toBe(false);
+    expect(existsSync(join(vault, 'tls.ext'))).toBe(false);
+  });
+
+  it('keeps a valid Vault cert on rerun and re-issues it after the CA changes', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const key = join(dir, 'vault', 'tls.key');
+    const before = readFileSync(key, 'utf8');
+    run(manifestPath, dir);
+    expect(readFileSync(key, 'utf8')).toBe(before);
+    // A new CA in the same dir: the old Vault cert no longer verifies, so it is replaced.
+    const other = tempDir();
+    run(manifestPath, other);
+    for (const f of ['ca.crt', 'ca.key']) {
+      execFileSync('cp', [join(other, f), join(dir, f)]);
+    }
+    writeVaultCert(dir);
+    expect(readFileSync(key, 'utf8')).not.toBe(before);
+    expect(readFileSync(join(dir, 'vault', 'ca.crt'), 'utf8')).toBe(
+      readFileSync(join(other, 'ca.crt'), 'utf8'),
+    );
   });
 
   it('leaves the VM CA alone on rerun', () => {

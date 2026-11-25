@@ -8,6 +8,8 @@
  * Also writes the SPIRE material: a copy of the dev CA for spire-server's disk UpstreamAuthority
  * (so issued SVIDs chain to the CA policy-guard trusts) and spire-agent's x509pop node cert, so
  * the agent attests with no join token.
+ * Also issues Vault's server certificate from the dev CA (`vault/`, #819), so the Compose Vault
+ * listener can serve TLS that every service already trusts through its `bundle.pem`.
  *
  * Usage: node scripts/dev-tls-init.mjs <manifest.yaml> <tlsDir>
  */
@@ -39,6 +41,15 @@ export const SPIRE_SERVER_UID = 1000;
 export const SPIRE_AGENT_CN = 'spire-agent';
 /** Validity of the spire-agent node cert, matching the dev CA's. */
 const SPIRE_AGENT_CERT_DAYS = '365';
+/** Directory (under the TLS dir) of Vault's server cert, key and CA copy (#819). */
+export const VAULT_TLS_DIR = 'vault';
+/**
+ * Names Vault is reached by: `vault` on the Compose network, localhost/127.0.0.1 from the host
+ * (published port) and from Vault's own container (entrypoint.sh, healthcheck).
+ */
+export const VAULT_TLS_SAN = 'DNS:vault,DNS:localhost,IP:127.0.0.1';
+/** Validity of Vault's server cert; tls-init re-issues it once it no longer verifies. */
+const VAULT_CERT_DAYS = '365';
 const MODE_PRIVATE = 0o600;
 const MODE_PUBLIC = 0o644;
 /** @deprecated Prefer RUST_SERVICE_UID; kept for callers that still import SERVICE_UID. */
@@ -127,8 +138,19 @@ function signedByCa(caCert, cert) {
  * @returns {void}
  */
 function writeSpireAgentCsr(key, csr) {
+  writeKeyAndCsr(key, csr, SPIRE_AGENT_CN);
+}
+
+/**
+ * Create a P-256 key (mode 0600) and a CSR for it with subject CN `cn`.
+ * @param {string} key - private key path to write.
+ * @param {string} csr - CSR path to write.
+ * @param {string} cn - subject common name.
+ * @returns {void}
+ */
+function writeKeyAndCsr(key, csr, cn) {
   const req = ['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1'];
-  req.push('-nodes', '-keyout', key, '-subj', `/CN=${SPIRE_AGENT_CN}`, '-out', csr);
+  req.push('-nodes', '-keyout', key, '-subj', `/CN=${cn}`, '-out', csr);
   execFileSync('openssl', req, { stdio: 'ignore' });
   chmodSync(key, MODE_PRIVATE);
 }
@@ -154,6 +176,37 @@ function writeSpireAgentCert(tlsDir) {
 }
 
 /**
+ * Issue Vault's TLS server cert (`vault/tls.crt`, `vault/tls.key`) from the dev CA, unless one
+ * that still verifies against the current CA exists, and copy the CA to `vault/ca.crt` (re-copied
+ * on every run, so a regenerated CA propagates). Server auth only: Vault never presents it as a
+ * client. Ownership is left to the Vault side: the `vault` user's uid is resolved in the Vault
+ * image, not here.
+ * @param {string} tlsDir - TLS directory holding ca.crt and ca.key.
+ * @returns {void}
+ */
+export function writeVaultCert(tlsDir) {
+  const dir = join(tlsDir, VAULT_TLS_DIR);
+  mkdirSync(dir, { recursive: true });
+  const caCert = join(tlsDir, 'ca.crt');
+  copyFileSync(caCert, join(dir, 'ca.crt'));
+  chmodSync(join(dir, 'ca.crt'), MODE_PUBLIC);
+  const [cert, key] = [join(dir, 'tls.crt'), join(dir, 'tls.key')];
+  if (existsSync(key) && signedByCa(caCert, cert)) return;
+  const [csr, ext] = [join(dir, 'tls.csr'), join(dir, 'tls.ext')];
+  writeKeyAndCsr(key, csr, 'vault');
+  const usage = 'keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n';
+  writeFileSync(ext, `subjectAltName=${VAULT_TLS_SAN}\nbasicConstraints=CA:FALSE\n${usage}`);
+  const sign = ['x509', '-req', '-in', csr, '-CA', caCert, '-CAkey', join(tlsDir, 'ca.key')];
+  sign.push('-CAserial', join(dir, 'ca.srl'), '-CAcreateserial', '-days', VAULT_CERT_DAYS);
+  try {
+    execFileSync('openssl', [...sign, '-extfile', ext, '-out', cert], { stdio: 'ignore' });
+  } finally {
+    for (const tmp of [ext, csr]) rmSync(tmp, { force: true });
+  }
+  chmodSync(cert, MODE_PUBLIC);
+}
+
+/**
  * Write the SPIRE material (see the file comment) once the dev CA exists.
  * @param {string} tlsDir - TLS directory.
  * @returns {void}
@@ -162,6 +215,7 @@ export function ensureSpireMaterial(tlsDir) {
   if (!existsSync(join(tlsDir, 'ca.crt')) || !existsSync(join(tlsDir, 'ca.key'))) return;
   writeSpireServerCa(tlsDir);
   writeSpireAgentCert(tlsDir);
+  writeVaultCert(tlsDir);
 }
 
 /**

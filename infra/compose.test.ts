@@ -688,6 +688,7 @@ describe('docker-compose.yml', () => {
     expect(migrate.volumes).toEqual([
       './infra/vault/volume-init.sh:/vault/volume-init.sh:ro',
       'vault-data:/vault/file',
+      '${MAGNET_TLS_DIR:-./infra/tls/dev}/vault:/vault/tls',
     ]);
     // Only the volume-init and vault-init one-shots keep root; the server itself must not.
     const roots = Object.entries(services)
@@ -697,6 +698,25 @@ describe('docker-compose.yml', () => {
     expect(roots.sort()).toEqual(['vault-init', 'vault-volume-init']);
     const init = services['vault-init'] as Service;
     expect(Object.fromEntries(envEntries(init)).VAULT_UNSEAL_FILE_OWNER).toBe('vault:vault');
+  });
+
+  it('serves Vault over TLS with the tls-init dev-CA cert; vault-init and the healthcheck use it (#819)', () => {
+    const tlsMount = '${MAGNET_TLS_DIR:-./infra/tls/dev}/vault:/vault/tls';
+    const migrate = services['vault-volume-init'] as Service;
+    expect(migrate.depends_on?.['tls-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+    expect(services.vault?.volumes).toContain(`${tlsMount}:ro`);
+    expect(JSON.stringify(services.vault?.healthcheck?.test)).toContain(
+      'VAULT_ADDR=https://127.0.0.1:8210 VAULT_CACERT=/vault/tls/ca.crt vault status',
+    );
+    const init = services['vault-init'] as Service;
+    expect(init.volumes).toContain(`${tlsMount}:ro`);
+    const env = Object.fromEntries(envEntries(init));
+    expect(env.VAULT_ADDR).toBe('https://vault:8210');
+    expect(env.VAULT_CACERT).toBe('/vault/tls/ca.crt');
+    // Never switch verification off on the way.
+    expect(composeText).not.toMatch(/VAULT_SKIP_VERIFY/);
   });
 
   it('initialises and unseals Vault with a one-shot vault-init service', () => {

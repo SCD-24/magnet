@@ -350,6 +350,42 @@ describe('infra/vault/volume-init.sh and the non-root Vault (#819)', () => {
     expect(calls()).toHaveLength(2);
   });
 
+  it('hands the TLS cert dir to the vault user: key 0400, cert and CA 0444, dir 0700', () => {
+    const data = join(work, 'data');
+    const tls = join(work, 'tls');
+    mkdirSync(data);
+    mkdirSync(tls);
+    for (const f of ['tls.key', 'tls.crt', 'ca.crt']) writeFileSync(join(tls, f), 'pem');
+    chmodSync(join(tls, 'tls.key'), 0o644);
+    const res = run(VOLUME_INIT, { VAULT_DATA_DIR: data, VAULT_TLS_DIR: tls });
+    expect(res.status, res.stderr).toBe(0);
+    expect(calls()).toEqual(['chown -R vault:vault ' + data, 'chown -R vault:vault ' + tls]);
+    expect(statSync(tls).mode & 0o777).toBe(0o700);
+    expect(statSync(join(tls, 'tls.key')).mode & 0o777).toBe(0o400);
+    expect(statSync(join(tls, 'tls.crt')).mode & 0o777).toBe(0o444);
+    expect(statSync(join(tls, 'ca.crt')).mode & 0o777).toBe(0o444);
+  });
+
+  it('fails when the TLS dir is mounted but tls-init left it incomplete', () => {
+    const data = join(work, 'data');
+    const tls = join(work, 'tls');
+    mkdirSync(data);
+    mkdirSync(tls);
+    writeFileSync(join(tls, 'tls.crt'), 'pem');
+    const res = run(VOLUME_INIT, { VAULT_DATA_DIR: data, VAULT_TLS_DIR: tls });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('tls.key is missing');
+    expect(calls()).toEqual(['chown -R vault:vault ' + data]);
+  });
+
+  it('skips the TLS step when no TLS dir is mounted', () => {
+    const data = join(work, 'data');
+    mkdirSync(data);
+    const res = run(VOLUME_INIT, { VAULT_DATA_DIR: data, VAULT_TLS_DIR: join(work, 'no-tls') });
+    expect(res.status, res.stderr).toBe(0);
+    expect(calls()).toEqual(['chown -R vault:vault ' + data]);
+  });
+
   it('fails when the data directory is missing, without touching anything', () => {
     const res = run(VOLUME_INIT, { VAULT_DATA_DIR: join(work, 'missing') });
     expect(res.status).toBe(1);
@@ -421,5 +457,14 @@ describe('vault scripts and config', () => {
     const conf = read('./vault/config.hcl');
     expect(conf).toMatch(/storage "file" \{\s*path = "\/vault\/file"/);
     expect(conf).toContain('0.0.0.0:8200');
+  });
+
+  it('config.hcl serves TLS on 8210 with the tls-init cert, TLS 1.2 or newer (#819)', () => {
+    const conf = read('./vault/config.hcl');
+    const tls = /listener "tcp" \{([^}]*0\.0\.0\.0:8210[^}]*)\}/.exec(conf)?.[1] ?? '';
+    expect(tls).toContain('tls_cert_file   = "/vault/tls/tls.crt"');
+    expect(tls).toContain('tls_key_file    = "/vault/tls/tls.key"');
+    expect(tls).toContain('tls_min_version = "tls12"');
+    expect(tls).not.toContain('tls_disable');
   });
 });
