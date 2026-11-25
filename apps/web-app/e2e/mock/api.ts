@@ -17,7 +17,14 @@ import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { bootstrapOnMe, handleBootstrap } from './bootstrap.js';
 import { E2E_APP_BUILT_AT, E2E_APP_VERSION } from './build.js';
-import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
+import {
+  getAgent,
+  getAgents,
+  getCatalog,
+  handlePatchProfile,
+  handlePutHandle,
+  handlePutModel,
+} from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
 import {
@@ -50,6 +57,7 @@ import {
 } from './thread.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
+const AGENT_HANDLE = /^\/v1\/agents\/([^/]+)\/handle$/;
 const AGENT_ID = /^\/v1\/agents\/([^/:]+)$/;
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 
@@ -124,9 +132,11 @@ function routes(url: URL): unknown {
 function handleAgentWrite(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   const model = req.method === 'PUT' ? AGENT_MODEL.exec(pathname) : null;
   const profile = req.method === 'PATCH' ? AGENT_ID.exec(pathname) : null;
+  const handle = req.method === 'PUT' ? AGENT_HANDLE.exec(pathname) : null;
   if (model) void handlePutModel(req, res, decodeURIComponent(model[1] as string));
   if (profile) void handlePatchProfile(req, res, decodeURIComponent(profile[1] as string));
-  return Boolean(model ?? profile);
+  if (handle) void handlePutHandle(req, res, decodeURIComponent(handle[1] as string));
+  return Boolean(model ?? profile ?? handle);
 }
 
 const LIFECYCLE = {

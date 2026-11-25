@@ -283,6 +283,7 @@ describe('main entry is browser-safe', () => {
       'AGENT_THREADS_MAX_LIMIT',
       'AGENT_ARCHIVE_MAX_VERSION',
       'AGENT_TITLE_MAX',
+      'ROOM_TITLE_MAX',
       'AGENT_INSTRUCTIONS_MAX',
       'FIRST_PARTY_TOOL_IDS',
       'DEFAULT_AGENT_TOOLS',

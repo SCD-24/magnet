@@ -61,4 +61,36 @@ describe('RoomRailGroup', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete room…' }));
     expect(onDelete).toHaveBeenCalledWith(rooms[1]);
   });
+
+  it('offers Rename room… for any room, active or archived, and passes the room on', () => {
+    const onRename = jest.fn();
+    const rooms = [room('r1', 'Launch'), room('r2', 'Old', true)];
+    render(
+      <RoomRailGroup
+        rooms={rooms}
+        onSelect={jest.fn()}
+        onToggleArchive={jest.fn()}
+        onRename={onRename}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Old/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename room…' }));
+    expect(onRename).toHaveBeenCalledWith(rooms[1]);
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Launch/ }));
+    expect(
+      screen.getByRole('menuitem', { name: 'Rename room…' }).getAttribute('aria-disabled'),
+    ).toBeNull();
+  });
+
+  it('has no Rename item without onRename', () => {
+    render(
+      <RoomRailGroup
+        rooms={[room('r1', 'Launch')]}
+        onSelect={jest.fn()}
+        onToggleArchive={jest.fn()}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Launch/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Rename room…' })).toBeNull();
+  });
 });

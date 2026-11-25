@@ -6,8 +6,6 @@
  * Never imported by production code (excluded from the build).
  */
 import { fileURLToPath } from 'node:url';
-import { Code, ConnectError } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import {
@@ -25,12 +23,11 @@ import type {
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import type { Worker } from '@temporalio/worker';
-import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { MessageProposal } from './agent-message.js';
 import { timeSkippingOptions } from './__fixtures__/temporal.js';
 import type { ChannelTaskInput } from './delivery-types.js';
-import type { AgentsClient, WorkflowStarter } from './routing.js';
+import type { WorkflowStarter } from './routing.js';
 import { repliesWith } from './agent-message-e2e-steps-harness.js';
 import type { StepScript } from './agent-message-e2e-steps-harness.js';
 import type { Subscriber } from './subscriber.js';
@@ -156,61 +153,7 @@ export function createGuardStub(options: GuardStubOptions = {}): GuardStub {
   };
 }
 
-/* ------------------------------------------------------------------ registry Agents stub */
-
-const notFound = (what: string): ConnectError =>
-  new ConnectError(`${what} not found`, Code.NotFound);
-
-/**
- * `Agents` client backed by the real registry.agent / registry.handle / registry."user" rows
- * (read through `admin`, under the requested user's RLS context, so a handle or id of another
- * tenant is NotFound exactly like the real registry).
- * @param admin - pool connected as the migrator/admin role.
- * @param scopeUserIds - when given, users outside the set always get NotFound. Use the fixture
- *   users so subscribers on a shared database never route other tests' leftover events.
- */
-export function createRegistryAgents(
-  admin: pg.Pool,
-  scopeUserIds?: readonly string[],
-): AgentsClient {
-  type Row = { id: string | null; definitionVersion?: string | null; handle?: string | null };
-  const one = async (userId: string, sql: string, params: string[], what: string) => {
-    if (scopeUserIds !== undefined && !scopeUserIds.includes(userId)) throw notFound(what);
-    const rows = await withUserContext(admin, userId, async (c) => {
-      const res = await c.query<Row>(sql, params);
-      return res.rows;
-    });
-    const id = rows[0]?.id;
-    if (id === undefined || id === null) throw notFound(what);
-    const version = rows[0]?.definitionVersion;
-    const handle = rows[0]?.handle;
-    return { id, definitionVersion: version ?? undefined, handle: handle ?? undefined };
-  };
-  return {
-    getAgent: (r) =>
-      one(
-        r.userId,
-        'SELECT id, handle, active_definition_version::text AS "definitionVersion" FROM registry.agent WHERE id = $1 AND owner_id = $2',
-        [r.agentId, r.userId],
-        'agent',
-      ),
-    resolveHandle: (r) =>
-      one(
-        r.userId,
-        `SELECT agent_id AS id FROM registry.handle WHERE handle = $1 AND owner_id = $2 AND state = 'active'`,
-        [r.handle, r.userId],
-        'handle',
-      ),
-    getDefaultAgent: (r) =>
-      one(
-        r.userId,
-        'SELECT default_agent_id AS id FROM registry."user" WHERE id = $1',
-        [r.userId],
-        'default agent',
-      ),
-  };
-}
-
+export * from './agent-message-e2e-registry-harness.js';
 export * from './agent-message-e2e-steps-harness.js';
 
 /* ------------------------------------------------------------------ Temporal test env */

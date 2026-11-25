@@ -5,6 +5,7 @@ import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
 import { AGENT_UNARCHIVE_PATH, unarchiveAgent } from './agent-unarchive.js';
 import { DEFAULT_AGENT_PATH, dispatchDefaultAgent } from './agent-default.js';
 import { createAgent } from './agent-create.js';
+import { AGENT_HANDLE_PATH, putAgentHandle } from './agent-handle.js';
 import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js';
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
 import { getAgentRoute, listAgents } from './agent-read.js';
@@ -110,11 +111,15 @@ function isAgentCreatePath(path: string): boolean {
   return path === AGENTS_PATH || path === BOOTSTRAP_PATH;
 }
 
+function isAgentPutPath(path: string): boolean {
+  return AGENT_MODEL_PATH.test(path) || AGENT_HANDLE_PATH.test(path) || path === DEFAULT_AGENT_PATH;
+}
+
 function isRoute(req: IncomingMessage, path: string): boolean {
   if (isAdminRoute(req.method, path) || isTaskCancelRoute(req.method, path)) return true;
   if (isFeatureRoute(req.method, path) || isUserSettingsRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
-  if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path) || path === DEFAULT_AGENT_PATH;
+  if (req.method === 'PUT') return isAgentPutPath(path);
   if (req.method === 'PATCH') return AGENT_PATH.test(path);
   if (req.method === 'DELETE') {
     return AGENT_ARCHIVE_PATH.test(path) || AGENT_PERMANENT_PATH.test(path);
@@ -135,8 +140,22 @@ function isRoute(req: IncomingMessage, path: string): boolean {
   return req.method === 'GET' && known;
 }
 
+function dispatchAgentPut(
+  deps: RoutesDeps,
+  c: Caller,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  const model = AGENT_MODEL_PATH.exec(path);
+  if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const handle = AGENT_HANDLE_PATH.exec(path);
+  if (handle !== null) return putAgentHandle(deps, c.userId, handle[1] ?? '', req, res);
+  return null;
+}
+
 /**
- * Handle the create-agent, PUT agent-model, PATCH agent, DELETE (archive) agent, POST unarchive
+ * Handle the create-agent, PUT agent-model, PUT agent-handle, PATCH agent, DELETE (archive) agent, POST unarchive
  * agent, DELETE permanent agent and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.
@@ -156,8 +175,8 @@ function dispatchMutation(
 ): Promise<void> | null {
   if (req.method === 'POST' && path === AGENTS_PATH) return createAgent(deps, c.userId, req, res);
   if (req.method === 'POST' && path === BOOTSTRAP_PATH) return handleBootstrap(deps, c, res);
-  const model = req.method === 'PUT' ? AGENT_MODEL_PATH.exec(path) : null;
-  if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const put = req.method === 'PUT' ? dispatchAgentPut(deps, c, req, path, res) : null;
+  if (put !== null) return put;
   const archive = req.method === 'DELETE' ? AGENT_ARCHIVE_PATH.exec(path) : null;
   if (archive !== null) return archiveAgent(deps, c.userId, archive[1] ?? '', q, res);
   const unarchive = req.method === 'POST' ? AGENT_UNARCHIVE_PATH.exec(path) : null;

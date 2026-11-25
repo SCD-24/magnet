@@ -7,7 +7,7 @@ import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
 import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
-import { AgentDeleteSlot, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
+import { AgentDialogs, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
 import { MOBILE_QUERY } from './breakpoints';
 import { ChatPanel, thenClose, type PanelConnections } from './ChatPanelSlot';
 import { Conversation } from './Conversation';
@@ -99,16 +99,20 @@ interface RailMenuArgs {
   lifecycle?: AgentLifecycle;
 }
 
-/** Archive, Unarchive and Delete of the rail menu; Delete first closes the phone drawer. */
+/** Archive, Unarchive, Rename and Delete of the rail menu; the dialogs first close the phone drawer. */
 function lifecycleHandlers(lifecycle: AgentLifecycle | undefined, drawer: RailDrawerState) {
   if (!lifecycle) return {};
+  const askAfterDrawer =
+    (ask: (id: string) => void) =>
+    (id: string): void => {
+      if (drawer.open) drawer.release();
+      ask(id);
+    };
   return {
     onArchive: lifecycle.archive,
     onUnarchive: lifecycle.unarchive,
-    onDelete: (id: string): void => {
-      if (drawer.open) drawer.release();
-      lifecycle.askDelete(id);
-    },
+    onRename: askAfterDrawer(lifecycle.askRename),
+    onDelete: askAfterDrawer(lifecycle.askDelete),
   };
 }
 
@@ -389,7 +393,7 @@ export function ChatView(props: ChatViewProps) {
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
       {panelOpen && <PanelSlot {...{ props, selection, lifecycle, panel: layout.panel }} />}
       <RoomDialogs {...props} {...rooms} />
-      {lifecycle && <AgentDeleteSlot lifecycle={lifecycle} {...props} />}
+      {lifecycle && <AgentDialogs lifecycle={lifecycle} {...props} />}
       {switcher}
     </div>
   );

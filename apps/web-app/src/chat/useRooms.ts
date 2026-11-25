@@ -114,17 +114,41 @@ function useLoadRoom(
  * @param api - backend client.
  * @param roomId - room to load.
  * @param onUnauthorized - called when the session is no longer valid.
+ * @param listed - the room as the list holds it; a newer version (a rename) updates the detail.
  * @returns status, the room detail and a retry.
  */
-export function useRoomMembers(api: Api, roomId: string, onUnauthorized: () => void): RoomMembers {
+export function useRoomMembers(
+  api: Api,
+  roomId: string,
+  onUnauthorized: () => void,
+  listed?: Room,
+): RoomMembers {
   const [state, setState] = useState<MembersState>({ status: 'loading', detail: null });
   const [attempt, setAttempt] = useState(0);
   useLoadRoom(api, roomId, onUnauthorized, attempt, setState);
+  useListedRoom(listed, setState);
   const retry = useCallback(() => {
     setState({ status: 'loading', detail: null });
     setAttempt((n) => n + 1);
   }, []);
   return { ...state, retry, ...useDetailUpdates(api, roomId, setState) };
+}
+
+/**
+ * Carries a newer listed room (a rename, or a lead or archive change a 409 revealed) into the
+ * loaded detail, members kept, so later PATCHes are made against current data.
+ */
+function useListedRoom(
+  listed: Room | undefined,
+  setState: Dispatch<SetStateAction<MembersState>>,
+): void {
+  useEffect(() => {
+    if (!listed) return;
+    setState((cur) => {
+      if (!cur.detail || cur.detail.version >= listed.version) return cur;
+      return { ...cur, detail: { ...listed, members: cur.detail.members } };
+    });
+  }, [listed, setState]);
 }
 
 function useDetailUpdates(

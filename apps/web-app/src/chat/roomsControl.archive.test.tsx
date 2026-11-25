@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Room } from '@magnet/api-contract';
 import { ApiError, type Api } from '../api';
 import { RoomRailGroup } from './RoomRailGroup';
-import { railRooms, useRoomsControl } from './roomsControl';
+import { RoomDialogs, railRooms, useRoomsControl } from './roomsControl';
 import type { RailDrawer } from './useRailDrawer';
 
 const ARCHIVED_AT = '2026-01-01T00:00:00Z';
@@ -31,8 +31,14 @@ const PROPS = { agents: [], onUnauthorized: noop };
 
 function Harness({ api }: { api: Api }) {
   const [props] = useState(() => ({ ...PROPS, api }));
-  const { control } = useRoomsControl(props, undefined, noop);
-  return <RoomRailGroup {...railRooms(control, { open: false } as RailDrawer)} />;
+  const rooms = useRoomsControl(props, undefined, noop);
+  const { control } = rooms;
+  return (
+    <>
+      <RoomRailGroup {...railRooms(control, { open: false } as RailDrawer)} />
+      <RoomDialogs {...props} {...rooms} />
+    </>
+  );
 }
 
 function setup(rooms: Room[], updateRoom: jest.Mock) {
@@ -82,5 +88,46 @@ describe('room archive toggle', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(updateRoom).toHaveBeenLastCalledWith('r1', 5, { archived: true });
     expect(await screen.findByText('Archived')).toBeTruthy();
+  });
+});
+
+describe('room rename', () => {
+  const nameInput = (): HTMLElement => screen.getByLabelText('Room name');
+
+  it('renames the room in the rail, closes the dialog and returns focus to the row', async () => {
+    const updateRoom = jest.fn().mockResolvedValue({ ...room(2), title: 'Launch plan' });
+    const row = await setup([room(1)], updateRoom);
+    await choose(row, 'Rename room…');
+    fireEvent.change(nameInput(), { target: { value: 'Launch plan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const renamed = await screen.findByRole('button', { name: /Launch plan/ });
+    expect(updateRoom).toHaveBeenCalledWith('r1', 1, { title: 'Launch plan' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(renamed).toHaveFocus());
+  });
+
+  it('returns focus to the row when Escape closes the dialog', async () => {
+    const row = await setup([room(1)], jest.fn());
+    await choose(row, 'Rename room…');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByLabelText('Room name')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Launch/ })).toHaveFocus());
+  });
+
+  it('on a 409 shows the fresh title in the rail, keeps the typed one and saves against the new version', async () => {
+    const updateRoom = jest
+      .fn()
+      .mockRejectedValueOnce(conflict({ ...room(5), title: 'Launch (edited)' }))
+      .mockResolvedValueOnce({ ...room(6), title: 'Launch plan' });
+    const row = await setup([room(1)], updateRoom);
+    await choose(row, 'Rename room…');
+    fireEvent.change(nameInput(), { target: { value: 'Launch plan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Save again/)).toBeTruthy();
+    expect(screen.getByText('Launch (edited)')).toBeTruthy();
+    expect(nameInput()).toHaveValue('Launch plan');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByLabelText('Room name')).toBeNull());
+    expect(updateRoom).toHaveBeenLastCalledWith('r1', 5, { title: 'Launch plan' });
   });
 });

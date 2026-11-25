@@ -15,6 +15,7 @@ import { resetBootstrap, setBootstrapMode, type BootstrapMode } from './bootstra
 import { resetArchive, serve } from './archive.js';
 import { getCreated, resetCreated } from './created.js';
 import { resetFaults } from './faults.js';
+import { handleHandlePut } from './agentHandle.js';
 import { handleProfilePatch } from './profile.js';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
 import { resetAudit, sendAfterDelay } from './audit.js';
@@ -230,6 +231,27 @@ export async function handlePatchProfile(
 ): Promise<void> {
   await handleProfilePatch<MockAgent>(req, res, listedAgent(agentId), (agent) =>
     pins.set(agent.id, agent),
+  );
+}
+
+/**
+ * Handles PUT /v1/agents/:id/handle (see handleHandlePut in agentHandle.ts) against the stored agent.
+ * @param req - the request.
+ * @param res - the response.
+ * @param agentId - agent named in the path.
+ */
+export async function handlePutHandle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  agentId: string,
+): Promise<void> {
+  const others = [...pins.values()].filter((agent) => agent.id !== agentId);
+  await handleHandlePut<MockAgent>(
+    req,
+    res,
+    listedAgent(agentId),
+    others.map((agent) => agent.handle),
+    (agent) => pins.set(agent.id, agent),
   );
 }
 

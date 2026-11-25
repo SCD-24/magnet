@@ -5,6 +5,7 @@ import { isUnauthorized } from '../api';
 import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
+import { RenameRoomDialog } from './RenameRoomDialog';
 import type { RailDrawer as RailDrawerState } from './useRailDrawer';
 import { ARCHIVE_CONFLICT_TEXT, archiveFailureText } from './roomAnnouncement';
 import { useRooms, type RoomList } from './useRooms';
@@ -26,6 +27,10 @@ export interface RoomsControl {
   onToggleArchive: (room: Room) => void;
   /** Failure of the last archive or unarchive, empty when there is none. */
   archiveNotice: string;
+  /** Room whose rename dialog is open, if any. */
+  renaming?: Room;
+  onAskRename: (room: Room) => void;
+  closeRename: () => void;
   /** Room awaiting delete confirmation, if any. */
   deleting?: Room;
   onAskDelete: (room: Room) => void;
@@ -62,6 +67,11 @@ function useArchiveToggle(api: Api, replace: (room: Room) => void, onUnauthorize
   return { archiveNotice, onToggleArchive };
 }
 
+function useRenaming() {
+  const [renaming, setRenaming] = useState<Room | undefined>(undefined);
+  return { renaming, onAskRename: setRenaming, closeRename: () => setRenaming(undefined) };
+}
+
 /** Rooms list, the create and delete dialog state and the archive toggle. */
 export function useRoomsControl(
   props: RoomsProps,
@@ -80,6 +90,7 @@ export function useRoomsControl(
     onNewRoom: () => setCreating(true),
     onToggleArchive,
     archiveNotice,
+    ...useRenaming(),
     deleting,
     onAskDelete: setDeleting,
     closeDelete: () => setDeleting(undefined),
@@ -90,7 +101,7 @@ export function useRoomsControl(
 
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
 export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
-  const { list, roomId, selectRoom, onNewRoom, onToggleArchive, onAskDelete } = control;
+  const { list, roomId, selectRoom, onNewRoom, onToggleArchive } = control;
   const notice = control.archiveNotice;
   return {
     rooms: list.rooms,
@@ -104,7 +115,11 @@ export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
       onNewRoom();
     },
     onToggleArchive,
-    onDelete: onAskDelete,
+    onRename: (room: Room): void => {
+      if (drawer.open) drawer.release();
+      control.onAskRename(room);
+    },
+    onDelete: control.onAskDelete,
     notice,
   };
 }
@@ -136,6 +151,39 @@ export function CreateRoomSlot(props: CreateSlotProps) {
   );
 }
 
+/** Puts focus back on a room's rail row once the dialog that came from it has unmounted. */
+function focusRoomRow(roomId: string): void {
+  window.setTimeout(() => {
+    document.querySelector<HTMLElement>(`[data-room-id="${CSS.escape(roomId)}"]`)?.focus();
+  }, 0);
+}
+
+/** The rename-room dialog while a room is being renamed; the new title shows in the rail at once. */
+export function RenameRoomSlot(props: RoomsProps & { control: RoomsControl }) {
+  const { control, api, onUnauthorized } = props;
+  const target = control.renaming;
+  // The listed room, so a 409's fresh version reaches the dialog.
+  const room = control.list.rooms.find((candidate) => candidate.id === target?.id);
+  if (!target || !room) return null;
+  const close = (): void => {
+    control.closeRename();
+    focusRoomRow(room.id);
+  };
+  return (
+    <RenameRoomDialog
+      room={room}
+      api={api}
+      onUnauthorized={onUnauthorized}
+      onClose={close}
+      onRenamed={(renamed) => {
+        control.list.replace(renamed);
+        close();
+      }}
+      onConflict={control.list.replace}
+    />
+  );
+}
+
 /** The delete-room confirmation while a room awaits it; on success the room leaves the list. */
 export function DeleteRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   const { control, api, onUnauthorized } = props;
@@ -160,11 +208,12 @@ export function DeleteRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   );
 }
 
-/** The create and delete dialogs of the rooms list. */
+/** The create, rename and delete dialogs of the rooms list. */
 export function RoomDialogs(props: CreateSlotProps) {
   return (
     <>
       <CreateRoomSlot {...props} />
+      <RenameRoomSlot {...props} />
       <DeleteRoomSlot {...props} />
     </>
   );

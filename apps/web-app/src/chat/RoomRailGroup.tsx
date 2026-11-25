@@ -16,6 +16,8 @@ export interface RoomRailGroupProps {
   onNewRoom?: () => void;
   /** Archives or unarchives a room; adds a context menu to the rows. */
   onToggleArchive?: (room: Room) => void;
+  /** Asks to rename a room; adds a Rename room… item to the row menu. */
+  onRename?: (room: Room) => void;
   /** Asks to permanently delete an archived room; adds a Delete item to the row menu. */
   onDelete?: (room: Room) => void;
   /** Failure of the last archive or unarchive; shown and announced as an alert. */
@@ -45,37 +47,33 @@ interface MenuProps {
   x: number;
   y: number;
   onToggleArchive: (room: Room) => void;
+  onRename?: (room: Room) => void;
   onDelete?: (room: Room) => void;
   onClose: (reason: MenuCloseReason) => void;
 }
 
 /**
- * Context menu of a room row: archive or unarchive, and a danger Delete that is enabled only
+ * Context menu of a room row: rename, archive or unarchive, and a danger Delete that is enabled only
  * while the room is archived.
  * @param props - the room, position and callbacks.
  * @returns the menu popover.
  */
-export function RoomContextMenu({ room, x, y, onToggleArchive, onDelete, onClose }: MenuProps) {
+export function RoomContextMenu(props: MenuProps) {
+  const { room, x, y, onToggleArchive, onRename, onDelete, onClose } = props;
   const archived = room.archived_at !== null;
+  const choose = (act: (room: Room) => void) => (): void => {
+    act(room);
+    onClose('action');
+  };
   return (
     <MenuShell x={x} y={y} label="Room actions" onClose={onClose}>
+      {onRename && <MenuItem label="Rename room…" onChoose={choose(onRename)} />}
       <MenuItem
         label={archived ? 'Unarchive room' : 'Archive room'}
-        onChoose={() => {
-          onToggleArchive(room);
-          onClose('action');
-        }}
+        onChoose={choose(onToggleArchive)}
       />
       {onDelete && (
-        <MenuItem
-          label="Delete room…"
-          danger
-          disabled={!archived}
-          onChoose={() => {
-            onDelete(room);
-            onClose('action');
-          }}
-        />
+        <MenuItem label="Delete room…" danger disabled={!archived} onChoose={choose(onDelete)} />
       )}
     </MenuShell>
   );
@@ -158,7 +156,7 @@ function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMe
  * @returns the group.
  */
 export function RoomRailGroup(props: RoomRailGroupProps) {
-  const { rooms, onNewRoom, onToggleArchive, onDelete, notice } = props;
+  const { rooms, onNewRoom, onToggleArchive, onRename, onDelete, notice } = props;
   const group = useRef<HTMLDivElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
   const menuRoom = target && rooms.find((room) => room.id === target.agentId);
@@ -174,6 +172,7 @@ export function RoomRailGroup(props: RoomRailGroupProps) {
           x={target.x}
           y={target.y}
           onToggleArchive={onToggleArchive}
+          onRename={onRename}
           onDelete={onDelete}
           onClose={closeMenu(close, group, menuRoom.id)}
         />

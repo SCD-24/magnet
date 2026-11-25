@@ -176,7 +176,8 @@
     "d8d06275",
     "9c3651bf",
     "ed81ce66",
-    "a3e2022c:325e6d6a"
+    "a3e2022c:325e6d6a",
+    "cba45834"
   ],
   "dismissals": [],
   "decisions": [
@@ -2081,6 +2082,17 @@
         "via": "ide",
         "at": "2026-11-21T10:33:54.333Z",
         "verified": true
+      }
+    },
+    {
+      "id": "cba45834",
+      "title": "PUT /v1/agents/:id/handle is not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-25T15:41:44.355Z",
+        "verified": false
       }
     }
   ],
@@ -4177,6 +4189,22 @@
           "from": "egress-proxy",
           "to": "policy-engine",
           "note": "CheckDevEgress, CheckPush and CheckRegistryHost are asked whenever the proxy has a Guard client (gate mode shadow or enforce); no flag"
+        }
+      }
+    },
+    {
+      "id": "cba45834",
+      "title": "PUT /v1/agents/:id/handle is not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/handle"
         }
       }
     }

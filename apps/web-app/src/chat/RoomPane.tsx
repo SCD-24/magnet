@@ -225,7 +225,7 @@ function RoomConversation(props: ConversationProps) {
 /** The agents that are members of the room. */
 function useMembers(props: RoomPaneProps) {
   const { room, agents, api, onUnauthorized } = props;
-  const loaded = useRoomMembers(api, room.id, onUnauthorized);
+  const loaded = useRoomMembers(api, room.id, onUnauthorized, room);
   const members = (loaded.detail?.members ?? [])
     .map((member) => agents.find((agent) => agent.id === member.agent_id))
     .filter((agent): agent is Agent => agent !== undefined);

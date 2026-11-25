@@ -18,6 +18,7 @@ describe.skipIf(!hasDb)('handles (requires DATABASE_URL)', () => {
   const other = unique();
   const agent = unique();
   const agent2 = unique();
+  const agent3 = unique();
   const otherAgent = unique();
   const seed = async (user: string, id: string, handle: string): Promise<void> => {
     await withUserContext(pool, user, async (c) => {
@@ -96,5 +97,27 @@ describe.skipIf(!hasDb)('handles (requires DATABASE_URL)', () => {
       agentId: otherAgent,
       redirected: false,
     });
+  });
+
+  it('every handle in a chain and a rename back keeps redirecting to the agent', async () => {
+    const [a, b, c] = [`@x${suffix()}`, `@y${suffix()}`, `@z${suffix()}`];
+    await seed(owner, agent3, a);
+    await withUserContext(pool, owner, async (cl) => {
+      await renameHandle(cl, { id: agent3, owner_id: owner, handle: a }, b);
+      await renameHandle(cl, { id: agent3, owner_id: owner, handle: b }, c);
+      await renameHandle(cl, { id: agent3, owner_id: owner, handle: c }, a);
+    });
+    expect(await resolveHandle(pool, a)).toEqual({
+      agentId: agent3,
+      canonicalHandle: a,
+      redirected: false,
+    });
+    for (const old of [b, c]) {
+      expect(await resolveHandle(pool, old)).toEqual({
+        agentId: agent3,
+        canonicalHandle: a,
+        redirected: true,
+      });
+    }
   });
 });

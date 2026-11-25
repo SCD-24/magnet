@@ -154,6 +154,39 @@ describe('AgentRail context menu actions and focus', () => {
   });
 });
 
+describe('AgentRail context menu rename', () => {
+  it('Rename… calls onRename with the row id and the row as opener', () => {
+    const onRename = jest.fn();
+    render(
+      <AgentRail
+        agents={[BOLT, ATLAS]}
+        selectedId="1"
+        onSelect={jest.fn()}
+        onMarkRead={jest.fn()}
+        onRename={onRename}
+      />,
+    );
+    fireEvent.contextMenu(row('@atlas'));
+    fireEvent.click(item('Rename…'));
+    expect(onRename).toHaveBeenCalledWith('2', row('@atlas'));
+  });
+
+  it('offers no Rename… for an archived agent', () => {
+    render(
+      <AgentRail
+        agents={[BOLT]}
+        archivedAgents={[ATLAS]}
+        selectedId="1"
+        onSelect={jest.fn()}
+        onMarkRead={jest.fn()}
+        onRename={jest.fn()}
+      />,
+    );
+    fireEvent.contextMenu(row('@atlas'));
+    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).not.toBeInTheDocument();
+  });
+});
+
 describe('AgentRail touch long-press', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());

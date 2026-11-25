@@ -193,6 +193,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/me/agent-budget-default` | User's default agent budget and the deployment default |
 | **PUT** | `/v1/me/agent-budget-default` | Set the user's default agent budget (expected_version; 409 version_conflict) |
 | **DELETE** | `/v1/me/agent-budget-default` | Clear the user's default so the deployment default applies |
+| **PUT** | `/v1/agents/:id/handle` | Change an agent's handle |
 <!-- generated:end comp:platform-api -->
 
 ### Agent spend budget

@@ -220,14 +220,17 @@ export async function listAgentsTx(client: pg.PoolClient, req: unknown): Promise
 }
 
 /**
- * Rename an agent's handle (old handle redirects for 30 days).
+ * Rename an agent's handle (old handle redirects for 30 days). Renaming to the current handle is
+ * a no-op.
  * @param client - scoped client.
  * @param req - request.
  * @returns Agent message init.
+ * @throws ConnectError FailedPrecondition not_active when the agent is archived.
  */
 export async function renameHandleTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { agentId, newHandle } = parseInput(renameSchema, req);
   const agent = await loadAgent(client, agentId, true);
+  if (agent.status === ARCHIVED) throw new ConnectError('not_active', Code.FailedPrecondition);
   await renameHandle(client, agent, newHandle);
   return toAgent(await loadAgent(client, agentId));
 }
@@ -247,6 +250,11 @@ function requireUserId(value: string): void {
     throw new ConnectError('userId must be a user ULID', Code.InvalidArgument);
   }
 }
+
+/** The current handle, or the caller's own live redirect (the handle table row is unique per handle). */
+const BY_HANDLE_OR_OWN_REDIRECT = `a.owner_id = $2 AND (a.handle = $1 OR a.id = (
+  SELECT h.agent_id FROM registry.handle h
+  WHERE h.handle = $1 AND h.state = 'reserved' AND h.expires_at > now() AND h.owner_id = $2))`;
 
 async function one(
   pool: pg.Pool,
@@ -312,7 +320,7 @@ export function registerAgents(router: ConnectRouter, pool: pg.Pool): void {
     resolveHandle(req) {
       requireUserId(req.userId);
       if (req.handle === '') throw new ConnectError('handle is required', Code.InvalidArgument);
-      return one(pool, req.userId, 'a.handle = $1 AND a.owner_id = $2', [req.handle, req.userId]);
+      return one(pool, req.userId, BY_HANDLE_OR_OWN_REDIRECT, [req.handle, req.userId]);
     },
     getDefaultAgent(req) {
       requireUserId(req.userId);

@@ -2854,6 +2854,11 @@
                   "desc": "Clear the user's default so the deployment default applies",
                   "method": "DELETE",
                   "path": "/v1/me/agent-budget-default"
+                },
+                {
+                  "desc": "Change an agent's handle",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/handle"
                 }
               ]
             },

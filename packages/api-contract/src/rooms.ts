@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { zod3MaxItems } from './errors.js';
 
 /** Maximum room title length (mirrors runtime.room CHECK). */
-const ROOM_TITLE_MAX = 80;
+export const ROOM_TITLE_MAX = 80;
 
 const id = z.string().min(1);
 const title = z.string().min(1).max(ROOM_TITLE_MAX);

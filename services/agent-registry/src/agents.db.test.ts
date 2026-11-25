@@ -5,8 +5,8 @@ import { Agents } from '@magnet/guard-proto';
 import type { GrpcServer } from '@magnet/service-kit';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { createAgentTx, registerAgents, renameHandleTx } from './agents.js';
-import { startTestClient, unique } from './test-support.js';
+import { archiveAgentTx, createAgentTx, registerAgents, renameHandleTx } from './agents.js';
+import { codeOf, handleName, startTestClient, unique } from './test-support.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -283,5 +283,80 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
       );
     }
     expect((await client.resolveHandle({ userId: legacyOwner, handle: '@all' })).id).not.toBe('');
+  });
+  describe('resolveHandle follows own redirects', () => {
+    const user = unique();
+    const specJson = new TextEncoder().encode(
+      JSON.stringify({
+        name: 'a',
+        instructions: 'x',
+        model: { provider: 'anthropic', id: 'm1' },
+        tools: [],
+      }),
+    );
+    const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+      withUserContext(pool, user, fn);
+    const create = (handle: string): Promise<{ id: string }> =>
+      run((c) => createAgentTx(c, { userId: user, handle, specJson }));
+    const rename = (agentId: string, newHandle: string): Promise<unknown> =>
+      run((c) => renameHandleTx(c, { userId: user, agentId, newHandle }));
+    const resolve = (handle: string, userId = user): Promise<string> =>
+      client.resolveHandle({ userId, handle }).then((a) => a.id);
+
+    beforeAll(async () => {
+      await run((c) =>
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          user,
+          `u${user.toLowerCase()}`,
+        ]),
+      );
+    });
+
+    it('resolves the old handle after one and two renames and after renaming back', async () => {
+      const [a, b, c] = [handleName(), handleName(), handleName()];
+      const { id } = await create(a);
+      await rename(id, b);
+      expect([await resolve(a), await resolve(b)]).toEqual([id, id]);
+      await rename(id, c);
+      expect([await resolve(a), await resolve(b), await resolve(c)]).toEqual([id, id, id]);
+      await rename(id, a);
+      expect([await resolve(a), await resolve(b), await resolve(c)]).toEqual([id, id, id]);
+    });
+
+    it('is NotFound for an expired redirect and for another user redirect', async () => {
+      const [a, b] = [handleName(), handleName()];
+      const { id } = await create(a);
+      await rename(id, b);
+      expect(await codeOf(resolve(a, userB))).toBe(Code.NotFound);
+      await run((c) =>
+        c.query(
+          "UPDATE registry.handle SET expires_at = now() - interval '1 day' WHERE handle = $1",
+          [a],
+        ),
+      );
+      expect(await codeOf(resolve(a))).toBe(Code.NotFound);
+      expect(await resolve(b)).toBe(id);
+    });
+
+    it('is NotFound for an archived agent and refuses renaming it', async () => {
+      await create(handleName());
+      const [a, b] = [handleName(), handleName()];
+      const { id } = await create(a);
+      await rename(id, b);
+      await run((c) => archiveAgentTx(c, { userId: user, agentId: id, expectedVersion: 1 }));
+      expect(await codeOf(resolve(a))).toBe(Code.NotFound);
+      expect(await codeOf(resolve(b))).toBe(Code.NotFound);
+      expect(await codeOf(rename(id, handleName()))).toBe(Code.FailedPrecondition);
+    });
+
+    it('resolves a handle re-claimed by another own agent to that agent', async () => {
+      const [a, b] = [handleName(), handleName()];
+      const first = await create(a);
+      const second = await create(handleName());
+      await rename(first.id, b);
+      await rename(second.id, a);
+      expect(await resolve(a)).toBe(second.id);
+      expect(await resolve(b)).toBe(first.id);
+    });
   });
 });

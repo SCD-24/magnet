@@ -12,6 +12,7 @@ import {
   PutAgentDelegatesRequest,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
+  RenameAgentHandle,
   SetDefaultAgentRequest,
   SetDefaultAgentResponse,
   StaleModelSelectionBody,
@@ -131,6 +132,13 @@ export interface AgentsApi {
    * {@link ProfileConflictError} on 409 `version_conflict`.
    */
   updateAgentProfile(agentId: string, expectedVersion: number, patch: ProfilePatch): Promise<Agent>;
+  /**
+   * Changes the agent's @handle (PUT /v1/agents/:id/handle) and returns the saved agent; the old
+   * handle keeps working for 30 days. Rejects with a ZodError, without calling the API, for a
+   * handle that breaks the contract and with an ApiError on a refusal (409 `handle_taken` or
+   * `not_active`).
+   */
+  renameAgentHandle(agentId: string, handle: string): Promise<Agent>;
   /** The agent's spend limits, where they come from, and what it spent today and this month. */
   getAgentBudget(agentId: string): Promise<AgentBudget>;
   /**
@@ -262,6 +270,12 @@ function agentUrl(base: string, agentId: string, suffix = ''): string {
   return `${base}/v1/agents/${encodeURIComponent(agentId)}${suffix}`;
 }
 
+async function renameHandle(config: ApiConfig, agentId: string, handle: string): Promise<Agent> {
+  const request = RenameAgentHandle.parse({ handle });
+  const url = agentUrl(config.apiUrl, agentId, '/handle');
+  return ContractAgent.parse(await send<unknown>(config, url, request, 'PUT'));
+}
+
 async function getTools(config: ApiConfig, url: string): Promise<GetAgentToolsResponse> {
   return GetAgentToolsResponse.parse(await send<unknown>(config, url));
 }
@@ -346,6 +360,7 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     setDefaultAgent: (agentId) => setDefault(config, agentId),
     deleteAgentPermanently: (agentId) => deletePermanently(config, agentId),
     updateAgentProfile: (agentId, version, patch) => updateProfile(config, agentId, version, patch),
+    renameAgentHandle: (agentId, handle) => renameHandle(config, agentId, handle),
     ...agentBudgetApi(config),
     ...defaultBudgetApi(config),
   };

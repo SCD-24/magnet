@@ -8,6 +8,8 @@ export interface RailMenuHandlers {
   onOpenDetails?: (id: string, opener: HTMLElement) => void;
   /** Opens the agent panel on the agent's profile; `opener` is the row button. */
   onEditProfile?: (id: string, opener: HTMLElement) => void;
+  /** Opens the rename dialog for an active agent; `opener` is the row button. */
+  onRename?: (id: string, opener: HTMLElement) => void;
   onMarkRead?: (id: string) => void;
   onHide?: (id: string) => void;
   /** Shows a hidden agent in the sidebar again. */
@@ -142,6 +144,20 @@ export function RailMenuHost(props: RailMenuHostProps) {
   );
 }
 
+/** A row action that gets the row button as its opener; absent when the handler is. */
+function openerAction(
+  { target, nav }: RailMenuHostProps,
+  handler?: (id: string, opener: HTMLElement) => void,
+) {
+  return (
+    handler &&
+    ((): void => {
+      const opener = rowOf(nav, target.agentId);
+      if (opener) handler(target.agentId, opener);
+    })
+  );
+}
+
 function menuActions(props: RailMenuHostProps) {
   const { target, handlers, nav, restoreFocus } = props;
   const { agentId } = target;
@@ -150,12 +166,8 @@ function menuActions(props: RailMenuHostProps) {
       const opener = rowOf(nav, agentId);
       if (opener) handlers.onOpenDetails?.(agentId, opener);
     },
-    onEditProfile:
-      handlers.onEditProfile &&
-      ((): void => {
-        const opener = rowOf(nav, agentId);
-        if (opener) handlers.onEditProfile?.(agentId, opener);
-      }),
+    onEditProfile: openerAction(props, handlers.onEditProfile),
+    onRename: openerAction(props, handlers.onRename),
     onMarkRead: (): void => {
       handlers.onMarkRead?.(agentId);
       restoreFocus(agentId);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ProfileConflictError } from '../agentsApi';
 import { ApiError, isUnauthorized, type Agent, type Api } from '../api';
+import { AgentRenameSlot, useAgentRenaming } from './agentRename';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { DEFAULT_AGENT_REASON } from './defaultAgentReason';
 import { formatHandle } from './handle';
@@ -39,6 +40,11 @@ export interface AgentLifecycle {
   /** Agent awaiting delete confirmation, if any. */
   deleting?: Agent;
   closeDelete: () => void;
+  /** Opens the rename dialog for an active agent; an archived one is ignored. */
+  askRename: (id: string) => void;
+  /** Agent whose rename dialog is open, if any. */
+  renaming?: Agent;
+  closeRename: () => void;
   /** Why the last archive or unarchive of `agentId` failed; empty when it did not. */
   errorFor: (agentId: string) => string;
   /** Called once a delete has succeeded. */
@@ -130,6 +136,30 @@ function selectAfterDelete(
   if (next) selection.select(next.id);
 }
 
+/** The rename dialog's state, opened by agent id. */
+function useRenameControl(props: LifecycleProps) {
+  const { renaming, openRename, closeRename } = useAgentRenaming();
+  return { renaming, closeRename, askRename: (id: string) => openRename(findAgent(props, id)) };
+}
+
+/** The permanent-delete confirmation's state; only archived agents can be asked about. */
+function useDeleteControl(props: LifecycleProps, selection?: LifecycleSelection) {
+  const [deleting, setDeleting] = useState<Agent | undefined>(undefined);
+  return {
+    deleting,
+    askDelete: (id: string): void => {
+      const agent = findAgent(props, id);
+      if (agent?.status === 'archived') setDeleting(agent);
+    },
+    closeDelete: (): void => setDeleting(undefined),
+    deleted: (agent: Agent): void => {
+      props.onAgentRemoved?.(agent.id);
+      setDeleting(undefined);
+      selectAfterDelete(props, selection, agent.id);
+    },
+  };
+}
+
 /**
  * Archive, unarchive and delete state for the rail menu and the agent panel.
  * @param props - the agents, the backend and the session callbacks.
@@ -141,25 +171,15 @@ export function useAgentLifecycle(
   props: LifecycleProps,
   selection?: LifecycleSelection,
 ): AgentLifecycle {
-  const [deleting, setDeleting] = useState<Agent | undefined>(undefined);
   const { run, makeDefault, errorFor } = useRun(props);
   return {
+    ...useRenameControl(props),
+    ...useDeleteControl(props, selection),
     defaultAgentId: props.defaultAgentId,
     archive: (id) => run(id, (agentId, version) => props.api.archiveAgent(agentId, version)),
     unarchive: (id) => run(id, (agentId, version) => props.api.unarchiveAgent(agentId, version)),
     makeDefault,
-    askDelete: (id) => {
-      const agent = findAgent(props, id);
-      if (agent?.status === 'archived') setDeleting(agent);
-    },
-    deleting,
-    closeDelete: () => setDeleting(undefined),
     errorFor,
-    deleted: (agent) => {
-      props.onAgentRemoved?.(agent.id);
-      setDeleting(undefined);
-      selectAfterDelete(props, selection, agent.id);
-    },
   };
 }
 
@@ -196,5 +216,19 @@ export function AgentDeleteSlot(props: {
       onClose={lifecycle.closeDelete}
       onDeleted={() => lifecycle.deleted(agent)}
     />
+  );
+}
+
+/**
+ * The dialogs of the agent lifecycle: the permanent-delete confirmation and the rename dialog.
+ * @param props - the lifecycle, the agents, the backend and the session callbacks.
+ * @returns the open dialog, or nothing.
+ */
+export function AgentDialogs(props: LifecycleProps & { lifecycle: AgentLifecycle }) {
+  return (
+    <>
+      <AgentDeleteSlot {...props} />
+      <AgentRenameSlot {...props} />
+    </>
   );
 }

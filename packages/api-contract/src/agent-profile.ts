@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HandleInput } from './agent-create.js';
 import { Zod3Int } from './errors.js';
 
 /** Longest agent title (the definition's `name`), in characters. */
@@ -25,3 +26,11 @@ export const UpdateAgentProfile = UpdateAgentProfileFields.strict().refine(
 );
 /** Inferred type of {@link UpdateAgentProfile}. */
 export type UpdateAgentProfile = z.infer<typeof UpdateAgentProfile>;
+
+/**
+ * Request body of PUT /v1/agents/{id}/handle: the new handle, under the create route's rules (an
+ * optional `@`, 3-32 lowercase letters, digits or hyphens, not a broadcast word). Parsed to `@<handle>`.
+ */
+export const RenameAgentHandle = z.object({ handle: HandleInput }).strict();
+/** Parsed type of {@link RenameAgentHandle}. */
+export type RenameAgentHandle = z.infer<typeof RenameAgentHandle>;

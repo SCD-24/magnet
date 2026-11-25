@@ -114,4 +114,19 @@ describe('AgentContextMenu', () => {
     expect(onEditProfile).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledWith('action');
   });
+
+  it('shows Rename… only when a handler is given and the agent is not archived', () => {
+    const onRename = jest.fn();
+    const onClose = jest.fn();
+    const base = { x: X, y: Y, unread: false, canHide: true, onOpenDetails: jest.fn() };
+    const rest = { onMarkRead: jest.fn(), onHide: jest.fn(), onClose };
+    const view = render(<AgentContextMenu {...base} {...rest} />);
+    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).not.toBeInTheDocument();
+    view.rerender(<AgentContextMenu {...base} {...rest} onRename={onRename} archived />);
+    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).not.toBeInTheDocument();
+    view.rerender(<AgentContextMenu {...base} {...rest} onRename={onRename} />);
+    fireEvent.click(item('Rename…'));
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith('action');
+  });
 });

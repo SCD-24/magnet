@@ -4,8 +4,8 @@ import type { Client } from '@connectrpc/connect';
 import { Agents } from '@magnet/guard-proto';
 import type { GrpcServer } from '@magnet/service-kit';
 import pg from 'pg';
-import { registerAgents } from './agents.js';
-import { startTestClient, unique } from './test-support.js';
+import { registerAgents, renameHandleTx } from './agents.js';
+import { codeOf, startTestClient, unique } from './test-support.js';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 let server: GrpcServer;
@@ -35,5 +35,30 @@ describe('Agents validation', () => {
       const err = await call.catch((e: unknown) => e);
       expect(ConnectError.from(err).code).toBe(Code.InvalidArgument);
     }
+  });
+});
+
+describe('renameHandleTx', () => {
+  const agentId = unique();
+  const clientFor = (status: string, handle: string): { query: () => Promise<unknown> } => ({
+    query: () =>
+      Promise.resolve({
+        rows: [{ id: agentId, owner_id: unique(), handle, status, active_definition_version: 1 }],
+      }),
+  });
+  const rename = (status: string, newHandle: string): Promise<unknown> =>
+    renameHandleTx(clientFor(status, '@abc-12') as unknown as pg.PoolClient, {
+      userId: unique(),
+      agentId,
+      newHandle,
+    });
+
+  it('refuses an archived agent with FailedPrecondition', async () => {
+    expect(await codeOf(rename('archived', '@other-34'))).toBe(Code.FailedPrecondition);
+    expect(await codeOf(rename('archived', '@abc-12'))).toBe(Code.FailedPrecondition);
+  });
+
+  it('treats the current handle as a no-op for an active agent', async () => {
+    expect(await rename('active', '@ABC-12')).toMatchObject({ id: agentId, handle: '@abc-12' });
   });
 });

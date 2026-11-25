@@ -55,3 +55,11 @@ describe('RoomHeader lead', () => {
     expect(screen.queryByText('Lead')).toBeNull();
   });
 });
+
+describe('RoomHeader title', () => {
+  it('shows the new title when the room is renamed', () => {
+    const { rerender } = renderHeader();
+    rerender(<RoomHeader room={{ ...ROOM, title: 'Launch plan v2', version: 2 }} />);
+    expect(screen.getByRole('heading', { name: 'Launch plan v2' })).toBeInTheDocument();
+  });
+});
