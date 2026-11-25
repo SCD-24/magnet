@@ -123,3 +123,72 @@ async fn a_clean_exec_root_approves_the_deb_the_daemon_reports() {
     assert_eq!(rows[0].package, "hello");
     assert_eq!(rows[0].source, PackageSource::Deb);
 }
+
+fn tainted(e: &common::actions::Env<Fixture>) -> Vec<bool> {
+    e.f.store.rows().iter().map(|r| r.root_tainted).collect()
+}
+
+#[tokio::test]
+async fn an_exec_root_taints_the_vm_and_a_plain_exec_or_a_refused_one_does_not() {
+    let e = env();
+    run_tool(
+        &e,
+        "computer@1:exec",
+        json!({ "command": "ls", "timeout_s": 5 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tainted(&e), [false], "a plain exec runs no root");
+
+    let input = input_of(ROOT_TOOL, &root_args()).unwrap();
+    let call = common::actions::Call {
+        tool_ref: ROOT_TOOL.into(),
+        arguments: root_args(),
+        ..common::actions::Call::click()
+    };
+    e.actions.add_decision(USER, &call.decision_id, decision());
+    let req = common::actions::signed_request(&call);
+    let err = e.lifecycle.execute_action(&req, &input).await.unwrap_err();
+    assert_eq!(err.message(), "root_not_enabled");
+    assert_eq!(tainted(&e), [false], "a refused exec_root runs nothing");
+
+    set_root(&e, true, 0).await;
+    assert_eq!(tainted(&e), [false], "saving the setting runs nothing");
+    run_tool(&e, ROOT_TOOL, root_args()).await.unwrap();
+    assert_eq!(tainted(&e), [true]);
+
+    set_root(&e, false, 1).await;
+    assert_eq!(tainted(&e), [true], "turning root off keeps the taint");
+}
+
+#[tokio::test]
+async fn a_taint_that_cannot_be_written_refuses_the_exec_root_before_the_daemon_sees_it() {
+    let e = env();
+    set_root(&e, true, 0).await;
+    let decision_id = "01ARZ3NDEKTSV4RRFFQ69G5FCF";
+    e.actions.add_decision(USER, decision_id, decision());
+    let call = common::actions::Call {
+        decision_id: decision_id.into(),
+        tool_ref: ROOT_TOOL.into(),
+        arguments: root_args(),
+        ..common::actions::Call::click()
+    };
+    let req = common::actions::signed_request(&call);
+    let input = input_of(ROOT_TOOL, &root_args()).unwrap();
+    e.f.store.fail_writes(Write::Taint, WriteFault::Lost, 1);
+    let err = e.lifecycle.execute_action(&req, &input).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    assert_eq!(err.message(), "root_taint_not_recorded");
+    assert_eq!(e.desktops.inputs().len(), 0, "nothing reached the daemon");
+    assert_eq!(tainted(&e), [false]);
+    assert_eq!(
+        e.actions.status_of(decision_id).as_deref(),
+        Some("released"),
+        "the decision is released, not consumed"
+    );
+
+    let outcome = e.lifecycle.execute_action(&req, &input).await.unwrap();
+    assert!(matches!(outcome, Outcome::Executed(_)));
+    assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(tainted(&e), [true]);
+}

@@ -7,11 +7,13 @@ use super::Store;
 /// while the agent's settings are not isolated (no row means not isolated, as the Computer Runtime
 /// resolves a placement). `tenant_isolation` limits both tables to the user of the transaction.
 /// One row when placed, none when not. `attached_secrets` is false on the shared VM while any agent of
-/// the user that is not isolated has root (`root_enabled`): root can run as a sibling there, so the
-/// agent line is no proof of who is calling (#900, #804 item D). An isolated VM has no sibling.
-const PLACED_SQL: &str = "SELECT (v.kind = 'isolated' OR NOT EXISTS ( \
+/// the user that is not isolated has root (`root_enabled`), and while the VM is `root_tainted` (a root
+/// command ran on it since its system disk was last replaced): root can run as a sibling there, and
+/// leave things behind, so the agent line is no proof of who is calling (#900, #804 item D). An
+/// isolated VM has no sibling and ignores both.
+const PLACED_SQL: &str = "SELECT (v.kind = 'isolated' OR (NOT v.root_tainted AND NOT EXISTS ( \
          SELECT 1 FROM computer.agent_settings r \
-          WHERE r.user_id = v.user_id AND NOT r.isolated AND r.root_enabled)) AS attached_secrets \
+          WHERE r.user_id = v.user_id AND NOT r.isolated AND r.root_enabled))) AS attached_secrets \
      FROM computer.vm v \
      WHERE v.id = ($1::text)::public.ulid AND v.user_id = ($2::text)::public.ulid \
        AND ( (v.kind = 'isolated' AND v.agent_id = ($3::text)::public.ulid) \

@@ -4,8 +4,8 @@ use crate::machine::{DeleteReason, VmState};
 use crate::settings::SettingsStore;
 use crate::size::VmSize;
 use crate::store::{
-    fresh_root_after, DesktopRow, DesktopState, IdleVm, ImageVersionCount, NewVm, Pending,
-    StoreError, VmKey, VmRow, VmStore,
+    fresh_root_after, starts_cold, DesktopRow, DesktopState, IdleVm, ImageVersionCount, NewVm,
+    Pending, StoreError, VmKey, VmRow, VmStore,
 };
 use async_trait::async_trait;
 
@@ -106,7 +106,8 @@ impl VmStore for PgStore {
              last_active_at = CASE WHEN $4 THEN to_timestamp($5::bigint) ELSE last_active_at END, \
              state_changed_at = to_timestamp($5::bigint), \
              pending_op = $7::text, pending_until = to_timestamp($8::bigint), \
-             fresh_root_next = COALESCE($9, fresh_root_next) \
+             fresh_root_next = COALESCE($9, fresh_root_next), \
+             root_tainted = CASE WHEN $10 AND fresh_root_next THEN false ELSE root_tainted END \
              WHERE id = $1::text AND user_id = $2::text AND version = $6 RETURNING {COLUMNS}"
         );
         let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -119,6 +120,7 @@ impl VmStore for PgStore {
             .bind(pending.map(|p| p.op.as_str()))
             .bind(pending.map(|p| p.until))
             .bind(fresh_root_after(to, reason))
+            .bind(starts_cold(to, reason))
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| backend(&e))?;
@@ -253,6 +255,10 @@ impl VmStore for PgStore {
         fresh: bool,
     ) -> Result<Option<VmRow>, StoreError> {
         self.write_fresh_root_next(row, fresh).await
+    }
+
+    async fn mark_root_tainted(&self, vm: &VmRow) -> Result<(), StoreError> {
+        self.write_root_tainted(vm).await
     }
 
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError> {

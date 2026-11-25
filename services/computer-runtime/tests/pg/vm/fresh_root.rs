@@ -65,3 +65,75 @@ async fn a_failure_sets_the_flag_but_a_lost_vmm_neither_sets_nor_clears_it() {
     let stored = e.lifecycle.status(&shared(&user)).await.unwrap();
     assert!(stored.fresh_root_next);
 }
+
+#[tokio::test]
+async fn the_root_taint_is_set_without_a_version_bump_and_only_a_fresh_disk_boot_clears_it() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let row = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    assert!(!row.root_tainted);
+
+    e.store.mark_root_tainted(&row).await.unwrap();
+    e.store.mark_root_tainted(&row).await.unwrap();
+    let tainted = e.lifecycle.status(&shared(&user)).await.unwrap();
+    assert!(tainted.root_tainted);
+    assert_eq!(
+        tainted.version, row.version,
+        "no version bump, so the stale row still writes"
+    );
+
+    // A boot that settles RUNNING but kept its disk (no fresh_root_next) keeps the taint.
+    let now = e.clock.now_secs();
+    let starting = e
+        .store
+        .transition(&tainted, VmState::Starting, "reset", now, false, None);
+    let starting = starting.await.unwrap().unwrap();
+    let kept = e
+        .store
+        .transition(&starting, VmState::Running, "started", now, true, None);
+    assert!(kept.await.unwrap().unwrap().root_tainted);
+
+    // A Reset asks for a fresh disk; the boot that follows clears the taint. A wake does not.
+    let asked = e
+        .store
+        .set_fresh_root_next(&kept_row(&e, &user).await, true)
+        .await;
+    let asked = asked.unwrap().unwrap();
+    let woke = e
+        .store
+        .transition(&asked, VmState::Running, "wake", now, true, None);
+    assert!(woke.await.unwrap().unwrap().root_tainted);
+    let row = kept_row(&e, &user).await;
+    let started = e
+        .store
+        .transition(&row, VmState::Running, "started", now, true, None);
+    let started = started.await.unwrap().unwrap();
+    assert!(!started.root_tainted);
+    assert!(!started.fresh_root_next);
+
+    // A failure leaves it set.
+    e.store.mark_root_tainted(&started).await.unwrap();
+    let current = kept_row(&e, &user).await;
+    let failed = e
+        .store
+        .transition(&current, VmState::Failed, "timeout", now, false, None);
+    assert!(failed.await.unwrap().unwrap().root_tainted);
+}
+
+async fn kept_row(e: &crate::common::pg::Env, user: &str) -> computer_runtime::store::VmRow {
+    e.lifecycle.status(&shared(user)).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_taint_for_a_vm_that_is_not_there_is_an_error() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let row = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    let ghost = computer_runtime::store::VmRow {
+        id: "01ARZ3NDEKTSV4RRFFQ69G5FCF".into(),
+        ..row
+    };
+    assert!(e.store.mark_root_tainted(&ghost).await.is_err());
+}

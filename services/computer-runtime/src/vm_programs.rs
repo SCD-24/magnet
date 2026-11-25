@@ -223,6 +223,7 @@ mod tests {
             image_digest: None,
             booted: None,
             fresh_root_next: false,
+            root_tainted: false,
             last_active_at: T0,
             state_changed_at: T0,
             version: 1,

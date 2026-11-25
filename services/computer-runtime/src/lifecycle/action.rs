@@ -35,6 +35,8 @@ pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
 const READ_PAGE_KIND: &str = "read_page";
 /// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
+/// The answer when the root taint of a VM cannot be written, so no root command was sent.
+const ROOT_TAINT_NOT_RECORDED: &str = "root_taint_not_recorded";
 /// Error of a home input, a `run_job` or an `exec` with options while the VM is off the target
 /// image, whose daemon may not know them; it consumes nothing.
 const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
@@ -139,7 +141,13 @@ impl Lifecycle {
     ) -> Result<AgentOutput, Status> {
         let started = std::time::Instant::now();
         let done = match self.prepare_unless_wake(req, key, input).await {
-            Ok(Some((vm, display))) => self.send(&vm, display, req, input).await,
+            Ok(Some((vm, display))) => {
+                if let Err(e) = self.taint_before_root(&vm, input).await {
+                    release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
+                    return Err(e);
+                }
+                self.send(&vm, display, req, input).await
+            }
             Ok(None) => self.perform_wake(req, key, input).await,
             Err(e) if e.message() != VM_NOT_RUNNING => {
                 release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
@@ -167,6 +175,21 @@ impl Lifecycle {
             return Err(Status::resource_exhausted("result_too_large"));
         }
         Ok(output)
+    }
+
+    /// Before an `exec_root` is sent, records on the VM row that root ran there
+    /// (`computer.vm.root_tainted`, #900): the Guard then injects no agent-scoped secret on a
+    /// shared VM until the VM cold-boots on a fresh system disk. Fails closed: when the taint
+    /// cannot be written the input is not sent and the answer is `UNAVAILABLE`
+    /// (`root_taint_not_recorded`), with the claim released. Any other input passes.
+    async fn taint_before_root(&self, vm: &VmRow, input: &Input) -> Result<(), Status> {
+        if input.kind != EXEC_ROOT_KIND {
+            return Ok(());
+        }
+        self.store.mark_root_tainted(vm).await.map_err(|e| {
+            tracing::error!(vm_id = %vm.id, error = %e, "root taint not recorded");
+            Status::unavailable(ROOT_TAINT_NOT_RECORDED)
+        })
     }
 
     /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up

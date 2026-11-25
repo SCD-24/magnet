@@ -65,4 +65,25 @@ impl PgStore {
             .transpose()
             .map_err(|e| backend(&e))
     }
+
+    /// `VmStore::mark_root_tainted`: no version check and no version bump (see the trait).
+    /// Fails when the VM row is not there, so a taint that did not land is never reported.
+    pub(super) async fn write_root_tainted(&self, vm: &VmRow) -> Result<(), StoreError> {
+        let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
+        let done = sqlx::query(
+            "UPDATE computer.vm SET root_tainted = true \
+             WHERE id = $1::text AND user_id = $2::text",
+        )
+        .bind(&vm.id)
+        .bind(&vm.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        if done.rows_affected() == 1 {
+            Ok(())
+        } else {
+            Err(StoreError::Backend("vm_row_missing".into()))
+        }
+    }
 }

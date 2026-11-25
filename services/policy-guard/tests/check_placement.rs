@@ -177,6 +177,57 @@ async fn root_of_an_isolated_agent_is_not_on_the_shared_vm_and_isolated_vms_keep
     );
 }
 
+async fn set_tainted(seed: &Seed, vm: &str, tainted: bool) {
+    let mut tx = seed.tx().await;
+    sqlx::query("UPDATE computer.vm SET root_tainted = $2 WHERE id = ($1::text)::public.ulid")
+        .bind(vm)
+        .bind(tainted)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tainted_shared_vm_has_no_attached_secrets_until_the_taint_is_cleared() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let sibling = new_id();
+    registry_rows(&seed, &[&seed.agent, &sibling]).await;
+    let shared = vm(&seed, None).await;
+    assert!(attached(&h, &seed.user, &seed.agent, &shared).await);
+    set_tainted(&seed, &shared, true).await;
+    assert!(
+        placed(&h, &seed.user, &seed.agent, &shared).await.unwrap(),
+        "a taint does not unplace anyone"
+    );
+    assert!(
+        !attached(&h, &seed.user, &seed.agent, &shared).await,
+        "root ran here, and no agent has root now"
+    );
+    assert!(!attached(&h, &seed.user, &sibling, &shared).await);
+    set_tainted(&seed, &shared, false).await;
+    assert!(
+        attached(&h, &seed.user, &seed.agent, &shared).await,
+        "cleared on a fresh disk"
+    );
+}
+
+#[tokio::test]
+async fn the_taint_is_ignored_on_an_isolated_vm() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    registry_rows(&seed, &[&seed.agent]).await;
+    let own = vm(&seed, Some(&seed.agent)).await;
+    set_tainted(&seed, &own, true).await;
+    assert!(
+        attached(&h, &seed.user, &seed.agent, &own).await,
+        "an isolated VM has no sibling"
+    );
+}
+
 #[tokio::test]
 async fn another_users_root_agent_does_not_matter() {
     let Some((h, seed)) = setup().await else {

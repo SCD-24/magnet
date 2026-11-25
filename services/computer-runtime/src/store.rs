@@ -15,7 +15,7 @@ mod fresh_root;
 pub use agent_rows::{AgentRef, AgentRows};
 pub use deleted::VmDeleted;
 pub use error::StoreError;
-pub(crate) use fresh_root::fresh_root_after;
+pub(crate) use fresh_root::{clears_root_taint, fresh_root_after, starts_cold};
 
 /// Identifies one VM: the user's shared VM, or the isolated VM of one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +124,11 @@ pub struct VmRow {
     /// Whether the next cold boot must use a fresh system disk (`fresh_root_after` says when
     /// a state change sets or clears it; a Reset request also sets it).
     pub fresh_root_next: bool,
+    /// Whether a root command (`exec_root`) has run on this VM since its system disk was last
+    /// replaced. Set by [`VmStore::mark_root_tainted`]; cleared only by a cold boot from a fresh
+    /// system disk (`clears_root_taint`). The Policy Guard injects no agent-scoped secret on a
+    /// shared VM while it is set (#900).
+    pub root_tainted: bool,
     /// Unix seconds of the last activity.
     pub last_active_at: i64,
     /// Unix seconds of the last state change (for a FAILED VM: when it failed).
@@ -368,6 +373,12 @@ pub trait VmStore: AgentRows + Send + Sync {
         row: &VmRow,
         fresh: bool,
     ) -> Result<Option<VmRow>, StoreError>;
+
+    /// Marks `vm` as having run a root command: sets `root_tainted`. Keyed by id and user only,
+    /// with no version check and no version bump, so it never races the writers that compare
+    /// versions (none of them writes this column). Idempotent. Appends no event. An error means
+    /// the taint is not recorded; the caller must then not run the root command.
+    async fn mark_root_tainted(&self, vm: &VmRow) -> Result<(), StoreError>;
 
     /// The agents with a `computer.desktop` row on `vm`, in any desktop state.
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError>;

@@ -152,3 +152,62 @@ async fn the_store_leaves_the_flag_alone_on_a_lost_vmm() {
         .transition(&row, VmState::Failed, "timeout", now, false, None);
     assert!(failed.await.unwrap().unwrap().fresh_root_next);
 }
+
+/// `root_tainted` (#900): set by `mark_root_tainted`, cleared only by a cold boot that settles
+/// RUNNING on a fresh system disk. A wake, a failure and a boot that kept its disk leave it.
+#[tokio::test]
+async fn the_root_taint_survives_everything_but_a_fresh_disk_boot() {
+    let f = Fixture::new();
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert!(!row.root_tainted);
+    f.store.mark_root_tainted(&row).await.unwrap();
+    assert!(row_of(&f.store).root_tainted);
+    assert_eq!(
+        row_of(&f.store).version,
+        row.version,
+        "no version bump: it cannot race the version-checked writers"
+    );
+
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert!(row_of(&f.store).root_tainted, "a wake keeps it");
+
+    let now = f.clock.now_secs();
+    let running = row_of(&f.store);
+    let failed = f
+        .store
+        .transition(&running, VmState::Failed, "vmm_lost", now, false, None);
+    let failed = failed.await.unwrap().unwrap();
+    assert!(failed.root_tainted, "a failure keeps it");
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert!(
+        row_of(&f.store).root_tainted,
+        "a vmm_lost reset keeps its disk, so it keeps the taint"
+    );
+    assert_eq!(f.driver.fresh_roots().last(), Some(&false));
+
+    let reset = f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(reset.state, VmState::Running);
+    assert_eq!(f.driver.fresh_roots().last(), Some(&true));
+    assert!(!reset.root_tainted, "a reset boots fresh and clears it");
+    assert!(!row_of(&f.store).root_tainted);
+}
+
+#[tokio::test]
+async fn a_failed_fresh_boot_keeps_the_root_taint() {
+    let f = Fixture::new();
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.store.mark_root_tainted(&row).await.unwrap();
+    f.driver.fail_on("reset");
+    f.lifecycle.reset(&shared(USER)).await.unwrap_err();
+    assert_eq!(row_of(&f.store).state, VmState::Failed);
+    assert!(row_of(&f.store).root_tainted);
+
+    f.driver.succeed_on("reset");
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(f.driver.fresh_roots().last(), Some(&true));
+    assert!(
+        !row_of(&f.store).root_tainted,
+        "the next fresh boot clears it"
+    );
+}

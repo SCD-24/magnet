@@ -14,8 +14,8 @@ use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::settings::{Settings, SettingsChange, SettingsStore};
 use crate::size::VmSize;
 use crate::store::{
-    fresh_root_after, DesktopRow, DesktopState, IdleVm, ImageVersionCount, NewVm, Pending,
-    StateChange, StoreError, VmDeleted, VmKey, VmOp, VmRow, VmStore,
+    clears_root_taint, fresh_root_after, DesktopRow, DesktopState, IdleVm, ImageVersionCount,
+    NewVm, Pending, StateChange, StoreError, VmDeleted, VmKey, VmOp, VmRow, VmStore,
 };
 
 mod agent_rows;
@@ -41,6 +41,7 @@ struct Inner {
     claim_faults: Option<(WriteFault, usize)>,
     transition_faults: Option<(WriteFault, usize)>,
     touch_faults: Option<(WriteFault, usize)>,
+    taint_faults: Option<(WriteFault, usize)>,
 }
 
 /// A VM write whose failures a test injects with [`MemStore::fail_writes`].
@@ -52,6 +53,8 @@ pub enum Write {
     Transition,
     /// [`VmStore::touch`].
     Touch,
+    /// [`VmStore::mark_root_tainted`].
+    Taint,
 }
 
 /// How an injected write failure behaves.
@@ -72,6 +75,7 @@ impl Inner {
             Write::Claim => &mut self.claim_faults,
             Write::Transition => &mut self.transition_faults,
             Write::Touch => &mut self.touch_faults,
+            Write::Taint => &mut self.taint_faults,
         };
         let (fault, left) = slot.as_mut()?;
         let fault = *fault;
@@ -103,6 +107,9 @@ impl Inner {
         stored.pending = pending;
         if active {
             stored.last_active_at = now;
+        }
+        if clears_root_taint(to, reason, stored.fresh_root_next) {
+            stored.root_tainted = false;
         }
         if let Some(fresh) = fresh_root_after(to, reason) {
             stored.fresh_root_next = fresh;
@@ -193,6 +200,7 @@ impl MemStore {
             Write::Claim => &mut g.claim_faults,
             Write::Transition => &mut g.transition_faults,
             Write::Touch => &mut g.touch_faults,
+            Write::Taint => &mut g.taint_faults,
         };
         *slot = (times > 0).then_some((fault, times));
     }
@@ -248,6 +256,7 @@ impl VmStore for MemStore {
             image_digest: None,
             booted: None,
             fresh_root_next: false,
+            root_tainted: false,
             last_active_at: now,
             state_changed_at: now,
             version: 1,
@@ -428,6 +437,27 @@ impl VmStore for MemStore {
         stored.fresh_root_next = fresh;
         stored.version += 1;
         Ok(Some(stored.clone()))
+    }
+
+    async fn mark_root_tainted(&self, vm: &VmRow) -> Result<(), StoreError> {
+        let fault = {
+            let mut g = self.0.lock().unwrap();
+            let fault = g.take_fault(Write::Taint);
+            if fault == Some(WriteFault::Lost) {
+                return Err(injected(Write::Taint));
+            }
+            for r in &mut g.rows {
+                if r.id == vm.id && r.user_id == vm.user_id {
+                    r.root_tainted = true;
+                }
+            }
+            fault
+        };
+        match fault {
+            Some(WriteFault::Hung) => std::future::pending().await,
+            Some(WriteFault::Committed) => Err(injected(Write::Taint)),
+            _ => Ok(()),
+        }
     }
 
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError> {
