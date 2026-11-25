@@ -4,6 +4,7 @@
 pub mod ca;
 pub mod dev_gate;
 pub mod gate;
+pub mod placement;
 pub mod policy;
 pub mod ports;
 pub mod preamble;
@@ -25,6 +26,8 @@ mod dev_rules_config_tests;
 pub(crate) mod gate_tests;
 #[cfg(test)]
 mod gate_watch_tests;
+#[cfg(test)]
+pub(crate) mod placement_tests;
 #[cfg(test)]
 pub(crate) mod ports_tests;
 #[cfg(test)]
@@ -48,6 +51,7 @@ use crate::proxy::CONNECT_TIMEOUT_ENV;
 use ca::VmCa;
 use dev_gate::DevGate;
 use gate::EnforceGate;
+use placement::PlacementGate;
 use policy::HostList;
 use ports::{PortPolicy, DEFAULT_MAX_CONNS_PER_VM_NON_WEB};
 use shadow::{ShadowChecker, GUARD_URL_ENV};
@@ -213,6 +217,9 @@ pub struct VmConfig {
     pub dev_rules: bool,
     /// The development gate; set only by [`VmConfig::attach_dev_gate`].
     pub dev_gate: Option<Arc<dyn DevGate>>,
+    /// Confirms with the Guard that the agent a connection names is placed on its VM; set only by
+    /// [`VmConfig::attach_placement`]. Unset, the guest's claim is taken as written.
+    pub placement: Option<Arc<PlacementGate>>,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -292,6 +299,7 @@ impl VmConfig {
             registry_allowlist: parse_registry_list(get)?,
             dev_rules: false,
             dev_gate: None,
+            placement: None,
         })
     }
 
@@ -302,6 +310,12 @@ impl VmConfig {
         let kept = (self.gate_mode != GateMode::Off).then_some(gate);
         self.dev_rules = kept.is_some();
         self.dev_gate = kept;
+    }
+
+    /// Hands the VM path its placement check: on exactly when the gate mode is `shadow` or
+    /// `enforce`, like the development gate; mode `off` keeps no Guard client, so it is dropped.
+    pub fn attach_placement(&mut self, gate: Arc<PlacementGate>) {
+        self.placement = (self.gate_mode != GateMode::Off).then_some(gate);
     }
 
     /// Why the development rules are off (`gate mode off` or `no guard`);

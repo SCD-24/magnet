@@ -1,0 +1,202 @@
+//! `CheckAgentPlacement` (#900): whether an agent's computer is the VM a connection came from.
+//! An isolated VM is placed for its own agent only; the user's shared VM for each agent of the user
+//! that is not isolated. DB-gated on `DATABASE_URL`, except the input and caller checks.
+#![allow(clippy::result_large_err)]
+mod common;
+
+use common::{connect, lazy_store, new_id, Harness, Seed};
+use guard_proto::guard::v1::CheckAgentPlacementRequest;
+use policy_guard::api::{check_agent_placement, check_egress_proxy};
+use policy_guard::store::Store;
+use service_kit::mtls::SpiffeId;
+use tonic::{Code, Status};
+
+fn request(user: &str, agent: &str, vm: &str) -> CheckAgentPlacementRequest {
+    CheckAgentPlacementRequest {
+        user_id: user.into(),
+        agent_id: agent.into(),
+        vm_id: vm.into(),
+    }
+}
+
+fn code(e: &Status) -> (Code, &str) {
+    (e.code(), e.message())
+}
+
+/// A harness on the database and a user with one agent.
+async fn setup() -> Option<(Harness, Seed)> {
+    let pool = connect().await?;
+    let h = Harness::new(Store::from_pool(pool.clone()));
+    Some((h, Seed::new(pool).await))
+}
+
+async fn registry_rows(seed: &Seed, agents: &[&str]) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&seed.user)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for agent in agents {
+        sqlx::query(
+            "INSERT INTO registry.agent (id, owner_id) VALUES ($2::public.ulid, $1::public.ulid) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&seed.user)
+        .bind(agent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// Inserts a VM row of the user: `isolated_for` makes it that agent's isolated VM, else the shared one.
+async fn vm(seed: &Seed, isolated_for: Option<&str>) -> String {
+    let id = new_id();
+    let kind = if isolated_for.is_some() {
+        "isolated"
+    } else {
+        "shared"
+    };
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO computer.vm (id, user_id, kind, agent_id, state, image_version) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3, $4::public.ulid, 'running', 'test')",
+    )
+    .bind(&id)
+    .bind(&seed.user)
+    .bind(kind)
+    .bind(isolated_for)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn set_isolated(seed: &Seed, agent: &str, isolated: bool) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO computer.agent_settings (user_id, agent_id, isolated) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3) \
+         ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = $3",
+    )
+    .bind(&seed.user)
+    .bind(agent)
+    .bind(isolated)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn placed(h: &Harness, user: &str, agent: &str, vm: &str) -> Result<bool, Status> {
+    check_agent_placement(&h.deps, request(user, agent, vm))
+        .await
+        .map(|r| r.placed)
+}
+
+#[tokio::test]
+async fn the_shared_vm_is_placed_for_a_non_isolated_agent_and_not_for_an_isolated_one() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let sibling = new_id();
+    registry_rows(&seed, &[&seed.agent, &sibling]).await;
+    let shared = vm(&seed, None).await;
+    assert!(
+        placed(&h, &seed.user, &seed.agent, &shared).await.unwrap(),
+        "no settings row"
+    );
+    set_isolated(&seed, &seed.agent, false).await;
+    assert!(placed(&h, &seed.user, &seed.agent, &shared).await.unwrap());
+    set_isolated(&seed, &sibling, true).await;
+    assert!(
+        !placed(&h, &seed.user, &sibling, &shared).await.unwrap(),
+        "an isolated agent named on the shared VM is the #900 claim"
+    );
+}
+
+#[tokio::test]
+async fn an_isolated_vm_is_placed_for_its_own_agent_only() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let other = new_id();
+    registry_rows(&seed, &[&seed.agent, &other]).await;
+    set_isolated(&seed, &seed.agent, true).await;
+    let own = vm(&seed, Some(&seed.agent)).await;
+    assert!(placed(&h, &seed.user, &seed.agent, &own).await.unwrap());
+    assert!(
+        !placed(&h, &seed.user, &other, &own).await.unwrap(),
+        "a sibling naming another agent's isolated VM"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_vm_and_another_users_vm_are_not_placed() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    registry_rows(&seed, &[&seed.agent]).await;
+    assert!(!placed(&h, &seed.user, &seed.agent, &new_id())
+        .await
+        .unwrap());
+    let stranger = Seed::new(seed.pool.clone()).await;
+    registry_rows(&stranger, &[&stranger.agent]).await;
+    let theirs = vm(&stranger, None).await;
+    assert!(
+        !placed(&h, &seed.user, &seed.agent, &theirs).await.unwrap(),
+        "tenant isolation hides the other user's VM"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_the_user_does_not_own_is_not_found_and_a_down_registry_is_unavailable() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    registry_rows(&seed, &[&seed.agent]).await;
+    let shared = vm(&seed, None).await;
+    let foreign = new_id();
+    h.principals
+        .not_owned
+        .lock()
+        .unwrap()
+        .insert(foreign.clone());
+    let err = placed(&h, &seed.user, &foreign, &shared).await.unwrap_err();
+    assert_eq!(code(&err), (Code::NotFound, "agent_not_found"));
+    *h.principals.outage.lock().unwrap() = true;
+    let err = placed(&h, &seed.user, &seed.agent, &shared)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+}
+
+#[tokio::test]
+async fn malformed_ids_are_invalid_before_any_read() {
+    let h = Harness::new(lazy_store());
+    let id = new_id();
+    for (u, a, v, msg) in [
+        ("x", id.as_str(), id.as_str(), "user_id_must_be_ulid"),
+        (id.as_str(), "x", id.as_str(), "agent_id_must_be_ulid"),
+        (id.as_str(), id.as_str(), "x", "vm_id_must_be_ulid"),
+        (id.as_str(), id.as_str(), "", "vm_id_must_be_ulid"),
+    ] {
+        let err = placed(&h, u, a, v).await.unwrap_err();
+        assert_eq!(code(&err), (Code::InvalidArgument, msg));
+    }
+}
+
+#[test]
+fn only_the_egress_proxy_workload_may_ask() {
+    let proxy = SpiffeId::parse("spiffe://magnet.local/egress-proxy").unwrap();
+    assert!(check_egress_proxy(&proxy).is_ok());
+    let other = SpiffeId::parse("spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
+    let err = check_egress_proxy(&other).unwrap_err();
+    assert_eq!(code(&err), (Code::PermissionDenied, "caller_not_allowed"));
+}

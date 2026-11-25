@@ -168,6 +168,18 @@ pub struct VmHead {
     pub nocred: bool,
 }
 
+impl VmHead {
+    /// This head with the agent claim dropped. The connection is then served as one with no agent:
+    /// no attached route and, under the enforcing gate, `no_agent_identity`.
+    #[must_use]
+    pub fn without_agent(self) -> Self {
+        Self {
+            agent_id: None,
+            ..self
+        }
+    }
+}
+
 /// A stream that yields `head` first, then the inner stream; writes pass through.
 pub struct Replay<S> {
     head: Vec<u8>,

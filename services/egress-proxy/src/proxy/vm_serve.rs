@@ -35,7 +35,7 @@ use crate::forward::{json_reason, Egress, ProxyBody};
 use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::{enforce_at_listed, Who};
 use crate::vm::ports::check_connect;
-use crate::vm::preamble::{read_vm_head, PreambleError};
+use crate::vm::preamble::{read_vm_head, PreambleError, VmHead};
 use crate::vm::quota::{monotonic, VmQuota};
 use crate::vm::route_select::Route;
 use crate::vm::shadow::observe_request;
@@ -175,6 +175,7 @@ where
         Ok((head, stream)) => {
             // The header timer started when the preamble ended; hyper gets what is left.
             let left = state.idle_timeout.saturating_sub(stream.waited());
+            let head = confirm_agent(&state.vm.config, head).await;
             serve_conn(state, stream, head.into(), left).await;
         }
         // A silent client ends as hyper's header timeout would end it: no log
@@ -186,6 +187,25 @@ where
             );
         }
         Err(e) => tracing::warn!(reason = e.reason().0, error = ?e, "egress.vm_preamble"),
+    }
+}
+
+/// The head with its agent claim kept only when the Guard confirms the agent is placed on the
+/// connection's VM. The VM and the owner come from the host relay; the agent comes from the guest,
+/// where a root agent can name any agent of its user. A claim without an owner cannot be checked
+/// and is dropped. With no placement check configured (gate mode `off`) the claim is kept as written.
+pub(super) async fn confirm_agent(config: &VmConfig, head: VmHead) -> VmHead {
+    let (Some(gate), Some(agent)) = (&config.placement, head.agent_id.as_deref()) else {
+        return head;
+    };
+    let placed = match head.user_id.as_deref() {
+        Some(user) => gate.is_placed(user, agent, &head.vm_id).await,
+        None => false,
+    };
+    if placed {
+        head
+    } else {
+        head.without_agent()
     }
 }
 

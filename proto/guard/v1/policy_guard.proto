@@ -54,6 +54,14 @@ service PolicyGuard {
   // open unattended task. A fact that cannot be read is UNAVAILABLE, never allowed; an agent the
   // user does not own is NOT_FOUND, a host that is not exact INVALID_ARGUMENT.
   rpc CheckRegistryHost(CheckRegistryHostRequest) returns (CheckRegistryHostResponse);
+  // CheckAgentPlacement answers whether an agent's computer is the VM the proxy got the agent's
+  // name from. Egress proxy only. The proxy reads the agent from a line the guest writes, so a root
+  // agent can name any agent of its user; this is the host-side fact that bounds that claim. An
+  // isolated VM is placed for its own agent only; the user's shared VM for each agent of the user
+  // whose settings are not isolated. Any other agent is not placed, and the proxy then treats the
+  // connection as having no agent. A fact that cannot be read is UNAVAILABLE, never placed; an
+  // agent the user does not own is NOT_FOUND.
+  rpc CheckAgentPlacement(CheckAgentPlacementRequest) returns (CheckAgentPlacementResponse);
   // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
   // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
   // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
@@ -517,6 +525,23 @@ message CheckRegistryHostResponse {
   // Whether the agent's install traffic may reach the host: it is one the user added and the agent
   // runs attended.
   bool allowed = 1;
+}
+
+// CheckAgentPlacementRequest names the agent a VM connection claims and the VM it came from.
+message CheckAgentPlacementRequest {
+  // ULID of the user, as the host relay wrote it into the connection's first line.
+  string user_id = 1;
+  // ULID of the agent, as the guest wrote it; must be owned by the user.
+  string agent_id = 2;
+  // Id of the VM the connection came from, as the host relay wrote it.
+  string vm_id = 3;
+}
+
+// CheckAgentPlacementResponse carries the answer.
+message CheckAgentPlacementResponse {
+  // Whether the agent's computer is that VM: it is the agent's own isolated VM, or the user's
+  // shared VM and the agent is not isolated.
+  bool placed = 1;
 }
 
 // SetAgentOverrideRequest turns one agent's switch on or off.

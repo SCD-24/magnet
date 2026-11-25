@@ -223,3 +223,7 @@ Hosts are normalized as `crates/service-kit/src/host.rs` does. A card is one per
 - listed hosts allowed (only with `--allow-file`): as the previous case, and hosts in the file are never carded.
 
 The report also gives runs seen, runs with a host outside the allow file (every host is outside when none is given), per-run host counts, and the worst run by distinct hosts. The numbers describe the given sample only.
+
+## Agent placement
+
+`CheckAgentPlacement{user_id, agent_id, vm_id}` (`src/api/check_placement.rs`, `src/store/placement.rs`), from the egress-proxy SVID only; any other caller is `PermissionDenied` `caller_not_allowed`. The egress proxy gets the VM id and the owner from the host relay but the agent from a line the guest writes, so root in a guest can name any agent of its user (#900). The answer is `placed` when `vm_id` is the agent's own isolated VM, or the user's shared VM and the agent's `computer.agent_settings.isolated` is false (no settings row means not isolated, as the Computer Runtime places it). A VM that does not exist, belongs to another user, or is another agent's isolated VM is `placed: false`. Ids that are not ULIDs are `InvalidArgument`, an agent the user does not own `NotFound`, an unreadable fact `Unavailable`, never placed. Migration 0227 gives the Guard's owner role column-level `SELECT` on `computer.vm` and `computer.agent_settings`; `tenant_isolation` still applies because the Guard sets `app.user_id` first. An unplaced claim is logged as `agent_not_placed` (agent and VM id).

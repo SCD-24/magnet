@@ -9,6 +9,7 @@ mod destinations;
 mod dev;
 mod dev_settings;
 mod gate_switches;
+mod placement;
 mod programs;
 mod room_chain;
 mod room_delegation;
