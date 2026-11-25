@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changes and why. Link the issue: Closes #NNN -->
+<!-- What changes and why. Link the issue: `Closes #NNN` when this PR fully fixes it (every acceptance item done, so the merge closes it). Use `Refs #NNN` only for partial work, and then list what remains here or in an issue comment. -->
 
 Agent: <handle or "human">
 

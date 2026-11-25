@@ -382,6 +382,16 @@ describe('process docs', () => {
     );
   });
 
+  it('tells authors to use Closes for full fixes and Refs only for partial work', () => {
+    const template = read('../.github/pull_request_template.md');
+    expect(template).toContain('`Closes #NNN` when this PR fully fixes');
+    expect(template).toContain('`Refs #NNN` only for partial work');
+    const workflow = read('../docs/conventions/agent-workflow.md');
+    expect(workflow).toContain('`Closes #N`');
+    expect(workflow).toContain('`Refs #N` only for partial work');
+    expect(workflow).toContain('list what remains');
+  });
+
   it('documents the merge rules and links them from the README', () => {
     expect(read('../docs/conventions/merge-gate.md')).toContain('pnpm gate:verify <n>');
     expect(read('../docs/conventions/agent-workflow.md')).toContain('pnpm gate:verify <n>');

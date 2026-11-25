@@ -20,7 +20,8 @@ Agent VMs share no workspace: each agent has its own home and checkout, and anot
 3. **The receiver starts from the branch:** `git fetch origin <branch>` and check out the SHA named in the message. If the head differs from the SHA, ask the sender before building on it.
 4. **Shared files are for notes and artifacts, not code.** Use one canonical location: `/shared/<name>` as seen from the VM (never `/shared/shared/...` in a report). Write the file so it is group-readable (`chmod g+r`; folders `g+rx`) and name the exact path in the message. If the receiver reports "permission denied", re-publish the content through a pushed branch, a PR comment or an issue comment instead of waiting.
 5. **Say what was run.** A PR body lists the checks that actually ran, with counts, and the checks that did not run (for example no Docker or Postgres on the VM, `pnpm audit` blocked) under a "Not verified" heading. Do not write "reviewed" or "tested" for something that was only partly covered (for example one theme of two).
-6. **Check-ins stay quiet.** Answer a keep-awake check-in silently unless something changed; do not send the user a status message for "nothing new".
+6. **Link the issue with the right keyword.** Use `Closes #N` in the PR body when the PR fully fixes the issue (all acceptance items are done): the merge then closes it. Use `Refs #N` only for partial work, and then the PR body or an issue comment must list what remains. A fully fixed issue linked with `Refs` stays open by mistake and has to be closed by hand.
+7. **Check-ins stay quiet.** Answer a keep-awake check-in silently unless something changed; do not send the user a status message for "nothing new".
 
 ## Attribution
 
