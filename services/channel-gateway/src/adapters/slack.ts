@@ -1,12 +1,14 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
-import type { ChannelOrigin, NotifyItem } from '@magnet/runtime-contracts';
+import type { ChannelOrigin } from '@magnet/runtime-contracts';
 import { ProviderError, WebhookRejected } from './types.js';
 import type {
   ApprovalAction,
   ChannelAdapter,
   InboundMessage,
   ParsedWebhook,
+  RenderApproval,
+  RenderItem,
   WebhookRequest,
 } from './types.js';
 import { TtlSet } from './ttl-set.js';
@@ -128,7 +130,7 @@ function button(label: string, actionId: string, value: object): object {
   };
 }
 
-function approvalBlock(approval: NonNullable<NotifyItem['approval']>): object {
+function approvalBlock(approval: RenderApproval): object {
   if (approval.webLink !== undefined) {
     const open = {
       type: 'button',
@@ -144,7 +146,7 @@ function approvalBlock(approval: NonNullable<NotifyItem['approval']>): object {
   };
 }
 
-function itemBlocks(item: NotifyItem): object[] {
+function itemBlocks(item: RenderItem): object[] {
   const blocks: object[] = [{ type: 'section', text: { type: 'mrkdwn', text: item.text } }];
   if (item.approval !== undefined) blocks.push(approvalBlock(item.approval));
   return blocks;
@@ -214,7 +216,7 @@ export function createSlackAdapter(opts: SlackOptions): ChannelAdapter {
     kind: 'slack',
     verify: (req, raw) => verifySignature(opts.signingSecret, now(), req, raw),
     parse: (req, raw) => parseWebhook(req, raw, seen),
-    render(items: readonly NotifyItem[]): object {
+    render(items: readonly RenderItem[]): object {
       const blocks = items.flatMap((item, i) =>
         i === 0 ? itemBlocks(item) : [{ type: 'divider' }, ...itemBlocks(item)],
       );

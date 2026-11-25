@@ -110,7 +110,9 @@ const notifyItemSchema = z.object({
       summary: z.string(),
       expiresAt: z.string(),
       code: z.string().optional(),
-      webLink: z.string().optional(),
+      // Decide in the web app only. channel-gateway builds the link from its own WEB_APP_URL;
+      // a link is never accepted from the caller (a forged one is a phishing vector).
+      webOnly: z.boolean().optional(),
     })
     .optional(),
 });

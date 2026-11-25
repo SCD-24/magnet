@@ -2,9 +2,15 @@ import { jwtVerify } from 'jose';
 import type { JWTVerifyGetKey } from 'jose';
 import { createRemoteJWKSet } from 'jose';
 import { z } from 'zod';
-import type { ChannelOrigin, NotifyItem } from '@magnet/runtime-contracts';
+import type { ChannelOrigin } from '@magnet/runtime-contracts';
 import { ProviderError } from './types.js';
-import type { ChannelAdapter, ParsedWebhook, WebhookRequest } from './types.js';
+import type {
+  ChannelAdapter,
+  ParsedWebhook,
+  RenderApproval,
+  RenderItem,
+  WebhookRequest,
+} from './types.js';
 import { DEFAULT_SERVICE_URL_HOSTS, isAllowedServiceUrl, sameServiceUrl } from './teams-url.js';
 import { MS_PER_SECOND } from './util.js';
 import type { FetchFn } from './util.js';
@@ -66,7 +72,7 @@ export function stripMentions(text: string): string {
     .trim();
 }
 
-function approvalActions(a: NonNullable<NotifyItem['approval']>): object[] {
+function approvalActions(a: RenderApproval): object[] {
   if (a.webLink !== undefined)
     return [{ type: 'Action.OpenUrl', title: 'Open in Web App', url: a.webLink }];
   const data = { approvalId: a.approvalId, code: a.code ?? '' };
@@ -165,7 +171,7 @@ export class TeamsAdapter implements ChannelAdapter {
     };
   }
 
-  render(items: readonly NotifyItem[]): object {
+  render(items: readonly RenderItem[]): object {
     const body = items.map((i) => ({ type: 'TextBlock', text: i.text, wrap: true }));
     const actions = items.flatMap((i) => (i.approval ? approvalActions(i.approval) : []));
     if (actions.length === 0)

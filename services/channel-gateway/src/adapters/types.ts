@@ -1,6 +1,14 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import type { ChannelKind, ChannelOrigin, NotifyItem } from '@magnet/runtime-contracts';
 
+/** An approval prompt as an adapter renders it: `webLink` is built by the gateway, never received. */
+export type RenderApproval = Omit<NonNullable<NotifyItem['approval']>, 'webOnly'> & {
+  webLink?: string;
+};
+
+/** A notify item as an adapter renders it. */
+export type RenderItem = Omit<NotifyItem, 'approval'> & { approval?: RenderApproval };
+
 /** The parts of an HTTP request adapters may inspect. */
 export interface WebhookRequest {
   method?: string;
@@ -69,7 +77,7 @@ export interface ChannelAdapter {
   verify(req: WebhookRequest, rawBody: Buffer): Promise<boolean> | boolean;
   parse(req: WebhookRequest, rawBody: Buffer): Promise<ParsedWebhook> | ParsedWebhook;
   /** Render notification items into one outbound message. */
-  render(items: readonly NotifyItem[]): RenderedMessage;
+  render(items: readonly RenderItem[]): RenderedMessage;
   /** Deliver a rendered message; throws {@link ProviderError} on provider HTTP errors. */
   send(destination: ChannelOrigin, rendered: RenderedMessage): Promise<void>;
 }

@@ -49,6 +49,6 @@ Approvals are decided in channel with `APPROVE <code>` / `REJECT <code>` (email)
 | Email, SMS   | read only                                                    |
 | any          | `write_irreversible` and `spend` always via the Web App link |
 
-`/internal/notify` cross-checks SMS (`conversationRef` = recipient number) and email (`address` = recipient) against the checked identity (403 on mismatch); Slack and Teams conversation refs are opaque and are not cross-checked. Slack events are de-duplicated by `event_id` (1 h) and retries are acked without re-forwarding.
+`/internal/notify` never accepts a link from its caller: `approval.webLink` is not in the schema, and an approval marked `webOnly` gets `<WEB_APP_URL>/?approval=<id>` built by the gateway (no `WEB_APP_URL`: plain text, no button, no code). The digest signal to agent-runtime carries ids only and the flush re-reads the content from the database (#920). `/internal/notify` cross-checks SMS (`conversationRef` = recipient number) and email (`address` = recipient) against the checked identity (403 on mismatch); Slack and Teams conversation refs are opaque and are not cross-checked. Slack events are de-duplicated by `event_id` (1 h) and retries are acked without re-forwarding.
 
 Over-ceiling attempts are answered with a pointer to the Web App link.

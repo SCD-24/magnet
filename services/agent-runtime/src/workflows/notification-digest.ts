@@ -7,12 +7,12 @@ import {
   setHandler,
 } from '@temporalio/workflow';
 import { AGENT_RUNTIME_QUEUE, MAX_NOTIFY_ITEMS } from '@magnet/runtime-contracts';
-import type { NotifyItem } from '@magnet/runtime-contracts';
-import { DIGEST_SIGNAL } from '../delivery-types.js';
-import type { DeliveryActivities, NotificationRoute } from '../delivery-types.js';
+import { DIGEST_SIGNAL, isDigestRef } from '../delivery-types.js';
+import type { DeliveryActivities, DigestRef, NotificationRoute } from '../delivery-types.js';
 import { quietDelayMs } from './quiet-hours.js';
 
 const MAX_SIGNALS = 100;
+const MAX_BUFFER = 500;
 const MS_PER_SEC = 1000;
 const ACTIVITY_MAX_ATTEMPTS = 5;
 
@@ -22,23 +22,25 @@ const acts = proxyActivities<DeliveryActivities>({
   retry: { maximumAttempts: ACTIVITY_MAX_ATTEMPTS },
 });
 
-const digestSignal = defineSignal<[NotifyItem[]]>(DIGEST_SIGNAL);
+const digestSignal = defineSignal<[unknown]>(DIGEST_SIGNAL);
 
 /** Input of the digest workflow; `pending`/`firstAt` are carried across continue-as-new. */
 export interface DigestInput {
   userId: string;
   agentId: string;
-  pending?: NotifyItem[];
+  pending?: DigestRef[];
   firstAt?: number;
 }
 
-async function flush(input: DigestInput, route: NotificationRoute, items: NotifyItem[]) {
+async function flush(input: DigestInput, route: NotificationRoute, refs: DigestRef[]) {
   const { userId, agentId } = input;
   const { destination } = route;
   if (destination === undefined) {
-    log.warn('digest.dropped', { reason: 'no_destination', userId, agentId, count: items.length });
+    log.warn('digest.dropped', { reason: 'no_destination', userId, agentId, count: refs.length });
     return;
   }
+  // The signal is unauthenticated: only ids travel in it, and the content comes from the database.
+  const items = await acts.resolveDigestItems({ userId, agentId, items: refs });
   for (let i = 0; i < items.length; i += MAX_NOTIFY_ITEMS) {
     try {
       await acts.deliverNotify({
@@ -64,6 +66,15 @@ async function holdUntilDue(
   return full();
 }
 
+/** Buffer the well-formed refs of an untrusted signal payload; everything else is dropped. */
+function acceptRefs(buffer: DigestRef[], items: unknown): void {
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    if (buffer.length >= MAX_BUFFER) return;
+    if (isDigestRef(item)) buffer.push(item);
+  }
+}
+
 /**
  * Buffers notification items and sends them as one batch once the batch window since the
  * first item elapsed, deferred past quiet hours. Deterministic: only workflow time is used.
@@ -73,8 +84,8 @@ export async function notificationDigestWorkflow(input: DigestInput): Promise<vo
   const { userId, agentId } = input;
   const state = { buffer: [...(input.pending ?? [])], signals: 0 };
   setHandler(digestSignal, (items) => {
-    state.buffer.push(...items);
     state.signals += 1;
+    acceptRefs(state.buffer, items);
   });
   let firstAt = input.firstAt;
   do {

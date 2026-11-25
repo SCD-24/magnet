@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
-import type { ChannelOrigin, NotifyItem } from '@magnet/runtime-contracts';
+import type { ChannelOrigin } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import { ProviderError, WebhookRejected } from './types.js';
-import type { ChannelAdapter, ParsedWebhook, WebhookRequest } from './types.js';
+import type { ChannelAdapter, ParsedWebhook, RenderItem, WebhookRequest } from './types.js';
 import { MS_PER_SECOND, header, parseForm, safeEqual } from './util.js';
 
 const SECONDS_PER_MINUTE = 60;
@@ -214,7 +214,7 @@ export class EmailAdapter implements ChannelAdapter {
     };
   }
 
-  render(items: readonly NotifyItem[]): string {
+  render(items: readonly RenderItem[]): string {
     return items.map(renderItem).join('\n\n---\n\n');
   }
 
@@ -238,7 +238,7 @@ export class EmailAdapter implements ChannelAdapter {
   }
 }
 
-function renderItem(item: NotifyItem): string {
+function renderItem(item: RenderItem): string {
   const a = item.approval;
   if (a === undefined) return item.text;
   if (a.webLink !== undefined)

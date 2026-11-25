@@ -5,13 +5,11 @@ import {
   MAX_NOTIFY_ITEMS,
 } from '@magnet/runtime-contracts';
 import type { NotifyItem } from '@magnet/runtime-contracts';
-import type { ChannelTaskInput, DeliveryActivities } from '../delivery-types.js';
+import { APPROVAL_EXPIRED_TEXT, BLOCKER_TEXT } from '../delivery-types.js';
+import type { ChannelTaskInput, DeliveryActivities, DigestRef } from '../delivery-types.js';
 
 const ACTIVITY_MAX_ATTEMPTS = 5;
 const DELIVERY_PATCH = 'channel-delivery-v1';
-const BLOCKER_TEXT = 'I could not complete this task.';
-const APPROVAL_EXPIRED_TEXT =
-  'I could not complete this task: an approval expired before it was answered.';
 
 const acts = proxyActivities<DeliveryActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
@@ -19,17 +17,21 @@ const acts = proxyActivities<DeliveryActivities>({
   retry: { maximumAttempts: ACTIVITY_MAX_ATTEMPTS },
 });
 
-/** Send items: immediately to the origin channel, or via the digest for proactive tasks. */
-async function dispatch(input: ChannelTaskInput, items: NotifyItem[]): Promise<void> {
+/**
+ * Send items: immediately to the origin channel, or via the digest for proactive tasks. The digest
+ * gets `refs` (ids only); its flush re-reads the content from the database.
+ */
+async function dispatch(
+  input: ChannelTaskInput,
+  items: NotifyItem[],
+  refs: DigestRef[],
+): Promise<void> {
   const { userId, taskId, channel } = input;
   const agentId = input.ownerAgentId;
   if (channel !== undefined) {
     await acts.deliverNotify({ userId, agentId, taskId, destination: channel, items });
   } else if (input.mode === 'proactive') {
-    const digestItems = items.map((i) =>
-      i.kind === 'reply' ? { ...i, kind: 'result' as const } : i,
-    );
-    await acts.enqueueDigest({ userId, agentId, items: digestItems });
+    await acts.enqueueDigest({ userId, agentId, items: refs });
   }
 }
 
@@ -57,7 +59,7 @@ export async function deliverReply(input: ChannelTaskInput, replyEventId: string
   if (!wantsDelivery(input)) return;
   await safely('reply', async () => {
     const text = await acts.loadReplyText({ userId: input.userId, replyEventId });
-    await dispatch(input, [{ kind: 'reply', text }]);
+    await dispatch(input, [{ kind: 'reply', text }], [{ kind: 'result', replyEventId }]);
   });
 }
 
@@ -77,7 +79,8 @@ export async function deliverApprovals(input: ChannelTaskInput, approvalIds: str
         text: `Approval needed: ${approval.summary}`,
         approval,
       }));
-      if (items.length > 0) await dispatch(input, items);
+      const refs = prompts.map((p) => ({ kind: 'approval' as const, approvalId: p.approvalId }));
+      if (items.length > 0) await dispatch(input, items, refs);
     }
   });
 }
@@ -89,6 +92,8 @@ export async function deliverApprovals(input: ChannelTaskInput, approvalIds: str
  */
 export async function deliverBlocker(input: ChannelTaskInput, error?: string): Promise<void> {
   if (!wantsDelivery(input)) return;
-  const text = error === APPROVAL_EXPIRED_ERROR ? APPROVAL_EXPIRED_TEXT : BLOCKER_TEXT;
-  await safely('blocker', () => dispatch(input, [{ kind: 'blocker', text }]));
+  const expired = error === APPROVAL_EXPIRED_ERROR;
+  const text = expired ? APPROVAL_EXPIRED_TEXT : BLOCKER_TEXT;
+  const ref: DigestRef = expired ? { kind: 'blocker', approvalExpired: true } : { kind: 'blocker' };
+  await safely('blocker', () => dispatch(input, [{ kind: 'blocker', text }], [ref]));
 }

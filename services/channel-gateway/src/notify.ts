@@ -3,7 +3,7 @@ import type { ChannelLinks } from '@magnet/guard-proto';
 import { notifyRequestSchema } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import { ProviderError } from './adapters/types.js';
-import type { AdapterMap, ChannelAdapter } from './adapters/types.js';
+import type { AdapterMap, ChannelAdapter, RenderItem } from './adapters/types.js';
 import {
   HTTP_BAD_GATEWAY,
   HTTP_BAD_REQUEST,
@@ -17,11 +17,37 @@ import type { NotifyHandler } from './server.js';
 const HTTP_CLIENT_ERROR_MIN = 400;
 const HTTP_SERVER_ERROR_MIN = 500;
 
+type NotifyRequest = ReturnType<typeof notifyRequestSchema.parse>;
+
 /** Dependencies of the notify pipeline. */
 export interface NotifyDeps {
   adapters: AdapterMap;
   links?: Client<typeof ChannelLinks>;
   logger: Logger;
+  /** Base of the approval links; the only origin a link may point at. */
+  webAppUrl?: string;
+}
+
+/**
+ * Items as adapters render them. The caller never supplies a link: an approval marked `webOnly`
+ * gets `<webAppUrl>/?approval=<id>` built here from this service's own configuration. Without a
+ * `webAppUrl` such an approval is sent as plain text, with no button and no code.
+ * @param items - validated notify items.
+ * @param webAppUrl - WEB_APP_URL of this service.
+ */
+export function withWebLinks(
+  items: NotifyRequest['items'],
+  webAppUrl: string | undefined,
+): RenderItem[] {
+  return items.map(({ approval, ...item }) => {
+    if (approval === undefined) return item;
+    const { webOnly, ...rest } = approval;
+    if (webOnly !== true) return { ...item, approval: rest };
+    if (webAppUrl === undefined) return item;
+    const base = webAppUrl.replace(/\/$/, '');
+    const link = `${base}/?approval=${encodeURIComponent(rest.approvalId)}`;
+    return { ...item, approval: { ...rest, code: undefined, webLink: link } };
+  });
 }
 
 const reply = (status: number, error?: string): { status: number; body: unknown } => ({
@@ -77,8 +103,6 @@ export function createNotifyHandler(deps: NotifyDeps): NotifyHandler {
   };
 }
 
-type NotifyRequest = ReturnType<typeof notifyRequestSchema.parse>;
-
 async function ownershipDenial(
   links: Client<typeof ChannelLinks>,
   { userId, destination }: NotifyRequest,
@@ -98,7 +122,7 @@ async function deliver(
   { userId, agentId, destination, items }: NotifyRequest,
 ): Promise<{ status: number; body: unknown }> {
   try {
-    await adapter.send(destination, adapter.render(items));
+    await adapter.send(destination, adapter.render(withWebLinks(items, deps.webAppUrl)));
   } catch (err) {
     deps.logger.error(
       { event: 'notify.failed', channel: destination.kind, userId, agentId },

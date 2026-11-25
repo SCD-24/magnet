@@ -79,6 +79,11 @@ export function buildHandlers(
 ): { inbound: InboundHandler; notify: NotifyHandler } {
   return {
     inbound: createInboundHandler({ clients, logger, webAppUrl: c.WEB_APP_URL }),
-    notify: createNotifyHandler({ adapters, links: clients.links, logger }),
+    notify: createNotifyHandler({
+      adapters,
+      links: clients.links,
+      logger,
+      webAppUrl: c.WEB_APP_URL,
+    }),
   };
 }

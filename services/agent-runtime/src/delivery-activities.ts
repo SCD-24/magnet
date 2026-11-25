@@ -1,8 +1,14 @@
 import { withUserContext } from '@magnet/db';
 import { channelOriginSchema } from '@magnet/runtime-contracts';
-import type { NotifyItem, NotifyRequest } from '@magnet/runtime-contracts';
+import type { NotifyRequest } from '@magnet/runtime-contracts';
 import type pg from 'pg';
-import type { ApprovalPrompt, DeliveryActivities, NotificationRoute } from './delivery-types.js';
+import { resolveDigestItems } from './digest-resolve.js';
+import type {
+  ApprovalPrompt,
+  DeliveryActivities,
+  DigestRef,
+  NotificationRoute,
+} from './delivery-types.js';
 
 const HIGH_RISK = new Set(['write_irreversible', 'spend']);
 const NOTIFY_TEXT_MAX = 8000;
@@ -27,8 +33,7 @@ export interface DeliveryDeps {
   channelLinks?: {
     getNotificationRoute(req: { userId: string; agentId: string }): Promise<RouteResponse>;
   };
-  signalDigest?: (input: { userId: string; agentId: string; items: NotifyItem[] }) => Promise<void>;
-  webAppUrl?: string;
+  signalDigest?: (input: { userId: string; agentId: string; items: DigestRef[] }) => Promise<void>;
 }
 
 /** Row of policy.approval as selected for prompts. */
@@ -64,22 +69,19 @@ function summarize(action: unknown): string {
 }
 
 /**
- * Build the prompt of an approval row. High-risk approvals (write_irreversible, spend) carry
- * a web link and never the channel code; others carry the code.
+ * Build the prompt of an approval row. High-risk approvals (write_irreversible, spend) are marked
+ * `webOnly` (channel-gateway then builds the web link from its own WEB_APP_URL) and never carry
+ * the channel code; others carry the code.
  * @param row - policy.approval row.
- * @param webAppUrl - base URL of the web app.
  */
-export function toPrompt(row: ApprovalRow, webAppUrl: string | undefined): ApprovalPrompt {
+export function toPrompt(row: ApprovalRow): ApprovalPrompt {
   const base = {
     approvalId: row.id,
     riskClass: row.risk_class,
     summary: summarize(row.action),
     expiresAt: new Date(row.expires_at).toISOString(),
   };
-  if (HIGH_RISK.has(row.risk_class)) {
-    const link = `${(webAppUrl ?? '').replace(/\/$/, '')}/?approval=${row.id}`;
-    return webAppUrl === undefined ? base : { ...base, webLink: link };
-  }
+  if (HIGH_RISK.has(row.risk_class)) return { ...base, webOnly: true };
   return row.channel_code === null ? base : { ...base, code: row.channel_code };
 }
 
@@ -104,13 +106,16 @@ function toRoute(res: RouteResponse): NotificationRoute {
 
 /**
  * Create the delivery activities. Without a configured gateway/registry they no-op.
- * @param deps - pool, optional notify/ChannelLinks/digest clients and web app URL.
+ * @param deps - pool and optional notify/ChannelLinks/digest clients.
  */
 export function createDeliveryActivities(deps: DeliveryDeps): DeliveryActivities {
   return { ...clientActivities(deps), ...dbActivities(deps) };
 }
 
-type DbActivities = Pick<DeliveryActivities, 'loadReplyText' | 'loadApprovalPrompts'>;
+type DbActivities = Pick<
+  DeliveryActivities,
+  'loadReplyText' | 'loadApprovalPrompts' | 'resolveDigestItems'
+>;
 type ClientActivities = Omit<DeliveryActivities, keyof DbActivities>;
 
 function dbActivities(deps: DeliveryDeps): DbActivities {
@@ -128,8 +133,9 @@ function dbActivities(deps: DeliveryDeps): DbActivities {
       const res = await withUserContext(deps.pool, userId, (c) =>
         c.query<ApprovalRow>(SELECT_APPROVALS, [approvalIds, userId]),
       );
-      return res.rows.map((row) => toPrompt(row, deps.webAppUrl));
+      return res.rows.map((row) => toPrompt(row));
     },
+    resolveDigestItems: (input) => resolveDigestItems(deps.pool, input),
   };
 }
 

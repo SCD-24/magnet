@@ -1,7 +1,7 @@
 import { createPool } from '@magnet/db';
 import { ChannelLinks } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
-import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
+import type { RuntimeActivities } from '@magnet/runtime-contracts';
 import { checkPeerUrls, createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { Context } from '@temporalio/activity';
@@ -22,7 +22,7 @@ import { logAlerts } from './guard-error.js';
 import { createDeliveryActivities } from './delivery-activities.js';
 import type { DeliveryDeps } from './delivery-activities.js';
 import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
-import type { DeliveryActivities } from './delivery-types.js';
+import type { DeliveryActivities, DigestRef } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
@@ -117,7 +117,7 @@ function digestSignaler(temporal: Client): NonNullable<DeliveryDeps['signalDiges
   }: {
     userId: string;
     agentId: string;
-    items: NotifyItem[];
+    items: DigestRef[];
   }) => {
     await temporal.workflow.signalWithStart('notificationDigestWorkflow', {
       taskQueue: AGENT_RUNTIME_QUEUE,
@@ -143,7 +143,6 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
   const tls = tlsMaterial(config);
   return {
     pool,
-    webAppUrl: web,
     notify: createNotifyClient({ url, tls }),
     signalDigest: digestSignaler(temporal),
     channelLinks: createGrpcClient(ChannelLinks, {

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
-import type { ChannelOrigin, NotifyItem } from '@magnet/runtime-contracts';
+import type { ChannelOrigin } from '@magnet/runtime-contracts';
 import { ProviderError } from './types.js';
-import type { ChannelAdapter, ParsedWebhook, WebhookRequest } from './types.js';
+import type { ChannelAdapter, ParsedWebhook, RenderItem, WebhookRequest } from './types.js';
 import { header, parseForm, safeEqual } from './util.js';
 import type { FetchFn } from './util.js';
 
@@ -47,7 +47,7 @@ function signatureFor(opts: SmsOptions, url: string, params: Record<string, stri
   return createHmac('sha1', opts.authToken).update(data).digest('base64');
 }
 
-function renderItem(item: NotifyItem): string {
+function renderItem(item: RenderItem): string {
   const a = item.approval;
   if (a === undefined) return item.text;
   if (a.webLink !== undefined) return `${item.text}\nDecide in the Web App: ${a.webLink}`;
@@ -90,7 +90,7 @@ export function createSmsAdapter(opts: SmsOptions): ChannelAdapter {
     kind: 'sms',
     verify: (req, raw) => verifySms(opts, req, raw),
     parse: (req, raw) => parseSms(form(req, raw)),
-    render: (items: readonly NotifyItem[]) => items.map(renderItem).join('\n\n'),
+    render: (items: readonly RenderItem[]) => items.map(renderItem).join('\n\n'),
     async send(destination: ChannelOrigin, rendered: unknown): Promise<void> {
       for (const chunk of splitSms(String(rendered))) {
         await sendOne(doFetch, opts, destination.conversationRef, chunk);

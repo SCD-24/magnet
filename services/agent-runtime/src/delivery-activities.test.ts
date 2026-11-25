@@ -3,7 +3,6 @@ import type pg from 'pg';
 import { createDeliveryActivities } from './delivery-activities.js';
 
 const EXPIRES = new Date('2030-01-01T00:00:00.000Z');
-const WEB = 'https://app.example/';
 
 function poolReturning(rows: unknown[]): { pool: pg.Pool; query: ReturnType<typeof vi.fn> } {
   const query = vi.fn((text: string) =>
@@ -22,14 +21,15 @@ const row = (risk: string, code: string | null) => ({
 });
 
 describe('loadApprovalPrompts', () => {
-  it.each(['write_irreversible', 'spend'])('%s: web link, no code', async (risk) => {
+  it.each(['write_irreversible', 'spend'])('%s: web-only, no code, no link', async (risk) => {
     const { pool } = poolReturning([row(risk, '1234')]);
-    const acts = createDeliveryActivities({ pool, webAppUrl: WEB });
+    const acts = createDeliveryActivities({ pool });
     const [prompt] = await acts.loadApprovalPrompts({
       userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
       approvalIds: ['AP1'],
     });
-    expect(prompt?.webLink).toBe('https://app.example/?approval=AP1');
+    expect(prompt?.webOnly).toBe(true);
+    expect(prompt).not.toHaveProperty('webLink');
     expect(prompt).not.toHaveProperty('code');
     expect(prompt?.summary).toBe('send · mail@1#send · a@b.c');
     expect(prompt?.expiresAt).toBe(EXPIRES.toISOString());
@@ -37,13 +37,13 @@ describe('loadApprovalPrompts', () => {
 
   it('lower risk: channel code, no link', async () => {
     const { pool } = poolReturning([row('write_reversible', '1234')]);
-    const acts = createDeliveryActivities({ pool, webAppUrl: WEB });
+    const acts = createDeliveryActivities({ pool });
     const [prompt] = await acts.loadApprovalPrompts({
       userId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
       approvalIds: ['AP1'],
     });
     expect(prompt?.code).toBe('1234');
-    expect(prompt).not.toHaveProperty('webLink');
+    expect(prompt).not.toHaveProperty('webOnly');
   });
 });
 
@@ -58,7 +58,13 @@ describe('delivery disabled', () => {
       items: [{ kind: 'reply' as const, text: 't' }],
     };
     expect(await acts.deliverNotify(req)).toEqual({ delivered: false });
-    expect(await acts.enqueueDigest({ userId: 'U', agentId: 'A', items: req.items })).toEqual({
+    expect(
+      await acts.enqueueDigest({
+        userId: 'U',
+        agentId: 'A',
+        items: [{ kind: 'result', replyEventId: 'R' }],
+      }),
+    ).toEqual({
       delivered: false,
     });
   });

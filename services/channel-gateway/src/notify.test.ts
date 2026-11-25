@@ -14,12 +14,13 @@ const body = {
   items: [{ kind: 'reply', text: 'hi' }],
 };
 
-function handler(allowed: boolean) {
+function handler(allowed: boolean, webAppUrl?: string) {
   const links = { checkDestination: vi.fn(() => Promise.resolve({ allowed })) };
   return createNotifyHandler({
     adapters: { sms: adapter, email: adapter },
     links: links as never,
     logger: logger as never,
+    ...(webAppUrl === undefined ? {} : { webAppUrl }),
   });
 }
 
@@ -55,5 +56,58 @@ describe('notify', () => {
     expect((await handler(true)(body)).status).toBe(422);
     send.mockRejectedValueOnce(new ProviderError(503));
     expect((await handler(true)(body)).status).toBe(502);
+  });
+});
+
+describe('approval web links', () => {
+  const render = vi.fn((items: unknown) => items);
+  const linkAdapter = { kind: 'sms', render, send } as unknown as ChannelAdapter;
+  const approval = { approvalId: 'AP1', riskClass: 'spend', summary: 's', expiresAt: 'x' };
+  const run = async (items: unknown[], webAppUrl?: string) => {
+    render.mockClear();
+    const links = { checkDestination: vi.fn(() => Promise.resolve({ allowed: true })) };
+    const h = createNotifyHandler({
+      adapters: { sms: linkAdapter },
+      links: links as never,
+      logger: logger as never,
+      ...(webAppUrl === undefined ? {} : { webAppUrl }),
+    });
+    const res = await h({ ...body, items });
+    return { res, rendered: render.mock.calls[0]?.[0] as { approval?: Record<string, unknown> }[] };
+  };
+
+  it('builds the link from WEB_APP_URL for a web-only approval', async () => {
+    const { res, rendered } = await run(
+      [{ kind: 'approval', text: 't', approval: { ...approval, webOnly: true, code: '1234' } }],
+      'https://app.example/',
+    );
+    expect(res.status).toBe(200);
+    expect(rendered[0]?.approval).toMatchObject({ webLink: 'https://app.example/?approval=AP1' });
+    expect(rendered[0]?.approval?.['code']).toBeUndefined();
+    expect(rendered[0]?.approval).not.toHaveProperty('webOnly');
+  });
+
+  it('never takes a link from the caller', async () => {
+    const forged = 'https://attacker.example/login';
+    const items = [
+      { kind: 'approval', text: 't', approval: { ...approval, code: 'c', webLink: forged } },
+      { kind: 'approval', text: 't', approval: { ...approval, webOnly: true, webLink: forged } },
+    ];
+    for (const web of [undefined, 'https://app.example']) {
+      const { res, rendered } = await run(items, web);
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(rendered)).not.toContain('attacker.example');
+    }
+    const { rendered } = await run(items, 'https://app.example');
+    expect(rendered[0]?.approval).not.toHaveProperty('webLink');
+    expect(rendered[1]?.approval?.['webLink']).toBe('https://app.example/?approval=AP1');
+  });
+
+  it('encodes the approval id and drops the card when WEB_APP_URL is unset', async () => {
+    const odd = { ...approval, approvalId: 'a/b?c=d#e', webOnly: true };
+    const set = await run([{ kind: 'approval', text: 't', approval: odd }], 'https://w');
+    expect(set.rendered[0]?.approval?.['webLink']).toBe('https://w/?approval=a%2Fb%3Fc%3Dd%23e');
+    const unset = await run([{ kind: 'approval', text: 't', approval: odd }]);
+    expect(unset.rendered).toEqual([{ kind: 'approval', text: 't' }]);
   });
 });
