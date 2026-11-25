@@ -4,6 +4,8 @@ use computer_runtime::desktop::AgentOutput;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::packages::{DebEntry, PackageSource, PackageStore, PackagesMem};
 use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
 
 const ROOT_TOOL: &str = "computer@1:exec_root";
 const COMMAND: &str = "git push --force https://user:hunter2@host/repo.git";
@@ -190,5 +192,47 @@ async fn a_taint_that_cannot_be_written_refuses_the_exec_root_before_the_daemon_
     let outcome = e.lifecycle.execute_action(&req, &input).await.unwrap();
     assert!(matches!(outcome, Outcome::Executed(_)));
     assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(tainted(&e), [true]);
+}
+
+/// #924: a Reset that cold-boots on a fresh disk while the `exec_root` is in flight (after the
+/// taint write, before the send returns) clears the taint; the root command ran in that new
+/// guest, so the taint must be written again once the send returns.
+#[tokio::test(start_paused = true)]
+async fn a_reset_that_settles_while_the_exec_root_is_in_flight_does_not_clear_the_taint() {
+    let e = Arc::new(env());
+    set_root(&e, true, 0).await;
+    e.desktops.set_input_delay(Duration::from_secs(10));
+    let task = {
+        let e = e.clone();
+        tokio::spawn(async move { run_tool(&e, ROOT_TOOL, root_args()).await })
+    };
+    // The task has written the taint and sits in the daemon call.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(tainted(&e), [true]);
+    assert_eq!(e.desktops.inputs().len(), 0, "the input is still in flight");
+
+    let reset = e.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert!(
+        !reset.root_tainted,
+        "the settle of the fresh boot clears it"
+    );
+    assert_eq!(tainted(&e), [false]);
+
+    task.await.unwrap().unwrap();
+    assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(
+        tainted(&e),
+        [true],
+        "the taint is written again after the send"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_exec_root_send_still_leaves_the_vm_tainted() {
+    let e = env();
+    set_root(&e, true, 0).await;
+    e.desktops.fail_on("agent_input_answer");
+    run_tool(&e, ROOT_TOOL, root_args()).await.unwrap_err();
     assert_eq!(tainted(&e), [true]);
 }

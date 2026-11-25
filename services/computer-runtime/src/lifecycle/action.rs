@@ -146,7 +146,8 @@ impl Lifecycle {
                     release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
                     return Err(e);
                 }
-                self.send(&vm, display, req, input).await
+                let sent = self.send(&vm, display, req, input).await;
+                self.taint_after_root(&vm, input, sent).await
             }
             Ok(None) => self.perform_wake(req, key, input).await,
             Err(e) if e.message() != VM_NOT_RUNNING => {
@@ -190,6 +191,26 @@ impl Lifecycle {
             tracing::error!(vm_id = %vm.id, error = %e, "root taint not recorded");
             Status::unavailable(ROOT_TAINT_NOT_RECORDED)
         })
+    }
+
+    /// After an `exec_root` was sent, records the taint again (#924). A Reset that claimed the
+    /// VM between [`Self::taint_before_root`] and the send can cold-boot on a fresh disk and
+    /// clear the taint; the root command then ran in that new guest, so the write before the
+    /// send does not cover it. Writing again once the send returned, success or error, leaves
+    /// the VM tainted whatever the Reset did. `sent` is returned unchanged: the command may have
+    /// run, so refusing now would only invite a retry that runs root again. A write that fails
+    /// here is logged at error level (the first write already succeeded, so only the race and a
+    /// store fault together leave the VM untainted). Any other input passes.
+    async fn taint_after_root(
+        &self,
+        vm: &VmRow,
+        input: &Input,
+        sent: Result<AgentOutput, Status>,
+    ) -> Result<AgentOutput, Status> {
+        if let Err(e) = self.taint_before_root(vm, input).await {
+            tracing::error!(vm_id = %vm.id, error = %e, "root taint not re-recorded after send");
+        }
+        sent
     }
 
     /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
