@@ -28,6 +28,7 @@ const MIN_QUOTED_LENGTH = 2;
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  * BRAIN_JOB_INTERVAL_MS may be empty or absent.
+ * OIDC_ALLOW_INSECURE_HTTP may be empty (empty refuses a plaintext OIDC URL in production).
  * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
  * MAGNET_RESTART_POLICY is only read by Compose (empty means `no`).
@@ -51,6 +52,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'MAGNET_BUILT_AT',
   'OIDC_DISCOVERY_URL',
   'OIDC_JWKS_URL',
+  'OIDC_ALLOW_INSECURE_HTTP',
   'COMPUTER_URL',
   'VM_DRIVER',
   'COMPUTER_VMS_AVAILABLE',
