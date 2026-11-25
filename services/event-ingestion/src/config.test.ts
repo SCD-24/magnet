@@ -50,6 +50,45 @@ describe('event-ingestion config', () => {
       },
     );
 
+    it.each(['http://idp/realms/magnet', 'HTTP://idp/realms/magnet', 'idp:8080/realms/magnet'])(
+      'refuses OIDC_ISSUER=%s (anything but https://)',
+      (url) => {
+        vi.stubEnv('NODE_ENV', 'production');
+        const env = { ...PRODUCTION_BASE, OIDC_ISSUER: url };
+        expect(productionIssuePaths(env)).toEqual(['OIDC_ISSUER']);
+        const result = configSchema.safeParse(env);
+        expect(result.error?.issues[0]?.message).toMatch(/OIDC_ALLOW_INSECURE_HTTP=1/);
+      },
+    );
+
+    it.each(['http://keycloak:8080/realms/magnet', 'HTTP://k/r', 'keycloak:8080/realms/magnet'])(
+      'refuses OIDC_DISCOVERY_URL=%s (anything but https://)',
+      (url) => {
+        vi.stubEnv('NODE_ENV', 'production');
+        const env = { ...PRODUCTION_BASE, OIDC_DISCOVERY_URL: url };
+        expect(productionIssuePaths(env)).toEqual(['OIDC_DISCOVERY_URL']);
+      },
+    );
+
+    it('accepts an https OIDC_ISSUER in any case and an empty OIDC_DISCOVERY_URL', () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      const upper = { ...PRODUCTION_BASE, OIDC_ISSUER: 'HTTPS://idp', OIDC_DISCOVERY_URL: '' };
+      expect(productionIssuePaths(upper)).toEqual([]);
+      const discovery = { ...PRODUCTION_BASE, OIDC_DISCOVERY_URL: 'https://k/realms/magnet' };
+      expect(productionIssuePaths(discovery)).toEqual([]);
+    });
+
+    it('accepts plaintext OIDC URLs only with OIDC_ALLOW_INSECURE_HTTP=1', () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      const env = { ...PRODUCTION_BASE, OIDC_ISSUER: 'http://idp', OIDC_DISCOVERY_URL: 'http://k' };
+      for (const notOne of ['', '0', 'true']) {
+        vi.stubEnv('OIDC_ALLOW_INSECURE_HTTP', notOne);
+        expect(productionIssuePaths(env)).toEqual(['OIDC_ISSUER', 'OIDC_DISCOVERY_URL']);
+      }
+      vi.stubEnv('OIDC_ALLOW_INSECURE_HTTP', '1');
+      expect(productionIssuePaths(env)).toEqual([]);
+    });
+
     it.each(['CHANNEL_TLS_CERT', 'CHANNEL_TLS_KEY', 'CHANNEL_TLS_CA'])('requires %s', (key) => {
       vi.stubEnv('NODE_ENV', 'production');
       const env = { ...PRODUCTION_BASE };

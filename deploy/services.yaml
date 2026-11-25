@@ -152,6 +152,9 @@ services:
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        # Production (NODE_ENV=production) refuses a non-https OIDC issuer, discovery or JWKS URL unless this
+        # is exactly 1 (#905). Set it in the host .env only for a deliberate plaintext Keycloak.
+        OIDC_ALLOW_INSECURE_HTTP: '${OIDC_ALLOW_INSECURE_HTTP:-}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
         # agent-registry, model-gateway and memory-engine serve gRPC over mTLS only; platform-api
         # presents its GUARD_TLS_* client certificate (SPIFFE id platform-api).
@@ -249,6 +252,9 @@ services:
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        # Production (NODE_ENV=production) refuses a non-https OIDC issuer, discovery or JWKS URL unless this
+        # is exactly 1 (#905). Set it in the host .env only for a deliberate plaintext Keycloak.
+        OIDC_ALLOW_INSECURE_HTTP: '${OIDC_ALLOW_INSECURE_HTTP:-}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
         # mTLS channel listener for channel-gateway (ports.internal; not published to the host).
         CHANNEL_PORT: '4011'
@@ -1031,6 +1037,9 @@ services:
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
+        # Production (NODE_ENV=production) refuses a non-https OIDC issuer, discovery or JWKS URL unless this
+        # is exactly 1 (#905). Set it in the host .env only for a deliberate plaintext Keycloak.
+        OIDC_ALLOW_INSECURE_HTTP: '${OIDC_ALLOW_INSECURE_HTTP:-}'
         # Matches vmGateMode.compose. Off would still answer CheckEgress, and would
         # tell the worker the destination gate is off.
         GATE_MODE: enforce

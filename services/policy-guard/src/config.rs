@@ -162,6 +162,37 @@ pub fn check_gate_mode_in_production(
     }
 }
 
+/// With `1`, production accepts a plaintext `http://` OIDC issuer or JWKS URL.
+const OIDC_ALLOW_INSECURE_VAR: &str = "OIDC_ALLOW_INSECURE_HTTP";
+
+/// Production fetches OIDC discovery and keys only over TLS: `OIDC_ISSUER` and, when set and
+/// non-empty, `OIDC_JWKS_URL` must start with `https://` (ASCII case-insensitive) unless
+/// `OIDC_ALLOW_INSECURE_HTTP=1`. Outside production nothing is checked. The error names the variable.
+pub fn check_oidc_https_in_production(
+    production: bool,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(), ConfigError> {
+    if !production || get(OIDC_ALLOW_INSECURE_VAR).as_deref() == Some("1") {
+        return Ok(());
+    }
+    let is_https = |url: &str| {
+        url.get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    };
+    let issuer = get("OIDC_ISSUER").unwrap_or_default();
+    let jwks = get("OIDC_JWKS_URL").filter(|v| !v.is_empty());
+    let checks = [("OIDC_ISSUER", Some(issuer)), ("OIDC_JWKS_URL", jwks)];
+    for (var, value) in checks {
+        if value.is_some_and(|v| !is_https(&v)) {
+            return Err(ConfigError(format!(
+                "{var}: must be https:// in production \
+                 (or set {OIDC_ALLOW_INSECURE_VAR}=1 to accept plaintext deliberately)"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A required environment variable is missing or malformed.
 #[derive(Debug)]
 pub struct ConfigError(pub String);
@@ -442,6 +473,57 @@ mod tests {
             assert!(check(&pairs).is_err(), "{not_one}");
         }
         assert!(check(&[("GATE_MODE_ALLOW_OFF", "1")]).is_err());
+    }
+
+    #[test]
+    fn production_refuses_a_plaintext_oidc_url_unless_allowed() {
+        let check = |pairs: &[(&str, &str)]| {
+            let e = env(pairs);
+            check_oidc_https_in_production(true, |k| e.get(k).cloned())
+        };
+        for bad in ["http://idp", "HTTP://idp", "idp:8080", "", "https:/idp"] {
+            let err = check(&[("OIDC_ISSUER", bad)]).unwrap_err();
+            assert!(err.0.starts_with("OIDC_ISSUER:"), "{bad}: {}", err.0);
+            let msg = err.to_string();
+            assert!(msg.contains("https://"), "{msg}");
+            assert!(msg.contains("OIDC_ALLOW_INSECURE_HTTP=1"), "{msg}");
+        }
+        for ok in ["https://idp", "HTTPS://idp", "Https://idp/realms/magnet"] {
+            assert!(check(&[("OIDC_ISSUER", ok)]).is_ok(), "{ok}");
+        }
+        let jwks = [
+            ("OIDC_ISSUER", "https://idp"),
+            ("OIDC_JWKS_URL", "http://idp/jwks"),
+        ];
+        assert!(check(&jwks).unwrap_err().0.starts_with("OIDC_JWKS_URL:"));
+        assert!(check(&[("OIDC_ISSUER", "https://idp"), ("OIDC_JWKS_URL", "")]).is_ok());
+        let both = [
+            ("OIDC_ISSUER", "https://i"),
+            ("OIDC_JWKS_URL", "HTTPS://i/j"),
+        ];
+        assert!(check(&both).is_ok());
+        let allowed = [
+            ("OIDC_ISSUER", "http://idp"),
+            ("OIDC_JWKS_URL", "http://idp/jwks"),
+            ("OIDC_ALLOW_INSECURE_HTTP", "1"),
+        ];
+        assert!(check(&allowed).is_ok());
+        for not_one in ["", "0", "true", "yes"] {
+            let pairs = [
+                ("OIDC_ISSUER", "http://idp"),
+                ("OIDC_ALLOW_INSECURE_HTTP", not_one),
+            ];
+            assert!(check(&pairs).is_err(), "{not_one}");
+        }
+    }
+
+    #[test]
+    fn outside_production_a_plaintext_oidc_url_is_accepted() {
+        let e = env(&[
+            ("OIDC_ISSUER", "http://idp"),
+            ("OIDC_JWKS_URL", "http://idp/j"),
+        ]);
+        assert!(check_oidc_https_in_production(false, |k| e.get(k).cloned()).is_ok());
     }
 
     #[test]

@@ -199,6 +199,58 @@ describe('oidc discovery config', () => {
   });
 });
 
+describe('oidc https in production', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const issuePaths = (env: Record<string, string>): string[] => {
+    const result = configSchema.safeParse(env);
+    return result.success ? [] : result.error.issues.map((i) => i.path.join('.'));
+  };
+
+  it.each(['http://idp/realms/magnet', 'HTTP://idp/realms/magnet', 'idp:8080/realms/magnet'])(
+    'refuses OIDC_ISSUER=%s',
+    (url) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      expect(issuePaths({ OIDC_ISSUER: url })).toEqual(['OIDC_ISSUER']);
+      const result = configSchema.safeParse({ OIDC_ISSUER: url });
+      expect(result.error?.issues[0]?.message).toMatch(/OIDC_ALLOW_INSECURE_HTTP=1/);
+    },
+  );
+
+  it.each(['http://keycloak:8080/realms/magnet', 'HTTP://k/r', 'keycloak:8080/realms/magnet'])(
+    'refuses OIDC_DISCOVERY_URL=%s',
+    (url) => {
+      vi.stubEnv('NODE_ENV', 'production');
+      const env = { OIDC_ISSUER: 'https://idp/realms/magnet', OIDC_DISCOVERY_URL: url };
+      expect(issuePaths(env)).toEqual(['OIDC_DISCOVERY_URL']);
+    },
+  );
+
+  it('accepts https in any case and an empty OIDC_DISCOVERY_URL', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    expect(issuePaths({ OIDC_ISSUER: 'HTTPS://idp', OIDC_DISCOVERY_URL: 'https://k/r' })).toEqual(
+      [],
+    );
+    expect(issuePaths({ OIDC_ISSUER: 'https://idp', OIDC_DISCOVERY_URL: '' })).toEqual([]);
+  });
+
+  it('accepts plaintext only with OIDC_ALLOW_INSECURE_HTTP=1', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const env = { OIDC_ISSUER: 'http://idp', OIDC_DISCOVERY_URL: 'http://k/r' };
+    for (const notOne of ['', '0', 'true']) {
+      vi.stubEnv('OIDC_ALLOW_INSECURE_HTTP', notOne);
+      expect(issuePaths(env)).toEqual(['OIDC_ISSUER', 'OIDC_DISCOVERY_URL']);
+    }
+    vi.stubEnv('OIDC_ALLOW_INSECURE_HTTP', '1');
+    expect(issuePaths(env)).toEqual([]);
+  });
+
+  it('accepts plaintext outside production', () => {
+    vi.stubEnv('NODE_ENV', 'test');
+    expect(issuePaths({ OIDC_ISSUER: 'http://idp', OIDC_DISCOVERY_URL: 'http://k/r' })).toEqual([]);
+  });
+});
+
 describe('native development config', () => {
   const flag = (env: Record<string, string>) => configSchema.parse(env).NATIVE_DEVELOPMENT;
 

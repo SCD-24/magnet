@@ -20,7 +20,8 @@ const REQUIRED_IN_PRODUCTION = [
 /**
  * Environment schema for event-ingestion. OIDC_DISCOVERY_URL is optional everywhere (empty =
  * unset): a container-reachable realm URL used to fetch OIDC discovery; the token `iss` is
- * still checked against OIDC_ISSUER.
+ * still checked against OIDC_ISSUER. In production OIDC_ISSUER and OIDC_DISCOVERY_URL must be
+ * https:// (case-insensitive) unless OIDC_ALLOW_INSECURE_HTTP=1.
  */
 export const configSchema = z
   .object({
@@ -54,6 +55,21 @@ export const configSchema = z
         path: ['REGISTRY_URL'],
         message: 'REGISTRY_URL must be https:// in production',
       });
+    }
+  })
+  .superRefine((c, ctx) => {
+    // OIDC discovery and keys are fetched from these; plaintext only on a deliberate opt-in.
+    if (process.env.NODE_ENV !== 'production') return;
+    if (process.env.OIDC_ALLOW_INSECURE_HTTP === '1') return;
+    for (const key of ['OIDC_ISSUER', 'OIDC_DISCOVERY_URL'] as const) {
+      const url = c[key];
+      if (url !== undefined && !/^https:\/\//i.test(url)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} must be https:// in production (or set OIDC_ALLOW_INSECURE_HTTP=1 to accept plaintext deliberately)`,
+        });
+      }
     }
   });
 

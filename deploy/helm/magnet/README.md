@@ -100,6 +100,21 @@ environment variables, never as arguments.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.
 
+## OIDC issuer must be https in production (#905)
+
+With `NODE_ENV=production` (the SaaS and self-host overlays) policy-guard, platform-api and event-ingestion
+refuse to start when `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` or `OIDC_JWKS_URL` is not `https://`, because they
+fetch discovery and signing keys from it and a plain-HTTP response can be spoofed from inside the cluster.
+The chart fails the render the same way for any service with `NODE_ENV=production`, naming the service and
+the rendered URL. The issuer is, in order: `keycloak.externalUrl` + `/realms/magnet`; else
+`<scheme>://<ingress.host>/auth/realms/magnet` (https needs `ingress.tls.enabled=true`); else the in-cluster
+`http://keycloak-http/...`, which production refuses. So a self-host install without an ingress host must set
+`keycloak.externalUrl` to an https URL (for example `--set keycloak.externalUrl=https://sso.example.com/auth`).
+To accept plaintext on purpose (not recommended), set `services.<name>.env.OIDC_ALLOW_INSECURE_HTTP: "1"` on each
+of those services; any other value is not an opt-in. Without `NODE_ENV=production` (default values, kind) nothing
+changes. Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above), and
+the chart still ships no default-deny NetworkPolicy for Keycloak.
+
 ## Cleanup
 
 The post-delete hook removes the release's ExternalSecrets and Secrets on `helm uninstall`. It is

@@ -139,6 +139,8 @@ Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
 Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
 optionalCaFile.env is set to its mountPath only while optionalCaFile.configMap is non-empty.
 Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
+Fails the render when a service with NODE_ENV=production gets an OIDC_ISSUER, OIDC_DISCOVERY_URL or
+OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECURE_HTTP to "1".
 */}}
 {{- define "magnet.env" -}}
 {{- $root := .root -}}
@@ -157,8 +159,12 @@ Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller aut
 {{- end }}
 {{- range $key, $value := $env }}
 {{- if ne (toString $value) "" }}
+{{- $rendered := include "magnet.envValue" (dict "root" $root "key" $key "value" $value) }}
+{{- if and (has $key (list "OIDC_ISSUER" "OIDC_DISCOVERY_URL" "OIDC_JWKS_URL")) (eq (toString (default "" $env.NODE_ENV)) "production") (ne (toString (default "" $env.OIDC_ALLOW_INSECURE_HTTP)) "1") (not (hasPrefix "https://" (lower $rendered))) }}
+{{- fail (printf "%s of service %s renders as %q: with NODE_ENV=production OIDC discovery and keys must be fetched over https (#905). Set keycloak.externalUrl to an https URL, or enable the ingress with a host and ingress.tls.enabled=true. To accept plaintext deliberately set services.%s.env.OIDC_ALLOW_INSECURE_HTTP=\"1\"." $key $name $rendered $name) }}
+{{- end }}
 - name: {{ $key }}
-  value: {{ include "magnet.envValue" (dict "root" $root "key" $key "value" $value) | quote }}
+  value: {{ $rendered | quote }}
 {{- end }}
 {{- end }}
 {{- if or (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (hasKey (default dict $svc.secretEnv) "MAGNET_INSECURE_DEV_AUTH") }}

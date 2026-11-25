@@ -41,7 +41,7 @@ digest_args+=(--set "migrations.image.digest=${dummy}")
 overlays=(
   'values|'
   'values-saas|-f ${chart}/values-saas.yaml'
-  'values-selfhost|-f ${chart}/values-selfhost.yaml'
+  'values-selfhost|-f ${chart}/values-selfhost.yaml --set keycloak.externalUrl=https://sso.example.com/auth'
   'kind-values|-f ${chart}/ci/kind-values.yaml'
 )
 
@@ -151,7 +151,7 @@ if [ "${#max_name}" -ne 53 ]; then
   exit 1
 fi
 
-for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values-selfhost.yaml"; do
+for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values-selfhost.yaml --set keycloak.externalUrl=https://sso.example.com/auth"; do
   label=${variant%%|*}
   extra=${variant#*|}
   file="$out/${label}.yaml"

@@ -59,7 +59,9 @@ const buildTimestamp = buildValue
  * ConnectionCredentials gRPC; mTLS only for an https:// URL) is optional everywhere (empty = unset).
  * OIDC_DISCOVERY_URL is optional everywhere
  * (empty = unset): when set, OIDC discovery is fetched from it instead of OIDC_ISSUER, while
- * the token `iss` is still checked against OIDC_ISSUER. SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
+ * the token `iss` is still checked against OIDC_ISSUER. When NODE_ENV is production OIDC_ISSUER and
+ * OIDC_DISCOVERY_URL must be https:// (case-insensitive) unless OIDC_ALLOW_INSECURE_HTTP=1.
+ * SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
  * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
  * (SHARED_FILES_S3_BUCKET, default `magnet-shared`; empty = unset)
  * (unset → the /v1/shared-files routes answer 503); SHARED_FILES_QUOTA_BYTES caps a user's total
@@ -176,7 +178,22 @@ export const configSchema = z
       error:
         'GUARD_TLS_CERT, GUARD_TLS_KEY and GUARD_TLS_CA must be set together, and are required when GUARD_URL is set',
     },
-  );
+  )
+  .superRefine((env, ctx) => {
+    // OIDC discovery and keys are fetched from these; plaintext only on a deliberate opt-in.
+    if (process.env.NODE_ENV !== 'production') return;
+    if (process.env.OIDC_ALLOW_INSECURE_HTTP === '1') return;
+    for (const key of ['OIDC_ISSUER', 'OIDC_DISCOVERY_URL'] as const) {
+      const url = env[key];
+      if (url !== undefined && !/^https:\/\//i.test(url)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: `${key} must be https:// in production (or set OIDC_ALLOW_INSECURE_HTTP=1 to accept plaintext deliberately)`,
+        });
+      }
+    }
+  });
 
 /** Parsed platform-api configuration. */
 export type Config = z.output<typeof configSchema>;
