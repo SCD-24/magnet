@@ -1,6 +1,7 @@
 import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
+import type { BlockedExtras } from './blockedEvents';
 import type { FailureCode } from './failureCopy';
 import type { StopAction, StopPhase } from './stopState';
 
@@ -210,7 +211,7 @@ export interface LessonUse {
 }
 
 /** What events of a task add to its reply turn, kept until that turn exists. */
-export interface TaskExtras {
+export interface TaskExtras extends BlockedExtras {
   lessons?: LessonUse[];
   verdict?: TaskVerdict;
   /** Set once the task completed; a failed task never sets it. */
@@ -221,7 +222,7 @@ export interface TaskExtras {
 export type RoutineLink = Record<'id' | 'name' | 'runThreadId' | 'replyEventId', string>;
 
 /** One rendered turn of the thread. */
-export interface Turn {
+export interface Turn extends BlockedExtras {
   id: string;
   /**
    * 'error' turns carry the reason a send failed; 'failure' turns are a task that failed (code,

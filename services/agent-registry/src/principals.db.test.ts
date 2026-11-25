@@ -5,8 +5,9 @@ import { GrantMode, Principals } from '@magnet/guard-proto';
 import type { GrpcServer } from '@magnet/service-kit';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
+import { claimHandle, renameHandle } from './handles.js';
 import { registerPrincipals } from './principals.js';
-import { startTestClient, unique } from './test-support.js';
+import { handleName, startTestClient, unique } from './test-support.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -30,6 +31,7 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
   const userB = unique();
   const agentA = unique();
   const agentB = unique();
+  const handleA = handleName();
 
   beforeAll(async () => {
     for (const [user, agent] of [
@@ -50,6 +52,10 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
         [agentA, 'tool-x', 'approve', JSON.stringify({ max: 2 }), userA],
       ),
     );
+    await withUserContext(pool, userA, async (c) => {
+      await claimHandle(c, handleA, agentA, userA);
+      await c.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [agentA, handleA]);
+    });
   });
 
   afterAll(async () => {
@@ -59,6 +65,7 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
     ] as const) {
       await withUserContext(pool, user, async (c) => {
         await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
+        await c.query('DELETE FROM registry.handle WHERE agent_id = $1', [agent]);
         await c.query('DELETE FROM registry.agent WHERE id = $1', [agent]);
         await c.query('DELETE FROM registry."user" WHERE id = $1', [user]);
       });
@@ -69,9 +76,31 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
     const res = await client.getAgentPrincipal({ userId: userA, agentId: agentA });
     expect(res.agentId).toBe(agentA);
     expect(res.userId).toBe(userA);
+    expect(res.handle).toBe(handleA);
     expect(res.status).toBe('active');
     expect(res.activeDefinitionVersion).toBe('3');
     expect(res.canDelegateTo).toEqual([]);
+  });
+
+  it('returns the new handle after a rename', async () => {
+    const agent = unique();
+    const oldHandle = handleName();
+    const newHandle = handleName();
+    await withUserContext(pool, userA, async (c) => {
+      await c.query(
+        "INSERT INTO registry.agent (id, owner_id, status, active_definition_version) VALUES ($1, $2, 'active', 1)",
+        [agent, userA],
+      );
+      await claimHandle(c, oldHandle, agent, userA);
+      await c.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [agent, oldHandle]);
+    });
+    const before = await client.getAgentPrincipal({ userId: userA, agentId: agent });
+    expect(before.handle).toBe(oldHandle);
+    await withUserContext(pool, userA, (c) =>
+      renameHandle(c, { id: agent, owner_id: userA, handle: oldHandle }, newHandle),
+    );
+    const after = await client.getAgentPrincipal({ userId: userA, agentId: agent });
+    expect(after.handle).toBe(newHandle);
   });
 
   it('fills canDelegateTo from the ACTIVE definition only', async () => {

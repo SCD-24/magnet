@@ -16,8 +16,8 @@ struct FixedJudge(JudgeVerdict);
 
 #[async_trait]
 impl IntentJudge for FixedJudge {
-    async fn judge(&self, _req: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
-        Ok(self.0)
+    async fn judge(&self, _req: JudgeRequest) -> Result<(JudgeVerdict, String), ClientError> {
+        Ok((self.0, String::new()))
     }
 }
 

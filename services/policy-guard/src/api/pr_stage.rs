@@ -48,7 +48,7 @@ impl Call<'_> {
         &self,
         ctx: &EvalCtx<'_>,
         dev: &DevInfo,
-    ) -> Result<(Decision, PrMark), Status> {
+    ) -> Result<(Decision, PrMark, Option<String>), Status> {
         let call = pr::dev_call(dev, ctx.arguments);
         let facts = self.pr_branch_gate(&call, dev, ctx.agent_id).await?;
         let mut mark = PrMark {
@@ -63,18 +63,20 @@ impl Call<'_> {
         };
         let pushed = self.pr_gate_pushed(&call, dev, &facts).await?;
         if let Some(block) = pr::gate_rule(&call, &facts, pushed) {
-            return Ok((block, mark));
+            return Ok((block, mark, None));
         }
         let Some(stage) = self.pr_approval_stage(ctx, call.role, &facts).await? else {
             mark.auto_allowed = !ctx.approved;
-            return Ok((self.pipeline_decision(ctx).await?, mark));
+            let (decision, reason) = self.pipeline_decision(ctx).await?;
+            return Ok((decision, mark, reason));
         };
         if stage.decision.outcome == Outcome::Block {
-            return Ok((stage.decision, mark));
+            return Ok((stage.decision, mark, None));
         }
-        let decision = pr::stricter(stage.decision, self.pipeline_decision(ctx).await?);
+        let (pipeline, reason) = self.pipeline_decision(ctx).await?;
+        let decision = pr::stricter(stage.decision, pipeline);
         mark.ask_once = stage.ask_once && decision.outcome == Outcome::Ask;
-        Ok((decision, mark))
+        Ok((decision, mark, reason))
     }
 
     /// The gate of the branch an opened pull request comes from. Without a readable repository

@@ -144,4 +144,30 @@ describe('listThreadEvents', () => {
     expect(items[0]).not.toHaveProperty('kind');
     expect(items[0]).not.toHaveProperty('in_reply_to');
   });
+
+  it("asks for a judge-stage block of the thread's own tasks, via the indexed task_id and threadId", async () => {
+    const { pool, calls } = setup();
+    await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    const q = calls.find((c) => c.text.includes('event_log.event'));
+    expect(q?.text).toContain("e.type = 'policy.decision'");
+    expect(q?.text).toContain("e.payload->>'outcome' = 'block'");
+    expect(q?.text).toContain("e.payload->>'stage' = 'judge'");
+    expect(q?.text).toContain("t.type = 'task.created' AND t.payload->>'threadId' = $1");
+    expect(q?.text).toContain('e.task_id IN (SELECT t.task_id');
+    expect(q?.values).toEqual([THREAD, null, LIMIT]);
+  });
+
+  it('passes a judge block through with its payload unchanged, judge_reason included', async () => {
+    const payload = {
+      decision_id: 'D',
+      request_id: 'R',
+      outcome: 'block',
+      stage: 'judge',
+      tool_ref: 'shell.run',
+      judge_reason: 'writes outside the workspace',
+    };
+    const { pool } = setup([{ ...row('J', 'policy.decision'), task_id: 'T', payload }]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items).toEqual([expect.objectContaining({ id: 'J', type: 'policy.decision', payload })]);
+  });
 });

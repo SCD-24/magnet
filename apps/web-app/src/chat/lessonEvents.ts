@@ -1,9 +1,13 @@
 import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
 import type { ApiEvent } from '../api';
+import { TYPE_POLICY_DECISION, applyBlocked, blockedOf } from './blockedEvents';
 import type { ChatState, LessonUse, RoutineLink, TaskExtras, TaskVerdict, Turn } from './chatTypes';
 
 const TYPE_LESSON_SERVED = 'brain.lesson_served';
 const TYPE_TASK_FEEDBACK = 'task.feedback';
+
+/** Re-exported for the failure turn, which carries its task's blocked calls like a reply turn. */
+export { blockedOf };
 
 type Payload = Record<string, unknown>;
 
@@ -88,10 +92,11 @@ export function finish(state: ChatState, taskId: string): ChatState {
   return { ...state, turns, extras: { ...state.extras, [taskId]: extras } };
 }
 
-/** The events that mark a task's reply turn, by type. */
+/** The events that mark a task's reply turn (lessons, feedback, judge blocks), by type. */
 export const LESSON_EVENTS: ReadonlyMap<string, typeof applyLessonEvent> = new Map([
   [TYPE_LESSON_SERVED, applyLessonEvent],
   [TYPE_TASK_FEEDBACK, applyLessonEvent],
+  [TYPE_POLICY_DECISION, applyBlocked],
 ]);
 
 /**

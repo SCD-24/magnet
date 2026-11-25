@@ -34,6 +34,8 @@ message AgentPrincipal {
   string active_definition_version = 4;
   // Agent ULIDs this agent may delegate tasks to (active definition's collaboration.can_delegate_to).
   repeated string can_delegate_to = 5;
+  // Human-readable handle of the agent. Empty when unset.
+  string handle = 6;
 }
 
 // ListGrantsRequest identifies the agent whose grants are listed.

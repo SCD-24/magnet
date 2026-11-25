@@ -23,6 +23,7 @@ mod egress_key;
 mod gate_facts;
 mod gate_switches;
 mod introspect;
+mod judge_context;
 pub mod legacy_grant;
 mod list_approvals;
 mod origin;

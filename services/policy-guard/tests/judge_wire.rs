@@ -35,6 +35,8 @@ fn request() -> JudgeRequest {
         taint: vec![],
         task_goal: "summarise inbox".into(),
         task_goal_trusted: true,
+        original_user_request: String::new(),
+        agent_handle: String::new(),
     }
 }
 
@@ -87,7 +89,11 @@ async fn request_fields_and_verdicts_cross_the_wire() {
             tool_ref: tool.into(),
             ..request()
         };
-        assert_eq!(client.judge(req).await.unwrap(), want, "{tool}");
+        assert_eq!(
+            client.judge(req).await.unwrap(),
+            (want, "r".into()),
+            "{tool}"
+        );
     }
     let seen = seen.lock().unwrap();
     assert_eq!(seen[0].task_goal, "summarise inbox");
@@ -158,7 +164,10 @@ async fn mutual_tls_wire_succeeds() {
     )
     .unwrap()
     .with_judge_timeout(TIMEOUT);
-    assert_eq!(client.judge(request()).await.unwrap(), JudgeVerdict::Block);
+    assert_eq!(
+        client.judge(request()).await.unwrap(),
+        (JudgeVerdict::Block, "r".into())
+    );
 }
 
 #[tokio::test]
@@ -382,6 +391,138 @@ async fn judge_trusts_a_routine_goal_only_when_the_user_wrote_it() {
     seed.cleanup().await;
 }
 
+/// Puts the seeded task in run `run`.
+async fn set_run(seed: &Seed, run: &str) {
+    let mut tx = seed.tx().await;
+    sqlx::query("UPDATE runtime.task SET run_id = $1::text WHERE id = $2::text")
+        .bind(run)
+        .bind(&seed.task)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A task of `seed`'s user that is the root user request of run `run`, with goal `message`.
+async fn add_root_request(seed: &Seed, run: &str, message: &str) {
+    let root = seed.sibling().await;
+    let mut tx = root.tx().await;
+    sqlx::query(
+        "UPDATE runtime.task SET goal = $1, hop = 0, requested_by = 'user', run_id = $2::text, \
+         source_event_id = $2::text WHERE id = $3::text",
+    )
+    .bind(message)
+    .bind(run)
+    .bind(&root.task)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The last judge request after a judged ALLOW.
+async fn judged(h: &Harness, seed: &Seed) -> JudgeRequest {
+    assert_eq!(propose(h, seed).await.outcome(), Outcome::Allow);
+    h.judge.last.lock().unwrap().clone().unwrap()
+}
+
+/// A hop 1 task is judged against the root user message of its run, while its own goal stays
+/// untrusted; a routine task and a task whose goal is that message send none, and a long message
+/// is cut like the goal.
+#[tokio::test]
+async fn the_judge_receives_the_runs_original_user_request() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let run = common::new_id();
+    add_root_request(&seed, &run, "please tidy my inbox").await;
+    set_run(&seed, &run).await;
+    let agent = format!("agent:{}", seed.agent);
+    set_task(&seed, Some("wired by agent"), 1, Some(&agent)).await;
+    let last = judged(&h, &seed).await;
+    assert_eq!(last.original_user_request, "please tidy my inbox");
+    assert_eq!(last.task_goal, "wired by agent");
+    assert!(!last.task_goal_trusted);
+    // The task's goal is the run's request: nothing to add.
+    set_task(&seed, Some("please tidy my inbox"), 1, Some(&agent)).await;
+    assert_eq!(judged(&h, &seed).await.original_user_request, "");
+    // A routine task in the same run sends none.
+    set_routine_task(&seed, Some("user")).await;
+    assert_eq!(judged(&h, &seed).await.original_user_request, "");
+    // Over 2000 bytes the request is cut and marked like the goal.
+    let long_run = common::new_id();
+    let long = format!("{}é", "a".repeat(1999));
+    add_root_request(&seed, &long_run, &long).await;
+    set_run(&seed, &long_run).await;
+    let mut tx = seed.tx().await;
+    sqlx::query("UPDATE runtime.task SET routine_id = NULL WHERE id = $1::text")
+        .bind(&seed.task)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    set_task(&seed, Some("wired by agent"), 1, Some(&agent)).await;
+    let sent = judged(&h, &seed).await.original_user_request;
+    assert!(sent.len() <= 2000, "{}", sent.len());
+    let cut = sent.split("\n…[truncated, ").next().unwrap();
+    assert!(long.starts_with(cut) && cut.len() < long.len());
+    assert!(sent.ends_with(" bytes omitted]"), "{sent:?}");
+    assert_eq!(h.judge.calls.load(Ordering::SeqCst), 4);
+    seed.cleanup().await;
+}
+
+/// Another user's root request in a run of the same id is never read.
+#[tokio::test]
+async fn another_users_run_request_is_never_sent() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let other = Seed::new(seed.pool.clone()).await;
+    let run = common::new_id();
+    add_root_request(&other, &run, "SEED-OTHER-TENANT-7761").await;
+    set_run(&seed, &run).await;
+    set_task(&seed, Some("wired by agent"), 1, Some("agent:x")).await;
+    let last = judged(&h, &seed).await;
+    assert_eq!(last.original_user_request, "");
+    assert!(!format!("{last:?}").contains("SEED-OTHER-TENANT-7761"));
+    other.cleanup().await;
+    seed.cleanup().await;
+}
+
+/// The Agent Registry's principal with a handle.
+struct HandlePrincipals(Arc<common::FakePrincipals>);
+
+#[async_trait::async_trait]
+impl policy_guard::clients::Principals for HandlePrincipals {
+    async fn get_agent_principal(
+        &self,
+        req: guard_proto::guard::v1::GetAgentPrincipalRequest,
+    ) -> Result<guard_proto::guard::v1::AgentPrincipal, ClientError> {
+        let principal = self.0.get_agent_principal(req).await?;
+        Ok(guard_proto::guard::v1::AgentPrincipal {
+            handle: "inbox-helper".into(),
+            ..principal
+        })
+    }
+
+    async fn list_grants(
+        &self,
+        req: guard_proto::guard::v1::ListGrantsRequest,
+    ) -> Result<guard_proto::guard::v1::ListGrantsResponse, ClientError> {
+        self.0.list_grants(req).await
+    }
+}
+
+#[tokio::test]
+async fn the_judge_receives_the_agents_handle() {
+    let Some((seed, mut h)) = setup().await else {
+        return;
+    };
+    h.deps.principals = Arc::new(HandlePrincipals(h.principals.clone()));
+    assert_eq!(judged(&h, &seed).await.agent_handle, "inbox-helper");
+    seed.cleanup().await;
+}
+
 #[tokio::test]
 async fn non_judged_decisions_never_call_the_judge() {
     let Some((seed, h)) = setup().await else {
@@ -496,4 +637,141 @@ async fn real_client_failures_and_verdicts_map_to_guard_outcomes() {
         }
     }
     seed.cleanup().await;
+}
+
+/// The `judge_reason` key of the task's `policy.decision` events, oldest first.
+async fn judge_reasons(seed: &Seed) -> Vec<Option<String>> {
+    let events = seed.task_events("policy.decision").await;
+    events
+        .iter()
+        .map(|e| {
+            e.get("judge_reason")
+                .map(|v| v.as_str().unwrap().to_string())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_judge_block_and_ask_record_their_reason_only_in_the_decision_event() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    start_log_capture();
+    // A control character and a newline are dropped; the rest of the text stays.
+    *h.judge.reason.lock().unwrap() = "SEED-REASON-7751\nmore\u{7}".into();
+    let mut outs = Vec::new();
+    for (verdict, want) in [
+        (JudgeVerdict::Block, Outcome::Block),
+        (JudgeVerdict::Ask, Outcome::Ask),
+    ] {
+        *h.judge.verdict.lock().unwrap() = Some(verdict);
+        let out = propose(&h, &seed).await;
+        assert_eq!(out.outcome(), want);
+        outs.push(out);
+    }
+    let want = Some("SEED-REASON-7751more".to_string());
+    assert_eq!(judge_reasons(&seed).await, vec![want.clone(), want]);
+    for out in &outs {
+        assert!(!format!("{out:?}").contains("SEED-REASON-7751"), "{out:?}");
+    }
+    let outcomes = seed.task_events("tool.outcome").await;
+    assert_eq!(outcomes.len(), 1);
+    assert!(!format!("{outcomes:?}").contains("SEED-REASON-7751"));
+    let log = take_log();
+    assert!(!log.contains("SEED-REASON-7751"), "{log}");
+    let rows: Vec<(String,)> = {
+        let mut tx = seed.tx().await;
+        let r =
+            sqlx::query_as("SELECT reason FROM policy.policy_decision WHERE task_id = $1::text")
+                .bind(&seed.task)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+        tx.rollback().await.unwrap();
+        r
+    };
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter().all(|(r,)| !r.contains("SEED-REASON")),
+        "{rows:?}"
+    );
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_judge_reason_is_cut_to_200_characters() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    *h.judge.reason.lock().unwrap() = "x".repeat(500);
+    *h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Block);
+    propose(&h, &seed).await;
+    assert_eq!(judge_reasons(&seed).await, vec![Some("x".repeat(200))]);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn other_decisions_record_no_judge_reason() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    *h.judge.reason.lock().unwrap() = "SEED-REASON-7752".into();
+    // Judge allow, judge unavailable (down), and a grant ASK and a deny-rule BLOCK before the judge.
+    assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Allow);
+    h.judge.down.store(true, Ordering::SeqCst);
+    assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Ask);
+    h.judge.down.store(false, Ordering::SeqCst);
+    *h.principals.grant_mode.lock().unwrap() = GrantMode::Approve;
+    assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Ask);
+    *h.principals.grant_mode.lock().unwrap() = GrantMode::Allow;
+    seed.add_deny_rule().await;
+    assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Block);
+    assert_eq!(judge_reasons(&seed).await, vec![None; 4]);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_replayed_judge_block_records_no_second_event() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    *h.judge.reason.lock().unwrap() = "SEED-REASON-7753".into();
+    *h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Block);
+    let req = seed.request();
+    let first = policy_guard::api::propose_action(&h.deps, &seed.agent, req.clone())
+        .await
+        .unwrap();
+    let again = policy_guard::api::propose_action(&h.deps, &seed.agent, req)
+        .await
+        .unwrap();
+    assert_eq!(first.decision_id, again.decision_id);
+    assert_eq!(again.reason, "judge_block");
+    assert_eq!(
+        judge_reasons(&seed).await,
+        vec![Some("SEED-REASON-7753".to_string())]
+    );
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_judge_block_under_skip_all_records_its_reason() {
+    let Some(f) = common::gate::Fixture::new(policy_guard::config::GateMode::Enforce).await else {
+        return;
+    };
+    f.skip_all_on().await;
+    *f.h.judge.reason.lock().unwrap() = "SEED-REASON-7754".into();
+    *f.h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Block);
+    let out = f.propose(f.seed.request()).await;
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert!(!format!("{out:?}").contains("SEED-REASON-7754"));
+    assert_eq!(
+        judge_reasons(&f.seed).await,
+        vec![Some("SEED-REASON-7754".to_string())]
+    );
+    // A judge ASK that skip-all lifts to an ALLOW records none.
+    *f.h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Ask);
+    assert_eq!(f.propose(f.seed.request()).await.outcome(), Outcome::Allow);
+    assert_eq!(judge_reasons(&f.seed).await.len(), 2);
+    assert_eq!(judge_reasons(&f.seed).await[1], None);
+    f.seed.cleanup().await;
 }

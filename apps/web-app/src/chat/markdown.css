@@ -110,6 +110,14 @@
   box-shadow: var(--focus-ring);
 }
 
+/* Judge-block marker under an agent reply (BlockedMarker.tsx): plain, wrapped text. */
+.blocked-marker {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* Tables scroll inside the bubble; they never widen it or the page. */
 .md-table {
   max-width: 100%;

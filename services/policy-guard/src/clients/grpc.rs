@@ -10,7 +10,7 @@ use guard_proto::guard::v1::principals_client::PrincipalsClient;
 use guard_proto::guard::v1::tool_risk_client::ToolRiskClient;
 use guard_proto::guard::v1::{
     AgentPrincipal, CodeHost, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
-    GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
+    GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeResponse, JudgeVerdict, KeySet,
     ListCodeHostsRequest, ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
 use guard_proto::platform::v1::user_directory_client::UserDirectoryClient;
@@ -96,6 +96,11 @@ fn map_status(s: &tonic::Status) -> ClientError {
     }
 }
 
+/// The verdict and the reason of a judge answer.
+fn judged(r: JudgeResponse) -> (JudgeVerdict, String) {
+    (r.verdict(), r.reason)
+}
+
 /// Maps a failed judge call. Every failure leaves the judge stage unavailable (the caller
 /// answers ASK); only the status code is logged, never a message that could echo input.
 fn judge_failure(s: &tonic::Status) -> ClientError {
@@ -170,13 +175,13 @@ impl Executor for GrpcClients {
 
 #[async_trait]
 impl IntentJudge for GrpcClients {
-    async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
+    async fn judge(&self, req: JudgeRequest) -> Result<(JudgeVerdict, String), ClientError> {
         let mut c = IntentJudgeClient::new(self.channel.clone());
         let mut request = tonic::Request::new(req);
         let Some(limit) = self.judge_timeout else {
             let res = c.judge(request).await;
             return res
-                .map(|r| r.into_inner().verdict())
+                .map(|r| judged(r.into_inner()))
                 .map_err(|s| judge_failure(&s));
         };
         request.set_timeout(limit);
@@ -184,7 +189,7 @@ impl IntentJudge for GrpcClients {
             tracing::warn!(timeout_ms = limit.as_millis(), "intent judge timed out");
             return Err(ClientError::Unavailable("deadline exceeded".to_string()));
         };
-        res.map(|r| r.into_inner().verdict())
+        res.map(|r| judged(r.into_inner()))
             .map_err(|s| judge_failure(&s))
     }
 }

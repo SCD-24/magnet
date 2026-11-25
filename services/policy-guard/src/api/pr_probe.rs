@@ -111,6 +111,7 @@ impl Call<'_> {
             redirects: ev.redirects,
             mcp_tool: ev.mcp_tool.clone(),
             pr: ev.pr.clone(),
+            judge_reason: None,
         };
         if stopped.decision.outcome == Outcome::Ask {
             return self.record_ask(&stopped).await.map(Some);

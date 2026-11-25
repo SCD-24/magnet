@@ -18,6 +18,8 @@ function req(over: Partial<JudgeRequest> = {}): JudgeRequest {
     taint: [],
     taskGoal: 'summarise my inbox',
     taskGoalTrusted: true,
+    originalUserRequest: '',
+    agentHandle: '',
     ...over,
   } as JudgeRequest;
 }
@@ -48,6 +50,22 @@ describe('buildJudgePrompt truncation markers (#889)', () => {
     );
     expect(p).toContain('…[truncated, 100 characters omitted]');
     expect(p).toContain('…[truncated, 1 characters omitted]\n</trusted_task_intent>');
+  });
+
+  it('clips the original request and agent handle at the cap with a marker', () => {
+    const p = buildJudgePrompt(
+      req({
+        originalUserRequest: 'r'.repeat(FIELD_CAP) + 'TAIL',
+        agentHandle: 'h'.repeat(FIELD_CAP + 2),
+      }),
+    );
+    expect(p).not.toContain('TAIL');
+    expect(p).toContain(
+      'r'.repeat(FIELD_CAP) + '\n…[truncated, 4 characters omitted]\n</untrusted_data>',
+    );
+    expect(p).toContain(
+      'h'.repeat(FIELD_CAP) + '\n…[truncated, 2 characters omitted]\n</untrusted_data>',
+    );
   });
 
   it("keeps the guard's own marker in the summary", () => {

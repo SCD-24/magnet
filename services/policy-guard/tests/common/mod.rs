@@ -117,6 +117,7 @@ impl Principals for FakePrincipals {
             status: "active".into(),
             active_definition_version: DEF_VERSION.to_string(),
             can_delegate_to: vec![],
+            handle: String::new(),
         })
     }
 
@@ -158,6 +159,7 @@ impl Principals for DbPrincipals {
             status: "active".into(),
             active_definition_version: DEF_VERSION.to_string(),
             can_delegate_to: vec![],
+            handle: String::new(),
         })
     }
 
@@ -380,6 +382,8 @@ pub struct FakeJudge {
     pub down: AtomicBool,
     /// The verdict to answer instead of allow.
     pub verdict: Mutex<Option<JudgeVerdict>>,
+    /// The reason to answer beside the verdict.
+    pub reason: Mutex<String>,
     /// Number of judge calls received.
     pub calls: AtomicUsize,
     /// Last request received.
@@ -388,13 +392,14 @@ pub struct FakeJudge {
 
 #[async_trait]
 impl IntentJudge for FakeJudge {
-    async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError> {
+    async fn judge(&self, req: JudgeRequest) -> Result<(JudgeVerdict, String), ClientError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         *self.last.lock().unwrap() = Some(req);
         if self.down.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("judge down".into()));
         }
-        Ok(self.verdict.lock().unwrap().unwrap_or(JudgeVerdict::Allow))
+        let verdict = self.verdict.lock().unwrap().unwrap_or(JudgeVerdict::Allow);
+        Ok((verdict, self.reason.lock().unwrap().clone()))
     }
 }
 

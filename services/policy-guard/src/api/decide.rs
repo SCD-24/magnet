@@ -102,6 +102,9 @@ pub(super) struct Evaluated {
     pub mcp_tool: Option<String>,
     /// The pull-request marks of a call with a role in shipping code; `None` for any other call.
     pub pr: Option<PrMark>,
+    /// The judge's own reason for an ASK or BLOCK it answered; recorded only in the decision event
+    /// of a decision made at the judge stage, never in the decision's reason or any answer.
+    pub judge_reason: Option<String>,
 }
 
 enum Early {
@@ -215,6 +218,7 @@ impl Call<'_> {
                         redirects: None,
                         mcp_tool: None,
                         pr: None,
+                        judge_reason: None,
                     });
                 }
                 self.run(facts, approved).await
@@ -275,6 +279,7 @@ impl Call<'_> {
                 redirects: None,
                 mcp_tool: None,
                 pr: None,
+                judge_reason: None,
             }),
             Err(Early::Fail(status)) => Err(status),
         }
@@ -331,6 +336,7 @@ impl Call<'_> {
             redirects: None,
             mcp_tool: None,
             pr: None,
+            judge_reason: None,
         }
     }
 
@@ -527,7 +533,7 @@ impl Call<'_> {
             }),
         };
         super::legacy_grant::note(ctx.grant, &self.req.agent_id, &self.req.tool_ref);
-        let (decision, pr) = self.staged_decision(&ctx, facts.dev.as_ref()).await?;
+        let (decision, pr, judge_reason) = self.staged_decision(&ctx, facts.dev.as_ref()).await?;
         let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
         let wildcard = eval::has_wildcard(&facts.domains);
         let redirects = (wildcard && self.req.credential_handle.is_empty())
@@ -538,6 +544,7 @@ impl Call<'_> {
             redirects,
             mcp_tool: facts.mcp_tool,
             pr,
+            judge_reason,
         })
     }
 
@@ -560,12 +567,14 @@ impl Call<'_> {
         })
     }
 
-    pub(super) async fn judge(&self) -> JudgeResult {
+    /// The judge's answer, and its reason when it asked or blocked and gave one.
+    pub(super) async fn judge(&self) -> (JudgeResult, Option<String>) {
         let (summary, truncated) = judge_summary(
             &self.req.tool_ref,
             &self.req.destination,
             &self.args.to_string(),
         );
+        let (original_user_request, agent_handle) = self.judge_context().await;
         let req = JudgeRequest {
             task_id: self.req.task_id.clone(),
             agent_id: self.req.agent_id.clone(),
@@ -577,14 +586,17 @@ impl Call<'_> {
             taint: self.taint.clone(),
             task_goal: judge_goal(self.tp.goal.as_deref()),
             task_goal_trusted: self.tp.goal_trusted(),
+            original_user_request,
+            agent_handle,
         };
-        let result = match self.d.judge.judge(req).await {
-            Ok(JudgeVerdict::Allow) => JudgeResult::Allow,
-            Ok(JudgeVerdict::Ask) => JudgeResult::Ask,
-            Ok(JudgeVerdict::Block) => JudgeResult::Block,
-            Ok(JudgeVerdict::Unspecified) | Err(_) => JudgeResult::Unavailable,
+        let (result, reason) = match self.d.judge.judge(req).await {
+            Ok((JudgeVerdict::Allow, _)) => (JudgeResult::Allow, None),
+            Ok((JudgeVerdict::Ask, why)) => (JudgeResult::Ask, Some(why)),
+            Ok((JudgeVerdict::Block, why)) => (JudgeResult::Block, Some(why)),
+            Ok((JudgeVerdict::Unspecified, _)) | Err(_) => (JudgeResult::Unavailable, None),
         };
-        narrow_if_truncated(result, truncated)
+        let reason = reason.filter(|why| !why.is_empty());
+        (narrow_if_truncated(result, truncated), reason)
     }
 }
 

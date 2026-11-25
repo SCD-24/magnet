@@ -19,7 +19,6 @@ import {
 } from './chatState';
 import { isContinuablePause } from './droppedNotes';
 import { STOP_ERROR_REASON } from './stopState';
-import { FailureTurn } from './FailureTurn';
 import { FailureCard, PendingRow } from './PendingTurns';
 import {
   PauseContinue,
@@ -36,7 +35,7 @@ import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { UserTurn } from './UserTurn';
 import { ReplyActions } from './ReplyActions';
 import { AgentReplyBody } from './RoutineLine';
-import { LessonMarker } from './LessonMarker';
+import { FailureTurnWithMarkers, ReplyMarkers } from './ReplyMarkers';
 import { ReplySubAgents } from './TaskSubAgents';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
@@ -196,9 +195,7 @@ function AgentTurn(props: AgentTurnProps) {
         <AuthorLine name={authorOf(turn, agents)} at={turn.at} />
         <AgentReplyBody turn={turn} onOpenAgentChat={props.onOpenAgentChat} />
         <OriginBadge origin={turn.origin} />
-        {turn.lessons?.map((lesson) => (
-          <LessonMarker key={lesson.servedId} lesson={lesson} />
-        ))}
+        <ReplyMarkers turn={turn} />
         <ReplySubAgents turns={turns} index={index} />
         <AgentActions {...props} />
       </div>
@@ -294,7 +291,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
     return <AgentTurn {...props} />;
   }
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
-  if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
+  if (turn.role === 'failure') return <FailureTurnWithMarkers turn={turn} {...props} />;
   const previous = previousUser(turns, index);
   const resendable = onResend && previous && turn.reason !== STOP_ERROR_REASON;
   const resend = resendable ? () => onResend(...resendArgs(previous)) : undefined;

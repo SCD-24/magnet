@@ -14,6 +14,12 @@ const LESSON_SERVED_EVENT = 'brain.lesson_served';
 /** Event type of a wake abandoned for good (e.g. an agent with no active version); shown in the thread. */
 const WAKE_ABANDONED_EVENT = 'agent_wake.event_abandoned';
 
+/**
+ * Event type of a policy-guard decision. Its payload has no threadId, so history returns only a
+ * judge-stage block, found through the thread of its task's task.created event.
+ */
+const POLICY_DECISION_EVENT = 'policy.decision';
+
 /** runtime.agent_message.kind of a delegation row, shown in its sender's (parent) thread. */
 const DELEGATION_KIND = 'delegation';
 
@@ -181,13 +187,16 @@ const THREAD_EVENTS_SQL = `${JOINED_SELECT}
       ))
       OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL
         AND m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)
+      OR (e.type = '${POLICY_DECISION_EVENT}' AND e.payload->>'outcome' = 'block'
+        AND e.payload->>'stage' = 'judge' AND e.task_id IN (SELECT t.task_id FROM event_log.event t
+          WHERE t.type = 'task.created' AND t.payload->>'threadId' = $1))
       OR (e.type LIKE 'room.%' AND (e.payload->>'roomId' = $1 OR e.payload->>'room_id' = $1))
     )
     AND ($2::text IS NULL OR e.id > $2)
   ORDER BY e.id LIMIT $3`;
 
 /**
- * List a thread's message, task, lesson-served and agent-message items in event-id order, under
+ * List a thread's message, task, lesson-served, judge-block and agent-message items in event-id order, under
  * the user's RLS context. An agent.message event is returned as an AgentMessageItem (with its text) and only
  * when its runtime.agent_message row is visible (a delegation row also appears in the thread named
  * by its payload senderThreadId, the delegating parent's thread); its id is the event id, so the cursor pages

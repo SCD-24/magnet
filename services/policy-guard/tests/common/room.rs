@@ -307,6 +307,7 @@ impl Principals for DelegatingPrincipals {
             status: "active".into(),
             active_definition_version: DEF_VERSION.to_string(),
             can_delegate_to: self.targets.clone(),
+            handle: String::new(),
         })
     }
 

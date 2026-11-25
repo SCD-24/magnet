@@ -85,6 +85,7 @@ impl Principals for Lookups {
             status: self.status.into(),
             active_definition_version: DEF_VERSION.to_string(),
             can_delegate_to: vec![],
+            handle: String::new(),
         })
     }
 

@@ -71,7 +71,8 @@ impl Call<'_> {
         ev: &Evaluated,
         probed: Option<&str>,
     ) -> Result<(), sqlx::Error> {
-        self.persist_decision(tx, id, &ev.decision).await?;
+        self.persist_decision(tx, id, &ev.decision, ev.judge_reason.as_deref())
+            .await?;
         let kind = if self.req.kind == ActionKind::Message as i32 {
             "MESSAGE"
         } else if self.req.kind == ActionKind::Delegate as i32 {

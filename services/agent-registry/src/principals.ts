@@ -19,6 +19,7 @@ const MODES: Record<string, GrantMode> = {
 interface AgentRow {
   id: string;
   owner_id: string;
+  handle: string | null;
   status: string | null;
   active_definition_version: number | null;
   can_delegate_to: string[] | null;
@@ -45,7 +46,7 @@ function parseRequest(req: { userId: string; agentId: string }): z.infer<typeof 
 
 async function findAgent(client: pg.PoolClient, agentId: string): Promise<AgentRow> {
   const res = await client.query<AgentRow>(
-    `SELECT a.id, a.owner_id, a.status, a.active_definition_version,
+    `SELECT a.id, a.owner_id, a.handle, a.status, a.active_definition_version,
        CASE WHEN jsonb_typeof(d.spec->'collaboration'->'can_delegate_to') = 'array'
          THEN ARRAY(SELECT jsonb_array_elements_text(d.spec->'collaboration'->'can_delegate_to'))
          ELSE ARRAY[]::text[] END AS can_delegate_to
@@ -97,6 +98,7 @@ export function createPrincipalsHandlers(pool: pg.Pool): PrincipalsHandlers {
       return {
         agentId: row.id,
         userId: row.owner_id,
+        handle: row.handle ?? '',
         status: row.status ?? '',
         activeDefinitionVersion:
           row.active_definition_version === null ? '' : String(row.active_definition_version),

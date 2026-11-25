@@ -16,8 +16,8 @@ use super::propose::Call;
 use crate::clients::ClientError;
 use crate::eval::mcp::mcp_envelope;
 use crate::eval::{
-    is_runtime_executed, is_worker_executed, labels_to_write, parse_destination, Decision,
-    RiskClass,
+    is_runtime_executed, is_worker_executed, labels_to_write, parse_destination, Decision, Outcome,
+    RiskClass, STAGE_JUDGE,
 };
 use crate::store::{self, is_unique_violation, DecisionRow, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
@@ -30,6 +30,8 @@ const EVENT_DECISION: &str = "policy.decision";
 const EVENT_DISPATCH_FAILED: &str = "policy.dispatch_failed";
 /// Event type of the value-free outcome of one tool call.
 const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
+/// Longest judge reason recorded in a decision event, in characters.
+const JUDGE_REASON_MAX_CHARS: usize = 200;
 /// Largest dispatch result parsed for an error class.
 const MAX_RESULT_PARSE_BYTES: usize = 65_536;
 /// Longest accepted `error` token of a dispatch result.
@@ -61,6 +63,21 @@ async fn consume(tx: &mut Tx, approval_id: Option<&str>) -> Result<bool, Status>
     Ok(true)
 }
 
+/// The judge's reason as recorded in the event of decision `d`: only a BLOCK or ASK made at the
+/// judge stage carries one, with control characters dropped and cut to
+/// [`JUDGE_REASON_MAX_CHARS`] characters. `None` when empty.
+fn recordable_judge_reason(d: &Decision, reason: Option<&str>) -> Option<String> {
+    if d.stage != STAGE_JUDGE || d.outcome == Outcome::Allow {
+        return None;
+    }
+    let clean: String = reason?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(JUDGE_REASON_MAX_CHARS)
+        .collect();
+    (!clean.is_empty()).then_some(clean)
+}
+
 impl Call<'_> {
     /// Persists `ev` (and dispatches on ALLOW). `approval_id` is the approval to consume.
     pub(super) async fn record(
@@ -71,7 +88,10 @@ impl Call<'_> {
         match ev.decision.outcome {
             crate::eval::Outcome::Allow => self.commit_allow(ev, approval_id).await,
             crate::eval::Outcome::Ask => self.record_ask(ev).await,
-            crate::eval::Outcome::Block => self.record_block(&ev.decision).await,
+            crate::eval::Outcome::Block => {
+                self.record_judged_block(&ev.decision, ev.judge_reason.as_deref())
+                    .await
+            }
         }
     }
 
@@ -81,6 +101,7 @@ impl Call<'_> {
         tx: &mut Tx,
         id: &str,
         d: &Decision,
+        judge_reason: Option<&str>,
     ) -> Result<i64, sqlx::Error> {
         let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
         let new = NewDecision {
@@ -105,12 +126,24 @@ impl Call<'_> {
         if let Some(sub) = &self.sub {
             payload["sub_agent_id"] = json!(sub.id);
         }
+        if let Some(why) = recordable_judge_reason(d, judge_reason) {
+            payload["judge_reason"] = json!(why);
+        }
         let ids = (new_ulid(), user, agent, task);
         store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_DECISION, &payload).await?;
         Ok(decided_at)
     }
 
     pub(super) async fn record_block(&self, d: &Decision) -> Result<ActionOutcome, Status> {
+        self.record_judged_block(d, None).await
+    }
+
+    /// [`Self::record_block`], with the judge's reason for the event of a judge-stage BLOCK.
+    async fn record_judged_block(
+        &self,
+        d: &Decision,
+        judge_reason: Option<&str>,
+    ) -> Result<ActionOutcome, Status> {
         let id = new_ulid();
         let mut tx = self
             .d
@@ -118,7 +151,7 @@ impl Call<'_> {
             .begin(&self.tp.user_id)
             .await
             .map_err(|e| store_err(&e))?;
-        self.persist_decision(&mut tx, &id, d)
+        self.persist_decision(&mut tx, &id, d, judge_reason)
             .await
             .map_err(|e| store_err(&e))?;
         tx.commit().await.map_err(|e| store_err(&e))?;
@@ -296,7 +329,7 @@ impl Call<'_> {
         did: &str,
         ev: &Evaluated,
     ) -> Result<i64, sqlx::Error> {
-        let decided_at = self.persist_decision(tx, did, &ev.decision).await?;
+        let decided_at = self.persist_decision(tx, did, &ev.decision, None).await?;
         self.write_taint(tx, ev).await?;
         Ok(decided_at)
     }
@@ -308,7 +341,7 @@ impl Call<'_> {
         now: u64,
         ev: &Evaluated,
     ) -> Result<(), sqlx::Error> {
-        self.persist_decision(tx, did, &ev.decision).await?;
+        self.persist_decision(tx, did, &ev.decision, None).await?;
         self.write_taint(tx, ev).await?;
         let exp = i64::try_from(now + MAX_TOKEN_TTL_SECS).unwrap_or(i64::MAX);
         let row = NewToken {
@@ -553,8 +586,12 @@ fn result_error_class(result: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{blocked_error_class, client_error_name, result_error_class};
+    use super::{
+        blocked_error_class, client_error_name, recordable_judge_reason, result_error_class,
+        JUDGE_REASON_MAX_CHARS,
+    };
     use crate::clients::ClientError;
+    use crate::eval::{Decision, STAGE_JUDGE};
 
     #[test]
     fn result_class_reads_status_and_error_only() {
@@ -595,6 +632,46 @@ mod tests {
         );
         assert_eq!(blocked_error_class("rule_deny"), call_shape::BLOCKED);
         assert_eq!(blocked_error_class("no_grant"), "blocked");
+    }
+
+    #[test]
+    fn a_judge_reason_is_recorded_only_for_a_judge_stage_block_or_ask() {
+        let (block, ask) = (
+            Decision::block(STAGE_JUDGE, "judge_block"),
+            Decision::ask(STAGE_JUDGE, "judge_ask"),
+        );
+        assert_eq!(
+            recordable_judge_reason(&block, Some("why")).as_deref(),
+            Some("why")
+        );
+        assert_eq!(
+            recordable_judge_reason(&ask, Some("why")).as_deref(),
+            Some("why")
+        );
+        assert_eq!(recordable_judge_reason(&block, None), None);
+        assert_eq!(recordable_judge_reason(&block, Some("\n\t")), None);
+        for other in [
+            Decision::allow(STAGE_JUDGE, "judge_allow"),
+            Decision::block("pr", "pr_block"),
+            Decision::ask("pr", "pr_approval"),
+            Decision::ask("user_rules", "rule_ask"),
+        ] {
+            assert_eq!(
+                recordable_judge_reason(&other, Some("why")),
+                None,
+                "{other:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_judge_reason_loses_control_characters_and_stops_at_200_characters() {
+        let block = Decision::block(STAGE_JUDGE, "judge_block");
+        let got = recordable_judge_reason(&block, Some("a\nb\u{7}c\u{1b}[0md")).unwrap();
+        assert_eq!(got, "abc[0md");
+        let long = "é".repeat(300);
+        let got = recordable_judge_reason(&block, Some(&long)).unwrap();
+        assert_eq!(got.chars().count(), JUDGE_REASON_MAX_CHARS);
     }
 
     #[test]

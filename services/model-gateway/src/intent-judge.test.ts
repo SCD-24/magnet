@@ -38,7 +38,7 @@ function judgeReq(over: Partial<JudgeRequest> = {}): JudgeRequest {
     justification: 'because',
     taint: [],
     taskGoal: 'summarise my inbox',
-    taskGoalTrusted: true,
+    ...{ taskGoalTrusted: true, originalUserRequest: '', agentHandle: '' },
     ...over,
   } as JudgeRequest;
 }

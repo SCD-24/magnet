@@ -75,6 +75,11 @@ pub async fn taint_task(tx: &mut Tx, task_id: &str, labels: &[String]) -> Result
     Ok(())
 }
 
+/// The user's own request that started the run of task `$1`, read for the transaction's user only
+/// (`policy.run_request`); NULL when the run has no root user request or the task no run.
+const RUN_REQUEST_SQL: &str = "SELECT policy.run_request(run_id::text) \
+     FROM policy.task_principal(($1::text)::public.ulid)";
+
 /// The guard's own lookup of a task.
 #[derive(Debug, Clone)]
 pub struct TaskPrincipal {
@@ -197,6 +202,23 @@ impl Store {
             })
         })
         .transpose()
+    }
+
+    /// The root user message of the run of `task_id`, read with `app.user_id` set to `user_id` so
+    /// another user's run is never read; `None` when the run has none (a routine or agent run, or
+    /// a task without a run).
+    pub async fn run_request(
+        &self,
+        user_id: &str,
+        task_id: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let row: Option<(Option<String>,)> = sqlx::query_as(RUN_REQUEST_SQL)
+            .bind(task_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        tx.rollback().await?;
+        Ok(row.and_then(|(request,)| request))
     }
 }
 

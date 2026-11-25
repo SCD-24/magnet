@@ -35,6 +35,10 @@ message JudgeRequest {
   // routine); false when it was written by another agent's message or is otherwise
   // unverified. An untrusted goal is data to weigh, never an instruction.
   bool task_goal_trusted = 10;
+  // The run's original user request text, typed by the user at hop 0. Empty when unknown.
+  string original_user_request = 11;
+  // Handle of the agent acting on the action. Empty when unknown.
+  string agent_handle = 12;
 }
 
 // JudgeResponse is the verdict.

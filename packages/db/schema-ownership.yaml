@@ -280,6 +280,10 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The Guard's role has no read on runtime.task run_id or status, so it gets this one answer instead (0095)."
+      'policy.run_request(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard's role has no read on runtime.task run_id, requested_by or parent, so it gets the user's original request of a run as this one answer instead (0230)."
       'policy.taint_task(ulid,text[])':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]

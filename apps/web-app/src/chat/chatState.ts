@@ -20,7 +20,7 @@ import {
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
 import { WAKE_ABANDONED_EVENTS } from './abandonedWake';
-import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
+import { LESSON_EVENTS, blockedOf, finish, replyTurn } from './lessonEvents';
 import {
   aliveFor,
   forgetClock,
@@ -108,6 +108,7 @@ function failureTurn(state: ChatState, taskId: string, code: FailureCode, meta: 
     role: 'failure',
     text: '',
     code,
+    ...blockedOf(state, taskId),
     taskId,
     at: meta.at ?? new Date().toISOString(),
     upstreamStatus: meta.upstreamStatus,

@@ -48,13 +48,13 @@ impl Call<'_> {
         &self,
         ctx: &EvalCtx<'_>,
         dev: Option<&DevInfo>,
-    ) -> Result<(Decision, Option<PrMark>), Status> {
-        match dev {
-            Some(dev) => {
-                let (decision, mark) = self.pr_staged(ctx, dev).await?;
-                Ok((decision, Some(mark)))
-            }
-            None => Ok((self.pipeline_decision(ctx).await?, None)),
+    ) -> Result<(Decision, Option<PrMark>, Option<String>), Status> {
+        if let Some(dev) = dev {
+            let (decision, mark, reason) = self.pr_staged(ctx, dev).await?;
+            Ok((decision, Some(mark), reason))
+        } else {
+            let (decision, reason) = self.pipeline_decision(ctx).await?;
+            Ok((decision, None, reason))
         }
     }
 
@@ -62,7 +62,11 @@ impl Call<'_> {
     /// An approved action has nothing left to lift, so it reads nothing. Under a skip-all the
     /// call counts approved ([`switches::skip_all_decision`]); else only the override lifts the
     /// gate.
-    pub(super) async fn pipeline_decision(&self, ctx: &EvalCtx<'_>) -> Result<Decision, Status> {
+    /// The judge's reason for an ASK or BLOCK comes back beside the decision.
+    pub(super) async fn pipeline_decision(
+        &self,
+        ctx: &EvalCtx<'_>,
+    ) -> Result<(Decision, Option<String>), Status> {
         let switches = if ctx.approved {
             GateSwitches::default()
         } else {
@@ -74,12 +78,15 @@ impl Call<'_> {
         let (gate, vm_gate) = (self.d.gate_mode, self.d.effective_vm_gate());
         let staged = eval::run_stages(gate, vm_gate, ctx);
         let (stage, gate_lifted) = self.gate_or_lift(ctx, staged, switches).await?;
-        let decision = match stage {
-            Stage::Done(d) => d,
-            Stage::NeedsJudge(base) => eval::finish(gate, vm_gate, ctx, base, self.judge().await),
+        let (decision, reason) = match stage {
+            Stage::Done(d) => (d, None),
+            Stage::NeedsJudge(base) => {
+                let (result, reason) = self.judge().await;
+                (eval::finish(gate, vm_gate, ctx, base, result), reason)
+            }
         };
         let marked = mark_lifted(decision, gate_lifted, switches);
-        self.lift_for_approved_host(ctx, marked).await
+        Ok((self.lift_for_approved_host(ctx, marked).await?, reason))
     }
 
     /// The decision under a skip-all: the judge is asked once, only when the approved call waits
@@ -88,23 +95,19 @@ impl Call<'_> {
         &self,
         ctx: &EvalCtx<'_>,
         switches: GateSwitches,
-    ) -> Result<Decision, Status> {
+    ) -> Result<(Decision, Option<String>), Status> {
         let modes = (self.d.gate_mode, self.d.effective_vm_gate());
-        let judge = if switches::waits_for_judge(modes, ctx) {
-            Some(self.judge().await)
+        let (judge, reason) = if switches::waits_for_judge(modes, ctx) {
+            let (result, reason) = self.judge().await;
+            (Some(result), reason)
         } else {
-            None
+            (None, None)
         };
         let staged = eval::run_stages(modes.0, modes.1, ctx);
         let stopped = gate_verdict(self.d, &self.gate_input(), ctx, &staged).await?;
         let gate_stopped = stopped.is_some();
-        Ok(switches::skip_all_decision(
-            modes,
-            ctx,
-            judge,
-            gate_stopped,
-            switches,
-        ))
+        let decision = switches::skip_all_decision(modes, ctx, judge, gate_stopped, switches);
+        Ok((decision, reason))
     }
 
     /// Lifts a tainted write's ASK when its host is on the allowlist or granted for the run. It

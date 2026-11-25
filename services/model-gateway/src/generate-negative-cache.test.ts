@@ -172,7 +172,7 @@ describe('intent judge with a negative credential cache', () => {
   const judgeReq = {
     ...{ userId: ID, taskId: ID, agentId: ID, toolRef: 'mail.send@1', taint: [] },
     ...{ actionSummary: 'a', destination: 'd', justification: 'j' },
-    ...{ taskGoal: 'g', taskGoalTrusted: true },
+    ...{ taskGoal: 'g', taskGoalTrusted: true, originalUserRequest: '', agentHandle: '' },
   } as unknown as JudgeRequest;
 
   it('makes no Vault read for unconnected providers and sees a connect and disconnect at once', async () => {

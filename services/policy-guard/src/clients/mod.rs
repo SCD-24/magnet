@@ -89,8 +89,9 @@ pub trait Executor: Send + Sync {
 /// Intent judge.
 #[async_trait]
 pub trait IntentJudge: Send + Sync {
-    /// Judges an action against the task intent.
-    async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError>;
+    /// Judges an action against the task intent; returns the verdict and the judge's reason
+    /// (empty when it gave none).
+    async fn judge(&self, req: JudgeRequest) -> Result<(JudgeVerdict, String), ClientError>;
 }
 
 /// A resolved user: id plus account approval status (`approved` is the only passing value).
