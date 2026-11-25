@@ -25,6 +25,25 @@ a non-production environment.
 The OpenTofu Vault module pins only the server image (`vault_image_tag`). The agent injector image
 follows the chart default for `vault_chart_version`; set `injector.image.tag` if you need it pinned.
 
+## Temporal frontend NetworkPolicy
+
+The Temporal frontend (`temporal-frontend:7233`) has no authentication or TLS (#906). While `temporal.enabled`,
+`templates/networkpolicy-temporal.yaml` renders a `NetworkPolicy` that selects the frontend pods and allows
+ingress only from (1) the platform's Temporal clients in the release, on the frontend port, listed in
+`networkPolicy.temporalFrontend.allowedServices` (agent-runtime, agent-worker, task-scheduler, policy-guard; a test
+keeps the list equal to the services whose `TEMPORAL_ADDRESS` is `temporal:7233`) and (2) the Temporal subchart's own
+pods. Everything else is denied, including other pods and namespaces. A second policy (`magnet-temporal-internal`)
+covers history, matching, worker and internal-frontend, which accept unauthenticated gRPC too: only the subchart's own
+pods may reach them. Add other callers (for example a monitoring
+namespace) as raw rules in `networkPolicy.temporalFrontend.extraIngress`; set `...enabled=false` to drop the policy.
+
+It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's
+default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and mTLS/authorisation on the
+frontend (later slices of #906). The Temporal UI (`temporal.web.enabled`, off by default) is a Temporal subchart pod, so
+it is allowed to reach the frontend, and the policies do not restrict who can reach the UI itself: keep it off or
+restrict it separately (it has no authentication by default). `extraIngress` items must have a `from` (the schema
+requires it; a rule without one would open the frontend to everything).
+
 ## Admin emails
 
 `services.platform-api.env.MAGNET_ADMIN_EMAILS` and `services.agent-registry.env.MAGNET_ADMIN_EMAILS` take a

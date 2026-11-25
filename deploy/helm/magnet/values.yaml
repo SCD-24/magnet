@@ -52,6 +52,15 @@ ingress:
   tls:
     enabled: false
     secretName: ''
+networkPolicy:
+  temporalFrontend:
+    enabled: true
+    allowedServices:
+      - 'agent-runtime'
+      - 'agent-worker'
+      - 'task-scheduler'
+      - 'policy-guard'
+    extraIngress: []
 temporal:
   enabled: true
   externalAddress: ''

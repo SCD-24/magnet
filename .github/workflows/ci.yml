@@ -57,6 +57,15 @@ jobs:
           lint-cache: 'true'
           typecheck-cache: 'true'
 
+      # infra/helm-*.test.ts render the chart; the no-skipped-tests gate below fails without helm.
+      - name: Setup Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v4.3.2
+
+      - name: Build Helm chart dependencies
+        run: deploy/ci/helm-deps.sh
+
       # Same step list as `pnpm gate` (scripts/lint.mjs); rustfmt and clippy run in the rust job.
       - name: Lint
         run: pnpm lint --only=prettier,eslint,web-app,buf

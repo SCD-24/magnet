@@ -97,6 +97,20 @@ ingress:
     enabled: false
     secretName: ''
 
+# NetworkPolicy for the in-cluster Temporal frontend (#906): it has no authentication or TLS, so only the
+# services listed here (the platform's Temporal clients, see TEMPORAL_ADDRESS in deploy/services.yaml)
+# and the Temporal subchart's own pods may connect. Enforced only by a CNI that supports NetworkPolicy.
+# extraIngress takes raw NetworkPolicy ingress rules (e.g. a monitoring namespace), appended as given.
+networkPolicy:
+  temporalFrontend:
+    enabled: true
+    allowedServices:
+      - agent-runtime
+      - agent-worker
+      - task-scheduler
+      - policy-guard
+    extraIngress: []
+
 # Subchart (go.temporal.io/helm-charts, 1.x) values: sql persistence only (the chart no longer
 # bundles cassandra/elasticsearch/prometheus/grafana/mysql/postgresql, and fails if they are set). The DB password comes from the
 # existingSecret created by the chart's External Secrets (Vault).

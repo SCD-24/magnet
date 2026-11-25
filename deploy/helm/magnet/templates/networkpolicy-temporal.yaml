@@ -1,0 +1,90 @@
+{{- /*
+Temporal frontend (temporal-frontend:7233) accepts any gRPC client without authentication or TLS (#906),
+so only the platform's own Temporal clients and the Temporal subchart's own pods may reach it.
+Selecting the frontend pods makes every other ingress to them denied, including from other pods of the
+namespace and other namespaces. Needs a CNI that enforces NetworkPolicy; without one this object is inert.
+Not rendered when the in-cluster Temporal is off (external Temporal is guarded by its own network).
+*/ -}}
+{{- $np := default dict .Values.networkPolicy }}
+{{- $tfe := default dict $np.temporalFrontend }}
+{{- if and .Values.temporal.enabled (ne (toString $tfe.enabled) "false") }}
+{{- $temporalName := default "temporal" .Values.temporal.nameOverride }}
+{{- $port := int (default 7233 (dig "server" "frontend" "service" "port" nil .Values.temporal)) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" . "suffix" "temporal-frontend") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $temporalName }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    {{- if $tfe.allowedServices }}
+    # The platform's own Temporal clients: the frontend gRPC port only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/part-of: magnet
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  {{- range $tfe.allowedServices }}
+                  - {{ . | quote }}
+                  {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    # The Temporal subchart's own pods (history, matching, worker, admintools, setup Jobs): any port,
+    # including the ring membership port.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $temporalName }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $tfe.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- /*
+The other Temporal services (history, matching, worker, internal-frontend) have no authentication or
+TLS either and accept SignalWorkflowExecution directly, which would bypass the frontend policy above.
+Only the subchart's own pods (any port: gRPC and ring membership) may reach them.
+*/}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" . "suffix" "temporal-internal") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $temporalName }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - history
+          - matching
+          - worker
+          - internal-frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $temporalName }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}

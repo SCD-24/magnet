@@ -80,6 +80,26 @@
         }
       }
     },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "temporalFrontend": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "allowedServices": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z]([-a-z0-9]*[a-z0-9])?$" }
+            },
+            "extraIngress": {
+              "type": "array",
+              "items": { "type": "object", "required": ["from"] }
+            }
+          }
+        }
+      }
+    },
     "temporal": {
       "type": "object",
       "properties": {
