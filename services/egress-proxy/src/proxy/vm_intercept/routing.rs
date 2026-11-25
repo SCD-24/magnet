@@ -12,6 +12,7 @@ use crate::forward::{connection_nominated, ProxyBody, HOP_BY_HOP, STRIPPED};
 use crate::proxy::vm_cred_cache::pinned_credential;
 use crate::proxy::{cred_failure, ProxyState};
 use crate::vm::gate::Who;
+use crate::vm::placement::PlacementGate;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::route_select::{eligible, select, Route, Selection};
 
@@ -42,12 +43,48 @@ fn keepable(name: &str, sent: &HeaderMap) -> bool {
     !stripped && !hop
 }
 
-/// The route the request for `path` selects on this connection, if any.
-pub(super) fn choose<'a>(session: &'a Session, path: &str) -> Option<Selection<'a>> {
-    let agent = session
-        .agent
-        .as_deref()
-        .filter(|_| session.attached_secrets);
+/// Whether routes attached only to the connection's agent may be used for the request now.
+///
+/// A connection that opened without that right never gets it. One that has it asks the Guard
+/// again for every request (the placement gate reuses a definite answer only briefly), so root
+/// that turns on, or taints the VM, after the connection opened cannot keep using it: root can take
+/// over a sibling's open socket (#900 part B). A failed check, a timeout and a full queue say no:
+/// only all-agents routes. With no placement check configured (gate mode `off`) the connection's
+/// own value stands.
+pub(super) async fn attached_now(session: &Session) -> bool {
+    let gate = session.state.vm.config.placement.as_deref();
+    let (uid, vm) = (&session.uid, &session.vm_id);
+    attached_for_request(
+        gate,
+        session.attached_secrets,
+        (uid, vm),
+        session.agent.as_deref(),
+    )
+    .await
+}
+
+/// [`attached_now`] with its inputs: the connection's value, its user and VM, and its agent.
+pub(in crate::proxy) async fn attached_for_request(
+    gate: Option<&PlacementGate>,
+    at_open: bool,
+    (uid, vm): (&str, &str),
+    agent: Option<&str>,
+) -> bool {
+    let (true, Some(agent), Some(gate)) = (at_open, agent, gate) else {
+        return at_open;
+    };
+    let now = gate.placement(uid, agent, vm).await;
+    now.placed && now.attached_secrets
+}
+
+/// The route the request for `path` selects on this connection, if any; `attached` is
+/// [`attached_now`] for this request.
+pub(super) fn choose<'a>(
+    session: &'a Session,
+    attached: bool,
+    path: &str,
+) -> Option<Selection<'a>> {
+    let agent = session.agent.as_deref().filter(|_| attached);
     select(&session.routes, agent, session.system, &session.host, path)
 }
 

@@ -15,9 +15,14 @@
 //! can act as a sibling (#804, item D). So the Guard also says whether secrets attached only to an
 //! agent may be injected (`attached_secrets`): not on the shared VM while any agent placed there has
 //! root. Such a connection keeps its agent for approvals but gets only all-agents secrets.
+//!
+//! The answer is not taken once per connection: every request of an intercepted connection that
+//! opened with attached secrets asks again (`routing::attached_now`), because root can take over a
+//! sibling's open socket. An answer that allows them is reused for [`ATTACHED_TTL`] only.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use guard_proto::guard::v1::CheckAgentPlacementRequest;
 use tokio::sync::Semaphore;
@@ -73,6 +78,21 @@ impl PlacementBackend for GuardCheck {
 /// connections naming random agents could take all of it and make other VMs' first connections
 /// lose their agent (#903). A VM past its share drops its own claims, as a full pool does.
 pub const MAX_CHECKS_PER_VM: usize = 8;
+
+/// How long an answer that lets attached secrets through is reused. Shorter than [`CACHE_TTL`]
+/// because every request of an open connection asks again (#900 part B): root that turns on or
+/// taints the VM takes this long, at most, to reach a connection that already opened. Any other
+/// answer (not placed, no attached secrets) is reused for [`CACHE_TTL`]: it only takes rights away.
+pub const ATTACHED_TTL: Duration = Duration::from_secs(5);
+
+/// How long `answer` is reused.
+fn ttl(answer: Placement) -> Duration {
+    if answer.placed && answer.attached_secrets {
+        ATTACHED_TTL.min(CACHE_TTL)
+    } else {
+        CACHE_TTL
+    }
+}
 
 /// User, agent and VM.
 type Key = (String, String, String);
@@ -190,14 +210,14 @@ impl PlacementGate {
     fn cached(&self, key: &Key) -> Option<Placement> {
         let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         let (answer, at) = cache.get(key)?;
-        (at.elapsed() < CACHE_TTL).then_some(*answer)
+        (at.elapsed() < ttl(*answer)).then_some(*answer)
     }
 
     /// Keeps `answer`; a cache still full after dropping expired entries skips the insert.
     fn store(&self, key: Key, answer: Placement) {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
+            cache.retain(|_, (answer, at)| at.elapsed() < ttl(*answer));
         }
         if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&key) {
             cache.insert(key, (answer, Instant::now()));

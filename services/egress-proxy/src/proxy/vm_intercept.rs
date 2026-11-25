@@ -37,6 +37,8 @@ use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
 use crate::vm::route_select::{self, Selection};
+#[cfg(test)]
+pub(in crate::proxy) use routing::attached_for_request;
 use routing::Auth;
 use upload::{over_budget, too_large, upload_body, upload_body_after, wait_for_head, Upload};
 
@@ -73,7 +75,9 @@ struct Session {
     uid: String,
     routes: Vec<route_select::Route>,
     agent: Option<String>,
-    /// Whether routes attached only to `agent` may be used ([`Who::attached_secrets`]).
+    /// Whether routes attached only to `agent` may be used ([`Who::attached_secrets`]), as the
+    /// Guard said when the connection opened. Once false it stays false; when true each request
+    /// asks again ([`routing::attached_now`], #900 part B).
     attached_secrets: bool,
     system: bool,
     host: String,
@@ -179,8 +183,9 @@ where
 /// `egress.decision` line (handle only, never the path).
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
-    let selection = routing::choose(session, req.uri().path());
-    let resp = respond(session, req, selection).await;
+    let attached = routing::attached_now(session).await;
+    let selection = routing::choose(session, attached, req.uri().path());
+    let resp = respond(session, req, (selection, attached)).await;
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let d = Decision {
         decision: reason.map_or(Verdict::Allow, |_| Verdict::Refuse),
@@ -201,7 +206,7 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
 async fn respond(
     session: &Session,
     req: Request<Incoming>,
-    selection: Option<Selection<'_>>,
+    (selection, attached): (Option<Selection<'_>>, bool),
 ) -> Response<ProxyBody> {
     if !session.slot.charge(0) {
         return over_budget();
@@ -214,7 +219,7 @@ async fn respond(
         Ok(url) => url,
         Err(refusal) => return *refusal,
     };
-    let req = match dev_rules::screen(session, req).await {
+    let req = match dev_rules::screen(session, attached, req).await {
         Ok(req) => req,
         Err(reason) => return dev_rules::refusal(reason),
     };

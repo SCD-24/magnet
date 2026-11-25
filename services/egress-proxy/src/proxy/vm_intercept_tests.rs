@@ -100,6 +100,11 @@ async fn tls_to(s: TcpStream, root: &str) -> std::io::Result<TlsStream<TcpStream
     guest_tls(s, root, UP).await
 }
 
+/// TLS over a connected stream, pinned to `root`, for tests that keep it open.
+pub(super) async fn tls_over(s: TcpStream, root: &str) -> TlsStream<TcpStream> {
+    tls_to(s, root).await.expect("guest trusts the certificate")
+}
+
 pub(super) async fn through(vm: SocketAddr, preamble: &str, root: &str, request: &str) -> String {
     let (s, head) = connect(vm, preamble).await;
     assert_status(&head, 200);

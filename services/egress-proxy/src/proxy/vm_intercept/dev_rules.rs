@@ -94,6 +94,7 @@ pub(in crate::proxy) async fn connect_mode(
 /// checked push carries its read bytes as a [`Replay`]), or why it is refused.
 pub(super) async fn screen(
     session: &Session,
+    attached: bool,
     req: Request<Incoming>,
 ) -> Result<Request<Incoming>, ReasonCode> {
     let reads = req.method() == Method::GET || req.method() == Method::HEAD;
@@ -103,7 +104,7 @@ pub(super) async fn screen(
     }
     match session.mode {
         DevMode::ApiReadOnly if !reads => Err(USE_CONNECTOR),
-        DevMode::GitPushRule => git(session, req).await,
+        DevMode::GitPushRule => git(session, attached, req).await,
         _ => Ok(req),
     }
 }
@@ -127,12 +128,16 @@ pub(super) fn refusal(reason: ReasonCode) -> Response<ProxyBody> {
 }
 
 /// A git host: reads and fetches pass, a push is checked, the rest is refused.
-async fn git(session: &Session, req: Request<Incoming>) -> Result<Request<Incoming>, ReasonCode> {
+async fn git(
+    session: &Session,
+    attached: bool,
+    req: Request<Incoming>,
+) -> Result<Request<Incoming>, ReasonCode> {
     match kind(&req) {
         GitRequest::Read | GitRequest::UploadPack => Ok(req),
         GitRequest::Other => Err(USE_CONNECTOR),
         GitRequest::Unreadable => Err(PUSH_UNREADABLE),
-        GitRequest::Push => push(session, req).await,
+        GitRequest::Push => push(session, attached, req).await,
     }
 }
 
@@ -161,7 +166,11 @@ fn identity_only(headers: &HeaderMap) -> bool {
 
 /// Reads a push's command list and lets it pass only as a bare probe or with
 /// the Guard's consent; the bytes read are replayed upstream.
-async fn push(session: &Session, req: Request<Incoming>) -> Result<Request<Incoming>, ReasonCode> {
+async fn push(
+    session: &Session,
+    attached: bool,
+    req: Request<Incoming>,
+) -> Result<Request<Incoming>, ReasonCode> {
     if !identity_only(req.headers()) {
         return Err(PUSH_UNREADABLE);
     }
@@ -169,7 +178,9 @@ async fn push(session: &Session, req: Request<Incoming>) -> Result<Request<Incom
     let (buf, parsed) = read_list(&mut body).await?;
     match parsed {
         Parsed::Probe { consumed } => probe(buf.len() == consumed, &mut body).await?,
-        Parsed::Commands { updates, .. } => check(session, parts.uri.path(), updates).await?,
+        Parsed::Commands { updates, .. } => {
+            check(session, attached, parts.uri.path(), updates).await?;
+        }
         Parsed::Incomplete | Parsed::Refused(_) => return Err(PUSH_UNREADABLE),
     }
     parts.extensions.insert(Replay(buf.freeze()));
@@ -186,14 +197,19 @@ async fn probe(alone: bool, body: &mut Incoming) -> Result<(), ReasonCode> {
 }
 
 /// Asks the Guard about `updates` pushed to `path` (query already dropped).
-async fn check(session: &Session, path: &str, updates: Vec<RefUpdate>) -> Result<(), ReasonCode> {
+async fn check(
+    session: &Session,
+    attached: bool,
+    path: &str,
+    updates: Vec<RefUpdate>,
+) -> Result<(), ReasonCode> {
     let config = &session.state.vm.config;
     let gate = config.dev_gate.as_ref().ok_or(DEV_GATE_UNAVAILABLE)?;
     let who = Who {
         user: Some(&session.uid),
         agent: session.agent.as_deref(),
         system: session.system,
-        attached_secrets: session.attached_secrets,
+        attached_secrets: attached,
     };
     let updates: Vec<ProtoRefUpdate> = updates
         .into_iter()

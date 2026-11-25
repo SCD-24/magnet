@@ -243,3 +243,116 @@ mod confirm {
         assert!(c.placement.is_none());
     }
 }
+
+/// #900 part B, socket-free: the per-request decision of an open connection.
+mod per_request {
+    use std::time::Duration;
+
+    use tonic::Code;
+
+    use crate::proxy::vm_intercept::attached_for_request;
+    use crate::vm::gate_tests::AGENT;
+    use crate::vm::placement::ATTACHED_TTL;
+    use crate::vm::placement_tests::FakePlacement;
+    use crate::vm::route_select::{select, Route};
+
+    const HOST: &str = "api.example.test";
+
+    fn route(handle: &str, agents: &[&str]) -> Route {
+        Route {
+            handle: handle.into(),
+            prefixes: Vec::new(),
+            agents: agents.iter().map(|a| (*a).to_owned()).collect(),
+            unscoped_default: false,
+            respect_existing_auth: false,
+        }
+    }
+
+    /// The handle `select` picks for the agent when `attached`.
+    fn picked(routes: &[Route], attached: bool) -> Option<String> {
+        let agent = attached.then_some(AGENT);
+        select(routes, agent, false, HOST, "/").map(|s| s.route.handle.clone())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_open_connection_loses_attached_secrets_when_the_guard_turns_them_off() {
+        let fake = FakePlacement::new(Ok(true));
+        let gate = fake.gate();
+        let routes = [route("user.docs", &[AGENT]), route("user.all", &[])];
+        let ask = || attached_for_request(Some(&gate), true, ("u1", "VM01"), Some(AGENT));
+        assert!(ask().await);
+        assert_eq!(picked(&routes, true).as_deref(), Some("user.docs"));
+        fake.say_attached(false);
+        tokio::time::sleep(ATTACHED_TTL + Duration::from_millis(1)).await;
+        let now = ask().await;
+        assert!(
+            !now,
+            "the next request asks again once the short TTL has passed"
+        );
+        assert_eq!(picked(&routes, now).as_deref(), Some("user.all"));
+        assert_eq!(picked(&routes[..1], now), None, "attached-only: no route");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_check_a_move_and_a_connection_that_opened_without_rights_say_no() {
+        let routes = [route("user.docs", &[AGENT])];
+        for code in [Code::Unavailable, Code::Internal, Code::NotFound] {
+            let fake = FakePlacement::new(Err(code));
+            let gate = fake.gate();
+            let got = attached_for_request(Some(&gate), true, ("u1", "VM01"), Some(AGENT)).await;
+            assert!(!got, "{code:?}");
+            assert_eq!(picked(&routes, got), None);
+        }
+        let moved = FakePlacement::new(Ok(false));
+        let moved_gate = moved.gate();
+        let got = attached_for_request(Some(&moved_gate), true, ("u1", "VM01"), Some(AGENT));
+        assert!(!got.await, "no longer placed");
+        let fake = FakePlacement::new(Ok(true));
+        let gate = fake.gate();
+        let at_open = attached_for_request(Some(&gate), false, ("u1", "VM01"), Some(AGENT));
+        assert!(!at_open.await, "once false it stays false");
+        assert_eq!(fake.calls(), 0, "and costs no Guard call");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_agent_and_no_placement_check_keep_the_connections_own_value() {
+        let fake = FakePlacement::new(Ok(false));
+        let gate = fake.gate();
+        assert!(attached_for_request(None, true, ("u1", "VM01"), Some(AGENT)).await);
+        assert!(attached_for_request(Some(&gate), true, ("u1", "VM01"), None).await);
+        assert!(!attached_for_request(None, false, ("u1", "VM01"), Some(AGENT)).await);
+        assert_eq!(fake.calls(), 0);
+    }
+}
+
+#[tokio::test]
+async fn root_turned_on_while_a_connection_is_open_withholds_the_secret_from_its_next_request() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
+    let (r, fake) = rig_placed(Ok(true), routes).await;
+    let (s, head) = crate::proxy::vm_intercept_tests::connect(r.vm, &agent_preamble(AGENT)).await;
+    assert_status(&head, 200);
+    let mut tls = crate::proxy::vm_intercept_tests::tls_over(s, &r.proxy_root).await;
+    let keep_alive = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
+    for want in ["fake-user.docs", "fake-user.all"] {
+        tls.write_all(keep_alive.as_bytes()).await.unwrap();
+        let mut got = Vec::new();
+        while !got.ends_with(b"\r\n\r\nok") {
+            let mut buf = [0u8; 512];
+            let n = tls.read(&mut buf).await.unwrap();
+            assert!(n > 0, "connection closed early: {got:?}");
+            got.extend_from_slice(&buf[..n]);
+        }
+        let up = seen(&r.log).last().unwrap().clone();
+        assert_has(&up, format!("authorization: bearer {want}"));
+        if want == "fake-user.all" {
+            assert_lacks(&up, &["fake-user.docs"]);
+        }
+        if want == "fake-user.docs" {
+            fake.say_attached(false);
+            let wait = crate::vm::placement::ATTACHED_TTL + std::time::Duration::from_millis(100);
+            tokio::time::sleep(wait).await;
+        }
+    }
+}

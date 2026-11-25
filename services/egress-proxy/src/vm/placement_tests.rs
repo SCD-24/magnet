@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use tonic::{Code, Status};
 
-use super::placement::{Placement, PlacementBackend, PlacementGate, MAX_CHECKS_PER_VM};
+use super::placement::{
+    Placement, PlacementBackend, PlacementGate, ATTACHED_TTL, MAX_CHECKS_PER_VM,
+};
 use super::shadow::{CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -250,4 +252,34 @@ async fn not_placed_never_carries_attached_secrets() {
         failed.gate().placement(USER, AGENT, VM).await,
         Placement::default()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_allows_attached_secrets_is_reused_only_briefly() {
+    let fake = FakePlacement::new(Ok(true));
+    let gate = fake.gate();
+    assert!(gate.placement(USER, AGENT, VM).await.attached_secrets);
+    assert!(gate.placement(USER, AGENT, VM).await.attached_secrets);
+    assert_eq!(fake.calls(), 1, "within the short TTL");
+    fake.say_attached(false);
+    tokio::time::sleep(ATTACHED_TTL + std::time::Duration::from_millis(1)).await;
+    assert!(
+        !gate.placement(USER, AGENT, VM).await.attached_secrets,
+        "root turned on: seen within the short TTL, not the 30 s one"
+    );
+    assert_eq!(fake.calls(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_takes_rights_away_keeps_the_long_ttl() {
+    let fake = FakePlacement::new(Ok(true));
+    fake.say_attached(false);
+    let gate = fake.gate();
+    assert!(!gate.placement(USER, AGENT, VM).await.attached_secrets);
+    tokio::time::sleep(ATTACHED_TTL * 2).await;
+    assert!(!gate.placement(USER, AGENT, VM).await.attached_secrets);
+    assert_eq!(fake.calls(), 1);
+    tokio::time::sleep(CACHE_TTL).await;
+    gate.placement(USER, AGENT, VM).await;
+    assert_eq!(fake.calls(), 2);
 }
