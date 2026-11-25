@@ -210,6 +210,11 @@ keycloak:
   # Public base URL of Keycloak. When it fronts this chart's Keycloak it must include the
   # /auth relative path (e.g. https://sso.example.com/auth).
   externalUrl: ''
+  # Opt-in (#933): serve the admin console on this separate, non-public URL (Keycloak --hostname-admin), e.g.
+  # http://localhost:8080/auth for `kubectl port-forward`. Needs a public URL (externalUrl or the ingress host) as
+  # KC_HOSTNAME. One manual step is required first (master realm frontendUrl, chart README), else the admin
+  # login redirects to the public host, which has no route to it. Empty = off (Keycloak resolves the host dynamically).
+  hostnameAdmin: ''
   fullnameOverride: keycloak
   # The keycloakx 7.0.1 chart defaults to Keycloak 26.0.7 (out of support); match docker-compose.yml.
   image:
@@ -235,7 +240,7 @@ keycloak:
     username: keycloak
     existingSecret: magnet-keycloak-db
     existingSecretKey: password
-  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}}]'
+  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}}]'
   extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}}]'
   extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true}]'
 

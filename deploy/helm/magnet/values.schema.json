@@ -171,7 +171,8 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "externalUrl": { "type": "string" }
+        "externalUrl": { "type": "string" },
+        "hostnameAdmin": { "type": "string" }
       }
     },
     "spire": {

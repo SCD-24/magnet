@@ -69,7 +69,8 @@ usually read `magnet-keycloak-admin` anyway.
 Not covered: a NetworkPolicy cannot filter by URL path, so the controller can still request `/auth/admin` (hidden by the
 ingress routes only, #930); it needs a CNI that enforces NetworkPolicy (Calico, Cilium, ...; without one it is inert);
 there is no egress policy; it was rendered and unit-tested, not tried on a live cluster (the kind CI install runs with
-`keycloak.enabled=false`). Open on #933: master-realm lockout, `--hostname-admin`, admin MFA, live check.
+`keycloak.enabled=false`). Open on #933: master-realm lockout, admin MFA, live check, and making the separate admin
+hostname the default (next sections).
 
 ## Temporal frontend NetworkPolicy
 
@@ -194,12 +195,56 @@ and `ports.websecure.http.encodedCharacters.allowEncodedSlash=false` (and `allow
 cluster module does. ingress-nginx decodes and normalises the path before matching, but still forwards the original
 URI to Keycloak. `ingress.keycloak.exposeAdmin=true` restores the old route for the whole
 `/auth` prefix (not recommended). `infra/helm-ingress-keycloak.test.ts` renders the SaaS values and checks both
-lists. Not covered: this is an ingress route filter, not a Keycloak setting. The admin console is still served on
-the public hostname by Keycloak itself (no `--hostname-admin`), so anything else that reaches the Keycloak
+lists. Not covered: this is an ingress route filter, not a Keycloak setting. Unless `keycloak.hostnameAdmin` is set
+(next section; even then Keycloak still answers `/auth/admin` on the public URL), the admin console is served on
+the public hostname by Keycloak itself, so anything else that reaches the Keycloak
 Service (another ingress or a LoadBalancer you add, a mesh gateway) can still reach it; the Keycloak NetworkPolicy
 (next section) narrows who can connect, not which path. The `master` realm still has no brute-force lockout (follow-up on #930); it is only
 reachable through the port-forward now. If `keycloak.externalUrl` points at another host, that host's own routing
 is yours to restrict.
+
+## Keycloak admin console URL (`--hostname-admin`, #933)
+
+Opt-in: `keycloak.hostnameAdmin` (default empty, nothing changes). Set it to a non-public URL, normally
+`http://localhost:8080/auth` (the `kubectl -n <ns> port-forward svc/keycloak-http 8080:80` of the section above). The
+chart then renders `ConfigMap/magnet-keycloak-hostname` (`templates/keycloak-hostname-configmap.yaml`) that the
+Keycloak subchart reads through `extraEnvFrom` (optional reference):
+
+| Variable                          | Value                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------- |
+| `KC_HOSTNAME`                     | the public URL incl. `/auth`: `keycloak.externalUrl`, else `<scheme>://<ingress.host>/auth` |
+| `KC_HOSTNAME_ADMIN`               | `keycloak.hostnameAdmin`                                                                    |
+| `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` | `true`, so the services keep calling `http://keycloak-http/auth` in the cluster             |
+
+Keycloak 26 (hostname v2) then advertises the admin console and Admin REST API (`adminBaseUrl`, the console's
+redirect and logout URLs) on the admin URL, and the public URL for everything else. The render fails when the admin
+URL is not a full `http(s)` URL (DNS name or IPv4 host, no credentials, query or fragment; IPv6 literals are refused), does not end in `keycloak.http.relativePath` (`/auth`), equals the public URL, shares a host with `ingress.host`, `ingress.apiHost`,
+`ingress.eventsHost` or `keycloak.externalUrl`, or when there is no public URL to put in `KC_HOSTNAME` (Keycloak
+refuses `KC_HOSTNAME_ADMIN` without a full-URL `KC_HOSTNAME`). The Keycloak pods read the ConfigMap at start:
+`kubectl -n <ns> rollout restart statefulset/keycloak` after a change.
+
+**One manual step before you enable it.** The admin console logs in against the frontend URL, so with only the
+settings above the master-realm login would go to the public host, which has no route to it (#930). Keycloak lets a
+realm override its frontend URL; set it on the `master` realm to the admin URL, from inside the pod (the admin
+credentials are already in its environment):
+
+```sh
+kubectl -n <ns> exec statefulset/keycloak -- sh -c '/opt/keycloak/bin/kcadm.sh config credentials \
+  --server http://localhost:8080/auth --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" \
+  && /opt/keycloak/bin/kcadm.sh update realms/master -s attributes.frontendUrl=http://localhost:8080/auth'
+```
+
+(The password is visible in the process list inside the pod while that one-off command runs.) Set `keycloak.hostnameAdmin` and upgrade, restart Keycloak, port-forward and open `http://localhost:8080/auth/admin`.
+To undo: remove the attribute (`-s attributes.frontendUrl=`) before you unset `keycloak.hostnameAdmin`.
+Why it is not the default yet: that step is not automated, and nothing here has run against a live Keycloak (see
+"Not covered").
+
+Not covered: this is where Keycloak advertises the console, not an access control. The Keycloak guide says
+`hostname-admin` does not stop the Admin REST API being reached through the frontend URL; the ingress allow-list (#930)
+and the NetworkPolicy do that job. Compose has no ingress: the Keycloak port is bound to loopback
+(`MAGNET_BIND_ADDR`) and `KC_HOSTNAME_ADMIN` in the host `.env` is passed through (`.env.example`); a TLS proxy
+you add in front must publish only `/realms/magnet` and `/resources`. Checked by `infra/helm-keycloak-hostname-admin.test.ts`
+(renders only).
 
 ## OIDC issuer must be https in production (#905)
 

@@ -41,6 +41,10 @@ The admin console and the master realm are NOT published on the ingress. Reach t
   kubectl -n {{ .Release.Namespace }} port-forward svc/keycloak-http 8080:80
 and open http://localhost:8080/auth/admin (the master realm login there is the admin account from the
 magnet-keycloak-admin Secret). Keep the port-forward closed when you are done.
+{{- if .Values.keycloak.hostnameAdmin }}
+Keycloak advertises the admin console at {{ .Values.keycloak.hostnameAdmin }} (keycloak.hostnameAdmin). If the admin login
+redirects to the public host, set the master realm frontendUrl first (chart README, "Keycloak admin console URL").
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

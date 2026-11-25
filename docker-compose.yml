@@ -237,6 +237,9 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
       # Pass-through: unset in .env means the variable is not set in the container at all.
       KC_HOSTNAME:
+      # Optional (#933): a separate, non-public URL for the admin console (Keycloak --hostname-admin), for example
+      # http://localhost:8080. Needs KC_HOSTNAME as a full URL; unset here means no separate admin URL.
+      KC_HOSTNAME_ADMIN:
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:8080:8080'
     restart: '${MAGNET_RESTART_POLICY:-no}'

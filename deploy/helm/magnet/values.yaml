@@ -129,6 +129,7 @@ temporal:
 keycloak:
   enabled: true
   externalUrl: ''
+  hostnameAdmin: ''
   fullnameOverride: 'keycloak'
   image:
     tag: '26.8.2'
@@ -151,7 +152,7 @@ keycloak:
     username: 'keycloak'
     existingSecret: 'magnet-keycloak-db'
     existingSecretKey: 'password'
-  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}}]'
+  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}}]'
   extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}}]'
   extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true}]'
 spire:

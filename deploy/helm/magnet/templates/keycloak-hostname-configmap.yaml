@@ -1,0 +1,70 @@
+{{- /*
+Keycloak hostname settings (#933): serve the admin console on a separate, non-public URL. Opt-in:
+keycloak.hostnameAdmin (default empty = nothing rendered, Keycloak keeps its dynamic hostname).
+
+Keycloak 26 (hostname v2) accepts KC_HOSTNAME_ADMIN only together with a full-URL KC_HOSTNAME. The public URL is
+known here (keycloak.externalUrl, else the ingress host), not in the keycloakx subchart's values, so the settings
+live in this ConfigMap and the subchart reads it through extraEnvFrom (values.base.yaml; optional).
+
+  KC_HOSTNAME                      the public Keycloak URL, including /auth
+  KC_HOSTNAME_ADMIN                keycloak.hostnameAdmin, e.g. http://localhost:8080/auth (the port-forward)
+  KC_HOSTNAME_BACKCHANNEL_DYNAMIC  true: in-cluster callers keep using http://keycloak-http/auth
+
+This is NOT an access control: Keycloak still answers /auth/admin on the public URL if a request reaches it (the
+Keycloak docs say so). The ingress allow-list (#930) and the NetworkPolicy (#933) keep it off the internet.
+The admin console logs in at the frontend URL: the master realm's frontendUrl attribute must be the admin URL too,
+see the README. Pods read this ConfigMap at start: restart the Keycloak StatefulSet after changing it.
+*/ -}}
+{{- $kc := default dict .Values.keycloak }}
+{{- $admin := trimSuffix "/" (default "" $kc.hostnameAdmin) }}
+{{- if and $kc.enabled $admin }}
+{{- $ingress := default dict .Values.ingress }}
+{{- $tls := default dict $ingress.tls }}
+{{- $public := "" }}
+{{- if $kc.externalUrl }}
+{{- $public = trimSuffix "/" $kc.externalUrl }}
+{{- else if and $ingress.enabled $ingress.host }}
+{{- $public = printf "%s://%s/auth" (ternary "https" "http" (default false $tls.enabled)) $ingress.host }}
+{{- end }}
+{{- if not $public }}
+{{- fail "keycloak.hostnameAdmin needs a full public URL for KC_HOSTNAME: set keycloak.externalUrl, or enable the ingress with a host (#933)." }}
+{{- end }}
+{{- $urlRe := "^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#\\s@]*)?$" }}
+{{- if not (regexMatch $urlRe (lower $admin)) }}
+{{- fail (printf "keycloak.hostnameAdmin must be a full http(s) URL with a DNS name or IPv4 host, no credentials, query or fragment (for example http://localhost:8080/auth), got %q (#933)." $admin) }}
+{{- end }}
+{{- if not (regexMatch $urlRe (lower $public)) }}
+{{- fail (printf "the public Keycloak URL %q (keycloak.externalUrl) must be a full http(s) URL with a DNS name or IPv4 host, no credentials, query or fragment, because it becomes KC_HOSTNAME (#933)." $public) }}
+{{- end }}
+{{- $relPath := trimSuffix "/" (default "" (dig "http" "relativePath" "" $kc)) }}
+{{- $adminPath := trimSuffix "/" (regexReplaceAll "^https?://[^/]+" (lower $admin) "") }}
+{{- if or (ne $adminPath (lower $relPath)) (regexMatch "(^|/)\\.\\.(/|$)" $adminPath) }}
+{{- fail (printf "keycloak.hostnameAdmin %q must end in the Keycloak relative path %q (keycloak.http.relativePath), for example http://localhost:8080%s (#933)." $admin $relPath $relPath) }}
+{{- end }}
+{{- $hostOf := "^https?://([^/:]+).*$" }}
+{{- $adminHost := regexReplaceAll $hostOf (lower $admin) "${1}" | trimSuffix "." }}
+{{- if eq (trimSuffix "/" (lower $admin)) (trimSuffix "/" (lower $public)) }}
+{{- fail (printf "keycloak.hostnameAdmin %q is the public Keycloak URL: the admin console would be served on the public hostname. Use an internal URL such as http://localhost:8080/auth (kubectl port-forward) (#933)." $admin) }}
+{{- end }}
+{{- $apiHost := default (printf "api.%s" $ingress.host) $ingress.apiHost }}
+{{- $eventsHost := default (printf "events.%s" $ingress.host) $ingress.eventsHost }}
+{{- $publicHosts := list (regexReplaceAll $hostOf (lower $public) "${1}") }}
+{{- if $ingress.host }}
+{{- $publicHosts = concat $publicHosts (list $ingress.host $apiHost $eventsHost) }}
+{{- end }}
+{{- range $h := $publicHosts }}
+{{- if eq (trimSuffix "." (lower $h)) $adminHost }}
+{{- fail (printf "keycloak.hostnameAdmin host %q is also a public host of this release (ingress host or keycloak.externalUrl): the admin console would be served on a public hostname (#933)." $adminHost) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: magnet-keycloak-hostname
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  KC_HOSTNAME: {{ $public | quote }}
+  KC_HOSTNAME_ADMIN: {{ $admin | quote }}
+  KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+{{- end }}
