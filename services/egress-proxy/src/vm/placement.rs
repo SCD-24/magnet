@@ -52,6 +52,12 @@ impl PlacementBackend for GuardCheck {
     }
 }
 
+/// Most placement checks one VM may have in flight at once. The shared pool
+/// ([`MAX_CONCURRENT_CHECKS`]) is for all VMs; without this share a guest that opens many
+/// connections naming random agents could take all of it and make other VMs' first connections
+/// lose their agent (#903). A VM past its share drops its own claims, as a full pool does.
+pub const MAX_CHECKS_PER_VM: usize = 8;
+
 /// User, agent and VM.
 type Key = (String, String, String);
 
@@ -60,6 +66,30 @@ pub struct PlacementGate {
     backend: Arc<dyn PlacementBackend>,
     cache: Mutex<HashMap<Key, (bool, Instant)>>,
     permits: Semaphore,
+    /// Checks in flight per VM id; an entry exists only while its count is above zero.
+    per_vm: Mutex<HashMap<String, usize>>,
+}
+
+/// One slot of a VM's share, given back on drop.
+struct VmSlot<'a> {
+    gate: &'a PlacementGate,
+    vm: &'a str,
+}
+
+impl Drop for VmSlot<'_> {
+    fn drop(&mut self) {
+        let mut per_vm = self
+            .gate
+            .per_vm
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(n) = per_vm.get_mut(self.vm) {
+            *n -= 1;
+            if *n == 0 {
+                per_vm.remove(self.vm);
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for PlacementGate {
@@ -76,7 +106,19 @@ impl PlacementGate {
             backend,
             cache: Mutex::new(HashMap::new()),
             permits: Semaphore::new(MAX_CONCURRENT_CHECKS),
+            per_vm: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// A slot of `vm`'s share of the checks, or `None` when the VM already has its share running.
+    fn take_vm_slot<'a>(&'a self, vm: &'a str) -> Option<VmSlot<'a>> {
+        let mut per_vm = self.per_vm.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = per_vm.entry(vm.to_owned()).or_insert(0);
+        if *n >= MAX_CHECKS_PER_VM {
+            return None;
+        }
+        *n += 1;
+        Some(VmSlot { gate: self, vm })
     }
 
     /// Whether the Guard confirms `agent` of `user` is placed on `vm`. False for a refusal and for
@@ -86,6 +128,10 @@ impl PlacementGate {
         if let Some(placed) = self.cached(&key) {
             return placed;
         }
+        let Some(_slot) = self.take_vm_slot(vm) else {
+            warn_failed(&key, REASON_VM_CAP);
+            return false;
+        };
         let Ok(_permit) = self.permits.try_acquire() else {
             warn_failed(&key, REASON_CAP);
             return false;
@@ -131,6 +177,8 @@ impl PlacementGate {
         }
     }
 }
+
+const REASON_VM_CAP: &str = "vm_check_cap";
 
 fn warn_failed(key: &Key, reason: &str) {
     tracing::warn!(

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use tonic::{Code, Status};
 
-use super::placement::{PlacementBackend, PlacementGate};
-use super::shadow::{CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES};
+use super::placement::{PlacementBackend, PlacementGate, MAX_CHECKS_PER_VM};
+use super::shadow::{CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -142,4 +142,63 @@ async fn the_cache_is_bounded() {
             .await
     );
     assert_eq!(fake.calls(), before + 1);
+}
+
+const _: () = assert!(MAX_CHECKS_PER_VM < MAX_CONCURRENT_CHECKS);
+
+/// Starts `n` checks for `vm` that stay in flight (the fake never answers).
+fn hang_checks(
+    gate: &Arc<PlacementGate>,
+    vm: &'static str,
+    n: usize,
+    tag: &str,
+) -> Vec<tokio::task::JoinHandle<bool>> {
+    (0..n)
+        .map(|i| {
+            let gate = gate.clone();
+            let agent = format!("{tag}{i}");
+            tokio::spawn(async move { gate.is_placed(USER, &agent, vm).await })
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_vm_cannot_take_the_shared_checks_of_the_others() {
+    const OTHER_VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
+    let fake = FakePlacement::new(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    let gate = fake.gate();
+    // A hostile guest opens far more checks than its share, all naming unknown agents.
+    let hostile = hang_checks(&gate, VM, MAX_CONCURRENT_CHECKS + 10, "x");
+    tokio::task::yield_now().await;
+    assert_eq!(
+        fake.calls(),
+        MAX_CHECKS_PER_VM,
+        "only its share reaches the Guard"
+    );
+    // Another VM's first connection is still asked and, once the Guard answers, confirmed.
+    *fake.hang.lock().unwrap() = false;
+    assert!(gate.is_placed(USER, AGENT, OTHER_VM).await);
+    for h in hostile {
+        let _ = h.await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vm_past_its_share_loses_the_claim_and_gets_slots_back_when_checks_end() {
+    let fake = FakePlacement::new(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    let gate = fake.gate();
+    let held = hang_checks(&gate, VM, MAX_CHECKS_PER_VM, "h");
+    tokio::task::yield_now().await;
+    assert!(
+        !gate.is_placed(USER, AGENT, VM).await,
+        "share used: claim dropped"
+    );
+    // The held checks time out and give their slots back; the next one is asked again.
+    for h in held {
+        assert!(!h.await.unwrap(), "timed out: dropped");
+    }
+    *fake.hang.lock().unwrap() = false;
+    assert!(gate.is_placed(USER, AGENT, VM).await);
 }
