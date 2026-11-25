@@ -41,6 +41,23 @@ describe('api', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('http://api/v1/threads/T1/events?after=E1');
   });
 
+  it('reads the latest history page and older pages by message count', async () => {
+    const created = { id: '01JDQ6Z0000000000000000001', type: 'task.created', payload: {} };
+    const latest = { events: [], prevBefore: '01JDQ6Z0000000000000000009', openTasks: [created] };
+    const older = { events: [created], prevBefore: null };
+    reply(200, latest);
+    reply(200, older);
+    reply(200, older);
+    await expect(api.getLatestThreadEvents('T1')).resolves.toEqual(latest);
+    await expect(api.getThreadEventsBefore('T1', 'E9', { messages: 30 })).resolves.toEqual(older);
+    await api.getLatestThreadEvents('T1', { messages: 5 });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://api/v1/threads/T1/events?latest=true',
+      'http://api/v1/threads/T1/events?before=E9&messages=30',
+      'http://api/v1/threads/T1/events?latest=true&messages=5',
+    ]);
+  });
+
   it('lists archived agents with include_archived', async () => {
     reply(200, { agents: [], nextPageToken: null });
     await api.listAgents({ includeArchived: true, pageToken: 'p' });

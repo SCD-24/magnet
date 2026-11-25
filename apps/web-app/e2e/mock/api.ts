@@ -41,6 +41,7 @@ import { handleTools } from './tools.js';
 import { handleAgentTemplates } from './agentTemplates.js';
 import { handleDevelopment, resetDevelopment } from './development.js';
 import { handleDevelopmentStandards } from './developmentStandards.js';
+import { historyBody } from './history.js';
 import { handlePlans, resetPlans } from './plans.js';
 import { handleKnowledge, handleKnowledgeControl, resetKnowledge } from './knowledge.js';
 import { handleSetups, resetSetups } from './setups.js';
@@ -124,7 +125,7 @@ function routes(url: URL): unknown {
   if (threads) return getAgentThreads(decodeURIComponent(threads[1] as string));
   const thread = THREAD_EVENTS.exec(pathname);
   if (thread) {
-    return { events: getThreadEvents(decodeURIComponent(thread[1] as string)), nextAfter: null };
+    return historyBody(getThreadEvents(decodeURIComponent(thread[1] as string)), url);
   }
   return undefined;
 }

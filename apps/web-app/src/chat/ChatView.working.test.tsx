@@ -27,12 +27,13 @@ function setup() {
   };
   const emit = (item: ThreadItem | ApiEvent): void =>
     act(() => subscribers.forEach((handlers) => handlers.onEvent(item)));
-  const getThreadEvents = jest.fn().mockImplementation(async (threadId: string) => ({
+  const getLatestThreadEvents = jest.fn().mockImplementation(async (threadId: string) => ({
     events: threadId === 'TH1' ? [MESSAGE] : [],
-    nextAfter: null,
+    prevBefore: null,
+    openTasks: [],
   }));
   const api = {
-    getThreadEvents,
+    getLatestThreadEvents,
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
@@ -47,7 +48,7 @@ function setup() {
       onUnauthorized={jest.fn()}
     />,
   );
-  return { emit, getThreadEvents, ...view };
+  return { emit, getLatestThreadEvents, ...view };
 }
 
 const created: ApiEvent = {
@@ -77,7 +78,7 @@ describe('ChatView working-for status', () => {
   });
 
   it('shows a status region in the header and View message opens the message', async () => {
-    const { emit, getThreadEvents } = setup();
+    const { emit, getLatestThreadEvents } = setup();
     await act(async () => undefined);
     fireEvent.click(screen.getByRole('button', { name: '@bolt' }));
     await act(async () => undefined);
@@ -87,12 +88,12 @@ describe('ChatView working-for status', () => {
       .getAllByRole('status')
       .find((el) => el.classList.contains('chat-working-region')) as HTMLElement;
     expect(status).toHaveTextContent('Working for @atlas');
-    const before = getThreadEvents.mock.calls.length;
+    const before = getLatestThreadEvents.mock.calls.length;
     await act(async () => {
       fireEvent.click(within(status).getByRole('button', { name: 'View message' }));
     });
-    expect(getThreadEvents.mock.calls.length).toBeGreaterThan(before);
-    expect(getThreadEvents).toHaveBeenLastCalledWith('TH1', expect.anything());
+    expect(getLatestThreadEvents.mock.calls.length).toBeGreaterThan(before);
+    expect(getLatestThreadEvents).toHaveBeenLastCalledWith('TH1');
   });
 
   it('has no header status while nobody works', async () => {

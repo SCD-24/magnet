@@ -59,7 +59,7 @@ test.describe('live tool progress', () => {
     );
     const history = pendingTurnHistory(app.threadId(), task, 'Run it');
     await page.route('**/v1/threads/*/events*', (route) =>
-      route.fulfill({ json: { events: history, nextAfter: null } }),
+      route.fulfill({ json: { events: history, prevBefore: null, openTasks: [] } }),
     );
     await page.reload();
     await expect(page.locator('.turn-user .turn-bubble')).toContainText('Run it');

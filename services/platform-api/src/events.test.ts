@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { listThreadEvents } from './events.js';
+import { listThreadEvents, listThreadPage } from './events.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -169,5 +169,122 @@ describe('listThreadEvents', () => {
     const { pool } = setup([{ ...row('J', 'policy.decision'), task_id: 'T', payload }]);
     const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
     expect(items).toEqual([expect.objectContaining({ id: 'J', type: 'policy.decision', payload })]);
+  });
+});
+
+/** What task-created.ts reads for `tasks`: the task.created among `rows`. */
+function createdOf(rows: Record<string, unknown>[], tasks: string[]) {
+  return rows
+    .filter((r) => r.type === 'task.created' && tasks.includes(r.task_id as string))
+    .map((r) => ({
+      id: r.id,
+      task_id: r.task_id,
+      thread_id: (r.payload as { threadId?: string }).threadId,
+    }));
+}
+
+/** A pool whose id functions answer `ids` / `openIds` and whose by-id read answers the requested `rows`. */
+function pageSetup(ids: string[], rows: Record<string, unknown>[], openIds: string[] = []) {
+  const calls: { text: string; values?: unknown[] }[] = [];
+  const answer = (text: string, values: unknown[] = []): Record<string, unknown>[] => {
+    if (text.includes('thread_event_ids')) return ids.map((id) => ({ id }));
+    if (text.includes('thread_open_task_ids')) return openIds.map((id) => ({ id }));
+    if (text.includes('unnest')) return createdOf(rows, values[0] as string[]);
+    if (!text.includes('event_log.event')) return [];
+    const wanted = values[1] as string[];
+    return rows.filter((r) => wanted.includes(r.id as string));
+  };
+  const client = {
+    query: (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      return Promise.resolve({ rows: answer(text, values), rowCount: 0 });
+    },
+    release: () => undefined,
+  };
+  const pool = { connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  return { pool, calls };
+}
+
+const PAGE_CAP = 500;
+
+describe('listThreadPage', () => {
+  // Newest first, as event_log.thread_event_ids answers; C is an agent.message candidate whose
+  // message row is not visible, so the by-id read leaves it out.
+  const ids = ['E', 'D', 'C', 'B', 'A'];
+  const rows = [
+    row('A', 'message.received'),
+    row('B', 'agent.reply'),
+    row('D', 'task.started'),
+    row('E', 'message.received'),
+  ];
+
+  it('returns every event from the n-th visible anchor to the cursor, oldest first', async () => {
+    const { pool, calls } = pageSetup(ids, rows);
+    const page = await listThreadPage(pool, USER, THREAD, 'F', 2);
+    expect(page).toEqual({ events: page.events, prevBefore: 'B', endedTasks: [] });
+    expect(page.events.map((i) => i.id)).toEqual(['B', 'D', 'E']);
+    const lookup = calls.find((c) => c.text.includes('thread_event_ids'));
+    expect(lookup?.values).toEqual([THREAD, 'F', PAGE_CAP]);
+    const read = calls.find((c) => c.text.includes('ANY($2::text[])'));
+    expect(read?.text).toContain('m.thread_id = $1');
+    expect(read?.text).toContain("m.kind = 'delegation' AND e.payload->>'senderThreadId' = $1");
+    expect(read?.values).toEqual([THREAD, ids]);
+  });
+
+  it('ends at the start of the thread with prevBefore null, never on a hidden id', async () => {
+    const all = await listThreadPage(pageSetup(ids, rows).pool, USER, THREAD, 'F', 5);
+    expect(all.events.map((i) => i.id)).toEqual(['A', 'B', 'D', 'E']);
+    expect(all.prevBefore).toBeNull();
+    const hiddenOnly = await listThreadPage(pageSetup(['C'], []).pool, USER, THREAD, 'D', 1);
+    expect(hiddenOnly).toEqual({ events: [], prevBefore: null, endedTasks: [] });
+  });
+
+  it('keeps going below a full page of ids, even when none of them is shown', async () => {
+    const full = Array.from({ length: PAGE_CAP }, (_, i) => String(PAGE_CAP - i).padStart(4, '0'));
+    const page = await listThreadPage(pageSetup(full, []).pool, USER, THREAD, 'Z', 1);
+    expect(page).toEqual({ events: [], prevBefore: '0001', endedTasks: [] });
+  });
+
+  it('lists the open tasks older than the latest page, and only on the latest page', async () => {
+    const task = { ...row('0', 'task.created'), task_id: 'T' };
+    const { pool, calls } = pageSetup(ids, [...rows, task], ['0']);
+    const latest = await listThreadPage(pool, USER, THREAD, null, 1);
+    expect(latest.events.map((i) => i.id)).toEqual(['E']);
+    expect(latest.openTasks?.map((t) => t.id)).toEqual(['0']);
+    const open = calls.find((c) => c.text.includes('thread_open_task_ids'));
+    expect(open?.values).toEqual([THREAD, 'E', PAGE_CAP]);
+    const older = await listThreadPage(pageSetup(ids, rows, ['0']).pool, USER, THREAD, 'E', 1);
+    expect(older).not.toHaveProperty('openTasks');
+  });
+
+  it('adds the task.created, older than the page, of each task the page ends; on every page', async () => {
+    const task = (id: string, type: string, taskId: string, threadId = THREAD) => ({
+      ...row(id, type),
+      task_id: taskId,
+      payload: { threadId, taskId },
+    });
+    // F fails in the page but began before it; G ends before it (only its feedback is in the
+    // page); H began in the page; K is another thread's task.
+    const all = [
+      task('1', 'task.created', 'F'),
+      task('2', 'task.created', 'G'),
+      task('3', 'task.completed', 'G'),
+      task('4', 'task.created', 'K', 'OTHER'),
+      row('A', 'message.received'),
+      task('B', 'task.created', 'H'),
+      task('C', 'task.feedback', 'G'),
+      task('D', 'task.failed', 'F'),
+      task('E', 'task.completed', 'H'),
+      task('G', 'task.cancelled', 'K'),
+    ];
+    const ids = ['G', 'E', 'D', 'C', 'B', 'A'];
+    for (const before of [null, 'Z']) {
+      const { pool, calls } = pageSetup(ids, all);
+      const page = await listThreadPage(pool, USER, THREAD, before, 1);
+      expect(page.events.map((i) => i.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'G']);
+      expect(page.endedTasks.map((t) => t.id)).toEqual(['1']);
+      const lookup = calls.find((c) => c.text.includes('unnest'));
+      expect(new Set(lookup?.values?.[0] as string[])).toEqual(new Set(['F', 'H', 'K']));
+    }
   });
 });

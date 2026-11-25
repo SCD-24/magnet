@@ -5,6 +5,8 @@ import { AGENT_A_ID, AGENT_B_ID, FIXED_TIME, fixtureId } from './ids.js';
 const EXPIRES_IN_MINUTES = 45;
 const FIXTURES = ['history-item.json', 'history-item-hostile.json'];
 const MS_PER_MINUTE = 60_000;
+/** History ids each exchange (a message and its reply) takes. */
+const IDS_PER_PAIR = 2;
 
 /** One seeded agent message: a fixture file with fields overridden (thread_id optional). */
 export type SeededAgentMessage = {
@@ -31,9 +33,14 @@ export function replyTextFor(text: string): string {
   return `Echo: ${text}`;
 }
 
+/** Id of the nth persisted message (1-based); history ids ascend in time. */
+function persistedSentId(n: number): string {
+  return fixtureId('msg', IDS_PER_PAIR * n - 1);
+}
+
 /** Id of the persisted agent reply to the nth persisted message (1-based). */
 export function persistedReplyId(n: number): string {
-  return fixtureId('reply', n);
+  return fixtureId('msg', IDS_PER_PAIR * n);
 }
 
 function isMessageBody(
@@ -84,7 +91,7 @@ export function getAgentThreads(agentId: string): { threads: unknown[] } {
     threads: [
       {
         thread_id: last.threadId,
-        last_event_id: fixtureId('sent', index),
+        last_event_id: persistedSentId(index),
         last_activity_at: FIXED_TIME,
       },
     ],
@@ -98,7 +105,7 @@ function persistedEvents(threadId: string): unknown[] {
     const files = message.attachments ? { attachments: message.attachments } : {};
     return [
       {
-        id: fixtureId('sent', i + 1),
+        id: persistedSentId(i + 1),
         type: 'message.received',
         occurred_at: FIXED_TIME,
         payload: { ...payload, ...files, text: message.text, targetAgentId: message.agentId },
@@ -171,6 +178,11 @@ const LONG_DAYS_BACK = 2;
 const PAIRS_PER_DAY = 7;
 const REPLY_DELAY_MS = 20_000;
 
+/** Id of the nth long-thread question (0) or answer (1); history ids ascend in time. */
+function longId(n: number, part: 0 | 1): string {
+  return fixtureId('long', IDS_PER_PAIR * n + part);
+}
+
 /** One question and its answer; the answer comes REPLY_DELAY_MS after the question. */
 function longPair(threadId: string, n: number, askedAt: number): unknown[] {
   const payload = { threadId, agentId: AGENT_A_ID };
@@ -179,13 +191,13 @@ function longPair(threadId: string, n: number, askedAt: number): unknown[] {
   const answer = `Answer ${label}: the rollout is on track.\n\nStage ${label} finished and the checks are green.`;
   return [
     {
-      id: fixtureId('lasked', n),
+      id: longId(n, 0),
       type: 'message.received',
       occurred_at: new Date(askedAt).toISOString(),
       payload: { ...asked, targetAgentId: AGENT_A_ID },
     },
     {
-      id: fixtureId('lreply', n),
+      id: longId(n, 1),
       type: 'agent.reply',
       occurred_at: new Date(askedAt + REPLY_DELAY_MS).toISOString(),
       payload: { ...payload, text: answer, taskId: `long-task-${label}` },
@@ -208,7 +220,7 @@ function longThreadEvents(threadId: string): unknown[] {
 }
 
 function longThreadList(): { threads: unknown[] } {
-  const last = fixtureId('lreply', LONG_PAIRS);
+  const last = longId(LONG_PAIRS, 1);
   return {
     threads: [{ thread_id: LONG_THREAD_ID, last_event_id: last, last_activity_at: FIXED_TIME }],
   };
@@ -234,7 +246,7 @@ function fullThreadEvents(threadId: string): unknown[] {
     reply('full-reply-2', REPLY_AT, 'Both steps passed on the first run.'),
     {
       type: 'agent_message',
-      id: 'full-message-1',
+      id: 'full-reply-3-message',
       thread_id: threadId,
       sender_thread_id: fixtureId('sendthrd', 1),
       sender_agent_id: AGENT_B_ID,

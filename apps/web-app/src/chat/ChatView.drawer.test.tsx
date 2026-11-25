@@ -17,7 +17,9 @@ function stubMatchMedia(matches: boolean): void {
 async function renderChat() {
   const api = {
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),

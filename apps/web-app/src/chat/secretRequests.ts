@@ -20,14 +20,22 @@ export const SECRET_THROTTLE_MS = 1_000;
 const UNKNOWN_AGENT = 'An agent';
 
 /**
- * The secrets a thread's agents asked for. Filtering here, not when the list arrives, means a row
- * read before its task.created (or before the history loaded) shows as soon as the task is known.
+ * The secrets a thread's agents asked for: a row whose task the thread knows, or whose threadId
+ * (the server's, from the task's task.created) is this thread, so a request of a task older than
+ * the loaded history still shows. Filtering here, not when the list arrives, means a row read
+ * before its task.created (or before the history loaded) shows as soon as the task is known.
  * @param rows - the pending secrets of the user.
  * @param tasks - ids of the thread's tasks.
+ * @param threadId - the thread or room; undefined until it is known.
  * @returns the rows of this thread.
  */
-export function secretsOfThread(rows: SecretSummary[], tasks: string[]): SecretSummary[] {
-  return rows.filter((row) => row.taskId !== null && tasks.includes(row.taskId));
+export function secretsOfThread(
+  rows: SecretSummary[],
+  tasks: string[],
+  threadId?: string,
+): SecretSummary[] {
+  const mine = (row: SecretSummary): boolean => threadId !== undefined && row.threadId === threadId;
+  return rows.filter((row) => row.taskId !== null && (tasks.includes(row.taskId) || mine(row)));
 }
 
 /**
@@ -163,31 +171,28 @@ export interface SecretRequests {
  * @param secrets - secrets client.
  * @param state - the thread's chat state.
  * @param onUnauthorized - called when the session ended.
+ * @param threadId - the thread or room; undefined until it is known.
  * @returns the rows to show and how to change them.
  */
 export function useSecretRequests(
   secrets: SecretsApi,
   state: ChatState,
   onUnauthorized: () => void,
+  threadId?: string,
 ): SecretRequests {
   const { rows, setRows, refresh } = useSecretList(secrets, onUnauthorized);
   const [saved, setSaved] = useState<SecretSummary[]>([]);
   useRefreshSchedule(state, refresh);
-  const leave = (id: string): void => {
+  const leave = (id: string, keep: (held: SecretSummary[]) => SecretSummary[]): void => {
+    setSaved(keep);
     setRows((current) => current.filter((row) => row.id !== id));
     refresh();
   };
   return {
-    requests: secretsOfThread(withoutSaved(rows, saved), state.tasks),
+    requests: secretsOfThread(withoutSaved(rows, saved), state.tasks, threadId),
     saved,
-    markSaved: (row) => {
-      setSaved((current) => [...current, row]);
-      leave(row.id);
-    },
-    forget: (id) => {
-      setSaved((current) => current.filter((row) => row.id !== id));
-      leave(id);
-    },
+    markSaved: (row) => leave(row.id, (current) => [...current, row]),
+    forget: (id) => leave(id, (current) => current.filter((row) => row.id !== id)),
   };
 }
 

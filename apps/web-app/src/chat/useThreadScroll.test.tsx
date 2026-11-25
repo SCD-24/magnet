@@ -232,6 +232,67 @@ describe('useThreadScroll', () => {
     });
   });
 
+  describe('while older history loads', () => {
+    const own = entry('u', { counts: false, own: true });
+
+    function loadingOlder(entries: ScrollEntry[], top = 100) {
+      const view = render(<Harness {...BASE} entries={entries} />);
+      scrollTo_(top);
+      view.rerender(<Harness {...BASE} entries={entries} olderLoading />);
+      scrollTo.mockClear();
+      return view;
+    }
+
+    it('ignores entries that appear above the known ones, own turns included', () => {
+      const { rerender } = loadingOlder([entry('b')]);
+      rerender(<Harness {...BASE} entries={[own, entry('a'), entry('b')]} />);
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(unread()).toBe('0');
+    });
+
+    it('still counts a live entry that arrives in the same render', () => {
+      const { rerender } = loadingOlder([entry('b')]);
+      rerender(<Harness {...BASE} entries={[entry('a'), entry('b'), entry('c')]} />);
+      expect(unread()).toBe('1');
+    });
+
+    it('keeps following a live entry while pinned', () => {
+      const { rerender } = loadingOlder([entry('b')], bottom);
+      rerender(<Harness {...BASE} entries={[entry('a'), entry('b'), entry('c')]} />);
+      expect(lastScroll().behavior).toBe('smooth');
+    });
+
+    it('counts a new approval card but not an older entry placed before a card', () => {
+      const card = entry('approval:1', { card: true });
+      const next = entry('approval:2', { card: true });
+      const { rerender } = loadingOlder([entry('b'), card]);
+      rerender(<Harness {...BASE} entries={[entry('a'), entry('b'), card, next]} />);
+      expect(unread()).toBe('1');
+    });
+
+    it('knows an entry by any id it holds, such as a chain given an older first message', () => {
+      const { rerender } = loadingOlder([entry('reply')]);
+      rerender(<Harness {...BASE} entries={[entry('root', { also: ['reply'] })]} />);
+      expect(unread()).toBe('0');
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it('lands at the bottom when nothing was shown before and the view is pinned', () => {
+      const view = render(<Harness {...BASE} entries={[]} olderLoading />);
+      scrollTo_(bottom);
+      scrollTo.mockClear();
+      view.rerender(<Harness {...BASE} entries={[entry('a')]} />);
+      expect(lastScroll().behavior).toBe('auto');
+    });
+
+    it('counts again once the older page has landed', () => {
+      const { rerender } = loadingOlder([entry('b')]);
+      rerender(<Harness {...BASE} entries={[entry('a'), entry('b')]} />);
+      rerender(<Harness {...BASE} entries={[entry('z'), entry('a'), entry('b')]} />);
+      expect(unread()).toBe('1');
+    });
+  });
+
   describe('reduced motion', () => {
     it('scrolls with behavior auto', () => {
       window.matchMedia = jest.fn().mockReturnValue({ matches: true }) as never;

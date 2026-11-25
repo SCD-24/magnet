@@ -363,6 +363,7 @@ describe('routes', () => {
     expect((await get('/v1/threads/nope/events')).status).toBe(400);
     expect((await get(`/v1/threads/${ulid()}/events?after=x`)).status).toBe(400);
     expect((await get(`/v1/threads/${ulid()}/events?limit=0`)).status).toBe(400);
+    expect((await get(`/v1/threads/${ulid()}/events?before=x`)).status).toBe(400);
   });
 
   it('validates agent thread list params', async () => {

@@ -10,7 +10,7 @@ const BAD = { name: 'Bad answer' };
 function setup(extra: Partial<Api> = {}) {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
-    getThreadEvents: jest.fn(),
+    getLatestThreadEvents: jest.fn(),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),

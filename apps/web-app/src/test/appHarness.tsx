@@ -3,6 +3,7 @@ import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
 import { App } from '../App';
 import type { AgentTemplateItem } from '../agentsPage/agentTemplatesApi';
+import { NO_HISTORY } from './appApi-harness';
 
 /** The built-in agent definitions as GET /v1/me/agent-templates lists them with no overrides. */
 export const BUILTIN_TEMPLATES: AgentTemplateItem[] = BUILTIN_AGENT_TEMPLATES.map((t) => ({
@@ -74,7 +75,7 @@ export function baseAppApi<T extends object = Record<never, never>>(overrides: T
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null }),
     listAgents: jest.fn().mockResolvedValue({ agents: [], nextPageToken: null }),
     listModels: jest.fn().mockResolvedValue({ models: [] }),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest.fn().mockResolvedValue(NO_HISTORY),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),

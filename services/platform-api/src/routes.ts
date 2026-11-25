@@ -41,12 +41,13 @@ import { handleComputer, isComputerRoute } from './computer.js';
 import { handleComputerOwnDelete } from './computer-own.js';
 import { handleComputerPackages, isComputerPackagesRoute } from './computer-packages.js';
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
-import { listThreadEvents } from './events.js';
+import { listThreadEvents, listThreadPage } from './events.js';
 import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleDecisionProviders, isDecisionProvidersRoute } from './decision-providers.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 import { parseLimit } from './paging.js';
+import { parseHistoryPaging } from './thread-paging.js';
 import { dispatchUserSettings, isFeatureRoute, isUserSettingsRoute } from './route-match.js';
 import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
@@ -84,6 +85,13 @@ async function threadEvents(
   const limit = parseLimit(q.get('limit'));
   const after = q.get('after');
   if (!ULID.test(threadId)) return badRequest(res, 'invalid_thread_id');
+  const history = parseHistoryPaging(q);
+  if (typeof history === 'string') return badRequest(res, history);
+  if (history !== null) {
+    const { before, messages } = history;
+    const page = await listThreadPage(deps.pool, c.userId, threadId, before, messages);
+    return sendJson(res, HTTP_OK, page);
+  }
   if (after !== null && !ULID.test(after)) return badRequest(res, 'invalid_after');
   if (limit === undefined) return badRequest(res, 'invalid_limit');
   const events = await listThreadEvents(deps.pool, c.userId, threadId, after, limit);

@@ -7,7 +7,9 @@ const RESUME = { approvalId: 'AP1', threadId: 'TH1', agentId: 'A1' };
 
 function makeApi() {
   return {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
@@ -72,7 +74,7 @@ describe('ChatView failed send', () => {
 describe('ChatView history states', () => {
   it('shows a loading state while history is pending, without the empty state', async () => {
     const api = makeApi();
-    api.getThreadEvents.mockReturnValue(new Promise(() => undefined));
+    api.getLatestThreadEvents.mockReturnValue(new Promise(() => undefined));
     await renderChat(api, RESUME);
     expect(screen.getByText('Loading messages…')).toBeInTheDocument();
     expect(screen.queryByText('@atlas is ready')).not.toBeInTheDocument();
@@ -82,9 +84,10 @@ describe('ChatView history states', () => {
   it('shows an error with Retry that loads the events', async () => {
     const api = makeApi();
     const reply = { threadId: 'TH1', agentId: 'A1', text: 'old reply' };
-    api.getThreadEvents.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({
+    api.getLatestThreadEvents.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({
       events: [{ id: 'R1', type: 'agent.reply', payload: reply }],
-      nextAfter: null,
+      prevBefore: null,
+      openTasks: [],
     });
     await renderChat(api, RESUME);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load this conversation.');

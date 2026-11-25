@@ -15,7 +15,9 @@ interface RenderOptions {
 
 function makeApi() {
   return {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockImplementation(async (agentId: string) => ({
       threads:
         agentId === 'A1'
@@ -83,7 +85,7 @@ describe('ChatView focusComposer', () => {
 describe('ChatView approval thread of another agent', () => {
   it('opens atlas on the approval thread it is linked to', async () => {
     const api = await renderChat({ focus: APPROVAL });
-    expect(api.getThreadEvents).toHaveBeenCalledWith('T-APPROVAL', expect.anything());
+    expect(api.getLatestThreadEvents).toHaveBeenCalledWith('T-APPROVAL');
   });
 
   it.each([
@@ -91,10 +93,10 @@ describe('ChatView approval thread of another agent', () => {
     ['resume', { resume: APPROVAL }],
   ])('does not send a click on bolt into atlas approval thread (%s link)', async (_kind, link) => {
     const api = await renderChat(link);
-    api.getThreadEvents.mockClear();
+    api.getLatestThreadEvents.mockClear();
     await clickAgent('@bolt');
     expect(api.listAgentThreads).toHaveBeenCalledWith('A2', { limit: 1 });
-    expect(api.getThreadEvents).not.toHaveBeenCalledWith('T-APPROVAL', expect.anything());
+    expect(api.getLatestThreadEvents).not.toHaveBeenCalledWith('T-APPROVAL');
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hi' } });
     await act(async () => {
       fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter' });
@@ -108,10 +110,10 @@ describe('ChatView approval thread of another agent', () => {
   it('re-selecting atlas after bolt opens its own latest thread, not the approval thread', async () => {
     const api = await renderChat({ focus: APPROVAL });
     await clickAgent('@bolt');
-    api.getThreadEvents.mockClear();
+    api.getLatestThreadEvents.mockClear();
     await clickAgent('@atlas');
     expect(api.listAgentThreads).toHaveBeenCalledWith('A1', { limit: 1 });
-    expect(api.getThreadEvents).toHaveBeenCalledWith('TH-ATLAS', expect.anything());
-    expect(api.getThreadEvents).not.toHaveBeenCalledWith('T-APPROVAL', expect.anything());
+    expect(api.getLatestThreadEvents).toHaveBeenCalledWith('TH-ATLAS');
+    expect(api.getLatestThreadEvents).not.toHaveBeenCalledWith('T-APPROVAL');
   });
 });

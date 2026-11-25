@@ -196,6 +196,17 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/agents/:id/handle` | Change an agent's handle |
 <!-- generated:end comp:platform-api -->
 
+### Thread history pages (`GET /v1/threads/:id/events`)
+
+Besides `after` / `limit` (forward paging, `{events, nextAfter}`), the route reads history newest page first:
+
+- `?latest=true&messages=<n>` → `{events, prevBefore, openTasks, endedTasks}`; `?before=<ULID>&messages=<n>` → `{events, prevBefore, endedTasks}`. `messages` is 1..100, default 30.
+- A page ends just before `before` (or at the newest event) and starts at the `n`-th newest message (`message.received`, `agent.reply`, or an agent message shown in the thread). `events` holds every thread item in between, in ascending id order, with the same item shapes as forward paging, at most 500 events (then the page is shorter).
+- `prevBefore` (string or null) is the `before` of the next older page; null only at the start of the thread. A page can be empty while `prevBefore` is set: keep paging until it is null.
+- `openTasks` (latest page only): the `task.created` events, older than the page, of the thread's tasks not yet completed, failed or cancelled.
+- `endedTasks` (every page): the `task.created` events, older than the page, of the thread's tasks whose `task.completed`, `task.failed` or `task.cancelled` is in `events`. Apply them before `events` so a failure or stop finds its task; they are not page items (a later page or `after` read returns them again as items).
+- 400 `invalid_latest`, `invalid_before`, `invalid_messages`, or `mixed_cursors` (`latest` with `before`, either with `after` or `limit`, or `messages` alone).
+
 ### Agent spend budget
 
 `GET /v1/agents/:id/budget` returns the agent's budget with the limits in force. The top-level `daily_usd_micros` / `monthly_usd_micros` are only the agent's own saved limits (`null` for a never-saved budget, which does not mean unlimited); `effective` is what is enforced. `source` says where those limits come from: `agent` (the agent's own saved budget), `user_default` (the caller's default), `deployment_default` (the deployment's `AGENT_DEFAULT_*_BUDGET_USD_MICROS` fail-safe) or `none` (no limit). `effective` = `{daily_usd_micros, monthly_usd_micros}` holds the limits in force (`null` = no limit for that period). `spent_today_usd_micros` and `spent_month_usd_micros` are the spend in `timezone`.

@@ -239,12 +239,14 @@ export interface SecretRequestsProps {
   agents: Agent[];
   /** The thread's chat state: its tasks select the cards, its changes read the list again. */
   state: ChatState;
+  /** The thread or room: also selects the cards of tasks older than the loaded history. */
+  threadId?: string | undefined;
   onUnauthorized: () => void;
 }
 
 function SecretRequestList(props: SecretRequestsProps & { secrets: SecretsApi }) {
-  const { secrets, agents, state, onUnauthorized } = props;
-  const control = useSecretRequests(secrets, state, onUnauthorized);
+  const { secrets, agents, state, onUnauthorized, threadId } = props;
+  const control = useSecretRequests(secrets, state, onUnauthorized, threadId);
   const nameOf = (row: SecretSummary): string => secretAgentName(agents, row.requestedByAgent);
   const shared = { secrets, control, agents, onUnauthorized };
   return (

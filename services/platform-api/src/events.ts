@@ -1,6 +1,7 @@
 import type { AgentMessageItem } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
+import { taskCreatedOf } from './task-created.js';
 
 /** Event type of an agent-to-agent message; its text lives only in runtime.agent_message. */
 const AGENT_MESSAGE_EVENT = 'agent.message';
@@ -177,16 +178,24 @@ export async function listEventsAfter(
   return { items: res.rows.flatMap((r) => toThreadItem(r) ?? []), truncated: false };
 }
 
+/**
+ * The one JS-side thread filter for agent messages: an agent.message event belongs to thread $1
+ * only when its runtime.agent_message row is visible and is either the thread's own message or a
+ * delegation the thread sent (payload senderThreadId). event_log.thread_event_ids cannot see that
+ * table, so the history pages re-apply this to its agent.message candidates.
+ */
+const VISIBLE_AGENT_MESSAGE = `(e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND (
+        (e.payload->>'threadId' = $1 AND m.thread_id = $1)
+        OR (m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)))`;
+
 const THREAD_EVENTS_SQL = `${JOINED_SELECT}
   WHERE (
       (e.payload->>'threadId' = $1 AND (
         e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}',
           '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}')
         OR e.type LIKE 'task.%'
-        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
       ))
-      OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL
-        AND m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)
+      OR ${VISIBLE_AGENT_MESSAGE}
       OR (e.type = '${POLICY_DECISION_EVENT}' AND e.payload->>'outcome' = 'block'
         AND e.payload->>'stage' = 'judge' AND e.task_id IN (SELECT t.task_id FROM event_log.event t
           WHERE t.type = 'task.created' AND t.payload->>'threadId' = $1))
@@ -218,4 +227,124 @@ export async function listThreadEvents(
     c.query<JoinedRow>(THREAD_EVENTS_SQL, [threadId, after, limit]),
   );
   return res.rows.flatMap((r) => toThreadItem(r) ?? []);
+}
+
+/** Most ids one history page reads: the cap of event_log.thread_event_ids. */
+const MAX_PAGE_EVENTS = 500;
+
+/** Event types that end a task (task-status.ts's finished test). */
+const TASK_END_EVENTS = new Set(['task.completed', 'task.failed', 'task.cancelled']);
+
+/** Event types a history page counts as messages (an agent.message only when shown). */
+const MESSAGE_ANCHOR_EVENTS = new Set(['message.received', 'agent.reply', AGENT_MESSAGE_EVENT]);
+
+const THREAD_EVENT_IDS_SQL = 'SELECT id FROM event_log.thread_event_ids($1, $2, $3)';
+const THREAD_OPEN_TASK_IDS_SQL = 'SELECT id FROM event_log.thread_open_task_ids($1, $2, $3)';
+
+/** Read thread rows by id; row-level security decides content, agent messages are re-checked. */
+const THREAD_ROWS_BY_ID_SQL = `${JOINED_SELECT}
+  WHERE e.id = ANY($2::text[])
+    AND (e.type <> '${AGENT_MESSAGE_EVENT}' OR ${VISIBLE_AGENT_MESSAGE})
+  ORDER BY e.id`;
+
+/** Result of {@link listThreadPage}. */
+export interface ThreadPage {
+  /** Visible items in event-id order, from the page's first message to its cursor. */
+  events: ThreadItem[];
+  /** Exclusive cursor of the next older page (send as `before`); null at the start of the thread. */
+  prevBefore: string | null;
+  /** Latest page only: task.created events, older than the page, of the thread's unfinished tasks. */
+  openTasks?: EventRow[];
+  /**
+   * task.created events, older than the page, of the thread's tasks that end in it (a
+   * task.completed, task.failed or task.cancelled event in `events`), so a client that applies
+   * them first knows the task its failure or stop belongs to. Never in `events`.
+   */
+  endedTasks: EventRow[];
+}
+
+/** Ids from one of the id-only lookup functions, newest first. */
+async function lookupIds(
+  c: pg.PoolClient,
+  sql: string,
+  threadId: string,
+  before: string | null,
+): Promise<string[]> {
+  const res = await c.query<{ id: string }>(sql, [threadId, before, MAX_PAGE_EVENTS]);
+  return res.rows.map((r) => r.id);
+}
+
+/** The visible thread rows of `ids`, in event-id order. */
+async function readThreadRows(
+  c: pg.PoolClient,
+  threadId: string,
+  ids: string[],
+): Promise<JoinedRow[]> {
+  if (ids.length === 0) return [];
+  return (await c.query<JoinedRow>(THREAD_ROWS_BY_ID_SQL, [threadId, ids])).rows;
+}
+
+/** The task.created rows, before `start` and of this thread, of the tasks `rows` end. */
+async function readEndedTasks(
+  c: pg.PoolClient,
+  threadId: string,
+  rows: JoinedRow[],
+  start: string,
+): Promise<EventRow[]> {
+  const ended = rows.filter((r) => TASK_END_EVENTS.has(r.type)).flatMap((r) => r.task_id ?? []);
+  const created = await taskCreatedOf(c, ended);
+  const ids = created.filter((t) => t.thread_id === threadId && t.id < start).map((t) => t.id);
+  return (await readThreadRows(c, threadId, ids)).map(toEventRow);
+}
+
+/**
+ * The first id of a page: walking the raw ids newest to oldest, the id of the `messages`-th
+ * shown message, else the oldest raw id (undefined when there is none). Hidden ids are walked
+ * past but never counted.
+ */
+function pageStart(ids: string[], rows: JoinedRow[], messages: number): string | undefined {
+  const anchors = new Set(
+    rows.filter((r) => MESSAGE_ANCHOR_EVENTS.has(r.type) && toThreadItem(r)).map((r) => r.id),
+  );
+  let seen = 0;
+  for (const id of ids) {
+    if (anchors.has(id)) seen += 1;
+    if (seen === messages) return id;
+  }
+  return ids[ids.length - 1];
+}
+
+/**
+ * Read one page of a thread's history, newest page first: every item from the `messages`-th
+ * newest message (message.received, agent.reply, shown agent.message) before `before` (null: the
+ * newest) up to the cursor, at most 500 events, under the user's RLS context. The thread filter is
+ * event_log.thread_event_ids'; agent messages are re-checked with {@link VISIBLE_AGENT_MESSAGE}.
+ * `prevBefore` comes from the raw ids, so ids that are not shown never end paging early. Every
+ * page adds `endedTasks`, read by task id with row-level security (task-created.ts).
+ * @param pool - connection pool.
+ * @param userId - tenant ULID.
+ * @param threadId - thread or room ULID.
+ * @param before - exclusive id cursor, or null for the latest page (which also lists open tasks).
+ * @param messages - messages per page.
+ */
+export async function listThreadPage(
+  pool: pg.Pool,
+  userId: string,
+  threadId: string,
+  before: string | null,
+  messages: number,
+): Promise<ThreadPage> {
+  return withUserContext(pool, userId, async (c) => {
+    const ids = await lookupIds(c, THREAD_EVENT_IDS_SQL, threadId, before);
+    const rows = await readThreadRows(c, threadId, ids);
+    const start = pageStart(ids, rows, messages) ?? '';
+    const shown = rows.filter((r) => r.id >= start);
+    const events = shown.flatMap((r) => toThreadItem(r) ?? []);
+    const atStart = start === ids[ids.length - 1] && ids.length < MAX_PAGE_EVENTS;
+    const endedTasks = await readEndedTasks(c, threadId, shown, start);
+    const page = { events, prevBefore: start === '' || atStart ? null : start, endedTasks };
+    if (before !== null) return page;
+    const open = start === '' ? [] : await lookupIds(c, THREAD_OPEN_TASK_IDS_SQL, threadId, start);
+    return { ...page, openTasks: (await readThreadRows(c, threadId, open)).map(toEventRow) };
+  });
 }

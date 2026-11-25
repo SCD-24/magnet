@@ -16,7 +16,9 @@ function setup(room: { id: string } | undefined) {
   const handlers: { current?: StreamHandlers } = {};
   const postMessage = jest.fn().mockResolvedValue(undefined);
   const api = {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage,

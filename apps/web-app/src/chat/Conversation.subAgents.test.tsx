@@ -81,7 +81,9 @@ function setup(history?: ThreadItem[], listed: SubAgentsResponse = { sub_agents:
   const handlers: { current?: StreamHandlers } = {};
   const load = jest.fn().mockResolvedValue(listed);
   const api = {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: history ?? [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: history ?? [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),

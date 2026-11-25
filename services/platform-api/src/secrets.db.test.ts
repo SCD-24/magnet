@@ -104,6 +104,33 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(list.map((s) => SecretSummary.parse(s).name)).toEqual(['mine']);
   });
 
+  it("lists each row with its task's thread, also for a task long finished", async () => {
+    const [task, thread, other] = [ulid(), ulid(), ulid()];
+    const created = `INSERT INTO event_log.event (id, task_id, type, payload, occurred_at, user_id, source, trust)
+      VALUES ($1, $2, 'task.created', $3, now(), $4, 'agent-runtime', 'system')`;
+    for (const [user, threadId] of [
+      [userB, other],
+      [userA, thread],
+    ] as const) {
+      const payload = JSON.stringify({ taskId: task, threadId });
+      await withUserContext(admin, user, (c) => c.query(created, [ulid(), task, payload, user]));
+    }
+    const input = {
+      userId: userA,
+      name: 'asked',
+      host: 'a.example.com',
+      scheme: 'bearer' as const,
+    };
+    await withUserContext(admin, userA, (c) => insertSecretRequest(c, { ...input, taskId: task }));
+    await seedPending(userA, 'untasked', 'u.example.com');
+    const list = (await (await call('GET', '/v1/secrets?status=pending')).json()) as unknown[];
+    const rows = list.map((s) => SecretSummary.parse(s));
+    expect(rows.map((r) => [r.name, r.threadId])).toEqual([
+      ['asked', thread],
+      ['untasked', null],
+    ]);
+  });
+
   it('creates a set row with the value only in the gateway call', async () => {
     const res = await call('POST', '/v1/secrets', CREATE);
     expect(res.status).toBe(HTTP_CREATED);

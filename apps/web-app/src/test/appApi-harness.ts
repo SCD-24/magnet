@@ -11,6 +11,9 @@ export const NO_BUDGET = {
   ...{ estimated_today_usd_micros: 0, estimated_month_usd_micros: 0, cost_complete: true },
 };
 
+/** A thread with no history: the latest page of GET /v1/threads/:id/events is empty. */
+export const NO_HISTORY = { events: [], prevBefore: null, openTasks: [] };
+
 /** A default never saved, with no deployment default. */
 const NO_BUDGET_DEFAULT = { ...NO_LIMITS, version: 0, saved: false, deployment: NO_LIMITS };
 
@@ -25,6 +28,8 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId }),
     listAgents: jest.fn().mockResolvedValue({ agents, nextPageToken: null }),
     getThreadEvents: jest.fn(),
+    getLatestThreadEvents: jest.fn().mockResolvedValue(NO_HISTORY),
+    getThreadEventsBefore: jest.fn().mockResolvedValue({ events: [], prevBefore: null }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),

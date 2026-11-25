@@ -20,12 +20,13 @@ const ITEM = {
 
 async function renderOpenChat(item: object) {
   Element.prototype.scrollIntoView = jest.fn();
-  const getThreadEvents = jest.fn().mockImplementation(async (threadId: string) => ({
+  const getLatestThreadEvents = jest.fn().mockImplementation(async (threadId: string) => ({
     events: threadId === 'TH1' ? [item] : [],
-    nextAfter: null,
+    prevBefore: null,
+    openTasks: [],
   }));
   const api = {
-    getThreadEvents,
+    getLatestThreadEvents,
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
@@ -43,7 +44,7 @@ async function renderOpenChat(item: object) {
       />,
     );
   });
-  return getThreadEvents;
+  return getLatestThreadEvents;
 }
 
 const fetchesOf = (mock: jest.Mock, threadId: string): number =>
@@ -56,12 +57,12 @@ describe('ChatView agent message card link (#464)', () => {
   });
 
   it("opens the sender's thread and leaves the open conversation alone", async () => {
-    const getThreadEvents = await renderOpenChat({ ...ITEM, sender_thread_id: 'TH2' });
+    const getLatestThreadEvents = await renderOpenChat({ ...ITEM, sender_thread_id: 'TH2' });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: "View @bolt's chat" }));
     });
     expect(screen.getByLabelText('Conversation with @bolt')).toBeInTheDocument();
-    expect(fetchesOf(getThreadEvents, 'TH2')).toBe(1);
-    expect(fetchesOf(getThreadEvents, 'TH1')).toBe(1);
+    expect(fetchesOf(getLatestThreadEvents, 'TH2')).toBe(1);
+    expect(fetchesOf(getLatestThreadEvents, 'TH1')).toBe(1);
   });
 });

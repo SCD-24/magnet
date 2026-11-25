@@ -65,6 +65,13 @@ describe('secretsOfThread', () => {
     expect(secretsOfThread([ROW, OTHER], ['T1'])).toEqual([ROW]);
     expect(secretsOfThread([{ ...ROW, taskId: null }], ['T1'])).toEqual([]);
   });
+
+  it("keeps a row the server names this thread's, though its task is older than the history", () => {
+    const old = { ...OTHER, threadId: 'TH1' };
+    expect(secretsOfThread([ROW, old], ['T1'], 'TH1')).toEqual([ROW, old]);
+    expect(secretsOfThread([old], [], 'TH2')).toEqual([]);
+    expect(secretsOfThread([{ ...OTHER, threadId: null }], [], 'TH1')).toEqual([]);
+  });
 });
 
 describe('secretAgentName', () => {
@@ -84,6 +91,17 @@ describe('useSecretRequests', () => {
     await flush();
     expect(api.list).toHaveBeenCalledWith({ status: 'pending' });
     expect(result.current.requests).toEqual([ROW]);
+  });
+
+  it("shows a row of the thread's whose task is older than the loaded history", async () => {
+    const old = { ...OTHER, threadId: 'TH1' };
+    const api = client([old]);
+    const onUnauthorized = jest.fn();
+    const { result } = renderHook(() =>
+      useSecretRequests(api, initialChatState, onUnauthorized, 'TH1'),
+    );
+    await flush();
+    expect(result.current.requests).toEqual([old]);
   });
 
   it('shows a row once its task.created arrives, without another fetch', async () => {

@@ -7,10 +7,12 @@ import {
   markSecretRevoked,
   markSecretSet,
   updateSecretRouting,
+  withUserContext,
 } from '@magnet/db';
 import type { SecretScheme, SecretStatus, UserSecretRow } from '@magnet/db';
 import type { HostRoute } from '@magnet/guard-proto';
 import type pg from 'pg';
+import { taskCreatedOf } from './task-created.js';
 
 /** Fields of a secret created directly by its owner; the value is not one of them. */
 export interface NewSecret {
@@ -88,6 +90,30 @@ export function filterSecrets(
       (status === undefined || r.status === status) &&
       (taskId === undefined || r.task_id === taskId),
   );
+}
+
+/**
+ * The listed rows ({@link filterSecrets}) as summaries, each with the thread of its task, so a
+ * chat shows a pending request whose task is older than the history it loaded. The task.created
+ * events are read as the pool's own role (platform_api_reader) under the user's RLS context, in
+ * their own transaction: platform_api_secrets may not read the event log.
+ * @param pool - connection pool.
+ * @param userId - tenant id.
+ * @param rows - the caller's rows.
+ * @param filters - the list's status and task filters.
+ */
+export async function listedSummaries(
+  pool: pg.Pool,
+  userId: string,
+  rows: UserSecretRow[],
+  filters: [SecretStatus | undefined, string | undefined],
+): Promise<SecretSummary[]> {
+  const listed = filterSecrets(rows, ...filters);
+  const tasks = listed.flatMap((r) => r.task_id ?? []);
+  const created =
+    tasks.length === 0 ? [] : await withUserContext(pool, userId, (c) => taskCreatedOf(c, tasks));
+  const threads = new Map(created.map((t) => [t.task_id, t.thread_id]));
+  return listed.map((r) => ({ ...toSummary(r), threadId: threads.get(r.task_id ?? '') ?? null }));
 }
 
 /**

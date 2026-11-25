@@ -15,11 +15,13 @@ function reply(id: string, text: string) {
 function setup(listAgentThreads: jest.Mock, extra: Partial<ChatDeps> = {}) {
   const streams = jest.fn();
   const postMessage = jest.fn().mockResolvedValue({ eventId: 'E0' });
-  const getThreadEvents = jest.fn().mockResolvedValue({ events: [], nextAfter: null });
+  const getLatestThreadEvents = jest
+    .fn()
+    .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] });
   const onUnauthorized = jest.fn();
   const api = {
     listAgentThreads,
-    getThreadEvents,
+    getLatestThreadEvents,
     postMessage,
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
   } as unknown as Api;
@@ -36,18 +38,22 @@ function setup(listAgentThreads: jest.Mock, extra: Partial<ChatDeps> = {}) {
     ...extra,
   };
   const view = renderHook(() => useChat(deps));
-  return { view, streams, postMessage, getThreadEvents, onUnauthorized };
+  return { view, streams, postMessage, getLatestThreadEvents, onUnauthorized };
 }
 
 describe('useChat latest-thread lookup', () => {
   it('reopens the latest thread and loads its history', async () => {
     const list = jest.fn().mockResolvedValue({ threads: [thread('TH9')] });
-    const { view, postMessage, getThreadEvents, streams } = setup(list);
+    const { view, postMessage, getLatestThreadEvents, streams } = setup(list);
     expect(view.result.current.history).toBe('loading');
-    getThreadEvents.mockResolvedValue({ events: [reply('R1', 'welcome back')], nextAfter: null });
+    getLatestThreadEvents.mockResolvedValue({
+      events: [reply('R1', 'welcome back')],
+      prevBefore: null,
+      openTasks: [],
+    });
     await act(async () => undefined);
     expect(list).toHaveBeenCalledWith('A1', { limit: 1 });
-    expect(getThreadEvents).toHaveBeenCalledWith('TH9', { after: undefined });
+    expect(getLatestThreadEvents).toHaveBeenCalledWith('TH9');
     expect(view.result.current.history).toBe('idle');
     expect(view.result.current.state.turns.map((t) => t.text)).toEqual(['welcome back']);
     expect(streams).toHaveBeenCalledTimes(1);
@@ -61,10 +67,10 @@ describe('useChat latest-thread lookup', () => {
 
   it('starts a fresh thread when there is none', async () => {
     const list = jest.fn().mockResolvedValue({ threads: [] });
-    const { view, postMessage, getThreadEvents } = setup(list);
+    const { view, postMessage, getLatestThreadEvents } = setup(list);
     await act(async () => undefined);
     expect(view.result.current.history).toBe('idle');
-    expect(getThreadEvents).not.toHaveBeenCalled();
+    expect(getLatestThreadEvents).not.toHaveBeenCalled();
     act(() => view.result.current.send('hello'));
     expect(postMessage).toHaveBeenCalledWith({
       threadId: 'NEW',
@@ -123,10 +129,10 @@ describe('useChat latest-thread lookup', () => {
     ];
     for (const extra of targets) {
       const list = jest.fn().mockResolvedValue({ threads: [thread('TH9')] });
-      const { postMessage, getThreadEvents, view } = setup(list, extra);
+      const { postMessage, getLatestThreadEvents, view } = setup(list, extra);
       await act(async () => undefined);
       expect(list).not.toHaveBeenCalled();
-      expect(getThreadEvents).toHaveBeenCalled();
+      expect(getLatestThreadEvents).toHaveBeenCalled();
       act(() => view.result.current.send('hi'));
       expect(postMessage).toHaveBeenCalled();
     }

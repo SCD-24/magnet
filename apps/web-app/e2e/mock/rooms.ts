@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { consumeTarget } from './faults.js';
+import { historyBody } from './history.js';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
 import {
   STATUS_BAD_REQUEST,
@@ -126,7 +127,7 @@ function leaveRoom(room: MockRoom, agentId: string, reason: string): void {
     previousLeadAgentId: agentId,
     reason,
   };
-  const id = `e2e-lead-changed-${room.id}-${String(room.version)}`;
+  const id = `e2e-z-lead-changed-${room.id}-${String(room.version)}`;
   historyOf(room.id).push({
     id,
     type: 'room.lead_changed',
@@ -320,7 +321,7 @@ function resumePause(res: ServerResponse, roomId: string, correlationId: string)
   const resumedAgentIds = held.filter(inRoom);
   const skippedAgentIds = held.filter((id) => !inRoom(id));
   const payload = { roomId, threadId: roomId, correlationId, resumedAgentIds, skippedAgentIds };
-  events.push({ id: `e2e-resumed-${correlationId}`, type: 'room.pause_resumed', payload });
+  events.push({ id: `e2e-z-resumed-${correlationId}`, type: 'room.pause_resumed', payload });
   sendJson(res, STATUS_OK, { resumedAgentIds, skippedAgentIds, alreadyResumed: false });
 }
 
@@ -346,7 +347,7 @@ function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): bool
   if (seed) void seedEvent(req, res, seed[0] ?? '');
   const thread = req.method === 'GET' ? ids(ROOM_THREAD_EVENTS.exec(url.pathname)) : undefined;
   const history = thread ? roomEvents.get(thread[0] ?? '') : undefined;
-  if (history?.length) sendJson(res, STATUS_OK, { events: history, nextAfter: null });
+  if (history?.length) sendJson(res, STATUS_OK, historyBody(history, url));
   return Boolean(resume ?? seed ?? history?.length);
 }
 

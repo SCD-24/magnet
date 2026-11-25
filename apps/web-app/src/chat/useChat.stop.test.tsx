@@ -11,7 +11,7 @@ function setup(cancelTasks: jest.Mock = jest.fn().mockResolvedValue({ task_ids: 
   const handlers: { current?: StreamHandlers } = {};
   const postMessage = jest.fn().mockResolvedValue(undefined);
   const api = {
-    getThreadEvents: jest.fn(),
+    getLatestThreadEvents: jest.fn(),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage,

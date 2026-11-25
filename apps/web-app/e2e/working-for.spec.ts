@@ -113,7 +113,9 @@ async function viewMessageTest({ page, request }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   const opened = await open(page, request);
   await page.route('**/v1/threads/*/events*', (route) =>
-    route.fulfill({ json: { events: opened.app.history([MESSAGE]), nextAfter: null } }),
+    route.fulfill({
+      json: { events: opened.app.history([MESSAGE]), prevBefore: null, openTasks: [] },
+    }),
   );
   startWork(opened);
   await row(page).click();

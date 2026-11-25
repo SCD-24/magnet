@@ -17,10 +17,10 @@ import type { z } from 'zod';
 import {
   canonicalPrefixes,
   changeRouting,
-  filterSecrets,
   findRouteClash,
   hostRoutes,
   insertSetSecret,
+  listedSummaries,
   lockLiveSecret,
   lockUserSecret,
   markRevoked,
@@ -215,7 +215,7 @@ async function listSecrets(c: Ctx): Promise<void> {
   const filters = listFilters(c);
   if (filters === undefined) return;
   const rows = await inUser(c, (client) => listUserSecrets(client, c.userId, filters[0]));
-  sendJson(c.res, HTTP_OK, filterSecrets(rows, ...filters).map(toSummary));
+  sendJson(c.res, HTTP_OK, await listedSummaries(c.deps.pool, c.userId, rows, filters));
 }
 
 /** Whether every agent id is the caller's; answers 400 naming `agentIds` or 502 when not. */

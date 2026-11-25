@@ -28,7 +28,9 @@ const RELOADED_HISTORY = [
 function setup(history?: unknown[]) {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: history ?? [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: history ?? [], prevBefore: null, openTasks: [] }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),

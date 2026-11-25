@@ -10,7 +10,9 @@ const LEAD: Agent = { id: 'A', handle: 'atlas', status: 'active' };
 function setup() {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest
+      .fn()
+      .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),
     cancelTasks: jest.fn().mockResolvedValue({ task_ids: ['T1'] }),

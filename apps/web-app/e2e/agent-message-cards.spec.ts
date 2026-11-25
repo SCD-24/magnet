@@ -112,7 +112,7 @@ function linkTest(): void {
     const threads: string[] = [];
     await page.route('**/v1/threads/*/events*', (route) => {
       threads.push(route.request().url());
-      return route.fulfill({ json: { events: [delegation], nextAfter: null } });
+      return route.fulfill({ json: { events: [delegation], prevBefore: null, openTasks: [] } });
     });
     app.push(delegation as never);
     await expect(cards(page)).toHaveCount(ONE_CARD);

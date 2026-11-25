@@ -203,6 +203,14 @@ schemas:
         owner: event_log_owner
         execute: [agent_worker_rooms, event_log_owner]
         reason: 'Room posts of a task in the current tenant for the per-task post cap; returns a count, no rows (0088).'
+      'event_log.thread_event_ids(text,text,integer)':
+        owner: event_log_thread_lookup
+        execute: [event_log_thread_lookup, platform_api_reader]
+        reason: "Thread history lookup: event ids only, never payloads, of the caller's (app.user_id in every arm) thread, delegation, room and judge-block events. Owner role event_log_thread_lookup is NOLOGIN NOINHERIT with SELECT on five event columns and no writes, and no role may act as it (its only membership is the migrator's ADMIN-only grant, without INHERIT or SET); its policy thread_lookup_read (FOR SELECT TO it, USING true) lets the payload indexes be used under FORCE RLS (0231, 0232)."
+      'event_log.thread_open_task_ids(text,text,integer)':
+        owner: event_log_thread_lookup
+        execute: [event_log_thread_lookup, platform_api_reader]
+        reason: "The caller's unfinished task.created event ids of one thread, ids only; same owner role and thread_lookup_read policy as thread_event_ids (0231, 0232)."
   history:
     owner: history_owner
     writers:

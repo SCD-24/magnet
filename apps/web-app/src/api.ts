@@ -17,6 +17,7 @@ import { modelsApi, type ModelsApi } from './modelsApi';
 import { roomsApi, type RoomsApi } from './roomsApi';
 import { routinesApi, type RoutinesApi } from './routinesApi';
 import { subAgentsApi } from './subAgentsApi';
+import { threadPagesApi, type ThreadPagesApi } from './threadPagesApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 import { setupsApi, type SetupsApi } from './agents/setupsApi';
@@ -91,6 +92,8 @@ export type {
 
 export type { AttachmentRef, PostMessageInput } from './messageInput';
 
+export type { HistoryPage, HistoryQuery, LatestHistoryPage } from './threadPagesApi';
+
 export type { CreateAgentInput, NewAgentRole } from './agentsApi';
 
 /** Paging options of GET /v1/agents. */
@@ -154,7 +157,8 @@ export interface Api
     RoutinesApi,
     SetupsApi,
     PlansApi,
-    KnowledgeApi {
+    KnowledgeApi,
+    ThreadPagesApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -273,7 +277,8 @@ type Split = AgentsApi &
   RoutinesApi &
   SetupsApi &
   PlansApi &
-  KnowledgeApi;
+  KnowledgeApi &
+  ThreadPagesApi;
 
 function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<AgentsPage> {
   const { includeArchived, ...rest } = opts;
@@ -334,6 +339,7 @@ export function createApi(config: ApiConfig): Api {
     ...plansApi(config),
     ...knowledgeApi(config),
     ...subAgentsApi(config),
+    ...threadPagesApi(config),
     cancelTasks: (taskIds) => cancelTasks(config, taskIds),
     secrets: secretsApi(config),
     gate: gateApi(config),

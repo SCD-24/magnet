@@ -12,7 +12,7 @@ function setup(
 ) {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
-    getThreadEvents: jest.fn(),
+    getLatestThreadEvents: jest.fn(),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals,
     postMessage,

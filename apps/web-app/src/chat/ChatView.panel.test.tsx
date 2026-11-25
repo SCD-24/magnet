@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 import type { Agent, Api } from '../api';
+import { NO_HISTORY } from '../test/appApi-harness';
 import { readFixture } from '../test/contractFixtures';
 import { ChatView } from './ChatView';
 
@@ -32,7 +33,7 @@ async function renderChat(onAgentChanged = jest.fn()) {
   const api = {
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
     setAgentModel: jest.fn().mockResolvedValue(readFixture('set-model.200.json')),
-    getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+    getLatestThreadEvents: jest.fn().mockResolvedValue(NO_HISTORY),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
@@ -394,6 +395,6 @@ describe('ChatView agent panel routines', () => {
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Open conversation' }));
     });
-    expect(api.getThreadEvents).toHaveBeenCalledWith('TH1', expect.anything());
+    expect(api.getLatestThreadEvents).toHaveBeenCalledWith('TH1');
   });
 });

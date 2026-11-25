@@ -26,16 +26,17 @@ describe('App account menu and step-up resume', () => {
       action: { toolRef: 'pay', destination: 'bank', arguments: { amount: 5 } },
     };
     api.listApprovals.mockResolvedValue({ approvals: [approval], nextAfter: null });
-    api.getThreadEvents.mockResolvedValue({
+    api.getLatestThreadEvents.mockResolvedValue({
       events: [{ id: 'R1', type: 'agent.reply', payload: { threadId: 'TH9', text: 'old reply' } }],
-      nextAfter: null,
+      prevBefore: null,
+      openTasks: [],
     });
     renderApp({ api, resume: { approvalId: 'AP1', threadId: 'TH9' } });
     expect(await screen.findByText('Verified. You can approve now.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(await screen.findByText('old reply')).toBeInTheDocument();
     expect(api.listApprovals).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'TH9' }));
-    expect(api.getThreadEvents).toHaveBeenCalledWith('TH9', { after: undefined });
+    expect(api.getLatestThreadEvents).toHaveBeenCalledWith('TH9');
   });
 
   it('reopens the step-up thread with the approval agent, not the default', async () => {

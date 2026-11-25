@@ -100,15 +100,18 @@ describe('App', () => {
     emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
     emit({ id: 'Z9', type: 'agent.reply', payload: { threadId: 'other', text: 'stray' } });
     const reply = { taskId: 'T1', threadId, agentId: 'A1', text: 'late reply' };
-    api.getThreadEvents
-      .mockResolvedValueOnce({ events: [], nextAfter: 'P1' })
-      .mockResolvedValueOnce({
-        events: [{ id: 'R1', type: 'agent.reply', payload: reply }],
-        nextAfter: null,
-      });
+    api.getLatestThreadEvents.mockResolvedValueOnce({
+      events: [],
+      prevBefore: 'P1',
+      openTasks: [],
+    });
+    api.getThreadEventsBefore.mockResolvedValueOnce({
+      events: [{ id: 'R1', type: 'agent.reply', payload: reply }],
+      prevBefore: null,
+    });
     await act(async () => handlers.onReconnect());
-    expect(api.getThreadEvents).toHaveBeenNthCalledWith(1, threadId, { after: undefined });
-    expect(api.getThreadEvents).toHaveBeenNthCalledWith(2, threadId, { after: 'P1' });
+    expect(api.getLatestThreadEvents).toHaveBeenCalledWith(threadId);
+    expect(api.getThreadEventsBefore).toHaveBeenCalledWith(threadId, 'P1');
     expect(await screen.findByText('late reply')).toBeInTheDocument();
   });
 
@@ -117,9 +120,10 @@ describe('App', () => {
     const threadId = await sendAndGetThread(api);
     emit({ id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId } });
     const failed = { taskId: 'T1', threadId, error: 'lost' };
-    api.getThreadEvents.mockResolvedValueOnce({
+    api.getLatestThreadEvents.mockResolvedValueOnce({
       events: [{ id: 'F1', type: 'task.failed', payload: failed }],
-      nextAfter: null,
+      prevBefore: null,
+      openTasks: [],
     });
     await act(async () => handlers.onReconnect());
     expect(await screen.findByRole('group', { name: FAILED })).toBeInTheDocument();

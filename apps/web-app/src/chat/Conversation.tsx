@@ -223,6 +223,7 @@ function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft
         api={props.api}
         agents={props.agents}
         state={chat.state}
+        threadId={chat.threadId}
         onUnauthorized={props.onUnauthorized}
       />
       <ConversationFooter

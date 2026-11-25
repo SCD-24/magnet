@@ -272,7 +272,9 @@ describe('where the cards appear', () => {
   function chatApi(secrets: ReturnType<typeof client>) {
     return {
       secrets,
-      getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
+      getLatestThreadEvents: jest
+        .fn()
+        .mockResolvedValue({ events: [], prevBefore: null, openTasks: [] }),
       listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
       listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
       postMessage: jest.fn().mockResolvedValue(undefined),

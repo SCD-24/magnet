@@ -12,7 +12,7 @@ const PAST = {
 
 function makeApi() {
   return {
-    getThreadEvents: jest.fn().mockImplementation(async (threadId: string) => ({
+    getLatestThreadEvents: jest.fn().mockImplementation(async (threadId: string) => ({
       events:
         threadId === 'TH9'
           ? [
@@ -23,7 +23,8 @@ function makeApi() {
               },
             ]
           : [],
-      nextAfter: null,
+      prevBefore: null,
+      openTasks: [],
     })),
     listAgentThreads: jest
       .fn()

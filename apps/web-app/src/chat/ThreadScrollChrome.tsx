@@ -1,13 +1,10 @@
 import { useMemo } from 'react';
-import { groupTurns, type ThreadEntry } from './agentMessageGroups';
+import type { ThreadEntry } from './agentMessageGroups';
 import type { Approvals } from './approvals';
 import type { PendingView, Turn } from './chatState';
-import {
-  newMessagesLabel,
-  useThreadScroll,
-  type ScrollEntry,
-  type ThreadScroll,
-} from './useThreadScroll';
+import type { PreviousView } from './historySession';
+import { scrollEntries } from './scrollEntries';
+import { newMessagesLabel, useThreadScroll, type ThreadScroll } from './useThreadScroll';
 
 const PILL_ARROW_PX = 16;
 const LATEST_ARROW_PX = 18;
@@ -71,21 +68,6 @@ export function ScrollChrome({ scroll }: { scroll: ThreadScroll }) {
   );
 }
 
-/** What the scroll behaviour needs to know about each list entry; notes and own turns never count. */
-function scrollEntries(turns: Turn[], approvals: Approvals | undefined): ScrollEntry[] {
-  const entries = groupTurns(turns).map((entry): ScrollEntry => {
-    if (entry.type === 'chain') return { key: entryKey(entry), counts: true, own: false };
-    const { role } = entry.turn;
-    return { key: entry.turn.id, counts: role !== 'user' && role !== 'note', own: role === 'user' };
-  });
-  const cards = (approvals?.state.approvals ?? []).map((approval): ScrollEntry => ({
-    key: `approval:${approval.id}`,
-    counts: true,
-    own: false,
-  }));
-  return [...entries, ...cards];
-}
-
 /** The parts of Thread's props that drive its scroll behaviour. */
 export interface ThreadScrollingInput {
   turns: Turn[];
@@ -96,6 +78,7 @@ export interface ThreadScrollingInput {
   focusId?: string;
   focusMessageId?: string;
   status?: 'ready' | 'loading' | 'error';
+  previous?: PreviousView;
 }
 
 /**
@@ -110,5 +93,7 @@ export function useThreadScrolling(input: ThreadScrollingInput): ThreadScroll {
   const entries = useMemo(() => scrollEntries(turns, approvals), [turns, list]);
   const tail = streaming ? (pending?.phase ?? 'typing') : '';
   const hold = focusId !== undefined || focusMessageId !== undefined;
-  return useThreadScroll({ ready: (input.status ?? 'ready') === 'ready', hold, entries, tail });
+  const ready = (input.status ?? 'ready') === 'ready';
+  const olderLoading = input.previous?.status === 'loading';
+  return useThreadScroll({ ready, hold, entries, tail, olderLoading });
 }

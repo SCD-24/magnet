@@ -56,6 +56,22 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
   };
   const codeOf = async (res: Response): Promise<string> =>
     ((await res.json()) as { code: string }).code;
+  const seed = async (
+    userId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    taskId: string | null = null,
+  ): Promise<string> => {
+    const id = ulid();
+    await withUserContext(h.admin, userId, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, task_id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, $2, $3, $4, now(), $5, 'agent-runtime', 'system')`,
+        [id, taskId, type, JSON.stringify(payload), userId],
+      ),
+    );
+    return id;
+  };
 
   it('round-trips create, get, list, update and archive', async () => {
     const room = await create({ lead_agent_id: h.agentA, wake: 'all' });
@@ -246,21 +262,6 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
   it('serves dropped, room.* and task close events of the thread only', async () => {
     const room = await create();
     const other = await create();
-    const seed = async (
-      userId: string,
-      type: string,
-      payload: Record<string, unknown>,
-    ): Promise<string> => {
-      const id = ulid();
-      await withUserContext(h.admin, userId, (c) =>
-        c.query(
-          `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
-           VALUES ($1, $2, $3, now(), $4, 'agent-runtime', 'system')`,
-          [id, type, JSON.stringify(payload), userId],
-        ),
-      );
-      return id;
-    };
     const dropped = await seed(h.userA, 'agent.message.dropped', { threadId: room.id, hop: 1 });
     const noTarget = await seed(h.userA, 'room.no_target', { roomId: room.id, eventId: ulid() });
     const closes = [
@@ -279,6 +280,49 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     for (const id of elsewhere) expect(ids).not.toContain(id);
     const b = await h.call('GET', `/v1/threads/${room.id}/events`, 'b');
     expect(((await b.json()) as { events: unknown[] }).events).toEqual([]);
+  });
+
+  it('pages a room back with latest and before to exactly the after walk', async () => {
+    const room = await create();
+    const message = (eventOnly: boolean): Promise<{ eventId: string }> =>
+      insertAgentMessage(h.admin, {
+        ...{ userId: h.userA, threadId: room.id, eventOnly, text: 'hi' },
+        ...{ senderAgentId: h.agentA, recipientAgentId: h.agentA2 },
+      });
+    const taskId = ulid();
+    await seed(h.userA, 'task.created', { taskId, threadId: room.id }, taskId);
+    await seed(h.userA, 'room.created', { room_id: room.id });
+    await message(true);
+    await message(false);
+    await seed(h.userA, 'policy.decision', { outcome: 'block', stage: 'judge' }, taskId);
+    await seed(h.userA, 'room.no_target', { roomId: room.id, eventId: ulid() });
+    await message(true);
+    await message(false);
+    await seed(h.userA, 'agent.message.dropped', { threadId: room.id, hop: 1 });
+    await seed(h.userA, 'agent.reply', { threadId: room.id, taskId });
+    const events = (query: string, user: Caller = 'a') =>
+      h.call('GET', `/v1/threads/${room.id}/events?${query}`, user).then(async (res) => {
+        expect(res.status).toBe(HTTP_OK);
+        return (await res.json()) as {
+          events: { id: string }[];
+          nextAfter?: string | null;
+          prevBefore?: string | null;
+          openTasks?: unknown[];
+        };
+      });
+    const forwards = (await events('limit=200')).events.map((e) => e.id);
+    const backwards: string[][] = [];
+    let cursor = 'latest=true';
+    for (;;) {
+      const page = await events(`${cursor}&messages=1`);
+      backwards.unshift(page.events.map((e) => e.id));
+      if (page.prevBefore == null) break;
+      cursor = `before=${page.prevBefore}`;
+    }
+    expect(forwards).toHaveLength(8);
+    expect(backwards.flat()).toEqual(forwards);
+    const other = await events('latest=true', 'b');
+    expect(other).toEqual({ events: [], prevBefore: null, openTasks: [], endedTasks: [] });
   });
 
   describe('DELETE /v1/rooms/:id (permanent)', () => {

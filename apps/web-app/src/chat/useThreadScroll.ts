@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { freshEntries, keysOf, type Fresh } from './freshEntries';
 
 /** The view counts as pinned (following the latest message) within this many px of the bottom. */
 export const PIN_THRESHOLD_PX = 48;
@@ -17,6 +18,10 @@ export interface ScrollEntry {
   counts: boolean;
   /** True for the user's own turn: sending always scrolls to it. */
   own: boolean;
+  /** Other ids the entry holds (a chain's replies): knowing any of them means it is not new. */
+  also?: readonly string[];
+  /** True for an approval card, listed after the messages whatever its age. */
+  card?: boolean;
 }
 
 /** What the hook needs to know about the thread. */
@@ -30,6 +35,8 @@ export interface ThreadScrollInput {
   entries: ScrollEntry[];
   /** Changes when the typing or pending row appears, changes phase or goes. */
   tail: string;
+  /** True while an older page loads: entries appearing above the known ones are not new. */
+  olderLoading?: boolean;
 }
 
 /** What the thread renders from the hook. */
@@ -101,6 +108,8 @@ function useScrollState() {
     settle: useRef<number | undefined>(undefined),
     known: useRef<Set<string> | null>(null),
     lastTail: useRef<string | undefined>(undefined),
+    /** Whether older history was loading at the last render. */
+    wasOlder: useRef(false),
     unread,
     setUnread,
     far,
@@ -163,7 +172,7 @@ function useOpenAtLatest(s: Scroller, input: ThreadScrollInput): void {
   useLayoutEffect(() => {
     s.known.current = null;
     if (!ready) return;
-    s.known.current = new Set(entries.map((entry) => entry.key));
+    s.known.current = new Set(entries.flatMap(keysOf));
     s.lastTail.current = tail;
     s.setUnread(0);
     if (hold) s.measure();
@@ -172,25 +181,37 @@ function useOpenAtLatest(s: Scroller, input: ThreadScrollInput): void {
   }, [ready, threadKey]);
 }
 
+/** Scrolls to or counts the new entries and the changed tail. */
+function follow(s: Scroller, fresh: Fresh['entries'], tailChanged: boolean): void {
+  if (fresh.some((entry) => entry.own)) s.goBottom(true);
+  else if (s.pinned.current) {
+    if (fresh.length > 0 || tailChanged) s.goBottom(true);
+  } else {
+    const added = fresh.filter((entry) => entry.counts).length;
+    if (added > 0) s.setUnread((count) => count + added);
+  }
+}
+
 /** Follows, counts or ignores the entries that appeared since the last render. */
 function useFollowEntries(s: Scroller, input: ThreadScrollInput): void {
-  const { ready, entries, tail } = input;
+  const { ready, hold, entries, tail, olderLoading = false } = input;
   useLayoutEffect(() => {
-    const { known, lastTail } = s;
+    const { known, lastTail, wasOlder } = s;
     if (!ready || known.current === null) return;
-    const before = known.current;
-    const fresh = entries.filter((entry) => !before.has(entry.key));
-    known.current = new Set(entries.map((entry) => entry.key));
+    const older = olderLoading || wasOlder.current;
+    const fresh = freshEntries(entries, known.current, older);
+    known.current = new Set(entries.flatMap(keysOf));
     const tailChanged = lastTail.current !== tail;
     lastTail.current = tail;
-    if (fresh.some((entry) => entry.own)) s.goBottom(true);
-    else if (s.pinned.current) {
-      if (fresh.length > 0 || tailChanged) s.goBottom(true);
-    } else {
-      const added = fresh.filter((entry) => entry.counts).length;
-      if (added > 0) s.setUnread((count) => count + added);
-    }
+    // Older history filling a thread that showed no message opens at its latest, like any open.
+    const opens = older && !fresh.anchored && entries.length > 0;
+    if (opens && s.pinned.current && !hold) s.goBottom(false);
+    else follow(s, fresh.entries, tailChanged);
   }, [entries, tail]);
+  // Declared after the follow effect, which must read the previous render's value.
+  useLayoutEffect(() => {
+    s.wasOlder.current = olderLoading;
+  });
 }
 
 /** A resize of the scroller (composer autosize, window, keyboard) keeps a pinned view pinned. */

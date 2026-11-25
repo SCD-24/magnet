@@ -199,6 +199,11 @@ export const SecretSummary = z.object({
   reason: z.string().nullable(),
   requestedByAgent: z.string().nullable(),
   taskId: z.string().nullable(),
+  /**
+   * The thread or room of the task (its task.created's threadId); null when there is none or it
+   * is not visible. Only the list (GET /v1/secrets) carries it.
+   */
+  threadId: z.string().nullable().optional(),
   createdAt: z.string(),
   /** When the value was set, or null if it never was. */
   setAt: z.string().nullable(),

@@ -1,10 +1,9 @@
 import type { TaskStatusResponse } from '@magnet/api-contract';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
-import { approvalDomId } from './ApprovalCard';
 import { stampOf } from './chainTaskId';
 import { ApprovalCards } from './ApprovalCards';
 import type { Approvals } from './approvals';
@@ -40,10 +39,16 @@ import { ReplySubAgents } from './TaskSubAgents';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
 import { entryKey, ScrollChrome, useThreadScrolling } from './ThreadScrollChrome';
+import type { ThreadScroll } from './useThreadScroll';
 import { OriginBadge } from '../gate/OriginBadge';
 import { SkipAllBanner } from '../gate/SkipAllBanner';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
+import { PreviousPagesControl } from './PreviousPagesControl';
+import { ScrollAnchor } from './ScrollAnchor';
+import { useAnnouncedTurns } from './useAnnouncedTurns';
+import { useFocusApproval, useFocusMessage } from './useThreadFocus';
+import type { PreviousPages } from './useThreadHistory';
 
 /** Props of Thread. */
 export interface ThreadProps {
@@ -60,6 +65,8 @@ export interface ThreadProps {
   status?: 'ready' | 'loading' | 'error';
   onRetry?: () => void;
   retrying?: boolean;
+  /** The older history: while some is left, a button above the messages loads the previous page. */
+  previous?: PreviousPages;
   /** Rendered instead of the list when ready with no turns or approvals. */
   empty?: ReactNode;
   /** Defaults to 'Could not load this conversation.'. */
@@ -96,31 +103,6 @@ export interface ThreadProps {
 type ThreadView = ThreadProps & { pause?: PauseControl };
 
 const noop = (): void => undefined;
-
-function useFocusApproval(focusId: string | undefined, approvals: Approvals | undefined): void {
-  const done = useRef(false);
-  const list = approvals?.state.approvals;
-  useEffect(() => {
-    if (focusId === undefined || done.current) return;
-    const card = document.getElementById(approvalDomId(focusId));
-    if (!card) return;
-    done.current = true;
-    if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center' });
-    card.focus();
-  }, [focusId, list]);
-}
-
-function useFocusMessage(focusMessageId: string | undefined, turns: Turn[]): void {
-  const done = useRef(false);
-  useEffect(() => {
-    if (focusMessageId === undefined || done.current) return;
-    const message = document.getElementById(agentMessageDomId(focusMessageId));
-    if (!message) return;
-    done.current = true;
-    if (typeof message.scrollIntoView === 'function') message.scrollIntoView({ block: 'center' });
-    message.focus();
-  }, [focusMessageId, turns]);
-}
 
 function authorOf(turn: Turn, agents: Agent[]): string {
   const agent = agents.find((candidate) => candidate.id === turn.agentId);
@@ -360,6 +342,22 @@ function useThreadView(props: ThreadProps): ThreadView {
   return { ...props, turns: resumes.turns, pause: resumes.control };
 }
 
+/** The scroll region's content: the live region, the Load previous control and the list. */
+function ThreadContent({ view, scroll }: { view: ThreadView; scroll: ThreadScroll }) {
+  const ready = (view.status ?? 'ready') === 'ready';
+  const { previous } = view;
+  const announced = useAnnouncedTurns(view.turns, previous?.status === 'loading');
+  return (
+    <CopyAnnouncerProvider>
+      {ready && <LiveRegion {...view} turns={announced} newMessages={scroll.announcement} />}
+      <ScrollAnchor scroller={scroll.ref} previous={previous}>
+        {ready && previous?.hasPrevious && <PreviousPagesControl previous={previous} />}
+        <ThreadBody {...view} />
+      </ScrollAnchor>
+    </CopyAnnouncerProvider>
+  );
+}
+
 /**
  * List of message bubbles; failures appear as alert bubbles after the turn they follow.
  * Can instead show a loading skeleton, an inline error or an empty state. Opens at the latest
@@ -385,10 +383,7 @@ export function Thread(props: ThreadProps) {
         ref={scroll.ref}
         onScroll={scroll.onScroll}
       >
-        <CopyAnnouncerProvider>
-          {ready && <LiveRegion {...view} newMessages={scroll.announcement} />}
-          <ThreadBody {...view} />
-        </CopyAnnouncerProvider>
+        <ThreadContent view={view} scroll={scroll} />
       </div>
       {ready && <ScrollChrome scroll={scroll} />}
     </div>

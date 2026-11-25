@@ -198,7 +198,7 @@ function useConversation(props: ConversationProps) {
 }
 
 function RoomConversation(props: ConversationProps) {
-  const { room, agents, members, detail, mobile, drawer, api, onUnauthorized } = props;
+  const { room, members, detail, mobile, drawer } = props;
   const { chat, membership } = useConversation(props);
   return (
     <div className="chat-main">
@@ -211,7 +211,7 @@ function RoomConversation(props: ConversationProps) {
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
         <RoomThreadWithSubAgents {...props} chat={chat} />
-        <SecretRequests {...{ api, agents, onUnauthorized }} state={chat.state} />
+        <SecretRequests {...props} state={chat.state} threadId={room.id} />
         {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
         <div className="status" aria-live="polite">
           {showsWorking(chat.state) && <p>Members are working…</p>}
