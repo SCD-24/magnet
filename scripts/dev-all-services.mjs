@@ -20,6 +20,12 @@ const VOLUME_SPEC_SEPARATOR = ':';
 const VITE_PREFIX = 'VITE_';
 /** Keys that only work alongside a dropped key (agent-worker rejects Guard keys without a SVID source). */
 const COUPLED_KEYS = { SPIRE_AGENT_ADMIN_SOCKET: ['GUARD_URL', 'GUARD_TLS_CA'] };
+/**
+ * Compose-only Vault TLS settings (#819): Compose services reach Vault on its TLS listener and trust
+ * the Compose dev CA, but `dev:all` runs its own CA and talks to the published plain listener
+ * (`VAULT_ADDR` from the manifest `env`, localized), so these never apply to host processes.
+ */
+const COMPOSE_VAULT_TLS_KEYS = new Set(['VAULT_ADDR', 'VAULT_CACERT', 'NODE_EXTRA_CA_CERTS']);
 
 /**
  * Escape a string for use inside a RegExp.
@@ -155,6 +161,7 @@ function composeOverrides(svc, dotenv, ctx) {
   const env = {};
   const dropped = [];
   for (const [key, raw] of Object.entries(svc.compose?.env ?? {})) {
+    if (COMPOSE_VAULT_TLS_KEYS.has(key)) continue;
     const value = interpolateFor(raw, dotenv, svc.name);
     if (value === '') continue;
     if (inNamedVolume(value, svc)) dropped.push(key);

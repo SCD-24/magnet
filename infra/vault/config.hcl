@@ -3,9 +3,9 @@
 # File storage on the `vault-data` volume keeps secrets (e.g. users' provider API keys) across
 # `docker compose down`/`up` and host restarts. Only `down -v` wipes them.
 # The server runs as the non-root `vault` user; /vault/file is chowned to it by `vault-volume-init`.
-# Two listeners during the TLS migration (#819): 8210 serves TLS with a cert from the dev CA
-# (issued by tls-init, mounted at /vault/tls); 8200 is still plain HTTP because the service clients
-# have not moved yet. 8200 goes away once every client uses https://vault:8210 (see #819).
+# Two listeners (#819): 8210 serves TLS with a cert from the dev CA (issued by tls-init, mounted at
+# /vault/tls) and is what every Compose service and one-shot uses. 8200 stays plain HTTP only for the
+# host-published port (`pnpm dev:all`, the tofu smoke) and goes away with them.
 # (8210, not 8201: 8201 is Vault's default cluster port for the 8200 listener.)
 ui = true
 disable_mlock = true

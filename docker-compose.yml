@@ -271,8 +271,9 @@ services:
     # Runs as the image's non-root `vault` user (#819). The file-storage volume of an install from
     # before that is root-owned, so the one-shot vault-volume-init chowns it first; vault-init hands
     # the unseal key file to this user. TLS (#819): config.hcl adds a TLS listener on 8210 with a
-    # dev-CA cert from tls-init (vault-volume-init hands it to this user); the healthcheck and
-    # vault-init use it. Plain 8200 stays until the service clients move (see #819).
+    # dev-CA cert from tls-init (vault-volume-init hands it to this user); the healthcheck,
+    # vault-init and the three Vault clients (model-gateway, oauth-broker, egress-proxy) use it.
+    # Plain 8200 stays only for the host-published port (`pnpm dev:all`).
     user: 'vault:vault'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     depends_on:

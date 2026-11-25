@@ -76,7 +76,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `PORT` (4090): HTTP health port.
 - `GRPC_PORT` (4102): gRPC port.
 - `GRPC_TLS_CERT`, `GRPC_TLS_KEY`, `GRPC_TLS_CA`: mTLS material; all three or none (required in production).
-- `VAULT_ADDR`, `VAULT_TOKEN`: Vault access; the gRPC server is disabled if either is unset.
+- `VAULT_ADDR`, `VAULT_TOKEN`: Vault access; the gRPC server is disabled if either is unset. For an `https://` Vault with a private CA, set Node's `NODE_EXTRA_CA_CERTS` to the CA file (Compose does, with `VAULT_ADDR=https://vault:8210`); `fetch` has no per-call CA, so that CA is trusted for every outbound call of the process.
 - `CLAUDE_SUBSCRIPTION_AVAILABLE` (`false`): `true` or `1` turns on Claude subscription sign-in; any other value is off. See Subscription sign-in.
 - `ANTHROPIC_OAUTH_CLIENT_ID`, `OPENAI_OAUTH_CLIENT_ID` (empty): subscription OAuth client ids; empty disables subscription for that provider.
 - `ANTHROPIC_OAUTH_AUTHORIZE_URL` (`https://claude.ai/oauth/authorize`), `ANTHROPIC_OAUTH_TOKEN_URL` (`https://console.anthropic.com/v1/oauth/token`), `ANTHROPIC_OAUTH_REDIRECT_URI` (`https://console.anthropic.com/oauth/code/callback`).

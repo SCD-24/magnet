@@ -872,6 +872,12 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Vault over its TLS listener (#819); the dev CA that signed its cert is the mTLS bundle
+        # tls-init already mounts. NODE_EXTRA_CA_CERTS adds that CA to Node's trust (fetch has no
+        # per-request CA), so it is also trusted for the provider APIs; it can only vouch for names
+        # the dev CA key signs, which is held locally.
+        VAULT_ADDR: https://vault:8210
+        NODE_EXTRA_CA_CERTS: /var/run/magnet/tls/bundle.pem
         CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
         ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
         OPENAI_OAUTH_CLIENT_ID: '${OPENAI_OAUTH_CLIENT_ID:-}'
@@ -1107,6 +1113,9 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Vault over its TLS listener (#819), trusting only the dev CA (the mTLS bundle) that signed it.
+        VAULT_ADDR: https://vault:8210
+        VAULT_CACERT: /var/run/magnet/tls/bundle.pem
         EGRESS_VM_PROXY_PORT: '4213'
         # Per-VM fair-use limits: max concurrent connections and daily bytes per VM.
         EGRESS_VM_MAX_CONNS_PER_VM: '64'
@@ -1168,6 +1177,9 @@ services:
     compose:
       env:
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Vault over its TLS listener (#819), trusting only the dev CA (the mTLS bundle) that signed it.
+        VAULT_ADDR: https://vault:8210
+        VAULT_CACERT: /var/run/magnet/tls/bundle.pem
         OAUTH_REDIRECT_URI: '${OAUTH_REDIRECT_URI:-http://localhost:5173/oauth/callback}'
         # Listed connectors are mounted from the repo (compose.volumes); Helm uses a ConfigMap.
         OAUTH_CONNECTORS_DIR: /var/run/magnet/connectors

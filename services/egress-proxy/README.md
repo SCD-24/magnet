@@ -27,6 +27,7 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `EGRESS_CONNECT_TIMEOUT_MS` (5000), `EGRESS_UPSTREAM_TIMEOUT_MS` (20000): connect and total upstream deadlines. Callers must set their own deadline strictly above this budget so the proxy (which knows the cause) answers first; connector-runner derives its `web_fetch` deadline as this value + 2 s and reads the same env name `EGRESS_UPSTREAM_TIMEOUT_MS`, so keep the two in sync when overriding.
 - `EGRESS_MAX_RESPONSE_BYTES` (5242880): response body cap.
 - `EGRESS_CRED_HOST_PINS` (empty): comma-separated `handle=host` pairs; a pinned credential may only be injected for that destination host. Malformed entries are a startup error.
+- `VAULT_CACERT` (unset): PEM file of the CA that signed Vault's certificate. When set the Vault client trusts exactly that file (not the public roots); a set but unreadable or invalid file disables the Vault client (credential lookups fail closed). Compose sets it to the dev CA with `VAULT_ADDR=https://vault:8210`.
 - `VAULT_ADDR`, `VAULT_TOKEN` (unset): Vault KV v2; unset means every credential lookup fails closed (502). For interception the token needs read on `secret/data/users/*/creds/user.*` and `secret/data/users/*/hosts/*`.
 - `EGRESS_TLS_*`: mTLS material for the gRPC server.
 - `LOG_LEVEL` (info).

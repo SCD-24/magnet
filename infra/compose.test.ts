@@ -719,6 +719,24 @@ describe('docker-compose.yml', () => {
     expect(composeText).not.toMatch(/VAULT_SKIP_VERIFY/);
   });
 
+  it('model-gateway, oauth-broker and egress-proxy reach Vault over TLS and trust only the dev CA (#819)', () => {
+    for (const name of ['model-gateway', 'oauth-broker', 'egress-proxy']) {
+      const env = Object.fromEntries(envEntries(generated[name] as Service));
+      expect(env.VAULT_ADDR, name).toBe('https://vault:8210');
+      // The CA is the mTLS bundle tls-init already mounts; its dev CA signed Vault's certificate.
+      const bundle = '/var/run/magnet/tls/bundle.pem';
+      if (name === 'model-gateway') expect(env.NODE_EXTRA_CA_CERTS, name).toBe(bundle);
+      else expect(env.VAULT_CACERT, name).toBe(bundle);
+      expect(generated[name]?.depends_on?.['vault-init']?.condition, name).toBe(
+        'service_completed_successfully',
+      );
+    }
+    // No Compose service talks plain HTTP to Vault any more (the 8200 listener stays for the
+    // host-published port and `pnpm dev:all`).
+    expect(generatedText).not.toMatch(/http:\/\/vault:8200/);
+    expect(generatedText).not.toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
+  });
+
   it('initialises and unseals Vault with a one-shot vault-init service', () => {
     const init = services['vault-init'] as
       (Service & { entrypoint?: string[]; depends_on?: string[]; restart?: string }) | undefined;

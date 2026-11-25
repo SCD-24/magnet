@@ -21,6 +21,8 @@ pub const CONN_HANDLE_PREFIX: &str = "conn.";
 /// Directory under `users/<uid>/` of refresh records; outside `creds/` and `hosts/`.
 const OAUTH_DIR: &str = "oauth";
 /// Vault auth header.
+/// Environment variable naming the PEM file of the CA that signed Vault's certificate.
+const VAULT_CACERT_ENV: &str = "VAULT_CACERT";
 const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 /// Timeout for Vault requests.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -226,10 +228,17 @@ fn check_status(status: StatusCode) -> Result<(), VaultError> {
 impl VaultStore {
     /// Creates a store talking to `addr` (e.g. `https://vault:8200`) with `token`.
     ///
+    /// A private CA for an `https://` Vault comes from the PEM file named by `VAULT_CACERT`
+    /// (Compose: the dev CA that signed Vault's certificate); the client then trusts only that
+    /// file. Unset keeps the bundled public roots.
+    ///
     /// # Errors
-    /// Fails if the HTTP client cannot be built.
-    pub fn new(addr: &str, token: String) -> Result<Self, reqwest::Error> {
-        let client = service_kit::http_client::builder()
+    /// Fails if `VAULT_CACERT` names an unreadable or invalid file, or the client cannot be built.
+    pub fn new(
+        addr: &str,
+        token: String,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let client = service_kit::http_client::builder_trusting_env_ca(VAULT_CACERT_ENV)?
             .timeout(VAULT_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
@@ -246,7 +255,13 @@ impl VaultStore {
     pub fn from_env() -> Option<Self> {
         let addr = std::env::var("VAULT_ADDR").ok()?;
         let token = std::env::var("VAULT_TOKEN").ok()?;
-        Self::new(&addr, token).ok()
+        match Self::new(&addr, token) {
+            Ok(store) => Some(store),
+            Err(e) => {
+                tracing::error!(error = %e, "vault client not built; Vault is unusable");
+                None
+            }
+        }
     }
 
     /// Sends `req` with the Vault token.
