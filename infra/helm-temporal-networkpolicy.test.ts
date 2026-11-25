@@ -299,6 +299,17 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
       ).toThrow(/from/);
     });
 
+    it.each(['extraIngress', 'extraInternalIngress'])(
+      'rejects an empty or null from in %s (an empty from means every source)',
+      (key) => {
+        for (const rules of ['[{"from":[]}]', '[{"from":null}]', '[{"from":[],"ports":[]}]']) {
+          expect(() =>
+            render('--set-json', `networkPolicy.temporalFrontend.${key}=${rules}`),
+          ).toThrow(/from/);
+        }
+      },
+    );
+
     it('stays within 63 chars for a long release name', () => {
       const name = 'magnet-release-name-that-is-exactly-fifty-three-chars';
       const res = spawnSync(
