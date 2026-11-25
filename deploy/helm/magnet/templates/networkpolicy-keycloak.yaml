@@ -1,0 +1,88 @@
+{{- /*
+Default-deny ingress for the in-cluster Keycloak pods (#933, part of #919). Keycloak serves the admin console, the
+admin REST API and the master realm on every port it listens on, and the public ingress filter (#930) does not
+protect any other route to its Service. Selecting the Keycloak pods makes every ingress not listed below denied,
+including from other pods of the namespace and from other namespaces. Allowed:
+  1. the ingress controller (networkPolicy.keycloak.ingressController: namespace + pod labels, whether or not this
+     chart renders an Ingress, because a self-host install fronts Keycloak with its own), HTTP port only. It serves
+     the public paths and, with keycloak.externalUrl or an ingress host, also carries the services' OIDC
+     discovery/JWKS calls (their OIDC_ISSUER is then the public URL, which loops back through it);
+  2. the platform services that fetch OIDC discovery and JWKS straight from the Service (dev defaults:
+     networkPolicy.keycloak.allowedServices) and the realm-security hook Job (only with realmSecurity.enabled),
+     HTTP port only;
+  3. the other Keycloak pods (Infinispan/JGroups clustering when replicas > 1), any port;
+  4. networkPolicy.keycloak.extraIngress, appended as given (every rule needs a `from`), for example Prometheus
+     scraping the management port (9000).
+A NetworkPolicy cannot filter by URL path: the controller can still ask for any path, and /auth/admin stays hidden
+only by the ingress routes (#930). Needs a CNI that enforces NetworkPolicy; without one this object is inert.
+Not rendered when keycloak.enabled=false (an external Keycloak is guarded by its own network).
+*/ -}}
+{{- $np := default dict .Values.networkPolicy }}
+{{- $kcp := default dict $np.keycloak }}
+{{- if and .Values.keycloak.enabled (ne (toString $kcp.enabled) "false") }}
+{{- $kcName := default "keycloak" .Values.keycloak.nameOverride }}
+{{- $port := int (default 8080 $kcp.httpPort) }}
+{{- $ic := default dict $kcp.ingressController }}
+{{- $icLabels := default dict $ic.podLabels }}
+{{- $callers := list }}
+{{- range $kcp.allowedServices }}{{- $callers = append $callers . }}{{- end }}
+{{- if (default dict .Values.realmSecurity).enabled }}{{- $callers = append $callers "keycloak-realm-security" }}{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" . "suffix" "keycloak") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $kcName }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    {{- if $ic.namespace }}
+    # The ingress controller / front door that serves the public Keycloak paths (HTTP port only, not the management
+    # port). Also what carries the OIDC discovery/JWKS calls of the services when OIDC_ISSUER is the public URL.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $ic.namespace | quote }}
+          {{- if $icLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $icLabels | nindent 14 }}
+          {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    {{- if $callers }}
+    # In-cluster OIDC discovery / JWKS clients of this release (and the realm-security hook): HTTP port only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/part-of: magnet
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  {{- range $callers }}
+                  - {{ . | quote }}
+                  {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    # The Keycloak pods themselves (cluster cache), any port.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $kcName }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $kcp.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

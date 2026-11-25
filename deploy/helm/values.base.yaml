@@ -116,6 +116,25 @@ networkPolicy:
       - policy-guard
     extraIngress: []
     extraInternalIngress: []
+  # Default-deny ingress for the in-cluster Keycloak pods (#933, part of #919). Allowed, on httpPort only: the ingress
+  # controller / front door (ingressController.namespace + podLabels, rendered whether or not ingress.enabled; the
+  # defaults match the Traefik from infra/tofu; set both for another controller, or '' for namespace to drop the rule),
+  # the services that fetch OIDC discovery and JWKS straight from the Service (allowedServices, the dev default; with
+  # keycloak.externalUrl or an ingress host their traffic arrives through the controller) and the realm-security hook
+  # Job; plus the Keycloak pods themselves on any port. extraIngress takes raw rules (each needs a `from`, mind that
+  # an empty selector or 0.0.0.0/0 opens Keycloak to everyone), e.g. Prometheus scraping the management port 9000.
+  keycloak:
+    enabled: true
+    httpPort: 8080
+    ingressController:
+      namespace: traefik
+      podLabels:
+        app.kubernetes.io/name: traefik
+    allowedServices:
+      - platform-api
+      - event-ingestion
+      - policy-guard
+    extraIngress: []
 
 # Temporal client mTLS (#906). enabled=false (dev, kind, Compose) leaves every Temporal client plaintext. With
 # enabled=true each Temporal client (agent-runtime, agent-worker, task-scheduler, policy-guard) presents its own

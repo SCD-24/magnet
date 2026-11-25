@@ -25,6 +25,52 @@ a non-production environment.
 The OpenTofu Vault module pins only the server image (`vault_image_tag`). The agent injector image
 follows the chart default for `vault_chart_version`; set `injector.image.tag` if you need it pinned.
 
+## Keycloak NetworkPolicy (#933, part of #919)
+
+While `keycloak.enabled`, `templates/networkpolicy-keycloak.yaml` renders a default-deny-ingress `NetworkPolicy`
+(`<release>-keycloak`) on the Keycloak pods. It allows only, on the HTTP container port
+(`networkPolicy.keycloak.httpPort`, 8080): (1) the ingress controller or front door, matched by
+`networkPolicy.keycloak.ingressController.namespace` (default `traefik`) and `.podLabels` (default
+`app.kubernetes.io/name: traefik`, the defaults of `infra/tofu/modules/cluster`); (2) the release's pods in
+`networkPolicy.keycloak.allowedServices` (platform-api, event-ingestion, policy-guard; a test keeps the list equal to the
+services whose `OIDC_ISSUER` defaults to the in-cluster Keycloak) and the `keycloak-realm-security` hook Job (only with
+`realmSecurity.enabled`). It also allows (3) the Keycloak pods themselves (cluster cache), any port. The management
+port (9000: health, metrics) and 8443 are open to nothing else, and so are other pods, other namespaces and a second
+ingress. Set `networkPolicy.keycloak.enabled=false` to drop it.
+
+Rule (1) does not depend on `ingress.enabled`: a self-host install (`ingress.enabled=false`, `keycloak.externalUrl`
+set) serves Keycloak through the operator's own controller, and the same path carries the services' OIDC
+discovery/JWKS calls, because with `keycloak.externalUrl` or an ingress host their `OIDC_ISSUER` is the public https URL
+and loops back in through the controller. `allowedServices` covers only the in-cluster `http://keycloak-http` default
+(dev, kind). On any controller other than the tofu Traefik, set `ingressController.namespace` and `.podLabels`, or the
+policy blocks login and the services' key fetch. `namespace: ''` drops rule (1) (do that only if nothing outside the
+namespace should reach Keycloak). Kubelet probes are normally exempt from NetworkPolicy, but a few CNIs enforce them:
+check yours. Prometheus or another caller goes into `networkPolicy.keycloak.extraIngress` as raw rules (each needs a
+`from`; an empty selector such as `namespaceSelector: {}` or an `ipBlock` of `0.0.0.0/0` opens Keycloak to everyone,
+including port 9000), for example:
+
+```yaml
+networkPolicy:
+  keycloak:
+    extraIngress:
+      - from:
+          - namespaceSelector:
+              matchLabels: { kubernetes.io/metadata.name: monitoring }
+            podSelector:
+              matchLabels: { app.kubernetes.io/name: prometheus }
+        ports:
+          - { protocol: TCP, port: 9000 }
+```
+
+Trust boundary: the release namespace. Anyone who can create pods there can label one `part-of=magnet`,
+`instance=<release>`, `name=platform-api` and reach Keycloak on 8080 (same model as the Temporal policies); they can
+usually read `magnet-keycloak-admin` anyway.
+
+Not covered: a NetworkPolicy cannot filter by URL path, so the controller can still request `/auth/admin` (hidden by the
+ingress routes only, #930); it needs a CNI that enforces NetworkPolicy (Calico, Cilium, ...; without one it is inert);
+there is no egress policy; it was rendered and unit-tested, not tried on a live cluster (the kind CI install runs with
+`keycloak.enabled=false`). Open on #933: master-realm lockout, `--hostname-admin`, admin MFA, live check.
+
 ## Temporal frontend NetworkPolicy
 
 The Temporal frontend (`temporal-frontend:7233`) has no authentication or TLS (#906). While `temporal.enabled`,
@@ -150,8 +196,8 @@ URI to Keycloak. `ingress.keycloak.exposeAdmin=true` restores the old route for 
 `/auth` prefix (not recommended). `infra/helm-ingress-keycloak.test.ts` renders the SaaS values and checks both
 lists. Not covered: this is an ingress route filter, not a Keycloak setting. The admin console is still served on
 the public hostname by Keycloak itself (no `--hostname-admin`), so anything else that reaches the Keycloak
-Service (another ingress or a LoadBalancer you add, a mesh gateway) can still reach it; the chart also ships no
-NetworkPolicy for Keycloak. The `master` realm still has no brute-force lockout (follow-up on #930); it is only
+Service (another ingress or a LoadBalancer you add, a mesh gateway) can still reach it; the Keycloak NetworkPolicy
+(next section) narrows who can connect, not which path. The `master` realm still has no brute-force lockout (follow-up on #930); it is only
 reachable through the port-forward now. If `keycloak.externalUrl` points at another host, that host's own routing
 is yours to restrict.
 
@@ -167,8 +213,7 @@ the rendered URL. The issuer is, in order: `keycloak.externalUrl` + `/realms/mag
 `keycloak.externalUrl` to an https URL (for example `--set keycloak.externalUrl=https://sso.example.com/auth`).
 To accept plaintext on purpose (not recommended), set `services.<name>.env.OIDC_ALLOW_INSECURE_HTTP: "1"` on each
 of those services; any other value is not an opt-in. Without `NODE_ENV=production` (default values, kind) nothing
-changes. Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above), and
-the chart still ships no default-deny NetworkPolicy for Keycloak.
+changes. Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above).
 
 ## Cleanup
 

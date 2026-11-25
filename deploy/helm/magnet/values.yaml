@@ -64,6 +64,18 @@ networkPolicy:
       - 'policy-guard'
     extraIngress: []
     extraInternalIngress: []
+  keycloak:
+    enabled: true
+    httpPort: 8080
+    ingressController:
+      namespace: 'traefik'
+      podLabels:
+        app.kubernetes.io/name: 'traefik'
+    allowedServices:
+      - 'platform-api'
+      - 'event-ingestion'
+      - 'policy-guard'
+    extraIngress: []
 temporalTls:
   enabled: false
   allowPlaintext: false
