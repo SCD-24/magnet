@@ -6,7 +6,7 @@ import type { ComputerSettingsControl } from './useComputerSettings';
 const ROOT_LABEL = 'Allow root';
 const ROOT_HELP = 'Lets this agent run commands as root, for example to install a downloaded .deb.';
 const ROOT_WARNING =
-  "Root lets this agent change anything on this computer, including other agents' files, browser logins and screens. It can run as other agents. Only turn it on for an agent you trust.";
+  "Root lets this agent change anything on this computer, including other agents' files, browser logins and screens. It can run as other agents. While any agent on the shared computer has root, secrets you attached to only one agent are not sent for any agent there; secrets for all agents still are. Turning root off does not undo what it changed, so reset the computer afterwards. Only turn it on for an agent you trust.";
 
 /** The confirmation only edits the draft, so it cannot fail or be unauthorized. */
 const NO_SIGN_OUT = (): void => undefined;

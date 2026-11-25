@@ -7,6 +7,11 @@
 //! the guest; this answer is the host-side fact that bounds the guest's claim. An isolated VM is
 //! placed for its own agent only; the shared VM for each agent of the user whose settings are not
 //! isolated. A fact that cannot be read answers `UNAVAILABLE`, never placed.
+//!
+//! `attached_secrets` bounds what a placed claim is worth. On the shared VM, root in the guest can
+//! run as any non-isolated sibling (#804 item D), so while any agent placed there has root the agent
+//! line proves nothing and the answer is false: the proxy then adds no secret attached to an agent.
+//! An isolated VM has no sibling, so its own agent keeps them.
 
 use guard_proto::guard::v1::{
     CheckAgentPlacementRequest, CheckAgentPlacementResponse, GetAgentPrincipalRequest,
@@ -40,11 +45,12 @@ pub async fn handle(
         .get_agent_principal(lookup)
         .await
         .map_err(|e| principal_status(&e))?;
-    let placed = d
+    let placement = d
         .store
-        .agent_placed_on_vm(&req.user_id, &req.agent_id, &req.vm_id)
+        .agent_placement(&req.user_id, &req.agent_id, &req.vm_id)
         .await
         .map_err(|e| store_err(&e))?;
+    let placed = placement.is_some();
     if !placed {
         tracing::warn!(
             event = "agent_not_placed",
@@ -53,5 +59,8 @@ pub async fn handle(
             "an agent was claimed by a VM it is not placed on"
         );
     }
-    Ok(CheckAgentPlacementResponse { placed })
+    Ok(CheckAgentPlacementResponse {
+        placed,
+        attached_secrets: placement.is_some_and(|p| p.attached_secrets),
+    })
 }

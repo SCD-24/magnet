@@ -29,6 +29,9 @@ describe('ComputerRootOption', () => {
     render(<ComputerRootOption settings={settings} />);
     fireEvent.click(toggle());
     expect(screen.getByText(/Only turn it on for an agent you trust\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/secrets you attached to only one agent are not sent for any agent there/),
+    ).toBeInTheDocument();
     expect(edit).not.toHaveBeenCalled();
     fireEvent.click(confirmButton());
     await screen.findByRole('switch', { name: 'Allow root' });

@@ -24,6 +24,7 @@ const WHO: Who<'static> = Who {
     user: Some(USER),
     agent: Some(AGENT),
     system: false,
+    attached_secrets: true,
 };
 
 pub(crate) const ALLOW: GuardAnswer = (EgressDecision::Allow, EgressAllowReason::Unspecified);
@@ -301,6 +302,7 @@ async fn system_marker_reaches_only_allowlisted_hosts_and_no_identity_gets_no_pa
         user: None,
         agent: None,
         system: true,
+        attached_secrets: true,
     };
     assert_eq!(
         enforce(&cfg, system, "deb.debian.org").await.map(|_| ()),
@@ -353,6 +355,7 @@ async fn off_and_shadow_never_ask_never_refuse_never_watch() {
             user: None,
             agent: None,
             system: false,
+            attached_secrets: true,
         };
         for who in [WHO, system, none] {
             assert!(enforce(&cfg, who, HOST).await.unwrap().is_none());

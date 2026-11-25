@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tonic::{Code, Status};
 
-use super::placement::{PlacementBackend, PlacementGate, MAX_CHECKS_PER_VM};
+use super::placement::{Placement, PlacementBackend, PlacementGate, MAX_CHECKS_PER_VM};
 use super::shadow::{CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -15,6 +15,8 @@ const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 /// Answers as scripted and records every question.
 pub(crate) struct FakePlacement {
     answer: Mutex<Result<bool, Code>>,
+    /// What a placed answer says of attached secrets.
+    attached: Mutex<bool>,
     /// Every call waits forever while set.
     hang: Mutex<bool>,
     pub(crate) asked: Mutex<Vec<(String, String, String)>>,
@@ -25,6 +27,7 @@ impl FakePlacement {
     pub(crate) fn new(answer: Result<bool, Code>) -> Arc<Self> {
         Arc::new(Self {
             answer: Mutex::new(answer),
+            attached: Mutex::new(true),
             hang: Mutex::new(false),
             asked: Mutex::default(),
             calls: AtomicUsize::new(0),
@@ -42,11 +45,16 @@ impl FakePlacement {
     pub(crate) fn say(&self, answer: Result<bool, Code>) {
         *self.answer.lock().unwrap() = answer;
     }
+
+    /// Makes placed answers say whether attached secrets may be injected.
+    pub(crate) fn say_attached(&self, attached: bool) {
+        *self.attached.lock().unwrap() = attached;
+    }
 }
 
 #[tonic::async_trait]
 impl PlacementBackend for FakePlacement {
-    async fn placed(&self, user: &str, agent: &str, vm: &str) -> Result<bool, Status> {
+    async fn placement(&self, user: &str, agent: &str, vm: &str) -> Result<Placement, Status> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let asked = (user.to_owned(), agent.to_owned(), vm.to_owned());
         self.asked.lock().unwrap().push(asked);
@@ -54,7 +62,13 @@ impl PlacementBackend for FakePlacement {
             std::future::pending::<()>().await;
         }
         let answer = *self.answer.lock().unwrap();
-        answer.map_err(|c| Status::new(c, "fake"))
+        let attached_secrets = *self.attached.lock().unwrap();
+        answer
+            .map(|placed| Placement {
+                placed,
+                attached_secrets,
+            })
+            .map_err(|c| Status::new(c, "fake"))
     }
 }
 
@@ -201,4 +215,39 @@ async fn a_vm_past_its_share_loses_the_claim_and_gets_slots_back_when_checks_end
     }
     *fake.hang.lock().unwrap() = false;
     assert!(gate.is_placed(USER, AGENT, VM).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_guard_answer_on_attached_secrets_is_kept_with_the_placement() {
+    let fake = FakePlacement::new(Ok(true));
+    fake.say_attached(false);
+    let gate = fake.gate();
+    let want = Placement {
+        placed: true,
+        attached_secrets: false,
+    };
+    assert_eq!(gate.placement(USER, AGENT, VM).await, want);
+    assert_eq!(
+        gate.placement(USER, AGENT, VM).await,
+        want,
+        "from the cache"
+    );
+    assert_eq!(fake.calls(), 1);
+    fake.say_attached(true);
+    let other = gate
+        .placement(USER, AGENT, "01ARZ3NDEKTSV4RRFFQ69G5FAY")
+        .await;
+    assert!(other.placed && other.attached_secrets);
+}
+
+#[tokio::test(start_paused = true)]
+async fn not_placed_never_carries_attached_secrets() {
+    let fake = FakePlacement::new(Ok(false));
+    let got = fake.gate().placement(USER, AGENT, VM).await;
+    assert_eq!(got, Placement::default());
+    let failed = FakePlacement::new(Err(Code::Unavailable));
+    assert_eq!(
+        failed.gate().placement(USER, AGENT, VM).await,
+        Placement::default()
+    );
 }

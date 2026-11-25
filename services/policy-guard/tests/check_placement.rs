@@ -100,6 +100,108 @@ async fn placed(h: &Harness, user: &str, agent: &str, vm: &str) -> Result<bool, 
         .map(|r| r.placed)
 }
 
+/// The `attached_secrets` answer for an agent placed on `vm`.
+async fn attached(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
+    let r = check_agent_placement(&h.deps, request(user, agent, vm))
+        .await
+        .unwrap();
+    assert!(
+        r.placed,
+        "the agent must be placed for this answer to count"
+    );
+    r.attached_secrets
+}
+
+async fn set_root(seed: &Seed, agent: &str, isolated: bool, root: bool) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO computer.agent_settings (user_id, agent_id, isolated, root_enabled) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3, $4) \
+         ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = $3, root_enabled = $4",
+    )
+    .bind(&seed.user)
+    .bind(agent)
+    .bind(isolated)
+    .bind(root)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_shared_vm_carries_attached_secrets_until_a_non_isolated_agent_there_has_root() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let sibling = new_id();
+    registry_rows(&seed, &[&seed.agent, &sibling]).await;
+    let shared = vm(&seed, None).await;
+    assert!(
+        attached(&h, &seed.user, &seed.agent, &shared).await,
+        "no root anywhere"
+    );
+    set_root(&seed, &sibling, false, true).await;
+    assert!(
+        !attached(&h, &seed.user, &seed.agent, &shared).await,
+        "a root sibling can run as this agent"
+    );
+    assert!(
+        !attached(&h, &seed.user, &sibling, &shared).await,
+        "and the root agent's own line proves nothing either"
+    );
+    set_root(&seed, &sibling, false, false).await;
+    assert!(
+        attached(&h, &seed.user, &seed.agent, &shared).await,
+        "root turned off again"
+    );
+}
+
+#[tokio::test]
+async fn root_of_an_isolated_agent_is_not_on_the_shared_vm_and_isolated_vms_keep_their_secrets() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let isolated_root = new_id();
+    registry_rows(&seed, &[&seed.agent, &isolated_root]).await;
+    let shared = vm(&seed, None).await;
+    set_root(&seed, &isolated_root, true, true).await;
+    assert!(
+        attached(&h, &seed.user, &seed.agent, &shared).await,
+        "an isolated agent's root is in its own VM, not the shared one"
+    );
+    let own = vm(&seed, Some(&isolated_root)).await;
+    assert!(
+        attached(&h, &seed.user, &isolated_root, &own).await,
+        "an isolated VM has no sibling"
+    );
+}
+
+#[tokio::test]
+async fn another_users_root_agent_does_not_matter() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    registry_rows(&seed, &[&seed.agent]).await;
+    let shared = vm(&seed, None).await;
+    let stranger = Seed::new(seed.pool.clone()).await;
+    registry_rows(&stranger, &[&stranger.agent]).await;
+    set_root(&stranger, &stranger.agent, false, true).await;
+    assert!(attached(&h, &seed.user, &seed.agent, &shared).await);
+}
+
+#[tokio::test]
+async fn not_placed_never_says_attached_secrets() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    registry_rows(&seed, &[&seed.agent]).await;
+    let r = check_agent_placement(&h.deps, request(&seed.user, &seed.agent, &new_id()))
+        .await
+        .unwrap();
+    assert!(!r.placed && !r.attached_secrets);
+}
+
 #[tokio::test]
 async fn the_shared_vm_is_placed_for_a_non_isolated_agent_and_not_for_an_isolated_one() {
     let Some((h, seed)) = setup().await else {

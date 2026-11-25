@@ -30,7 +30,7 @@ pub(in crate::proxy) async fn routes_for(
     };
     let creds = state.creds.as_ref();
     let routes = interceptor.index.lookup_routes(creds, uid, host).await?;
-    let eligible = |r: &Route| eligible(r, who.agent, who.system);
+    let eligible = |r: &Route| eligible(r, who.route_agent(), who.system);
     Ok(routes.iter().any(eligible).then_some(routes))
 }
 
@@ -44,7 +44,10 @@ fn keepable(name: &str, sent: &HeaderMap) -> bool {
 
 /// The route the request for `path` selects on this connection, if any.
 pub(super) fn choose<'a>(session: &'a Session, path: &str) -> Option<Selection<'a>> {
-    let agent = session.agent.as_deref();
+    let agent = session
+        .agent
+        .as_deref()
+        .filter(|_| session.attached_secrets);
     select(&session.routes, agent, session.system, &session.host, path)
 }
 

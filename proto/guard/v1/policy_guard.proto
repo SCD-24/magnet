@@ -542,6 +542,11 @@ message CheckAgentPlacementResponse {
   // Whether the agent's computer is that VM: it is the agent's own isolated VM, or the user's
   // shared VM and the agent is not isolated.
   bool placed = 1;
+  // Whether the proxy may inject secrets attached only to this agent on this VM. False, and so
+  // also for a Guard that does not send the field, while the VM is the user's shared VM and any
+  // agent placed there has root: root can run as a sibling, so the agent line proves nothing.
+  // Meaningful only when `placed`.
+  bool attached_secrets = 2;
 }
 
 // SetAgentOverrideRequest turns one agent's switch on or off.

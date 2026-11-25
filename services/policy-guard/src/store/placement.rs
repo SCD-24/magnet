@@ -1,38 +1,50 @@
-//! Where an agent's computer is, read from the Computer Runtime's own rows (`computer.vm`,
-//! `computer.agent_settings`), for `CheckAgentPlacement`.
+//! Where an agent's computer is, and whether root there can act as a sibling, read from the Computer
+//! Runtime's own rows (`computer.vm`, `computer.agent_settings`), for `CheckAgentPlacement`.
 
 use super::Store;
 
 /// Whether `vm_id` is the VM of `agent_id` of the user: its own isolated VM, or the user's shared VM
 /// while the agent's settings are not isolated (no row means not isolated, as the Computer Runtime
 /// resolves a placement). `tenant_isolation` limits both tables to the user of the transaction.
-const PLACED_SQL: &str = "SELECT EXISTS ( \
-     SELECT 1 FROM computer.vm v \
+/// One row when placed, none when not. `attached_secrets` is false on the shared VM while any agent of
+/// the user that is not isolated has root (`root_enabled`): root can run as a sibling there, so the
+/// agent line is no proof of who is calling (#900, #804 item D). An isolated VM has no sibling.
+const PLACED_SQL: &str = "SELECT (v.kind = 'isolated' OR NOT EXISTS ( \
+         SELECT 1 FROM computer.agent_settings r \
+          WHERE r.user_id = v.user_id AND NOT r.isolated AND r.root_enabled)) AS attached_secrets \
+     FROM computer.vm v \
      WHERE v.id = ($1::text)::public.ulid AND v.user_id = ($2::text)::public.ulid \
        AND ( (v.kind = 'isolated' AND v.agent_id = ($3::text)::public.ulid) \
           OR (v.kind = 'shared' AND NOT COALESCE( \
                 (SELECT s.isolated FROM computer.agent_settings s \
-                  WHERE s.user_id = v.user_id AND s.agent_id = ($3::text)::public.ulid), false)) ) )";
+                  WHERE s.user_id = v.user_id AND s.agent_id = ($3::text)::public.ulid), false)) )";
+
+/// What the Guard knows about an agent that is placed on a VM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placed {
+    /// Whether secrets attached only to the agent may be injected on this VM.
+    pub attached_secrets: bool,
+}
 
 impl Store {
-    /// Whether `vm_id` hosts `agent_id` of `user_id`: false for a VM that does not exist, one of
+    /// Where `agent_id` of `user_id` is on `vm_id`: `None` for a VM that does not exist, one of
     /// another user, another agent's isolated VM, and the shared VM for an isolated agent. The ids
     /// must be ULIDs (the caller checks); a read that fails is an error, never "placed". Runs under
     /// the user's row-level security.
-    pub async fn agent_placed_on_vm(
+    pub async fn agent_placement(
         &self,
         user_id: &str,
         agent_id: &str,
         vm_id: &str,
-    ) -> Result<bool, sqlx::Error> {
+    ) -> Result<Option<Placed>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
-        let placed: bool = sqlx::query_scalar(PLACED_SQL)
+        let attached: Option<bool> = sqlx::query_scalar(PLACED_SQL)
             .bind(vm_id)
             .bind(user_id)
             .bind(agent_id)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await?;
         tx.rollback().await?;
-        Ok(placed)
+        Ok(attached.map(|attached_secrets| Placed { attached_secrets }))
     }
 }

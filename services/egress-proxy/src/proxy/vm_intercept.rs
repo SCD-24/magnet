@@ -73,6 +73,8 @@ struct Session {
     uid: String,
     routes: Vec<route_select::Route>,
     agent: Option<String>,
+    /// Whether routes attached only to `agent` may be used ([`Who::attached_secrets`]).
+    attached_secrets: bool,
     system: bool,
     host: String,
     slot: Arc<VmSlot>,
@@ -104,6 +106,7 @@ pub(super) fn begin(
         uid: uid.to_owned(),
         routes,
         agent: who.agent.map(str::to_owned),
+        attached_secrets: who.attached_secrets,
         system: who.system,
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),

@@ -28,6 +28,7 @@ fn who(user: &'static str, agent: &'static str) -> Who<'static> {
         user: Some(user),
         agent: Some(agent),
         system: false,
+        attached_secrets: true,
     }
 }
 

@@ -33,6 +33,8 @@ pub enum Caller {
         /// True when the agent line ends in `nocred`: served by the registries
         /// path, with no credential and no Guard check.
         nocred: bool,
+        /// Whether routes attached only to `agent_id` may be used; see [`Who::attached_secrets`].
+        attached_secrets: bool,
     },
 }
 
@@ -44,6 +46,7 @@ impl From<VmHead> for Caller {
             agent_id: head.agent_id,
             system: head.system,
             nocred: head.nocred,
+            attached_secrets: head.attached_secrets,
         }
     }
 }
@@ -80,11 +83,13 @@ pub(super) async fn logged(
             agent_id,
             system,
             nocred,
+            attached_secrets,
         } => {
             let who = Who {
                 user: user_id.as_deref(),
                 agent: agent_id.as_deref(),
                 system,
+                attached_secrets,
             };
             let resp = if nocred {
                 handle_registry(state, &vm_id, who, req).await

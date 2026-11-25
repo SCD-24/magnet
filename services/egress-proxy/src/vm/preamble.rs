@@ -166,9 +166,21 @@ pub struct VmHead {
     /// True when the agent line ends in `nocred`; such a connection is served
     /// by the registries path.
     pub nocred: bool,
+    /// Whether secrets attached only to `agent_id` may be injected. The line says nothing about it,
+    /// so a head is read as true; the placement check clears it where root can act as a sibling.
+    pub attached_secrets: bool,
 }
 
 impl VmHead {
+    /// This head with secrets attached only to its agent withheld; all-agents secrets still apply.
+    #[must_use]
+    pub fn without_attached_secrets(self) -> Self {
+        Self {
+            attached_secrets: false,
+            ..self
+        }
+    }
+
     /// This head with the agent claim dropped. The connection is then served as one with no agent:
     /// no attached route and, under the enforcing gate, `no_agent_identity`.
     #[must_use]
@@ -329,6 +341,7 @@ where
         agent_id,
         system,
         nocred,
+        attached_secrets: true,
     };
     Ok((head_of, Replay::new(head, stream, waited)))
 }

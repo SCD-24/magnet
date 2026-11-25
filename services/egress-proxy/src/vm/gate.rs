@@ -120,6 +120,17 @@ pub struct Who<'a> {
     pub agent: Option<&'a str>,
     /// True for the `system` marker.
     pub system: bool,
+    /// Whether routes attached only to `agent` may be used. False where root can act as a sibling
+    /// (#900 part 2): `agent` still counts for approvals, but only all-agents routes apply.
+    pub attached_secrets: bool,
+}
+
+impl Who<'_> {
+    /// The agent whose attached routes may be used, if any.
+    #[must_use]
+    pub fn route_agent(&self) -> Option<&str> {
+        self.agent.filter(|_| self.attached_secrets)
+    }
 }
 
 /// User, agent, host and [`guard_port`]: keyed as the Guard keys approvals.

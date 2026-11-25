@@ -34,6 +34,7 @@ use crate::decision::{
 use crate::forward::{json_reason, Egress, ProxyBody};
 use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::{enforce_at_listed, Who};
+use crate::vm::placement::Placement;
 use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError, VmHead};
 use crate::vm::quota::{monotonic, VmQuota};
@@ -193,19 +194,24 @@ where
 /// The head with its agent claim kept only when the Guard confirms the agent is placed on the
 /// connection's VM. The VM and the owner come from the host relay; the agent comes from the guest,
 /// where a root agent can name any agent of its user. A claim without an owner cannot be checked
-/// and is dropped. With no placement check configured (gate mode `off`) the claim is kept as written.
+/// and is dropped. A placed agent whose VM the Guard says may not carry attached secrets (root can act
+/// as a sibling there, #900 part 2) keeps the agent for approvals but loses them. With no placement
+/// check configured (gate mode `off`) the claim is kept as written.
 pub(super) async fn confirm_agent(config: &VmConfig, head: VmHead) -> VmHead {
     let (Some(gate), Some(agent)) = (&config.placement, head.agent_id.as_deref()) else {
         return head;
     };
-    let placed = match head.user_id.as_deref() {
-        Some(user) => gate.is_placed(user, agent, &head.vm_id).await,
-        None => false,
+    let placement = match head.user_id.as_deref() {
+        Some(user) => gate.placement(user, agent, &head.vm_id).await,
+        None => Placement::default(),
     };
-    if placed {
-        head
-    } else {
-        head.without_agent()
+    match placement {
+        Placement { placed: false, .. } => head.without_agent(),
+        Placement {
+            attached_secrets: false,
+            ..
+        } => head.without_attached_secrets(),
+        _ => head,
     }
 }
 

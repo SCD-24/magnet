@@ -82,6 +82,26 @@ async fn an_unplaced_agent_is_served_as_having_no_agent_so_all_agents_secrets_st
 }
 
 #[tokio::test]
+async fn root_on_the_shared_vm_withholds_only_this_agent_secrets_but_not_all_agents_ones() {
+    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
+    let (r, fake) = rig_placed(Ok(true), routes).await;
+    fake.say_attached(false);
+    let text = through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get()).await;
+    assert_status(&text, 200);
+    let up = &seen(&r.log)[0];
+    assert_has(up, "authorization: bearer fake-user.all");
+    assert_lacks(up, &["fake-user.docs"]);
+}
+
+#[tokio::test]
+async fn root_on_the_shared_vm_leaves_an_attached_only_host_as_an_opaque_tunnel() {
+    let (r, fake) = rig_placed(Ok(true), vec![route(DOCS, &[AGENT])]).await;
+    fake.say_attached(false);
+    assert_opaque(&r, &agent_preamble(AGENT)).await;
+    assert_lacks(&seen(&r.log).concat(), &["fake-user.docs"]);
+}
+
+#[tokio::test]
 async fn an_unreadable_placement_drops_the_claim_too() {
     for code in [Code::Unavailable, Code::NotFound, Code::Internal] {
         let (r, _) = rig_placed(Err(code), vec![route(DOCS, &[AGENT])]).await;
@@ -137,6 +157,7 @@ mod confirm {
             agent_id: agent.map(Into::into),
             system,
             nocred: false,
+            attached_secrets: true,
         }
     }
 
@@ -162,6 +183,22 @@ mod confirm {
         );
         let asked = fake.asked.lock().unwrap().clone();
         assert_eq!(asked, [("u1".into(), AGENT.into(), "VM01".into())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_placed_agent_where_root_can_act_as_a_sibling_keeps_the_agent_but_not_its_secrets() {
+        let fake = FakePlacement::new(Ok(true));
+        fake.say_attached(false);
+        let out = confirm_agent(&config(&fake), head(Some("u1"), Some(AGENT), false)).await;
+        assert_eq!(
+            out.agent_id.as_deref(),
+            Some(AGENT),
+            "approvals still apply"
+        );
+        assert!(!out.attached_secrets);
+        let fake = FakePlacement::new(Ok(true));
+        let out = confirm_agent(&config(&fake), head(Some("u1"), Some(AGENT), false)).await;
+        assert!(out.attached_secrets);
     }
 
     #[tokio::test(start_paused = true)]

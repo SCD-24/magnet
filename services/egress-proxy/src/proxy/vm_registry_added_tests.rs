@@ -185,6 +185,7 @@ fn only_an_agent_caller_with_a_guard_client_gets_the_gate() {
         user: Some("u1"),
         agent: Some(AGENT),
         system: false,
+        attached_secrets: true,
     };
     assert!(added_host_gate(&config, &agent).is_none(), "mode off");
     config.gate_mode = GateMode::Shadow;

@@ -193,6 +193,7 @@ async fn check(session: &Session, path: &str, updates: Vec<RefUpdate>) -> Result
         user: Some(&session.uid),
         agent: session.agent.as_deref(),
         system: session.system,
+        attached_secrets: session.attached_secrets,
     };
     let updates: Vec<ProtoRefUpdate> = updates
         .into_iter()

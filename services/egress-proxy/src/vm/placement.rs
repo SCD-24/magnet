@@ -12,7 +12,9 @@
 //! claim. Only definite answers are kept, for [`CACHE_TTL`]; an error is never cached.
 //!
 //! This binds an agent to a VM. It does not tell two agents of the same shared VM apart: root there
-//! can still act as a sibling (#804, item D).
+//! can act as a sibling (#804, item D). So the Guard also says whether secrets attached only to an
+//! agent may be injected (`attached_secrets`): not on the shared VM while any agent placed there has
+//! root. Such a connection keeps its agent for approvals but gets only all-agents secrets.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,16 +29,27 @@ use super::shadow::{
     REASON_CAP, REASON_TIMEOUT,
 };
 
+/// What the Guard says of an agent a connection names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Placement {
+    /// The agent is placed on the VM.
+    pub placed: bool,
+    /// Secrets attached only to the agent may be injected. False on the shared VM while any agent
+    /// placed there has root, which can run as a sibling (#900, #804 item D). Meaningful only when
+    /// `placed`. A Guard that does not send the field says false.
+    pub attached_secrets: bool,
+}
+
 /// The Guard's placement question, abstracted so tests need no network.
 #[tonic::async_trait]
 pub trait PlacementBackend: Send + Sync {
-    /// `CheckAgentPlacement`: whether `agent` of `user` is placed on `vm`.
-    async fn placed(&self, user: &str, agent: &str, vm: &str) -> Result<bool, Status>;
+    /// `CheckAgentPlacement`: where `agent` of `user` is, as seen from `vm`.
+    async fn placement(&self, user: &str, agent: &str, vm: &str) -> Result<Placement, Status>;
 }
 
 #[tonic::async_trait]
 impl PlacementBackend for GuardCheck {
-    async fn placed(&self, user: &str, agent: &str, vm: &str) -> Result<bool, Status> {
+    async fn placement(&self, user: &str, agent: &str, vm: &str) -> Result<Placement, Status> {
         let req = CheckAgentPlacementRequest {
             user_id: user.to_owned(),
             agent_id: agent.to_owned(),
@@ -48,7 +61,10 @@ impl PlacementBackend for GuardCheck {
             .check_agent_placement(req)
             .await?
             .into_inner();
-        Ok(resp.placed)
+        Ok(Placement {
+            placed: resp.placed,
+            attached_secrets: resp.attached_secrets,
+        })
     }
 }
 
@@ -64,7 +80,7 @@ type Key = (String, String, String);
 /// Confirms, per connection, that the agent a VM names is placed on it.
 pub struct PlacementGate {
     backend: Arc<dyn PlacementBackend>,
-    cache: Mutex<HashMap<Key, (bool, Instant)>>,
+    cache: Mutex<HashMap<Key, (Placement, Instant)>>,
     permits: Semaphore,
     /// Checks in flight per VM id; an entry exists only while its count is above zero.
     per_vm: Mutex<HashMap<String, usize>>,
@@ -121,59 +137,70 @@ impl PlacementGate {
         Some(VmSlot { gate: self, vm })
     }
 
-    /// Whether the Guard confirms `agent` of `user` is placed on `vm`. False for a refusal and for
-    /// any failure to ask (logged with its reason); a definite answer is reused for [`CACHE_TTL`].
+    /// Whether the Guard confirms `agent` of `user` is placed on `vm`; see [`Self::placement`].
     pub async fn is_placed(&self, user: &str, agent: &str, vm: &str) -> bool {
+        self.placement(user, agent, vm).await.placed
+    }
+
+    /// What the Guard says of `agent` of `user` on `vm`. Not placed (the default) for a refusal and
+    /// for any failure to ask (logged with its reason); a definite answer is reused for
+    /// [`CACHE_TTL`].
+    pub async fn placement(&self, user: &str, agent: &str, vm: &str) -> Placement {
         let key = (user.to_owned(), agent.to_owned(), vm.to_owned());
-        if let Some(placed) = self.cached(&key) {
-            return placed;
+        if let Some(answer) = self.cached(&key) {
+            return answer;
         }
         let Some(_slot) = self.take_vm_slot(vm) else {
             warn_failed(&key, REASON_VM_CAP);
-            return false;
+            return Placement::default();
         };
         let Ok(_permit) = self.permits.try_acquire() else {
             warn_failed(&key, REASON_CAP);
-            return false;
+            return Placement::default();
         };
-        let ask = self.backend.placed(user, agent, vm);
+        let ask = self.backend.placement(user, agent, vm);
         match timeout(CHECK_TIMEOUT, ask).await {
             Err(_) => {
                 warn_failed(&key, REASON_TIMEOUT);
-                false
+                Placement::default()
             }
             Ok(Err(status)) => {
                 warn_failed(&key, code_reason(status.code()));
-                false
+                Placement::default()
             }
-            Ok(Ok(placed)) => {
-                if !placed {
+            Ok(Ok(answer)) => {
+                // Not placed never carries secrets, whatever the field says.
+                let answer = Placement {
+                    attached_secrets: answer.placed && answer.attached_secrets,
+                    ..answer
+                };
+                if !answer.placed {
                     tracing::warn!(
                         vm_id = %key.2,
                         agent_id = %key.1,
                         "egress.agent_unplaced"
                     );
                 }
-                self.store(key, placed);
-                placed
+                self.store(key, answer);
+                answer
             }
         }
     }
 
-    fn cached(&self, key: &Key) -> Option<bool> {
+    fn cached(&self, key: &Key) -> Option<Placement> {
         let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let (placed, at) = cache.get(key)?;
-        (at.elapsed() < CACHE_TTL).then_some(*placed)
+        let (answer, at) = cache.get(key)?;
+        (at.elapsed() < CACHE_TTL).then_some(*answer)
     }
 
-    /// Keeps `placed`; a cache still full after dropping expired entries skips the insert.
-    fn store(&self, key: Key, placed: bool) {
+    /// Keeps `answer`; a cache still full after dropping expired entries skips the insert.
+    fn store(&self, key: Key, answer: Placement) {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= MAX_CACHE_ENTRIES {
             cache.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
         }
         if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&key) {
-            cache.insert(key, (placed, Instant::now()));
+            cache.insert(key, (answer, Instant::now()));
         }
     }
 }
