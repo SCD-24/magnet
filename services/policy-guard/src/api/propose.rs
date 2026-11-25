@@ -113,24 +113,27 @@ async fn job_gate(call: &Call<'_>) -> Result<Option<Decision>, Status> {
     Ok(over.then(|| Decision::block(STAGE_HARD, REASON_RUN_JOB_OVER_SETTING)))
 }
 
-/// The request's taint labels, de-duplicated in request order, followed by any label the task
-/// inherited that the request omitted. The Guard does not trust the worker to carry inherited taint.
+/// The task's inherited taint labels first, then the request's labels the task did not already
+/// carry, de-duplicated. The Guard does not trust the worker to carry inherited taint, and the
+/// inherited labels lead so that a cap on the label count downstream (the model gateway keeps the
+/// first 32 for the judge) can only drop request labels, never the inherited floor.
 fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
     let mut taint: Vec<String> = Vec::new();
-    for label in &req.taint {
-        if !taint.contains(label) {
-            taint.push(label.clone());
-        }
-    }
-    let floor = taint.len();
     for label in &tp.inherited_taint {
         if !taint.contains(label) {
             taint.push(label.clone());
         }
     }
-    if taint.len() > floor {
-        let added = &taint[floor..];
-        tracing::warn!(task_id = %req.task_id, labels = ?added, "taint_floor_applied");
+    let mut omitted: Vec<String> = taint.clone();
+    omitted.retain(|l| !req.taint.contains(l));
+    for label in &req.taint {
+        if !taint.contains(label) {
+            taint.push(label.clone());
+        }
+    }
+    // Labels the task carried that the request left out: the worker dropped them.
+    if !omitted.is_empty() {
+        tracing::warn!(task_id = %req.task_id, labels = ?omitted, "taint_floor_applied");
     }
     taint
 }
@@ -335,13 +338,18 @@ mod tests {
     }
 
     #[test]
-    fn effective_taint_is_the_deduplicated_union_in_request_order() {
+    fn effective_taint_is_the_deduplicated_union_inherited_first() {
         let mut tp = principal();
         let mut req = request(None);
         assert_eq!(effective_taint(&tp, &req), Vec::<String>::new());
         tp.inherited_taint = vec!["web".into(), "mail".into()];
         assert_eq!(effective_taint(&tp, &req), ["web", "mail"]);
         req.taint = vec!["mail".into(), "file".into(), "mail".into()];
-        assert_eq!(effective_taint(&tp, &req), ["mail", "file", "web"]);
+        assert_eq!(effective_taint(&tp, &req), ["web", "mail", "file"]);
+        // Many request labels never push the inherited floor behind them.
+        req.taint = (0..40).map(|i| format!("l{i}")).collect();
+        let all = effective_taint(&tp, &req);
+        assert_eq!(all[..2], ["web", "mail"]);
+        assert_eq!(all.len(), 42);
     }
 }

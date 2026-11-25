@@ -32,14 +32,28 @@ use crate::token::unix_now;
 const STAGE_DEPENDENCY: &str = "dependency";
 /// Longest argument summary sent to the judge, in bytes, marker included.
 pub(crate) const JUDGE_SUMMARY_MAX: usize = 2000;
-/// Longest task goal sent to the judge, in bytes.
+/// Longest task goal sent to the judge, in bytes, marker included.
 pub(crate) const JUDGE_GOAL_MAX: usize = 2000;
 
-/// Truncates `goal` to at most [`JUDGE_GOAL_MAX`] bytes at a character boundary; a missing goal
-/// is the empty string.
+/// The marker that ends a cut judge input; it says how many bytes were omitted.
+fn truncation_marker(omitted: usize) -> String {
+    format!("\n…[truncated, {omitted} bytes omitted]")
+}
+
+/// The task goal sent to the judge; a missing goal is the empty string. Over [`JUDGE_GOAL_MAX`]
+/// bytes it is cut at a character boundary and ends with the same marker as the action summary,
+/// so the judge knows the goal continues. The result is never longer than the max.
 pub(crate) fn judge_goal(goal: Option<&str>) -> String {
     let goal = goal.unwrap_or_default();
-    goal[..goal.floor_char_boundary(JUDGE_GOAL_MAX)].to_string()
+    if goal.len() <= JUDGE_GOAL_MAX {
+        return goal.to_string();
+    }
+    // The marker for the full length is the longest one possible (most digits).
+    let room = JUDGE_GOAL_MAX.saturating_sub(truncation_marker(goal.len()).len());
+    let keep = goal.floor_char_boundary(room);
+    let mut cut = goal[..keep].to_string();
+    cut.push_str(&truncation_marker(goal.len() - keep));
+    cut
 }
 /// The action summary sent to the judge: `"{tool_ref} -> {destination}\nargs: {args}"`. Over
 /// [`JUDGE_SUMMARY_MAX`] bytes it is cut at a character boundary and ends with a marker that says
@@ -50,13 +64,12 @@ pub(crate) fn judge_summary(tool_ref: &str, destination: &str, args: &str) -> (S
     if summary.len() <= JUDGE_SUMMARY_MAX {
         return (summary, false);
     }
-    let marker = |omitted: usize| format!("\n…[truncated, {omitted} bytes omitted]");
     // The marker for the full length is the longest one possible (most digits).
-    let room = JUDGE_SUMMARY_MAX.saturating_sub(marker(summary.len()).len());
+    let room = JUDGE_SUMMARY_MAX.saturating_sub(truncation_marker(summary.len()).len());
     let keep = summary.floor_char_boundary(room);
     let omitted = summary.len() - keep;
     summary.truncate(keep);
-    summary.push_str(&marker(omitted));
+    summary.push_str(&truncation_marker(omitted));
     (summary, true)
 }
 
@@ -731,12 +744,24 @@ mod tests {
     fn goal_is_cut_at_a_char_boundary_within_the_byte_limit() {
         let exact = "a".repeat(JUDGE_GOAL_MAX);
         assert_eq!(judge_goal(Some(&exact)), exact);
-        let straddle = format!("{}é", "a".repeat(JUDGE_GOAL_MAX - 1));
-        let cut = judge_goal(Some(&straddle));
-        assert_eq!(cut, "a".repeat(JUDGE_GOAL_MAX - 1));
+        let over = format!("{}é", "a".repeat(JUDGE_GOAL_MAX - 1));
+        let cut = judge_goal(Some(&over));
+        assert!(cut.len() <= JUDGE_GOAL_MAX, "{}", cut.len());
+        let marker = format!("\n…[truncated, {} bytes omitted]", over.len() - kept(&cut));
+        assert!(cut.ends_with(&marker), "{cut:?}");
+        assert!(cut.starts_with("aaaa"));
         let wide = "日".repeat(1000);
         let cut = judge_goal(Some(&wide));
         assert!(cut.len() <= JUDGE_GOAL_MAX);
-        assert_eq!(cut.len(), 1998);
+        assert!(cut.starts_with('日'));
+        let marker = format!("\n…[truncated, {} bytes omitted]", wide.len() - kept(&cut));
+        assert!(cut.ends_with(&marker), "{cut:?}");
+        // The cut never splits a character: the kept part is whole 3-byte characters.
+        assert_eq!(kept(&cut) % 3, 0);
+    }
+
+    /// Bytes of the goal kept in a cut result: everything before the marker.
+    fn kept(cut: &str) -> usize {
+        cut.rfind("\n…[truncated, ").expect("a marker")
     }
 }
