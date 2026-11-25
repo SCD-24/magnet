@@ -110,6 +110,7 @@ networkPolicy:
       - task-scheduler
       - policy-guard
     extraIngress: []
+    extraInternalIngress: []
 
 # Subchart (go.temporal.io/helm-charts, 1.x) values: sql persistence only (the chart no longer
 # bundles cassandra/elasticsearch/prometheus/grafana/mysql/postgresql, and fails if they are set). The DB password comes from the

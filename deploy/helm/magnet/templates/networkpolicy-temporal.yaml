@@ -87,4 +87,7 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $temporalName }}
               app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $tfe.extraInternalIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 {{- end }}

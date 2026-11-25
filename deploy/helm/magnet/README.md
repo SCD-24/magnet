@@ -34,8 +34,23 @@ ingress only from (1) the platform's Temporal clients in the release, on the fro
 keeps the list equal to the services whose `TEMPORAL_ADDRESS` is `temporal:7233`) and (2) the Temporal subchart's own
 pods. Everything else is denied, including other pods and namespaces. A second policy (`magnet-temporal-internal`)
 covers history, matching, worker and internal-frontend, which accept unauthenticated gRPC too: only the subchart's own
-pods may reach them. Add other callers (for example a monitoring
-namespace) as raw rules in `networkPolicy.temporalFrontend.extraIngress`; set `...enabled=false` to drop the policy.
+pods may reach them. Add other callers as raw rules in `networkPolicy.temporalFrontend.extraIngress` (frontend pods)
+and `networkPolicy.temporalFrontend.extraInternalIngress` (history, matching, worker, internal-frontend pods); set
+`...enabled=false` to drop the policies. Each rule needs a `from`. For example, to let a Prometheus in the `monitoring`
+namespace scrape the Temporal metrics port (9090 in the subchart, check `temporal.server.metrics`) on all server pods:
+
+```yaml
+networkPolicy:
+  temporalFrontend:
+    extraIngress: &prom
+      - from:
+          - namespaceSelector:
+              matchLabels: { kubernetes.io/metadata.name: monitoring }
+            podSelector:
+              matchLabels: { app.kubernetes.io/name: prometheus }
+        ports: [{ protocol: TCP, port: 9090 }]
+    extraInternalIngress: *prom
+```
 
 It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's
 default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and mTLS/authorisation on the

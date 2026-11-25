@@ -95,6 +95,10 @@
             "extraIngress": {
               "type": "array",
               "items": { "type": "object", "required": ["from"] }
+            },
+            "extraInternalIngress": {
+              "type": "array",
+              "items": { "type": "object", "required": ["from"] }
             }
           }
         }

@@ -73,7 +73,12 @@ function render(...args: string[]): Policy[] {
 describe('Temporal frontend NetworkPolicy (#906)', () => {
   const values = parse(read('deploy/helm/magnet/values.yaml')) as {
     networkPolicy: {
-      temporalFrontend: { enabled: boolean; allowedServices: string[]; extraIngress: unknown[] };
+      temporalFrontend: {
+        enabled: boolean;
+        allowedServices: string[];
+        extraIngress: unknown[];
+        extraInternalIngress: unknown[];
+      };
     };
     services: Record<string, { env?: Record<string, string> }>;
   };
@@ -83,6 +88,7 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
     expect(tf.enabled).toBe(true);
     expect([...tf.allowedServices].sort()).toEqual(temporalClients());
     expect(tf.extraIngress).toEqual([]);
+    expect(tf.extraInternalIngress).toEqual([]);
   });
 
   it('keeps the values.yaml TEMPORAL_ADDRESS clients equal to the allow list', () => {
@@ -99,7 +105,7 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
     };
     expect(
       Object.keys(schema.properties.networkPolicy.properties.temporalFrontend.properties),
-    ).toEqual(['enabled', 'allowedServices', 'extraIngress']);
+    ).toEqual(['enabled', 'allowedServices', 'extraIngress', 'extraInternalIngress']);
   });
 
   it.runIf(helmRequired)('has helm and the chart dependencies in CI', () => {
@@ -272,6 +278,25 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
       expect(
         policy?.spec.ingress[0]?.from?.[0]?.podSelector?.matchExpressions?.[0]?.values,
       ).toEqual(['task-scheduler']);
+    });
+
+    it('appends extraInternalIngress to the internal policy only, and requires a from', () => {
+      const rule = {
+        from: [
+          { namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'monitoring' } } },
+        ],
+        ports: [{ protocol: 'TCP', port: 9090 }],
+      };
+      const [frontend, internal] = render(
+        '--set-json',
+        `networkPolicy.temporalFrontend.extraInternalIngress=${JSON.stringify([rule])}`,
+      );
+      expect(internal?.spec.ingress).toHaveLength(2);
+      expect(internal?.spec.ingress[1]).toEqual(rule);
+      expect(frontend?.spec.ingress).toHaveLength(2);
+      expect(() =>
+        render('--set-json', 'networkPolicy.temporalFrontend.extraInternalIngress=[{"ports":[]}]'),
+      ).toThrow(/from/);
     });
 
     it('stays within 63 chars for a long release name', () => {

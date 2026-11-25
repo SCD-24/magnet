@@ -61,6 +61,7 @@ networkPolicy:
       - 'task-scheduler'
       - 'policy-guard'
     extraIngress: []
+    extraInternalIngress: []
 temporal:
   enabled: true
   externalAddress: ''
