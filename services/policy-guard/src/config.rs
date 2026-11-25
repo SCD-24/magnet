@@ -108,6 +108,8 @@ pub const SWEEP_USER_BATCH: i32 = 500;
 const GATE_MODE_VAR: &str = "GATE_MODE";
 /// The egress proxy's VM gate. The computer taint exemption applies only in `enforce`.
 const VM_GATE_MODE_VAR: &str = "EGRESS_VM_GATE_MODE";
+/// With `1`, production accepts `GATE_MODE=off` (the documented rollback).
+const GATE_ALLOW_OFF_VAR: &str = "GATE_MODE_ALLOW_OFF";
 
 /// What the destination gate does with a tool call to a host that is not allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -140,6 +142,23 @@ impl GateMode {
             Some("enforce") => Ok(Self::Enforce),
             Some(_) => Err(ConfigError(var.to_string())),
         }
+    }
+}
+
+/// Production must choose `GATE_MODE` on purpose: unset or empty is refused, and so is `off`
+/// unless `GATE_MODE_ALLOW_OFF=1`. Outside production nothing is checked. The error names `GATE_MODE`.
+pub fn check_gate_mode_in_production(
+    production: bool,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(), ConfigError> {
+    if !production {
+        return Ok(());
+    }
+    let allow_off = get(GATE_ALLOW_OFF_VAR).as_deref() == Some("1");
+    match get(GATE_MODE_VAR).as_deref() {
+        None | Some("") => Err(ConfigError(GATE_MODE_VAR.to_string())),
+        Some("off") if !allow_off => Err(ConfigError(GATE_MODE_VAR.to_string())),
+        Some(_) => Ok(()),
     }
 }
 
@@ -403,6 +422,34 @@ mod tests {
         let vm = parse(&env(&[("EGRESS_VM_GATE_MODE", "enforce")])).unwrap();
         assert_eq!(vm.vm_gate_mode, GateMode::Enforce);
         assert_eq!(vm.gate_mode, GateMode::Off);
+    }
+
+    #[test]
+    fn production_refuses_an_unset_or_off_gate_mode_unless_off_is_allowed() {
+        let check = |pairs: &[(&str, &str)]| {
+            let e = env(pairs);
+            check_gate_mode_in_production(true, |k| e.get(k).cloned())
+        };
+        for bad in [&[][..], &[("GATE_MODE", "")], &[("GATE_MODE", "off")]] {
+            assert_eq!(check(bad).unwrap_err().0, "GATE_MODE", "{bad:?}");
+        }
+        for ok in ["shadow", "enforce"] {
+            assert!(check(&[("GATE_MODE", ok)]).is_ok(), "{ok}");
+        }
+        assert!(check(&[("GATE_MODE", "off"), ("GATE_MODE_ALLOW_OFF", "1")]).is_ok());
+        for not_one in ["", "0", "true"] {
+            let pairs = [("GATE_MODE", "off"), ("GATE_MODE_ALLOW_OFF", not_one)];
+            assert!(check(&pairs).is_err(), "{not_one}");
+        }
+        assert!(check(&[("GATE_MODE_ALLOW_OFF", "1")]).is_err());
+    }
+
+    #[test]
+    fn outside_production_an_unset_gate_mode_is_still_accepted() {
+        let none = env(&[]);
+        assert!(check_gate_mode_in_production(false, |k| none.get(k).cloned()).is_ok());
+        let off = env(&[("GATE_MODE", "off")]);
+        assert!(check_gate_mode_in_production(false, |k| off.get(k).cloned()).is_ok());
     }
 
     #[test]

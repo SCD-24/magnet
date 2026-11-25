@@ -7,8 +7,8 @@ use policy_guard::api::{run_resignal_loop, Deps, Guard};
 use policy_guard::clients::TemporalSignals;
 use policy_guard::clients::{check_peers, GrpcClients};
 use policy_guard::config::{
-    Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
-    TLS_ENV_PREFIX,
+    check_gate_mode_in_production, Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX,
+    KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL, TLS_ENV_PREFIX,
 };
 use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
@@ -49,6 +49,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;
+    check_gate_mode_in_production(is_production(), |k| std::env::var(k).ok())?;
+    tracing::info!(
+        gate_mode = cfg.gate_mode.as_str(),
+        vm_gate_mode = cfg.vm_gate_mode.as_str(),
+        "destination gate mode"
+    );
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
     check_peers(&grpc_peers(&cfg), is_production())?;
     let keyring = SharedKeyring::new(Keyring::load_dir(&cfg.signing_key_dir)?);
