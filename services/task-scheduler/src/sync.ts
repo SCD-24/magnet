@@ -154,16 +154,22 @@ export const ROUTINE_PAGE_SIZE = 500;
 /** Definition version stamped on routine trigger rows (they have no agent definition). */
 const ROUTINE_DEFINITION_VERSION = 0;
 const ROUTINE_LOCK_PREFIX = 'task-scheduler:sync:routine:';
-const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt, ends_at
+const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt,
+    prompt_author, ends_at
   FROM scheduling.routine WHERE enabled AND ($1::text IS NULL OR id > $1::text)
   ORDER BY id LIMIT $2`;
 const SELECT_ROUTINE_TRIGGER =
-  'SELECT id, agent_id, kind, spec, goal FROM scheduling."trigger" WHERE routine_id = $1';
+  'SELECT id, agent_id, kind, spec, goal, goal_author FROM scheduling."trigger" WHERE routine_id = $1';
 const INSERT_ROUTINE_TRIGGER = `INSERT INTO scheduling."trigger"
-  (id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at, routine_id)
-  VALUES ($1, $2, $3, ${String(ROUTINE_DEFINITION_VERSION)}, $4, $5, $6, $7, $8)`;
+  (id, user_id, agent_id, definition_version, kind, spec, goal, next_fire_at, routine_id,
+   goal_author)
+  VALUES ($1, $2, $3, ${String(ROUTINE_DEFINITION_VERSION)}, $4, $5, $6, $7, $8, $9)`;
 const UPDATE_ROUTINE_TRIGGER = `UPDATE scheduling."trigger"
-  SET agent_id = $2, kind = $3, spec = $4, goal = $5, next_fire_at = $6 WHERE id = $1`;
+  SET agent_id = $2, kind = $3, spec = $4, goal = $5, next_fire_at = $6, goal_author = $7
+  WHERE id = $1`;
+// Only the author differs (the first sync after 0226 fills it): next_fire_at must not move.
+const UPDATE_ROUTINE_TRIGGER_AUTHOR =
+  'UPDATE scheduling."trigger" SET goal_author = $2 WHERE id = $1';
 const SELECT_ROUTINE_TRIGGERS_BEFORE =
   'SELECT id, user_id, routine_id FROM scheduling."trigger" WHERE routine_id IS NOT NULL AND id < $1';
 const DELETE_ROUTINE_TRIGGERS =
@@ -172,6 +178,8 @@ const DELETE_ROUTINE_TRIGGERS =
 interface RoutineRow extends RoutineLike {
   user_id: string;
   agent_id: string;
+  /** Who wrote `prompt`: `user` or `agent:<id>` (0071). Copied to the trigger with the goal. */
+  prompt_author: string;
   ends_at: Date | null;
 }
 
@@ -181,6 +189,7 @@ interface RoutineTriggerRow {
   kind: string;
   spec: unknown;
   goal: string | null;
+  goal_author: string | null;
 }
 
 /** Upsert the routine's trigger row; returns true when a row was written. */
@@ -197,7 +206,11 @@ async function upsertRoutine(
       stored !== undefined &&
       stored.agent_id === routine.agent_id &&
       key(stored.kind, stored.spec, stored.goal) === key(desired.kind, desired.spec, desired.goal);
-    if (same) return false;
+    if (same && stored.goal_author === routine.prompt_author) return false;
+    if (same) {
+      await c.query(UPDATE_ROUTINE_TRIGGER_AUTHOR, [stored.id, routine.prompt_author]);
+      return true;
+    }
     await writeRoutineTrigger(c, deps, routine, desired, stored?.id);
     return true;
   });
@@ -216,10 +229,11 @@ async function writeRoutineTrigger(
   const spec = JSON.stringify(desired.spec);
   if (existingId === undefined) {
     const ids = [(deps.newId ?? ulid)(), routine.user_id, routine.agent_id, desired.kind, spec];
-    await c.query(INSERT_ROUTINE_TRIGGER, [...ids, desired.goal, next, routine.id]);
+    const goal = [desired.goal, next, routine.id, routine.prompt_author];
+    await c.query(INSERT_ROUTINE_TRIGGER, [...ids, ...goal]);
   } else {
     const set = [existingId, routine.agent_id, desired.kind, spec, desired.goal, next];
-    await c.query(UPDATE_ROUTINE_TRIGGER, set);
+    await c.query(UPDATE_ROUTINE_TRIGGER, [...set, routine.prompt_author]);
   }
 }
 

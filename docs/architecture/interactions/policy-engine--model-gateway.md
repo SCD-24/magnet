@@ -15,7 +15,7 @@ rpc Judge(JudgeRequest) returns (JudgeResponse);
 
 - Request: action summary fields, `destination`, **untrusted** `justification` and `taint`, plus `task_goal` and `task_goal_trusted`.
   - `task_goal` is the task's goal from `policy.task_principal` (truncated to 2000 bytes at a char boundary; empty when unknown).
-  - `task_goal_trusted` is true when the task was started by a user or a routine (hop 0); false for a task woken by an agent message (hop > 0). An untrusted goal is shown to the judge only as a claimed goal inside an untrusted-data block, never as intent.
+  - `task_goal_trusted` is true when the task was started by a user (hop 0), or by a routine whose prompt the user wrote (`runtime.task.goal_author = 'user'`, copied from `scheduling.routine.prompt_author` at the fire, 0226); false for a task woken by an agent message (hop > 0), for the task of a routine an agent created or edited, and for a routine task with no recorded author (#897). An untrusted goal is shown to the judge only as a claimed goal inside an untrusted-data block, never as intent.
 - Response: `verdict` (ALLOW | ASK | BLOCK) and `reason` (≤ 200 chars).
 - The verdict can only tighten a decision; the justification is never authority. Taint can never make the verdict more permissive.
 - ALLOW is returned only for an explicit, parseable allow from the model; anything else is ASK (`judge_unparseable`).

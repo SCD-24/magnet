@@ -319,6 +319,7 @@ mod tests {
             requested_by: None,
             routine_id: None,
             inherited_taint: Vec::new(),
+            goal_author: None,
             unattended: false,
         }
     }

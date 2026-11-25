@@ -98,12 +98,18 @@ pub struct TaskPrincipal {
     pub inherited_taint: Vec<String>,
     /// The task's stored unattended fact (`runtime.task.unattended`): no user attends it.
     pub unattended: bool,
+    /// Who wrote the goal of a routine task (`runtime.task.goal_author`, copied from the routine
+    /// at the fire): `user` or `agent:<id>`. `None` is "not known to be the user's": a routine
+    /// task fired before the column existed, or by a trigger not yet re-synced.
+    pub goal_author: Option<String>,
 }
 
 impl TaskPrincipal {
-    /// True when the goal is the user's own words: the task was typed by the user or started by
-    /// one of their routines. A goal written by another agent's message (`hop > 0`, or
-    /// `requested_by = agent:<id>`) is untrusted data.
+    /// True when the goal is the user's own words: the task was typed by the user, or started by
+    /// a routine whose prompt the user wrote. A goal written by another agent's message (`hop > 0`,
+    /// or `requested_by = agent:<id>`) is untrusted data, and so is the prompt of a routine an
+    /// agent created or edited (#897) or one whose author is not recorded: for a routine task the
+    /// recorded `goal_author` must be `user`.
     #[must_use]
     pub fn goal_trusted(&self) -> bool {
         self.hop == 0
@@ -111,6 +117,7 @@ impl TaskPrincipal {
                 .requested_by
                 .as_deref()
                 .is_some_and(|r| r.starts_with("agent:"))
+            && (self.routine_id.is_none() || self.goal_author.as_deref() == Some("user"))
     }
 
     /// True when no user attends the task: the stored unattended fact, or a routine firing. A
@@ -162,7 +169,7 @@ impl Store {
         let row = sqlx::query(
             "SELECT user_id::text AS user_id, owner_agent_id::text AS owner, mode, \
              definition_version, goal, hop, delegation_depth, requested_by, routine_id::text AS routine_id, \
-             inherited_taint, unattended FROM policy.task_principal(($1::text)::public.ulid)",
+             inherited_taint, unattended, goal_author FROM policy.task_principal(($1::text)::public.ulid)",
         )
         .bind(task_id)
         .fetch_optional(&self.pool)
@@ -184,6 +191,7 @@ impl Store {
                     .try_get::<Option<Vec<String>>, _>("inherited_taint")?
                     .unwrap_or_default(),
                 unattended: r.try_get("unattended")?,
+                goal_author: r.try_get("goal_author")?,
             })
         })
         .transpose()
@@ -195,6 +203,15 @@ mod tests {
     use super::*;
 
     fn principal(hop: i32, requested_by: Option<&str>, routine: Option<&str>) -> TaskPrincipal {
+        routine_principal(hop, requested_by, routine, None)
+    }
+
+    fn routine_principal(
+        hop: i32,
+        requested_by: Option<&str>,
+        routine: Option<&str>,
+        goal_author: Option<&str>,
+    ) -> TaskPrincipal {
         TaskPrincipal {
             user_id: "U".into(),
             owner_agent_id: None,
@@ -207,14 +224,52 @@ mod tests {
             routine_id: routine.map(str::to_string),
             inherited_taint: Vec::new(),
             unattended: false,
+            goal_author: goal_author.map(str::to_string),
         }
     }
 
     #[test]
-    fn user_and_routine_goals_are_trusted() {
+    fn user_goals_are_trusted() {
         assert!(principal(0, Some("user"), None).goal_trusted());
-        assert!(principal(0, Some("scheduler"), Some("R")).goal_trusted());
         assert!(principal(0, None, None).goal_trusted());
+        // A task with no routine has no goal author; that is not an untrusted signal.
+        assert!(principal(0, Some("scheduler"), None).goal_trusted());
+    }
+
+    #[test]
+    fn a_goal_of_a_user_written_routine_is_trusted() {
+        let t = routine_principal(0, Some("scheduler"), Some("R"), Some("user"));
+        assert!(t.goal_trusted());
+    }
+
+    /// #897: the prompt of an agent-created (or agent-edited) routine is the agent's text.
+    #[test]
+    fn a_goal_of_an_agent_written_routine_is_untrusted() {
+        let agent = Some("agent:01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        // Whatever requested_by says: the recorded goal author decides.
+        for by in [Some("scheduler"), Some("user"), agent, None] {
+            let t = routine_principal(0, by, Some("R"), agent);
+            assert!(!t.goal_trusted(), "requested_by {by:?}");
+        }
+    }
+
+    /// #897: a routine task with no recorded author (fired before 0226, or by a trigger not yet
+    /// re-synced) is not known to be the user's, so it is untrusted.
+    #[test]
+    fn a_goal_of_a_routine_with_no_recorded_author_is_untrusted() {
+        assert!(!routine_principal(0, Some("scheduler"), Some("R"), None).goal_trusted());
+        assert!(!routine_principal(0, None, Some("R"), None).goal_trusted());
+        // Anything but the exact word `user` is not the user.
+        for other in ["", "User", "scheduler", "agent:"] {
+            let t = routine_principal(0, Some("scheduler"), Some("R"), Some(other));
+            assert!(!t.goal_trusted(), "goal_author {other:?}");
+        }
+    }
+
+    #[test]
+    fn a_hop_never_becomes_trusted_by_its_goal_author() {
+        let t = routine_principal(1, Some("scheduler"), Some("R"), Some("user"));
+        assert!(!t.goal_trusted());
     }
 
     #[test]

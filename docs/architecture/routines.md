@@ -30,6 +30,7 @@ Storage: `scheduling.routine`, with RLS on `app.user_id`. Writes must target an 
 ## Limits on unattended runs
 - **Caps** (`services/task-scheduler/src/fire.ts`, `config.ts`): `ROUTINE_MAX_RUNS_PER_DAY` (default 48) per routine and `USER_ROUTINE_MAX_RUNS_PER_DAY` (default 200) per user. When a cap is hit, the scheduler appends `routine.run.skipped` with `cap_routine` or `cap_user` and creates no task.
 - **Policy Guard:** routine tasks carry `unattended = true`.
+  - The prompt is the task goal. Who wrote it travels with it: `scheduling.routine.prompt_author` (`user`, or `agent:<id>` when an agent created or edited it) is copied to the trigger row (`goal_author`) by the sync and to the task by the fire (`runtime.task.goal_author`, migration `0226`). The Guard trusts a routine task's goal as the user's intent only when that is `user`; otherwise the judge gets it as an unverified claimed goal. A routine task with no recorded author (fired before 0226, or by a trigger not yet re-synced) is untrusted too.
   - High-risk actions are blocked (`unattended_high_risk`, `services/policy-guard/src/eval/hard.rs`).
   - Actions that need approval create an approval that expires after 24 h (`UNATTENDED_APPROVAL_TTL_SECS`, `services/policy-guard/src/config.rs`). When it expires, the task fails with `approval_expired` instead of waiting forever.
 

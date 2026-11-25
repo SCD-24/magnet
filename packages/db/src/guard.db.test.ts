@@ -52,6 +52,7 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
           run_id: null,
           inherited_taint: [],
           unattended: false,
+          goal_author: null,
         },
       ]);
       await c.query('RESET ROLE');

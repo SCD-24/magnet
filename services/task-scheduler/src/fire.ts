@@ -82,6 +82,12 @@ export interface TriggerRow {
   next_fire_at: Date | null;
   /** Set on a routine's trigger row; absent/null for definition triggers. */
   routine_id?: string | null;
+  /**
+   * Who wrote `goal`, set on a routine's trigger row (`user` or `agent:<id>`); null for definition
+   * triggers and for routine rows not yet re-synced since 0226. Copied to the task: the Guard
+   * trusts a routine task's goal only when it is `user`.
+   */
+  goal_author?: string | null;
 }
 
 /** An event that matched an event trigger. */
@@ -103,8 +109,8 @@ const FIND_SKIPPED = `SELECT 1 FROM event_log.event
   WHERE user_id = $1 AND type = '${EVENT_TYPES.routineRunSkipped}'
     AND payload->>'routineId' = $2 AND payload->>'matchedEventId' = $3`;
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version, run_id, inherited_taint, unattended)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8, $1, $9, $7::public.ulid IS NOT NULL)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version, run_id, inherited_taint, unattended, goal_author)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8, $1, $9, $7::public.ulid IS NOT NULL, $10)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 const SELECT_UNSTARTED = `SELECT t.id, t.user_id, t.owner_agent_id, t.goal, t.source_event_id, t.inherited_taint,
     e.payload->>'triggerId' AS trigger_id
@@ -213,6 +219,7 @@ async function insertRows(
     // Pin the definition the trigger fired from, so the run uses that version's tools and rules.
     t.definition_version,
     p.taint,
+    t.goal_author ?? null,
   ];
   const res = await c.query(INSERT_TASK, taskParams);
   if ((res.rowCount ?? 0) === 0) return false;

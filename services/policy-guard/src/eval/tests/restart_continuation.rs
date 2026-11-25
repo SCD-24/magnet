@@ -23,6 +23,7 @@ fn continuation() -> TaskPrincipal {
         requested_by: Some(RESTART_REQUESTER.into()),
         routine_id: None,
         inherited_taint: Vec::new(),
+        goal_author: None,
         unattended: false,
     }
 }

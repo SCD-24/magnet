@@ -322,12 +322,62 @@ async fn judge_receives_goal_and_trust_from_the_task() {
         set_task(&seed, goal, hop, by).await;
         assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Allow);
         let last = h.judge.last.lock().unwrap().clone().unwrap();
-        assert_eq!(last.task_goal, want_goal, "{goal:?}");
+        if want_goal.len() > 1999 || goal.is_some_and(|g| g.len() > 2000) {
+            // Over the cap the goal is cut and marked (#896); the cut text is a prefix of it.
+            let cut = last.task_goal.split("\n…[truncated, ").next().unwrap();
+            assert!(goal.unwrap().starts_with(cut), "{goal:?}");
+            assert!(last.task_goal.ends_with(" bytes omitted]"), "{goal:?}");
+        } else {
+            assert_eq!(last.task_goal, want_goal, "{goal:?}");
+        }
         assert_eq!(
             last.task_goal_trusted, want_trusted,
             "{goal:?} hop {hop} {by:?}"
         );
         assert!(last.task_goal.len() <= 2000);
+    }
+    seed.cleanup().await;
+}
+
+/// Makes the seeded task a routine task: `routine_id` and the author of its goal as the
+/// scheduler copies them at the fire (`NULL` for a task fired before 0226).
+async fn set_routine_task(seed: &Seed, goal_author: Option<&str>) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "UPDATE runtime.task SET goal = 'nightly digest', hop = 0, requested_by = 'scheduler', \
+         routine_id = $1::public.ulid, goal_author = $2 WHERE id = $3::text",
+    )
+    .bind(&seed.agent)
+    .bind(goal_author)
+    .bind(&seed.task)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// #897: a routine's goal is trusted intent only when the user wrote the prompt. A routine an
+/// agent created or edited, and one with no recorded author, reach the judge as the claimed goal.
+#[tokio::test]
+async fn judge_trusts_a_routine_goal_only_when_the_user_wrote_it() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let by_agent = format!("agent:{}", seed.agent);
+    let cases = [
+        (Some("user"), true),
+        (Some(by_agent.as_str()), false),
+        (None, false),
+    ];
+    for (author, want_trusted) in cases {
+        set_routine_task(&seed, author).await;
+        assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Allow);
+        let last = h.judge.last.lock().unwrap().clone().unwrap();
+        assert_eq!(last.task_goal, "nightly digest", "{author:?}");
+        assert_eq!(
+            last.task_goal_trusted, want_trusted,
+            "goal_author {author:?}"
+        );
     }
     seed.cleanup().await;
 }

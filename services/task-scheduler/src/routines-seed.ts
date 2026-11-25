@@ -40,6 +40,8 @@ export interface RoutineSeed {
   timezone?: string;
   eventFilter?: unknown;
   prompt?: string;
+  /** `prompt_author`: `user` (default) or `agent:<id>`, who wrote the prompt (0071). */
+  promptAuthor?: string;
   enabled?: boolean;
   name?: string;
   /** `ends_at`: when the routine stops firing (default NULL: never). */
@@ -135,7 +137,7 @@ function routineValues(id: string, r: RoutineSeed): unknown[] {
   const ids = [id, r.userId, r.agentId, r.name ?? 'r', kind];
   const when = [kind === 'schedule' ? cron : null, r.timezone ?? 'UTC'];
   const rest = [r.prompt ?? 'run the routine', r.enabled ?? true, r.endsAt ?? null];
-  return [...ids, ...when, kind === 'event' ? filter : null, ...rest];
+  return [...ids, ...when, kind === 'event' ? filter : null, ...rest, r.promptAuthor ?? 'user'];
 }
 
 /**
@@ -151,8 +153,9 @@ export async function insertRoutine(seed: Seed, r: RoutineSeed): Promise<string>
     seed.routines,
     r.userId,
     `INSERT INTO scheduling.routine
-       (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled, ends_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled, ends_at,
+        prompt_author)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     routineValues(id, r),
   );
   return id;
