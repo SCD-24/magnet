@@ -9,7 +9,8 @@ import { configSchema } from './config.js';
 import { computerClient, grpcClients } from './runtime-clients.js';
 import type { RuntimeConfig } from './runtime-clients.js';
 
-vi.mock('@magnet/service-kit', () => ({
+vi.mock('@magnet/service-kit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@magnet/service-kit')>()),
   createGrpcClient: vi.fn(() => ({ resolveHandle: vi.fn() })),
 }));
 
