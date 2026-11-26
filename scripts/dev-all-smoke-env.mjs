@@ -59,6 +59,9 @@ const FIXED_VALUES = Object.freeze({
   MEMORY_ENGINE_URL: 'https://localhost:4103',
   TEMPORAL_ADDRESS: 'localhost:7233',
   VAULT_ADDR: 'http://localhost:8200',
+  // A throw-away install: retire the deprecated shared token at once (#819), so the smoke also
+  // proves nothing still needs it.
+  VAULT_REVOKE_SHARED_TOKEN: '1',
   MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5',
   MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5',
   CLAUDE_SUBSCRIPTION_AVAILABLE: 'true',
@@ -109,7 +112,9 @@ function defaultRandomHex() {
 function valueFor(key, secrets) {
   if (Object.hasOwn(FIXED_VALUES, key)) return FIXED_VALUES[key];
   if (OPTIONAL_ENV_KEYS.includes(key)) return '';
-  if (key === 'VAULT_TOKEN') return secrets.VAULT_DEV_ROOT_TOKEN;
+  // Never the deprecated shared token (#819). Services get their own token from the manifest; this
+  // host-only fallback gets the least-privileged one (egress-proxy: read only).
+  if (key === 'VAULT_TOKEN') return secrets.VAULT_EGRESS_PROXY_TOKEN;
   if (key === 'DATABASE_URL') {
     return `postgres://magnet:${secrets.MAGNET_DB_PASSWORD}@localhost:5432/magnet`;
   }

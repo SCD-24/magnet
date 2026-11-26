@@ -33,6 +33,7 @@ const MIN_QUOTED_LENGTH = 2;
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
  * MAGNET_RESTART_POLICY is only read by Compose (empty means `no`).
  * VAULT_SERVICES_TOKEN_TTL is only read by the Compose vault-init one-shot (empty means 87600h).
+ * VAULT_REVOKE_SHARED_TOKEN is only read by vault-init too (empty keeps the deprecated shared token).
  * AGENT_MESSAGE_MAX_HOPS may be empty (empty means 6: the compose default; agent-runtime rejects
  * an empty value, so dev-all-services drops empties and keeps the manifest value).
  */
@@ -40,6 +41,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
   'MAGNET_BIND_ADDR',
   'VAULT_SERVICES_TOKEN_TTL',
+  'VAULT_REVOKE_SHARED_TOKEN',
   'MAGNET_ADMIN_EMAILS',
   'MAGNET_IMAGE_TAG',
   'MAGNET_RESTART_POLICY',

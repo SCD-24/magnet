@@ -441,6 +441,90 @@ describe('infra/vault/init.sh', () => {
       expect(calls().some((c) => c.startsWith('token create'))).toBe(false);
     });
   });
+
+  describe('retiring the shared token with VAULT_REVOKE_SHARED_TOKEN (#819)', () => {
+    const tokens = (): string[] =>
+      readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n').filter(Boolean);
+    const marker = (): string => join(initDir, 'shared-token-revoked');
+    const serviceIds = SERVICE_TOKENS.map(([, id]) => id);
+
+    it.each(['', '0'])('keeps the shared token when it is %j (upgrade default)', (value) => {
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: value });
+      expect(res.status, res.stderr).toBe(0);
+      expect(tokens()).toEqual(ALL_TOKENS);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it('on an existing install, revokes it only after the per-service tokens exist', () => {
+      expect(run(INIT).status).toBe(0);
+      const before = calls().length;
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
+      expect(res.status, res.stderr).toBe(0);
+      const after = calls().slice(before);
+      const revoke = after.indexOf(`token revoke ${DEV_TOKEN}`);
+      expect(revoke).toBeGreaterThanOrEqual(0);
+      for (const id of serviceIds) {
+        const lookup = after.findIndex((c) => c === `token lookup ${id}`);
+        expect(lookup, id).toBeGreaterThanOrEqual(0);
+        expect(lookup, id).toBeLessThan(revoke);
+      }
+      expect(tokens()).toEqual(serviceIds);
+      expect(existsSync(marker())).toBe(true);
+      expect(res.stdout).toContain('revoking the deprecated shared magnet-services token');
+    });
+
+    it('on a fresh install, never creates the shared token', () => {
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
+      expect(res.status, res.stderr).toBe(0);
+      expect(calls().some((c) => c.includes(`-id=${DEV_TOKEN}`))).toBe(false);
+      expect(tokens()).toEqual(serviceIds);
+      expect(existsSync(marker())).toBe(true);
+    });
+
+    it('stays retired when the variable is unset later, and a re-run changes nothing', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' }).status).toBe(0);
+      const before = calls().length;
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      const after = calls().slice(before);
+      expect(after.some((c) => c.startsWith('token create') || c.startsWith('token revoke'))).toBe(
+        false,
+      );
+      expect(tokens()).toEqual(serviceIds);
+    });
+
+    it('fails and leaves the shared token unretired when its revoke fails', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(join(state, 'revoke-fails'), '');
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
+      expect(res.status).not.toBe(0);
+      expect(existsSync(marker())).toBe(false);
+      expect(tokens()).toContain(DEV_TOKEN);
+    });
+
+    it('does not revoke the shared token when a per-service token cannot be made', () => {
+      expect(run(INIT).status).toBe(0);
+      // mg-token has extra policies and its revoke fails: vault-init stops before the shared token.
+      writeFileSync(join(state, 'pol.mg-token'), '"default","admin"\n');
+      writeFileSync(join(state, 'revoke-fails'), '');
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
+      expect(res.status).not.toBe(0);
+      expect(calls()).not.toContain(`token revoke ${DEV_TOKEN}`);
+      expect(existsSync(marker())).toBe(false);
+    });
+
+    it.each(['yes', 'true', '2', ' 1'])(
+      'refuses VAULT_REVOKE_SHARED_TOKEN=%j before touching Vault',
+      (value) => {
+        const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: value });
+        expect(res.status).toBe(1);
+        expect(res.stderr).toContain('VAULT_REVOKE_SHARED_TOKEN');
+        expect(res.stderr).toContain('nothing was changed');
+        expect(calls()).toEqual([]);
+      },
+    );
+  });
 });
 
 describe('infra/vault/entrypoint.sh', () => {

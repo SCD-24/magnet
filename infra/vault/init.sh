@@ -12,6 +12,10 @@
 #      root-policy one) is revoked and recreated, so the fix also reaches existing installs.
 #      DEPRECATED (#819): no service uses that shared token any more; it is kept for one release so
 #      an install that still runs an older service image keeps working, then removed.
+#      Retiring it is an explicit operator step (docs/release-notes.md): with
+#      VAULT_REVOKE_SHARED_TOKEN=1 this step instead revokes the token (after step 5 has made sure
+#      the per-service tokens exist) and records that in $VAULT_INIT_DIR/shared-token-revoked. From
+#      then on the shared token is never created again, even if the variable is later unset.
 #   5. Per-service tokens (#819, docs/architecture/adr/0002-per-service-vault-tokens.md): write the
 #      policies magnet-model-gateway, magnet-oauth-broker and magnet-egress-proxy (infra/vault/policies/)
 #      and make sure the tokens $VAULT_MODEL_GATEWAY_TOKEN, $VAULT_OAUTH_BROKER_TOKEN and
@@ -51,6 +55,16 @@ if [ -n "$dupes" ]; then
   exit 1
 fi
 token_ttl="${VAULT_SERVICES_TOKEN_TTL:-87600h}"
+
+# Checked first so a typo changes nothing in Vault: empty or 0 keeps the shared token, 1 revokes it.
+revoke_shared="${VAULT_REVOKE_SHARED_TOKEN:-}"
+case "$revoke_shared" in
+  '' | 0 | 1) ;;
+  *)
+    echo "vault-init: VAULT_REVOKE_SHARED_TOKEN='$revoke_shared' must be empty, 0 or 1; nothing was changed." >&2
+    exit 1
+    ;;
+esac
 
 # Checked first so a typo changes nothing in Vault: a positive integer and one unit (s, m, h, d).
 ttl_ok=0
@@ -192,10 +206,30 @@ ensure_token() {
   fi
 }
 
-# Deprecated shared token (no service uses it any more; removed in a later release).
-ensure_token "$VAULT_DEV_ROOT_TOKEN" magnet-services
+revoked_marker="$dir/shared-token-revoked"
+retire_shared=0
+if [ "$revoke_shared" = 1 ] || [ -e "$revoked_marker" ]; then retire_shared=1; fi
+
+# Deprecated shared token (no service uses it any more), kept unless the operator retires it.
+if [ "$retire_shared" -eq 0 ]; then
+  ensure_token "$VAULT_DEV_ROOT_TOKEN" magnet-services
+fi
 ensure_token "$VAULT_MODEL_GATEWAY_TOKEN" magnet-model-gateway
 ensure_token "$VAULT_OAUTH_BROKER_TOKEN" magnet-oauth-broker
 ensure_token "$VAULT_EGRESS_PROXY_TOKEN" magnet-egress-proxy
+
+# Retiring the shared token (VAULT_REVOKE_SHARED_TOKEN=1) runs only after the three tokens above
+# exist. Once retired it stays retired: the marker on the vault-init-data volume stops it being
+# recreated even if the variable is unset later.
+if [ "$retire_shared" -eq 1 ]; then
+  if vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1; then
+    echo "vault-init: revoking the deprecated shared magnet-services token (VAULT_DEV_ROOT_TOKEN)"
+    vault token revoke "$VAULT_DEV_ROOT_TOKEN" >/dev/null
+  fi
+  if [ ! -e "$revoked_marker" ]; then
+    : >"$revoked_marker"
+    echo "vault-init: the shared token is retired; it will not be created again"
+  fi
+fi
 
 echo "vault-init: vault is initialised, unsealed and ready"

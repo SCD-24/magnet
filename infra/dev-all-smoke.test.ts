@@ -60,11 +60,16 @@ describe('buildSmokeEnv', () => {
     expect(new Set(values).size).toBe(values.length);
   });
 
-  it('puts MAGNET_DB_PASSWORD in DATABASE_URL and reuses the Vault root token', () => {
+  it('puts MAGNET_DB_PASSWORD in DATABASE_URL', () => {
     expect(env.DATABASE_URL).toBe(
       `postgres://magnet:${env.MAGNET_DB_PASSWORD}@localhost:5432/magnet`,
     );
-    expect(env.VAULT_TOKEN).toBe(env.VAULT_DEV_ROOT_TOKEN);
+  });
+
+  it('never hands out the deprecated shared Vault token, and retires it (#819)', () => {
+    expect(env.VAULT_TOKEN).not.toBe(env.VAULT_DEV_ROOT_TOKEN);
+    expect(env.VAULT_TOKEN).toBe(env.VAULT_EGRESS_PROXY_TOKEN);
+    expect(env.VAULT_REVOKE_SHARED_TOKEN).toBe('1');
   });
 
   it('leaves only the optional keys empty', () => {

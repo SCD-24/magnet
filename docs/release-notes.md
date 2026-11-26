@@ -3,6 +3,45 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Compose: per-service Vault tokens (#970) and retiring the shared token (#819)
+
+**Who:** Compose installs (`docker compose`, `pnpm infra:up`, `pnpm dev:all`). Helm is not affected: it already
+reads one Vault token per service from `magnet/<svc>/vault`.
+
+**Breaking since #970:** `vault-init` and the three Vault clients require `VAULT_MODEL_GATEWAY_TOKEN`,
+`VAULT_OAUTH_BROKER_TOKEN` and `VAULT_EGRESS_PROXY_TOKEN`. With an older `.env`, `docker compose up` stops with
+`set in .env` before anything changes.
+
+**New, opt-in:** `VAULT_REVOKE_SHARED_TOKEN`. Empty (the default) keeps the deprecated shared
+`VAULT_DEV_ROOT_TOKEN` token, exactly as #970 left it. That token has the `magnet-services` policy: read, write and
+delete on every user's secrets. No service in this repo uses it, but it stays valid until you retire it.
+
+### Order of steps
+
+1. **Set the three per-service tokens first.** In the host `.env`, give `VAULT_MODEL_GATEWAY_TOKEN`,
+   `VAULT_OAUTH_BROKER_TOKEN` and `VAULT_EGRESS_PROXY_TOKEN` three new random values (for example
+   `openssl rand -hex 32` each), all different from each other and from `VAULT_DEV_ROOT_TOKEN`. Keep
+   `VAULT_DEV_ROOT_TOKEN` as it is.
+2. Run `docker compose up -d` with current images (or `pnpm infra:up`). `vault-init` creates the three tokens.
+   Check that model-gateway, oauth-broker and egress-proxy run and use Vault (save an LLM key; make one credentialed
+   egress request).
+3. Make sure nothing else still uses `VAULT_DEV_ROOT_TOKEN`: an older service image, a script, a host process started
+   by hand with `VAULT_TOKEN` set to it. A top-level `VAULT_TOKEN` in `.env` is only for such hand-started
+   processes: set it to that service's own token.
+4. **Then retire the shared token:** set `VAULT_REVOKE_SHARED_TOKEN=1` and run `docker compose up -d vault-init`
+   (or a full `up`). `vault-init` makes sure the three tokens exist, then revokes the shared one and writes the
+   marker `shared-token-revoked` on the `vault-init-data` volume. After that it never creates the shared token
+   again, even if you unset the variable. `VAULT_DEV_ROOT_TOKEN` must stay set (any value) until the release that
+   removes it.
+
+**If something breaks after step 4:** whatever still used the old token gets 403 from Vault. Point it at its own
+token. To bring the shared token back (not recommended), delete the marker from the `vault-init-data` volume and
+run `up` with `VAULT_REVOKE_SHARED_TOKEN` empty. `docker compose down -v` also resets it, together with every
+stored secret.
+
+**dev:all smoke (CI):** the generated throw-away `.env` sets `VAULT_REVOKE_SHARED_TOKEN=1` and no longer maps
+`VAULT_TOKEN` to the shared token.
+
 ## Upgrade from 5976c877 (#939) to 0a9c2169 (#956): Temporal payload key, Keycloak master realm, Helm checks
 
 Covers the 11 commits `5976c877..0a9c2169` (PRs #940, #941, #944, #945, #947, #949, #950, #951, #953, #954, #956).
