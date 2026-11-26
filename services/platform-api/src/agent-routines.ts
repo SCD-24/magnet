@@ -66,6 +66,8 @@ const DECISION_SQL = `SELECT user_id, agent_id, task_id, request_id, tool_ref, a
   decided_at > now() - make_interval(secs => $2::double precision) AS is_fresh
   FROM policy.policy_decision WHERE id = $1`;
 const CLAIM_SQL = 'SELECT result FROM scheduling.routine_action WHERE decision_id = $1';
+const UNATTENDED_SQL =
+  'SELECT unattended OR routine_id IS NOT NULL AS unattended FROM runtime.task WHERE id = $1';
 const INSERT_CLAIM_SQL = `INSERT INTO scheduling.routine_action (decision_id, user_id, agent_id, result)
   VALUES ($1, $2, $3, $4::jsonb)`;
 
@@ -152,11 +154,25 @@ async function create(c: pg.PoolClient, r: RoutineActionRequest) {
   return { routine: view(routine) };
 }
 
+/**
+ * True unless the request's task is known to be attended (read from the task row, not the
+ * request). Fails closed: a missing row or a NULL flag counts as unattended.
+ */
+async function unattendedTask(c: pg.PoolClient, taskId: string): Promise<boolean> {
+  const found = await c.query<{ unattended: boolean | null }>(UNATTENDED_SQL, [taskId]);
+  return found.rows[0]?.unattended !== false;
+}
+
+/**
+ * Apply a patch to the agent's own routine. A resume from an unattended task is refused by the
+ * store when a user paused the routine (#544); the Guard has already allowed the action itself.
+ */
 async function patchRoutine(c: pg.PoolClient, r: RoutineActionRequest, patch: RoutinePatch) {
   const routineId = text(r.arguments, 'routine_id') ?? '';
   const scope = { userId: r.userId, agentId: r.agentId, routineId };
-  const routine = await updateRoutine(c, { ...scope, patch, promptAuthor: author(r) });
-  return { routine: view(routine) };
+  const unattended = patch.enabled === true && (await unattendedTask(c, r.taskId));
+  const input = { ...scope, patch, promptAuthor: author(r), unattended };
+  return { routine: view(await updateRoutine(c, input)) };
 }
 
 function update(c: pg.PoolClient, r: RoutineActionRequest) {

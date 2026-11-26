@@ -37,6 +37,7 @@ const row: RoutineRow = {
   version: '1767312000000000',
   delivery: 'chat',
   delivery_room_id: null,
+  paused_by: null,
 };
 
 function invalidField(fn: () => void): string | undefined {

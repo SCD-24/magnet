@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the handler's unit tests share one fake pool and one mTLS server */
 /**
  * Unit tests of the internal routine-actions handler over real mTLS with a fake pool: the strict
  * SPIFFE gate, body validation, every decision re-check, replay and the store mapping. The SQL
@@ -45,6 +46,8 @@ interface FakeDb {
   claim?: unknown;
   /** `routine_id` of the task row; undefined means no task row. */
   task?: string | null;
+  /** The task row's own `unattended` flag. */
+  taskUnattended?: boolean;
   failOn?: string;
 }
 let db: FakeDb = {};
@@ -55,8 +58,10 @@ const { pool, calls } = fakePool({
     if (sql.startsWith('SELECT result FROM scheduling.routine_action')) {
       return db.claim === undefined ? [] : [{ result: db.claim }];
     }
-    if (sql.includes('FROM runtime.task'))
-      return db.task === undefined ? [] : [{ routine_id: db.task }];
+    if (sql.includes('FROM runtime.task')) {
+      if (db.task === undefined) return [];
+      return [{ unattended: db.taskUnattended === true || db.task !== null }];
+    }
     return [];
   },
 });
@@ -296,11 +301,37 @@ describe('decision re-check', () => {
       vi.mocked(updateRoutine).mockResolvedValue(routine);
       expect((await post(r)).status).toBe(HTTP.ok);
       expect(ran(CLAIM_INSERT)).toBe(true);
-      expect(ran('FROM runtime.task')).toBe(false);
     },
   );
 
-  it('lets a routine run pause its routine without a task check', async () => {
+  it.each([
+    ['a routine-run task', { task: ulid() }, true],
+    ['a task flagged unattended', { task: null, taskUnattended: true }, true],
+    ['an attended task', { task: null }, false],
+    ['a task row that is gone (fails closed)', { task: undefined }, true],
+  ] as const)(
+    'resume from %s tells the store whether it is unattended (#544)',
+    async (_l, t, un) => {
+      const r = await allowed('resume', { routine_id: ulid() });
+      db = { ...db, ...t };
+      vi.mocked(updateRoutine).mockResolvedValue(storedRoutine(r));
+      expect((await post(r)).status).toBe(HTTP.ok);
+      expect(vi.mocked(updateRoutine).mock.calls[0]?.[1]).toMatchObject({ unattended: un });
+    },
+  );
+
+  it('maps the store refusal of an unattended resume of a user-paused routine to 422, unclaimed', async () => {
+    const r = await allowed('resume', { routine_id: ulid() });
+    db.task = ulid();
+    const text = 'the user paused this routine; only the user can resume it';
+    vi.mocked(updateRoutine).mockRejectedValueOnce(new RoutineStoreError('paused_by_user', text));
+    const body = { ok: false, text: 'paused_by_user: ' + text };
+    expect(await post(r)).toEqual({ status: HTTP_UNPROCESSABLE, body });
+    expect(ran(CLAIM_INSERT)).toBe(false);
+    expect(ran('ROLLBACK')).toBe(true);
+  });
+
+  it('lets a routine run pause its routine without a task lookup', async () => {
     const r = await allowed('pause', { routine_id: ulid() });
     db.task = ulid();
     vi.mocked(updateRoutine).mockResolvedValue(storedRoutine(r, { enabled: false }));

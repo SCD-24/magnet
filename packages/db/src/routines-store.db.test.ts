@@ -14,6 +14,7 @@ import {
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const AUTHOR_SQL = 'SELECT prompt_author FROM scheduling.routine WHERE id = $1';
+const PAUSED_BY_SQL = 'SELECT paused_by FROM scheduling.routine WHERE id = $1';
 const LOCK_PROBE_SQL = 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS got';
 const ROOM_SQL = `INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, 'Room')`;
 const MEMBER_SQL =
@@ -213,6 +214,97 @@ describe.skipIf(!dbUrl)('routines store (integration)', () => {
       expect(paused.next_fire_at).toBeNull();
       await updateRoutine(s, { ...base, patch: { prompt: 'by user' }, promptAuthor: 'user' });
       expect((await c.query(AUTHOR_SQL, [made.id])).rows[0].prompt_author).toBe('user');
+    });
+  });
+
+  describe('who paused a routine (#544)', () => {
+    const pausedBy = async (c: pg.Client, id: string): Promise<unknown> =>
+      (await c.query(PAUSED_BY_SQL, [id])).rows[0].paused_by;
+
+    it('records the pauser, keeps it while paused and clears it on resume', async () => {
+      await inTx(async (c) => {
+        const s = await seed(c);
+        const made = await createRoutine(s, input());
+        const base = { userId: A, routineId: made.id };
+        expect(await pausedBy(c, made.id)).toBeNull();
+        await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: 'user' });
+        expect(await pausedBy(c, made.id)).toBe('user');
+        // a later edit by an agent does not take over the pause
+        await updateRoutine(s, { ...base, patch: { name: 'x' }, promptAuthor: agentAuthor });
+        expect(await pausedBy(c, made.id)).toBe('user');
+        await updateRoutine(s, { ...base, patch: { enabled: true }, promptAuthor: 'user' });
+        expect(await pausedBy(c, made.id)).toBeNull();
+        await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: agentAuthor });
+        expect(await pausedBy(c, made.id)).toBe(agentAuthor);
+        // the user pausing it again takes over an agent's pause; an agent never takes over the user's
+        const off = { ...base, patch: { enabled: false } };
+        await updateRoutine(s, { ...off, promptAuthor: 'user' });
+        expect(await pausedBy(c, made.id)).toBe('user');
+        await updateRoutine(s, { ...off, promptAuthor: agentAuthor });
+        expect(await pausedBy(c, made.id)).toBe('user');
+        await c.query('UPDATE scheduling.routine SET paused_by = $2 WHERE id = $1', [
+          made.id,
+          agentAuthor,
+        ]);
+        await updateRoutine(s, { ...off, promptAuthor: 'user' });
+        expect(await pausedBy(c, made.id)).toBe('user');
+      });
+    });
+
+    it('records the author of a routine created off', async () => {
+      await inTx(async (c) => {
+        const s = await seed(c);
+        const off = await createRoutine(s, input({ enabled: false, promptAuthor: agentAuthor }));
+        expect(await pausedBy(c, off.id)).toBe(agentAuthor);
+        const on = await createRoutine(s, input());
+        expect(await pausedBy(c, on.id)).toBeNull();
+      });
+    });
+
+    it('an unattended run cannot resume a routine a user paused, nor one with no pauser', async () => {
+      await inTx(async (c) => {
+        const s = await seed(c);
+        const made = await createRoutine(s, input());
+        const base = { userId: A, routineId: made.id, patch: { enabled: true } };
+        const resume = { ...base, promptAuthor: agentAuthor, unattended: true };
+        await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: 'user' });
+        expect(await codeOf(updateRoutine(s, resume))).toBe('paused_by_user');
+        expect(
+          (await c.query('SELECT enabled FROM scheduling.routine WHERE id = $1', [made.id])).rows[0]
+            .enabled,
+        ).toBe(false);
+        // paused before the column existed: the pauser is unknown, so it counts as the user's
+        await c.query('UPDATE scheduling.routine SET paused_by = NULL WHERE id = $1', [made.id]);
+        expect(await codeOf(updateRoutine(s, resume))).toBe('paused_by_user');
+        // the user can resume it, and an attended agent run too
+        const back = await updateRoutine(s, { ...base, promptAuthor: 'user' });
+        expect(back.enabled).toBe(true);
+      });
+    });
+
+    it('an unattended run may resume a routine an agent paused, and resume an enabled one', async () => {
+      await inTx(async (c) => {
+        const s = await seed(c);
+        const made = await createRoutine(s, input());
+        const base = { userId: A, routineId: made.id, promptAuthor: agentAuthor };
+        const resume = { ...base, patch: { enabled: true }, unattended: true };
+        expect((await updateRoutine(s, resume)).enabled).toBe(true);
+        await updateRoutine(s, { ...base, patch: { enabled: false }, unattended: true });
+        expect(await pausedBy(c, made.id)).toBe(agentAuthor);
+        expect((await updateRoutine(s, resume)).enabled).toBe(true);
+        expect(await pausedBy(c, made.id)).toBeNull();
+      });
+    });
+
+    it('an attended agent run may resume a routine the user paused', async () => {
+      await inTx(async (c) => {
+        const s = await seed(c);
+        const made = await createRoutine(s, input());
+        const base = { userId: A, routineId: made.id, promptAuthor: agentAuthor };
+        await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: 'user' });
+        const resumed = await updateRoutine(s, { ...base, patch: { enabled: true } });
+        expect(resumed.enabled).toBe(true);
+      });
     });
   });
 

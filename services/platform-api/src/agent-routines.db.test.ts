@@ -38,7 +38,7 @@ const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, d
 const DECISION_SQL = `INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash,
   outcome, stage, reason, decided_at, request_id, tool_ref, superseded_at)
   VALUES ($1, $2, $3, $4, $5, $6, 'rules', 'test', now() - make_interval(secs => $7), $8, $9, $10)`;
-const ROW_SQL = 'SELECT prompt_author, enabled FROM scheduling.routine WHERE id = $1';
+const ROW_SQL = 'SELECT prompt_author, enabled, paused_by FROM scheduling.routine WHERE id = $1';
 const COUNT_SQL = 'SELECT count(*)::int AS n FROM scheduling.routine WHERE agent_id = $1';
 const CLAIM_SQL =
   'SELECT user_id, agent_id, result FROM scheduling.routine_action WHERE decision_id = $1';
@@ -165,7 +165,9 @@ describe.skipIf(databaseUrl === undefined)(
       const s = await seed();
       const createReq = await s.decide('create', NEW_ROUTINE);
       const created = routineOf(await post(createReq));
-      expect(await s.row(created.id)).toEqual({ prompt_author: `agent:${s.a}`, enabled: true });
+      expect(await s.row(created.id)).toEqual({
+        ...{ prompt_author: `agent:${s.a}`, enabled: true, paused_by: null },
+      });
       expect(await s.claim(createReq.decisionId)).toEqual({
         ...{ user_id: s.userId, agent_id: s.a },
         result: { routine: expect.objectContaining({ id: created.id }) as unknown },
@@ -173,7 +175,9 @@ describe.skipIf(databaseUrl === undefined)(
       const updated = routineOf(await s.run('update', { routine_id: created.id, prompt: 'new' }));
       expect(updated.prompt).toBe('new');
       expect(routineOf(await s.run('pause', { routine_id: created.id })).enabled).toBe(false);
-      expect(await s.row(created.id)).toEqual({ prompt_author: `agent:${s.a}`, enabled: false });
+      expect(await s.row(created.id)).toEqual({
+        ...{ prompt_author: `agent:${s.a}`, enabled: false, paused_by: `agent:${s.a}` },
+      });
       expect(routineOf(await s.run('resume', { routine_id: created.id })).enabled).toBe(true);
       const deleteReq = await s.decide('delete', { routine_id: created.id });
       expect(await post(deleteReq)).toEqual({
@@ -251,6 +255,35 @@ describe.skipIf(databaseUrl === undefined)(
       expect(routineOf(await s.run('resume', { routine_id: id }, routineRun)).enabled).toBe(true);
       expect(await s.row(id)).toMatchObject({ enabled: true });
       expect(await s.count(s.a)).toBe(1);
+    });
+
+    it('an unattended resume is refused for a routine the user paused; the user and an attended run may resume it (#544)', async () => {
+      const s = await seed();
+      const routineRun = { routineRun: true };
+      const id = routineOf(await s.run('create', NEW_ROUTINE)).id;
+      // the user pauses it (platform-api's user route writes paused_by = 'user')
+      await withUserContext(admin, s.userId, (c) =>
+        c.query("UPDATE scheduling.routine SET enabled = false, paused_by = 'user' WHERE id = $1", [
+          id,
+        ]),
+      );
+      const req = await s.decide('resume', { routine_id: id }, routineRun);
+      const text = 'paused_by_user: the user paused this routine; only the user can resume it';
+      expect(await post(req)).toEqual(refused(HTTP_UNPROCESSABLE, text));
+      expect(await s.row(id)).toMatchObject({ enabled: false });
+      expect(await s.claim(req.decisionId)).toBeUndefined();
+      // an attended run of the agent may resume it
+      expect(routineOf(await s.run('resume', { routine_id: id })).enabled).toBe(true);
+    });
+
+    it('an unattended run may resume a routine an agent paused, in a routine run (#544)', async () => {
+      const s = await seed();
+      const routineRun = { routineRun: true };
+      const id = routineOf(await s.run('create', NEW_ROUTINE)).id;
+      expect(routineOf(await s.run('pause', { routine_id: id }, routineRun)).enabled).toBe(false);
+      expect(await s.row(id)).toMatchObject({ enabled: false, paused_by: 'agent:' + s.a });
+      expect(routineOf(await s.run('resume', { routine_id: id }, routineRun)).enabled).toBe(true);
+      expect(await s.row(id)).toMatchObject({ enabled: true, paused_by: null });
     });
 
     it('refuses past the per-user cap without claiming, and the same decision succeeds later', async () => {

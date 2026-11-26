@@ -21,7 +21,7 @@ export * from './routines-store-core.js';
 
 const MICROS_PER_SECOND = 1_000_000;
 const COLUMNS = `id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
-  delivery, delivery_room_id, created_at, updated_at,
+  delivery, delivery_room_id, paused_by, created_at, updated_at,
   (extract(epoch FROM updated_at) * ${String(MICROS_PER_SECOND)})::bigint AS version`;
 const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
 const ROOM_MEMBER_SQL = `SELECT 1 FROM runtime.room r
@@ -36,15 +36,15 @@ const BY_REQUEST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
   WHERE user_id = $1 AND created_request_id = $2`;
 const INSERT_SQL = `INSERT INTO scheduling.routine
   (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
-   prompt_author, created_request_id, delivery, delivery_room_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)
+   prompt_author, created_request_id, delivery, delivery_room_id, paused_by)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14, $15)
   RETURNING ${COLUMNS}`;
 const LOCK_ROW_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
   WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR agent_id = $3) FOR UPDATE`;
 const UPDATE_SQL = `UPDATE scheduling.routine
   SET name = $3, cron = $4, timezone = $5, event_filter = $6::jsonb, prompt = $7, enabled = $8,
       prompt_author = CASE WHEN $9::boolean THEN $10 ELSE prompt_author END,
-      delivery = $11, delivery_room_id = $12,
+      delivery = $11, delivery_room_id = $12, paused_by = $13,
       updated_at = clock_timestamp()
   WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
 const DELETE_SQL = `DELETE FROM scheduling.routine
@@ -83,8 +83,16 @@ export interface UpdateRoutineInput {
   patch: RoutinePatch;
   /** Version the caller last saw; a mismatch is a `conflict`. */
   expectedVersion?: number;
-  /** Recorded as the prompt author when the patch changes the prompt. */
+  /**
+   * Who makes the change: recorded as the prompt author when the patch changes the prompt, and
+   * as `paused_by` when it switches the routine off.
+   */
   promptAuthor: PromptAuthor;
+  /**
+   * The caller is an unattended run: it may not switch on a routine that is off unless an agent
+   * switched it off (#544). A routine with no recorded pauser counts as paused by the user.
+   */
+  unattended?: boolean;
 }
 
 /** Input of {@link listRoutines}. */
@@ -174,6 +182,7 @@ async function insertRow(c: pg.PoolClient, i: CreateRoutineInput): Promise<Routi
     i.requestId ?? null,
     delivery,
     storedRoomId(delivery, i.deliveryRoomId),
+    i.enabled ? null : i.promptAuthor,
   ]);
   const row = inserted.rows[0];
   if (row === undefined) throw new Error('routine insert returned no row');
@@ -245,6 +254,7 @@ async function save(
   userId: string,
   n: RoutineRow,
   author: { changed: boolean; value: PromptAuthor },
+  pausedBy: PromptAuthor | null,
 ): Promise<RoutineJson> {
   const params = [n.id, userId, n.name, n.cron, n.timezone];
   const saved = await c.query<RoutineRow>(UPDATE_SQL, [
@@ -256,10 +266,32 @@ async function save(
     author.value,
     n.delivery,
     n.delivery_room_id,
+    pausedBy,
   ]);
   const out = saved.rows[0];
   if (out === undefined) throw notFound('routine');
   return toJson(out, new Date());
+}
+
+/** True for a pauser that is an agent (`agent:<id>`); `user` and an unknown pauser are not. */
+const pausedByAgent = (by: string | null): boolean => by?.startsWith('agent:') === true;
+
+/** Throws `paused_by_user` when an unattended run would switch on a routine a user paused. */
+function assertMayEnable(row: RoutineRow, input: UpdateRoutineInput): void {
+  const enabling = input.patch.enabled === true && !row.enabled;
+  if (input.unattended === true && enabling && !pausedByAgent(row.paused_by)) {
+    const message = 'the user paused this routine; only the user can resume it';
+    throw new RoutineStoreError('paused_by_user', message);
+  }
+}
+
+/**
+ * The `paused_by` to store: none when on; the actor when it switches the routine off now, or when
+ * the user pauses a routine an agent paused (an agent never takes over a user's pause); else kept.
+ */
+function pausedBy(row: RoutineRow, next: RoutineRow, actor: PromptAuthor): PromptAuthor | null {
+  if (next.enabled) return null;
+  return row.enabled || actor === 'user' ? actor : row.paused_by;
 }
 
 /**
@@ -281,6 +313,7 @@ export async function updateRoutine(
     const detail = { routine: toJson(row, new Date()) };
     throw new RoutineStoreError('conflict', 'routine was changed; reload it', detail);
   }
+  assertMayEnable(row, input);
   const next = merged(row, input.patch);
   validatePatch(input.patch, next);
   const deliveryChanged =
@@ -289,7 +322,7 @@ export async function updateRoutine(
     await assertRoomMember(c, input.userId, row.agent_id, next.delivery_room_id);
   }
   const author = { changed: input.patch.prompt !== undefined, value: input.promptAuthor };
-  return save(c, input.userId, next, author);
+  return save(c, input.userId, next, author, pausedBy(row, next, input.promptAuthor));
 }
 
 /**

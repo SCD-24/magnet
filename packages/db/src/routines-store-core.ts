@@ -20,7 +20,8 @@ export type RoutineDelivery = 'chat' | 'room' | 'runs';
 const DELIVERIES: readonly string[] = ['chat', 'room', 'runs'] satisfies RoutineDelivery[];
 
 /** Why a store call failed; callers map it to an HTTP status or a tool error. */
-export type RoutineStoreErrorCode = 'invalid' | 'not_found' | 'limit' | 'conflict';
+export type RoutineStoreErrorCode =
+  'invalid' | 'not_found' | 'limit' | 'conflict' | 'paused_by_user';
 
 /** A routine as the store returns it (public snake_case shape plus version and next fire). */
 export interface RoutineJson {
@@ -57,6 +58,8 @@ export interface RoutineRow {
   enabled: boolean;
   delivery: RoutineDelivery;
   delivery_room_id: string | null;
+  /** Who switched the routine off: `user` or `agent:<ulid>`; null when enabled or not known. */
+  paused_by: PromptAuthor | null;
   created_at: Date;
   updated_at: Date;
   version: string;
