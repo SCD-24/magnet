@@ -82,6 +82,7 @@ describe('the settings shell in the app', () => {
       'Account',
       'Appearance',
       'Agents',
+      'Usage',
       'Skills',
       'Tools',
       'Connections',

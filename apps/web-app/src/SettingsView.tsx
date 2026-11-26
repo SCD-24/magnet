@@ -17,6 +17,7 @@ import { SharedComputerPage } from './sharedComputer/SharedComputerPage';
 import { SkillsPage } from './skills/SkillsPage';
 import { SystemPage } from './system/SystemPage';
 import { ToolsPage } from './tools/ToolsPage';
+import { UsagePage } from './usage/UsagePage';
 
 type Props = Omit<PageViewsProps, 'onOpenAgent'>;
 type ViewProps = PageViewsProps;
@@ -33,6 +34,7 @@ const ALWAYS: ReadonlyArray<SettingsPageId> = ['account', 'appearance', 'about']
 export function availableSettingsPages(props: Props): SettingsPageId[] {
   const offered: Array<[SettingsPageId, unknown]> = [
     ['agents', props.agentTemplates],
+    ['usage', props.api],
     ['skills', props.skills],
     ['tools', props.tools],
     ['connections', props.connections],
@@ -141,6 +143,15 @@ const PAGES: Record<SettingsPageId, Render> = {
   appearance: (_props, row) => <AppearanceSettings key={row} row={row} />,
   about: (_props, row) => <AboutSettings key={row} row={row} />,
   agents: (props) => <AgentsView {...props} />,
+  usage: (props) => (
+    <UsagePage
+      api={props.api}
+      agents={props.session.agents}
+      archivedAgents={props.session.archivedAgents}
+      onUnauthorized={props.onUnauthorized}
+      onOpenAgent={props.onOpenAgent}
+    />
+  ),
   skills: (props) => <SkillsView {...props} />,
   tools: (props) =>
     props.tools && (

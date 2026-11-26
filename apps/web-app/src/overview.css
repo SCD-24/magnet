@@ -77,6 +77,40 @@
   font-weight: var(--weight-regular);
 }
 
+/* Settings, Usage: the agent name opens that agent; the figures right-align with tabular digits. */
+.usage-table td,
+.usage-totals dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table td.usage-failed {
+  color: var(--color-text-2);
+  text-align: left;
+  white-space: normal;
+}
+
+.usage-agent-link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.usage-agent-link:hover {
+  color: var(--color-accent);
+}
+
+.usage-agent-link:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
 .usage-table thead th {
   color: var(--color-text-2);
   font-weight: var(--weight-medium);

@@ -6,6 +6,7 @@ export type SettingsPageId =
   | 'account'
   | 'appearance'
   | 'agents'
+  | 'usage'
   | 'skills'
   | 'tools'
   | 'connections'
@@ -63,6 +64,7 @@ export const SETTINGS_PAGES: ReadonlyArray<SettingsRoute> = [
   route('appearance', 'Appearance', 'personal'),
   route('about', 'About', 'about'),
   route('agents', 'Agents', 'agent'),
+  route('usage', 'Usage', 'agent'),
   route('skills', 'Skills', 'agent'),
   route('tools', 'Tools', 'agent'),
   route('connections', 'Connections', 'agent'),
