@@ -18,6 +18,8 @@ export interface PendingQuestion {
   question: string;
   options: QuestionOption[];
   multiple: boolean;
+  /** ISO time the question closes, as the event carries it; absent when missing or unreadable. */
+  expiresAt?: string;
   /** Task that asked, when the event names it; its clock waits while the question is open. */
   taskId?: string;
 }
@@ -35,7 +37,7 @@ export interface QuestionUi {
 export interface QuestionsState {
   questions: PendingQuestion[];
   ui: Record<string, QuestionUi>;
-  /** Ids settled and no longer shown (expired, gone, or answered before a reload). */
+  /** Ids settled: not added again by a later ask or replay (expired, or answered before a reload). */
   done: string[];
 }
 
@@ -71,7 +73,13 @@ export function parseQuestion(payload: Payload): PendingQuestion | null {
   if (!id || !threadId || !agentId || !question || options.length === 0) return null;
   const taskId = text(payload, 'taskId');
   const multiple = payload['multiple'] === true;
-  return { id, threadId, agentId, question, options, multiple, ...(taskId ? { taskId } : {}) };
+  const expiresAt = text(payload, 'expiresAt');
+  const closes = Number.isNaN(Date.parse(expiresAt)) ? {} : { expiresAt };
+  return { id, threadId, agentId, question, options, multiple, ...closes, ...tasked(taskId) };
+}
+
+function tasked(taskId: string): { taskId?: string } {
+  return taskId ? { taskId } : {};
 }
 
 function known(state: QuestionsState, id: string): boolean {
@@ -82,12 +90,33 @@ function withCard(state: QuestionsState, id: string, ui: QuestionUi): QuestionsS
   return known(state, id) ? { ...state, ui: { ...state.ui, [id]: ui } } : state;
 }
 
+/**
+ * The result of an answer request. A card that expired meanwhile stays expired unless the server
+ * accepted the answer, so a late failure does not bring its controls back.
+ */
+function settled(state: QuestionsState, id: string, ui: QuestionUi): QuestionsState {
+  const now = state.ui[id];
+  if (now?.phase === 'expired' && ui.phase !== 'answered') return state;
+  return withCard(state, id, keepAnswer(now, ui));
+}
+
 function without(state: QuestionsState, id: string): QuestionsState {
   if (state.done.includes(id)) return state;
   const ui = { ...state.ui };
   delete ui[id];
   const questions = state.questions.filter((one) => one.id !== id);
   return { questions, ui, done: [...state.done, id] };
+}
+
+/**
+ * A question that closed unanswered: a card on screen stays, marked expired, so it does not vanish
+ * under the user's hands; an answered card keeps its answer; an unknown one is only remembered.
+ */
+function expire(state: QuestionsState, id: string): QuestionsState {
+  if (!known(state, id)) return without(state, id);
+  if (state.ui[id]?.phase === 'answered') return state;
+  const done = state.done.includes(id) ? state.done : [...state.done, id];
+  return { ...state, ui: { ...state.ui, [id]: { phase: 'expired' } }, done };
 }
 
 function ids(value: unknown): string[] {
@@ -122,13 +151,13 @@ export function applyQuestionEvent(
     const ui: QuestionUi = { phase: 'answered', answeredIds: ids(payload['optionIds']) };
     return known(state, id) ? withCard(state, id, ui) : without(state, id);
   }
-  return type === TYPE_QUESTION_EXPIRED ? without(state, id) : state;
+  return type === TYPE_QUESTION_EXPIRED ? expire(state, id) : state;
 }
 
 /**
  * Applies fetched history (a page, a catch-up or older pages). A question settled anywhere in the
  * batch, or settled before and met again on an older page, is never shown. A card already on
- * screen keeps its place: an answer updates it, only an expiry removes it.
+ * screen keeps its place: an answer or an expiry updates it in place.
  * @param state - current state.
  * @param items - the question events of the batch.
  * @param threadId - the thread shown.
@@ -150,6 +179,12 @@ export function replayQuestionEvents(
   return settled.reduce((acc, item) => applyQuestionEvent(acc, item, threadId), next);
 }
 
+/** Whether a card still waits for the user: neither answered nor expired. */
+function isOpen(ui: QuestionUi | undefined): boolean {
+  const phase = ui?.phase ?? 'idle';
+  return phase !== 'answered' && phase !== 'expired';
+}
+
 /** A 409 (answered elsewhere) must not wipe the ids an answered event already set. */
 function keepAnswer(now: QuestionUi | undefined, next: QuestionUi): QuestionUi {
   const bare = next.phase === 'answered' && next.answeredIds === undefined;
@@ -160,7 +195,6 @@ type QuestionsAction =
   | { type: 'live'; items: QuestionItem[]; threadId: string }
   | { type: 'replay'; items: QuestionItem[]; threadId: string }
   | { type: 'card'; id: string; ui: QuestionUi }
-  | { type: 'remove'; id: string }
   | { type: 'reset' };
 
 function reduce(state: QuestionsState, action: QuestionsAction): QuestionsState {
@@ -172,19 +206,20 @@ function reduce(state: QuestionsState, action: QuestionsAction): QuestionsState 
       );
     case 'replay':
       return replayQuestionEvents(state, action.items, action.threadId);
-    case 'remove':
-      return without(state, action.id);
     case 'reset':
       return initialQuestionsState;
     default:
-      return withCard(state, action.id, keepAnswer(state.ui[action.id], action.ui));
+      return settled(state, action.id, action.ui);
   }
 }
 
-/** A failed answer: the card to show, 'gone' to drop it, or null when the session expired. */
-function afterError(error: unknown): QuestionUi | 'gone' | null {
+/**
+ * A failed answer: the card to show, or null when the session expired. A 404 means the question
+ * is unknown or closed (the route answers both so), so the card says it can no longer be answered.
+ */
+function afterError(error: unknown): QuestionUi | null {
   if (isUnauthorized(error)) return null;
-  if (error instanceof ApiError && error.code === 'not_found') return 'gone';
+  if (error instanceof ApiError && error.code === 'not_found') return { phase: 'expired' };
   if (error instanceof ApiError && error.code === 'conflict') return { phase: 'answered' };
   if (error instanceof ApiError && error.status === HTTP_FORBIDDEN) {
     return { phase: 'error', error: MESSAGE_FORBIDDEN };
@@ -219,7 +254,7 @@ export interface Questions {
  */
 export function hasOpenQuestion(questions: Questions): boolean {
   const { questions: list, ui } = questions.state;
-  return list.some((one) => (ui[one.id]?.phase ?? 'idle') !== 'answered');
+  return list.some((one) => isOpen(ui[one.id]));
 }
 
 /**
@@ -236,7 +271,7 @@ export function waitingQuestionTaskIds(
   pending: string[],
 ): string[] {
   const { questions: list, ui } = questions.state;
-  const open = list.filter((one) => (ui[one.id]?.phase ?? 'idle') !== 'answered');
+  const open = list.filter((one) => isOpen(ui[one.id]));
   return open.flatMap((one) =>
     one.taskId ? [one.taskId] : pending.filter((task) => owners[task] === one.agentId),
   );
@@ -264,7 +299,6 @@ function useAnswer(
         .then(() => card({ phase: 'answered', answeredIds: optionIds }))
         .catch((error: unknown) => {
           const next = afterError(error);
-          if (next === 'gone') return dispatch({ type: 'remove', id: question.id });
           card(next ?? { phase: 'idle' });
           if (next === null) onUnauthorized();
         });

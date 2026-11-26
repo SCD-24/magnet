@@ -19,6 +19,7 @@ function QuestionCardOf({ questions, agents, item }: CardOfProps) {
       question={item.question}
       options={item.options}
       multiple={item.multiple}
+      expiresAt={item.expiresAt}
       phase={ui.phase}
       answeredIds={ui.answeredIds}
       error={ui.error}

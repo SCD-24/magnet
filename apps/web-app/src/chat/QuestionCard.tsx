@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { formatRelative } from './relativeTime';
 
 /** One answer the agent offers. */
 export interface QuestionOption {
@@ -9,7 +10,7 @@ export interface QuestionOption {
 }
 
 /** Phase of a question card. */
-export type QuestionPhase = 'idle' | 'submitting' | 'answered' | 'error';
+export type QuestionPhase = 'idle' | 'submitting' | 'answered' | 'expired' | 'error';
 
 /** Props of {@link QuestionCard}. */
 export interface QuestionCardProps {
@@ -26,10 +27,16 @@ export interface QuestionCardProps {
   answeredIds?: string[];
   /** Fixed sentence shown as an alert when phase is 'error'. */
   error?: string;
+  /** ISO time the question closes; absent or unreadable shows no deadline line. */
+  expiresAt?: string;
+  /** Current time in ms, for the deadline line; defaults to the clock. */
+  now?: number;
   onAnswer: (optionIds: string[]) => void;
 }
 
 const ERROR_TEXT = 'Could not send your answer. Try again.';
+const EXPIRED_TEXT = 'This question expired. It can no longer be answered.';
+const PAST_DEADLINE_TEXT = 'Expiry time passed. Your answer may not be accepted.';
 
 /**
  * DOM id of a question card, used to focus it from a deep link.
@@ -38,6 +45,11 @@ const ERROR_TEXT = 'Could not send your answer. Try again.';
  */
 export function questionDomId(id: string): string {
   return 'question-' + id;
+}
+
+/** Whether the card has stopped taking answers: answered or expired. */
+function isSettled(phase: QuestionPhase): boolean {
+  return phase === 'answered' || phase === 'expired';
 }
 
 function toggled(picked: string[], id: string, multiple: boolean): string[] {
@@ -92,14 +104,14 @@ function answeredText(options: QuestionOption[], ids: string[]): string {
   return labels.length > 0 ? 'You answered: ' + labels.join(', ') : 'Answered';
 }
 
-function SendButton({ busy, disabled, labelId, onClick }: SendProps) {
+function SendButton({ busy, disabled, describedBy, onClick }: SendProps) {
   return (
     <div className="approval-actions">
       <button
         type="button"
         className="button button-primary"
         disabled={busy || disabled}
-        aria-describedby={labelId}
+        aria-describedby={describedBy}
         onClick={onClick}
       >
         {busy ? 'Sending…' : 'Send answer'}
@@ -111,12 +123,64 @@ function SendButton({ busy, disabled, labelId, onClick }: SendProps) {
 interface SendProps {
   busy: boolean;
   disabled: boolean;
-  labelId: string;
+  describedBy: string;
   onClick: () => void;
+}
+
+const MS_PER_MINUTE = 60000;
+
+/** The clock for the deadline line: the given time when fixed, else the real time, refreshed each minute. */
+function useNow(fixed?: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (fixed !== undefined) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), MS_PER_MINUTE);
+    return () => clearInterval(timer);
+  }, [fixed]);
+  return fixed ?? now;
+}
+
+function DeadlineLine({ expiresAt, at, id, fixed }: DeadlineProps & { at: number }) {
+  const now = useNow(fixed);
+  const text = at > now ? 'Expires ' + formatRelative(expiresAt, now) + '.' : PAST_DEADLINE_TEXT;
+  return (
+    <p id={id} className="approval-row approval-meta">
+      {text}
+    </p>
+  );
+}
+
+interface DeadlineProps {
+  expiresAt: string;
+  id: string;
+  fixed?: number;
+}
+
+/**
+ * The deadline line of an open question. The server decides when a question closes, so a deadline
+ * that has passed on this clock only warns: the controls stay usable until the server says no.
+ */
+function Deadline({
+  expiresAt,
+  ...rest
+}: Omit<DeadlineProps, 'expiresAt'> & { expiresAt?: string }) {
+  const at = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
+  if (expiresAt === undefined || Number.isNaN(at)) return null;
+  return <DeadlineLine {...rest} expiresAt={expiresAt} at={at} />;
+}
+
+function Alert({ phase, error }: { phase: QuestionPhase; error?: string }) {
+  if (phase !== 'error') return null;
+  return (
+    <p role="alert" className="approval-row approval-status">
+      {error ?? ERROR_TEXT}
+    </p>
+  );
 }
 
 function Pending(props: QuestionCardProps & { labelId: string }) {
   const { phase, options, labelId, onAnswer } = props;
+  const deadlineId = questionDomId(props.id) + '-deadline';
   const multiple = props.multiple === true;
   const [picked, setPicked] = useState<string[]>([]);
   const busy = phase === 'submitting';
@@ -127,13 +191,11 @@ function Pending(props: QuestionCardProps & { labelId: string }) {
         disabled={busy}
         onPick={(optionId) => setPicked((now) => toggled(now, optionId, multiple))}
       />
-      {phase === 'error' && (
-        <p role="alert" className="approval-row approval-status">
-          {props.error ?? ERROR_TEXT}
-        </p>
-      )}
+      <Alert phase={phase} error={props.error} />
+      <Deadline expiresAt={props.expiresAt} fixed={props.now} id={deadlineId} />
       <SendButton
-        {...{ busy, labelId }}
+        busy={busy}
+        describedBy={props.expiresAt === undefined ? labelId : labelId + ' ' + deadlineId}
         disabled={picked.length === 0}
         onClick={() => onAnswer(picked)}
       />
@@ -141,17 +203,31 @@ function Pending(props: QuestionCardProps & { labelId: string }) {
   );
 }
 
+/**
+ * The status line is always in the page, empty until the card settles, so that its text changes
+ * inside an existing live region: one inserted together with its text is often not announced.
+ */
 function Body(props: QuestionCardProps & { labelId: string }) {
-  if (props.phase !== 'answered') return <Pending {...props} />;
+  const settled = isSettled(props.phase);
+  const text =
+    props.phase === 'expired' ? EXPIRED_TEXT : answeredText(props.options, props.answeredIds ?? []);
   return (
-    <p
-      id={questionDomId(props.id) + '-status'}
-      aria-live="polite"
-      className="approval-row approval-status"
-    >
-      {answeredText(props.options, props.answeredIds ?? [])}
-    </p>
+    <>
+      <p
+        id={questionDomId(props.id) + '-status'}
+        aria-live="polite"
+        className={settled ? 'approval-row approval-status' : 'visually-hidden'}
+      >
+        {settled ? text : null}
+      </p>
+      {settled ? null : <Pending {...props} />}
+    </>
   );
+}
+
+function titleOf(phase: QuestionPhase, handle: string): string {
+  if (phase === 'answered') return 'Answered';
+  return phase === 'expired' ? 'Expired' : handle + ' has a question';
 }
 
 function Question({ id, text }: { id: string; text: string }) {
@@ -163,20 +239,26 @@ function Question({ id, text }: { id: string; text: string }) {
 }
 
 /**
- * When the card turns answered, its focused Send button is removed. Move focus to the card so a
- * keyboard user keeps their place; a card that mounts already answered never takes focus.
- * @param answered - whether the card is answered now.
+ * When the card settles (answered or expired), its focused controls are removed. Move focus to the
+ * card so a keyboard user keeps their place. After the user's own send (phase was 'submitting') a
+ * focus that fell to the page counts as lost; for a change that came from the server, focus must
+ * have been inside the card, so a reader elsewhere in the thread is not pulled away. A card that
+ * mounts already settled never takes focus.
+ * @param phase - the phase now.
  * @returns the ref to put on the card element.
  */
-function useFocusOnAnswered(answered: boolean) {
+function useFocusOnSettled(phase: QuestionPhase) {
   const card = useRef<HTMLElement>(null);
-  const was = useRef(answered);
+  const before = useRef(phase);
+  const inside = useRef(false);
+  // The render that changes the phase still sees the old DOM, so this reads where focus was.
+  inside.current = card.current?.contains(document.activeElement) ?? false;
   useEffect(() => {
-    const lost =
-      document.activeElement === document.body || card.current?.contains(document.activeElement);
-    if (answered && !was.current && lost) card.current?.focus();
-    was.current = answered;
-  }, [answered]);
+    const [was, sent] = [isSettled(before.current), before.current === 'submitting'];
+    const lost = inside.current || (sent && document.activeElement === document.body);
+    if (isSettled(phase) && !was && lost) card.current?.focus({ preventScroll: !sent });
+    before.current = phase;
+  }, [phase]);
   return card;
 }
 
@@ -188,8 +270,8 @@ function useFocusOnAnswered(answered: boolean) {
  */
 export function QuestionCard(props: QuestionCardProps) {
   const { id, handle, question } = props;
-  const answered = props.phase === 'answered';
-  const card = useFocusOnAnswered(answered);
+  const answered = isSettled(props.phase);
+  const card = useFocusOnSettled(props.phase);
   const titleId = questionDomId(id) + '-title';
   const labelId = questionDomId(id) + '-text';
   return (
@@ -203,7 +285,7 @@ export function QuestionCard(props: QuestionCardProps) {
         className={answered ? 'approval' : 'approval approval-pending'}
       >
         <h3 id={titleId} className="approval-title">
-          {answered ? 'Answered' : handle + ' has a question'}
+          {titleOf(props.phase, handle)}
         </h3>
         <Question id={labelId} text={question} />
         <Body {...props} labelId={labelId} />

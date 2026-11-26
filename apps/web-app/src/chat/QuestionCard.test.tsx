@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QuestionCard, type QuestionCardProps } from './QuestionCard';
 
 const OPTIONS = [
@@ -109,5 +109,151 @@ describe('QuestionCard', () => {
     expect(screen.getByText('You answered: Production')).toBeVisible();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('shows when an open question expires, in words', () => {
+    const now = Date.parse('2030-01-01T00:00:00Z');
+    setup({ expiresAt: '2030-01-01T02:00:00Z', now });
+    expect(screen.getByText('Expires in 2 hours.')).toBeVisible();
+  });
+
+  it('shows no deadline line when none is given or it cannot be read', () => {
+    setup({ expiresAt: 'soon' });
+    expect(screen.queryByText(/Expire/)).toBeNull();
+  });
+
+  it('warns but keeps the controls usable once the deadline has passed on this clock', () => {
+    const now = Date.parse('2030-01-01T00:00:00Z');
+    const onAnswer = setup({ expiresAt: '2029-12-31T23:00:00Z', now });
+    expect(screen.getByText('Expiry time passed. Your answer may not be accepted.')).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: 'Production' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(onAnswer).toHaveBeenCalledWith(['b']);
+  });
+
+  it('shows an expired card without controls and moves focus to it', () => {
+    const props = {
+      id: 'q1',
+      handle: '@atlas',
+      question: 'Where?',
+      options: OPTIONS,
+      onAnswer: jest.fn(),
+    };
+    const view = render(
+      <ul>
+        <QuestionCard {...props} phase="idle" />
+      </ul>,
+    );
+    screen.getByRole('radio', { name: 'Production' }).focus();
+    view.rerender(
+      <ul>
+        <QuestionCard {...props} phase="expired" />
+      </ul>,
+    );
+    const card = screen.getByRole('article', { name: 'Expired' });
+    expect(card).toHaveFocus();
+    expect(card).toHaveAccessibleDescription(
+      'This question expired. It can no longer be answered.',
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('keeps one live region that the expired text is written into', () => {
+    const props = {
+      id: 'q1',
+      handle: '@atlas',
+      question: 'Where?',
+      options: OPTIONS,
+      onAnswer: jest.fn(),
+    };
+    const view = render(
+      <ul>
+        <QuestionCard {...props} phase="idle" />
+      </ul>,
+    );
+    const region = document.getElementById('question-q1-status');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+    view.rerender(
+      <ul>
+        <QuestionCard {...props} phase="expired" />
+      </ul>,
+    );
+    expect(document.getElementById('question-q1-status')).toBe(region);
+    expect(region).toHaveTextContent('This question expired. It can no longer be answered.');
+  });
+
+  it('does not pull focus when a card expires while focus is elsewhere', () => {
+    const props = {
+      id: 'q1',
+      handle: '@atlas',
+      question: 'Where?',
+      options: OPTIONS,
+      onAnswer: jest.fn(),
+    };
+    const view = render(
+      <div>
+        <button type="button">Composer</button>
+        <ul>
+          <QuestionCard {...props} phase="idle" />
+        </ul>
+      </div>,
+    );
+    screen.getByRole('button', { name: 'Composer' }).focus();
+    view.rerender(
+      <div>
+        <button type="button">Composer</button>
+        <ul>
+          <QuestionCard {...props} phase="expired" />
+        </ul>
+      </div>,
+    );
+    expect(screen.getByRole('button', { name: 'Composer' })).toHaveFocus();
+  });
+
+  it('does not take focus when nothing was focused and the server expires the card', () => {
+    const props = {
+      id: 'q1',
+      handle: '@atlas',
+      question: 'Where?',
+      options: OPTIONS,
+      onAnswer: jest.fn(),
+    };
+    const view = render(
+      <ul>
+        <QuestionCard {...props} phase="idle" />
+      </ul>,
+    );
+    view.rerender(
+      <ul>
+        <QuestionCard {...props} phase="expired" />
+      </ul>,
+    );
+    expect(document.body).toHaveFocus();
+  });
+
+  it('ties the deadline to the Send button for screen readers', () => {
+    setup({ expiresAt: '2030-01-01T02:00:00Z', now: Date.parse('2030-01-01T00:00:00Z') });
+    expect(screen.getByRole('button', { name: 'Send answer' })).toHaveAccessibleDescription(
+      'Where should I deploy? Expires in 2 hours.',
+    );
+  });
+
+  it('refreshes the deadline line each minute when the clock is not fixed', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(Date.parse('2030-01-01T00:00:00Z'));
+    try {
+      setup({ expiresAt: '2030-01-01T00:02:00Z' });
+      expect(screen.getByText('Expires in 2 minutes.')).toBeVisible();
+      act(() => {
+        jest.advanceTimersByTime(180000);
+      });
+      expect(
+        screen.getByText('Expiry time passed. Your answer may not be accepted.'),
+      ).toBeVisible();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
