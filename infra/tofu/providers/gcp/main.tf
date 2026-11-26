@@ -35,6 +35,21 @@ resource "google_container_cluster" "gke" {
   deletion_protection = true
 
   ip_allocation_policy {}
+
+  # GKE does not enforce Kubernetes NetworkPolicy unless the cluster turns it on, so the chart's
+  # policies (Keycloak #936, Temporal #906) would be inert here (#961). Calico (the network_policy
+  # block plus the addon) is an in-place change; Dataplane V2 (the advanced datapath provider) is
+  # ForceNew and would replace the cluster, and it cannot be combined with this block.
+  network_policy {
+    enabled  = true
+    provider = "CALICO"
+  }
+
+  addons_config {
+    network_policy_config {
+      disabled = false
+    }
+  }
 }
 
 locals {

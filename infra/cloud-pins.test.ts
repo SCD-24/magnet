@@ -176,6 +176,23 @@ describe('cloud path pins match docker-compose.yml (#786)', () => {
     expect(read('../deploy/helm/magnet/values-saas.yaml')).toMatch(/^ {2}className: traefik$/m);
   });
 
+  it('keeps NetworkPolicy enforcement on in every provider (#961)', () => {
+    // EKS: the VPC CNI ignores NetworkPolicy unless the addon sets enableNetworkPolicy.
+    expect(read('./tofu/providers/aws/main.tf')).toMatch(/enableNetworkPolicy\s*=\s*"true"/);
+    // GKE: Calico through the network_policy block and its addon (Dataplane V2 would replace the cluster).
+    const gke = /resource "google_container_cluster" "gke" \{[\s\S]*?\n\}\n/.exec(
+      read('./tofu/providers/gcp/main.tf'),
+    )?.[0];
+    expect(gke, 'gcp cluster resource').toBeDefined();
+    expect(gke).toMatch(/network_policy \{\s*enabled\s*=\s*true\s*provider\s*=\s*"CALICO"\s*\}/);
+    expect(gke).toMatch(/network_policy_config \{\s*disabled\s*=\s*false\s*\}/);
+    expect(gke).not.toContain('ADVANCED_DATAPATH');
+    // k3s enforces NetworkPolicy by default; a flag or CNI swap that drops that must be a decision.
+    const hetzner = read('./tofu/providers/hetzner/main.tf');
+    expect(hetzner).not.toContain('--disable-network-policy');
+    expect(hetzner).not.toContain('--flannel-backend=none');
+  });
+
   it('uses the Postgres major version of Compose on every cloud provider', () => {
     const major = /^(\d+)/.exec(composeTag('pgvector/pgvector').replace(/^.*-pg/, ''))?.[1] ?? '';
     expect(major).toBe('18');
