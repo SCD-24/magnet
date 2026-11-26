@@ -1,0 +1,46 @@
+# Bundled TLS reverse proxy for the single-server install (#1020, S3). Overlay for the production stack:
+#
+#   docker compose --env-file .env --env-file deploy/compose/production.env \
+#     -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
+#
+# Caddy is the only service that publishes ports beyond loopback: 80 (redirect and ACME) and 443. It
+# reaches every upstream by Compose service name, so it does not depend on the loopback-bound host ports,
+# and `bind-guard` keeps those unpublished. It is the one service without a bind-guard dependency on
+# purpose: bind-guard exists to stop anything else from being published on a public address.
+# deploy/proxy/Caddyfile is the allow-list; deploy/proxy/README.md says what to put in .env.
+#
+# Nothing here was run on Docker. scripts/proxy.test.mjs runs the Caddyfile against fake upstreams.
+services:
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    volumes:
+      - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    environment:
+      MAGNET_DOMAIN: ${MAGNET_DOMAIN:?set in .env (the public name of this install, for example magnet.example.com)}
+    ports:
+      - '80:80'
+      - '443:443'
+    depends_on:
+      web-app:
+        condition: service_started
+      platform-api:
+        condition: service_started
+      event-ingestion:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    restart: '${MAGNET_RESTART_POLICY:-unless-stopped}'
+
+  # Keycloak sits behind the proxy (D3): read X-Forwarded-For, -Proto and -Host. Without it every client
+  # shows up with the proxy's Docker address, so `sslRequired: external` never requires TLS and brute-force
+  # lockout counts all users as one address. The proxy sets those headers itself and never forwards a
+  # client's. KC_HOSTNAME (host .env) must be https://auth.<MAGNET_DOMAIN>.
+  keycloak:
+    environment:
+      KC_PROXY_HEADERS: xforwarded
+
+volumes:
+  proxy-data: {}
+  proxy-config: {}

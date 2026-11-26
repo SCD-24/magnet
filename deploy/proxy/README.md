@@ -1,0 +1,91 @@
+# Bundled reverse proxy (#1020, S3)
+
+Caddy in front of the single-server Compose install. It terminates TLS (automatic certificates) and
+publishes an allow-list of routes. Nothing else of the stack is reachable from outside.
+
+Not run on Docker yet: `scripts/proxy.test.mjs` runs the Caddyfile with a real Caddy against fake
+upstreams. See "Not verified" below.
+
+## Names and routes
+
+Four DNS names, all pointing at the server. `MAGNET_DOMAIN` is the first one.
+
+| Name              | Path                                                                   | Upstream               |
+| ----------------- | ---------------------------------------------------------------------- | ---------------------- |
+| `<domain>`        | everything (SPA, `/oauth/callback`)                                    | `web-app:5173`         |
+| `api.<domain>`    | `/v1/*`, `/healthz` (WebSocket on `/v1/stream`, `/v1/computer/stream`) | `platform-api:4000`    |
+| `events.<domain>` | `/v1/messages`, `/healthz`                                             | `event-ingestion:4010` |
+| `auth.<domain>`   | `/realms/magnet`, `/realms/magnet/*`, `/resources/*`                   | `keycloak:8080`        |
+
+Everything else is 404 from the proxy. Never routed: Keycloak `/admin`, `/realms/master` and the welcome
+page, Keycloak management, Temporal, Vault, Postgres, MinIO, channel-gateway, oauth-broker, and every other
+service port. Reach the Keycloak admin console through an SSH tunnel to `127.0.0.1:8080` (`KC_HOSTNAME_ADMIN`).
+
+Keycloak is on its own host at the root path (decision D1 on #1020). Helm serves it at `<host>/auth`; the
+allow-list is the same two prefixes. Keep the two apart in `OIDC_ISSUER`:
+
+|            | issuer                                |
+| ---------- | ------------------------------------- |
+| Helm       | `https://<host>/auth/realms/magnet`   |
+| this proxy | `https://auth.<domain>/realms/magnet` |
+
+## Set in `.env`
+
+```sh
+MAGNET_DOMAIN=magnet.example.com
+KC_HOSTNAME=https://auth.magnet.example.com
+OIDC_ISSUER=https://auth.magnet.example.com/realms/magnet
+VITE_OIDC_ISSUER=https://auth.magnet.example.com/realms/magnet
+VITE_PLATFORM_API_URL=https://api.magnet.example.com
+VITE_PLATFORM_WS_URL=wss://api.magnet.example.com
+VITE_EVENT_INGESTION_URL=https://events.magnet.example.com
+WEB_ORIGIN=https://magnet.example.com
+OAUTH_REDIRECT_URI=https://magnet.example.com/oauth/callback
+```
+
+The `VITE_*` values are build arguments: the web-app image has to be built with them (runtime configuration
+is open decision 1 of #1020). The realm's redirect URIs and web origins must name `https://<domain>` before
+the first `up` (triage finding 4 of #1020, the install script's job). Start the stack with the overlay:
+
+```sh
+docker compose --env-file .env --env-file deploy/compose/production.env \
+  -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
+```
+
+Ports 80 and 443 must be reachable from the internet for the certificates.
+
+## Rules the Caddyfile enforces
+
+- **D2, encoded slashes.** On `auth.<domain>`, a raw path with `%2e`, `%2f`, `%5c`, `%25`, `%00`, `;`, a
+  backslash, an empty segment or a `.` / `..` segment gets 400 before any route. Caddy matches the decoded,
+  cleaned path but forwards the original URI, so without this `/realms/magnet%2F..%2Fmaster/` could match
+  the magnet-realm rule. The query string is not checked (`redirect_uri=https%3A%2F%2F...`).
+- **Case.** Realm paths are matched case-sensitively. `/realms/MASTER/` and `/realms/Magnet/` get 404.
+- **D3, forwarded headers.** `X-Forwarded-For`, `-Proto` and `-Host` are set from the real connection on
+  every upstream. `Forwarded`, `X-Real-IP`, `X-Forwarded-Port`, `-Prefix` and `-Server` are dropped. There is
+  no `trusted_proxies`: never add one. Keycloak runs with `KC_PROXY_HEADERS=xforwarded`, so lockout and
+  `sslRequired` see the real client. Keycloak's loopback port 8080 accepts those headers from any local
+  process, so on a shared host anyone with a shell can forge a client address. That is acceptable on a
+  single-tenant server; do not publish 8080.
+- **D6, default deny.** Only the four site blocks exist; there is no catch-all that proxies. An unknown
+  `Host` reaches no upstream. The admin endpoint of Caddy is off.
+
+## Tests
+
+```sh
+node --test scripts/proxy.test.mjs          # CADDY_BIN=/path/to/caddy if it is not on the PATH
+```
+
+The static checks always run. The routing tests need Caddy and are skipped with a warning without it.
+
+## Not verified
+
+- No `docker compose` run: the overlay, the service names and ports, `depends_on`, and that Keycloak accepts
+  `KC_PROXY_HEADERS=xforwarded` together with `--hostname-backchannel-dynamic=true` were read, not run.
+- No TLS, ACME or HTTP-to-HTTPS redirect (the tests use plain `http://` site blocks).
+- No Keycloak: how it handles `%2F` or `..` in a realm path is unknown, and the guard does not depend on it.
+  Which prefixes its login and account pages load assets from (only `/resources/` is assumed) is not checked
+  in a browser. Keycloak's own forged-`X-Forwarded-For` behaviour (event log, lockout) is not checked.
+- The bundled Caddy version is `caddy:2.11.9-alpine`. The tests ran on `caddy-bin` 2.11.9 from PyPI, the
+  same upstream release, not on the Docker image.
+- Whether Caddy publishing 80 and 443 conflicts with anything on a customer's host.

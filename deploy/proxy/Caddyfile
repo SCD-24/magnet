@@ -1,0 +1,130 @@
+# Bundled TLS reverse proxy for the single-server Compose install (#1020).
+#
+# It publishes an allow-list of routes and nothing else. Four names, all under MAGNET_DOMAIN:
+#
+#   <domain>          everything          -> web-app            (SPA, including /oauth/callback)
+#   api.<domain>      /v1/*, /healthz     -> platform-api       (HTTP and WebSocket upgrade)
+#   events.<domain>   /v1/messages,
+#                     /healthz            -> event-ingestion
+#   auth.<domain>     /realms/magnet,
+#                     /realms/magnet/*,
+#                     /resources/*        -> keycloak           (nothing else, see below)
+#
+# Everything else answers 404 from this proxy, or 400 on the Keycloak host for a path that could be
+# an encoded-slash or dot-segment trick. Never routed: the Keycloak admin console and REST API
+# (/admin), the master realm (/realms/master), the welcome page (/), Keycloak management, Temporal,
+# Vault, Postgres, MinIO, channel-gateway, oauth-broker and every other service port. The admin
+# console stays reachable only through an SSH tunnel to the loopback-bound 127.0.0.1:8080 (set
+# KC_HOSTNAME_ADMIN, see .env.example).
+#
+# Decisions (comment on #1020):
+#   D1  Keycloak gets its own host, auth.<domain>, at the root path. Compose Keycloak has no
+#       /auth relative path (Helm does), so the Compose Keycloak command and the in-network
+#       http://keycloak:8080/realms/magnet URLs stay as they are.
+#   D2  Caddy's path matchers compare the decoded, cleaned path but reverse_proxy forwards the
+#       original request URI, so /realms/magnet%2F..%2Fmaster/ could match the magnet-realm rule and
+#       reach Keycloak raw. The auth host therefore refuses, before any route, a raw path with an
+#       encoded slash, dot or backslash, a double-encoded percent, a NUL, a ';', an empty segment or a
+#       "." / ".." segment. The query string is not checked: redirect_uri=https%3A%2F%2F... needs %2F.
+#   D3  X-Forwarded-* is set from the real connection on every upstream and never appended to.
+#       There is no trusted_proxies anywhere in this file, so Caddy ignores what a client sends and
+#       the two lines below are belt and braces. Keycloak is told to read them with
+#       KC_PROXY_HEADERS=xforwarded (deploy/compose/proxy.yml).
+#   D6  Only these four site blocks exist. No ":443" or ":80" catch-all. A Host that matches none of
+#       them (a raw IP, an unknown name) reaches no upstream: Caddy answers an empty 200 and, on 443,
+#       fails the TLS handshake for an unknown name. Port 80 only redirects to https and answers the
+#       ACME challenge (Caddy's automatic HTTPS).
+#
+# Environment (Compose passes these, deploy/compose/proxy.yml):
+#   MAGNET_DOMAIN           required. The public name of the install, for example magnet.example.com.
+#   MAGNET_SITE_SCHEME      "https://" (default). The tests set "http://" to run without TLS.
+#   MAGNET_{WEB,API,EVENTS,KEYCLOAK}_UPSTREAM  host:port of each upstream (Compose service names
+#                           by default). Overridden only by the tests.
+#   MAGNET_HTTP_PORT        port 80 by default. Overridden only by the tests.
+# Not for the Helm chart: Helm routes the same allow-list in its Ingress (#930).
+{
+	# No admin endpoint: nothing can reconfigure the proxy at run time, and :2019 does not exist.
+	admin off
+	# Port of the http:// site blocks when MAGNET_SITE_SCHEME=http:// (tests only); with https:// this is
+	# the redirect and ACME port.
+	http_port {$MAGNET_HTTP_PORT:80}
+	# Never add `servers { trusted_proxies ... }` here (D3): it would make Caddy believe a client's
+	# X-Forwarded-For.
+}
+
+# Request headers a client must not be able to choose. Each upstream gets the three that matter
+# from the real connection; the others are dropped.
+(upstream_headers) {
+	header_up -Forwarded
+	header_up -X-Real-IP
+	header_up -X-Forwarded-Port
+	header_up -X-Forwarded-Prefix
+	header_up -X-Forwarded-Server
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Forwarded-Proto {scheme}
+	header_up X-Forwarded-Host {host}
+}
+
+(common) {
+	header -Server
+}
+
+# Web app: the SPA and its /oauth/callback page. It has no route to Keycloak or to any service.
+{$MAGNET_SITE_SCHEME:https://}{$MAGNET_DOMAIN} {
+	import common
+	reverse_proxy {$MAGNET_WEB_UPSTREAM:web-app:5173} {
+		import upstream_headers
+	}
+}
+
+# platform-api: /v1/* (WebSocket on /v1/stream and /v1/computer/stream) and /healthz.
+{$MAGNET_SITE_SCHEME:https://}api.{$MAGNET_DOMAIN} {
+	import common
+	@api path /v1/* /healthz
+	handle @api {
+		reverse_proxy {$MAGNET_API_UPSTREAM:platform-api:4000} {
+			flush_interval -1
+			import upstream_headers
+		}
+	}
+	handle {
+		respond "not found" 404
+	}
+}
+
+# event-ingestion: POST /v1/messages and /healthz. Its channel listener (4011, mTLS) is not routed.
+{$MAGNET_SITE_SCHEME:https://}events.{$MAGNET_DOMAIN} {
+	import common
+	@events path /v1/messages /healthz
+	handle @events {
+		reverse_proxy {$MAGNET_EVENTS_UPSTREAM:event-ingestion:4010} {
+			import upstream_headers
+		}
+	}
+	handle {
+		respond "not found" 404
+	}
+}
+
+# Keycloak: the magnet realm and the static assets its pages load, nothing else.
+{$MAGNET_SITE_SCHEME:https://}auth.{$MAGNET_DOMAIN} {
+	import common
+
+	# D2. Matched on the raw request URI up to the query. Go (RE2) regexp.
+	@unsafe_path expression `{http.request.orig_uri}.matches('^[^?]*(%2[eEfF]|%5[cC]|%25|%00|[\\\\;]|//|(^|/)[.][.]?(/|$|[?]))')`
+	handle @unsafe_path {
+		respond "bad request" 400
+	}
+
+	# Case-sensitive on purpose: Caddy's `path` matcher ignores case, Keycloak realm names do not.
+	@keycloak path_regexp ^/(realms/magnet(/|$)|resources/)
+	handle @keycloak {
+		reverse_proxy {$MAGNET_KEYCLOAK_UPSTREAM:keycloak:8080} {
+			import upstream_headers
+		}
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}
