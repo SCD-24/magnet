@@ -45,6 +45,17 @@ module "eks" {
   cluster_endpoint_public_access           = true
   enable_cluster_creator_admin_permissions = true
 
+  cluster_addons = {
+    # The VPC CNI does not enforce Kubernetes NetworkPolicy unless this is set, so the chart's policies
+    # (Keycloak #936, Temporal #906) would be inert on EKS (#961). Managing the addon here adopts the
+    # self-managed aws-node (resolve_conflicts_on_create = OVERWRITE) and rolls the aws-node DaemonSet.
+    vpc-cni = {
+      configuration_values = jsonencode({
+        enableNetworkPolicy = "true"
+      })
+    }
+  }
+
   eks_managed_node_groups = {
     default = {
       # EKS ships no Amazon Linux 2 AMIs from Kubernetes 1.33 on, so pin AL2023 explicitly.
