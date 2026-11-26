@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
-import type { AskOutcome } from '../questions/ask.js';
+import { QUESTION_NOT_AVAILABLE_TEXT, type AskOutcome } from '../questions/ask.js';
 import { ASK_ALONE_TEXT, QUESTION_ASKED_TEXT } from '../questions/tool.js';
 import type { GenerateResult } from './index.js';
 import { allow, ask, base, harness, textRes, tool } from './step-harness.js';
@@ -117,6 +117,18 @@ describe('runAgentStep ask_user', () => {
       .mockResolvedValue({ ok: true, result: { question_id: 'q1', duplicate: true } });
     const h = harness([askRes(), textRes('done')], [allow('')]);
     expect((await h.acts.runAgentStep(withAsk)).kind).toBe('replied');
+  });
+
+  it('refuses an ask of an unattended run in the worker even if the Guard allows it', async () => {
+    asked.mockReset();
+    const h = harness([askRes(), textRes('done')], [allow('')]);
+    expect((await h.acts.runAgentStep({ ...withAsk, unattended: true })).kind).toBe('replied');
+    expect(asked).not.toHaveBeenCalled();
+    const v = h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+      content: string;
+      isError: boolean;
+    };
+    expect(v).toMatchObject({ content: QUESTION_NOT_AVAILABLE_TEXT, isError: true });
   });
 
   it('suspends with the first ask expiry on a replay', async () => {

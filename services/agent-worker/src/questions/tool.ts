@@ -77,6 +77,9 @@ interface AllowedAsk {
  */
 export async function runAskUserCall(ctx: ToolContext, a: AllowedAsk): Promise<Settled> {
   const { toolUseId } = a.call;
+  // Second layer behind the Guard's unattended block: nobody is there to answer a routine run.
+  if (ctx.unattended === true)
+    return { result: errorResult(toolUseId, QUESTION_NOT_AVAILABLE_TEXT) };
   if (ctx.threadId === undefined)
     return { result: errorResult(toolUseId, QUESTION_NOT_AVAILABLE_TEXT) };
   const scope = {
