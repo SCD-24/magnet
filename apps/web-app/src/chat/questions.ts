@@ -183,7 +183,7 @@ export function replayQuestionEvents(
 /** Whether a card still waits for the user: neither answered nor expired. */
 function isOpen(ui: QuestionUi | undefined): boolean {
   const phase = ui?.phase ?? 'idle';
-  return phase !== 'answered' && phase !== 'expired';
+  return phase !== 'answered' && phase !== 'expired' && phase !== 'closed';
 }
 
 /** A 409 (answered elsewhere) must not wipe the ids an answered event already set. */
@@ -216,11 +216,12 @@ function reduce(state: QuestionsState, action: QuestionsAction): QuestionsState 
 
 /**
  * A failed answer: the card to show, or null when the session expired. A 404 means the question
- * is unknown or closed (the route answers both so), so the card says it can no longer be answered.
+ * is unknown, not the user's or closed (the route answers all so), so the card says 'closed', not
+ * 'expired': the client cannot tell which.
  */
 function afterError(error: unknown): QuestionUi | null {
   if (isUnauthorized(error)) return null;
-  if (error instanceof ApiError && error.code === 'not_found') return { phase: 'expired' };
+  if (error instanceof ApiError && error.code === 'not_found') return { phase: 'closed' };
   if (error instanceof ApiError && error.code === 'conflict') return { phase: 'answered' };
   if (error instanceof ApiError && error.status === HTTP_FORBIDDEN) {
     return { phase: 'error', error: MESSAGE_FORBIDDEN };

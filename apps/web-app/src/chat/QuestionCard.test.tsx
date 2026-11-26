@@ -88,7 +88,7 @@ describe('QuestionCard', () => {
         <QuestionCard {...props} phase="answered" answeredIds={['b']} />
       </ul>,
     );
-    const card = screen.getByRole('article', { name: 'Answered' });
+    const card = screen.getByRole('article', { name: "@atlas's question was answered" });
     expect(card).toHaveFocus();
     expect(card).toHaveAccessibleDescription('You answered: Production');
   });
@@ -105,7 +105,7 @@ describe('QuestionCard', () => {
 
   it('shows the chosen labels once answered, without controls', () => {
     setup({ phase: 'answered', answeredIds: ['b'] });
-    expect(screen.getByRole('article', { name: 'Answered' })).toBeVisible();
+    expect(screen.getByRole('article', { name: "@atlas's question was answered" })).toBeVisible();
     expect(screen.getByText('You answered: Production')).toBeVisible();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
@@ -153,11 +153,22 @@ describe('QuestionCard', () => {
         <QuestionCard {...props} phase="expired" />
       </ul>,
     );
-    const card = screen.getByRole('article', { name: 'Expired' });
+    const card = screen.getByRole('article', { name: "@atlas's question expired" });
     expect(card).toHaveFocus();
     expect(card).toHaveAccessibleDescription(
       'This question expired. It can no longer be answered.',
     );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('shows a closed card, not an expired one, when the server only says not found', () => {
+    setup({ phase: 'closed' });
+    const card = screen.getByRole('article', { name: "@atlas's question is closed" });
+    expect(card).toHaveAccessibleDescription(
+      'This question is closed. It can no longer be answered.',
+    );
+    expect(screen.queryByText(/expired/i)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
   });

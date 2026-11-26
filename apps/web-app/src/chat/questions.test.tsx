@@ -226,13 +226,13 @@ describe('useQuestions', () => {
     expect(waitingQuestionTaskIds(hook.result.current, owners, ['T1'])).toEqual([]);
   });
 
-  it('treats 409 as already answered, 404 as expired and 401 as a signed-out session', async () => {
+  it('treats 409 as already answered, 404 as closed and 401 as a signed-out session', async () => {
     const conflict = setup(jest.fn().mockRejectedValue(new ApiError(409, 'conflict')));
     await send(conflict.hook);
     expect(conflict.hook.result.current.state.ui['q1'].phase).toBe('answered');
     const gone = setup(jest.fn().mockRejectedValue(new ApiError(404, 'not_found')));
     await send(gone.hook);
-    expect(gone.hook.result.current.state.ui['q1']).toEqual({ phase: 'expired' });
+    expect(gone.hook.result.current.state.ui['q1']).toEqual({ phase: 'closed' });
     expect(hasOpenQuestion(gone.hook.result.current)).toBe(false);
     const out = setup(jest.fn().mockRejectedValue(new ApiError(401, 'unauthorized')));
     await send(out.hook);
@@ -276,7 +276,7 @@ describe('QuestionCards in a thread', () => {
         <QuestionCards questions={hook.result.current} agents={[]} />
       </ul>,
     );
-    expect(screen.getByRole('article', { name: 'Expired' })).toBeVisible();
+    expect(screen.getByRole('article', { name: "The agent's question expired" })).toBeVisible();
     expect(screen.queryByText(/^Expires /)).toBeNull();
   });
 

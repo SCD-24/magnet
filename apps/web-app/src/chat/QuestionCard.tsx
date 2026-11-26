@@ -9,8 +9,12 @@ export interface QuestionOption {
   description?: string;
 }
 
-/** Phase of a question card. */
-export type QuestionPhase = 'idle' | 'submitting' | 'answered' | 'expired' | 'error';
+/**
+ * Phase of a question card. 'expired' is known (the stream said so); 'closed' is what a 404 on
+ * answering tells: the question is unknown, not the user's, or past its deadline, so the card
+ * cannot say why.
+ */
+export type QuestionPhase = 'idle' | 'submitting' | 'answered' | 'expired' | 'closed' | 'error';
 
 /** Props of {@link QuestionCard}. */
 export interface QuestionCardProps {
@@ -36,6 +40,7 @@ export interface QuestionCardProps {
 
 const ERROR_TEXT = 'Could not send your answer. Try again.';
 const EXPIRED_TEXT = 'This question expired. It can no longer be answered.';
+const CLOSED_TEXT = 'This question is closed. It can no longer be answered.';
 const PAST_DEADLINE_TEXT = 'Expiry time passed. Your answer may not be accepted.';
 
 /**
@@ -47,9 +52,9 @@ export function questionDomId(id: string): string {
   return 'question-' + id;
 }
 
-/** Whether the card has stopped taking answers: answered or expired. */
+/** Whether the card has stopped taking answers: answered, expired or closed. */
 function isSettled(phase: QuestionPhase): boolean {
-  return phase === 'answered' || phase === 'expired';
+  return phase === 'answered' || phase === 'expired' || phase === 'closed';
 }
 
 function toggled(picked: string[], id: string, multiple: boolean): string[] {
@@ -208,14 +213,19 @@ function Pending(props: QuestionCardProps & { labelId: string }) {
   );
 }
 
+function settledText(props: QuestionCardProps): string {
+  if (props.phase === 'expired') return EXPIRED_TEXT;
+  if (props.phase === 'closed') return CLOSED_TEXT;
+  return answeredText(props.options, props.answeredIds ?? []);
+}
+
 /**
  * The status line is always in the page, empty until the card settles, so that its text changes
  * inside an existing live region: one inserted together with its text is often not announced.
  */
 function Body(props: QuestionCardProps & { labelId: string }) {
   const settled = isSettled(props.phase);
-  const text =
-    props.phase === 'expired' ? EXPIRED_TEXT : answeredText(props.options, props.answeredIds ?? []);
+  const text = settledText(props);
   return (
     <>
       <p
@@ -230,9 +240,15 @@ function Body(props: QuestionCardProps & { labelId: string }) {
   );
 }
 
+/**
+ * The card title. A settled card names whose question it is and what happened to it, so cards
+ * read out of the thread by title still tell apart ("@atlas's question was answered").
+ */
 function titleOf(phase: QuestionPhase, handle: string): string {
-  if (phase === 'answered') return 'Answered';
-  return phase === 'expired' ? 'Expired' : handle + ' has a question';
+  const owner = handle + "'s question";
+  if (phase === 'answered') return owner + ' was answered';
+  if (phase === 'expired') return owner + ' expired';
+  return phase === 'closed' ? owner + ' is closed' : handle + ' has a question';
 }
 
 function Question({ id, text }: { id: string; text: string }) {
