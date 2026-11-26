@@ -3,6 +3,163 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Upgrade from 0a9c2169 (#956) to 87c169fc (#1009): migrations 0233-0243, Vault tokens, network policy
+
+**Who:** everyone who runs a build from `0a9c2169` or older and moves to `87c169fc`. This covers the commits
+`0a9c2169..87c169fc` on `main`. If you upgrade from before `5976c877`, do the
+[earlier entry](#upgrade-from-5976c877-939-to-0a9c2169-956-temporal-payload-key-keycloak-master-realm-helm-checks)
+first (or in the same step) and read both.
+
+What needs an operator in this range:
+
+| Change | Affects | Action |
+| --- | --- | --- |
+| 13 new migrations, `0233`-`0243` (#957, #967, #968, #978, #979, #996, #997, #1005, #1008) | every install | Run them before the new services start (below). |
+| `TEMPORAL_PAYLOAD_KEY` (#947, in the previous entry) | `agent-runtime`, `agent-worker`, `task-scheduler` | Still required. Not new here, but a host that skipped the previous entry must set it now. |
+| Per-service Vault tokens in `.env` (#970, #976) | Compose | **Breaking:** three new required variables. See the [Compose entry](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819). |
+| Per-service Vault policies (#993) | Helm | Opt-in, default off. Nothing renders until you set `vaultPolicies.enabled=true`. |
+| `realmSecurity.keycloakUrl` (#969) | Helm | Optional. The default (empty) keeps `http://keycloak-http/auth`: no change. |
+| NetworkPolicy enforcement on EKS (#962) and GKE (#1001) | Helm on EKS or GKE, applied with `infra/tofu/providers/aws` or `gcp` | **Staging first**, see below. |
+| `ask_user` tool (#996, #1009) | agents | New first-party tool, seeded by `0241_ask_user_tool`. Nobody gets it until you grant it to an agent. It is refused in unattended runs. |
+| Question events, option-question cards, rail sections, Usage page (#957, #975, #971, #973, #992, #994, #1002, #965 and friends) | web-app, agent-runtime, agent-worker | No action beyond the migrations and a full deploy of all services. |
+
+### Before you start
+
+1. **Stop running tasks, then deploy.** Do not roll this out over live work. #971 and #973 change the
+   `agent-runtime` task workflow: a step can now end in `awaiting_question`, the workflow has a new
+   `questionAnswered` signal and a wait with a deadline, and a new subscriber and a new event writer
+   (`question.expired`) run in the service. Let running tasks finish or cancel them and check that none is
+   `running` or waiting, deploy, and only then start new tasks. A task that is mid-flight while the pods
+   roll can see old and new workflow code. Not verified: replay of a history recorded by the old code against
+   the new workflow code (the new code adds no `patched()` marker). Draining is the safe route and costs
+   nothing.
+2. **Back up Postgres and the Temporal database**, and record the running tags (rollback).
+3. **Compose:** add the three Vault tokens to the host `.env` before `docker compose up`, see
+   [the Compose entry](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819). Without
+   `VAULT_MODEL_GATEWAY_TOKEN`, `VAULT_OAUTH_BROKER_TOKEN` and `VAULT_EGRESS_PROXY_TOKEN`, `up` stops with
+   `set in .env` and changes nothing. `VAULT_DEV_ROOT_TOKEN` stays set (the deprecated shared token);
+   `VAULT_REVOKE_SHARED_TOKEN` stays empty until you have checked that nothing else uses it.
+4. **Helm:** each of `model-gateway`, `oauth-broker` and `egress-proxy` already reads its own token from
+   `magnet/<svc>/vault`; the chart has never said which policy sits behind it. #993 adds the three policies
+   (`deploy/helm/magnet/files/vault-policies/*.hcl`, identical to `infra/vault/policies/*.hcl`).
+   Set `vaultPolicies.enabled=true` to render them in the ConfigMap `<release>-vault-policies`; loading them
+   into Vault and issuing each token with only its own policy is still your job. The command is in the
+   [Helm README](../deploy/helm/magnet/README.md#per-service-vault-tokens-819). The render fails when two
+   services read one Vault path and key. If your tokens today carry a wider policy, nothing changes until you
+   reissue them.
+5. **EKS or GKE, tofu:** read "EKS and GKE network policy" below before you `tofu apply`.
+
+### Database migrations 0233-0243
+
+`migrate` (Compose one-shot, Helm pre-install/upgrade hook Job) applies the pending files in lexical order,
+one transaction each, so the new services must not start before it ends. Compose and Helm already order it
+that way. All are additive and idempotent; none drops a column or table.
+
+- Files: `0233_question_events_indexes`, `0234_thread_event_ids_questions`, `0235_question_answered_event`,
+  `0236_question_types_explicit`, `0237_question_asked_once_idx`, `0238_agent_worker_question_asked`,
+  `0239_agent_worker_question_source_owner`, `0239_routine_paused_by`, `0240_runtime_reads_question_answered`,
+  `0241_ask_user_tool`, `0241_runtime_appends_question_expired`, `0242_question_open_count`,
+  `0243_follow_up_ensure_paused_by`.
+- **Two files start with `0239` and two with `0241`.** Both are fine: the migrator sorts by file name and
+  records the whole name, so a shared number is no error. A migration run that reports 13 applied
+  files from a `0a9c2169` database is the expected result (the Helm hook log and `applied N migration(s)` in
+  the Compose `migrate` log).
+- **Locks on `event_log.event`:** `0233`, `0236`, `0237` and `0241_runtime_appends_question_expired` build or rebuild partial indexes with
+  `CREATE INDEX` (not `CONCURRENTLY`: the migrator runs a file in a transaction). That takes a SHARE lock, so
+  appends to the event log wait while an index builds, and the build reads the whole table once. `0236` also
+  drops two indexes first (ACCESS EXCLUSIVE), so reads of the table wait too until the rebuild ends. The
+  files say the indexes start empty (no `question.*` event exists yet), but a partial index still has to scan
+  the table. Appends block for as long as that scan takes: seconds on a small install, longer on a large event
+  log. Not measured on a production-size table. Run the migration at a quiet time, with tasks stopped.
+  `0235`, `0238`, `0239_agent_worker_question_source_owner`, `0240` and
+  `0241_runtime_appends_question_expired` also `DROP POLICY` / `CREATE POLICY` on `event_log.event`
+  (ACCESS EXCLUSIVE, short). Each file sets `lock_timeout = 5s` except `0239_routine_paused_by` and
+  `0242_question_open_count`. If a file with the setting cannot get its lock it rolls back and the next
+  `migrate` run retries it: a `lock timeout` error in the `migrate` log means "run it again", not "broken".
+  `0239_routine_paused_by` has no timeout, so its `ALTER TABLE` on `scheduling.routine` waits for its lock as
+  long as it takes. `0242` only creates two functions (catalog locks only).
+- `0239_routine_paused_by` adds `scheduling.routine.paused_by` and marks every routine that is switched off
+  today as **paused by the user**. After the upgrade an unattended (routine-triggered) run can no longer
+  resume such a routine; only a person or an attended run can (#979, Refs #544). `0243` (#1005) makes the
+  plan follow-up routine stay off when the user paused it.
+- `0234` and `0236` replace `event_log.thread_event_ids`. `0238`, `0239_agent_worker_question_source_owner`,
+  `0240` and `0241_runtime_appends_question_expired` replace event-log policies for `agent_worker_writer` and
+  `runtime_service` (one new event type or one new pin each). `0243` replaces
+  `scheduling.plan_follow_up_ensure`. Each keeps owners and grants.
+- `0241_ask_user_tool` seeds the `ask_user` tool (#996) and widens the first-party tool lists in a few
+  policies and in `registry.purge_agent`. No agent gets the tool: grant it per agent. It is blocked for
+  unattended (routine) runs. `0242_question_open_count` (#996) adds two functions so an agent cannot have more
+  than one open question per task.
+  The new services need the new schema. Not tested: older services against it (see Rollback).
+
+### EKS and GKE network policy (#962, #1001; Refs #961), staging first
+
+`infra/tofu/providers/aws` now manages the `vpc-cni` addon with `enableNetworkPolicy = "true"`. Before this the
+EKS VPC CNI ignored every `NetworkPolicy`, so the chart's Keycloak and Temporal policies were inert. After
+`tofu apply` **every `NetworkPolicy` in the cluster starts being enforced**, not only the chart's two.
+
+- **Do it on staging first** and run the checks in `infra/tofu/providers/aws/README.md`: `aws-node` pods 2/2
+  Running; `kubectl get policyendpoints -A` lists `keycloak`, `temporal-frontend`, `temporal-internal`;
+  Keycloak and the Temporal pods stay Ready for more than 10 minutes; a pod outside the allow-list times out on
+  `keycloak-http:80` and `temporal-frontend:7233` while login and an agent-worker workflow still work.
+- The first apply adopts the self-managed `aws-node` DaemonSet and restarts it. It overwrites hand-set
+  settings on it (prefix delegation, custom networking, warm IP targets): put them into the addon
+  configuration. Needs VPC CNI addon 1.14+, Kubernetes 1.25+, node kernel 5.10+.
+- **Risk:** the network policy agent has dropped kubelet probes before (aws/amazon-vpc-cni-k8s#2571,
+  aws/aws-network-policy-agent#139). If it happens here Keycloak crash-loops (login outage) and Temporal
+  restarts (workflow outage). Not verified for the addon version EKS picks for 1.35.
+- **Metrics scrapers:** Keycloak port 9000 and the Temporal metrics ports are denied to any scraper until you add
+  it to `extraIngress` / `extraInternalIngress`. Do this before the apply where a scraper runs.
+- **Rollback:** removing the addon block does not turn enforcement off. Set `enableNetworkPolicy = "false"` in the
+  addon configuration, or set `networkPolicy.keycloak.enabled` and `networkPolicy.temporalFrontend.enabled` to
+  `false` in the chart values.
+- **GKE (#1001):** `infra/tofu/providers/gcp` now sets `network_policy { enabled = true, provider = "CALICO" }`
+  and the `network_policy_config` addon, so NetworkPolicies are enforced there too. On an existing cluster GKE
+  recreates the nodes once (a rolling node restart): plan a window and check staging first. Not verified: no
+  `tofu plan` or `apply`, and no live check that a pod outside the allow-list is blocked.
+- Compose, kind and k3s: nothing changes in this range (#1001 only pins the setting in the Hetzner README).
+
+### Order of steps
+
+1. Stop or drain running tasks (check 1). Back up Postgres and the Temporal database (check 2).
+2. Compose: set the three Vault tokens in `.env` (check 3). Helm: decide on `vaultPolicies.enabled` (check 4).
+3. EKS or GKE: `tofu apply` for the network policy on staging, run its checks, then prod (that section).
+4. Deploy `87c169fc`: `helm upgrade ...` with your overlays, or
+   `docker compose --env-file .env --env-file deploy/compose/production.env up -d --build`. Migrations run first.
+5. Check that `migrate` ended with exit 0 and applied the 13 files (or says "applied 0" on a re-run).
+6. Run the smoke checklist, then start tasks again.
+
+### Rollback
+
+- Not covered by a tested procedure in the repo.
+- Migrations are additive and have no down step. Older services were not tested against the new schema
+  here; the changes only add columns, indexes, types and policies, so they should run, but without the
+  question features. Do not drop the new columns, indexes or policies by hand to roll back.
+- The new policies on `event_log.event` allow the new event types for the new services only, so rolling the services
+  back needs no schema change.
+- `0239_routine_paused_by` marks routines that were off as paused by the user. A rollback does not undo that.
+- Keep `TEMPORAL_PAYLOAD_KEY` and drain tasks before a rollback (previous entry).
+- Compose Vault tokens: a rollback to an image from before #970 reads only `VAULT_DEV_ROOT_TOKEN`; this works only
+  while `VAULT_REVOKE_SHARED_TOKEN` was never set to `1`. After a revoke, see the Compose entry.
+- Network policy: see its rollback above. `tofu` alone does not revert enforcement.
+
+### Post-deploy smoke checklist
+
+- [ ] `migrate` exited 0 and `agent-runtime`, `agent-worker`, `task-scheduler` are up with 0 restarts and no
+      `TEMPORAL_PAYLOAD_KEY` error.
+- [ ] Compose: `model-gateway`, `oauth-broker` and `egress-proxy` are up; save an LLM key; make one
+      credentialed egress request (each uses its own token).
+- [ ] Helm with `vaultPolicies.enabled=true`: `kubectl get configmap <release>-vault-policies` has three
+      `magnet-*.hcl` keys, and each service's token carries only its own policy.
+- [ ] A task starts and runs to completion; the UI loads; an existing option question card (if one exists) still
+      renders and answering it returns 404 once it has expired.
+- [ ] A routine the user paused earlier is not resumed by an unattended run; a user can switch it on.
+- [ ] EKS or GKE: the staging checklist above passed before prod.
+
+Not verified for this entry: nothing here was run against a real cluster, Compose host or large database.
+Lock times, replay of old workflow histories, and the EKS probe behaviour are reasoned from the files
+and the migrations' own comments, not measured.
+
 ## Compose: per-service Vault tokens (#970) and retiring the shared token (#819)
 
 **Who:** Compose installs (`docker compose`, `pnpm infra:up`, `pnpm dev:all`). Helm is not affected: it already
