@@ -2,8 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import type { RailSectionView } from './RailSectionGroup';
 import type { RailSectionsState } from './railSections';
-import type { SectionMenuHandlers } from './RailSectionMenu';
-import { useSectionActions } from './sectionActions';
+import { useSectionActions, type SectionActions } from './sectionActions';
 import type { RailDrawer } from './useRailDrawer';
 import { useRailSections, type RailSections } from './useRailSections';
 
@@ -19,7 +18,7 @@ export interface RailSectionsProps {
   onToggleSection: (id: string, open: boolean) => void;
 }
 
-/** The lists to draw plus the actions on the sections (create, rename, delete). */
+/** The lists to draw plus the actions on the sections. */
 export interface RailSectionViews extends RailSectionsProps {
   control: RailSections;
 }
@@ -83,15 +82,16 @@ export function useRailSectionViews(
  * @param lists - the active and archived agents.
  * @param hiddenIds - ids of the hidden agents.
  * @param drawer - the phone drawer, which closes before the dialog opens.
- * @returns the lists, the handlers (create, rename, delete) and the dialog to render.
+ * @returns the lists, the handlers (create, rename, delete, reorder, move an agent), the dialog to render and the notice.
  */
 export function useRailSectionWiring(
   scope: string,
   lists: { agents: Agent[]; archivedAgents?: Agent[] },
   hiddenIds: ReadonlySet<string>,
   drawer: RailDrawer,
-): RailSectionsProps & SectionMenuHandlers & { sectionDialog: ReactNode } {
+): RailSectionsProps &
+  SectionActions['handlers'] & { sectionDialog: ReactNode; notice: SectionActions['notice'] } {
   const { control, ...views } = useRailSectionViews(scope, lists, hiddenIds);
-  const { handlers, dialog } = useSectionActions(control, drawer);
-  return { ...views, ...handlers, sectionDialog: dialog };
+  const { handlers, dialog, notice } = useSectionActions(control, drawer, lists.agents);
+  return { ...views, ...handlers, sectionDialog: dialog, notice };
 }

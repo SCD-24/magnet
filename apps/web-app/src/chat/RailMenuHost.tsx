@@ -10,6 +10,8 @@ export interface RailMenuHandlers {
   onEditProfile?: (id: string, opener: HTMLElement) => void;
   /** Opens the rename dialog for an active agent; `opener` is the row button. */
   onRename?: (id: string, opener: HTMLElement) => void;
+  /** Opens the Move to section… dialog for an active agent; `opener` is the row button. */
+  onMoveToSection?: (id: string, opener: HTMLElement) => void;
   onMarkRead?: (id: string) => void;
   onHide?: (id: string) => void;
   /** Shows a hidden agent in the sidebar again. */
@@ -168,6 +170,7 @@ function menuActions(props: RailMenuHostProps) {
     },
     onEditProfile: openerAction(props, handlers.onEditProfile),
     onRename: openerAction(props, handlers.onRename),
+    onMoveToSection: openerAction(props, handlers.onMoveToSection),
     onMarkRead: (): void => {
       handlers.onMarkRead?.(agentId);
       restoreFocus(agentId);

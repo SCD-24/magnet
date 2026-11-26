@@ -173,6 +173,8 @@ describe('rename a section', () => {
     fireEvent.contextMenu(header(/^Work/));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
       'Rename section',
+      'Move section up',
+      'Move section down',
       'New section',
       'Delete section',
     ]);

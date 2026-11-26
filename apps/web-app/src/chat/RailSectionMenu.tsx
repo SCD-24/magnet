@@ -1,4 +1,4 @@
-import { useCallback, type ComponentProps, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useMemo, type ComponentProps, type MouseEvent, type RefObject } from 'react';
 import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
 import { useRowContextMenu, type RowMenuProps, type RowMenuTarget } from './useRowContextMenu';
 
@@ -10,6 +10,8 @@ export interface SectionMenuHandlers {
   onRenameSection?: (id: string, opener: HTMLElement) => void;
   /** Deletes the section; its agents return to TEAMMATES. */
   onDeleteSection?: (id: string) => void;
+  /** Moves the section one place up or down; the menu disables the move at either end. */
+  onMoveSection?: (id: string, direction: 'up' | 'down') => void;
 }
 
 /** What the rail needs to draw the section menus: handlers for the headers and the label. */
@@ -46,6 +48,8 @@ function focusAfterDelete(nav: RefObject<HTMLElement | null>): void {
 interface MenuProps {
   target: RowMenuTarget;
   handlers: SectionMenuHandlers;
+  /** Ids of the sections in rail order, to tell where a section sits. */
+  order: readonly string[];
   nav: RefObject<HTMLElement | null>;
   close: () => void;
 }
@@ -66,9 +70,49 @@ function openerAction(
   };
 }
 
-function SectionItems({ target, handlers, nav, choose }: ItemsProps) {
+function deleteAction(
+  nav: RefObject<HTMLElement | null>,
+  id: string,
+  onDelete: (id: string) => void,
+): () => void {
+  return () => {
+    onDelete(id);
+    focusAfterDelete(nav);
+  };
+}
+
+/** Move section up and down; a move off either end is aria-disabled. */
+function MoveItems({ id, order, nav, choose, onMove }: MoveProps) {
+  const index = order.indexOf(id);
+  const go = (direction: 'up' | 'down') =>
+    choose(() => {
+      onMove(id, direction);
+      // The header keeps its element when the list reorders; focus goes back to it.
+      window.setTimeout(() => invokerOf(nav, id)?.focus(), 0);
+    });
+  return (
+    <>
+      <MenuItem label="Move section up" disabled={index <= 0} onChoose={go('up')} />
+      <MenuItem
+        label="Move section down"
+        disabled={index < 0 || index >= order.length - 1}
+        onChoose={go('down')}
+      />
+    </>
+  );
+}
+
+interface MoveProps {
+  id: string;
+  order: readonly string[];
+  nav: RefObject<HTMLElement | null>;
+  choose: ItemsProps['choose'];
+  onMove: NonNullable<SectionMenuHandlers['onMoveSection']>;
+}
+
+function SectionItems({ target, handlers, nav, choose, order }: ItemsProps) {
   const key = target.agentId;
-  const { onNewSection, onRenameSection, onDeleteSection } = handlers;
+  const { onNewSection, onRenameSection, onDeleteSection, onMoveSection } = handlers;
   return (
     <>
       {key !== TEAMMATES_KEY && onRenameSection && (
@@ -77,15 +121,15 @@ function SectionItems({ target, handlers, nav, choose }: ItemsProps) {
           onChoose={choose(openerAction(nav, key, (o) => onRenameSection(key, o)))}
         />
       )}
+      {key !== TEAMMATES_KEY && onMoveSection && (
+        <MoveItems id={key} order={order} nav={nav} choose={choose} onMove={onMoveSection} />
+      )}
       <MenuItem label="New section" onChoose={choose(openerAction(nav, key, onNewSection))} />
       {key !== TEAMMATES_KEY && onDeleteSection && (
         <MenuItem
           label="Delete section"
           danger
-          onChoose={choose(() => {
-            onDeleteSection(key);
-            focusAfterDelete(nav);
-          })}
+          onChoose={choose(deleteAction(nav, key, onDeleteSection))}
         />
       )}
     </>
@@ -116,13 +160,16 @@ function SectionMenu(props: MenuProps) {
  * opens its menu too, since the label is a button.
  * @param handlers - the section actions.
  * @param nav - the rail's nav element, to find the invoking element again.
+ * @param sections - the sections in rail order.
  * @returns the props for the headers and the label, and the open menu (or null).
  */
 export function useSectionMenu(
   handlers: SectionMenuHandlers,
   nav: RefObject<HTMLElement | null>,
+  sections: readonly { id: string }[] = [],
 ): SectionMenuBinding | undefined {
   const { target, close, open, rowProps } = useRowContextMenu();
+  const order = useMemo(() => sections.map((s) => s.id), [sections]);
   const teammatesProps = useCallback(
     (): ComponentProps<'button'> => ({
       ...rowProps(TEAMMATES_KEY),
@@ -137,6 +184,6 @@ export function useSectionMenu(
   return {
     sectionProps: rowProps,
     teammatesProps: teammatesProps(),
-    node: target && <SectionMenu {...{ target, handlers, nav, close }} />,
+    node: target && <SectionMenu {...{ target, handlers, nav, order, close }} />,
   };
 }

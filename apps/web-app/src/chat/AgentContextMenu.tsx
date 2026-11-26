@@ -26,6 +26,8 @@ export interface AgentContextMenuProps {
   onEditProfile?: () => void;
   /** Opens the rename dialog; without it, or for an archived agent, the entry is not shown. */
   onRename?: () => void;
+  /** Opens the Move to section… dialog; without it, or for an archived agent, the entry is not shown. */
+  onMoveToSection?: () => void;
   onMarkRead: () => void;
   onHide: () => void;
   /** Archives or unarchives the agent; without it the lifecycle entries are not shown. */
@@ -232,7 +234,7 @@ function Lifecycle(props: AgentContextMenuProps & { choose: LifecycleItemsProps[
 }
 
 /**
- * Context menu of a rail row with Open details, Edit profile, Rename… (active agents), Mark read, Hide from sidebar and,
+ * Context menu of a rail row with Open details, Edit profile, Rename… and Move to section… (active agents), Mark read, Hide from sidebar and,
  * when given, Archive or Unarchive and Delete permanently.
  * @param props - position, row state and the action callbacks.
  * @returns the menu popover.
@@ -249,6 +251,9 @@ export function AgentContextMenu(props: AgentContextMenuProps) {
       <MenuItem label="Open details" onChoose={choose(onOpenDetails)} />
       {onEditProfile && <MenuItem label="Edit profile" onChoose={choose(onEditProfile)} />}
       {onRename && !props.archived && <MenuItem label="Rename…" onChoose={choose(onRename)} />}
+      {props.onMoveToSection && !props.archived && (
+        <MenuItem label="Move to section…" onChoose={choose(props.onMoveToSection)} />
+      )}
       <MenuItem label="Mark read" onChoose={choose(onMarkRead)} />
       <MenuItem
         label={props.hidden ? 'Show in sidebar' : 'Hide from sidebar'}
