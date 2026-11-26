@@ -17,8 +17,11 @@ const ROOM_SQL =
   'INSERT INTO runtime.room (id, user_id, title, archived_at) VALUES ($1, $2, $3, $4)';
 const MEMBER_SQL =
   'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)';
-const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id, status)
-  VALUES ($1, $2, $3, 'normal', 0, $4, $5)`;
+const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id, status, requested_by)
+  VALUES ($1, $2, $3, 'normal', 0, $4, $5, 'user')`;
+/** A task another agent started: by a message wake (requested_by agent:<id>) or as a delegate (with a parent). */
+const WOKEN_TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id, status, requested_by, parent_task_id)
+  VALUES ($1, $2, $3, 'normal', 0, $4, 'running', $5, $6)`;
 const EVENTS_SQL = `SELECT id, agent_id, task_id, source, trust, payload FROM event_log.event
   WHERE type = 'question.asked' AND user_id = $1 ORDER BY id`;
 const CLOSE_SQL = `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -178,6 +181,25 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
     expect(other).toEqual({ ok: false, text: QUESTION_NOT_AVAILABLE_TEXT });
     expect(await s.events()).toEqual([]);
     expect(await s.ask(s.scope())).toMatchObject({ ok: true });
+    expect(await s.events()).toHaveLength(1);
+  });
+
+  it('refuses a chat-thread question of a task an agent started, which the user cannot open (#958 L2)', async () => {
+    const s = await seed();
+    const woken = ulid();
+    const child = ulid();
+    await s.inTenant(async (c) => {
+      await c.query(WOKEN_TASK_SQL, [woken, s.a, s.userId, ulid(), `agent:`, null]);
+      await c.query(WOKEN_TASK_SQL, [child, s.a, s.userId, ulid(), 'user', s.taskId]);
+    });
+    const refused = { ok: false, text: QUESTION_NOT_AVAILABLE_TEXT };
+    // The message id is the task's thread: nothing in the web app opens it.
+    expect(await s.ask(s.scope({ taskId: woken, threadId: ulid() }))).toEqual(refused);
+    expect(await s.ask(s.scope({ taskId: child }))).toEqual(refused);
+    expect(await s.events()).toEqual([]);
+    // The same woken task may still ask in a room it is a member of: the user sees the room.
+    const room = await s.room([s.a]);
+    expect(await s.ask(s.scope({ taskId: woken, threadId: room }))).toMatchObject({ ok: true });
     expect(await s.events()).toHaveLength(1);
   });
 

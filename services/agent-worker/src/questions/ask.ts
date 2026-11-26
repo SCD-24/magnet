@@ -28,6 +28,9 @@ export const QUESTION_TTL_DEFAULT_MINUTES = 1440;
 /** Longest time to live the model may ask for: one week. Longer is refused, not clamped. */
 export const QUESTION_TTL_MAX_MINUTES = 10_080;
 
+/** `runtime.task.requested_by` of a task the user started by writing in a thread (not a wake, delegation or routine). */
+const USER_REQUESTER = 'user';
+
 /** Task statuses after which nothing is asked (0095: the task ended). */
 const ENDED_STATUSES: readonly string[] = ['done', 'failed', 'cancelled'];
 
@@ -43,7 +46,8 @@ export const QUESTION_OPEN_LIMIT_TEXT =
   'limit_reached: this task already has an open question; wait for the answer';
 
 const WRITER_ROLE_SQL = 'SET LOCAL ROLE agent_worker_writer';
-const TASK_STATUS_SQL = 'SELECT status FROM runtime.task WHERE id = $1 AND owner_agent_id = $2';
+const TASK_STATUS_SQL =
+  'SELECT status, requested_by, parent_task_id FROM runtime.task WHERE id = $1 AND owner_agent_id = $2';
 const IS_ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';
 /** Open questions of the task other than this one (0242; SECURITY DEFINER, returns a count). */
 const OPEN_COUNT_SQL = 'SELECT event_log.task_open_question_count($1, $2) AS n';
@@ -151,26 +155,49 @@ function scopeIsValid(scope: QuestionScope): boolean {
   );
 }
 
+/** What kind of thread the step runs in, for an ask: a room the agent is in, a chat thread, or neither. */
+type ThreadKind = 'room' | 'chat' | 'refused';
+
 /**
- * Whether the agent may ask in this thread: when the thread is a room of the user, the agent must
- * be one of its members and the room unarchived. A chat thread has no table to check against (the
- * task has no thread column and the worker may not read task.created), so for it the thread is the
- * step's own by construction: user, thread and task all come from the same trusted step input, and
- * the event is stored under that user, so no other user can read or answer it.
+ * The kind of thread the agent may ask in: when the thread is a room of the user, the agent must
+ * be one of its members and the room unarchived ('room', else 'refused'). Anything else is a 'chat'
+ * thread id, which the step owns by construction (user, thread and task all come from the same
+ * trusted step input, and the event is stored under that user, so no other user can read or answer
+ * it). Whether the user can see that chat thread is checked against the task in {@link taskOpen}.
  */
-async function threadAllowed(c: pg.PoolClient, scope: QuestionScope): Promise<boolean> {
+async function threadKind(c: pg.PoolClient, scope: QuestionScope): Promise<ThreadKind> {
   await c.query(ROOMS_ROLE_SQL);
   const room = await c.query(IS_ROOM_SQL, [scope.threadId, scope.userId]);
-  if (room.rowCount === 0) return true;
-  return roomsQueries.isMember(c, scope.userId, scope.agentId, scope.threadId);
+  if (room.rowCount === 0) return 'chat';
+  return (await roomsQueries.isMember(c, scope.userId, scope.agentId, scope.threadId))
+    ? 'room'
+    : 'refused';
 }
 
-/** Whether the task is the user's own (row-level security) and the asking agent's, and has not ended. */
-async function taskOpen(c: pg.PoolClient, scope: QuestionScope): Promise<boolean> {
+/**
+ * Whether the task is the user's own (row-level security) and the asking agent's, has not ended,
+ * and, outside a room, was started by the user in the thread it runs in. A task woken by an agent
+ * message or created by a delegation runs under a message id, not a chat thread the user can open,
+ * so a question filed there would never be shown (#958, infosec-mag L2): it is refused, and the
+ * agent gets a tool error instead of a task that waits for an answer nobody can give.
+ */
+async function taskOpen(
+  c: pg.PoolClient,
+  scope: QuestionScope,
+  kind: ThreadKind,
+): Promise<boolean> {
   const params = [scope.taskId, scope.agentId];
-  const task = await c.query<{ status: string | null }>(TASK_STATUS_SQL, params);
+  const task = await c.query<TaskRow>(TASK_STATUS_SQL, params);
   const row = task.rows[0];
-  return row !== undefined && !ENDED_STATUSES.includes(row.status ?? '');
+  if (row === undefined || ENDED_STATUSES.includes(row.status ?? '')) return false;
+  if (kind === 'room') return true;
+  return row.requested_by === USER_REQUESTER && row.parent_task_id === null;
+}
+
+interface TaskRow {
+  status: string | null;
+  requested_by: string | null;
+  parent_task_id: string | null;
 }
 
 /**
@@ -235,10 +262,11 @@ export async function askQuestion(
   if (typeof payload === 'string') return refused(payload);
   try {
     return await withUserContext(deps.pool, scope.userId, async (c) => {
-      if (!(await threadAllowed(c, scope))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
+      const kind = await threadKind(c, scope);
+      if (kind === 'refused') return refused(QUESTION_NOT_AVAILABLE_TEXT);
       await c.query(WRITER_ROLE_SQL);
       await lockTaskEnd(c, scope.taskId);
-      if (!(await taskOpen(c, scope))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
+      if (!(await taskOpen(c, scope, kind))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
       if (await otherQuestionOpen(c, scope)) return refused(QUESTION_OPEN_LIMIT_TEXT);
       if (!(await write(c, scope, payload))) return replay(c, scope);
       const result = { question_id: payload.id, expires_at: payload.expiresAt, duplicate: false };

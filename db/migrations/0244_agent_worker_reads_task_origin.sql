@@ -1,0 +1,11 @@
+-- Owning component: operational-store (adds two read-only column grants on runtime.task for the agent
+-- worker; additive, idempotent). Follow-up of 0239 (#958, infosec-mag L2 of the ask_user review).
+-- askQuestion (services/agent-worker/src/questions/ask.ts) must not file a question in a thread the
+-- user cannot open: a task woken by an agent message or created by a delegation runs under a message
+-- id, and its question card would never show. It therefore reads who requested the task and whether
+-- it has a parent task, and outside a room asks only for a task the user started (requested_by =
+-- 'user', no parent), the same test platform-api's task status uses (task-status.ts).
+-- Column-level and read only, like 0149 (id, status) and 0239 (owner_agent_id); rows stay filtered by
+-- runtime.task's tenant_isolation. agent_worker_writer already has USAGE on schema runtime (0045).
+-- Locks: GRANT locks only the table's catalog row; no table rewrite.
+GRANT SELECT (requested_by, parent_task_id) ON runtime.task TO agent_worker_writer;
