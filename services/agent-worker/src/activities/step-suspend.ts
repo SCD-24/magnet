@@ -1,4 +1,5 @@
-import type { ModelMessage, StepResult } from '@magnet/runtime-contracts';
+import type { ModelMessage, PendingToolUse, StepResult } from '@magnet/runtime-contracts';
+import type { QuestionCall } from '../questions/tool.js';
 import { Context } from '@temporalio/activity';
 import { inActivity } from './checkpoint.js';
 import type { ToolBatch } from './tools.js';
@@ -48,12 +49,43 @@ export function continueIfOutOfTime(
 /** The suspensions a tool round can end in ('continue': the step ran out of wall time). */
 export type Suspended = Extract<
   StepResult,
-  { kind: 'awaiting_approval' | 'awaiting_control' | 'continue' | 'agent_messages' | 'delegations' }
+  {
+    kind:
+      | 'awaiting_approval'
+      | 'awaiting_control'
+      | 'awaiting_question'
+      | 'continue'
+      | 'agent_messages'
+      | 'delegations';
+  }
 >;
 
 /**
- * The suspension a finished tool round ends in, if any. Delegate calls win (message calls of the
- * same round ride along), then message calls, then pending approvals or a control wait.
+ * The 'awaiting_question' suspension of an ask_user call that wrote its question. The ask call is
+ * answered by the workflow (a tool_result for `toolUseId` in `state.completed` once the user
+ * answers or the question expires), so it is in neither the messages' results nor `state.pending`:
+ * a resume would otherwise re-propose it and ask again.
+ * @param question - the question the step wrote.
+ * @param messages - the conversation so far, ending with the assistant turn that holds the ask call.
+ * @param pending - calls still waiting (none in practice: an ask shares its round with no call).
+ * @returns the suspension.
+ */
+export function questionSuspension(
+  question: QuestionCall,
+  messages: ModelMessage[],
+  pending: PendingToolUse[] = [],
+): Suspended {
+  const { toolUseId, questionId, expiresAt } = question;
+  return {
+    ...{ kind: 'awaiting_question', toolUseId, questionId, expiresAt },
+    state: { messages, pending },
+  };
+}
+
+/**
+ * The suspension a finished tool round ends in, if any. A question wins (an ask shares its round
+ * with no other call), then delegate calls (message calls of the same round ride along), then
+ * message calls, then pending approvals or a control wait.
  * @param done - the round's tool batch.
  * @param messages - the conversation including the round's results.
  * @returns the suspension, or undefined when the round has nothing outstanding.
@@ -61,6 +93,8 @@ export type Suspended = Extract<
 export function suspensionOf(done: ToolBatch, messages: ModelMessage[]): Suspended | undefined {
   const state = { messages, pending: done.pending };
   const { approvalIds } = done;
+  const [question] = done.questionCalls;
+  if (question !== undefined) return questionSuspension(question, messages, done.pending);
   if (done.delegateCalls.length > 0 || done.spawnCalls.length > 0) {
     const calls = done.delegateCalls;
     const spawn = done.spawnCalls.length > 0 ? { spawnCalls: done.spawnCalls } : {};

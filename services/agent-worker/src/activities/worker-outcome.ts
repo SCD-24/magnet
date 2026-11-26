@@ -10,6 +10,8 @@ import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
+import { isAskUserTool, QUESTION_ASKED_TEXT, runAskUserCall } from '../questions/tool.js';
+import type { QuestionCall } from '../questions/tool.js';
 import { runRooms } from './worker-tools.js';
 import { isJsonObject } from './builtin-calls.js';
 import type { ComputerAllow } from './computer-allow.js';
@@ -62,9 +64,10 @@ export type Answered =
 /**
  * A settled tool use: its result, or the pending approval it waits on, or the spawn of a
  * worker-executed call the runtime finishes by running a sub-agent (its tool result arrives
- * through the delegation).
+ * through the delegation), or the question an ask_user call wrote (its tool result arrives when
+ * the user answers or the question expires).
  */
-export type Settled = Answered | { spawn: SpawnCall };
+export type Settled = Answered | { spawn: SpawnCall } | { question: QuestionCall };
 
 /** A tool_result block that tells the model the call failed. */
 export function errorResult(id: string, content: string): ToolResultBlock {
@@ -138,13 +141,14 @@ export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Pr
 /** The result a settled worker call records as its tool.outcome; none while it waits. */
 function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | undefined {
   if ('result' in settled) return settled.result;
-  if (!('spawn' in settled)) return undefined;
   const block = { type: 'tool_result' as const, toolUseId: a.call.toolUseId };
+  if ('question' in settled) return { ...block, content: QUESTION_ASKED_TEXT, isError: false };
+  if (!('spawn' in settled)) return undefined;
   const content = settled.spawn.planRun === undefined ? REVIEW_REQUESTED_TEXT : RUN_REQUESTED_TEXT;
   return { ...block, content, isError: false };
 }
 
-/** Run an ALLOWed routines, skills, secrets, plan, memory or rooms action in the worker. */
+/** Run an ALLOWed routines, skills, secrets, plan, memory, ask_user or rooms action in the worker. */
 function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
@@ -152,6 +156,7 @@ function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
     return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
   if (isPlanTool(a.tool.toolRef)) return runPlanCall(ctx, { ...a.call, action: a.tool.action });
   if (isMemoryTool(a.tool.toolRef)) return runMemoryCall(ctx, { ...a.call, action: a.tool.action });
+  if (isAskUserTool(a.tool.toolRef)) return runAskUserCall(ctx, a);
   return runRooms(ctx, a);
 }
 

@@ -42,7 +42,12 @@ import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation
 import { toolContext } from './step-context.js';
 import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
-import { resumeSpawns, spawnSuspension, type ResumeSpawns } from './step-resume.js';
+import {
+  questionResumeSuspension,
+  resumeSpawns,
+  spawnSuspension,
+  type ResumeSpawns,
+} from './step-resume.js';
 import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
 import { capStepRetry, failAttempt, retryingStatus, stepAttempt } from './step-retry.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
@@ -150,16 +155,15 @@ async function startMessages(
   ctx: ToolContext,
   input: RunAgentStepInput,
   routines: RoutinesSnapshot | undefined,
-  { parked, spawns }: Parked & ResumeSpawns,
+  { parked, spawns, questions }: Parked & ResumeSpawns,
 ): Promise<ModelMessage[]> {
   if (input.resume === undefined) return taskMessages(input, routines);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
-  const results = [
-    ...(await resumePending(ctx, input.resume.pending, input.resume.controlWait, parked, spawns)),
-    ...(input.resume.completed ?? []),
-  ];
+  const { pending, controlWait, completed = [] } = input.resume;
+  const settled = await resumePending(ctx, pending, controlWait, parked, spawns, questions);
+  const results = [...settled, ...completed];
   const last = messages[messages.length - 1];
   if (results.length === 0) return messages;
   if (last?.role === 'user') {
@@ -315,6 +319,8 @@ type Parked = { parked: PendingToolUse[] };
 function parkedLoop(s: RoundState & Parked & ResumeSpawns): Loop | undefined {
   const spawning = spawnSuspension(s);
   if (spawning !== undefined) return suspendedLoop(spawning, s.total);
+  const asking = questionResumeSuspension(s);
+  if (asking !== undefined) return suspendedLoop(asking, s.total);
   if (s.parked.length === 0) return undefined;
   const state = { messages: s.messages, pending: s.parked };
   return suspendedLoop({ kind: 'awaiting_control', state }, s.total);

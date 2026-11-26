@@ -30,6 +30,8 @@ import { proposeToGuard, requestIdFor } from './tool-propose.js';
 import { markConnectorResult, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
 import { collectBuiltinCall, isJsonObject } from './builtin-calls.js';
+import { askAloneResult, crowdedAskIds } from '../questions/tool.js';
+import type { QuestionCall } from '../questions/tool.js';
 import {
   isControlHeld,
   isDecisionExpired,
@@ -114,6 +116,8 @@ export interface ToolBatch {
   delegateCalls: DelegateCall[];
   /** spawn_subagent calls: never proposed here; the runtime proposes SPAWN_SUBAGENT and the workflow runs them. */
   spawnCalls: SpawnCall[];
+  /** ask_user calls that wrote a question: the step suspends on it and the runtime answers the call. */
+  questionCalls: QuestionCall[];
 }
 
 export type Call = { toolUseId: string; modelName: string; input: unknown };
@@ -248,7 +252,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
     }
     if (files && a.tool.action === VIEW_ACTION) return await settleView(ctx, a, res);
     const settled = settleRuntime(a, res.result);
-    return 'spawn' in settled ? settled : await taintFiles(settled, a, res, ctx);
+    return 'result' in settled ? await taintFiles(settled, a, res, ctx) : settled;
   } catch (err) {
     return executeFailed(ctx, a, err, files);
   }
@@ -282,6 +286,13 @@ function withBrain(ctx: ToolContext, call: Call, r: ToolResultBlock): Promise<To
   return r.content === TOOL_UNAVAILABLE_TEXT ? Promise.resolve(r) : withAfterError(ctx, call, r);
 }
 
+function emptyBatch(): ToolBatch {
+  return {
+    ...{ results: [], pending: [], approvalIds: [] },
+    ...{ messageCalls: [], delegateCalls: [], spawnCalls: [], questionCalls: [] },
+  };
+}
+
 /**
  * Propose each tool use to the Guard in order. send_agent_message and delegate_task uses are
  * collected instead: agent-runtime proposes and writes them (it owns the message tables), so the
@@ -296,11 +307,13 @@ export async function runToolUses(
   uses: ToolUseBlock[],
   history: readonly ModelMessage[] = [],
 ): Promise<ToolBatch> {
-  const batch: ToolBatch = {
-    ...{ results: [], pending: [], approvalIds: [] },
-    ...{ messageCalls: [], delegateCalls: [], spawnCalls: [] },
-  };
+  const batch = emptyBatch();
+  const crowded = crowdedAskIds(ctx, uses);
   for (const [ordinal, u] of uses.entries()) {
+    if (crowded.has(u.id)) {
+      batch.results.push(askAloneResult(u.id));
+      continue;
+    }
     if (collectBuiltinCall(ctx, u, batch)) continue;
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
     const lesson = await beforeCallResult(ctx, call, history, batch.results);
@@ -317,6 +330,7 @@ export async function runToolUses(
 async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolBatch) {
   if ('result' in s) batch.results.push(await withBrain(ctx, call, s.result));
   else if ('spawn' in s) batch.spawnCalls.push(s.spawn);
+  else if ('question' in s) batch.questionCalls.push(s.question);
   else {
     batch.pending.push(s.pending);
     if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
@@ -330,6 +344,7 @@ async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolB
  * @param controlWait - how the workflow's control wait ended; absent means released.
  * @param parked - receives approved calls that parked for control (the step suspends on them).
  * @param spawns - receives the spawn an approved call settled into (the step suspends on them).
+ * @param questions - receives the question an approved ask_user call wrote (the step suspends on it).
  * @returns one result per entry that settled.
  */
 export async function resumePending(
@@ -338,6 +353,7 @@ export async function resumePending(
   controlWait?: Parameters<typeof controlWaitResult>[1],
   parked: PendingToolUse[] = [],
   spawns: SpawnCall[] = [],
+  questions: QuestionCall[] = [],
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
   for (const [ordinal, p] of pending.entries()) {
@@ -350,6 +366,7 @@ export async function resumePending(
     const s = await resumeAtSafePoint(ctx, pending.slice(ordinal), run);
     if ('result' in s) results.push(s.result);
     else if ('spawn' in s) spawns.push(s.spawn);
+    else if ('question' in s) questions.push(s.question);
     else parked.push(s.pending);
   }
   return results;

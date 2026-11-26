@@ -1,11 +1,12 @@
 /**
- * Tools the worker executes itself after a Guard ALLOW (routines, skills, secrets, rooms, plan
- * and memory): none of them is a Guard-run action.
+ * Tools the worker executes itself after a Guard ALLOW (routines, skills, secrets, rooms, plan,
+ * memory and ask_user): none of them is a Guard-run action.
  */
 import { isMemoryTool } from '../memory/executor.js';
 import { isPlanTool } from '../plan/executor.js';
 import { isRoomsTool, runRoomsCall } from '../rooms/executor.js';
 import type { RoomsScope, RoomsStep } from '../rooms/executor.js';
+import { isAskUserTool } from '../questions/tool.js';
 import { isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool } from '../secrets/executor.js';
 import { isSkillsTool } from '../skills/executor.js';
@@ -36,6 +37,7 @@ export function isWorkerExecutedTool(toolRef: string): boolean {
     isSecretsTool(toolRef) ||
     isRoomsTool(toolRef) ||
     isPlanTool(toolRef) ||
-    isMemoryTool(toolRef)
+    isMemoryTool(toolRef) ||
+    isAskUserTool(toolRef)
   );
 }
