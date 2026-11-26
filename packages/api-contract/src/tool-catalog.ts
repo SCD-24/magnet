@@ -42,6 +42,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<FirstPartyToolId, string>> = {
   memory: 'Memory search',
   resolve_link: 'Resolve link',
   linkedin_jobs: 'LinkedIn jobs',
+  ask_user: 'Ask the user',
 };
 
 /**

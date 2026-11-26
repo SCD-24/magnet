@@ -75,7 +75,7 @@ Two safeguards have no flag: the pull-request roles in the tool registry and the
 
 Opening a pull request through a connector tool that carries a role asks by default for every agent. An unattended open with no stored choice is blocked (`pr_needs_user`), and the plan shows `pr_blocked`. Merging always asks in an attended run: there is no `auto`, and skip-all does not lift it. An unattended merge is always blocked. A role is given only when the server's registered URL equals a catalogue endpoint (listed or hand-registered) and the tool name matches.
 
-Every existing agent holds the memory tool since migration 0219. The plan tool comes only from the Developer or QA setup or by hand. No migration re-applies a setup to an agent that already has it: the user re-applies it from the agent's page and sees the preview.
+Every existing agent holds the memory tool since migration 0219. The plan tool comes only from the Developer or QA setup or by hand. The ask_user tool (migration 0241, action `ask`: one option question to the user, and the task waits for the answer) is setup-only too: it is seeded and can be granted, but no new agent gets it and no existing agent was given it. No migration re-applies a setup to an agent that already has it: the user re-applies it from the agent's page and sees the preview.
 
 ## 4. Not covered, on purpose
 

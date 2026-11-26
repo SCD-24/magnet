@@ -5,8 +5,8 @@ use serde_json::Value;
 use super::builtin::is_desktop_start_program;
 use super::matcher::strip_root_dot;
 use super::{
-    is_computer_tool, AgentMode, Decision, EvalCtx, GrantMode, Outcome, Recipient, RiskClass,
-    Stage, STAGE_HARD,
+    is_ask_user_tool, is_computer_tool, AgentMode, Decision, EvalCtx, GrantMode, Outcome,
+    Recipient, RiskClass, Stage, STAGE_HARD,
 };
 use crate::store::{RecordedProgram, TaskPrincipal};
 
@@ -214,8 +214,20 @@ pub(super) fn restart_desktop_lifted(ctx: &EvalCtx<'_>) -> bool {
 /// Unattended runs (routines) may never take a high-risk action, approved or not; the only
 /// exception is a restart continuation ([`restart_lifted`]), which lifts this block alone.
 pub(super) fn unattended(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if ask_user_unattended(ctx) {
+        return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_ASK_USER));
+    }
     (unattended_blocks(ctx) && !restart_lifted(ctx))
         .then(|| Decision::block(STAGE_HARD, "unattended_high_risk"))
+}
+
+/// Reason: an unattended run asked the user a question; nobody is there to answer it.
+pub const REASON_UNATTENDED_ASK_USER: &str = "unattended_ask_user";
+
+/// Whether `ctx` is an ask-user call of an unattended run (a routine). Any `ask_user@` ref counts,
+/// whatever its risk class: a question needs a user, and an unattended task would wait on it.
+fn ask_user_unattended(ctx: &EvalCtx<'_>) -> bool {
+    ctx.unattended && is_ask_user_tool(ctx.tool_ref)
 }
 
 /// Hard rules of a message to another agent; `Some` is terminal.

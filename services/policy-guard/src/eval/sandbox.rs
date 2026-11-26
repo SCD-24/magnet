@@ -1,12 +1,14 @@
 //! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills, secrets, plan or memory,
-//! reversible write on computer, rooms, secrets, plan or a `~/` home path of files.
+//! reversible write on computer, rooms, secrets, plan, ask-user or a `~/` home path of files.
 
+use super::ask_user::ASK_USER_ASK_REF;
 use super::memory::MEMORY_SEARCH_REF;
 use super::rooms::ROOMS_POST_TOOL_REF;
 use super::vm_home::writes_vm_home;
 use super::{
-    is_computer_tool, is_files_tool, is_memory_tool, is_plan_action, is_plan_tool, is_rooms_action,
-    is_rooms_tool, is_routines_tool, is_secrets_tool, is_skills_tool, EvalCtx, RiskClass,
+    is_ask_user_tool, is_computer_tool, is_files_tool, is_memory_tool, is_plan_action,
+    is_plan_tool, is_rooms_action, is_rooms_tool, is_routines_tool, is_secrets_tool,
+    is_skills_tool, EvalCtx, RiskClass, INTERNAL_ASK_USER_DESTINATION,
     INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION, INTERNAL_MEMORY_DESTINATION,
     INTERNAL_PLAN_DESTINATION, INTERNAL_ROOMS_DESTINATION, INTERNAL_ROUTINES_DESTINATION,
     INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
@@ -27,6 +29,7 @@ const REASON_VM_HOME_WRITE: &str = "vm_home_write";
 const REASON_PLAN_READ: &str = "plan_read";
 const REASON_PLAN_WRITE: &str = "plan_write";
 const REASON_MEMORY_SEARCH: &str = "memory_search";
+const REASON_ASK_USER_ASK: &str = "ask_user_ask";
 
 /// Judge-skip reason: READ on files/computer/routines/rooms/skills/secrets or reversible write on
 /// computer, secrets, a files write or edit of a `~/` home path, or `rooms@1:post` on rooms
@@ -34,7 +37,8 @@ const REASON_MEMORY_SEARCH: &str = "memory_search";
 /// only for the read-only actions: a READ-risk `rooms@1:post` is a caller's risk mismatch, and it
 /// falls through to the judge instead of taking this skip. A READ or a reversible write on plan
 /// skips the judge only for one of the accepted plan actions (exact match). A READ on memory skips
-/// the judge only for `memory@1:search` (exact match).
+/// the judge only for `memory@1:search` (exact match). A reversible write on ask-user skips the
+/// judge only for `ask_user@1:ask` (exact match): it appends a question to the user's own thread.
 pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     match (ctx.risk, ctx.destination) {
         (RiskClass::Read, INTERNAL_COMPUTER_DESTINATION) => Some(REASON_COMPUTER_READ),
@@ -67,6 +71,11 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
         (RiskClass::Read, INTERNAL_MEMORY_DESTINATION) if ctx.tool_ref == MEMORY_SEARCH_REF => {
             Some(REASON_MEMORY_SEARCH)
         }
+        (RiskClass::WriteReversible, INTERNAL_ASK_USER_DESTINATION)
+            if ctx.tool_ref == ASK_USER_ASK_REF =>
+        {
+            Some(REASON_ASK_USER_ASK)
+        }
         _ => None,
     }
 }
@@ -75,9 +84,10 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
 /// on `internal:files`, `computer@` on `internal:computer`, `routines@` on `internal:routines`,
 /// `skills@` on `internal:skills`, `secrets@` on `internal:secrets`, an accepted rooms action
 /// (`rooms@1:list`, `rooms@1:read`, `rooms@1:post`) on `internal:rooms` or an accepted plan action
-/// (one of the 14 `plan@1:` refs) on `internal:plan`, or `memory@1:search` on `internal:memory`,
-/// with allowed domains exactly that destination. Any other `internal:*` destination, pairing,
-/// rooms action, plan action or memory action is invalid.
+/// (one of the 14 `plan@1:` refs) on `internal:plan`, `memory@1:search` on `internal:memory`, or
+/// `ask_user@1:ask` on `internal:ask_user`, with allowed domains exactly that destination. Any
+/// other `internal:*` destination, pairing, rooms action, plan action, memory action or ask-user
+/// action or version is invalid.
 pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
     let expected = if is_files_tool(ctx.tool_ref) {
         INTERNAL_FILES_DESTINATION
@@ -104,6 +114,11 @@ pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
             return false;
         }
         INTERNAL_MEMORY_DESTINATION
+    } else if is_ask_user_tool(ctx.tool_ref) {
+        if ctx.tool_ref != ASK_USER_ASK_REF {
+            return false;
+        }
+        INTERNAL_ASK_USER_DESTINATION
     } else {
         return false;
     };

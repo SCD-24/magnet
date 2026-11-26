@@ -2,6 +2,9 @@
 //!
 //! Stage order: the grant checks (no grant, deny, unlisted action), always-ask, the other hard rules, user rules, mode, destination gate, judge, then taint.
 
+mod ask_user;
+#[cfg(test)]
+mod ask_user_tests;
 pub mod builtin;
 mod delegate;
 mod dest;
@@ -64,6 +67,10 @@ use crate::config::GateMode;
 
 pub use ::action_hash::{
     action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
+};
+pub use ask_user::{
+    is_ask_user_tool, ASK_USER_ASK_REF, ASK_USER_DESTINATION as INTERNAL_ASK_USER_DESTINATION,
+    ASK_USER_PREFIX,
 };
 use builtin::mode_check;
 pub use delegate::evaluate_delegate;
@@ -145,7 +152,7 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
 }
 
 /// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms,
-/// secrets, plan or memory action.
+/// secrets, plan, memory or ask-user action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
@@ -154,6 +161,7 @@ pub fn is_worker_executed(tool_ref: &str) -> bool {
         || secrets::is_worker_executed(tool_ref)
         || plan::is_worker_executed(tool_ref)
         || memory::is_worker_executed(tool_ref)
+        || ask_user::is_worker_executed(tool_ref)
 }
 
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.

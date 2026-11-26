@@ -103,4 +103,7 @@ export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
     search: 'read',
     read: 'read',
   },
+  ask_user: {
+    ask: 'write-reversible',
+  },
 };

@@ -31,6 +31,12 @@ import {
 
 import { LINKEDIN_JOBS_SCHEMA, RESOLVE_LINK_SCHEMA } from './first-party-tools-web-reach.js';
 
+import {
+  ASK_USER_DESCRIPTION,
+  ASK_USER_RISK_CLASSES,
+  ASK_USER_SCHEMA,
+} from './first-party-tools-ask-user.js';
+
 export { FILES_DESTINATION } from './first-party-files.js';
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
@@ -57,6 +63,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'memory',
   'resolve_link',
   'linkedin_jobs',
+  'ask_user',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -339,5 +346,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: 'Search and read public LinkedIn job postings.',
     schema: LINKEDIN_JOBS_SCHEMA,
     riskClasses: { search: 'read', read: 'read' },
+  },
+  {
+    id: 'ask_user',
+    name: 'ask_user',
+    kind: 'builtin',
+    description: ASK_USER_DESCRIPTION,
+    schema: ASK_USER_SCHEMA,
+    riskClasses: ASK_USER_RISK_CLASSES,
   },
 ];

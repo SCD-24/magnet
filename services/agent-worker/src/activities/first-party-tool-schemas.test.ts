@@ -116,6 +116,7 @@ describe('seeded first-party tool input schemas', () => {
     'plan.note': { plan: PLAN_ID, text: 'n' },
     'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
     'memory.search': { query: 'trip notes', sources: ['memory', 'history'] },
+    'ask_user.ask': { question: 'Which branch?', options: [{ id: 'a', label: 'main' }] },
     'resolve_link.resolve': { url: 'https://lnkd.in/abc' },
     'linkedin_jobs.search': { keywords: 'data engineer' },
     'linkedin_jobs.read': { job_url: '3900000000' },
@@ -290,6 +291,9 @@ describe('seeded first-party tool input schemas', () => {
     ['plan.create', { repo: '~/repo', request: 'r' }],
     ['memory.search', { query: 'x' }],
     ['memory.search', { sources: ['memory'] }],
+    ['ask_user.ask', { question: 'q' }],
+    ['ask_user.ask', { options: [{ id: 'a', label: 'A' }] }],
+    ['ask_user.ask', { question: 'q', options: [{ id: 'a' }] }],
   ] as const)('%s rejects missing required fields %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
@@ -379,6 +383,8 @@ describe('seeded first-party tool input schemas', () => {
     ['memory.search', { query: 'x', sources: ['memory', 'memory'] }],
     ['memory.search', { query: 'x'.repeat(501), sources: ['memory'] }],
     ['memory.search', { query: 'x', sources: ['memory'], limit: 21 }],
+    ['ask_user.ask', { question: 'q', options: [] }],
+    ['ask_user.ask', { question: '', options: [{ id: 'a', label: 'A' }] }],
   ] as const)('%s rejects out-of-range %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();

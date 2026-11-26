@@ -38,10 +38,17 @@ export const QUESTION_NOT_AVAILABLE_TEXT = 'not_available: no question can be as
 /** Tool error text when the store failed; nothing was written. */
 export const QUESTION_FAILED_TEXT =
   'question_failed: the question could not be saved; try again later';
+/** Tool error text when the task already has another open question (one open question per task). */
+export const QUESTION_OPEN_LIMIT_TEXT =
+  'limit_reached: this task already has an open question; wait for the answer';
 
 const WRITER_ROLE_SQL = 'SET LOCAL ROLE agent_worker_writer';
 const TASK_STATUS_SQL = 'SELECT status FROM runtime.task WHERE id = $1 AND owner_agent_id = $2';
 const IS_ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';
+/** Open questions of the task other than this one (0242; SECURITY DEFINER, returns a count). */
+const OPEN_COUNT_SQL = 'SELECT event_log.task_open_question_count($1, $2) AS n';
+/** Expiry the first ask of a question stored (0242; SECURITY DEFINER, returns one text value). */
+const EXPIRES_AT_SQL = 'SELECT event_log.question_expires_at($1) AS expires_at';
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, '${EVENT_TYPES.questionAsked}', $4, now(), $5, $6, $7)
@@ -65,7 +72,11 @@ export interface QuestionDeps {
   now?: (() => number) | undefined;
 }
 
-/** An ask's result: the question as stored, or a tool error text. */
+/**
+ * An ask's result: the question as stored, or a tool error text. On a replay (`duplicate: true`)
+ * `expires_at` is the FIRST ask's stored expiry, so the caller can suspend with the original one;
+ * it is omitted only if the stored question cannot be read back (not expected).
+ */
 export type AskOutcome =
   | { ok: true; result: { question_id: string; duplicate: boolean; expires_at?: string } }
   | { ok: false; text: string };
@@ -162,6 +173,35 @@ async function taskOpen(c: pg.PoolClient, scope: QuestionScope): Promise<boolean
   return row !== undefined && !ENDED_STATUSES.includes(row.status ?? '');
 }
 
+/**
+ * Whether the task already has another open question (asked, not expired, answered or expired).
+ * A retry of an already asked question counts none, so it reaches the insert and is a duplicate.
+ */
+async function otherQuestionOpen(c: pg.PoolClient, scope: QuestionScope): Promise<boolean> {
+  const open = await c.query<{ n: number }>(OPEN_COUNT_SQL, [scope.taskId, scope.requestId]);
+  return (open.rows[0]?.n ?? 0) > 0;
+}
+
+/** The expiry stored by the first ask of this question, or undefined when it cannot be read. */
+async function storedExpiry(c: pg.PoolClient, scope: QuestionScope): Promise<string | undefined> {
+  const res = await c.query<{ expires_at: string | null }>(EXPIRES_AT_SQL, [scope.requestId]);
+  return res.rows[0]?.expires_at ?? undefined;
+}
+
+/**
+ * The outcome of a retry whose insert was a no-op: a duplicate. The first ask's expiry stands (this
+ * retry's was computed from a later clock), so answer with the stored one; the caller suspends the
+ * step with it. If it cannot be read back (not expected) expires_at is omitted.
+ */
+async function replay(c: pg.PoolClient, scope: QuestionScope): Promise<AskOutcome> {
+  const expiresAt = await storedExpiry(c, scope);
+  const result = { question_id: scope.requestId, duplicate: true };
+  return {
+    ok: true,
+    result: expiresAt === undefined ? result : { ...result, expires_at: expiresAt },
+  };
+}
+
 async function write(
   c: pg.PoolClient,
   scope: QuestionScope,
@@ -176,11 +216,14 @@ async function write(
  * Ask the user an option question in the step's thread. Idempotent: the question id is the Guard
  * request id, so a retried activity or an approval resume finds its first question (unique index
  * `question_asked_once_idx`, 0237, with `ON CONFLICT DO NOTHING`) and writes nothing more.
+ * At most one open question per task: a new question while another of the task is open is
+ * refused ({@link QUESTION_OPEN_LIMIT_TEXT}), so a looping agent cannot flood the thread. The check
+ * runs under the task-end advisory lock, so two concurrent asks of one task serialise.
  * Never throws: a database error (after rollback) comes back as a tool error.
  * @param deps - pool and clock.
  * @param scope - the trusted step facts: user, agent, task, thread and request id.
  * @param input - the model's tool input (untrusted): `question`, `options`, `multiple`, `ttl_minutes`.
- * @returns the question id and expiry, or a tool error text.
+ * @returns the question id and expiry (on a replay, the first ask's), or a tool error text.
  */
 export async function askQuestion(
   deps: QuestionDeps,
@@ -196,10 +239,8 @@ export async function askQuestion(
       await c.query(WRITER_ROLE_SQL);
       await lockTaskEnd(c, scope.taskId);
       if (!(await taskOpen(c, scope))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
-      if (!(await write(c, scope, payload))) {
-        // The first ask's expiry stands; this retry's was computed from a later clock.
-        return { ok: true, result: { question_id: payload.id, duplicate: true } };
-      }
+      if (await otherQuestionOpen(c, scope)) return refused(QUESTION_OPEN_LIMIT_TEXT);
+      if (!(await write(c, scope, payload))) return replay(c, scope);
       const result = { question_id: payload.id, expires_at: payload.expiresAt, duplicate: false };
       return { ok: true, result };
     });

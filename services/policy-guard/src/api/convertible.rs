@@ -63,6 +63,7 @@ pub(super) fn not_convertible_reason(action: &Value) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
+    use crate::eval::{INTERNAL_ASK_USER_DESTINATION, INTERNAL_ROOMS_DESTINATION};
 
     fn action(tool_ref: &str, destination: &str) -> Value {
         json!({"tool_ref": tool_ref, "destination": destination})
@@ -104,6 +105,20 @@ mod tests {
                 Some(why),
                 "{tool}"
             );
+        }
+    }
+
+    /// A room post and a question to the user are hand-offs whose taint ASK only the gate lifts:
+    /// like agent messages, their approval never becomes a standing rule.
+    #[test]
+    fn room_posts_and_user_questions_are_not_convertible() {
+        for (tool, dest) in [
+            ("rooms@1:post", INTERNAL_ROOMS_DESTINATION),
+            ("ask_user@1:ask", INTERNAL_ASK_USER_DESTINATION),
+        ] {
+            let a = action(tool, dest);
+            assert_eq!(rule_conditions(&a), None, "{tool}");
+            assert_eq!(not_convertible_reason(&a), Some(NOT_CONVERTIBLE), "{tool}");
         }
     }
 

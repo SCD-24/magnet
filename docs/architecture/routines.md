@@ -33,6 +33,7 @@ Storage: `scheduling.routine`, with RLS on `app.user_id`. Writes must target an 
 - **Policy Guard:** routine tasks carry `unattended = true`.
   - The prompt is the task goal. Who wrote it travels with it: `scheduling.routine.prompt_author` (`user`, or `agent:<id>` when an agent created or edited it) is copied to the trigger row (`goal_author`) by the sync and to the task by the fire (`runtime.task.goal_author`, migration `0226`). The Guard trusts a routine task's goal as the user's intent only when that is `user`; otherwise the judge gets it as an unverified claimed goal. A routine task with no recorded author (fired before 0226, or by a trigger not yet re-synced) is untrusted too.
   - High-risk actions are blocked (`unattended_high_risk`, `services/policy-guard/src/eval/hard.rs`).
+  - `ask_user` is blocked (`unattended_ask_user`, same file): no user is there to answer, so the run would wait for nothing.
   - Actions that need approval create an approval that expires after 24 h (`UNATTENDED_APPROVAL_TTL_SECS`, `services/policy-guard/src/config.rs`). When it expires, the task fails with `approval_expired` instead of waiting forever.
 
 ## API (platform-api, `services/platform-api/src/routines.ts`)

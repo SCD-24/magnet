@@ -203,6 +203,14 @@ schemas:
         owner: event_log_owner
         execute: [agent_worker_rooms, event_log_owner]
         reason: 'Room posts of a task in the current tenant for the per-task post cap; returns a count, no rows (0088).'
+      'event_log.task_open_question_count(text,text)':
+        owner: event_log_owner
+        execute: [agent_worker_writer, event_log_owner]
+        reason: 'Open questions (asked, unexpired, not answered or expired) of a task in the current tenant, other than the given question, for the one-open-question cap of the ask_user tool; returns a count, no rows (0242, #972).'
+      'event_log.question_expires_at(text)':
+        owner: event_log_owner
+        execute: [agent_worker_writer, event_log_owner]
+        reason: "The expiresAt of the caller's question.asked event with the given id (null when none), so a retried ask_user call keeps the original expiry; returns one text value, no rows (0242, #972)."
       'event_log.thread_event_ids(text,text,integer)':
         owner: event_log_thread_lookup
         execute: [event_log_thread_lookup, platform_api_reader]

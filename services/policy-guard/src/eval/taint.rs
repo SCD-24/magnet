@@ -5,6 +5,7 @@
 //! approval, or a skip-all counting the call approved, satisfies the ASK ([`super::switches`]).
 //! Taint itself stays on the action for provenance.
 
+use super::ask_user::ASK_USER_ASK_REF;
 use super::gate::DestinationFacts;
 use super::mcp::is_mcp_tool;
 use super::memory::{search_brings_outside_content, MEMORY_SEARCH_REF};
@@ -102,7 +103,7 @@ fn is_liftable_taint_ask(d: &Decision) -> bool {
 
 /// Lifts a hand-off's taint ASK to ALLOW when the gate enforces; every other decision (a block, a
 /// deny, a rule or always-ask ASK) is returned unchanged. Agent messages, delegations and sub-agent
-/// spawns come through here, and `rooms@1:post` through [`lift_room_post`]. A tool call to a host
+/// spawns come through here, and `rooms@1:post` and `ask_user@1:ask` through [`lift_room_post`]. A tool call to a host
 /// keeps its taint ASK unless [`lift_approved_host`] lifts it.
 #[must_use]
 pub fn lift_handoff(gate_mode: GateMode, d: Decision) -> Decision {
@@ -113,11 +114,17 @@ pub fn lift_handoff(gate_mode: GateMode, d: Decision) -> Decision {
     d
 }
 
-/// Lifts the taint ASK of `rooms@1:post` as [`lift_handoff`] does: a post is a hand-off with no
-/// host. Every other tool call, and every other decision on the post, is returned unchanged.
+/// Lifts the taint ASK of `rooms@1:post` and `ask_user@1:ask` as [`lift_handoff`] does: a post is
+/// a hand-off with no host. Every other tool call, and every other decision on them, is returned
+/// unchanged.
+///
+/// `ask_user@1:ask` only appends a question to the user's own thread, so it is not an outbound
+/// hand-off. It is still not taint-exempt (`is_taint_exempt`): tainted text could phish the user
+/// through a question. It is kept identical to the room post on purpose: lifted only when the
+/// destination gate enforces, so off and shadow still ask, and a user ASK rule still asks.
 #[must_use]
 pub fn lift_room_post(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if ctx.tool_ref == ROOMS_POST_TOOL_REF {
+    if ctx.tool_ref == ROOMS_POST_TOOL_REF || ctx.tool_ref == ASK_USER_ASK_REF {
         return lift_handoff(gate_mode, d);
     }
     d

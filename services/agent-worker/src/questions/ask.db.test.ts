@@ -3,7 +3,12 @@ import { questionAskedPayloadSchema } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
-import { askQuestion, QUESTION_NOT_AVAILABLE_TEXT, QUESTION_TTL_DEFAULT_MINUTES } from './ask.js';
+import {
+  askQuestion,
+  QUESTION_NOT_AVAILABLE_TEXT,
+  QUESTION_OPEN_LIMIT_TEXT,
+  QUESTION_TTL_DEFAULT_MINUTES,
+} from './ask.js';
 
 const dbUrl = process.env['DATABASE_URL'] ?? '';
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
@@ -16,6 +21,9 @@ const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, d
   VALUES ($1, $2, $3, 'normal', 0, $4, $5)`;
 const EVENTS_SQL = `SELECT id, agent_id, task_id, source, trust, payload FROM event_log.event
   WHERE type = 'question.asked' AND user_id = $1 ORDER BY id`;
+const CLOSE_SQL = `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+  VALUES ($1, $2, $3, $4, $5, now(), $6, 'platform-api', 'user')`;
+/** A fixed clock in the past: questions asked at it are already expired for the database's now(). */
 const NOW = Date.UTC(2026, 0, 1);
 const MINUTE_MS = 60_000;
 const OPTIONS = [
@@ -61,7 +69,18 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
       askQuestion({ pool: worker, now: () => at }, s, input);
     const events = () =>
       inTenant(async (c) => (await c.query<{ payload: unknown }>(EVENTS_SQL, [userId])).rows);
-    return { userId, a, b, taskId, thread, room, scope, ask, events, inTenant };
+    /** Ask at the real clock, so the question is open for the database's now(). */
+    const askNow = (s: ReturnType<typeof scope>) => ask(s, INPUT, Date.now());
+    /** Append question.answered or question.expired of a question, as Platform API does. */
+    const close = (type: 'question.answered' | 'question.expired', id: string) =>
+      inTenant(async (c) => {
+        const payload =
+          type === 'question.answered'
+            ? { id, threadId: thread, agentId: a, taskId, optionIds: ['yes'] }
+            : { id, threadId: thread };
+        await c.query(CLOSE_SQL, [ulid(), a, taskId, type, payload, userId]);
+      });
+    return { userId, a, b, taskId, thread, room, scope, ask, askNow, close, events, inTenant };
   }
 
   it('stores one untrusted question.asked the answer route can parse, ids from the scope', async () => {
@@ -99,9 +118,15 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
   it('asks once per request id: a retry writes nothing and keeps the first expiry', async () => {
     const s = await seed();
     const scope = s.scope();
-    await s.ask(scope, INPUT, NOW);
+    const first = await s.ask(scope, INPUT, NOW);
     const again = await s.ask(scope, INPUT, NOW + MINUTE_MS);
-    expect(again).toEqual({ ok: true, result: { question_id: scope.requestId, duplicate: true } });
+    expect(first).toMatchObject({ ok: true, result: { duplicate: false } });
+    const expiresAt = first.ok ? first.result.expires_at : undefined;
+    expect(expiresAt).toEqual(expect.any(String));
+    expect(again).toEqual({
+      ok: true,
+      result: { question_id: scope.requestId, duplicate: true, expires_at: expiresAt },
+    });
     expect(await s.events()).toHaveLength(1);
     const other = await s.ask(s.scope());
     expect(other).toMatchObject({ ok: true, result: { duplicate: false } });
@@ -165,6 +190,85 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
     const s = await seed();
     const none = await s.ask(s.scope({ taskId: ulid() }));
     expect(none).toEqual({ ok: false, text: QUESTION_NOT_AVAILABLE_TEXT });
+  });
+
+  describe('one open question per task', () => {
+    const limited = { ok: false, text: QUESTION_OPEN_LIMIT_TEXT };
+
+    it('refuses a second question while the first is open, and writes nothing', async () => {
+      const s = await seed();
+      expect(await s.askNow(s.scope())).toMatchObject({ ok: true, result: { duplicate: false } });
+      expect(await s.askNow(s.scope())).toEqual(limited);
+      // Another thread of the same task is capped too: the cap is per task.
+      expect(await s.askNow(s.scope({ threadId: ulid() }))).toEqual(limited);
+      expect(await s.events()).toHaveLength(1);
+    });
+
+    it('answers a retry of the open question as a duplicate, not a refusal', async () => {
+      const s = await seed();
+      const scope = s.scope();
+      const first = await s.askNow(scope);
+      const again = await s.askNow(scope);
+      const expiresAt = first.ok ? first.result.expires_at : undefined;
+      expect(again).toEqual({
+        ok: true,
+        result: { question_id: scope.requestId, duplicate: true, expires_at: expiresAt },
+      });
+      expect(await s.events()).toHaveLength(1);
+    });
+
+    it('allows a new question once the open one is answered or expired by event', async () => {
+      for (const type of ['question.answered', 'question.expired'] as const) {
+        const s = await seed();
+        const first = s.scope();
+        await s.askNow(first);
+        expect(await s.askNow(s.scope())).toEqual(limited);
+        await s.close(type, first.requestId);
+        expect(await s.askNow(s.scope())).toMatchObject({ ok: true, result: { duplicate: false } });
+        expect(await s.events()).toHaveLength(2);
+      }
+    });
+
+    it('allows a new question once the open one is past its expiry', async () => {
+      const s = await seed();
+      // Asked at a clock in the past: its expiresAt is before the database's now().
+      await s.ask(s.scope(), { ...INPUT, ttl_minutes: 1 }, Date.now() - 2 * MINUTE_MS);
+      expect(await s.askNow(s.scope())).toMatchObject({ ok: true, result: { duplicate: false } });
+      expect(await s.events()).toHaveLength(2);
+    });
+
+    it("counts neither another task of the same user nor another user's questions", async () => {
+      const s = await seed();
+      await s.askNow(s.scope());
+      const otherTask = ulid();
+      await s.inTenant((c) => c.query(TASK_SQL, [otherTask, s.a, s.userId, ulid(), 'running']));
+      expect(await s.askNow(s.scope({ taskId: otherTask }))).toMatchObject({ ok: true });
+      expect(await s.events()).toHaveLength(2);
+      // Another user's open question leaves this user's next task free to ask.
+      const theirs = await seed();
+      await theirs.askNow(theirs.scope());
+      const third = ulid();
+      await s.inTenant((c) => c.query(TASK_SQL, [third, s.a, s.userId, ulid(), 'running']));
+      expect(await s.askNow(s.scope({ taskId: third }))).toMatchObject({ ok: true });
+    });
+
+    it("is tenant-scoped in the function: another user's open question on the task id counts 0", async () => {
+      const mine = await seed();
+      const theirs = await seed();
+      await theirs.askNow(theirs.scope());
+      const count = await mine.inTenant(async (c) => {
+        await c.query('SET LOCAL ROLE agent_worker_writer');
+        const sql = 'SELECT event_log.task_open_question_count($1, $2) AS n';
+        return (await c.query<{ n: number }>(sql, [theirs.taskId, ulid()])).rows[0]?.n;
+      });
+      expect(count).toBe(0);
+      const own = await theirs.inTenant(async (c) => {
+        await c.query('SET LOCAL ROLE agent_worker_writer');
+        const sql = 'SELECT event_log.task_open_question_count($1, $2) AS n';
+        return (await c.query<{ n: number }>(sql, [theirs.taskId, ulid()])).rows[0]?.n;
+      });
+      expect(own).toBe(1);
+    });
   });
 
   it('is the only way in: agent_worker_writer cannot insert a trusted or expired question', async () => {
