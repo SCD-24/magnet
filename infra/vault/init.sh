@@ -10,6 +10,13 @@
 #      that policy exists, so services configured with that .env value keep working across
 #      restarts. A token with that id that has any other policy (an install from before #819 has a
 #      root-policy one) is revoked and recreated, so the fix also reaches existing installs.
+#      DEPRECATED (#819): no service uses that shared token any more; it is kept for one release so
+#      an install that still runs an older service image keeps working, then removed.
+#   5. Per-service tokens (#819, docs/architecture/adr/0002-per-service-vault-tokens.md): write the
+#      policies magnet-model-gateway, magnet-oauth-broker and magnet-egress-proxy (infra/vault/policies/)
+#      and make sure the tokens $VAULT_MODEL_GATEWAY_TOKEN, $VAULT_OAUTH_BROKER_TOKEN and
+#      $VAULT_EGRESS_PROXY_TOKEN exist with exactly their own policy (plus default), with the same
+#      revoke-and-recreate rule. The four token ids must all differ and none may be the root token.
 #   Also hands the unseal key file to $VAULT_UNSEAL_FILE_OWNER (compose: the non-root `vault` user
 #   that runs the server and must read it) with mode 0400. The root token file stays root-only.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
@@ -17,10 +24,14 @@
 # digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
 # token keeps its old lifetime, and the services do not renew it, so a short value means a token that
 # expires and is only recreated on the next `up` (the services must then be restarted).
-# Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
+# Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE,
+# VAULT_POLICY_DIR, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
 set -eu
 
 : "${VAULT_DEV_ROOT_TOKEN:?VAULT_DEV_ROOT_TOKEN is required}"
+: "${VAULT_MODEL_GATEWAY_TOKEN:?VAULT_MODEL_GATEWAY_TOKEN is required}"
+: "${VAULT_OAUTH_BROKER_TOKEN:?VAULT_OAUTH_BROKER_TOKEN is required}"
+: "${VAULT_EGRESS_PROXY_TOKEN:?VAULT_EGRESS_PROXY_TOKEN is required}"
 export VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
 dir="${VAULT_INIT_DIR:-/vault/init}"
 tries="${VAULT_INIT_TRIES:-60}"
@@ -28,6 +39,17 @@ pause="${VAULT_INIT_SLEEP:-2}"
 key_file="$dir/unseal-key"
 token_file="$dir/root-token"
 policy_file="${VAULT_POLICY_FILE:-/vault/magnet-services.hcl}"
+policy_dir="${VAULT_POLICY_DIR:-/vault/policies}"
+services="model-gateway oauth-broker egress-proxy"
+
+# Checked first so nothing in Vault changes: a shared id would make two services share a token,
+# and ensure_token below would revoke one service's token on every run to recreate the other's.
+dupes="$(printf '%s\n' "$VAULT_DEV_ROOT_TOKEN" "$VAULT_MODEL_GATEWAY_TOKEN" "$VAULT_OAUTH_BROKER_TOKEN" \
+  "$VAULT_EGRESS_PROXY_TOKEN" | sort | uniq -d)"
+if [ -n "$dupes" ]; then
+  echo "vault-init: VAULT_DEV_ROOT_TOKEN, VAULT_MODEL_GATEWAY_TOKEN, VAULT_OAUTH_BROKER_TOKEN and VAULT_EGRESS_PROXY_TOKEN must all differ; nothing was changed." >&2
+  exit 1
+fi
 token_ttl="${VAULT_SERVICES_TOKEN_TTL:-87600h}"
 
 # Checked first so a typo changes nothing in Vault: a positive integer and one unit (s, m, h, d).
@@ -118,42 +140,62 @@ if ! vault secrets list -format=json | grep -q '"secret/"'; then
   vault secrets enable -path=secret -version=2 kv >/dev/null
 fi
 
-# The services token is revoked below when it has more than the scoped policy. If .env sets it to the
-# initial root token itself, that would revoke the token this script runs with and lock Vault.
-if [ "$VAULT_DEV_ROOT_TOKEN" = "$VAULT_TOKEN" ]; then
-  echo "vault-init: VAULT_DEV_ROOT_TOKEN equals the Vault initial root token ($token_file)." >&2
-  echo "vault-init: set VAULT_DEV_ROOT_TOKEN in .env to a different random string; nothing was changed." >&2
-  exit 1
-fi
+# A token is revoked below when it has more than its scoped policy. If .env sets one to the initial
+# root token itself, that would revoke the token this script runs with and lock Vault.
+for var in VAULT_DEV_ROOT_TOKEN VAULT_MODEL_GATEWAY_TOKEN VAULT_OAUTH_BROKER_TOKEN VAULT_EGRESS_PROXY_TOKEN; do
+  eval "value=\${$var}"
+  if [ "$value" = "$VAULT_TOKEN" ]; then
+    echo "vault-init: $var equals the Vault initial root token ($token_file)." >&2
+    echo "vault-init: set $var in .env to a different random string; nothing was changed." >&2
+    exit 1
+  fi
+done
 
+# Every policy file is checked before any policy or token is written.
 if [ ! -s "$policy_file" ]; then
   echo "vault-init: policy file $policy_file is missing" >&2
   exit 1
 fi
+for svc in $services; do
+  if [ ! -s "$policy_dir/$svc.hcl" ]; then
+    echo "vault-init: policy file $policy_dir/$svc.hcl is missing" >&2
+    exit 1
+  fi
+done
 vault policy write magnet-services "$policy_file" >/dev/null
+for svc in $services; do
+  vault policy write "magnet-$svc" "$policy_dir/$svc.hcl" >/dev/null
+done
 
-# True when the token exists and its policies and identity policies are only the default and
-# magnet-services ones. An unreadable lookup or an empty policy list counts as "not scoped", so it
-# fails closed.
+# token_is_scoped <id> <policy>: true when the token exists and its policies and identity policies
+# are only default and <policy>. An unreadable lookup or an empty policy list counts as "not scoped",
+# so it fails closed.
 token_is_scoped() {
-  out="$(vault token lookup -format=json "$VAULT_DEV_ROOT_TOKEN" 2>/dev/null)" || return 1
+  out="$(vault token lookup -format=json "$1" 2>/dev/null)" || return 1
   flat="$(printf '%s' "$out" | tr -d ' \t\r\n')"
   list="$(printf '%s' "$flat" | sed -n 's/.*"policies":\[\([^]]*\)\].*/\1/p')"
   [ -n "$list" ] || return 1
   idlist="$(printf '%s' "$flat" | sed -n 's/.*"identity_policies":\[\([^]]*\)\].*/\1/p')"
-  extra="$(printf '%s,%s\n' "$list" "$idlist" | tr ',' '\n' | grep -v -e '^$' -e '^"default"$' -e '^"magnet-services"$' || true)"
+  extra="$(printf '%s,%s\n' "$list" "$idlist" | tr ',' '\n' | grep -v -e '^$' -e '^"default"$' -e "^\"$2\"\$" || true)"
   [ -z "$extra" ]
 }
 
-if vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1 && ! token_is_scoped; then
-  echo "vault-init: revoking the services token: it has more than the magnet-services policy"
-  vault token revoke "$VAULT_DEV_ROOT_TOKEN" >/dev/null
-fi
+# ensure_token <id> <policy>: a token with this id and only this policy (plus default) exists after.
+ensure_token() {
+  if vault token lookup "$1" >/dev/null 2>&1 && ! token_is_scoped "$1" "$2"; then
+    echo "vault-init: revoking the $2 token: it has more than the $2 policy"
+    vault token revoke "$1" >/dev/null
+  fi
+  if ! vault token lookup "$1" >/dev/null 2>&1; then
+    echo "vault-init: creating the $2 token with the $2 policy"
+    vault token create -id="$1" -policy="$2" -orphan -ttl="$token_ttl" -display-name="$2" >/dev/null
+  fi
+}
 
-if ! vault token lookup "$VAULT_DEV_ROOT_TOKEN" >/dev/null 2>&1; then
-  echo "vault-init: creating the services token with the magnet-services policy"
-  vault token create -id="$VAULT_DEV_ROOT_TOKEN" -policy=magnet-services -orphan -ttl="$token_ttl" \
-    -display-name=magnet-services >/dev/null
-fi
+# Deprecated shared token (no service uses it any more; removed in a later release).
+ensure_token "$VAULT_DEV_ROOT_TOKEN" magnet-services
+ensure_token "$VAULT_MODEL_GATEWAY_TOKEN" magnet-model-gateway
+ensure_token "$VAULT_OAUTH_BROKER_TOKEN" magnet-oauth-broker
+ensure_token "$VAULT_EGRESS_PROXY_TOKEN" magnet-egress-proxy
 
 echo "vault-init: vault is initialised, unsealed and ready"

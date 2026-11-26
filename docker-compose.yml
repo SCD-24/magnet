@@ -327,8 +327,11 @@ services:
     restart: 'no'
 
   # One-shot: initialises Vault on first boot, makes sure it is unsealed, enables KV v2 at secret/
-  # and creates the VAULT_DEV_ROOT_TOKEN services token with the scoped magnet-services policy (not
-  # root; an older root-policy token is revoked and recreated). Safe on every `up`; services that use Vault wait
+  # and creates one token per Vault client (#819, ADR 0002): VAULT_MODEL_GATEWAY_TOKEN,
+  # VAULT_OAUTH_BROKER_TOKEN and VAULT_EGRESS_PROXY_TOKEN, each with only its own policy from
+  # infra/vault/policies/. It still keeps the deprecated shared VAULT_DEV_ROOT_TOKEN token (magnet-services
+  # policy, no service uses it) for one release. A token with more than its policy (an older root-policy
+  # one) is revoked and recreated. Safe on every `up`; services that use Vault wait
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
     image: hashicorp/vault:2.2.2
@@ -340,6 +343,9 @@ services:
       VAULT_ADDR: https://vault:8210
       VAULT_CACERT: /vault/tls/ca.crt
       VAULT_DEV_ROOT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
+      VAULT_MODEL_GATEWAY_TOKEN: ${VAULT_MODEL_GATEWAY_TOKEN:?set in .env}
+      VAULT_OAUTH_BROKER_TOKEN: ${VAULT_OAUTH_BROKER_TOKEN:?set in .env}
+      VAULT_EGRESS_PROXY_TOKEN: ${VAULT_EGRESS_PROXY_TOKEN:?set in .env}
       # Lifetime of the services token when it is created (#819); empty or unset means 87600h (10 years).
       VAULT_SERVICES_TOKEN_TTL: ${VAULT_SERVICES_TOKEN_TTL:-87600h}
       # The key file goes to the non-root vault user so entrypoint.sh can auto-unseal.
@@ -347,6 +353,7 @@ services:
     volumes:
       - ./infra/vault/init.sh:/vault/init.sh:ro
       - ./infra/vault/magnet-services.hcl:/vault/magnet-services.hcl:ro
+      - ./infra/vault/policies:/vault/policies:ro
       - vault-init-data:/vault/init
       - ${MAGNET_TLS_DIR:-./infra/tls/dev}/vault:/vault/tls:ro
     depends_on:

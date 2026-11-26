@@ -264,8 +264,9 @@ describe('buildServiceList over the real manifest', () => {
     expect(forService('model-gateway').env.VAULT_ADDR).toBe('http://localhost:8200');
   });
 
-  it('takes VAULT_TOKEN from VAULT_DEV_ROOT_TOKEN', () => {
-    expect(forService('model-gateway').env.VAULT_TOKEN).toBe('vault_dev_root_token-value');
+  it('gives each Vault client its own token from .env (#819)', () => {
+    for (const n of ['model-gateway', 'oauth-broker', 'egress-proxy'])
+      expect(forService(n).env.VAULT_TOKEN).toBe(`vault_${n.replace('-', '_')}_token-value`);
   });
 
   it('lets a .env override of REGISTRY_URL win without localizing it', () => {
@@ -350,8 +351,8 @@ describe('buildServiceList over the real manifest', () => {
     const dotenv = localDotenv();
     delete dotenv.PLATFORM_API_DB_PASSWORD;
     expect(() => build(dotenv)).toThrow(/platform-api: PLATFORM_API_DB_PASSWORD: set in \.env/);
-    expect(() => build(localDotenv({ VAULT_DEV_ROOT_TOKEN: '' }))).toThrow(
-      /model-gateway: VAULT_DEV_ROOT_TOKEN/,
+    expect(() => build(localDotenv({ VAULT_MODEL_GATEWAY_TOKEN: '' }))).toThrow(
+      /model-gateway: VAULT_MODEL_GATEWAY_TOKEN/,
     );
   });
 });

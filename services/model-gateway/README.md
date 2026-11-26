@@ -19,6 +19,8 @@ Credential lookups are cached per replica: a stored credential for 5 minutes, an
 
 ### Required Vault policy
 
+Compose gives model-gateway its own token, `VAULT_MODEL_GATEWAY_TOKEN`, with the policy in `infra/vault/policies/model-gateway.hcl` (ADR 0002). That policy grants no `list`: model-gateway makes no LIST call. The list below is the older, broader description.
+
 The `VAULT_TOKEN` used by model-gateway needs create, read, update and delete on:
 
 - `secret/data/users/*/llm*`

@@ -892,7 +892,8 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Its own token with its own policy (#819, ADR 0002); vault-init creates it.
+        VAULT_TOKEN: '${VAULT_MODEL_GATEWAY_TOKEN:?set in .env}'
         # Vault over its TLS listener (#819); the dev CA that signed its cert is the mTLS bundle
         # tls-init already mounts. NODE_EXTRA_CA_CERTS adds that CA to Node's trust (fetch has no
         # per-request CA), so it is also trusted for the provider APIs; it can only vouch for names
@@ -1136,7 +1137,8 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Its own token with its own policy (#819, ADR 0002); vault-init creates it.
+        VAULT_TOKEN: '${VAULT_EGRESS_PROXY_TOKEN:?set in .env}'
         # Vault over its TLS listener (#819), trusting only the dev CA (the mTLS bundle) that signed it.
         VAULT_ADDR: https://vault:8210
         VAULT_CACERT: /var/run/magnet/tls/bundle.pem
@@ -1200,7 +1202,8 @@ services:
       mountPath: /var/run/magnet/tls
     compose:
       env:
-        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        # Its own token with its own policy (#819, ADR 0002); vault-init creates it.
+        VAULT_TOKEN: '${VAULT_OAUTH_BROKER_TOKEN:?set in .env}'
         # Vault over its TLS listener (#819), trusting only the dev CA (the mTLS bundle) that signed it.
         VAULT_ADDR: https://vault:8210
         VAULT_CACERT: /var/run/magnet/tls/bundle.pem

@@ -28,7 +28,7 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `EGRESS_MAX_RESPONSE_BYTES` (5242880): response body cap.
 - `EGRESS_CRED_HOST_PINS` (empty): comma-separated `handle=host` pairs; a pinned credential may only be injected for that destination host. Malformed entries are a startup error.
 - `VAULT_CACERT` (unset): PEM file of the CA that signed Vault's certificate. When set the Vault client trusts exactly that file (not the public roots); a set but unreadable or invalid file disables the Vault client (credential lookups fail closed). Compose sets it to the dev CA with `VAULT_ADDR=https://vault:8210`.
-- `VAULT_ADDR`, `VAULT_TOKEN` (unset): Vault KV v2; unset means every credential lookup fails closed (502). The token needs read on `secret/data/users/*/creds/*` (both `user.*` and connection `conn.*` handles) and `secret/data/users/*/hosts/*`, and nothing else (see `docs/architecture/adr/0002-per-service-vault-tokens.md`).
+- `VAULT_ADDR`, `VAULT_TOKEN` (unset): Vault KV v2; unset means every credential lookup fails closed (502). The token needs read on `secret/data/users/*/creds/*` (both `user.*` and connection `conn.*` handles) and `secret/data/users/*/hosts/*`, and nothing else (see `docs/architecture/adr/0002-per-service-vault-tokens.md`). Compose gives it its own read-only token, `VAULT_EGRESS_PROXY_TOKEN`, with the policy in `infra/vault/policies/egress-proxy.hcl`.
 - `EGRESS_TLS_*`: mTLS material for the gRPC server.
 - `LOG_LEVEL` (info).
 

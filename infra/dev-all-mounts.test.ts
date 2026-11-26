@@ -25,7 +25,7 @@ describe('dev:all bind-mounted folders for host processes', () => {
     expect(mountPath).toBe(broker?.compose?.env?.OAUTH_CONNECTORS_DIR);
     const [spec] = buildServiceList(
       { services: [broker] },
-      { VAULT_DEV_ROOT_TOKEN: 'vault-token' },
+      { VAULT_OAUTH_BROKER_TOKEN: 'vault-token' },
       { composeDir },
     );
     expect(spec?.env.OAUTH_CONNECTORS_DIR).toBe(resolve(composeDir, source ?? ''));

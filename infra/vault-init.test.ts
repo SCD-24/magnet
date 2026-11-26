@@ -19,12 +19,20 @@ const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url
 const read = (rel: string): string => readFileSync(path(rel), 'utf8');
 const INIT = path('./vault/init.sh');
 const POLICY = path('./vault/magnet-services.hcl');
+const POLICY_DIR = path('./vault/policies');
 const ENTRYPOINT = path('./vault/entrypoint.sh');
 const VOLUME_INIT = path('./vault/volume-init.sh');
 
 const ROOT = 'hvs.fake-root';
 const KEY = 'fake-unseal-key';
 const DEV_TOKEN = 'dev-root-token';
+// Per-service tokens (#819, ADR 0002): env var, token id, policy name, policy file.
+const SERVICE_TOKENS = [
+  ['VAULT_MODEL_GATEWAY_TOKEN', 'mg-token', 'magnet-model-gateway', 'model-gateway'],
+  ['VAULT_OAUTH_BROKER_TOKEN', 'ob-token', 'magnet-oauth-broker', 'oauth-broker'],
+  ['VAULT_EGRESS_PROXY_TOKEN', 'ep-token', 'magnet-egress-proxy', 'egress-proxy'],
+] as const;
+const ALL_TOKENS = [DEV_TOKEN, ...SERVICE_TOKENS.map(([, id]) => id)];
 
 // A stand-in `vault` CLI that keeps its state in $FAKE_VAULT_DIR, so the real scripts run
 // end to end without a Vault server (or Docker).
@@ -126,6 +134,8 @@ beforeEach(() => {
     VAULT_INIT_DIR: initDir,
     VAULT_DEV_ROOT_TOKEN: DEV_TOKEN,
     VAULT_POLICY_FILE: POLICY,
+    VAULT_POLICY_DIR: POLICY_DIR,
+    ...Object.fromEntries(SERVICE_TOKENS.map(([name, id]) => [name, id])),
     VAULT_INIT_TRIES: '3',
     VAULT_INIT_SLEEP: '0',
   };
@@ -142,7 +152,7 @@ describe('infra/vault/init.sh', () => {
     expect(readFileSync(join(initDir, 'unseal-key'), 'utf8').trim()).toBe(KEY);
     expect(readFileSync(join(initDir, 'root-token'), 'utf8').trim()).toBe(ROOT);
     expect(existsSync(join(state, 'kv'))).toBe(true);
-    expect(readFileSync(join(state, 'tokens'), 'utf8').trim()).toBe(DEV_TOKEN);
+    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual(ALL_TOKENS);
     expect(readFileSync(join(state, 'policy.magnet-services'), 'utf8')).toBe(
       read('./vault/magnet-services.hcl'),
     );
@@ -165,7 +175,7 @@ describe('infra/vault/init.sh', () => {
     expect(after.some((c) => c.startsWith('token create'))).toBe(false);
     expect(after.some((c) => c.startsWith('token revoke'))).toBe(false);
     expect(existsSync(join(state, 'unsealed'))).toBe(true);
-    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([DEV_TOKEN]);
+    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual(ALL_TOKENS);
   });
 
   it('recreates the dev token if it is missing (e.g. .env token changed)', () => {
@@ -173,7 +183,7 @@ describe('infra/vault/init.sh', () => {
     const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: 'another-token' });
     expect(res.status, res.stderr).toBe(0);
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([
-      DEV_TOKEN,
+      ...ALL_TOKENS,
       'another-token',
     ]);
   });
@@ -181,7 +191,7 @@ describe('infra/vault/init.sh', () => {
   it('creates the services token as an orphan with the configured id and only the magnet-services policy', () => {
     run(INIT);
     const creates = calls().filter((c) => c.startsWith('token create'));
-    expect(creates).toHaveLength(1);
+    expect(creates).toHaveLength(ALL_TOKENS.length);
     expect(creates[0]).toContain(`-id=${DEV_TOKEN}`);
     expect(creates[0]).toContain('-policy=magnet-services');
     expect(creates[0]).not.toContain('-policy=root');
@@ -202,9 +212,11 @@ describe('infra/vault/init.sh', () => {
       const res = run(INIT, { VAULT_SERVICES_TOKEN_TTL: ttl });
       expect(res.status, res.stderr).toBe(0);
       const creates = calls().filter((c) => c.startsWith('token create'));
-      expect(creates).toHaveLength(1);
-      expect(creates[0]).toContain(` -ttl=${ttl} `);
-      expect(creates[0]).not.toContain('-ttl=87600h');
+      expect(creates).toHaveLength(ALL_TOKENS.length);
+      for (const create of creates) {
+        expect(create).toContain(` -ttl=${ttl} `);
+        expect(create).not.toContain('-ttl=87600h');
+      }
     },
   );
 
@@ -242,7 +254,10 @@ describe('infra/vault/init.sh', () => {
     expect(readFileSync(join(state, `pol.${DEV_TOKEN}`), 'utf8').trim()).toBe(
       '"default","magnet-services"',
     );
-    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([DEV_TOKEN]);
+    // Recreated, so it is now last; every token still exists once.
+    expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n').sort()).toEqual(
+      [...ALL_TOKENS].sort(),
+    );
   });
 
   it('upgrade: a token with magnet-services plus any extra policy is revoked too', () => {
@@ -336,6 +351,95 @@ describe('infra/vault/init.sh', () => {
     const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: '' });
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain('VAULT_DEV_ROOT_TOKEN');
+  });
+
+  describe('per-service tokens (#819, ADR 0002)', () => {
+    it('writes each service policy and creates its token with only that policy', () => {
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      for (const [, id, policy, file] of SERVICE_TOKENS) {
+        expect(readFileSync(join(state, `policy.${policy}`), 'utf8')).toBe(
+          read(`./vault/policies/${file}.hcl`),
+        );
+        expect(readFileSync(join(state, `pol.${id}`), 'utf8').trim()).toBe(`"default","${policy}"`);
+        const create = calls().find(
+          (c) => c.startsWith('token create') && c.includes(`-id=${id} `),
+        );
+        expect(create).toContain(`-policy=${policy} `);
+        expect(create).toContain('-orphan');
+        expect(create).not.toContain('magnet-services');
+      }
+    });
+
+    it('a second run changes no token', () => {
+      expect(run(INIT).status).toBe(0);
+      const before = calls().length;
+      expect(run(INIT).status).toBe(0);
+      const after = calls().slice(before);
+      expect(after.some((c) => c.startsWith('token create') || c.startsWith('token revoke'))).toBe(
+        false,
+      );
+    });
+
+    it.each(SERVICE_TOKENS.map(([, id, policy]) => [id, policy]))(
+      'revokes and recreates %s when it has another policy (e.g. the old shared one)',
+      (id, policy) => {
+        expect(run(INIT).status).toBe(0);
+        writeFileSync(join(state, `pol.${id}`), '"default","magnet-services"\n');
+        const before = calls().length;
+        expect(run(INIT).status).toBe(0);
+        const after = calls().slice(before);
+        expect(after).toContain(`token revoke ${id}`);
+        expect(after).not.toContain(`token revoke ${DEV_TOKEN}`);
+        expect(readFileSync(join(state, `pol.${id}`), 'utf8').trim()).toBe(`"default","${policy}"`);
+      },
+    );
+
+    it.each(SERVICE_TOKENS.map(([name]) => [name]))('requires %s', (name) => {
+      const res = run(INIT, { [name]: '' });
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain(name);
+      expect(calls()).toEqual([]);
+    });
+
+    it.each([
+      ['VAULT_MODEL_GATEWAY_TOKEN', 'ob-token'],
+      ['VAULT_EGRESS_PROXY_TOKEN', 'mg-token'],
+      ['VAULT_OAUTH_BROKER_TOKEN', DEV_TOKEN],
+    ])('refuses %s set to the id of another token, before touching Vault', (name, value) => {
+      const res = run(INIT, { [name]: value });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('must all differ');
+      expect(calls()).toEqual([]);
+    });
+
+    it.each(SERVICE_TOKENS.map(([name]) => [name]))(
+      'refuses %s equal to the Vault initial root token, changing no token',
+      (name) => {
+        expect(run(INIT).status).toBe(0);
+        const before = calls().length;
+        const res = run(INIT, { [name]: ROOT });
+        expect(res.status).toBe(1);
+        expect(res.stderr).toContain(`${name} equals the Vault initial root token`);
+        const after = calls().slice(before);
+        expect(after.some((c) => c.startsWith('token') && !c.startsWith('token lookup'))).toBe(
+          false,
+        );
+      },
+    );
+
+    it('fails when a service policy file is missing, before writing any policy or token', () => {
+      const dir = join(work, 'policies');
+      mkdirSync(dir);
+      for (const f of ['model-gateway', 'oauth-broker']) {
+        writeFileSync(join(dir, `${f}.hcl`), read(`./vault/policies/${f}.hcl`));
+      }
+      const res = run(INIT, { VAULT_POLICY_DIR: dir });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('egress-proxy.hcl is missing');
+      expect(calls().some((c) => c.startsWith('policy write'))).toBe(false);
+      expect(calls().some((c) => c.startsWith('token create'))).toBe(false);
+    });
   });
 });
 
@@ -476,6 +580,71 @@ describe('vault scripts and config', () => {
         expect(['create', 'read', 'update', 'delete', 'list']).toContain(cap);
       }
     }
+  });
+
+  // Path -> capabilities of a policy file, comments dropped.
+  const grants = (rel: string): Record<string, string[]> => {
+    const code = read(rel)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    const out: Record<string, string[]> = {};
+    for (const m of code.matchAll(
+      /path\s+"([^"]+)"\s*\{\s*capabilities\s*=\s*\[([^\]]*)\]\s*\}/g,
+    )) {
+      out[m[1] ?? ''] = (m[2] ?? '').split(',').map((c) => c.trim().replace(/"/g, ''));
+    }
+    expect(code.match(/path\s+"/g)?.length, rel).toBe(Object.keys(out).length);
+    return out;
+  };
+
+  it("per-service policies: no sys/, auth/, sudo or root, only users' secrets, known capabilities", () => {
+    for (const [, , , file] of SERVICE_TOKENS) {
+      const rel = `./vault/policies/${file}.hcl`;
+      const g = grants(rel);
+      expect(Object.keys(g).length, rel).toBeGreaterThan(0);
+      for (const [p, caps] of Object.entries(g)) {
+        expect(p, rel).toMatch(/^secret\/(data|metadata)\/users\//);
+        expect(p, rel).not.toMatch(/(^|\/)(sys|auth)\//);
+        for (const cap of caps)
+          expect(['create', 'read', 'update', 'delete', 'list'], rel).toContain(cap);
+      }
+      const code = read(rel)
+        .split('\n')
+        .filter((l) => !l.trim().startsWith('#'))
+        .join('\n');
+      expect(code, rel).not.toMatch(/sudo|root/);
+    }
+  });
+
+  it('egress-proxy policy is read only on data creds/* and hosts/*', () => {
+    expect(grants('./vault/policies/egress-proxy.hcl')).toEqual({
+      'secret/data/users/+/creds/*': ['read'],
+      'secret/data/users/+/hosts/*': ['read'],
+    });
+  });
+
+  it('oauth-broker policy cannot read any credential and lists only users/ and oauth/', () => {
+    const g = grants('./vault/policies/oauth-broker.hcl');
+    expect(g['secret/data/users/+/creds/conn.*']).toEqual(['create', 'update']);
+    for (const [p, caps] of Object.entries(g)) {
+      if (p.includes('/creds/')) expect(caps, p).not.toContain('read');
+      if (caps.includes('list')) {
+        expect(['secret/metadata/users/', 'secret/metadata/users/+/oauth/'], p).toContain(p);
+      }
+      expect(p).not.toMatch(/\/(llm|llm-pending|hosts)\//);
+    }
+  });
+
+  it('model-gateway policy never lists and can delete host indexes (writeIndex)', () => {
+    const g = grants('./vault/policies/model-gateway.hcl');
+    for (const caps of Object.values(g)) expect(caps).not.toContain('list');
+    expect(g['secret/metadata/users/+/hosts/*']).toEqual(['delete']);
+    for (const dir of ['llm', 'llm-pending', 'creds', 'hosts']) {
+      expect(g[`secret/metadata/users/+/${dir}/*`], dir).toContain('delete');
+      expect(g[`secret/data/users/+/${dir}/*`], dir).toEqual(['create', 'read', 'update']);
+    }
+    expect(Object.keys(g).some((p) => p.includes('/oauth/'))).toBe(false);
   });
 
   it('no script or compose file hands out a root-policy token', () => {

@@ -1,6 +1,6 @@
 # 0002: Per-service Vault tokens and policies
 
-Status: Proposed (Refs #819). Design note only; nothing in this record is implemented yet.
+Status: Proposed (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented; slices 2 and 3 are not.
 
 ## Context
 

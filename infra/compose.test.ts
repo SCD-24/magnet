@@ -755,6 +755,33 @@ describe('docker-compose.yml', () => {
     expect(services.vault?.volumes).toContain('vault-init-data:/vault/init:ro');
   });
 
+  it('gives each Vault client its own token, which vault-init creates (#819, ADR 0002)', () => {
+    const tokens: Record<string, string> = {
+      'model-gateway': 'VAULT_MODEL_GATEWAY_TOKEN',
+      'oauth-broker': 'VAULT_OAUTH_BROKER_TOKEN',
+      'egress-proxy': 'VAULT_EGRESS_PROXY_TOKEN',
+    };
+    const init = services['vault-init'] as Service;
+    expect(init.volumes).toContain('./infra/vault/policies:/vault/policies:ro');
+    for (const [name, variable] of Object.entries(tokens)) {
+      expect(envEntries(generated[name] as Service), name).toContainEqual([
+        'VAULT_TOKEN',
+        `\${${variable}:?set in .env}`,
+      ]);
+      expect(envEntries(init)).toContainEqual([variable, `\${${variable}:?set in .env}`]);
+      expect(envText).toMatch(new RegExp(`^${variable}=$`, 'm'));
+    }
+    // No service gets the deprecated shared token, and no two services share a VAULT_TOKEN.
+    const used: string[] = [];
+    for (const [name, svc] of Object.entries(allServices)) {
+      const token = envEntries(svc).find(([k]) => k === 'VAULT_TOKEN')?.[1];
+      if (token === undefined) continue;
+      expect(token, name).not.toContain('VAULT_DEV_ROOT_TOKEN');
+      used.push(token);
+    }
+    expect(new Set(used).size).toBe(used.length);
+  });
+
   it('passes VAULT_SERVICES_TOKEN_TTL to vault-init only, defaulting to the old 87600h, and documents it', () => {
     expect(envEntries(services['vault-init'] as Service)).toContainEqual([
       'VAULT_SERVICES_TOKEN_TTL',
