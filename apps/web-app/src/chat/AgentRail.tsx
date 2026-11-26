@@ -323,6 +323,7 @@ function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
         {...props}
         teammatesLabel={RAIL_LABEL}
         sectionMenuProps={props.sectionMenu?.sectionProps}
+        sectionTipProps={props.tooltip.labelHandlers}
         teammatesMenuProps={props.sectionMenu?.teammatesProps}
         renderList={(rows, label) => <RailList {...props} rows={rows} listLabel={label} />}
       />

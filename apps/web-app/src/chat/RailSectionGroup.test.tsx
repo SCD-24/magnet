@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Agent } from '../api';
 import { AgentRail } from './AgentRail';
 import { EMPTY_SECTION_TEXT, type RailSectionView } from './RailSectionGroup';
@@ -126,6 +126,18 @@ describe('AgentRail sections', () => {
     rail({ sections: [section({ id: 'a', name, agents: [BOLT] })] });
     const toggle = screen.getByRole('button', { name: `${name} (1)` });
     expect(toggle).toHaveAttribute('title', name);
+  });
+
+  it('shows a tooltip with the section name and count on hover and focus', () => {
+    rail({ sections: [section({ id: 'a', name: 'Work', agents: [BOLT] })] });
+    const toggle = screen.getByRole('button', { name: 'Work (1)' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.pointerEnter(toggle);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Work (1)');
+    fireEvent.pointerLeave(toggle);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => toggle.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Work (1)');
   });
 
   it('finds the handle of a hidden agent for the Show in sidebar announcement', () => {
