@@ -84,6 +84,7 @@ function AccountView(props: ViewProps & { row?: string }) {
       onUnauthorized={props.onUnauthorized}
       linkCode={props.resume?.linkCode}
       resumeSkipAll={props.resume?.skipAll}
+      resumeDestinations={props.resume}
       onProvidersChanged={props.onProvidersChanged}
       row={props.row}
     />

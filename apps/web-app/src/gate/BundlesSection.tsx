@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import type { StepUpState } from '../auth';
 import type { AllowEntry, Bundle, GateApi } from '../gateApi';
+import { VERIFIED_TEXT } from './gateErrors';
 import { useGateWrite } from './useGateWrite';
+import { WriteStatus } from './WriteStatus';
 
 const BUNDLES_HELP =
   'A name for a list of sites. Turn one on to allow all its sites for all your agents.';
@@ -12,10 +15,15 @@ export interface BundlesSectionProps {
   bundles: Bundle[];
   entries: AllowEntry[];
   reload: () => Promise<void>;
+  /** Turning a bundle on, or adding sites to one that is on, may need a step-up. */
+  stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
+  /** Back from the step-up a bundle asked for: the section says so; the user makes the change again. */
+  resumeBundleId?: string | undefined;
 }
 
-type Run = ReturnType<typeof useGateWrite>['run'];
+/** Runs a write; a step-up refusal offers the redirect back to this bundle. */
+type Run = (call: () => Promise<unknown>, done: string, bundleId?: string) => Promise<boolean>;
 
 /** The hosts of a one-per-line text box. */
 function hostLines(text: string): string[] {
@@ -92,7 +100,11 @@ function RemovedSites({ bundle, entries }: { bundle: Bundle; entries: AllowEntry
 function AllowedToggle({ bundle, gate, run }: RowProps) {
   const { id, name, allowed } = bundle;
   const toggle = (next: boolean): Promise<boolean> =>
-    run(() => gate.setBundleAllowed(id, next), next ? `Allowed ${name}.` : `Took back ${name}.`);
+    run(
+      () => gate.setBundleAllowed(id, next),
+      next ? `Allowed ${name}.` : `Took back ${name}.`,
+      next ? id : undefined,
+    );
   return (
     <label className="gate-check">
       <input
@@ -113,7 +125,7 @@ interface EditProps extends RowProps {
 function EditForm({ bundle, gate, run, onDone }: EditProps) {
   const { id, name } = bundle;
   const save = async (nextName: string, hosts: string[]): Promise<boolean> => {
-    const ok = await run(() => gate.editBundle(id, nextName, hosts), `Saved ${nextName}.`);
+    const ok = await run(() => gate.editBundle(id, nextName, hosts), `Saved ${nextName}.`, id);
     if (ok) onDone();
     return ok;
   };
@@ -180,6 +192,18 @@ function AddFromTemplate({ gate, run }: { gate: GateApi; run: Run }) {
   );
 }
 
+/** The section's writes; one naming a bundle offers the step-up back to settings when refused. */
+function useBundleWrite(props: BundlesSectionProps) {
+  const { reload, onUnauthorized, resumeBundleId, stepUp } = props;
+  const write = useGateWrite(reload, onUnauthorized, resumeBundleId ? VERIFIED_TEXT : '');
+  const run: Run = (call, done, bundleId) => {
+    const toStepUp = (): void =>
+      void stepUp({ approvalId: '', threadId: '', returnTo: 'settings', bundleId });
+    return write.run(call, done, bundleId ? toStepUp : undefined);
+  };
+  return { message: write.message, verify: write.verify, run };
+}
+
 /**
  * The user's named lists of sites. A bundle allows nothing until it is turned on; turning it off or
  * removing it takes back only the entries it wrote. None is shipped.
@@ -187,8 +211,8 @@ function AddFromTemplate({ gate, run }: { gate: GateApi; run: Run }) {
  * @returns the section.
  */
 export function BundlesSection(props: BundlesSectionProps) {
-  const { gate, bundles, entries, reload, onUnauthorized } = props;
-  const { message, run } = useGateWrite(reload, onUnauthorized);
+  const { gate, bundles, entries } = props;
+  const { message, run, verify } = useBundleWrite(props);
   const add = (name: string, hosts: string[]): Promise<boolean> =>
     run(() => gate.addBundle(name, hosts), `Added ${name}.`);
   const headingId = 'destination-bundles-heading';
@@ -205,9 +229,7 @@ export function BundlesSection(props: BundlesSectionProps) {
         onSubmit={add}
       />
       <AddFromTemplate gate={gate} run={run} />
-      <p role="status" aria-live="polite" className="settings-status">
-        {message}
-      </p>
+      <WriteStatus {...{ message, verify }} verifyLabel="Verify to change this bundle" />
     </section>
   );
 }

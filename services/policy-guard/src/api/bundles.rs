@@ -33,6 +33,8 @@ const MAX_HOSTS: usize = 200;
 /// A failed bundle change: not this user's bundle, or a store error (a taken name is one).
 enum ChangeError {
     NotFound,
+    /// The change would write allowlist rows for all agents and the caller has no fresh step-up.
+    StepUpRequired,
     Store(sqlx::Error),
 }
 
@@ -45,6 +47,7 @@ impl From<sqlx::Error> for ChangeError {
 fn change_status(e: &ChangeError) -> Status {
     match e {
         ChangeError::NotFound => Status::not_found("bundle_not_found"),
+        ChangeError::StepUpRequired => Status::failed_precondition("step_up_required"),
         ChangeError::Store(e) if store::is_unique_violation(e) => {
             Status::already_exists("bundle_name_taken")
         }
@@ -131,9 +134,16 @@ async fn edit_in(
     id: &str,
     name: &str,
     hosts: &[String],
+    step_up: bool,
 ) -> Result<BundleDetail, ChangeError> {
     let mut tx = begin_change(d, user_id).await?;
     let before = load_in(&mut tx, id).await?;
+    // An allowed bundle's new hosts go on the all-agent allowlist at once: that needs the step-up
+    // turning the bundle on needs. Refuse before any write; the dropped transaction rolls back.
+    let adds_hosts = hosts.iter().any(|host| !before.hosts.contains(host));
+    if before.allowed && adds_hosts && !step_up {
+        return Err(ChangeError::StepUpRequired);
+    }
     store::update_bundle_in(&mut tx, id, name, hosts).await?;
     if before.allowed {
         let source = store::bundle_source(id);
@@ -163,7 +173,7 @@ pub async fn edit_destination_bundle(
     check_uuid(&req.id)?;
     let name = checked_name(&req.name)?;
     let hosts = checked_hosts(d, &req.hosts).await?;
-    let edited = edit_in(d, &actor.user_id, &req.id, name, &hosts).await;
+    let edited = edit_in(d, &actor.user_id, &req.id, name, &hosts, actor.step_up).await;
     edited.map(to_pb).map_err(|e| change_status(&e))
 }
 
@@ -215,12 +225,17 @@ async fn set_allowed_in(
     Ok(row)
 }
 
-/// Writes or takes back the allowlist rows for a bundle's hosts. A repeat writes nothing.
+/// Writes or takes back the allowlist rows for a bundle's hosts. A repeat writes nothing. Writing
+/// them (turning the bundle on) needs a step-up; taking them back does not.
 pub async fn set_destination_bundle_allowed(
     d: &Deps,
     req: SetDestinationBundleAllowedRequest,
 ) -> Result<DestinationBundle, Status> {
     let actor = authenticate(d, &req.user_oidc_token).await?;
+    // Same rule as skip-all, whether or not this repeats a state already on.
+    if req.allowed && !actor.step_up {
+        return Err(Status::failed_precondition("step_up_required"));
+    }
     check_uuid(&req.id)?;
     let set = set_allowed_in(d, &actor.user_id, &req.id, req.allowed).await;
     set.map(to_pb).map_err(|e| change_status(&e))

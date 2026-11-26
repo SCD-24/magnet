@@ -64,6 +64,8 @@ let base: string;
 
 const DEFAULTS: Row = { isolated: false, sharedEnabled: false, rootEnabled: false, version: 0 };
 const VM_ID = 'vm-1';
+/** A step-up at the fake clock's instant; root step-up refusals live in computer-settings-root. */
+const FRESH_STEP_UP = { acr: 'stepup', authTime: 1_700_000_000 };
 
 /** A fake Computer Runtime that owns the settings (compare-and-set on the version). */
 const computer = {
@@ -111,7 +113,7 @@ beforeAll(async () => {
       now: () => 1_700_000_000_000,
     };
     const path = new URL(req.url ?? '/', 'http://x').pathname;
-    void handleComputerSettings(deps, USER, path, req, res);
+    void handleComputerSettings(deps, { userId: USER, ...FRESH_STEP_UP }, path, req, res);
   });
   const listening = await listenEphemeral(server);
   base = listening.url;

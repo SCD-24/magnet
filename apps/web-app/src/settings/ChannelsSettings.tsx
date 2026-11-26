@@ -3,7 +3,7 @@ import type { Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { SettingsTarget } from '../settingsLink';
 import { Status } from '../AppNotices';
-import { GateSettings } from '../gate/GateSettings';
+import { GateSettings, type DestinationsResume } from '../gate/GateSettings';
 import { RetrievalSection } from '../knowledge/RetrievalSection';
 import { AboutSection } from './AboutSection';
 import { AgentBudgetDefaultSettings } from './AgentBudgetDefaultSettings';
@@ -30,6 +30,8 @@ export interface AccountSettingsProps {
   linkCode?: string;
   /** Back from a step-up that the skip-all switch asked for. */
   resumeSkipAll?: boolean;
+  /** Back from a step-up an allowlist add or a bundle asked for: which site or bundle. */
+  resumeDestinations?: DestinationsResume;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
   /** Id of a row to scroll to and highlight on open. */
@@ -48,7 +50,7 @@ export interface ChannelsSettingsProps extends Omit<AccountSettingsProps, 'row'>
  * @returns the page.
  */
 export function AccountSettings(props: AccountSettingsProps) {
-  const { api, stepUp, onUnauthorized, linkCode } = props;
+  const { api, stepUp, onUnauthorized, linkCode, resumeSkipAll, resumeDestinations } = props;
   const identities = useIdentities(api, onUnauthorized);
   const [providersRev, setProvidersRev] = useState(0);
   const onChanged = (ready?: boolean): void => {
@@ -68,7 +70,7 @@ export function AccountSettings(props: AccountSettingsProps) {
         onLinked={identities.reload}
       />
       <IdentitiesSection identities={identities} />
-      <GateSettings {...{ api, stepUp, onUnauthorized }} resumeSkipAll={props.resumeSkipAll} />
+      <GateSettings {...{ api, stepUp, onUnauthorized, resumeSkipAll, resumeDestinations }} />
     </SettingsPage>
   );
 }

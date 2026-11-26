@@ -113,7 +113,8 @@ pub async fn set_skip_all(d: &Deps, req: SetSkipAllRequest) -> Result<SetSkipAll
     })
 }
 
-/// Turns one agent's override on or off; the agent must be the user's.
+/// Turns one agent's override on or off; the agent must be the user's. Turning it on lifts the
+/// destination gate for that agent, so it needs the step-up skip-all needs; turning it off none.
 pub async fn set_agent_override(
     d: &Deps,
     req: SetAgentOverrideRequest,
@@ -122,6 +123,9 @@ pub async fn set_agent_override(
         return Err(Status::invalid_argument("agent_id_must_be_ulid"));
     }
     let actor = authenticate(d, &req.user_oidc_token).await?;
+    if req.enabled && !actor.step_up {
+        return Err(Status::failed_precondition("step_up_required"));
+    }
     let lookup = GetAgentPrincipalRequest {
         user_id: actor.user_id.clone(),
         agent_id: req.agent_id.clone(),

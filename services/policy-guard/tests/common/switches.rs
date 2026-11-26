@@ -9,7 +9,7 @@ use policy_guard::api::{get_gate_switches, set_agent_override, set_agent_skip_al
 use serde_json::Value;
 use tonic::Status;
 
-use super::gate::{Fixture, STEP_UP_TOKEN, TOKEN};
+use super::gate::{Fixture, STEP_UP_TOKEN};
 
 impl Fixture {
     pub async fn set_skip_all(&self, token: &str, enabled: bool) -> Result<bool, Status> {
@@ -56,10 +56,13 @@ impl Fixture {
         assert!(self.set_skip_all(STEP_UP_TOKEN, true).await.unwrap());
     }
 
-    /// The override of the fixture's agent on.
+    /// The override of the fixture's agent on, by the fixture user with a step-up.
     pub async fn override_on(&self) {
         let agent = self.seed.agent.clone();
-        assert!(self.set_override(TOKEN, &agent, true).await.unwrap());
+        assert!(self
+            .set_override(STEP_UP_TOKEN, &agent, true)
+            .await
+            .unwrap());
     }
 
     /// The skip-all of the fixture's agent on, by the fixture user with a step-up.

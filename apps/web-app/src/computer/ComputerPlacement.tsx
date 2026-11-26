@@ -4,7 +4,7 @@ import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
 import { AgentComputerExtras, type PlacementAside } from './AgentComputerExtras';
-import { ComputerRootOption } from './ComputerRootOption';
+import { ComputerRootOption, type RootStepUp } from './ComputerRootOption';
 import { ComputerSize } from './ComputerSize';
 import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnComputerNotice';
 import { useComputerRestart, useRestartRefresh, type RestartControl } from './useComputerRestart';
@@ -30,6 +30,8 @@ export interface ComputerPlacementProps {
   onUnauthorized: () => void;
   /** What follows the controls once the settings load, by the saved placement. */
   aside?: PlacementAside | undefined;
+  /** Turning root on may need a step-up; without it Verify is not offered. */
+  root?: RootStepUp | undefined;
 }
 
 /** States in which the computer runs or is starting, so a saved change waits for the next wake. */
@@ -91,6 +93,7 @@ interface FieldsProps {
   settings: ComputerSettingsControl;
   handle: string;
   agentId: string;
+  root?: RootStepUp | undefined;
 }
 
 const SHARED_HELP =
@@ -98,7 +101,7 @@ const SHARED_HELP =
 const OWN_HELP =
   'A separate computer for sensitive work. Wakes on its own, so starting can take a little longer.';
 
-function SharedFilesOption({ settings, handle }: Omit<FieldsProps, 'agentId'>) {
+function SharedFilesOption({ settings, handle }: Pick<FieldsProps, 'settings' | 'handle'>) {
   return (
     <Option
       type="checkbox"
@@ -111,7 +114,7 @@ function SharedFilesOption({ settings, handle }: Omit<FieldsProps, 'agentId'>) {
   );
 }
 
-function Fields({ settings, handle, agentId }: FieldsProps) {
+function Fields({ settings, handle, agentId, root }: FieldsProps) {
   const { draft, edit, saving } = settings;
   const radio = { type: 'radio', name: `computer-placement-${agentId}`, disabled: saving } as const;
   return (
@@ -132,7 +135,7 @@ function Fields({ settings, handle, agentId }: FieldsProps) {
       />
       {draft.isolated && <SharedFilesOption settings={settings} handle={handle} />}
       {draft.isolated && <ComputerSize settings={settings} />}
-      <ComputerRootOption settings={settings} />
+      <ComputerRootOption settings={settings} root={root} />
     </div>
   );
 }
@@ -264,7 +267,7 @@ interface FormProps extends FieldsProps {
   restart: RestartControl;
 }
 
-function PlacementForm({ settings, handle, agentId, state, owned, restart }: FormProps) {
+function PlacementForm({ settings, handle, agentId, root, state, owned, restart }: FormProps) {
   const { dirty, saving } = settings;
   const formRef = useRef<HTMLFormElement>(null);
   useKeepFocus(formRef, dirty, saving);
@@ -280,7 +283,7 @@ function PlacementForm({ settings, handle, agentId, state, owned, restart }: For
       data-dirty={dirty}
       data-testid="placement-form"
     >
-      <Group settings={settings} handle={handle} agentId={agentId} />
+      <Group settings={settings} handle={handle} agentId={agentId} root={root} />
       <SaveError settings={settings} />
       <SaveActions settings={settings} />
       <PlacementStatus {...{ settings, handle, state, owned, restart }} />
@@ -329,6 +332,7 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
         state={computerState}
         owned={owned}
         restart={restart}
+        root={props.root}
       />
       {settings.phase === 'ready' && (
         <AgentComputerExtras settings={settings} restart={restart} aside={props.aside} />

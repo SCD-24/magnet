@@ -1,8 +1,16 @@
 import { useEffect, useId, useState, type ChangeEvent } from 'react';
+import type { StepUpState } from '../auth';
 import type { OutboundTool } from '../gateApi';
 import { useGate } from './GateContext';
-import { gateErrorText, isUnauthorized } from './gateErrors';
+import {
+  gateErrorText,
+  isUnauthorized,
+  needsStepUp,
+  STEP_UP_TEXT,
+  VERIFIED_TEXT,
+} from './gateErrors';
 import { OutboundToolList } from './OutboundToolList';
+import { WriteStatus } from './WriteStatus';
 
 const LABEL = 'May act on web content without asking';
 const HELP = 'Other approvals still apply, such as writes based on web content and spend limits.';
@@ -10,7 +18,11 @@ const HELP = 'Other approvals still apply, such as writes based on web content a
 /** Props of ReachOutsideSection. */
 export interface ReachOutsideSectionProps {
   agentId: string;
+  /** Turning the override on may need a step-up; turning it off never does. */
+  stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
+  /** Back from the step-up this switch asked for: it says so, and the user ticks it again. */
+  resumed?: boolean;
 }
 
 /** The agent's outbound tools while the gate enforces; none when they cannot be read. */
@@ -35,33 +47,44 @@ function useAgentTools(agentId: string): OutboundTool[] {
   return active ? tools : [];
 }
 
-/** Writes the override and reads the switches again; keeps the sentence for a failure. */
-function useOverrideChange(agentId: string, onUnauthorized: () => void) {
+/**
+ * Writes the override and reads the switches again; keeps the sentence for a failure, and offers
+ * the step-up redirect when turning it on needs one.
+ */
+function useOverrideChange(props: ReachOutsideSectionProps) {
+  const { agentId, onUnauthorized } = props;
   const { gate, reload } = useGate();
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(props.resumed ? VERIFIED_TEXT : '');
+  const [verifying, setVerifying] = useState(false);
   const change = (enabled: boolean): void => {
     setMessage('');
+    setVerifying(false);
     gate
       ?.setOverride(agentId, enabled)
       .then(() => reload())
       .catch((error: unknown) => {
-        if (isUnauthorized(error)) onUnauthorized();
-        else setMessage(gateErrorText(error));
+        if (isUnauthorized(error)) return onUnauthorized();
+        setVerifying(needsStepUp(error));
+        setMessage(needsStepUp(error) ? STEP_UP_TEXT : gateErrorText(error));
       });
   };
-  return { message, change };
+  const verify = (): void => {
+    void props.stepUp({ approvalId: '', agentId, overrideAgentId: agentId });
+  };
+  return { message, change, verify: verifying ? verify : undefined };
 }
 
 /**
  * The agent's outside reach and its override, in the agent panel. Hidden for an agent with no
  * outbound tools. The override lifts only the destination gate, which the help line says.
- * @param props - the agent and the unauthorized handler.
+ * @param props - the agent, step-up trigger, unauthorized handler and whether a step-up returned.
  * @returns the section, or nothing.
  */
-export function ReachOutsideSection({ agentId, onUnauthorized }: ReachOutsideSectionProps) {
+export function ReachOutsideSection(props: ReachOutsideSectionProps) {
+  const { agentId } = props;
   const { status } = useGate();
   const tools = useAgentTools(agentId);
-  const { message, change } = useOverrideChange(agentId, onUnauthorized);
+  const { message, change, verify } = useOverrideChange(props);
   const id = useId();
   if (tools.length === 0) return null;
   const checked = status.overrideAgentIds.includes(agentId);
@@ -77,9 +100,7 @@ export function ReachOutsideSection({ agentId, onUnauthorized }: ReachOutsideSec
       <p id={`${id}-help`} className="settings-help">
         {HELP}
       </p>
-      <p role="status" aria-live="polite" className="settings-status">
-        {message}
-      </p>
+      <WriteStatus {...{ message, verify }} verifyLabel="Verify to let it act on web content" />
     </section>
   );
 }

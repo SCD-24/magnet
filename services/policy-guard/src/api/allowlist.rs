@@ -97,13 +97,19 @@ async fn store_entry(
     Ok(row)
 }
 
-/// Allows one exact host. A repeat answers the existing entry and writes nothing.
+/// Allows one exact host. A repeat answers the existing entry and writes nothing. An entry for
+/// all agents (empty `agent_id`) needs a step-up.
 pub async fn add_destination_allow(
     d: &Deps,
     req: AddDestinationAllowRequest,
 ) -> Result<DestinationAllow, Status> {
     let actor = authenticate(d, &req.user_oidc_token).await?;
     let agent_id = checked_scope(d, &actor.user_id, &req.agent_id).await?;
+    // An entry for all agents lifts the gate for every agent, so it needs the step-up skip-all
+    // needs; an entry for one of the user's agents stays free.
+    if agent_id.is_none() && !actor.step_up {
+        return Err(Status::failed_precondition("step_up_required"));
+    }
     let host = exact_host(d, &req.host).await?;
     let row = store_entry(d, &actor.user_id, agent_id, &host).await;
     Ok(to_pb(row.map_err(|e| store_err(&e))?))

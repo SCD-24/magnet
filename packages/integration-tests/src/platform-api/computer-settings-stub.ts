@@ -1,5 +1,8 @@
 /** Shapes shared by the computer settings harness and its recording Computer Runtime stub. */
 
+import type { Verifier } from '../../../../services/platform-api/src/routes.js';
+import { stubVerifier } from '../../../../services/platform-api/src/test-helpers.js';
+
 /** The Computer RPCs the stub implements (and can be told to fail). */
 export type ComputerRpc =
   | 'getComputerSettings'
@@ -47,6 +50,21 @@ export const ALLOWED: Record<ComputerRpc, string[]> = {
   getControl: IDS,
   openStream: [...IDS, 'data'],
   getSharedComputer: ['userId'],
+};
+
+/** Token suffix that makes {@link stepUpVerifier} add a step-up: `good-u~stepup~<auth_time>`. */
+export const STEP_UP_SUFFIX = '~stepup~';
+
+/**
+ * The stub verifier, plus `acr: 'stepup'` and the given `auth_time` for a token carrying
+ * {@link STEP_UP_SUFFIX}. A plain `good-<name>` token has neither claim.
+ */
+export const stepUpVerifier: Verifier = {
+  async verify(input) {
+    const [token = '', authTime] = (input ?? '').split(STEP_UP_SUFFIX);
+    const id = await stubVerifier.verify(token);
+    return authTime === undefined ? id : { ...id, acr: 'stepup', authTime: Number(authTime) };
+  },
 };
 
 /** The message without protobuf bookkeeping, as a plain record. */

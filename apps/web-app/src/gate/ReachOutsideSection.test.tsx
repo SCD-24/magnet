@@ -6,7 +6,10 @@ import { ReachOutsideSection } from './ReachOutsideSection';
 const LABEL = 'May act on web content without asking';
 
 async function show(gate: ReturnType<typeof fakeGate>, agentId = AGENT) {
-  render(withGate(gate, <ReachOutsideSection agentId={agentId} onUnauthorized={jest.fn()} />));
+  const section = (
+    <ReachOutsideSection agentId={agentId} stepUp={jest.fn()} onUnauthorized={jest.fn()} />
+  );
+  render(withGate(gate, section));
   await act(async () => undefined);
   return gate;
 }

@@ -15,6 +15,8 @@ export interface Caller {
   username: string;
   defaultAgentId: string;
   acr?: string | undefined;
+  /** Token `auth_time` claim, epoch seconds: when the user last authenticated. */
+  authTime?: number | undefined;
   /** Token `email` claim; trusted only together with `emailVerified`. */
   email?: string | undefined;
   emailVerified: boolean;
@@ -42,7 +44,7 @@ export async function authenticate(deps: AuthDeps, req: IncomingMessage): Promis
   const { userId, username, defaultAgentId } = user;
   if (isSystemUserId(userId)) throw new AuthError('invalid', 'system user id');
   return {
-    ...{ userId, username, defaultAgentId, acr: id.acr },
+    ...{ userId, username, defaultAgentId, acr: id.acr, authTime: id.authTime },
     email: id.email,
     emailVerified: id.emailVerified,
   };

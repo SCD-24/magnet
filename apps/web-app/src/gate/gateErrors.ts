@@ -22,5 +22,19 @@ export function gateErrorText(error: unknown): string {
   return (error instanceof ApiError && TEXT[error.reason]) || FAILED;
 }
 
+/** Asked when a change needs a fresh sign-in before the backend accepts it. */
+export const STEP_UP_TEXT = "Confirm it's you to turn this on.";
+/** Shown back from the step-up: the change is not made for the user, they make it again. */
+export const VERIFIED_TEXT = 'Verified. You can turn it on now.';
+
+/**
+ * Whether a failed call asks for a step-up (403 `step_up_required`).
+ * @param error - what the call threw.
+ * @returns true when the user must verify first.
+ */
+export function needsStepUp(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'step_up_required';
+}
+
 /** Whether a failed call means the session is gone; re-exported from the api module. */
 export { isUnauthorized } from '../api';

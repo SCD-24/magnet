@@ -197,7 +197,7 @@ async fn another_users_agent_and_a_bad_agent_id_are_refused() {
     not_owned.lock().unwrap().insert(foreign.clone());
     let set = |agent_id: String| {
         let req = SetAgentOverrideRequest {
-            user_oidc_token: TOKEN.into(),
+            user_oidc_token: STEP_UP_TOKEN.into(),
             agent_id,
             enabled: true,
         };
@@ -237,7 +237,7 @@ async fn both_switches_read_off_until_set_and_the_read_names_the_agents() {
     assert_eq!(none.override_agent_ids.len(), 0);
     f.override_on().await;
     let sibling = f.seed.sibling().await.agent;
-    assert!(f.set_override(TOKEN, &sibling, true).await.unwrap());
+    assert!(f.set_override(STEP_UP_TOKEN, &sibling, true).await.unwrap());
     assert!(!f.set_override(TOKEN, &sibling, false).await.unwrap());
     let on = f.switches(TOKEN).await.unwrap();
     assert_eq!(on.override_agent_ids, std::slice::from_ref(&f.seed.agent));
@@ -369,6 +369,25 @@ async fn another_users_agent_and_a_bad_agent_id_are_refused_for_an_agent_skip_al
     assert_status(&err, Code::NotFound, "agent_not_found");
     let err = set("not-a-ulid".into()).await.unwrap_err();
     assert_status(&err, Code::InvalidArgument, "agent_id_must_be_ulid");
+}
+
+#[tokio::test]
+async fn an_override_on_needs_a_step_up_and_off_does_not() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let agent = f.seed.agent.clone();
+    let err = f.set_override(TOKEN, &agent, true).await.unwrap_err();
+    assert_status(&err, Code::FailedPrecondition, "step_up_required");
+    assert_eq!(f.switches(TOKEN).await.unwrap().override_agent_ids.len(), 0);
+    assert_eq!(f.seed.count_rows("policy.agent_gate_override").await, 0);
+    assert_eq!(f.switch_events(EVENT_OVERRIDE).await.len(), 0);
+    f.override_on().await;
+    let on = f.switches(TOKEN).await.unwrap();
+    assert_eq!(on.override_agent_ids, std::slice::from_ref(&agent));
+    assert!(!f.set_override(TOKEN, &agent, false).await.unwrap());
+    assert_eq!(f.switches(TOKEN).await.unwrap().override_agent_ids.len(), 0);
+    f.seed.cleanup().await;
 }
 
 #[tokio::test]

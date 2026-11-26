@@ -18,13 +18,23 @@ use serde_json::Value;
 use tonic::transport::Channel;
 use tonic::Status;
 
-use super::gate::{Fixture, TOKEN};
+use super::gate::{Fixture, STEP_UP_TOKEN, TOKEN};
 use super::new_id;
 
 impl Fixture {
+    /// An entry added with a step-up, which an all-agent entry (empty `agent`) needs.
     pub async fn allow(&self, agent: &str, host: &str) -> Result<DestinationAllow, Status> {
+        self.allow_as(STEP_UP_TOKEN, agent, host).await
+    }
+
+    pub async fn allow_as(
+        &self,
+        token: &str,
+        agent: &str,
+        host: &str,
+    ) -> Result<DestinationAllow, Status> {
         let req = AddDestinationAllowRequest {
-            user_oidc_token: TOKEN.into(),
+            user_oidc_token: token.into(),
             agent_id: agent.into(),
             host: host.into(),
         };
@@ -62,14 +72,25 @@ impl Fixture {
         add_destination_bundle(&self.h.deps, req).await
     }
 
+    /// An edit with a step-up, which an allowed bundle gaining a host needs.
     pub async fn edit_bundle(
         &self,
         id: &str,
         name: &str,
         hosts: &[&str],
     ) -> Result<DestinationBundle, Status> {
+        self.edit_bundle_as(STEP_UP_TOKEN, id, name, hosts).await
+    }
+
+    pub async fn edit_bundle_as(
+        &self,
+        token: &str,
+        id: &str,
+        name: &str,
+        hosts: &[&str],
+    ) -> Result<DestinationBundle, Status> {
         let req = EditDestinationBundleRequest {
-            user_oidc_token: TOKEN.into(),
+            user_oidc_token: token.into(),
             id: id.into(),
             name: name.into(),
             hosts: hosts.iter().map(|h| (*h).to_string()).collect(),
@@ -95,13 +116,23 @@ impl Fixture {
             .map(|_| ())
     }
 
+    /// Turns a bundle on or off with a step-up, which turning it on needs.
     pub async fn set_bundle_allowed(
         &self,
         id: &str,
         allowed: bool,
     ) -> Result<DestinationBundle, Status> {
+        self.set_bundle_allowed_as(STEP_UP_TOKEN, id, allowed).await
+    }
+
+    pub async fn set_bundle_allowed_as(
+        &self,
+        token: &str,
+        id: &str,
+        allowed: bool,
+    ) -> Result<DestinationBundle, Status> {
         let req = SetDestinationBundleAllowedRequest {
-            user_oidc_token: TOKEN.into(),
+            user_oidc_token: token.into(),
             id: id.into(),
             allowed,
         };

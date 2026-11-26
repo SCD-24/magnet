@@ -15,7 +15,11 @@ import type { ComputerSettingsHarness } from './computer-settings-harness.js';
 const databaseUrl = process.env['DATABASE_URL'];
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
+/** Step-up ages in seconds: well inside and just past the 300 s window. */
+const FRESH = 5;
+const STALE = 301;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
@@ -146,11 +150,12 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
 
   it('PUT sets root_enabled, keeps it when omitted and GET reads it back', async () => {
     const body = { isolated: true, shared_enabled: false };
-    const on = await h.putSettings('u', h.agentU1, {
-      ...body,
-      expected_version: 0,
-      root_enabled: true,
-    });
+    const on = await h.putSettings(
+      'u',
+      h.agentU1,
+      { ...body, expected_version: 0, root_enabled: true },
+      FRESH,
+    );
     expect(await on.json()).toMatchObject({ root_enabled: true, version: 1 });
     const kept = await h.putSettings('u', h.agentU1, { ...body, expected_version: 1 });
     expect(await kept.json()).toMatchObject({ root_enabled: true, version: 2 });
@@ -158,6 +163,45 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     expect(await read.json()).toMatchObject({ root_enabled: true, version: 2 });
     const bad = { ...body, expected_version: 2, root_enabled: 'yes' };
     expect((await h.putSettings('u', h.agentU1, bad)).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  describe('turning root on needs a fresh step-up', () => {
+    const body = { isolated: true, shared_enabled: false };
+    const rootOn = (version: number, stepUpAge?: number) =>
+      h.putSettings(
+        'u',
+        h.agentU1,
+        { ...body, expected_version: version, root_enabled: true },
+        stepUpAge,
+      );
+    const updates = () => h.calls.filter((c) => c.rpc === 'updateComputerSettings');
+
+    it('refuses false -> true with a plain token: 403 and no update reaches the runtime', async () => {
+      const res = await rootOn(0);
+      expect(res.status).toBe(HTTP_FORBIDDEN);
+      expect(((await res.json()) as ErrorBody).code).toBe('step_up_required');
+      expect(updates()).toEqual([]);
+      expect(await (await h.getSettings('u', h.agentU1)).json()).toEqual(expected(false, false, 0));
+    });
+
+    it('refuses a stale step-up with 403 and accepts a fresh one', async () => {
+      expect((await rootOn(0, STALE)).status).toBe(HTTP_FORBIDDEN);
+      expect(updates()).toEqual([]);
+      const ok = await rootOn(0, FRESH);
+      expect(ok.status).toBe(HTTP_OK);
+      expect(await ok.json()).toMatchObject({ root_enabled: true, version: 1 });
+      expect(updates()).toHaveLength(1);
+    });
+
+    it('lets true -> true, true -> false and size-only PUTs through with a plain token', async () => {
+      expect((await rootOn(0, FRESH)).status).toBe(HTTP_OK);
+      expect((await rootOn(1)).status).toBe(HTTP_OK);
+      const off = { ...body, expected_version: 2, root_enabled: false };
+      expect((await h.putSettings('u', h.agentU1, off)).status).toBe(HTTP_OK);
+      const size = { ...body, expected_version: 3, vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
+      expect((await h.putSettings('u', h.agentU1, size)).status).toBe(HTTP_OK);
+      expect(updates().map((c) => c.req['rootEnabled'])).toEqual([true, true, false, false]);
+    });
   });
 
   it('POST restart forwards the confirmation, false when missing, and never a size', async () => {

@@ -223,7 +223,13 @@ function ModelStatus(props: ChatPanelProps) {
 function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   return (
     <>
-      <ReachOutsideSection agentId={agent.id} onUnauthorized={onUnauthorized} />
+      <ReachOutsideSection
+        key={`reach:${agent.id}`}
+        agentId={agent.id}
+        stepUp={stepUp}
+        onUnauthorized={onUnauthorized}
+        resumed={resume?.overrideAgentId === agent.id}
+      />
       <AgentSkipAllSection
         key={agent.id}
         agentId={agent.id}
@@ -302,6 +308,8 @@ function ComputerTab(props: ChatPanelProps) {
       stream={props.stream}
       active={panel.tab === 'computer'}
       onUnauthorized={props.onUnauthorized}
+      stepUp={props.stepUp}
+      resumedRoot={props.resume?.rootAgentId === agent.id}
       onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
       onOpenComputer={thenClose(panel.close, props.onOpenComputer)}
     />

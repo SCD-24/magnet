@@ -26,6 +26,14 @@ export interface StepUpState {
   skipAll?: boolean;
   /** Agent whose skip-all switch started the redirect; its chat opens, and its question again. */
   skipAllAgentId?: string;
+  /** Agent whose "act on web content" override started the redirect; its note says verified. */
+  overrideAgentId?: string;
+  /** Site an all-agent allowlist add was for; the add form is filled with it again. */
+  allowHost?: string;
+  /** Bundle whose allow (or edit) started the redirect; the bundles section says verified. */
+  bundleId?: string;
+  /** Agent whose Allow root save started the redirect; its root switch says verified. */
+  rootAgentId?: string;
 }
 
 /** Settings for the OIDC client. */

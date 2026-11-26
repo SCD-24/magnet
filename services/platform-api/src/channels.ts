@@ -18,6 +18,30 @@ export function hasStepUp(acr: string | undefined): boolean {
   return acr === STEP_UP_ACR;
 }
 
+/** Seconds a step-up stays fresh; mirrors policy-guard's `STEP_UP_MAX_AGE_SECS` default. */
+export const STEP_UP_MAX_AGE_SECS = 300;
+/** Clock skew tolerated for an `auth_time` in the future, in seconds. */
+export const STEP_UP_MAX_SKEW_SECS = 60;
+
+/**
+ * Whether the caller stepped up recently: `acr` is the step-up value and `auth_time` is at most
+ * `maxAgeSec` old (and no more than {@link STEP_UP_MAX_SKEW_SECS} in the future). Pure.
+ * @param caller - the caller's `acr` and `auth_time` claims.
+ * @param nowSec - current time, epoch seconds.
+ * @param maxAgeSec - longest accepted age of the step-up, in seconds.
+ */
+export function hasFreshStepUp(
+  caller: { acr?: string | undefined; authTime?: number | undefined },
+  nowSec: number,
+  maxAgeSec = STEP_UP_MAX_AGE_SECS,
+): boolean {
+  if (!hasStepUp(caller.acr)) return false;
+  const at = caller.authTime;
+  if (at === undefined || !Number.isFinite(at) || !Number.isFinite(nowSec)) return false;
+  const age = nowSec - at;
+  return age <= maxAgeSec && age >= -STEP_UP_MAX_SKEW_SECS;
+}
+
 /** Dependencies of the channel endpoints. */
 export interface ChannelsDeps {
   /** Registry ChannelLinks client; absent when REGISTRY_MTLS_URL is unset (routes answer 503). */

@@ -264,7 +264,7 @@ function dispatchFeature(
     return handleComputerControl(withLiveView(deps), c.userId, req, path, res);
   }
   if (isComputerSettingsRoute(req.method, path)) {
-    return handleComputerSettings(deps, c.userId, path, req, res);
+    return handleComputerSettings(deps, c, path, req, res);
   }
   if (isComputerRoute(req.method, path)) return dispatchComputer(deps, c.userId, req, path, res);
   if (isRoomRoute(req.method, path)) return handleRooms(deps, c, req, path, q, res);

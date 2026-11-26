@@ -16,9 +16,11 @@ import { VmState } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type { z } from 'zod';
+import { hasFreshStepUp } from './channels.js';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
+import type { Caller } from './route-auth.js';
 
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
@@ -29,11 +31,13 @@ export const COMPUTER_RESTART_PATH = /^\/v1\/agents\/([^/]+)\/computer\/restart$
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
+const MS_PER_SEC = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 /**
@@ -155,13 +159,39 @@ function updateOf(ids: Ids, input: PutComputerSettings, size: Carried) {
   };
 }
 
+/**
+ * Whether a save without a fresh step-up may go on; answers 403 `step_up_required` or 409 when not.
+ * Turning root on needs a step-up unless the stored settings, at the version the body expects,
+ * already have it on; the runtime's compare-and-set then keeps the write to exactly that state.
+ * A failed read throws, so nothing is written (fail closed).
+ */
+async function mayRaiseRoot(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  input: PutComputerSettings,
+  res: ServerResponse,
+): Promise<boolean> {
+  if (input.root_enabled !== true) return true;
+  const stored = toSettings(await computer.getComputerSettings(ids, RPC));
+  if (!stored.root_enabled) {
+    sendError(res, HTTP_FORBIDDEN, 'step_up_required', 'step-up required');
+    return false;
+  }
+  if (stored.version === input.expected_version) return true;
+  const message = 'the settings changed; reload them';
+  sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings: stored });
+  return false;
+}
+
 /** Save through the runtime; a stale version answers 409 with the settings now stored. */
 async function save(
   computer: Client<typeof Computer>,
   ids: Ids,
   input: PutComputerSettings,
+  stepUp: boolean,
   res: ServerResponse,
 ): Promise<void> {
+  if (!stepUp && !(await mayRaiseRoot(computer, ids, input, res))) return;
   const size = await carriedOf(computer, ids, input);
   try {
     const saved = await computer.updateComputerSettings(updateOf(ids, input, size), RPC);
@@ -175,11 +205,12 @@ async function save(
 async function put(
   computer: Client<typeof Computer>,
   ids: Ids,
+  stepUp: boolean,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
   const input = await parsePut(req, res);
-  if (input !== undefined) await save(computer, ids, input, res);
+  if (input !== undefined) await save(computer, ids, input, stepUp, res);
 }
 
 async function readSettings(
@@ -279,22 +310,42 @@ async function restart(
   }
 }
 
+/** Restart on POST, save on PUT (`stepUp`: the caller holds a fresh step-up), else read. */
+async function route(
+  computer: Client<typeof Computer>,
+  ids: Ids,
+  stepUp: boolean,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method === 'POST') return restart(computer, ids, req, res);
+  if (req.method === 'PUT') return put(computer, ids, stepUp, req, res);
+  sendJson(res, HTTP_OK, await readSettings(computer, ids));
+}
+
+/** Whether the caller holds a fresh step-up at the deps' clock. */
+function freshStepUp(deps: ComputerDeps, caller: Pick<Caller, 'acr' | 'authTime'>): boolean {
+  return hasFreshStepUp(caller, Math.floor((deps.now ?? Date.now)() / MS_PER_SEC));
+}
+
 /**
  * Handle `GET` and `PUT /v1/agents/:id/computer/settings` and `POST /v1/agents/:id/computer/restart` by proxying to the Computer Runtime,
  * which owns the settings: whether the agent works in the user's shared VM (the default) or in an
  * isolated VM of its own, and whether an isolated VM gets the shared folder. A change applies the
  * next time the computer wakes (a size, when it restarts); a stale `expected_version` is refused
- * with 409 `version_conflict`. A restart is refused with 409 and the runtime's code.
+ * with 409 `version_conflict`. A restart is refused with 409 and the runtime's code. Turning root
+ * on (stored off, body `root_enabled: true`) needs a step-up at most 300 s old, else 403
+ * `step_up_required` and nothing reaches the runtime's update.
  * Anyone but the agent's owner gets the same 404 as for a missing agent.
  * @param deps - registry and Computer Runtime clients.
- * @param userId - authenticated caller.
+ * @param caller - authenticated caller: user id and the step-up claims `acr` and `auth_time`.
  * @param path - request path.
  * @param req - request (a PUT carries the JSON body).
  * @param res - response.
  */
 export async function handleComputerSettings(
   deps: ComputerDeps,
-  userId: string,
+  { userId, ...claims }: Pick<Caller, 'userId' | 'acr' | 'authTime'>,
   path: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -310,9 +361,7 @@ export async function handleComputerSettings(
   }
   if (!answerOwnership(await checkOwnership(deps.agents, userId, agentId), res)) return;
   try {
-    if (req.method === 'POST') return await restart(computer, { userId, agentId }, req, res);
-    if (req.method === 'PUT') return await put(computer, { userId, agentId }, req, res);
-    sendJson(res, HTTP_OK, await readSettings(computer, { userId, agentId }));
+    await route(computer, { userId, agentId }, freshStepUp(deps, claims), req, res);
   } catch (err) {
     failSettings(err, res);
   }

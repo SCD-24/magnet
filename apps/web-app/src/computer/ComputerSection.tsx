@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { StepUpState } from '../auth';
 import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
@@ -32,6 +33,10 @@ export interface ComputerSectionProps {
   handle?: string;
   /** Tools API; without it the "use its computer" switch is not shown. */
   tools?: ComputerToolSwitchProps['api'];
+  /** Turning root on may need a step-up; without it the root switch offers no Verify. */
+  stepUp?: (state: StepUpState) => Promise<void>;
+  /** Back from the step-up the root switch of this agent asked for. */
+  resumedRoot?: boolean;
 }
 
 const END_TEXT: Record<LiveEnd, string> = {
@@ -259,7 +264,9 @@ function Placement({
   const aside = computerPageAside({ ...common, onOpenComputer: body.onOpenComputer });
   const status = session.control.status;
   const polled = { status, refreshStatus: session.refresh, computerState: status?.state };
-  return <ComputerPlacement {...common} {...{ handle, onRestarted, aside }} {...polled} />;
+  const { stepUp, agentId, resumedRoot } = body;
+  const root = stepUp && { agentId, stepUp, resumed: resumedRoot === true };
+  return <ComputerPlacement {...common} {...{ handle, onRestarted, aside, root }} {...polled} />;
 }
 
 function canTakeOver({ control, live }: ComputerSession): boolean {

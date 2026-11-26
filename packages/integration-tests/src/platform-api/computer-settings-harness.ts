@@ -35,7 +35,8 @@ import {
 } from '../../../../services/platform-api/src/test-helpers.js';
 
 import type { ComputerRpc, Settings } from './computer-settings-stub.js';
-import { ALLOWED, plain, STUB_LIMITS } from './computer-settings-stub.js';
+import { ALLOWED, plain, STEP_UP_SUFFIX, STUB_LIMITS } from './computer-settings-stub.js';
+import { stepUpVerifier } from './computer-settings-stub.js';
 
 /** Which of the two seeded users makes a request: `u` owns the agents, `v` is a stranger. */
 export type Caller = 'u' | 'v';
@@ -86,8 +87,8 @@ export interface ComputerSettingsHarness {
   /** Fields of recorded requests that go beyond what each RPC may carry from a caller. */
   unexpectedFields(): string[];
   getSettings(user: Caller, agentId: string): Promise<Response>;
-  /** PUT settings; a string body is sent as is, anything else as JSON. */
-  putSettings(user: Caller, agentId: string, body: unknown): Promise<Response>;
+  /** PUT settings; a string body as is, else JSON. `stepUpAge`: a step-up that many seconds old. */
+  putSettings(user: Caller, agentId: string, body: unknown, stepUpAge?: number): Promise<Response>;
   /** POST a restart; a string body is sent as is, anything else as JSON, none sends no body. */
   restart(user: Caller, agentId: string, body?: unknown): Promise<Response>;
   /** POST a view ticket. */
@@ -306,7 +307,7 @@ export async function startComputerSettingsHarness(
     host: '127.0.0.1',
     logger,
     handler: createRoutes({
-      ...{ verifier: stubVerifier, userDirectory, agents, computer },
+      ...{ verifier: stepUpVerifier, userDirectory, agents, computer },
       computerTicketSecret: TICKET_SECRET,
       pool: apiPool,
       webOrigin: 'https://app.example',
@@ -316,7 +317,7 @@ export async function startComputerSettingsHarness(
   const base = `http://127.0.0.1:${server.port}`;
   const owners: Record<Caller, string> = { u: userU, v: userV };
 
-  const send = (method: string, path: string, who: Caller, body?: unknown): Promise<Response> =>
+  const send = (method: string, path: string, who: string, body?: unknown): Promise<Response> =>
     fetch(`${base}${path}`, {
       method,
       headers: { authorization: `Bearer good-${who}`, 'content-type': 'application/json' },
@@ -354,8 +355,11 @@ export async function startComputerSettingsHarness(
           .map((k) => `${c.rpc}.${k}`),
       ),
     getSettings: (user, agentId) => send('GET', `/v1/agents/${agentId}/computer/settings`, user),
-    putSettings: (user, agentId, body) =>
-      send('PUT', `/v1/agents/${agentId}/computer/settings`, user, body),
+    putSettings: (user, agentId, body, stepUpAge) => {
+      const at = Math.floor(Date.now() / 1000) - (stepUpAge ?? 0);
+      const who = stepUpAge === undefined ? user : `${user}${STEP_UP_SUFFIX}${at}`;
+      return send('PUT', `/v1/agents/${agentId}/computer/settings`, who, body);
+    },
     restart: (user, agentId, body) =>
       send('POST', `/v1/agents/${agentId}/computer/restart`, user, body),
     ticket: (user, agentId) => send('POST', `/v1/agents/${agentId}/computer/view-ticket`, user),

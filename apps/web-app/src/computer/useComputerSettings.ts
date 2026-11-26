@@ -37,6 +37,8 @@ interface State {
   conflicted: boolean;
   /** The size code the server refused the last save with, until the next edit or save. */
   sizeRefusal: string | null;
+  /** The last save turned root on and the backend asked for a step-up first. */
+  stepUpRequired: boolean;
 }
 
 type Action =
@@ -49,6 +51,7 @@ type Action =
   | { type: 'saving' }
   | { type: 'saved'; settings: ComputerSettings }
   | { type: 'saveFailed' }
+  | { type: 'stepUpRequired' }
   | { type: 'sizeRefused'; code: string }
   | { type: 'conflict'; settings: ComputerSettings };
 
@@ -68,6 +71,7 @@ const INITIAL: State = {
   justSaved: false,
   conflicted: false,
   sizeRefusal: null,
+  stepUpRequired: false,
 };
 
 function draftOf(settings: ComputerSettings): PlacementDraft {
@@ -91,6 +95,7 @@ function adopt(state: State, settings: ComputerSettings): State {
     justSaved: false,
     conflicted: false,
     sizeRefusal: null,
+    stepUpRequired: false,
   };
 }
 
@@ -120,7 +125,7 @@ function holdsDraft(state: State): boolean {
   return state.phase === 'ready' && (state.saving || isDirty(state));
 }
 
-const CLEAR_FAILURE = { saveFailed: false, sizeRefusal: null };
+const CLEAR_FAILURE = { saveFailed: false, sizeRefusal: null, stepUpRequired: false };
 
 function reduceSave(state: State, action: Action): State {
   switch (action.type) {
@@ -133,6 +138,8 @@ function reduceSave(state: State, action: Action): State {
       };
     case 'saveFailed':
       return { ...state, saving: false, saveFailed: true };
+    case 'stepUpRequired':
+      return { ...state, saving: false, stepUpRequired: true };
     case 'sizeRefused':
       return { ...state, saving: false, sizeRefusal: action.code };
     case 'conflict':
@@ -201,6 +208,8 @@ export interface ComputerSettingsControl {
   conflicted: boolean;
   /** The size code the server refused the last save with (such as `size_above_cap`), or null. */
   sizeRefusal: string | null;
+  /** The last save turned root on and needs a step-up; the draft stays for after it. */
+  stepUpRequired: boolean;
   /** True when the draft size is outside the allowed range, so Save is blocked. */
   invalid: boolean;
   /** True right after a successful save, until the next edit. */
@@ -284,6 +293,10 @@ function saveBody(state: State & { saved: ComputerSettings }) {
   };
 }
 
+function isStepUp(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'step_up_required';
+}
+
 function isSizeRefusal(error: unknown): error is ApiError {
   return (
     error instanceof ApiError &&
@@ -306,6 +319,7 @@ function useSave(dispatch: Dispatch, latest: Latest) {
         const stored = conflictSettings(error);
         if (stored) dispatch({ type: 'conflict', settings: stored });
         else if (isSizeRefusal(error)) dispatch({ type: 'sizeRefused', code: error.reason });
+        else if (isStepUp(error)) dispatch({ type: 'stepUpRequired' });
         else dispatch({ type: 'saveFailed' });
       });
   }, [dispatch, latest]);
@@ -339,6 +353,7 @@ function derive(state: State) {
     conflicted: state.conflicted,
     justSaved: state.justSaved,
     sizeRefusal: state.sizeRefusal,
+    stepUpRequired: state.stepUpRequired,
     invalid: isInvalid(state),
   };
 }

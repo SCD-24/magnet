@@ -1,26 +1,47 @@
 import { useState } from 'react';
-import { gateErrorText, isUnauthorized } from './gateErrors';
+import { gateErrorText, isUnauthorized, needsStepUp, STEP_UP_TEXT } from './gateErrors';
+
+type Verify = (() => void) | undefined;
+
+/** The sentence and the pending step-up, and how a failure sets them. */
+function useWriteState(onUnauthorized: () => void, initial: string) {
+  const [message, setMessage] = useState(initial);
+  const [verify, setVerify] = useState<Verify>(undefined);
+  const fail = (error: unknown, onVerify: Verify): void => {
+    if (isUnauthorized(error)) return onUnauthorized();
+    const stepUp = needsStepUp(error);
+    setMessage(stepUp ? STEP_UP_TEXT : gateErrorText(error));
+    if (stepUp && onVerify) setVerify(() => onVerify);
+  };
+  return { message, setMessage, verify, setVerify, fail };
+}
 
 /**
- * Runs a settings write and keeps the sentence that reports it.
+ * Runs a settings write and keeps the sentence that reports it. A write the backend refuses with
+ * `step_up_required` keeps the `onVerify` it was given, so the section can offer the step-up.
  * @param reload - reads the lists again after a write that worked.
  * @param onUnauthorized - told when the session is gone.
- * @returns the sentence, and `run`, which resolves to whether the write worked.
+ * @param initial - the first sentence, such as the one back from a step-up.
+ * @returns the sentence, `run` (resolves to whether the write worked) and the pending `verify`.
  */
-export function useGateWrite(reload: () => Promise<void>, onUnauthorized: () => void) {
-  const [message, setMessage] = useState('');
-  const run = async (call: () => Promise<unknown>, done: string): Promise<boolean> => {
-    setMessage('');
+export function useGateWrite(
+  reload: () => Promise<void>,
+  onUnauthorized: () => void,
+  initial = '',
+) {
+  const state = useWriteState(onUnauthorized, initial);
+  const run = async (call: () => Promise<unknown>, done: string, onVerify?: () => void) => {
+    state.setMessage('');
+    state.setVerify(undefined);
     try {
       await call();
-      setMessage(done);
-      await reload().catch(() => undefined);
-      return true;
     } catch (error) {
-      if (isUnauthorized(error)) onUnauthorized();
-      else setMessage(gateErrorText(error));
+      state.fail(error, onVerify);
       return false;
     }
+    state.setMessage(done);
+    await reload().catch(() => undefined);
+    return true;
   };
-  return { message, run };
+  return { message: state.message, run, verify: state.verify };
 }

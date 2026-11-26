@@ -15,7 +15,12 @@ export interface GateSettingsProps {
   onUnauthorized: () => void;
   /** Back from a step-up that skip-all asked for. */
   resumeSkipAll?: boolean;
+  /** Back from a step-up an all-agent allowlist add or a bundle asked for. */
+  resumeDestinations?: DestinationsResume | undefined;
 }
+
+/** What the allowlist and bundles resume from after a step-up redirect. */
+export type DestinationsResume = Pick<StepUpState, 'allowHost' | 'bundleId'>;
 
 /** The allowlist and bundles, read together: allowing a bundle changes the allowlist. */
 function useDestinations(gate: GateApi) {
@@ -43,14 +48,15 @@ function useAgents(api: Api): Agent[] {
   return agents;
 }
 
-function Destinations({ api, gate, onUnauthorized }: GateSettingsProps & { gate: GateApi }) {
+function Destinations(props: GateSettingsProps & { gate: GateApi }) {
+  const { api, gate, stepUp, onUnauthorized, resumeDestinations: resume } = props;
   const { entries, bundles, reload } = useDestinations(gate);
   const agents = useAgents(api);
-  const common = { gate, reload, onUnauthorized };
+  const common = { gate, reload, stepUp, onUnauthorized };
   return (
     <>
-      <AllowlistSection {...common} entries={entries} agents={agents} />
-      <BundlesSection {...common} bundles={bundles} entries={entries} />
+      <AllowlistSection {...common} {...{ entries, agents }} resumeHost={resume?.allowHost} />
+      <BundlesSection {...common} {...{ bundles, entries }} resumeBundleId={resume?.bundleId} />
     </>
   );
 }

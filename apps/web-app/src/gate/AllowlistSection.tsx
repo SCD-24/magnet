@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import type { Agent } from '../api';
+import type { StepUpState } from '../auth';
 import { formatHandle } from '../chat/handle';
 import type { AllowEntry, GateApi } from '../gateApi';
 import { LIFT_DISCLOSURE } from './disclosure';
 import { useGate } from './GateContext';
+import { VERIFIED_TEXT } from './gateErrors';
 import { useGateWrite } from './useGateWrite';
+import { WriteStatus } from './WriteStatus';
 
 const ALL_AGENTS = 'All agents';
 
@@ -14,7 +17,11 @@ export interface AllowlistSectionProps {
   entries: AllowEntry[];
   agents: Agent[];
   reload: () => Promise<void>;
+  /** An all-agent add may need a step-up; a one-agent add never does. */
+  stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
+  /** Back from the step-up an all-agent add asked for: the form holds that site again. */
+  resumeHost?: string | undefined;
 }
 
 type Run = ReturnType<typeof useGateWrite>['run'];
@@ -50,10 +57,12 @@ function ScopeField({ agents, value, onChange }: ScopeProps) {
 interface AddFormProps {
   agents: Agent[];
   onAdd: (host: string, agentId: string | undefined) => Promise<boolean>;
+  /** The site the form starts with. */
+  initialHost?: string | undefined;
 }
 
-function AddForm({ agents, onAdd }: AddFormProps) {
-  const [host, setHost] = useState('');
+function AddForm({ agents, onAdd, initialHost }: AddFormProps) {
+  const [host, setHost] = useState(initialHost ?? '');
   const [agentId, setAgentId] = useState('');
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -107,17 +116,31 @@ function Entries({ entries, agents, gate, run }: EntriesProps) {
   );
 }
 
+const VERIFY_LABEL = 'Verify to allow this site for all agents';
+
+/** The section's writes; an all-agent add the backend refuses offers the step-up, carrying the site. */
+function useAllowWrite(props: AllowlistSectionProps) {
+  const verified = props.resumeHost ? VERIFIED_TEXT : '';
+  const { message, run, verify } = useGateWrite(props.reload, props.onUnauthorized, verified);
+  const add = (host: string, agentId: string | undefined): Promise<boolean> => {
+    // Only an all-agent add can need the step-up; the site comes back in the form afterwards.
+    const toStepUp = (): void =>
+      void props.stepUp({ approvalId: '', threadId: '', returnTo: 'settings', allowHost: host });
+    const onVerify = agentId ? undefined : toStepUp;
+    return run(() => props.gate.addAllow(host, agentId), `Allowed ${host}.`, onVerify);
+  };
+  return { message, run, verify, add };
+}
+
 /**
  * The exact sites the user allows, for all agents or for one.
  * @param props - client, rows, agents and callbacks.
  * @returns the section.
  */
 export function AllowlistSection(props: AllowlistSectionProps) {
-  const { gate, entries, agents } = props;
-  const { message, run } = useGateWrite(props.reload, props.onUnauthorized);
+  const { gate, entries, agents, resumeHost } = props;
+  const { message, run, verify, add } = useAllowWrite(props);
   const { status } = useGate();
-  const add = (host: string, agentId: string | undefined): Promise<boolean> =>
-    run(() => gate.addAllow(host, agentId), `Allowed ${host}.`);
   const headingId = 'destination-allowlist-heading';
   return (
     <section id="destination-allowlist" className="settings-section" aria-labelledby={headingId}>
@@ -127,10 +150,8 @@ export function AllowlistSection(props: AllowlistSectionProps) {
       </p>
       {status.mode === 'enforce' && <p className="settings-help">{LIFT_DISCLOSURE}</p>}
       <Entries {...{ entries, agents, gate, run }} />
-      <AddForm agents={agents} onAdd={add} />
-      <p role="status" aria-live="polite" className="settings-status">
-        {message}
-      </p>
+      <AddForm agents={agents} onAdd={add} initialHost={resumeHost} />
+      <WriteStatus {...{ message, verify }} verifyLabel={VERIFY_LABEL} />
     </section>
   );
 }
