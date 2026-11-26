@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Encrypted backup of a Compose install's state (#1020, finding 1 of the security triage).
+#
+# A backup holds the Vault unseal key next to vault-data, every password in .env, the only copy of
+# TEMPORAL_PAYLOAD_KEY and the CA and signing keys: anyone who reads one plaintext backup owns the
+# install. So this script only ever writes an age-encrypted file. The tar stream goes straight from
+# the container into `age`; no plaintext tarball or temporary file is created, and there is no
+# option to turn the encryption off.
+#
+#   deploy/backup/backup.sh --recipient age1... --out /path/to/dir
+#   deploy/backup/backup.sh --recipient-file operator.pub --out /path/to/dir
+#
+# The recipient is a PUBLIC key (age1... or ssh-ed25519/ssh-rsa). Keep the private key off this
+# server: restore needs it, nothing else does. See deploy/backup/README.md.
+#
+# Options and environment:
+#   --recipient KEY         age public key; repeatable. MAGNET_BACKUP_RECIPIENT also works.
+#   --recipient-file FILE   age recipients file (one public key per line); repeatable.
+#   --out DIR               directory for the backup (created with mode 700). Required.
+#   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
+#   --keep-running          do not stop the stack. The copy may be inconsistent: only for a stack
+#                           that is already stopped, or a test.
+#   COMPOSE_PROJECT_NAME    Compose project; default is the repository directory name, as Compose does.
+#   MAGNET_TLS_DIR          TLS directory; default infra/tls/dev under the repository.
+#   MAGNET_BACKUP_IMAGE     image that runs tar (default alpine:3.24, pinned by digest).
+#   Standard Compose variables (COMPOSE_FILE, COMPOSE_ENV_FILES) apply to the stop and start.
+set -euo pipefail
+umask 077
+
+VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
+  computer-runtime-state computer-runtime-cold-tier)
+# Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
+# on the volumes. Update tag and digest together in backup.sh and restore.sh.
+IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
+
+die() { echo "backup: $*" >&2; exit 1; }
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+recipients=()
+recipient_files=()
+out=
+skip_vm=0
+keep_running=0
+
+if [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ]; then recipients+=("$MAGNET_BACKUP_RECIPIENT"); fi
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --recipient) [ $# -ge 2 ] || die "--recipient needs a value"; recipients+=("$2"); shift 2 ;;
+    --recipient-file) [ $# -ge 2 ] || die "--recipient-file needs a value"; recipient_files+=("$2"); shift 2 ;;
+    --out) [ $# -ge 2 ] || die "--out needs a value"; out=$2; shift 2 ;;
+    --skip-vm-image) skip_vm=1; shift ;;
+    --keep-running) keep_running=1; shift ;;
+    -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+[ -n "$out" ] || die "--out DIR is required"
+if [ ${#recipients[@]} -eq 0 ] && [ ${#recipient_files[@]} -eq 0 ]; then
+  die "an age public key is required (--recipient or --recipient-file); a backup is never written unencrypted"
+fi
+# Reject anything that is not a public key. Most important: a private key given by mistake would
+# encrypt the backup to a key that sits on this server, and would print nothing wrong.
+for r in "${recipients[@]}"; do
+  case "$r" in
+    *AGE-SECRET-KEY* | *PRIVATE\ KEY*) die "recipient is a private key; give the PUBLIC key (age1...)" ;;
+    age1[a-z0-9]*) ;;
+    ssh-ed25519\ * | ssh-rsa\ *) ;;
+    *) die "recipient is not an age public key (age1...) or an ssh public key" ;;
+  esac
+done
+for f in "${recipient_files[@]}"; do
+  [ -r "$f" ] || die "cannot read recipient file: $f"
+  if grep -q 'AGE-SECRET-KEY\|PRIVATE KEY' "$f"; then
+    die "recipient file $f holds a private key; give a file with public keys only"
+  fi
+  grep -qE '^(age1|ssh-ed25519 |ssh-rsa )' "$f" || die "recipient file $f holds no public key"
+done
+command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
+command -v docker > /dev/null || die "docker is not installed"
+
+age_args=()
+for r in "${recipients[@]}"; do age_args+=(-r "$r"); done
+for f in "${recipient_files[@]}"; do age_args+=(-R "$f"); done
+
+project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+tls_dir=${MAGNET_TLS_DIR:-infra/tls/dev}
+case "$tls_dir" in /*) ;; *) tls_dir=$root/$tls_dir ;; esac
+
+[ -f "$root/.env" ] || die "$root/.env not found"
+[ -d "$tls_dir" ] || die "TLS directory not found: $tls_dir"
+# Compose volume names are <project>_<volume>; every one must exist, or the backup would be silently partial.
+mounts=()
+for v in "${VOLUMES[@]}"; do
+  name="${project}_${v}"
+  docker volume inspect "$name" > /dev/null 2>&1 || die "volume $name not found (set COMPOSE_PROJECT_NAME if the project is not '$project')"
+  mounts+=(-v "$name:/backup/volumes/$v:ro")
+done
+members=(volumes files/repo/.env files/tls)
+mounts+=(-v "$root/.env:/backup/files/repo/.env:ro" -v "$tls_dir:/backup/files/tls:ro")
+if [ "$skip_vm" -eq 0 ] && [ -d "$root/.agent-vm-image" ]; then
+  members+=(files/repo/.agent-vm-image)
+  mounts+=(-v "$root/.agent-vm-image:/backup/files/repo/.agent-vm-image:ro")
+fi
+
+mkdir -p "$out"
+chmod 700 "$out"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+final="$out/magnet-backup-$stamp.tar.age"
+partial="$final.partial"
+[ ! -e "$final" ] || die "$final already exists"
+
+compose() { (cd "$root" && docker compose "$@"); }
+was_running=
+if [ "$keep_running" -eq 0 ]; then
+  was_running=$(compose ps --status running -q)
+  if [ -n "$was_running" ]; then
+    echo "backup: stopping the stack for a consistent copy"
+    compose stop
+  fi
+fi
+
+cleanup() {
+  rm -f "$partial"
+  if [ -n "$was_running" ]; then
+    echo "backup: starting the stack again"
+    compose start || echo "backup: WARNING: could not start the stack; run 'docker compose start'" >&2
+  fi
+}
+trap cleanup EXIT
+
+# tar writes to the pipe, age encrypts it into the .partial file. pipefail fails the run if either fails.
+docker run --rm "${mounts[@]}" "$IMAGE" tar -C /backup -cf - "${members[@]}" | age "${age_args[@]}" -o "$partial"
+[ -s "$partial" ] || die "empty backup"
+mv "$partial" "$final"
+trap - EXIT
+if [ -n "$was_running" ]; then
+  echo "backup: starting the stack again"
+  compose start || echo "backup: WARNING: could not start the stack; run 'docker compose start'" >&2
+fi
+
+if command -v sha256sum > /dev/null; then sum=$(sha256sum "$final" | cut -d' ' -f1); else sum=$(shasum -a 256 "$final" | cut -d' ' -f1); fi
+printf '%s  %s\n' "$sum" "$(basename "$final")" > "$final.sha256"
+echo "backup: wrote $final (mode $(stat -c %a "$final"), $(stat -c %s "$final") bytes, encrypted with age)"
+echo "backup: sha256 $sum"
+echo "backup: record this sha256 somewhere that is NOT this server; restore.sh needs it (--sha256) to refuse a swapped file."
+echo "backup: copy it off this server. Restoring needs the age PRIVATE key; do not keep that key here."

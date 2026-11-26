@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Restore an encrypted backup written by deploy/backup/backup.sh (#1020).
+#
+#   deploy/backup/restore.sh --identity /path/to/age-key.txt --sha256 <hash> /path/to/magnet-backup-<stamp>.tar.age
+#
+# The backup is decrypted into pipes and unpacked straight into the volumes: no plaintext copy of the
+# archive is written to disk. Run it on a stopped stack. It refuses to write into a volume that already
+# holds data, so a restore on a running install cannot half-overwrite it; use --force to replace the data.
+#
+# age gives confidentiality, not authenticity: anyone who knows the public key can make a valid
+# backup. So restore (1) checks the sha256 of the file against a value you recorded when the backup was
+# made and kept OFF this server, (2) reads the archive from a private copy, so it cannot change after the
+# check, (3) refuses the whole archive unless every member is a regular file or directory under
+# volumes/<known volume>, files/tls, files/repo/.env or files/repo/.agent-vm-image (no links, no absolute
+# or '..' paths, nothing else), and (4) only ever mounts the volumes, the TLS directory and
+# .agent-vm-image into the container, never the repository checkout. .env is written by this script.
+#
+# Options:
+#   --identity FILE     age private key (or ssh private key) that matches the backup recipient. Required.
+#                       Keep this file off the server in normal use; copy it here only for the restore.
+#   --sha256 HEX        sha256 of the backup file, as recorded when it was made (backup.sh prints it and
+#                       writes <file>.sha256). Required unless --sha256-file or --skip-checksum is given.
+#   --sha256-file FILE  a file whose first word is that sha256 (a sha256sum output line works). A file
+#                       stored next to the backup protects against corruption only, not against whoever
+#                       can write the backup: keep your own copy of the hash elsewhere and use --sha256.
+#   --skip-checksum     restore without checking the hash. Only for a file you made and kept yourself.
+#   --force             replace data in volumes, .env, .agent-vm-image and the TLS directory that are not empty.
+#   COMPOSE_PROJECT_NAME, MAGNET_TLS_DIR, MAGNET_BACKUP_IMAGE: as in backup.sh.
+#   MAGNET_RESTORE_TMPDIR   where the private (still encrypted) copy of the backup goes; default is the
+#                           directory of the backup file. It needs room for one more copy of the file.
+set -euo pipefail
+umask 077
+
+die() { echo "restore: $*" >&2; exit 1; }
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
+# on the volumes. Update tag and digest together; MAGNET_BACKUP_IMAGE overrides it.
+IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
+VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
+  computer-runtime-state computer-runtime-cold-tier)
+identity=
+force=0
+file=
+sha256=
+skip_checksum=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --identity) [ $# -ge 2 ] || die "--identity needs a value"; identity=$2; shift 2 ;;
+    --sha256) [ $# -ge 2 ] || die "--sha256 needs a value"; sha256=$2; shift 2 ;;
+    --sha256-file)
+      [ $# -ge 2 ] || die "--sha256-file needs a value"
+      [ -r "$2" ] || die "cannot read $2"
+      sha256=$(awk 'NR == 1 { print $1; exit }' "$2")
+      shift 2 ;;
+    --skip-checksum) skip_checksum=1; shift ;;
+    --force) force=1; shift ;;
+    -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+    -*) die "unknown option: $1" ;;
+    *) [ -z "$file" ] || die "one backup file only"; file=$1; shift ;;
+  esac
+done
+[ -n "$file" ] && [ -r "$file" ] || die "give the backup file to restore"
+[ -n "$identity" ] && [ -r "$identity" ] || die "--identity FILE (the age private key) is required"
+if [ "$skip_checksum" -eq 1 ]; then
+  [ -z "$sha256" ] || die "--skip-checksum and a checksum cannot be combined"
+else
+  [ -n "$sha256" ] || die "the sha256 of the backup is required (--sha256 HEX, or --sha256-file FILE); --skip-checksum only for a file you made and kept yourself"
+  [[ "$sha256" =~ ^[0-9a-fA-F]{64}$ ]] || die "the sha256 must be 64 hex digits"
+  sha256=$(printf '%s' "$sha256" | tr 'A-F' 'a-f')
+fi
+command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
+command -v docker > /dev/null || die "docker is not installed"
+
+project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+tls_dir=${MAGNET_TLS_DIR:-infra/tls/dev}
+case "$tls_dir" in /*) ;; *) tls_dir=$root/$tls_dir ;; esac
+
+# Refuse while any container of the project runs.
+running=$(cd "$root" && docker compose ps --status running -q)
+[ -z "$running" ] || die "the stack is running; stop it first (docker compose stop)"
+
+# A private copy of the (encrypted) file: the checksum, the listing and the extractions all read this
+# copy, so the file cannot be swapped between the check and the restore. The directory is mode 700.
+tmp=$(mktemp -d "${MAGNET_RESTORE_TMPDIR:-$(dirname "$file")}/.magnet-restore.XXXXXX")
+envtmp=
+cleanup() { rm -rf "$tmp"; if [ -n "$envtmp" ]; then rm -f "$envtmp"; fi; }
+trap cleanup EXIT
+snap=$tmp/backup.tar.age
+cp -- "$file" "$snap"
+
+if command -v sha256sum > /dev/null; then
+  actual=$(sha256sum "$snap" | cut -d' ' -f1)
+else
+  actual=$(shasum -a 256 "$snap" | cut -d' ' -f1)
+fi
+if [ "$skip_checksum" -eq 1 ]; then
+  echo "restore: WARNING: checksum not verified (sha256 of this file is $actual)" >&2
+elif [ "$actual" != "$sha256" ]; then
+  die "sha256 mismatch: expected $sha256, the file is $actual. Nothing was changed."
+fi
+
+# Check the key opens the file, then check every member, before anything is touched.
+types=$(age -d -i "$identity" "$snap" | tar -tvf -) || die "cannot decrypt or read $file with that identity"
+names=$(age -d -i "$identity" "$snap" | tar -tf -) || die "cannot decrypt or read $file with that identity"
+[ -n "$names" ] || die "the archive is empty"
+
+# Only regular files and directories. The first character of each verbose line is the member type.
+# A line that shows a link target is refused too (other tar formats show links differently).
+if printf '%s\n' "$types" | grep -q -e '^[^-d]' -e ' -> ' -e ' link to '; then
+  die "refusing the archive: it holds links, devices or other special members. Nothing was changed."
+fi
+vol_alt=$(IFS='|'; printf '%s' "${VOLUMES[*]}")
+allowed="^(volumes|volumes/($vol_alt)(/.*)?|files/tls(/.*)?|files/repo/\\.env|files/repo/\\.agent-vm-image(/.*)?)\$"
+dotdot='(^|/)\.\.(/|$)'
+while IFS= read -r name; do
+  name=${name%/}
+  if [[ "$name" == /* ]] || [[ "$name" =~ $dotdot ]] || ! [[ "$name" =~ $allowed ]]; then
+    die "refusing the archive: unexpected member '$name' (only volumes/<volume>, files/tls, files/repo/.env and files/repo/.agent-vm-image are restored). Nothing was changed."
+  fi
+done <<< "$names"
+[ "$(printf '%s\n' "$names" | grep -cx 'files/repo/\.env')" -eq 1 ] || die "the archive must hold exactly one .env; it was not made by backup.sh. Nothing was changed."
+printf '%s\n' "$names" | grep -Eq '^volumes/' || die "the archive has no volumes; it was not made by backup.sh. Nothing was changed."
+printf '%s\n' "$names" | grep -Eq '^files/tls(/|$)' || die "the archive has no TLS directory; it was not made by backup.sh. Nothing was changed."
+members=(volumes files/tls)
+has_vm=0
+if printf '%s\n' "$names" | grep -Eq '^files/repo/\.agent-vm-image(/|$)'; then
+  has_vm=1
+  members+=(files/repo/.agent-vm-image)
+fi
+
+# Mounts: the volumes, the TLS directory and (when the archive has it) .agent-vm-image. Never the repository.
+mounts=()
+for v in "${VOLUMES[@]}"; do
+  name="${project}_${v}"
+  docker volume create "$name" > /dev/null
+  mounts+=(-v "$name:/restore/volumes/$v")
+done
+mkdir -p "$tls_dir"
+mounts+=(-v "$tls_dir:/restore/files/tls")
+vm_dir=$root/.agent-vm-image
+if [ "$has_vm" -eq 1 ]; then
+  mkdir -p "$vm_dir"
+  mounts+=(-v "$vm_dir:/restore/files/repo/.agent-vm-image")
+fi
+
+if [ "$force" -eq 0 ]; then
+  nonempty=$(docker run --rm "${mounts[@]}" "$IMAGE" sh -c \
+    'for d in /restore/volumes/*; do [ -z "$(ls -A "$d")" ] || echo "volume $(basename "$d")"; done
+     [ -z "$(ls -A /restore/files/tls)" ] || echo "TLS directory"
+     [ ! -d /restore/files/repo/.agent-vm-image ] || [ -z "$(ls -A /restore/files/repo/.agent-vm-image)" ] || echo ".agent-vm-image"')
+  if [ -s "$root/.env" ]; then nonempty="$nonempty
+.env"; fi
+  [ -z "$nonempty" ] || die "not empty, nothing changed (use --force to replace it):
+$nonempty"
+fi
+
+# .env is the one file that lands in the repository. The container has no mount for it: tar writes it to
+# stdout (-O) and this script saves it to a temporary file next to .env, moved into place at the end.
+envtmp=$(mktemp "$root/.env.restore.XXXXXX")
+age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
+[ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
+
+if [ "$force" -eq 1 ]; then
+  # --force replaces, it does not merge: empty the targets first so no stale file survives.
+  docker run --rm "${mounts[@]}" "$IMAGE" sh -c \
+    'for d in /restore/volumes/* /restore/files/tls /restore/files/repo/.agent-vm-image; do
+       if [ -d "$d" ]; then find "$d" -mindepth 1 -delete; fi
+     done'
+fi
+
+age -d -i "$identity" "$snap" | docker run --rm -i "${mounts[@]}" "$IMAGE" tar -C /restore -xpf - "${members[@]}"
+mv -f "$envtmp" "$root/.env"
+envtmp=
+echo "restore: done. Start the stack with: docker compose up -d"

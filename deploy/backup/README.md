@@ -1,0 +1,97 @@
+# Encrypted backup and restore (Compose install)
+
+`backup.sh` writes one age-encrypted file with everything in the state table of #1020: the eight named volumes
+(`postgres18-data`, `minio-data`, `vault-data`, `vault-init-data`, `spire-server-data`, `spire-agent-data`,
+`computer-runtime-state`, `computer-runtime-cold-tier`), `.env`, the TLS directory (`MAGNET_TLS_DIR`) and, unless
+`--skip-vm-image` is given, `.agent-vm-image`.
+
+## Why it is always encrypted
+
+One backup holds the Vault unseal key next to `vault-data`, every password in `.env`, the only copy of
+`TEMPORAL_PAYLOAD_KEY`, and the CA and policy-guard signing keys. Whoever reads one plaintext backup can decrypt
+every user's provider API keys, forge mTLS certificates and policy-guard signatures, and read Temporal history.
+File mode 600 does not help once the backup leaves the server, and leaving the server is its purpose.
+
+So:
+
+- The script needs an age **public** key and refuses to run without one. There is no option to skip encryption.
+- The tar stream goes from the container straight into `age`. No plaintext tarball or temporary file is written.
+  The output is created as `*.partial` (mode 600, inside a mode 700 directory) and renamed when `age` has finished.
+- A private key given as the recipient is rejected, so the backup is never encrypted to a key stored on this server.
+
+## Back up
+
+Create a key pair **on your own machine, not on the server**, and keep the private key somewhere else
+(password manager, offline medium):
+
+```sh
+age-keygen -o magnet-backup-key.txt     # prints the public key (age1...); keep the file off the server
+```
+
+On the server (needs `age`: `apt install age`):
+
+```sh
+deploy/backup/backup.sh --recipient age1... --out /var/backups/magnet
+```
+
+The script stops the stack for a consistent copy, starts it again (also when the copy fails), and prints the path of
+the file. Record the printed sha256 somewhere that is not this server (restore needs it). Copy the file off the server. The directory is not rotated: delete old backups yourself. Each one is a copy
+of everything above, so treat each as sensitive even though it is encrypted. `--recipient-file` takes a file of
+public keys, so more than one person or key can open a backup. `--keep-running` skips the stop and may produce an
+inconsistent copy; use it only on a stack that is already stopped.
+
+## Restore
+
+On a clean host with the repository checked out, `age` and Docker installed, and the private key copied there for
+the restore only. Pass the sha256 you recorded when the backup was made (see below):
+
+```sh
+deploy/backup/restore.sh --identity magnet-backup-key.txt --sha256 <hash> /path/to/magnet-backup-<stamp>.tar.age
+docker compose up -d
+```
+
+Restore decrypts into pipes, so no plaintext copy of the archive is written. It copies the (still encrypted)
+backup to a private temporary directory next to it first, so the file cannot change between the checks and the
+restore; that needs room for one more copy of the file (`MAGNET_RESTORE_TMPDIR` moves it). It checks the sha256,
+checks that the key opens the file, and checks every member of the archive before it changes anything. It refuses
+to run while containers of the project are up, and refuses to write into volumes, `.env`, `.agent-vm-image` or the
+TLS directory that already hold data unless `--force` is given (`--force` empties them first). Delete the private
+key from the host after the restore.
+
+If a `--force` restore fails half way (a truncated or corrupt file that passed the checks), the targets may be
+partly restored or empty: run the restore again with a good copy of the backup.
+
+### age gives confidentiality, not authenticity
+
+Anyone who knows the public key can make a valid `*.tar.age`, and the public key is not secret (it sits on the
+server). Someone who can write to the place where backups are stored, but cannot read them, could swap in a crafted
+backup. So:
+
+- **Record the sha256 of each backup somewhere that is not this server** (`backup.sh` prints it and writes
+  `<file>.sha256` next to the backup), and pass it to `restore.sh` with `--sha256`. A `.sha256` file stored next to
+  the backup only catches corruption, not a swap, because whoever swaps the backup can swap that file too
+  (`--sha256-file` reads one). Restore refuses to run without a checksum; `--skip-checksum` is for a file you made
+  and kept yourself. Signing the backup (for example `ssh-keygen -Y sign`) with a key kept off the server is stronger
+  than a hash if you can do it.
+- Restore accepts only the members `backup.sh` writes: regular files and directories under `volumes/<the eight
+volumes>`, `files/tls`, `files/repo/.env` and `files/repo/.agent-vm-image`. It refuses the whole archive, before
+  anything is changed, if it holds anything else: another path (for example `docker-compose.yml` or a script in the
+  checkout), a `..` or absolute path, a symbolic or hard link, a device. The container never gets the repository
+  checkout: `.env` is streamed out of the archive and written by the script, and only the volumes, the TLS directory
+  and `.agent-vm-image` are mounted.
+- The helper image (`alpine:3.24`) is pinned by digest in both scripts, so a moved tag cannot change what runs as root
+  on the volumes. Update the tag and digest together (`MAGNET_BACKUP_IMAGE` overrides it).
+
+Restoring a backup you did not make is still dangerous: the volumes (Vault data, Postgres) and `.env` come from the
+backup, so a crafted one can plant its own secrets and data. The checksum is what stops that.
+
+## Limits
+
+- The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
+  another one. A missing volume stops the backup before anything is stopped.
+- A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it.
+- Not covered here (later slices of #1020): `update.sh` taking a backup first, backup rotation, install-time key
+  setup, and a restore test on a real Docker host.
+
+Tests: `node --test scripts/backup.test.mjs` (real `age` and `tar`, Docker replaced by
+`deploy/backup/test/fake-docker.mjs`).
