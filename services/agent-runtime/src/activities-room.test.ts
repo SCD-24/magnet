@@ -87,9 +87,9 @@ describe('buildContext room members and authors', () => {
   it('lists the room members in join order with self and lead marked, apart from teammates', async () => {
     const { context } = await run('ID-a');
     expect(context.roomMembers).toEqual([
-      { handle: 'a', title: 'title a', description: 'does a', self: true },
-      { handle: 'b', title: 'title b', description: 'does b', lead: true },
-      { handle: 'c', title: 'title c', description: 'does c' },
+      { id: 'ID-a', handle: 'a', title: 'title a', description: 'does a', self: true },
+      { id: 'ID-b', handle: 'b', title: 'title b', description: 'does b', lead: true },
+      { id: 'ID-c', handle: 'c', title: 'title c', description: 'does c' },
     ]);
   });
 

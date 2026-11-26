@@ -121,6 +121,8 @@ export interface RunContextTurn {
 
 /** One member of the room a turn runs in. */
 export interface RoomMemberContext {
+  /** The member's agent id, for a `magnet://agent/<id>` link in a reply; unset in old contexts. */
+  id?: string;
   handle: string;
   title: string;
   description: string;

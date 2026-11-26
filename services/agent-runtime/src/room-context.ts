@@ -107,11 +107,12 @@ interface RoomMemberEntry {
 /** How one member is shown; undefined when it has no readable identity or handle. */
 function memberView(
   identity: Identity | undefined,
-  mark: { isSelf: boolean; isLead: boolean },
+  mark: { id: string; isSelf: boolean; isLead: boolean },
 ): RoomMemberView | undefined {
   const handle = bareHandle(identity?.handle ?? '');
   if (identity === undefined || handle === '') return undefined;
   return {
+    id: mark.id,
     handle,
     title: (identity.name ?? '').slice(0, TITLE_MAX),
     description: (identity.description ?? '').slice(0, DESCRIPTION_MAX),
@@ -136,7 +137,11 @@ async function readRoomMembers(
       const identity = isSelf
         ? (ctx.page?.find((a) => a.id === m.agentId) ?? ctx.agent)
         : await identityOf(deps, { userId: req.userId, agentId: m.agentId }, ctx.page);
-      const view = memberView(identity, { isSelf, isLead: m.agentId === room.leadAgentId });
+      const view = memberView(identity, {
+        id: m.agentId,
+        isSelf,
+        isLead: m.agentId === room.leadAgentId,
+      });
       return view === undefined ? undefined : { id: m.agentId, view };
     }),
   );
