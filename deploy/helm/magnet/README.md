@@ -199,7 +199,7 @@ and `realmSecurity.enabled` (both default true) a post-install/post-upgrade hook
 (`<release>-keycloak-realm-security`) runs `infra/keycloak-upgrade/apply-realm-security.sh` through
 `apply-realm-security-retry.sh` (copies under `files/keycloak`, kept byte-identical by a test). It uses
 the Keycloak image (`realmSecurity.image`, same tag as `keycloak.image.tag`), reaches Keycloak at
-`http://keycloak-http/auth` and reads the admin credentials from the `magnet-keycloak-admin` Secret as
+`realmSecurity.keycloakUrl` (default `http://keycloak-http/auth`, see "Switching the hook to https") and reads the admin credentials from the `magnet-keycloak-admin` Secret as
 environment variables, never as arguments.
 
 - It hardens the `magnet` realm AND the `master` realm (#933; Keycloak creates `master` itself and it holds
@@ -221,14 +221,43 @@ environment variables, never as arguments.
   outlast the Job's retry window (about 10 minutes; Compose: 5), so with the right Secret the Job can still
   fail while the admin is locked: wait for the lock to end (or clear it in the admin console, Users, the
   admin user) and re-run `helm upgrade`. Making the Job tell a lockout from "not ready" is open on #933.
-- The Job sends the admin password to `http://keycloak-http/auth` over the pod network in plain HTTP.
+- By default the Job sends the admin password to `http://keycloak-http/auth` over the pod network in plain
+  HTTP: the chart's Keycloak serves no TLS yet (it starts with `--http-enabled=true` and no https port).
   Use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the script
-  inside the Keycloak pod instead.
+  inside the Keycloak pod instead. Once Keycloak (or a terminating proxy in front of it) has an in-cluster
+  https endpoint, switch the Job with `realmSecurity.keycloakUrl` (next section).
 - The Job can retry for about 10 minutes (`activeDeadlineSeconds` 900) but `helm install/upgrade` waits
   5 minutes for a hook by default: pass `--timeout 15m` on a slow first install. With `--atomic`, a
   refused realm (exit 3) rolls the upgrade back.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.
+
+### Switching the hook to https (#919, #933)
+
+The URL the hook Job gives `kcadm.sh` (`KC_URL` in the Job) comes from one value, **`realmSecurity.keycloakUrl`**.
+
+| `realmSecurity.keycloakUrl`        | `KC_URL` in the Job                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `''` (default)                     | `http://<keycloak.fullnameOverride>-http<keycloak.http.relativePath>`, i.e. `http://keycloak-http/auth` |
+| `https://keycloak.magnet.svc/auth` | that URL, with one trailing `/` removed                                                                 |
+
+The value must be a full `http(s)` URL including the `/auth` path, without query, fragment or credentials (the
+schema refuses anything else). The chart has no TLS setting for Keycloak to follow, so nothing turns this on
+for you: Keycloak itself still has to listen on https. What to check before you set it:
+
+- **Use an in-cluster address, not the public host.** The Job logs in to the `master` realm and calls the admin
+  API; the public ingress deliberately routes neither (#930). `keycloak.externalUrl` would fail.
+- **The certificate must be trusted by the Job's image.** `apply-realm-security.sh` passes no `--truststore` to
+  `kcadm.sh`, so a certificate from a private CA fails the TLS handshake (the Job retries, then times out). A
+  publicly trusted certificate works. Supporting a private CA needs a script change and is not done here.
+- **The NetworkPolicy** (`networkPolicy.keycloak.httpPort`, default 8080) allows the Job on that one port. An https
+  listener on another port needs `networkPolicy.keycloak.httpPort` changed to it (that also moves the services
+  and controller rules) or an `extraIngress` rule for the Job pods (`app.kubernetes.io/name: keycloak-realm-security`).
+- The Keycloak Service must expose that port; the subchart's `keycloak-http` Service only exposes http (80) by
+  default, so a new address usually means a second Service or a proxy.
+
+Not verified: no Keycloak was started with TLS and no Job ran against an https URL; only the rendered `KC_URL`
+is checked, by tests.
 
 ## Keycloak on the public ingress (#930)
 
@@ -310,7 +339,7 @@ changes.
 `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` or `OIDC_JWKS_URL` in `services.<name>.secretEnv` of such a service fails the render too
 (#918): the secret's value is not known at render time, so the chart cannot check it. Put the URL in `env` (checked), or set
 `OIDC_ALLOW_INSECURE_HTTP: "1"` to accept an unchecked secret (the service still refuses a non-https URL at startup).
-Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above).
+Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` by default (switch it with `realmSecurity.keycloakUrl`, see "Switching the hook to https").
 
 ## Cleanup
 

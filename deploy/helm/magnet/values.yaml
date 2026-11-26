@@ -27,6 +27,7 @@ cleanup:
 realmSecurity:
   enabled: true
   activeDeadlineSeconds: 900
+  keycloakUrl: ''
   image:
     repository: 'quay.io/keycloak/keycloak'
     tag: '26.8.2'

@@ -60,9 +60,13 @@ cleanup:
 # keycloak.enabled. It exits 3 (the realm is stricter than the script's values) or 4 (the realm cannot
 # be read) without changing anything, and that fails the release: set enabled=false to skip it. The
 # image is the Keycloak image (kcadm.sh); keep tag equal to keycloak.image.tag (a test checks).
+# keycloakUrl is the one place that sets the URL the Job uses to reach Keycloak (KC_URL, including the /auth
+# path). Empty = http://<keycloak fullname>-http<keycloak.http.relativePath> in the cluster. Keycloak has no
+# in-cluster TLS yet: set an https URL here once it has (see the chart README, "Realm security hook").
 realmSecurity:
   enabled: true
   activeDeadlineSeconds: 900
+  keycloakUrl: ''
   image:
     repository: quay.io/keycloak/keycloak
     tag: '26.8.2'

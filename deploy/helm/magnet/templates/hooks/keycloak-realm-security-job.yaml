@@ -13,6 +13,13 @@ exits 3 and 4 are final. A failed Job is kept (only a successful one is deleted)
 {{- $kc := .Values.keycloak }}
 {{- $kcName := default "keycloak" $kc.fullnameOverride }}
 {{- $kcPath := default "" (($kc.http | default dict).relativePath) }}
+{{- /*
+The URL the Job gives kcadm (KC_URL) comes from ONE value, realmSecurity.keycloakUrl (#919, #933). Empty (default)
+= the in-cluster plain-HTTP Service. The chart's Keycloak serves no TLS yet (kc.sh start --http-enabled=true, no
+https port), so there is nothing to switch to automatically; set the value to an https URL once Keycloak (or a
+terminating proxy) offers one. A trailing slash is dropped, as kcadm appends its own paths.
+*/ -}}
+{{- $kcUrl := default (printf "http://%s-http%s" $kcName $kcPath) (trimSuffix "/" (default "" .Values.realmSecurity.keycloakUrl)) }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -69,7 +76,7 @@ spec:
             - name: KC_WAIT_ATTEMPTS
               value: "120"
             - name: KC_URL
-              value: {{ printf "http://%s-http%s" $kcName $kcPath | quote }}
+              value: {{ $kcUrl | quote }}
             - name: KEYCLOAK_ADMIN
               valueFrom:
                 secretKeyRef:

@@ -38,6 +38,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "keycloakUrl": { "type": "string", "pattern": "^$|^https?://[^\\s?#@]+$" },
         "image": { "$ref": "#/definitions/image" }
       }
     },
