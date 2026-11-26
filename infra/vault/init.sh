@@ -177,7 +177,11 @@ if [ -n "${VAULT_UNSEAL_FILE_OWNER:-}" ]; then
 fi
 
 if [ "$(status_code)" -eq 2 ]; then
-  vault operator unseal "$(cat "$key_file")" >/dev/null
+  # The key is read from the file, so it never shows up in the process list. `vault operator unseal` cannot do
+  # that: with no argument it insists on a terminal and fails on piped stdin ("file descriptor 0 is not a
+  # terminal", checked on Vault 2.2.2). `vault write sys/unseal key=@file` is the same API call and takes the
+  # file (a trailing newline is fine); the endpoint needs no token.
+  vault write sys/unseal key=@"$key_file" >/dev/null
 fi
 
 attempt=0

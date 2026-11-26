@@ -60,7 +60,16 @@ case "$1" in
         printf 'Unseal Key 1: ${KEY}\\n\\nInitial Root Token: ${ROOT}\\n\\nVault initialized with 1 key shares.\\n'
         exit 0 ;;
       unseal)
-        [ "$3" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
+        # Like the real CLI (Vault 2.2.2): the key is an argument (entrypoint.sh); with no argument it prompts
+        # on a terminal and fails when stdin is not one (a pipe or a file), so init.sh must not rely on that.
+        if [ $# -ge 3 ]; then k="$3"
+        elif [ -t 0 ]; then k="$(cat)"
+        else
+          printf 'Unseal Key (will be hidden): \\n' >&2
+          printf 'An error occurred attempting to ask for an unseal key. The raw error was:  file descriptor 0 is not a terminal\\n' >&2
+          exit 1
+        fi
+        [ "$k" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
         touch "$d/unsealed"; exit 0 ;;
       generate-root)
         # Stand-in for the OTP flow: -generate-otp, -init -otp=, -nonce= with the key on stdin, -decode=-.
@@ -89,6 +98,19 @@ case "$1" in
             t="$(cat)"; echo "\${t#enc-}"; exit 0 ;;
         esac ;;
     esac ;;
+  write)
+    # "vault write sys/unseal key=@file" or "key=-" (stdin): the same API call as operator unseal, with no token and
+    # no terminal needed. Like the real CLI, a value that is not @file or - is taken literally (an argument).
+    [ "$2" = sys/unseal ] || { echo "unexpected: $*" >&2; exit 3; }
+    case "$3" in
+      key=@*) k="$(cat "\${3#key=@}")" ;;
+      key=-) k="$(cat)" ;;
+      key=*) k="\${3#key=}" ;;
+      *) echo "missing key" >&2; exit 2 ;;
+    esac
+    k="$(printf '%s' "$k" | tr -d '\\r\\n')"
+    [ "$k" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
+    touch "$d/unsealed"; exit 0 ;;
 esac
 # Everything below needs a valid root token and an unsealed Vault.
 grep -qx "$VAULT_TOKEN" "$d/roots" 2>/dev/null || { echo "permission denied" >&2; exit 2; }
@@ -206,7 +228,7 @@ describe('infra/vault/init.sh', () => {
     expect(res.status, res.stderr).toBe(0);
     const after = calls().slice(before);
     expect(after.some((c) => c.startsWith('operator init'))).toBe(false);
-    expect(after.some((c) => c.startsWith('operator unseal'))).toBe(true);
+    expect(after.some((c) => c.startsWith('write sys/unseal key=@'))).toBe(true);
     expect(after.some((c) => c.startsWith('secrets enable'))).toBe(false);
     expect(after.some((c) => c.startsWith('token create'))).toBe(false);
     expect(after.some((c) => c.startsWith('token revoke'))).toBe(false);
@@ -419,10 +441,39 @@ describe('infra/vault/init.sh', () => {
       expect(after.some((c) => c.startsWith('policy write magnet-services '))).toBe(true);
     });
 
-    it('the unseal key is passed on stdin, never as an argument', () => {
+    it('the unseal key is read from the key file by `vault write sys/unseal`, never passed as an argument', () => {
       expect(run(INIT).status).toBe(0);
-      expect(run(INIT).status).toBe(0);
+      rmSync(join(state, 'unsealed')); // restart: sealed again, so the second run reaches the unseal call
+      const before = rawCalls().length;
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      const after = rawCalls().slice(before);
+      // `vault operator unseal` cannot read a piped key (see the next test), so init.sh must not use it
+      expect(after.filter((c) => c.startsWith('operator unseal'))).toEqual([]);
+      expect(after.filter((c) => c.startsWith('write sys/unseal'))).toEqual([
+        `write sys/unseal key=@${join(initDir, 'unseal-key')}`,
+      ]);
+      expect(existsSync(join(state, 'unsealed'))).toBe(true);
       expect(rawCalls().some((c) => c.includes(KEY))).toBe(false);
+    });
+
+    it('the stand-in refuses a key on non-terminal stdin for `operator unseal`, like Vault 2.2.2', () => {
+      // Guards the fixture: the real CLI exits 1 with "file descriptor 0 is not a terminal" here, and a
+      // stand-in that accepted it let init.sh ship a line that fails on every fresh install.
+      const vault = join(work, 'bin', 'vault');
+      const piped = spawnSync(vault, ['operator', 'unseal'], {
+        env,
+        input: `${KEY}\n`,
+        encoding: 'utf8',
+      });
+      expect(piped.status).toBe(1);
+      expect(piped.stderr).toContain('not a terminal');
+      expect(existsSync(join(state, 'unsealed'))).toBe(false);
+      // the argument form (entrypoint.sh) and `write sys/unseal key=-` on stdin still work
+      expect(
+        spawnSync(vault, ['write', 'sys/unseal', 'key=-'], { env, input: `${KEY}\n` }).status,
+      ).toBe(0);
+      expect(existsSync(join(state, 'unsealed'))).toBe(true);
     });
 
     it('upgrade: uses a stored root-token file once, then revokes it and deletes the file', () => {
@@ -920,6 +971,22 @@ describe('vault scripts and config', () => {
     const conf = read('./vault/config.hcl');
     expect(conf).toMatch(/storage "file" \{\s*path = "\/vault\/file"/);
     expect(conf).toContain('0.0.0.0:8200');
+  });
+
+  // Vault 2.x answers 403 on sys/generate-root without a token unless the config allows it (checked on
+  // Vault 2.2.2: without the line, init.sh fails on a restart at `operator generate-root`; a listener-level
+  // copy is ignored with "unknown or unsupported field"). Only generate-root: rekey must keep needing a token.
+  it('config.hcl lets generate-root, and only generate-root, run without a token (#1038)', () => {
+    const conf = read('./vault/config.hcl');
+    const lines = conf.split('\n').filter((l) => !l.trim().startsWith('#'));
+    const line = lines.findIndex((l) => /^enable_unauthenticated_access\s*=/.test(l));
+    expect(line, 'top-level enable_unauthenticated_access').toBeGreaterThanOrEqual(0);
+    expect(lines[line]).toMatch(/^enable_unauthenticated_access\s*=\s*\["generate-root"\]\s*$/);
+    // Top level: before the first block, and not repeated inside a listener.
+    const firstBlock = lines.findIndex((l) => /^\w+\s+"?\w*"?\s*\{/.test(l));
+    expect(line).toBeLessThan(firstBlock);
+    expect(lines.filter((l) => l.includes('enable_unauthenticated_access'))).toHaveLength(1);
+    expect(lines.join('\n')).not.toMatch(/rekey/);
   });
 
   it('config.hcl serves TLS on 8210 with the tls-init cert, TLS 1.2 or newer (#819)', () => {
