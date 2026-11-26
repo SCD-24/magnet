@@ -15,6 +15,8 @@ const realm = JSON.parse(
 ) as {
   realm: string;
   registrationAllowed: boolean;
+  verifyEmail?: boolean;
+  smtpServer?: Record<string, string>;
   bruteForceProtected?: boolean;
   permanentLockout?: boolean;
   failureFactor?: number;
@@ -237,5 +239,23 @@ describe('magnet realm import', () => {
     expect(client?.attributes['pkce.code.challenge.method']).toBe('S256');
     const mapper = client?.protocolMappers.find((m) => m.protocolMapper === 'oidc-audience-mapper');
     expect(mapper?.config['included.custom.audience']).toBe('magnet-api');
+  });
+
+  it('pins verifyEmail off while the realm has no SMTP server (#819)', () => {
+    // verifyEmail:true adds the VERIFY_EMAIL required action to every sign-up. Keycloak cannot send the
+    // mail without realm smtpServer settings, so every new user would be stuck at the login. Turn it on
+    // only together with an smtpServer block (or a deployment override that sets one).
+    expect(realm.verifyEmail).toBe(false);
+    if (realm.verifyEmail === true) expect(realm.smtpServer?.host).toBeTruthy();
+  });
+
+  it('keeps the admin-email match tied to a verified email (#819)', () => {
+    // With verifyEmail off a self-registered user can claim any address, so MAGNET_ADMIN_EMAILS must
+    // only ever match when the token says email_verified is true (packages/service-kit admin-email.ts).
+    const src = readFileSync(
+      fileURLToPath(new URL('../packages/service-kit/src/admin-email.ts', import.meta.url)),
+      'utf8',
+    );
+    expect(src).toMatch(/return emailVerified && /);
   });
 });

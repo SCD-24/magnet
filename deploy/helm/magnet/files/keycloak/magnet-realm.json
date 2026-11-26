@@ -2,6 +2,7 @@
   "realm": "magnet",
   "enabled": true,
   "registrationAllowed": true,
+  "verifyEmail": false,
   "bruteForceProtected": true,
   "permanentLockout": false,
   "failureFactor": 5,
