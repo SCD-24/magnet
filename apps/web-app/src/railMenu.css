@@ -198,3 +198,34 @@
   color: var(--color-text-2);
   font-size: var(--font-size-xs);
 }
+
+/* With sections on, the TEAMMATES label is a button that opens the New section menu. */
+.rail-label-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail-label-button::after {
+  content: '+';
+  content: '+' / '';
+}
+
+.rail-label-button:hover {
+  background: var(--color-surface-2);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .rail-label-button {
+    min-height: var(--tap-target-size);
+  }
+}

@@ -18,9 +18,15 @@ import {
 } from './RailTooltip';
 import { withAnnouncements } from './railAnnounce';
 import { RailSectionList, type RailSectionView } from './RailSectionGroup';
+import {
+  useSectionMenu,
+  type SectionMenuBinding,
+  type SectionMenuHandlers,
+} from './RailSectionMenu';
 import { RoomRailGroup, type RoomRailGroupProps } from './RoomRailGroup';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { isMac, shortcutLabel } from './useQuickSwitcher';
+import { RailBottom } from './RailBottom';
 import { RailBrand } from './Wordmark';
 import { WorkingDot, type WorkingStatus } from './WorkingStatus';
 
@@ -30,7 +36,7 @@ export const RAIL_LABEL = 'TEAMMATES';
 export const ARCHIVED_LABEL = 'ARCHIVED';
 
 /** Props of AgentRail. */
-export interface AgentRailProps extends RailMenuHandlers {
+export interface AgentRailProps extends RailMenuHandlers, SectionMenuHandlers {
   agents: Agent[];
   /** Archived agents, listed under an ARCHIVED label below the rooms; none, no group. */
   archivedAgents?: Agent[];
@@ -65,6 +71,8 @@ export interface AgentRailProps extends RailMenuHandlers {
 }
 
 interface ListProps extends AgentRailProps {
+  /** Present when the section headers and the TEAMMATES label have a menu. */
+  sectionMenu?: SectionMenuBinding;
   /** Present when the rows have a context menu. */
   rowProps?: (agentId: string) => RowMenuProps;
   tooltip: RailTooltipControl;
@@ -219,43 +227,6 @@ function RailHeading({ onNewAgent, onJumpTo, jumpOpen, tooltip }: HeadingProps) 
   );
 }
 
-/** The 'Shared files' item at the bottom of the rail; its text is the name on the icon rail too. */
-function SharedFilesItem({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      className="rail-shared-files"
-      data-shared-files-trigger=""
-      onClick={onOpen}
-    >
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-        <path
-          d="M1.5 4.5a1 1 0 0 1 1-1h3.4l1.4 1.5h5.2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1z"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      </svg>
-      <span className="rail-shared-files-text">Shared files</span>
-    </button>
-  );
-}
-
-interface BottomProps {
-  onSharedFiles?: () => void;
-  footer?: ReactNode;
-}
-
-function RailBottom({ onSharedFiles, footer }: BottomProps) {
-  return (
-    <>
-      {onSharedFiles && <SharedFilesItem onOpen={onSharedFiles} />}
-      {footer && <div className="rail-footer">{footer}</div>}
-    </>
-  );
-}
-
 function hasMenu({ onOpenDetails, onMarkRead, onHide, onUnhide }: RailMenuHandlers): boolean {
   return Boolean(onOpenDetails ?? onMarkRead ?? onHide ?? onUnhide);
 }
@@ -351,6 +322,8 @@ function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
       <RailSectionList
         {...props}
         teammatesLabel={RAIL_LABEL}
+        sectionMenuProps={props.sectionMenu?.sectionProps}
+        teammatesMenuProps={props.sectionMenu?.teammatesProps}
         renderList={(rows, label) => <RailList {...props} rows={rows} listLabel={label} />}
       />
       {props.rooms && <RoomRailGroup {...props.rooms} />}
@@ -371,6 +344,7 @@ export function AgentRail(rail: AgentRailProps) {
   const [message, setMessage] = useState('');
   const wired = withAnnouncements(rail, setMessage);
   const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(wired);
+  const sectionMenu = useSectionMenu(wired, nav);
   const tooltip = useRailTooltip();
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
@@ -378,10 +352,12 @@ export function AgentRail(rail: AgentRailProps) {
       <RailLists
         {...wired}
         rowProps={enabled ? rowProps : undefined}
+        sectionMenu={sectionMenu}
         tooltip={tooltip}
         restoreFocus={restoreFocus}
       />
       <RailTooltip tip={tooltip.tip} />
+      {sectionMenu?.node}
       {enabled && target && <RailMenu {...{ rail: wired, target, nav, close, restoreFocus }} />}
       <RailBottom onSharedFiles={wired.onSharedFiles} footer={wired.footer} />
       <RailLiveRegion message={message} />

@@ -142,7 +142,7 @@ function bindRow(
 /**
  * Open state of the rail row context menu and the handlers that open it: right-click,
  * Shift+F10, the ContextMenu key and a touch long-press. Focus restoration is up to the caller.
- * @returns the open target (or null), a per-row props factory and a close function.
+ * @returns the open target (or null), a per-row props factory, a close function and `open`.
  */
 export function useRowContextMenu() {
   const [target, setTarget] = useState<RowMenuTarget | null>(null);
@@ -150,5 +150,5 @@ export function useRowContextMenu() {
   const open: OpenMenu = (agentId, x, y) => setTarget({ agentId, x, y });
   const press = useLongPress(open);
   const close = useCallback(() => setTarget(null), []);
-  return { target, close, rowProps: (id: string) => bindRow(id, open, echo, press) };
+  return { target, close, open, rowProps: (id: string) => bindRow(id, open, echo, press) };
 }

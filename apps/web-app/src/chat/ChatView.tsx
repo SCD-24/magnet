@@ -20,7 +20,8 @@ import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { loadIds } from './railPrefs';
 import { useRailState } from './useRailState';
-import { useRailSectionViews } from './railSectionViews';
+import { useRailSectionWiring } from './railSectionViews';
+import { railActions } from './railActions';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
@@ -91,58 +92,13 @@ interface RailControls {
   drawer: RailDrawerState;
 }
 
-interface RailMenuArgs {
-  agent: Agent;
-  select: (id: string) => void;
-  visible: Agent[];
-  rail: ReturnType<typeof useRailState>;
-  /** Present when the session can archive and delete agents. */
-  lifecycle?: AgentLifecycle;
-}
-
-/** Archive, Unarchive, Rename and Delete of the rail menu; the dialogs first close the phone drawer. */
-function lifecycleHandlers(lifecycle: AgentLifecycle | undefined, drawer: RailDrawerState) {
-  if (!lifecycle) return {};
-  const askAfterDrawer =
-    (ask: (id: string) => void) =>
-    (id: string): void => {
-      if (drawer.open) drawer.release();
-      ask(id);
-    };
-  return {
-    onArchive: lifecycle.archive,
-    onUnarchive: lifecycle.unarchive,
-    onRename: askAfterDrawer(lifecycle.askRename),
-    onDelete: askAfterDrawer(lifecycle.askDelete),
-  };
-}
-
-/** Context-menu callbacks of the rail rows. */
-function railActions(
-  { agent, select, visible, rail, lifecycle }: RailMenuArgs,
-  { panel, drawer }: RailControls,
-) {
-  return {
-    ...lifecycleHandlers(lifecycle, drawer),
-    onMarkRead: rail.markRead,
-    onOpenDetails: (id: string, opener: HTMLElement): void => {
-      select(id);
-      // On phones the drawer closes and the panel hands focus back to the menu button.
-      const from = drawer.release();
-      if (!panel.open) panel.toggle(from ?? opener);
-    },
-    onEditProfile: (id: string, opener: HTMLElement): void => {
-      select(id);
-      const from = drawer.release();
-      panel.show(from ?? opener, 'profile');
-    },
-    onUnhide: rail.unhide,
-    onHide: (id: string): void => {
-      const other = visible.find((a) => a.id !== id);
-      if (id === agent.id && other) select(other.id);
-      rail.hide(id);
-    },
-  };
+/** Hidden and unread state of the rail, with the rules that unhide an opened agent. */
+function useRailPrefs(props: ChatViewProps, selectedId: string) {
+  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
+  const rail = useRailState({ agents, selectedId, stream, scope: storageScope });
+  useUnhideOpened(props.openAgent, rail.unhide);
+  usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
+  return rail;
 }
 
 /** Visible rail agents plus the context-menu props for the rail. */
@@ -153,11 +109,14 @@ function useRailMenu(
   lifecycle?: AgentLifecycle,
 ) {
   const { agent, select } = selection;
-  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
-  const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
-  useUnhideOpened(props.openAgent, rail.unhide);
-  usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
-  const { visible, ...grouping } = useRailSectionViews(storageScope, props, rail.hiddenIds);
+  const { agents, storageScope = DEFAULT_SCOPE } = props;
+  const rail = useRailPrefs(props, agent.id);
+  const { visible, ...grouping } = useRailSectionWiring(
+    storageScope,
+    props,
+    rail.hiddenIds,
+    controls.drawer,
+  );
   return {
     railState: rail,
     ...grouping,
@@ -195,7 +154,7 @@ interface RailNodeArgs {
   selection: SelectionControl;
   rooms: RoomsControl;
   drawer: RailDrawerState;
-  menu: Omit<ReturnType<typeof useRailMenu>, 'railState'>;
+  menu: Omit<ReturnType<typeof useRailMenu>, 'railState' | 'sectionDialog'>;
   jump: ReturnType<typeof useQuickSwitcherControl>;
 }
 
@@ -224,11 +183,16 @@ function useRailLayout(
   lifecycle?: AgentLifecycle,
 ) {
   const { drawer } = controls;
-  const { railState: rail, ...menu } = useRailMenu(props, selection, controls, lifecycle);
+  const {
+    railState: rail,
+    sectionDialog,
+    ...menu
+  } = useRailMenu(props, selection, controls, lifecycle);
   const { working } = menu;
   const jump = useQuickSwitcherControl({ props, selection, rooms, rail, working, drawer });
   return {
     working,
+    sectionDialog,
     unreadIds: menu.unreadIds,
     switcher: jump.node,
     rail: railNode({ props, selection, rooms, drawer, menu, jump }),
@@ -378,6 +342,7 @@ function PanelSlot({ props, selection, lifecycle, panel }: PanelSlotArgs) {
 export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
   const { selection, layout, rooms, rail, working, switcher, unreadIds, lifecycle } = parts;
+  const { sectionDialog } = parts;
   const panelOpen = layout.panel.open && !rooms.room;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
@@ -393,6 +358,7 @@ export function ChatView(props: ChatViewProps) {
       {panelOpen && <PanelSlot {...{ props, selection, lifecycle, panel: layout.panel }} />}
       <RoomDialogs {...props} {...rooms} />
       {lifecycle && <AgentDialogs lifecycle={lifecycle} {...props} />}
+      {sectionDialog}
       {switcher}
     </div>
   );

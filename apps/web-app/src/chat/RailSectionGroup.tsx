@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
+import type { RowMenuProps } from './useRowContextMenu';
 
 /** One user-made section as the rail draws it: the agents are already filtered and ordered. */
 export interface RailSectionView {
@@ -18,6 +19,8 @@ export interface RailSectionGroupProps {
   selectedId?: string;
   unreadIds?: ReadonlySet<string>;
   onToggle?: (id: string, open: boolean) => void;
+  /** Context-menu handlers for the header, per section id; none, no menu. */
+  menuProps?: (id: string) => RowMenuProps;
   /** Draws the list of rows; the label is the section name. */
   renderList: (rows: Agent[], label?: string) => ReactNode;
 }
@@ -45,26 +48,31 @@ function Chevron() {
 }
 
 interface ToggleProps {
+  id: string;
   name: string;
   count: number;
   open: boolean;
   unread: boolean;
   listId?: string;
   onToggle: () => void;
+  menuProps?: RowMenuProps;
 }
 
 /** The disclosure button; the name is as typed (CSS draws the capitals) and the count follows. */
-function SectionToggle({ name, count, open, unread, listId, onToggle }: ToggleProps) {
+function SectionToggle(props: ToggleProps) {
+  const { id, name, count, open, unread, listId, onToggle, menuProps } = props;
   return (
     <button
       type="button"
       className="rail-hidden-toggle rail-section-toggle"
+      data-section-id={id}
       data-count={count}
       data-unread={unread ? '' : undefined}
       aria-expanded={open}
       aria-controls={listId}
       title={name}
       onClick={onToggle}
+      {...menuProps}
     >
       <Chevron />
       <span className="rail-hidden-text">
@@ -99,14 +107,14 @@ function SectionBody({ listId, rows, empty, name, renderList }: BodyProps) {
  * @returns the section.
  */
 export function RailSectionGroup(props: RailSectionGroupProps) {
-  const { section, selectedId, unreadIds, onToggle, renderList } = props;
+  const { section, selectedId, unreadIds, onToggle, renderList, menuProps } = props;
   const listId = useId();
   const { id, name, open, agents } = section;
   const rows = open ? agents : agents.filter((a) => a.id === selectedId);
   const unread = !open && agents.some((a) => unreadIds?.has(a.id) ?? false);
   const empty = open && agents.length === 0;
   const hasBody = rows.length > 0 || empty;
-  const toggle = { name, count: agents.length, open, unread };
+  const toggle = { id, name, count: agents.length, open, unread, menuProps: menuProps?.(id) };
   return (
     <div className="rail-section">
       <SectionToggle
@@ -129,8 +137,53 @@ export interface RailSectionListProps {
   selectedId?: string;
   unreadIds?: ReadonlySet<string>;
   onToggleSection?: (id: string, open: boolean) => void;
+  /** Context-menu handlers for a section header, per section id. */
+  sectionMenuProps?: (id: string) => RowMenuProps;
+  /** Props that make the TEAMMATES label a button with a menu; none, the label is plain text. */
+  teammatesMenuProps?: ComponentProps<'button'>;
   /** Draws a list of rows; `label` is the section name, none for the TEAMMATES list. */
   renderList: (rows: Agent[], label?: string) => ReactNode;
+}
+
+/** The TEAMMATES label; a button that opens the New section menu when `menuProps` is given. */
+function TeammatesLabel({
+  text,
+  menuProps,
+}: {
+  text: string;
+  menuProps?: ComponentProps<'button'>;
+}) {
+  if (!menuProps) return <p className="rail-label">{text}</p>;
+  return (
+    <button
+      type="button"
+      className="rail-label rail-label-button"
+      data-teammates-label=""
+      aria-haspopup="menu"
+      {...menuProps}
+    >
+      {text}
+    </button>
+  );
+}
+
+function SectionGroups(props: Omit<RailSectionListProps, 'agents' | 'teammatesLabel'>) {
+  const { sections = [], renderList, selectedId, unreadIds } = props;
+  return (
+    <>
+      {sections.map((section) => (
+        <RailSectionGroup
+          key={section.id}
+          section={section}
+          selectedId={selectedId}
+          unreadIds={unreadIds}
+          onToggle={props.onToggleSection}
+          menuProps={props.sectionMenuProps}
+          renderList={renderList}
+        />
+      ))}
+    </>
+  );
 }
 
 /**
@@ -141,22 +194,14 @@ export interface RailSectionListProps {
  */
 export function RailSectionList(props: RailSectionListProps) {
   const { sections = [], agents, teammatesLabel, renderList, ...rest } = props;
+  const { teammatesMenuProps } = rest;
   const showTeammates = sections.length === 0 || agents.length > 0;
   return (
     <>
-      {sections.map((section) => (
-        <RailSectionGroup
-          key={section.id}
-          section={section}
-          selectedId={rest.selectedId}
-          unreadIds={rest.unreadIds}
-          onToggle={rest.onToggleSection}
-          renderList={renderList}
-        />
-      ))}
+      <SectionGroups sections={sections} renderList={renderList} {...rest} />
       {showTeammates && (
         <>
-          <p className="rail-label">{teammatesLabel}</p>
+          <TeammatesLabel text={teammatesLabel} menuProps={teammatesMenuProps} />
           {renderList(agents)}
         </>
       )}

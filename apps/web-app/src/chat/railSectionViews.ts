@@ -1,8 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import type { RailSectionView } from './RailSectionGroup';
 import type { RailSectionsState } from './railSections';
-import { useRailSections } from './useRailSections';
+import type { SectionMenuHandlers } from './RailSectionMenu';
+import { useSectionActions } from './sectionActions';
+import type { RailDrawer } from './useRailDrawer';
+import { useRailSections, type RailSections } from './useRailSections';
 
 /** What ChatView hands to the rail for the agent lists and user-made sections. */
 export interface RailSectionsProps {
@@ -14,6 +17,11 @@ export interface RailSectionsProps {
   hiddenAgents: Agent[];
   sections: RailSectionView[];
   onToggleSection: (id: string, open: boolean) => void;
+}
+
+/** The lists to draw plus the actions on the sections (create, rename, delete). */
+export interface RailSectionViews extends RailSectionsProps {
+  control: RailSections;
 }
 
 function splitAgents(
@@ -47,22 +55,43 @@ function splitAgents(
  * @param scope - who the sections belong to (the username).
  * @param lists - the active and archived agents.
  * @param hiddenIds - ids of the hidden agents.
- * @returns the lists to draw and the open/close handler.
+ * @returns the lists to draw, the open/close handler and the section actions (`control`).
  */
 export function useRailSectionViews(
   scope: string,
   lists: { agents: Agent[]; archivedAgents?: Agent[] },
   hiddenIds: ReadonlySet<string>,
-): RailSectionsProps {
+): RailSectionViews {
   const { agents: all, archivedAgents } = lists;
   const agentIds = useMemo(() => new Set(all.map((a) => a.id)), [all]);
   const archivedIds = useMemo(
     () => new Set((archivedAgents ?? []).map((a) => a.id)),
     [archivedAgents],
   );
-  const { state, setOpen } = useRailSections(scope, agentIds, archivedIds);
-  return useMemo(
+  const control = useRailSections(scope, agentIds, archivedIds);
+  const { state, setOpen } = control;
+  const views = useMemo(
     () => splitAgents(all, hiddenIds, state, setOpen),
     [state, all, hiddenIds, setOpen],
   );
+  return useMemo(() => ({ ...views, control }), [views, control]);
+}
+
+/**
+ * The rail's lists, section handlers and the section name dialog, for ChatView.
+ * @param scope - who the sections belong to (the username).
+ * @param lists - the active and archived agents.
+ * @param hiddenIds - ids of the hidden agents.
+ * @param drawer - the phone drawer, which closes before the dialog opens.
+ * @returns the lists, the handlers (create, rename, delete) and the dialog to render.
+ */
+export function useRailSectionWiring(
+  scope: string,
+  lists: { agents: Agent[]; archivedAgents?: Agent[] },
+  hiddenIds: ReadonlySet<string>,
+  drawer: RailDrawer,
+): RailSectionsProps & SectionMenuHandlers & { sectionDialog: ReactNode } {
+  const { control, ...views } = useRailSectionViews(scope, lists, hiddenIds);
+  const { handlers, dialog } = useSectionActions(control, drawer);
+  return { ...views, ...handlers, sectionDialog: dialog };
 }
