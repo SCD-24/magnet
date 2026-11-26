@@ -724,11 +724,47 @@ describe('vault scripts and config', () => {
     const g = grants('./vault/policies/model-gateway.hcl');
     for (const caps of Object.values(g)) expect(caps).not.toContain('list');
     expect(g['secret/metadata/users/+/hosts/*']).toEqual(['delete']);
-    for (const dir of ['llm', 'llm-pending', 'creds', 'hosts']) {
-      expect(g[`secret/metadata/users/+/${dir}/*`], dir).toContain('delete');
-      expect(g[`secret/data/users/+/${dir}/*`], dir).toEqual(['create', 'read', 'update']);
+    for (const seg of ['llm/*', 'llm-pending/*', 'hosts/*', 'creds/user.*', 'creds/web-search']) {
+      expect(g[`secret/metadata/users/+/${seg}`], seg).toContain('delete');
+      expect(g[`secret/data/users/+/${seg}`], seg).toEqual(['create', 'read', 'update']);
     }
     expect(Object.keys(g).some((p) => p.includes('/oauth/'))).toBe(false);
+  });
+
+  // #819 F1: conn.* belongs to oauth-broker; model-gateway must not read, overwrite or delete it.
+  it('model-gateway policy grants creds/ only for user.* and web-search, never conn.*', () => {
+    const g = grants('./vault/policies/model-gateway.hcl');
+    expect(
+      Object.keys(g)
+        .filter((p) => p.includes('/creds/'))
+        .sort(),
+    ).toEqual([
+      'secret/data/users/+/creds/user.*',
+      'secret/data/users/+/creds/web-search',
+      'secret/metadata/users/+/creds/user.*',
+      'secret/metadata/users/+/creds/web-search',
+    ]);
+    // Vault policy globs: + is one segment; a trailing * is a prefix match.
+    const matches = (pattern: string, path: string): boolean => {
+      const glob = pattern.endsWith('*');
+      const pat = (glob ? pattern.slice(0, -1) : pattern).split('/');
+      const segs = path.split('/');
+      if (segs.length !== pat.length) return false;
+      return pat.every((s, i) => {
+        const v = segs[i] ?? '';
+        if (s === '+') return true;
+        return glob && i === pat.length - 1 ? v.startsWith(s) : v === s;
+      });
+    };
+    for (const kind of ['data', 'metadata']) {
+      for (const p of Object.keys(g)) {
+        expect(matches(p, `secret/${kind}/users/u1/creds/conn.01abc`), p).toBe(false);
+        expect(matches(p, `secret/${kind}/users/u1/creds/web-search2`), p).toBe(false);
+      }
+    }
+    expect(matches('secret/data/users/+/creds/user.*', 'secret/data/users/u1/creds/user.gh')).toBe(
+      true,
+    );
   });
 
   it('no script or compose file hands out a root-policy token', () => {

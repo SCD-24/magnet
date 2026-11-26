@@ -9,7 +9,14 @@ path "secret/data/users/+/llm-pending/*" {
   capabilities = ["create", "read", "update"]
 }
 
-path "secret/data/users/+/creds/*" {
+# creds/: only the two handle families model-gateway writes. conn.* belongs to oauth-broker
+# (#819 F1): no grant here, so a model-gateway token cannot read, replace or delete OAuth tokens.
+# user.<name>: user secrets (secrets.ts HANDLE_PREFIX). web-search: CREDENTIAL_HANDLES (config.ts).
+path "secret/data/users/+/creds/user.*" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "secret/data/users/+/creds/web-search" {
   capabilities = ["create", "read", "update"]
 }
 
@@ -25,8 +32,13 @@ path "secret/metadata/users/+/llm-pending/*" {
   capabilities = ["delete"]
 }
 
-# read: the presence check on a credential (readPresence) reads metadata only.
-path "secret/metadata/users/+/creds/*" {
+# delete: deleteUserSecret removes a user secret.
+path "secret/metadata/users/+/creds/user.*" {
+  capabilities = ["delete"]
+}
+
+# read: the presence check (hasHandle -> readPresence) reads metadata only, for CREDENTIAL_HANDLES.
+path "secret/metadata/users/+/creds/web-search" {
   capabilities = ["read", "delete"]
 }
 

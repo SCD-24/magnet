@@ -18,7 +18,7 @@ Paths are relative to the KV v2 mount `secret/`. `<uid>` is one path segment. In
 
 | Service | data/ (GET read, POST write) | metadata/ | Source |
 |---|---|---|---|
-| model-gateway | read and write `users/<uid>/llm/*`, `users/<uid>/llm-pending/*`, `users/<uid>/creds/*`, `users/<uid>/hosts/*` | GET on `creds/*` only (presence check, `readPresence`); DELETE on all four directories (`hosts/*` through `writeIndex` with an empty route list) | `services/model-gateway/src/vault.ts` (`call('data'\|'metadata', …)`, `secretPath` dirs `llm`, `llm-pending`, `creds`), `vault-hosts.ts` (`creds`, `hosts`) |
+| model-gateway | read and write `users/<uid>/llm/*`, `users/<uid>/llm-pending/*`, `users/<uid>/creds/user.*` and `creds/web-search` (never `creds/conn.*`, which is oauth-broker's), `users/<uid>/hosts/*` | GET on `creds/web-search` only (presence check, `readPresence`); DELETE on `llm/*`, `llm-pending/*`, `creds/user.*`, `creds/web-search`, `hosts/*` (`hosts/*` through `writeIndex` with an empty route list) | `services/model-gateway/src/vault.ts` (`call('data'\|'metadata', …)`, `secretPath` dirs `llm`, `llm-pending`, `creds`), `vault-hosts.ts` (`creds`, `hosts`) |
 | oauth-broker | write only (POST, never GET) `users/<uid>/creds/conn.*`; read and write `users/<uid>/oauth/conn.*`; CAS writes (`options.cas`) on `oauth/` | LIST `users/` and `users/<uid>/oauth/`; DELETE `creds/conn.*` and `oauth/conn.*` | `services/oauth-broker/src/vault.rs` (`list_keys`, `cas_put_refresh`, the two `delete` calls) |
 | egress-proxy | read only: `users/<uid>/creds/*` (both `user.*` and `conn.*`) and `users/<uid>/hosts/*` | none | `services/egress-proxy/src/credentials.rs` (`get` on `secret/data/…` only) |
 
@@ -36,14 +36,16 @@ Replace the one shared policy with three policies, one token per service. Each p
 ```hcl
 path "secret/data/users/+/llm/*"           { capabilities = ["create", "read", "update"] }
 path "secret/data/users/+/llm-pending/*"   { capabilities = ["create", "read", "update"] }
-path "secret/data/users/+/creds/*"         { capabilities = ["create", "read", "update"] }
+path "secret/data/users/+/creds/user.*"    { capabilities = ["create", "read", "update"] }
+path "secret/data/users/+/creds/web-search" { capabilities = ["create", "read", "update"] }
 path "secret/data/users/+/hosts/*"         { capabilities = ["create", "read", "update"] }
 path "secret/metadata/users/+/llm/*"         { capabilities = ["delete"] }
 path "secret/metadata/users/+/llm-pending/*" { capabilities = ["delete"] }
-path "secret/metadata/users/+/creds/*"       { capabilities = ["read", "delete"] }
+path "secret/metadata/users/+/creds/user.*"     { capabilities = ["delete"] }
+path "secret/metadata/users/+/creds/web-search" { capabilities = ["read", "delete"] }
 path "secret/metadata/users/+/hosts/*"       { capabilities = ["delete"] }
 ```
-`delete` on `hosts/*` is needed: `writeIndex` in `vault-hosts.ts` removes the index through a metadata DELETE when the last route of a host goes (from `deleteUserSecret` and `putHostRoutes`). Metadata `read` is used only by the presence check on `creds/`.
+`delete` on `hosts/*` is needed: `writeIndex` in `vault-hosts.ts` removes the index through a metadata DELETE when the last route of a host goes (from `deleteUserSecret` and `putHostRoutes`). Metadata `read` is used only by the presence check on `creds/web-search`. `creds/conn.*` is not granted (#819 F1): only oauth-broker writes it and egress-proxy reads it.
 
 `infra/vault/policies/oauth-broker.hcl`:
 ```hcl
