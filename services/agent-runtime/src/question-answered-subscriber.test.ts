@@ -94,6 +94,22 @@ describe('question.answered subscriber', () => {
     expect(await handleQuestionAnswered(t.deps, row(payload()))).toBe(true);
   });
 
+  it('prefixes every log event with question_answered', async () => {
+    const gone = () => Promise.reject(new WorkflowNotFoundError('gone', 'wf-1', undefined));
+    const events: string[] = [];
+    const record = (obj: unknown) => events.push((obj as { event: string }).event);
+    for (const [tasks, signal] of [
+      [[{ workflow_id: 'wf-1' }], undefined],
+      [[{ workflow_id: 'wf-1' }], gone],
+    ] as const) {
+      const t = setup([...tasks], signal);
+      vi.spyOn(t.deps.logger, 'info').mockImplementation(record);
+      vi.spyOn(t.deps.logger, 'warn').mockImplementation(record);
+      await handleQuestionAnswered(t.deps, row(payload()));
+    }
+    expect(events).toEqual(['question_answered.signalled', 'question_answered.workflow_gone']);
+  });
+
   it('throws any other signal failure so the batch is retried', async () => {
     const t = setup([{ workflow_id: 'wf-1' }], () => Promise.reject(new Error('unavailable')));
     await expect(handleQuestionAnswered(t.deps, row(payload()))).rejects.toThrow('unavailable');

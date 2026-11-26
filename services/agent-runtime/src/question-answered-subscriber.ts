@@ -36,7 +36,7 @@ async function signalWorkflow(
 ): Promise<boolean> {
   const handle = deps.temporal.workflow.getHandle?.(workflowId);
   if (handle === undefined) {
-    deps.logger.warn({ event: `.no_signaler`, workflowId }, 'cannot signal');
+    deps.logger.warn({ event: `${LOG_PREFIX}.no_signaler`, workflowId }, 'cannot signal');
     return false;
   }
   try {
@@ -45,7 +45,7 @@ async function signalWorkflow(
   } catch (error) {
     // A workflow that already ended has nothing to resume; any other failure retries the batch.
     if (!(error instanceof WorkflowNotFoundError)) throw error;
-    deps.logger.warn({ event: `.workflow_gone`, workflowId }, 'workflow ended');
+    deps.logger.warn({ event: `${LOG_PREFIX}.workflow_gone`, workflowId }, 'workflow ended');
     return false;
   }
 }
@@ -74,7 +74,7 @@ export async function handleQuestionAnswered(deps: RoutingDeps, row: EventRow): 
   if (workflowId === undefined) return true;
   const signal: QuestionAnsweredSignal = { questionId: id, optionIds };
   if (await signalWorkflow(deps, workflowId, signal)) {
-    deps.logger.info({ event: `.signalled`, eventId: row.id, taskId }, 'signalled');
+    deps.logger.info({ event: `${LOG_PREFIX}.signalled`, eventId: row.id, taskId }, 'signalled');
   }
   return true;
 }
