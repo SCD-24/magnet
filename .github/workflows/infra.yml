@@ -504,6 +504,10 @@ jobs:
       - name: Health checks
         run: deploy/ci/check-health.sh
 
+      # #906: the in-cluster Temporal frontend requires client certificates (kind-values.yaml).
+      - name: Temporal mTLS handshake
+        run: deploy/ci/check-temporal-tls.sh
+
       # Pods and Owner Secrets are garbage-collected asynchronously after `helm uninstall --wait=legacy`.
       # The post-delete hook (magnet-uninstall-cleanup) deletes the release's ExternalSecrets and
       # Secrets; we wait for pods to terminate, assert the hook ran, poll for leftovers (deleting

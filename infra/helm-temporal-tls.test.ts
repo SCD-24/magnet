@@ -195,13 +195,53 @@ describe('Temporal client mTLS values (#906)', () => {
       expect(named['task-scheduler']?.['TEMPORAL_TLS_SERVER_NAME']).toBe('temporal.example.com');
     });
 
-    it('dev defaults and the kind overlay stay plaintext and render', () => {
-      for (const args of [[], KIND]) {
-        const env = envs(render(...args));
-        for (const [name, e] of Object.entries(env)) {
-          for (const key of TLS_KEYS) expect(e[key], `${name} ${key}`).toBeUndefined();
-        }
+    it('dev defaults stay plaintext and render', () => {
+      const env = envs(render());
+      for (const [name, e] of Object.entries(env)) {
+        for (const key of TLS_KEYS) expect(e[key], `${name} ${key}`).toBeUndefined();
       }
+    });
+
+    it('the kind overlay runs the in-cluster Temporal with mTLS and seeds what it mounts', () => {
+      const docs = render(...KIND);
+      const secrets = docs.filter((d) => d.kind === 'ExternalSecret').map((d) => d.metadata?.name);
+      expect(secrets).toContain('magnet-temporal-frontend-tls');
+      expect(secrets).toContain('magnet-temporal-internode-tls');
+      const env = envs(docs);
+      // agent-worker stays health-only in kind (no model gateway); these two connect for real.
+      for (const svc of ['task-scheduler', 'agent-runtime']) {
+        const e = env[`magnet-${svc}`] ?? env[svc];
+        expect(e?.['TEMPORAL_ADDRESS'], svc).toBe('temporal-frontend:7233');
+        for (const key of TLS_KEYS) expect(e?.[key], `${svc} ${key}`).toBeTruthy();
+        expect(e?.['TEMPORAL_TLS_SERVER_NAME'], svc).toBe('temporal-frontend');
+      }
+      const frontend = docs.find(
+        (d) => d.kind === 'Deployment' && d.metadata?.name === 'temporal-frontend',
+      );
+      const volumes = (frontend?.spec?.template?.spec?.volumes ?? []).map(
+        (v) => v.secret?.secretName,
+      );
+      expect(volumes).toContain('magnet-temporal-frontend-tls');
+    });
+
+    it('seed-vault.sh plans a certificate for each Temporal TLS section the kind overlay enables', () => {
+      const script = read('deploy/ci/seed-vault.sh');
+      const plan = /node --input-type=module - <<'JS'\n([\s\S]*?)\nJS\n/.exec(script)?.[1];
+      expect(plan).toBeDefined();
+      const res = spawnSync(process.execPath, ['--input-type=module', '-e', plan ?? ''], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      expect(res.status, res.stderr).toBe(0);
+      const rows = res.stdout.split('\n');
+      expect(rows).toContain('magnet/temporal/frontend-tls\t-\ttemporal-tls:temporal-frontend');
+      expect(rows).toContain('magnet/temporal/internode-tls\t-\ttemporal-tls:temporal-internode');
+      // The seeded keys are the ones the chart's ExternalSecrets read.
+      const body = /temporal-tls:\*\) [^\n]*\n([\s\S]*?);;/.exec(script)?.[1] ?? '';
+      for (const key of ['tls.crt', 'tls.key', 'ca.crt']) {
+        expect(body).toContain(`put "$path" ${key} `);
+      }
+      expect(body).toContain('mask "$(cat "$work/$svc.key")"');
     });
 
     describe('production without TLS fails the render (chart test: TLS required in production)', () => {
@@ -315,13 +355,7 @@ describe('Temporal client mTLS values (#906)', () => {
       });
 
       it('refuses clients that would speak plaintext to a TLS frontend', () => {
-        const res = helm(
-          ...KIND,
-          '--set',
-          'temporal.enabled=true',
-          '--set',
-          'temporal.server.tls.frontend.enabled=true',
-        );
+        const res = helm(...KIND, '--set', 'temporalTls.enabled=false');
         expect(res.status).not.toBe(0);
         expect(res.stderr).toMatch(/temporalTls\.enabled=true/);
       });

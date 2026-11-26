@@ -13,8 +13,21 @@ dbBootstrap:
 ingress:
   enabled: false
 
+# In-cluster Temporal with frontend + internode mTLS (#906): deploy/ci/seed-vault.sh seeds
+# magnet/temporal/{frontend,internode}-tls from the smoke CA and the infra.yml smoke job checks the handshake.
+# NODE_ENV stays unset (see below), so this overlay would also render with plaintext Temporal; it is
+# switched on here so the TLS path is what the smoke test runs.
+temporalTls:
+  enabled: true
+
 temporal:
-  enabled: false
+  enabled: true
+  server:
+    tls:
+      internode:
+        enabled: true
+      frontend:
+        enabled: true
 
 keycloak:
   enabled: false
@@ -26,15 +39,13 @@ spire:
 cleanup:
   enabled: true
 
-# Temporal is disabled, so services with a health-only mode must not try to reach it
-# (empty = env var not rendered = unset). agent-runtime has no override: it starts its runtime
-# (and connects to Temporal) whenever DATABASE_URL, REGISTRY_URL and MEMORY_ENGINE_URL are set
-# (runtime.ts CORE_RUNTIME_KEYS), whatever RUNTIME_TLS_* holds; policy-guard's Temporal channel is lazy.
+# Temporal is enabled (mTLS), so task-scheduler and agent-runtime connect to it with their own
+# <svc>-tls certificates (Connection.connect fails the start-up on a bad handshake). agent-worker has no
+# model gateway in kind, so it stays health-only and blanks the vars below (empty = env var not rendered
+# = unset). agent-runtime starts its runtime (and connects to Temporal) whenever DATABASE_URL,
+# REGISTRY_URL and MEMORY_ENGINE_URL are set (runtime.ts CORE_RUNTIME_KEYS), whatever RUNTIME_TLS_* holds;
+# policy-guard's Temporal channel is lazy.
 services:
-  # main.ts: without TEMPORAL_ADDRESS the scheduler serves /healthz only.
-  task-scheduler:
-    env:
-      TEMPORAL_ADDRESS: ''
   # main.ts: without MODEL_GATEWAY_URL the worker serves /healthz only. config.ts refuses
   # MODEL_GATEWAY_TLS_* without an https:// MODEL_GATEWAY_URL, so they are blanked with it.
   agent-worker:

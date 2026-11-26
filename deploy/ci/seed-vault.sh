@@ -137,6 +137,15 @@ const rows = [];
 rows.push([values.dbBootstrap.adminPath, '-', 'admin']);
 rows.push([values.dbBootstrap.rolesPath, '-', 'roles']);
 rows.push([values.migrations.databaseUrl.path, values.migrations.databaseUrl.key, 'dsn:migrator']);
+// Temporal server TLS (#906): the chart's ExternalSecrets read magnet/temporal/<section>-tls
+// (templates/externalsecrets-deps.yaml) for every section the kind overlay turns on.
+const kindValues = parse(readFileSync('deploy/helm/magnet/ci/kind-values.yaml', 'utf8'));
+if (kindValues.temporal?.enabled ?? values.temporal?.enabled) {
+  for (const section of ['frontend', 'internode']) {
+    const t = { ...values.temporal?.server?.tls?.[section], ...kindValues.temporal?.server?.tls?.[section] };
+    if (t.enabled) rows.push([`magnet/temporal/${section}-tls`, '-', `temporal-tls:${t.serverName}`]);
+  }
+}
 for (const s of manifest.services) {
   if (!s.deploy?.kubernetes) continue;
   if (values.services?.[s.name]?.enabled === false) continue;
@@ -182,6 +191,16 @@ while IFS=$'\t' read -r path key kind; do
       v=$(openssl rand -hex 24)
       mask "$v"
       put "$path" "$key" "$v"
+      ;;
+    temporal-tls:*) # Temporal server cert (tls.crt, tls.key, ca.crt) whose SAN is the chart's serverName
+      svc=${kind#temporal-tls:}
+      if [ -z "${tls_done[$svc]:-}" ]; then gen_tls "$svc"; tls_done[$svc]=1; fi
+      mask "$(cat "$work/$svc.key")"
+      put "$path" tls.crt "$(cat "$work/$svc.crt")"
+      put "$path" tls.key "$(cat "$work/$svc.key")"
+      # The smoke CA signs the service client certificates and these server certificates, so one ca.crt
+      # serves as clientCaFiles and rootCaFiles. Production should use separate issuers (chart README).
+      put "$path" ca.crt "$(cat "$work/ca.crt")"
       ;;
     tls:*)
       svc=${kind#tls:}

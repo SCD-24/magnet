@@ -128,8 +128,7 @@ plaintext in Temporal's database, its backups or the Temporal UI.
 
 ## Temporal frontend mTLS (client certificates)
 
-`temporalTls.enabled=true` (set by `values-selfhost.yaml` and `values-saas.yaml`; off in the dev defaults and the kind
-overlay) makes the in-cluster Temporal frontend require a client certificate and makes every Temporal client present
+`temporalTls.enabled=true` (set by `values-selfhost.yaml`, `values-saas.yaml` and the kind smoke overlay; off in the dev defaults) makes the in-cluster Temporal frontend require a client certificate and makes every Temporal client present
 one (#906):
 
 - **Server:** the overlays turn on `temporal.server.tls.frontend` and `.internode` (subchart 1.8.0, `requireClientAuth: true`).
@@ -158,6 +157,13 @@ one (#906):
   `mtls` block fails the render. The services themselves also refuse a partial `TEMPORAL_TLS_*` set. `temporalTls.allowPlaintext=true` is the explicit opt-out.
   With an external Temporal (`temporal.externalAddress`) the clients still send the certificate; the external
   server's TLS is yours to configure.
+- **Kind smoke:** `ci/kind-values.yaml` turns on the in-cluster Temporal with frontend and internode TLS.
+  `deploy/ci/seed-vault.sh` seeds `magnet/temporal/{frontend,internode}-tls` from the smoke CA (one CA, so the same
+  `ca.crt` is both the client CA and the root CA: fine for a throw-away test, not for production, see the trust
+  model above), and `deploy/ci/check-temporal-tls.sh` (infra.yml, "Temporal mTLS handshake") requires a handshake with
+  a client certificate to succeed, one without it and a plaintext one to fail, and task-scheduler and agent-runtime (they connect on start-up) not to have restarted. The refusals only count with
+  a connection or TLS error text. **Not run yet:** it has never run on a live kind cluster (Actions is off, no
+  kind here); the first run may need fixes. It does not check that the workers decode encrypted histories.
 - Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
   Docker Compose (plaintext, dev), an authorizer/claim mapper and encryption of policy-guard's own Temporal payloads
   (later slices of #906).
