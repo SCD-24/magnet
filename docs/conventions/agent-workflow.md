@@ -25,13 +25,13 @@ Agent VMs share no workspace: each agent has its own home and checkout, and anot
 
 ## Attribution
 
-All agents push through one shared GitHub account, so the author of a commit does not say who wrote it. A commit made by an agent carries an `Agent: <handle>` trailer (for example `Agent: dev-mag`) in the last paragraph of its message, and a PR body carries the matching `Agent:` line from the PR template (`human` when a person wrote the change). The trailer is a convention for now: nothing sets or checks it automatically.
+All agents push through one shared GitHub account, so the author of a commit does not say who wrote it. A commit made by an agent carries an `Agent: <handle>` trailer (for example `Agent: dev-mag`) in the last paragraph of its message, and a PR body carries the matching `Agent:` line from the PR template (`human` when a person wrote the change). `pnpm gate:verify` refuses a PR body without an `Agent:` line (`AGENT LINE MISSING`), or with the unfilled template placeholder or a value that is not a handle, `human` or `outside Magnet: <tool>` (`AGENT LINE INVALID`); lines inside HTML comments do not count. The commit trailer is still a convention: nothing sets or checks it automatically.
 
 ## Merge rules
 
 GitHub Actions is off, so the local gate is the only gate; see [merge gate](merge-gate.md).
 
 - Authors run `pnpm gate --pr <n>` after the last push.
-- Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result (`STALE`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>`, `MALFORMED`).
+- Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result (`STALE`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>`, `AGENT LINE MISSING`, `AGENT LINE INVALID`, `MALFORMED`).
 - Any push after the gate makes the result stale, so the gate has to be rerun.
 - The block is a self-attestation, not proof. When Actions returns, a small workflow should run `gate:verify` as a required check, and the `Integration` job stays authoritative.

@@ -3,6 +3,8 @@
  * Verify the gate block of a pull request: `pnpm gate:verify <n>`.
  * Exits 0 only when the PR body carries a parsable gate block whose SHA equals the PR head, every
  * step passed (or was skipped with a reason) and no test was skipped, ignored or failed.
+ * `verifyPr` also needs an `Agent:` line in the body (#885): an agent handle, `human`, or
+ * `outside Magnet: <tool>`.
  * The block is a self-attestation, not proof (see docs/conventions/merge-gate.md).
  */
 import console from 'node:console';
@@ -32,6 +34,22 @@ function notPassedCount(tests) {
     cargo.ignored +
     cargo.failed
   );
+}
+
+const AGENT_LINE = /^Agent:[ \t]*(.*?)[ \t]*$/im;
+const AGENT_VALUE = /^(?:@?[A-Za-z0-9][A-Za-z0-9_.-]*|outside Magnet: \S.*)$/;
+
+/**
+ * Judge the `Agent:` line of a PR body (#885). HTML comments are ignored, so the template's
+ * placeholder comment never counts, and the unfilled placeholder `<handle or "human">` is refused.
+ * @param {string} body - PR body.
+ * @returns {{ok: boolean, message: string}} verdict with the line to print.
+ */
+export function verifyAgentLine(body) {
+  const match = AGENT_LINE.exec((body ?? '').replace(/<!--[\s\S]*?-->/g, ''));
+  if (!match) return { ok: false, message: 'AGENT LINE MISSING' };
+  if (!AGENT_VALUE.test(match[1])) return { ok: false, message: 'AGENT LINE INVALID' };
+  return { ok: true, message: 'agent line ok' };
 }
 
 /**
@@ -88,7 +106,12 @@ export async function verifyPr(pr, deps = {}) {
   } catch {
     return { exitCode: USAGE_EXIT, message: `gate:verify: unreadable gh output for PR ${pr}` };
   }
-  const verdict = verifyBody(view.body, view.headRefOid);
+  let verdict = verifyBody(view.body, view.headRefOid);
+  // A failing gate is reported first; the Agent: line is judged only for a body that passed the gate.
+  if (verdict.ok) {
+    const agent = verifyAgentLine(view.body);
+    if (!agent.ok) verdict = agent;
+  }
   return { exitCode: verdict.ok ? 0 : FAIL_EXIT, message: verdict.message };
 }
 

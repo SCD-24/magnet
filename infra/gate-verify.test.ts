@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   MARKER_END,
@@ -9,7 +11,12 @@ import {
   type GateResult,
   type RunnerResult,
 } from '../scripts/gate.mjs';
-import { main as verifyMain, verifyBody, verifyPr } from '../scripts/gate-verify.mjs';
+import {
+  main as verifyMain,
+  verifyAgentLine,
+  verifyBody,
+  verifyPr,
+} from '../scripts/gate-verify.mjs';
 import { OTHER, SHA, harness, run, type Setup } from './gate-harness.js';
 
 describe('PR block', () => {
@@ -110,7 +117,7 @@ describe('gate:verify', () => {
   });
 
   it('reads the PR through gh and sets the exit code', async () => {
-    const body = renderBlock(await passing());
+    const body = 'Agent: dev-mag\n\n' + renderBlock(await passing());
     const gh = (head: string) => (): RunnerResult => ({
       status: 0,
       stdout: JSON.stringify({ headRefOid: head, body }),
@@ -122,6 +129,89 @@ describe('gate:verify', () => {
       await verifyPr('5', { runner: () => ({ status: 1, stdout: '', stderr: 'nope' }) }),
     ).toMatchObject({
       exitCode: 2,
+    });
+  });
+
+  describe('Agent: line (#885)', () => {
+    const ghBody = (body: string) => (): RunnerResult => ({
+      status: 0,
+      stdout: JSON.stringify({ headRefOid: SHA, body }),
+      stderr: '',
+    });
+    const message = (line: string): string => verifyAgentLine(line + '\n\n').message;
+
+    it.each([
+      'Agent: dev-mag',
+      'Agent: dev-mag-2',
+      'Agent: @dev-mag',
+      'Agent: human',
+      'Agent:human',
+      'agent: coordinator-mag',
+      'Agent: outside Magnet: Claude Code',
+      'Summary\n\nRefs #885\n\nAgent: dev-mag\n\nOther text',
+    ])('accepts %j', (line) => {
+      expect(verifyAgentLine(line + '\n')).toEqual({ ok: true, message: 'agent line ok' });
+    });
+
+    it('reports AGENT LINE MISSING when the body has no Agent: line', () => {
+      expect(message('')).toBe('AGENT LINE MISSING');
+      expect(message('Some text about the Agent: tool')).toBe('AGENT LINE MISSING');
+      expect(verifyAgentLine(null).message).toBe('AGENT LINE MISSING');
+    });
+
+    it.each([
+      'Agent: <handle or "human">',
+      'Agent:',
+      'Agent:   ',
+      'Agent: two words',
+      'Agent: outside Magnet:',
+      'Agent: outside Magnet',
+      'Agent: -x',
+    ])('reports AGENT LINE INVALID for %j', (line) => {
+      expect(message(line)).toBe('AGENT LINE INVALID');
+    });
+
+    it('ignores an Agent: line inside an HTML comment, like the template placeholder', () => {
+      const comment = '<!-- Agent: dev-mag -->\n\n';
+      expect(message(comment)).toBe('AGENT LINE MISSING');
+      expect(verifyAgentLine(comment + 'Agent: dev-mag\n').ok).toBe(true);
+    });
+
+    it('fails the unfilled PR template line', () => {
+      const template = readFileSync(
+        fileURLToPath(new URL('../.github/pull_request_template.md', import.meta.url)),
+        'utf8',
+      );
+      expect(template).toMatch(/^Agent: <handle or "human">$/m);
+      expect(verifyAgentLine(template).message).toBe('AGENT LINE INVALID');
+    });
+
+    it('makes verifyPr exit 1 for a good gate block without a valid Agent: line', async () => {
+      const block = renderBlock(await passing());
+      expect(await verifyPr('5', { runner: ghBody('Agent: dev-mag\n\n' + block) })).toEqual({
+        exitCode: 0,
+        message: 'OK: gate passed on ' + SHA.slice(0, 7),
+      });
+      expect(await verifyPr('5', { runner: ghBody(block) })).toEqual({
+        exitCode: 1,
+        message: 'AGENT LINE MISSING',
+      });
+      expect(
+        await verifyPr('5', { runner: ghBody('Agent: <handle or "human">\n' + block) }),
+      ).toEqual({
+        exitCode: 1,
+        message: 'AGENT LINE INVALID',
+      });
+    });
+
+    it('reports the gate failure first when both the block and the line are bad', async () => {
+      const stale = renderBlock(await passing());
+      const runner = (): RunnerResult => ({
+        status: 0,
+        stdout: JSON.stringify({ headRefOid: OTHER, body: stale }),
+        stderr: '',
+      });
+      expect((await verifyPr('5', { runner })).message).toMatch(/^STALE/);
     });
   });
 

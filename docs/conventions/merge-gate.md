@@ -55,7 +55,7 @@ The affected set is resolved once, before the steps are planned. `affected.mjs` 
 
 `pnpm gate --pr <n>` first checks that `gh pr view <n> --json headRefOid` equals `HEAD` (push first otherwise), then replaces only the text between `<!-- magnet-gate:start -->` and `<!-- magnet-gate:end -->` in the PR body with `gh pr edit <n> --body-file`. If the markers are missing it appends the block. Running it twice leaves the body unchanged. The block is generated only from the result file: full head SHA, PASS/FAIL, finish time, each step, test counts, the affected set (one `- affected:` line: `full (<reason>)`, or the packages, crates and integration flag) and whether `deploy:check` ran.
 
-`pnpm gate:verify <n>` exits 0 only when the block parses, its SHA equals the PR head, every step is `passed` or `skipped` with a reason, and no test was skipped, ignored or failed. Otherwise it prints one of `STALE: gate ran on <sha7>, PR head is <sha7>`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>` or `MALFORMED` and exits non-zero.
+`pnpm gate:verify <n>` exits 0 only when the block parses, its SHA equals the PR head, every step is `passed` or `skipped` with a reason, no test was skipped, ignored or failed, and the PR body has an `Agent:` line (#885; the handle of the agent, `human`, or `outside Magnet: <tool>`; HTML comments do not count, so the unfilled template placeholder fails). Otherwise it prints one of `STALE: gate ran on <sha7>, PR head is <sha7>`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>`, `AGENT LINE MISSING`, `AGENT LINE INVALID` or `MALFORMED` and exits non-zero.
 
 ## Merge rules
 
