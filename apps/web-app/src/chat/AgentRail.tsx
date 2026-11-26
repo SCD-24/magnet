@@ -16,6 +16,8 @@ import {
   type RailTipHandlers,
   type RailTooltipControl,
 } from './RailTooltip';
+import { withAnnouncements } from './railAnnounce';
+import { RailSectionList, type RailSectionView } from './RailSectionGroup';
 import { RoomRailGroup, type RoomRailGroupProps } from './RoomRailGroup';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 import { isMac, shortcutLabel } from './useQuickSwitcher';
@@ -52,6 +54,10 @@ export interface AgentRailProps extends RailMenuHandlers {
   onSharedFiles?: () => void;
   /** Shows the rooms group under the agent rows. */
   rooms?: RoomRailGroupProps;
+  /** User-made sections, drawn above TEAMMATES; `agents` then holds only agents in no section. */
+  sections?: RailSectionView[];
+  /** Opens or closes a section. */
+  onToggleSection?: (id: string, open: boolean) => void;
   /** Shows the 'Jump to…' field that opens the quick switcher. */
   onJumpTo?: () => void;
   /** Whether the quick switcher is open (aria-expanded of the field). */
@@ -195,7 +201,7 @@ interface HeadingProps {
   tooltip: RailTooltipControl;
 }
 
-/** The wordmark, the New agent button, the Jump to field and the TEAMMATES label above the rows. */
+/** The wordmark, the New agent button and the Jump to field above the rows. */
 function RailHeading({ onNewAgent, onJumpTo, jumpOpen, tooltip }: HeadingProps) {
   return (
     <>
@@ -209,7 +215,6 @@ function RailHeading({ onNewAgent, onJumpTo, jumpOpen, tooltip }: HeadingProps) 
         </button>
       )}
       {onJumpTo && <JumpField onJump={onJumpTo} open={jumpOpen} tooltip={tooltip} />}
-      <p className="rail-label">{RAIL_LABEL}</p>
     </>
   );
 }
@@ -330,37 +335,28 @@ function RailMenu(args: {
   );
 }
 
-/** Wraps Show in sidebar and Archive so the rail's live region announces their result. */
-function withAnnouncements(rail: AgentRailProps, say: (text: string) => void): AgentRailProps {
-  const handleOf = (id: string): string => {
-    const all = [...rail.agents, ...(rail.hiddenAgents ?? []), ...(rail.archivedAgents ?? [])];
-    const agent = all.find((a) => a.id === id);
-    return agent ? formatHandle(agent.handle) : 'Agent';
-  };
-  const { onUnhide, onArchive } = rail;
-  return {
-    ...rail,
-    onUnhide:
-      onUnhide &&
-      ((id: string): void => {
-        onUnhide(id);
-        say(`${handleOf(id)} is back in the sidebar.`);
-      }),
-    onArchive:
-      onArchive &&
-      ((id: string): void => {
-        onArchive(id);
-        say(`${handleOf(id)} archived.`);
-      }),
-  };
-}
-
 /** The one polite live region of the rail; it announces Show in sidebar and Archive results. */
 function RailLiveRegion({ message }: { message: string }) {
   return (
     <div className="visually-hidden" role="status" aria-live="polite">
       {message}
     </div>
+  );
+}
+
+/** Sections, TEAMMATES, rooms, Hidden and ARCHIVED, in that order. */
+function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
+  return (
+    <>
+      <RailSectionList
+        {...props}
+        teammatesLabel={RAIL_LABEL}
+        renderList={(rows, label) => <RailList {...props} rows={rows} listLabel={label} />}
+      />
+      {props.rooms && <RoomRailGroup {...props.rooms} />}
+      <RailHidden {...props} />
+      <ArchivedGroup {...props} />
+    </>
   );
 }
 
@@ -379,15 +375,12 @@ export function AgentRail(rail: AgentRailProps) {
   return (
     <nav ref={nav} className="rail" aria-label="Agents">
       <RailHeading {...wired} tooltip={tooltip} />
-      <RailList {...wired} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
-      {wired.rooms && <RoomRailGroup {...wired.rooms} />}
-      <RailHidden
+      <RailLists
         {...wired}
         rowProps={enabled ? rowProps : undefined}
         tooltip={tooltip}
         restoreFocus={restoreFocus}
       />
-      <ArchivedGroup {...wired} rowProps={enabled ? rowProps : undefined} tooltip={tooltip} />
       <RailTooltip tip={tooltip.tip} />
       {enabled && target && <RailMenu {...{ rail: wired, target, nav, close, restoreFocus }} />}
       <RailBottom onSharedFiles={wired.onSharedFiles} footer={wired.footer} />

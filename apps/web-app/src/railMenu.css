@@ -160,3 +160,41 @@
 .rail-item[data-archived] .rail-item-name {
   color: var(--color-text-2);
 }
+
+/* User-made sections reuse the Hidden group's toggle; the name is cut with an ellipsis, not the count. */
+.rail-section {
+  margin-bottom: var(--space-3);
+}
+
+.rail-section-toggle .rail-hidden-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.rail-section-name {
+  display: inline-block;
+  max-width: calc(100% - 5ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* A collapsed section with unread replies shows the same dot as an unread row. */
+.rail-section-toggle[data-unread]::after {
+  content: '';
+  flex: none;
+  width: var(--unread-dot-size);
+  height: var(--unread-dot-size);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.rail-section-empty {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}

@@ -20,6 +20,7 @@ import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { loadIds } from './railPrefs';
 import { useRailState } from './useRailState';
+import { useRailSectionViews } from './railSectionViews';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
@@ -156,12 +157,10 @@ function useRailMenu(
   const rail = useRailState({ agents, selectedId: agent.id, stream, scope: storageScope });
   useUnhideOpened(props.openAgent, rail.unhide);
   usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
-  const shown = agents.filter((a) => !rail.hiddenIds.has(a.id));
-  const visible = shown.length > 0 ? shown : agents;
+  const { visible, ...grouping } = useRailSectionViews(storageScope, props, rail.hiddenIds);
   return {
     railState: rail,
-    agents: visible,
-    hiddenAgents: agents.filter((a) => rail.hiddenIds.has(a.id) && !visible.includes(a)),
+    ...grouping,
     hiddenIds: rail.hiddenIds,
     unreadIds: rail.unreadIds,
     working: workingStatuses(rail.workingFor, agents),

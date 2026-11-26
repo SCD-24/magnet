@@ -92,6 +92,18 @@
     display: none;
   }
 
+  /* On the icon rail the count badge is the header's ::after; an unread section rings it. */
+  .rail-section-toggle[data-unread]::after {
+    width: auto;
+    height: auto;
+    background: var(--color-surface-2);
+    box-shadow: 0 0 0 2px var(--color-accent);
+  }
+
+  .rail-section-empty {
+    display: none;
+  }
+
   .rail-footer {
     display: flex;
     justify-content: center;
