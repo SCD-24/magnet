@@ -109,6 +109,7 @@ function RoomThread(
       turns={chat.state.turns}
       agents={agents}
       approvals={chat.approvals}
+      questions={chat.questions}
       {...historyProps(chat)}
       errorMessage="Could not load this room."
       {...sendProps(active, chat)}

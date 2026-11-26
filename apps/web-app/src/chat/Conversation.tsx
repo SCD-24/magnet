@@ -68,14 +68,13 @@ interface ConversationThreadProps {
 }
 
 function ConversationThread(props: ConversationThreadProps) {
-  const { agent, agents, chat, focusId, onPick } = props;
-  const { state, approvals } = chat;
+  const { agent, agents, chat, onPick } = props;
+  const { state } = chat;
   return (
     <Thread
       turns={state.turns}
       agents={agents}
-      approvals={approvals}
-      focusId={focusId}
+      {...{ approvals: chat.approvals, questions: chat.questions, focusId: props.focusId }}
       focusMessageId={props.focusMessageId}
       onOpenAgentChat={props.onOpenAgentChat}
       {...historyProps(chat)}

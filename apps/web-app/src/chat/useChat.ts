@@ -4,6 +4,13 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { useApprovals, type Approvals } from './approvals';
 import {
+  hasOpenQuestion,
+  useQuestionTap,
+  useQuestions,
+  waitingQuestionTaskIds,
+  type Questions,
+} from './questions';
+import {
   STALLED_AFTER_MS,
   STILL_WORKING_AFTER_MS,
   phaseDelayMs,
@@ -25,7 +32,12 @@ import { postBody, sentTurn } from './messageBody';
 import { initialThreadState, threadReducer } from './threadReducer';
 import { useStop, type StopActions } from './useStop';
 import { useOlderRetry, type OlderRetryArgs } from './useOlderRetry';
-import { useThreadHistory, type HistoryStatus, type PreviousPages } from './useThreadHistory';
+import {
+  useThreadHistory,
+  type HistoryStatus,
+  type PreviousPages,
+  type ThreadHistoryArgs,
+} from './useThreadHistory';
 
 /** Dependencies of a conversation. */
 export interface ChatDeps {
@@ -78,6 +90,8 @@ export interface Chat {
   /** Stops every pending task of the thread, then sends; resolves false when nothing was sent. */
   sendNow: StopActions['sendNow'];
   approvals: Approvals;
+  /** Questions agents asked in the thread, answered with option cards. */
+  questions: Questions;
   /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
   history: HistoryStatus;
   /** Reloads the history after an error; no-op for a fresh thread. */
@@ -199,20 +213,24 @@ interface ActionsArgs {
   threadId: string;
   state: ChatState;
   approvals: Approvals;
+  questions: Questions;
   dispatch: Dispatch<ChatAction>;
   /** The older pages: a failure card whose message is older than them loads it first. */
   previous: OlderRetryArgs['previous'];
 }
 
 /** Send, retry and cancel, plus the pending-row view with its timers running. */
-function useActions({ deps, threadId, state, approvals, dispatch, previous }: ActionsArgs) {
+function useActions(input: ActionsArgs) {
+  const { deps, threadId, state, approvals, dispatch, previous } = input;
   const [posting, setPosting] = useState(false);
   const args = { deps, threadId, dispatch, setPosting };
   const waiting = isWaiting(approvals, state.working);
+  const asking = state.working && hasOpenQuestion(input.questions);
   const perAgent = deps.room !== undefined;
   const paused = pausedTasks(state);
-  usePendingTimers(state, perAgent || posting || waiting || paused.size > 0, dispatch);
-  const held = new Set([...waitingTaskIds(approvals), ...paused.keys()]);
+  usePendingTimers(state, perAgent || posting || waiting || asking || paused.size > 0, dispatch);
+  const asked = waitingQuestionTaskIds(input.questions, state.owners, state.pending);
+  const held = new Set([...waitingTaskIds(approvals), ...asked, ...paused.keys()]);
   useTaskTimers(state, held, perAgent, dispatch);
   const send = useSend(args);
   const { api, onUnauthorized } = deps;
@@ -230,6 +248,28 @@ function useActions({ deps, threadId, state, approvals, dispatch, previous }: Ac
 function historyMode(choice: ThreadChoice, reopen: ReopenTarget | undefined) {
   const target = reopen?.threadId === choice.threadId ? reopen.messageId : undefined;
   return { mode: streamMode(choice), target };
+}
+
+interface FeedExtras {
+  choice: ThreadChoice;
+  reopen: ReopenTarget | undefined;
+  questions: Questions;
+  approvals: Approvals;
+}
+
+/** Streams the thread and loads its history; approvals and questions are fed from the same items. */
+function useFeed(
+  base: Omit<ThreadHistoryArgs, 'mode' | 'target' | 'refreshApprovals'>,
+  x: FeedExtras,
+) {
+  const dispatch = useQuestionTap(base.dispatch, x.questions.ingest);
+  const refreshApprovals = x.approvals.refresh;
+  return useThreadHistory({
+    ...base,
+    dispatch,
+    refreshApprovals,
+    ...historyMode(x.choice, x.reopen),
+  });
 }
 
 /**
@@ -252,15 +292,14 @@ export function useChat(deps: ChatDeps): Chat {
   });
   const { threadId } = choice;
   const [state, dispatch] = useReducer(threadReducer, initialThreadState);
+  const questions = useQuestions({ api, threadId, onUnauthorized });
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
-  const refreshApprovals = approvals.refresh;
   const [history, setHistory] = useState<HistoryStatus>(choice.initialHistory);
-  const args = { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals };
-  const loads = { ...args, ...historyMode(choice, reopen), setHistory };
-  const { retryHistory, previous } = useThreadHistory(loads);
+  const feed = { stream, api, threadId, dispatch, onUnauthorized, setHistory };
+  const { retryHistory, previous } = useFeed(feed, { choice, reopen, questions, approvals });
   useMarkVerified(resume, approvals);
-  const actions = useActions({ deps, threadId, state, approvals, dispatch, previous });
+  const actions = useActions({ deps, threadId, state, approvals, questions, dispatch, previous });
   const gated = gateByLookup(choice, { ...actions, history, retryHistory });
   const known = choice.status === 'ready' ? threadId : undefined;
-  return { ...actions, state, approvals, ...gated, previous, threadId: known };
+  return { ...actions, state, approvals, questions, ...gated, previous, threadId: known };
 }

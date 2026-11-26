@@ -27,6 +27,7 @@ import type { AgentsPage, EventsPage, Me } from './apiTypes';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
 import { getTaskStatus } from './chat/taskStatusApi';
 import { cancelTasks } from './taskCancelApi';
+import { answerQuestion } from './questionsApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -171,6 +172,8 @@ export interface Api
   taskFeedback?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
   /** Reads the progress summary of a task (the 'Ask for status' of a queued message). Optional for partial fakes. */
   taskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
+  /** Answers an agent's question (POST /v1/questions/:id/answer, proposed on #942). Optional for partial fakes. */
+  answerQuestion?: (questionId: string, optionIds: string[]) => Promise<void>;
   /** Asks to stop the caller's tasks; each ends with task.cancelled. Optional for partial fakes. */
   cancelTasks?: (taskIds: string[]) => Promise<CancelTasksResponse>;
   /** The sub-agents of a task, running or ended. Optional for partial fakes. */
@@ -341,6 +344,7 @@ export function createApi(config: ApiConfig): Api {
     ...subAgentsApi(config),
     ...threadPagesApi(config),
     cancelTasks: (taskIds) => cancelTasks(config, taskIds),
+    answerQuestion: (id, optionIds) => answerQuestion(config, id, optionIds),
     secrets: secretsApi(config),
     gate: gateApi(config),
   };

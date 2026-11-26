@@ -1,5 +1,6 @@
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import type { Approvals } from './approvals';
+import type { Questions } from './questions';
 import type { Turn } from './chatState';
 import type { ScrollEntry } from './useThreadScroll';
 
@@ -42,9 +43,14 @@ function turnEntry(entry: ThreadEntry, keys: Map<Turn, string>): ScrollEntry {
  * What the scroll behaviour needs to know about each list entry; notes and own turns never count.
  * @param turns - the thread's turns in order.
  * @param approvals - the thread's approvals, listed after the turns.
+ * @param questions - the thread's questions, listed after the approvals.
  * @returns the entries in the order shown.
  */
-export function scrollEntries(turns: Turn[], approvals: Approvals | undefined): ScrollEntry[] {
+export function scrollEntries(
+  turns: Turn[],
+  approvals: Approvals | undefined,
+  questions?: Questions,
+): ScrollEntry[] {
   const keys = stableKeys(turns);
   const entries = groupTurns(turns).map((entry) => turnEntry(entry, keys));
   const cards = (approvals?.state.approvals ?? []).map((approval): ScrollEntry => ({
@@ -53,5 +59,11 @@ export function scrollEntries(turns: Turn[], approvals: Approvals | undefined): 
     own: false,
     card: true,
   }));
-  return [...entries, ...cards];
+  const open = (questions?.state.questions ?? []).map((asked): ScrollEntry => ({
+    key: 'question:' + asked.id,
+    counts: true,
+    own: false,
+    card: true,
+  }));
+  return [...entries, ...cards, ...open];
 }

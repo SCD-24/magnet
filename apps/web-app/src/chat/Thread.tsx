@@ -7,6 +7,8 @@ import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { stampOf } from './chainTaskId';
 import { ApprovalCards } from './ApprovalCards';
 import type { Approvals } from './approvals';
+import { QuestionCards } from './QuestionCards';
+import type { Questions } from './questions';
 import {
   previousUser,
   resendArgs,
@@ -55,6 +57,8 @@ export interface ThreadProps {
   turns: Turn[];
   agents: Agent[];
   approvals?: Approvals;
+  /** Questions agents asked; each shows as an option card after the approvals. */
+  questions?: Questions;
   /** Approval to scroll to and focus once its card is rendered. */
   focusId?: string;
   /** Agent message to scroll to and focus once rendered (expanding a collapsed reply). */
@@ -316,6 +320,7 @@ function ThreadList(props: ThreadView) {
       })}
       <PendingEntry {...props} />
       <ApprovalCards approvals={props.approvals} agents={props.agents} />
+      <QuestionCards questions={props.questions} agents={props.agents} />
       {props.preflight}
     </ol>
   );
@@ -328,7 +333,8 @@ function ThreadBody(props: ThreadView) {
     const message = errorMessage ?? 'Could not load this conversation.';
     return <InlineError message={message} onRetry={onRetry ?? noop} retrying={retrying} />;
   }
-  const live = Boolean(approvals?.state.approvals.length || props.agentPending?.length);
+  const asked = props.questions?.state.questions.length;
+  const live = Boolean(approvals?.state.approvals.length || asked || props.agentPending?.length);
   const isEmpty = turns.length === 0 && !live;
   if (isEmpty && empty) return <>{empty}</>;
   return <ThreadList {...props} />;

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { ThreadEntry } from './agentMessageGroups';
 import type { Approvals } from './approvals';
+import type { Questions } from './questions';
 import type { PendingView, Turn } from './chatState';
 import type { PreviousView } from './historySession';
 import { scrollEntries } from './scrollEntries';
@@ -72,6 +73,7 @@ export function ScrollChrome({ scroll }: { scroll: ThreadScroll }) {
 export interface ThreadScrollingInput {
   turns: Turn[];
   approvals?: Approvals;
+  questions?: Questions;
   /** Set while an agent's reply streams; the typing row follows the last turn. */
   streaming?: object;
   pending?: PendingView;
@@ -89,8 +91,12 @@ export interface ThreadScrollingInput {
 export function useThreadScrolling(input: ThreadScrollingInput): ThreadScroll {
   const { turns, approvals, streaming, pending, focusId, focusMessageId } = input;
   const list = approvals?.state.approvals;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const entries = useMemo(() => scrollEntries(turns, approvals), [turns, list]);
+  const asked = input.questions?.state.questions;
+  const entries = useMemo(
+    () => scrollEntries(turns, approvals, input.questions),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [turns, list, asked],
+  );
   const tail = streaming ? (pending?.phase ?? 'typing') : '';
   const hold = focusId !== undefined || focusMessageId !== undefined;
   const ready = (input.status ?? 'ready') === 'ready';
