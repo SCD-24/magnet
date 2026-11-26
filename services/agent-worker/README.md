@@ -65,6 +65,10 @@ While a step attempt runs, the worker sends `NOTIFY task_alive` with the JSON `{
 
 Events are written with source `agent-worker` and trust `untrusted`; the database policy rejects any other trust for this role. For the tools the worker runs itself (`routines@1`, `skills@1`, `plan@1`, secrets and rooms; `isWorkerExecutedTool`), it appends a `tool.outcome` event after each settled call (`src/activities/worker-outcome.ts`, `src/activities/tool-outcome.ts`): call shape and result status only, never argument or result values. A failed insert is logged as `tool_outcome.record_failed` and never changes the tool result.
 
+## Option questions
+
+`askQuestion` (`src/questions/ask.ts`, #963) is the only writer of the `question.asked` event (an agent's question with options, answered through Platform API's `POST /v1/questions/:id/answer`). No tool calls it yet: the ask tool, resuming the task on the answer and expiry are #958. It takes the user, agent, task and thread from the step's trusted scope and the question id from the Guard request id, so none comes from model input, and a retried or resumed step asks once (unique index `question_asked_once_idx`, 0237, `ON CONFLICT DO NOTHING`). The model's `question`, `options` (1 to 20, unique ids), `multiple` and `ttl_minutes` (1 minute to 7 days, default 1 day) are validated with `questionAskedPayloadSchema` before the insert; a refusal writes nothing. In a room the agent must be a member of the unarchived room; the task must be the user's and not ended (checked under the task's end lock, so a cancel and an ask do not overlap). For a plain chat thread there is no table to check the thread against, so it is the step's own by construction and the event is stored under the step's user. The insert is `agent_worker_writer`'s with trust `untrusted` (0238); it still cannot insert `question.answered` or `question.expired`.
+
 ## Brain lessons
 
 When `MEMORY_ENGINE_URL` is set, the worker asks memory-engine's `BrainLookup` for lessons (`src/brain/`). Every lookup has a 300 ms deadline and fails open: a missing client, a timeout or any error leaves the call as it was and logs a warning.

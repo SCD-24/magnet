@@ -71,7 +71,7 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
   const hoursFromNow = (hours: number): string =>
     new Date(Date.now() + hours * HOUR_MS).toISOString();
 
-  /** A question.asked event as agent-runtime will write it (no writer exists yet: seeded as the migrator). */
+  /** A question.asked event as agent-runtime will write it (seeded as the migrator here). */
   const ask = async (
     over: {
       user?: string;
