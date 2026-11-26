@@ -9,6 +9,7 @@ import {
   STATUS_MIN_INTERVAL_MS,
   allowStatusRead,
   foldProgress,
+  openQuestion,
   resetStatusLimiter,
 } from './task-status.js';
 
@@ -41,6 +42,8 @@ interface FakeDb {
   finished: boolean;
   ahead: boolean;
   events: Record<string, Ev[]>;
+  /** Unanswered question.asked rows by task id. */
+  questions: Record<string, { occurred_at: Date; expires_at: string | null }[]>;
   queried: string[][];
 }
 
@@ -58,6 +61,9 @@ function fakePool(db: FakeDb): pg.Pool {
     if (sql.includes('AS ahead_id')) {
       return Promise.resolve(db.ahead ? { rows: [{ ahead_id: AHEAD }], rowCount: 1 } : none);
     }
+    if (sql.includes("a.type = 'question.asked'")) {
+      return Promise.resolve({ rows: db.questions[p[0] as string] ?? [], rowCount: 0 });
+    }
     if (sql.includes("type IN ('tool.started'")) {
       db.queried.push(p as string[]);
       return Promise.resolve({ rows: db.events[p[0] as string] ?? [], rowCount: 0 });
@@ -67,7 +73,14 @@ function fakePool(db: FakeDb): pg.Pool {
   return { connect: () => Promise.resolve({ query, release: vi.fn() }) } as unknown as pg.Pool;
 }
 
-const db: FakeDb = { owner: USER, finished: false, ahead: false, events: {}, queried: [] };
+const db: FakeDb = {
+  owner: USER,
+  finished: false,
+  ahead: false,
+  events: {},
+  questions: {},
+  queried: [],
+};
 let server: HttpServer;
 let base: string;
 
@@ -93,7 +106,14 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(() => {
   resetStatusLimiter();
-  Object.assign(db, { owner: USER, finished: false, ahead: false, events: {}, queried: [] });
+  Object.assign(db, {
+    owner: USER,
+    finished: false,
+    ahead: false,
+    events: {},
+    questions: {},
+    queried: [],
+  });
 });
 
 describe('GET /v1/tasks/:taskId/status', () => {
@@ -151,6 +171,41 @@ describe('GET /v1/tasks/:taskId/status', () => {
     expect(db.queried[0]?.[0]).toBe(AHEAD);
   });
 
+  it('says awaiting_approval with the question while one is open and not expired', async () => {
+    const expires = new Date(Date.now() + 60_000).toISOString();
+    db.questions[TASK] = [{ occurred_at: at(5), expires_at: expires }];
+    const body = (await (await status()).json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      state: 'awaiting_approval',
+      approval: null,
+      question: { askedAt: at(5).toISOString(), expiresAt: expires },
+    });
+    expect(JSON.stringify(body)).not.toContain('Which');
+  });
+
+  it('is running again once the question is answered or expired (no open row)', async () => {
+    db.questions[TASK] = [];
+    const body = (await (await status()).json()) as Record<string, unknown>;
+    expect(body['state']).toBe('running');
+    expect(body['question']).toBeUndefined();
+  });
+
+  it('is running when expiresAt has passed but no question.expired exists yet', async () => {
+    const past = new Date(Date.now() - 1000).toISOString();
+    db.questions[TASK] = [{ occurred_at: at(5), expires_at: past }];
+    const body = (await (await status()).json()) as Record<string, unknown>;
+    expect(body['state']).toBe('running');
+    expect(body['question']).toBeUndefined();
+  });
+
+  it('stays queued, and carries the question, when the task ahead waits for an answer', async () => {
+    db.ahead = true;
+    const expires = new Date(Date.now() + 60_000).toISOString();
+    db.questions[AHEAD] = [{ occurred_at: at(5), expires_at: expires }];
+    const body = (await (await status()).json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ state: 'queued', question: { expiresAt: expires } });
+  });
+
   it('says finished, with no subject, when the task has ended', async () => {
     db.finished = true;
     const body = await (await status()).json();
@@ -182,6 +237,26 @@ describe('allowStatusRead', () => {
     expect(allowStatusRead('k', 1000 + STATUS_MIN_INTERVAL_MS - 1)).toBe(false);
     expect(allowStatusRead('k', 1000 + STATUS_MIN_INTERVAL_MS)).toBe(true);
     expect(allowStatusRead('other', 1000)).toBe(true);
+  });
+});
+
+describe('openQuestion', () => {
+  const NOW = T0.getTime();
+  const row = (expires: string | null) => ({ occurred_at: at(1), expires_at: expires });
+
+  it('takes the newest unexpired question and skips expired or malformed ones', () => {
+    const later = new Date(NOW + 5000).toISOString();
+    expect(
+      openQuestion([row('nope'), row(null), row(at(-1).toISOString()), row(later)], NOW),
+    ).toEqual({
+      askedAt: at(1).toISOString(),
+      expiresAt: later,
+    });
+  });
+
+  it('is null when expiresAt is exactly now or earlier, or there is no question', () => {
+    expect(openQuestion([row(T0.toISOString())], NOW)).toBeNull();
+    expect(openQuestion([], NOW)).toBeNull();
   });
 });
 

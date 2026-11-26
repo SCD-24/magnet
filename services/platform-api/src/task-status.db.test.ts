@@ -122,6 +122,33 @@ describe.skipIf(databaseUrl === undefined)(
       });
     });
 
+    it('says awaiting_approval with the question while it is open, running once answered', async () => {
+      const [task, thread, agent, qid] = [newId(), newId(), newId(), newId()];
+      const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+      const asked: Ev = {
+        type: 'question.asked',
+        taskId: task,
+        payload: { id: qid, threadId: thread, agentId: agent, taskId: task, expiresAt },
+      };
+      await seed(USER_A, { id: task, agent, status: 'awaiting_approval' }, [
+        created(task, thread),
+        asked,
+      ]);
+      const open = await (await get(task)).json();
+      expect(open).toMatchObject({ state: 'awaiting_approval', question: { expiresAt } });
+      await withUserContext(admin, USER_A, (c) =>
+        insertEvent(c, USER_A, {
+          type: 'question.answered',
+          taskId: task,
+          payload: { id: qid, threadId: thread, agentId: agent, taskId: task, optionIds: ['a'] },
+        }),
+      );
+      resetStatusLimiter();
+      const done = (await (await get(task)).json()) as Record<string, unknown>;
+      expect(done['state']).toBe('running');
+      expect(done['question']).toBeUndefined();
+    });
+
     it('describes the task ahead when the asked task is queued behind it', async () => {
       const [first, second, thread, agent, other] = [newId(), newId(), newId(), newId(), newId()];
       const request = newId();

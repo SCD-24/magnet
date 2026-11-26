@@ -54,6 +54,25 @@ const EVENTS_SQL = `SELECT type, occurred_at, payload->>'requestId' AS request_i
     AND type IN ('tool.started', 'tool.outcome', 'approval.requested', 'approval.decided')
   ORDER BY id`;
 
+/**
+ * The task's question.asked events that have no question.answered or question.expired of the same
+ * question id (payload id, the key of event_user_question_id_idx). Only ids and times are selected,
+ * never the question text or options.
+ */
+const OPEN_QUESTIONS_SQL = `SELECT a.occurred_at, a.payload->>'expiresAt' AS expires_at
+  FROM event_log.event a
+  WHERE a.task_id = $1 AND a.user_id = $2 AND a.type = 'question.asked'
+    AND NOT EXISTS (
+      SELECT 1 FROM event_log.event r
+      WHERE r.user_id = $2 AND r.type IN ('question.answered', 'question.expired')
+        AND r.payload->>'id' = a.payload->>'id')
+  ORDER BY a.id DESC`;
+
+interface QuestionRow {
+  occurred_at: Date;
+  expires_at: string | null;
+}
+
 interface SummaryRow {
   started_at: Date | null;
   last_at: Date | null;
@@ -127,6 +146,26 @@ export function foldProgress(rows: EventRow[]): Progress {
   };
 }
 
+/**
+ * The newest question the task still waits on: asked, with no answered or expired event, and whose
+ * `expiresAt` is after `asOfMs`. A question past its expiry without a question.expired event yet
+ * (#973) is not waited on, so the status does not claim a wait that can no longer end in an answer.
+ * @param rows - the task's unanswered question.asked rows, newest first.
+ * @param asOfMs - the time of the read, in epoch milliseconds.
+ * @returns the question, or null.
+ */
+export function openQuestion(
+  rows: QuestionRow[],
+  asOfMs: number,
+): NonNullable<TaskStatusResponse['question']> | null {
+  for (const row of rows) {
+    const expires = Date.parse(row.expires_at ?? '');
+    if (Number.isNaN(expires) || expires <= asOfMs) continue;
+    return { askedAt: row.occurred_at.toISOString(), expiresAt: new Date(expires).toISOString() };
+  }
+  return null;
+}
+
 const limiter = new Map<string, number>();
 
 /**
@@ -176,6 +215,37 @@ async function subjectOf(c: pg.PoolClient, userId: string, taskId: string, own: 
     : { id: taskId, sum: own, queued: false };
 }
 
+async function openQuestionOf(c: pg.PoolClient, taskId: string, userId: string, asOf: string) {
+  const rows = (await c.query<QuestionRow>(OPEN_QUESTIONS_SQL, [taskId, userId])).rows;
+  return openQuestion(rows, Date.parse(asOf));
+}
+
+interface BodyParts {
+  asOf: string;
+  queued: boolean;
+  sum: Summary;
+  progress: Progress;
+  question: TaskStatusResponse['question'];
+}
+
+function statusBody({ asOf, queued, sum, progress, question }: BodyParts): TaskStatusResponse {
+  // A task waiting on a question is stored as awaiting_approval, so it reports that state too.
+  const waiting = progress.approval !== null || question != null;
+  return {
+    asOf,
+    state: queued ? 'queued' : waiting ? 'awaiting_approval' : 'running',
+    subject: {
+      relation: queued ? 'ahead' : 'own',
+      // Only the caller's own tasks of the same thread are ever found, so the ahead task is theirs.
+      visible: true,
+      startedAt: sum.started_at.toISOString(),
+      lastEventAt: sum.last_at ? sum.last_at.toISOString() : null,
+    },
+    ...progress,
+    ...(question ? { question } : {}),
+  };
+}
+
 async function read(
   c: pg.PoolClient,
   userId: string,
@@ -187,18 +257,8 @@ async function read(
   if (own.finished) return { status: HTTP_OK, body: { asOf, ...FINISHED } };
   const { id, sum, queued } = await subjectOf(c, userId, taskId, own);
   const progress = foldProgress((await c.query<EventRow>(EVENTS_SQL, [id, userId])).rows);
-  const body: TaskStatusResponse = {
-    asOf,
-    state: queued ? 'queued' : progress.approval ? 'awaiting_approval' : 'running',
-    subject: {
-      relation: queued ? 'ahead' : 'own',
-      // Only the caller's own tasks of the same thread are ever found, so the ahead task is theirs.
-      visible: true,
-      startedAt: sum.started_at.toISOString(),
-      lastEventAt: sum.last_at ? sum.last_at.toISOString() : null,
-    },
-    ...progress,
-  };
+  const question = await openQuestionOf(c, id, userId, asOf);
+  const body = statusBody({ asOf, queued, sum, progress, question });
   return { status: HTTP_OK, body };
 }
 
