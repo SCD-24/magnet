@@ -143,7 +143,8 @@ one (#906):
   `magnet/temporal/frontend-tls`, together with the CA that issued the frontend certificate itself (the chart's own
   admin pods present the frontend certificate as their client certificate). Services read the files at start-up; an unreadable file stops the service, it never
   falls back to plaintext.
-- **Trust model (read this):** there is no authorizer yet, so every certificate that chains to the frontend's `ca.crt`
+- **Trust model (read this):** there is no authorizer in the deployed image yet (the code for one, a SPIFFE claim
+  mapper and per-identity allow-list, is in `infra/temporal-server` and is not deployed by the chart; #946), so every certificate that chains to the frontend's `ca.crt`
   is a full Temporal client with namespace-wide rights, and the same `ca.crt` verifies the frontend itself. If you
   put the shared service CA there, any service certificate from it (not only the four clients) is a Temporal admin
   client, and a service certificate with the SAN `temporal-frontend` would pass as the frontend. Prefer an issuer
