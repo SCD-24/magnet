@@ -179,7 +179,7 @@ schemas:
         tables:
           event: [INSERT]
       platform_api_room_events:
-        reason: 'Platform API appends room pause/resume and lead change events, one task.feedback per task and task.cancel_requested; no SELECT, so inserts must not use RETURNING (0063, 0124, 0141, 0148).'
+        reason: 'Platform API appends room pause/resume and lead change events, one task.feedback per task, task.cancel_requested and one question.answered per question; no SELECT, so inserts must not use RETURNING (0063, 0124, 0141, 0148, 0235).'
         tables:
           event: [INSERT]
       registry_owner:

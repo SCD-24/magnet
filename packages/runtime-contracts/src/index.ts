@@ -29,6 +29,7 @@ export * from './sub-agent.js';
 export * from './sub-agent-defaults.js';
 export * from './sub-agent-workspace.js';
 export * from './task-events.js';
+export * from './question-events.js';
 export * from './task-feedback.js';
 export * from './tool-outcome.js';
 export * from './tool-started.js';
@@ -67,6 +68,9 @@ export const EVENT_TYPES = {
   brainLessonServed: 'brain.lesson_served',
   accountApproved: 'account.approved',
   accountRejected: 'account.rejected',
+  questionAsked: 'question.asked',
+  questionAnswered: 'question.answered',
+  questionExpired: 'question.expired',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

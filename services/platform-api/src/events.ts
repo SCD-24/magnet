@@ -15,6 +15,9 @@ const LESSON_SERVED_EVENT = 'brain.lesson_served';
 /** Event type of a wake abandoned for good (e.g. an agent with no active version); shown in the thread. */
 const WAKE_ABANDONED_EVENT = 'agent_wake.event_abandoned';
 
+/** Event types of an agent's option question (asked, answered, expired); payload threadId names the thread. */
+const QUESTION_EVENT_LIKE = 'question.%';
+
 /**
  * Event type of a policy-guard decision. Its payload has no threadId, so history returns only a
  * judge-stage block, found through the thread of its task's task.created event.
@@ -195,6 +198,7 @@ const THREAD_EVENTS_SQL = `${JOINED_SELECT}
           '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}')
         OR e.type LIKE 'task.%'
       ))
+      OR (e.type LIKE '${QUESTION_EVENT_LIKE}' AND e.payload->>'threadId' = $1)
       OR ${VISIBLE_AGENT_MESSAGE}
       OR (e.type = '${POLICY_DECISION_EVENT}' AND e.payload->>'outcome' = 'block'
         AND e.payload->>'stage' = 'judge' AND e.task_id IN (SELECT t.task_id FROM event_log.event t

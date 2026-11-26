@@ -41,6 +41,7 @@ export * from './rooms.js';
 export * from './routines.js';
 export * from './secret-routing.js';
 export * from './shared-files.js';
+export * from './questions.js';
 export * from './skill-proposals.js';
 export * from './skill-versions.js';
 export * from './sub-agents.js';
