@@ -57,6 +57,23 @@ describe('FIRST_PARTY_ACTIONS_EVER (#841)', () => {
     }
   });
 
+  it('records for every current seed action the risk class the seed gives it now (#952)', () => {
+    // A risk raise, or a removed name that a later seed reuses with a riskier class, would let a
+    // stored spec that names the action pick up a grant that was never approved at that risk.
+    // Do not edit the recorded class to make this pass: give the new action a new name.
+    for (const seed of FIRST_PARTY_TOOL_SEEDS) {
+      for (const [action, risk] of Object.entries(seedRisks(seed.id))) {
+        const recorded = Object.hasOwn(FIRST_PARTY_ACTIONS_EVER[seed.id] ?? {}, action)
+          ? FIRST_PARTY_ACTIONS_EVER[seed.id]?.[action]
+          : undefined;
+        expect(
+          recorded,
+          `${seed.id}:${action} is ${risk} in the seeds but FIRST_PARTY_ACTIONS_EVER records ${String(recorded)}: a risk change or a reused action name needs a review and a new action name`,
+        ).toBe(risk);
+      }
+    }
+  });
+
   it('names only first-party tools, and every class is a known risk', () => {
     const ids = FIRST_PARTY_TOOL_SEEDS.map((s) => s.id);
     for (const [toolId, actions] of Object.entries(FIRST_PARTY_ACTIONS_EVER)) {

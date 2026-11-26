@@ -10,6 +10,9 @@ export type FirstPartyActionsEver = Readonly<Record<string, Readonly<Record<stri
  * change (a test fails otherwise); when a seed renames or removes one, leave it here and add an
  * entry to FIRST_PARTY_ACTION_RENAMES. Its keys are what a rename-map entry is checked against,
  * so a mistyped old name cannot pass, and its risk class is what a rename must not exceed.
+ * Never reuse a removed or renamed action name, and never change a recorded class: a stored spec
+ * keeps naming the old action, so a reused name would widen its grants. A test (#952) fails when a
+ * current seed action's risk differs from the one recorded here; give the new action a new name.
  * Seeded from the seeds at origin/main f71f4559; no action had been renamed or removed by then.
  */
 export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
