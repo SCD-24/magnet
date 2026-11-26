@@ -12,6 +12,7 @@ import {
   temporalConnectOptions,
 } from '@magnet/service-kit';
 import type { GrpcTlsOptions, HealthServer, Logger } from '@magnet/service-kit';
+import { dataConverterOption, temporalWorkerDataConverter } from '@magnet/service-kit/temporal';
 import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createComputerClient } from './computer/client.js';
@@ -180,6 +181,16 @@ export function createModelClient(config: Config, baseUrl: string) {
   return createGrpcClient(ModelGateway, { baseUrl, ...(tls === undefined ? {} : { tls }) });
 }
 
+/** The optional clients (computer, routines, memory engine) and the result store, as activity deps. */
+function optionalClients(config: Config) {
+  return {
+    ...computerClient(config),
+    ...routinesClient(config),
+    ...memoryEngineClients(config),
+    ...resultStore(config),
+  };
+}
+
 async function createWorker(
   config: Config,
   pool: pg.Pool,
@@ -198,11 +209,9 @@ async function createWorker(
       logger,
       guardClientFor,
       ...stepLimits(config),
-      ...computerClient(config),
-      ...routinesClient(config),
-      ...memoryEngineClients(config),
-      ...resultStore(config),
+      ...optionalClients(config),
     }),
+    ...dataConverterOption(temporalWorkerDataConverter(config)),
   });
 }
 

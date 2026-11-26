@@ -141,7 +141,7 @@ for (const s of manifest.services) {
   if (!s.deploy?.kubernetes) continue;
   if (values.services?.[s.name]?.enabled === false) continue;
   for (const [env, ref] of Object.entries(s.secretEnv ?? {})) {
-    rows.push([ref.path, ref.key, env === 'DATABASE_URL' ? `dsn:${s.name}` : 'random']);
+    rows.push([ref.path, ref.key, env === 'DATABASE_URL' ? `dsn:${s.name}` : env === 'TEMPORAL_PAYLOAD_KEY' ? 'temporal-codec' : 'random']);
   }
   // mtls in the chart values covers both `mtls` and Helm-only `helmMtls` from the manifest.
   if (values.services?.[s.name]?.mtls) rows.push([`magnet/${s.name}/tls`, '-', `tls:${s.name}`]);
@@ -171,6 +171,12 @@ while IFS=$'\t' read -r path key kind; do
       dsn="postgresql://${role}:${pw[${role_of[$svc]#*:}]}@${pg_host}:5432/magnet"
       mask "$dsn"
       put "$path" "$key" "$dsn"
+      ;;
+    temporal-codec) # Temporal payload key: <keyId>:<base64 of 32 bytes> (service-kit temporal-codec.ts), not hex
+      v="k1:$(openssl rand -base64 32)"
+      mask "$v"
+      mask "${v#k1:}"
+      put "$path" "$key" "$v"
       ;;
     random)
       v=$(openssl rand -hex 24)

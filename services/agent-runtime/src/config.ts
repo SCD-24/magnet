@@ -4,6 +4,7 @@ import {
 } from '@magnet/runtime-contracts';
 import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
+import { refineTemporalCodec, temporalCodecShape } from '@magnet/service-kit/temporal';
 import { z } from 'zod';
 import {
   DEFAULT_SUB_AGENT_MAX_CONCURRENT,
@@ -74,6 +75,8 @@ export const configSchema = z
     TEMPORAL_ADDRESS: z.string().default('localhost:7233'),
     TEMPORAL_NAMESPACE: z.string().default('default'),
     ...temporalTlsShape,
+    /** `<keyId>:<base64 of 32 bytes>` AES-256-GCM key for Temporal payloads (#906); required in production. */
+    ...temporalCodecShape,
     DATABASE_URL: z.string().min(1).optional(),
     REGISTRY_URL: z.string().min(1).optional(),
     MEMORY_ENGINE_URL: z.string().min(1).optional(),
@@ -188,6 +191,7 @@ export const configSchema = z
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxPerUserPerHour),
   })
   .superRefine(refineTemporalTls)
+  .superRefine(refineTemporalCodec)
   .superRefine((value, ctx) => {
     // A half-configured TLS trio is a mistake, not a choice: refuse to start in every environment.
     for (const key of partialRuntimeTls(value)) {

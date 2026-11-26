@@ -394,6 +394,9 @@ services:
       DATABASE_URL:
         path: magnet/agent-runtime/db
         key: database_url
+      TEMPORAL_PAYLOAD_KEY:
+        path: magnet/temporal/payload-codec
+        key: key
     helmMtls:
       prefix: RUNTIME
       mountPath: /var/run/magnet/tls
@@ -412,6 +415,8 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
+        TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         # Agent messaging: policy-guard over mTLS as the agent-runtime workload (dev CA from
         # `tls-init`; its leaf cert carries SPIFFE id spiffe://magnet.local/agent-runtime).
         GUARD_URL: https://policy-guard:4201
@@ -525,6 +530,9 @@ services:
       SHARED_FILES_S3_SECRET_KEY:
         path: magnet/agent-worker/s3
         key: secret_key
+      TEMPORAL_PAYLOAD_KEY:
+        path: magnet/temporal/payload-codec
+        key: key
     # A prefix cannot contain `_`, so the MODEL_GATEWAY_TLS_* file paths are set in helmEnv; the
     # MODEL_TLS_* variables the prefix derives are not read by agent-worker.
     helmMtls:
@@ -550,6 +558,8 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
+        TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         # agent-worker's own MinIO user, limited to the step-checkpoints/ prefix (not root); the
         # minio-init one-shot creates the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
@@ -624,6 +634,9 @@ services:
       DATABASE_URL:
         path: magnet/task-scheduler/db
         key: database_url
+      TEMPORAL_PAYLOAD_KEY:
+        path: magnet/temporal/payload-codec
+        key: key
     helmMtls:
       prefix: GRPC
       mountPath: /var/run/magnet/tls
@@ -637,6 +650,8 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
+        TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         # mTLS client to agent-registry (mTLS-only in Compose).
         REGISTRY_URL: https://agent-registry:4101
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt

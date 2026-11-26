@@ -308,6 +308,9 @@ services:
       DATABASE_URL:
         path: 'magnet/agent-runtime/db'
         key: 'database_url'
+      TEMPORAL_PAYLOAD_KEY:
+        path: 'magnet/temporal/payload-codec'
+        key: 'key'
     dependsOnMigrations: true
     replicas: 1
     resources: {}
@@ -360,6 +363,9 @@ services:
       SHARED_FILES_S3_SECRET_KEY:
         path: 'magnet/agent-worker/s3'
         key: 'secret_key'
+      TEMPORAL_PAYLOAD_KEY:
+        path: 'magnet/temporal/payload-codec'
+        key: 'key'
     dependsOnMigrations: true
     replicas: 1
     resources: {}
@@ -388,6 +394,9 @@ services:
       DATABASE_URL:
         path: 'magnet/task-scheduler/db'
         key: 'database_url'
+      TEMPORAL_PAYLOAD_KEY:
+        path: 'magnet/temporal/payload-codec'
+        key: 'key'
     dependsOnMigrations: true
     replicas: 1
     resources: {}

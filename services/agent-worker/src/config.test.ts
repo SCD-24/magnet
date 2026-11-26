@@ -6,6 +6,9 @@ import {
   DEFAULT_AGENT_MAX_TOOL_ROUNDS,
 } from './config.js';
 
+/** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
+const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
 describe('configSchema', () => {
   it('applies defaults outside production', () => {
     const cfg = configSchema.parse({});
@@ -66,7 +69,7 @@ describe('configSchema', () => {
     const res = configSchema.safeParse({ NODE_ENV: 'production' });
     expect(res.success).toBe(false);
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
-    expect(paths).toEqual(['DATABASE_URL', 'MODEL_GATEWAY_URL']);
+    expect(paths).toEqual(['TEMPORAL_PAYLOAD_KEY', 'DATABASE_URL', 'MODEL_GATEWAY_URL']);
   });
 
   it('accepts production with both set', () => {
@@ -74,6 +77,7 @@ describe('configSchema', () => {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgres://x',
       MODEL_GATEWAY_URL: 'http://m',
+      TEMPORAL_PAYLOAD_KEY: PAYLOAD_KEY,
     });
     expect(res.success).toBe(true);
   });
@@ -214,7 +218,7 @@ describe('configSchema', () => {
   it('reports production and Guard issues together', () => {
     const res = configSchema.safeParse({ NODE_ENV: 'production', GUARD_URL: 'https://guard' });
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);
-    expect(paths).toEqual(['DATABASE_URL', 'MODEL_GATEWAY_URL', undefined]);
+    expect(paths).toEqual(['TEMPORAL_PAYLOAD_KEY', 'DATABASE_URL', 'MODEL_GATEWAY_URL', undefined]);
   });
 
   it('takes the shared-files object store settings all together or not at all', () => {
@@ -246,5 +250,38 @@ describe('Temporal client mTLS config (#906)', () => {
       false,
     );
     expect(configSchema.safeParse({ TEMPORAL_TLS_SERVER_NAME: 'x' }).success).toBe(false);
+  });
+});
+
+describe('Temporal payload key config (#906)', () => {
+  const prod = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgres://x',
+    MODEL_GATEWAY_URL: 'http://m',
+  };
+  const issuePaths = (env: object): unknown[] => {
+    const res = configSchema.safeParse(env);
+    return res.success ? [] : res.error.issues.map((i) => i.path[0]);
+  };
+
+  it('is optional outside production, and an empty value counts as unset', () => {
+    expect(configSchema.safeParse({}).success).toBe(true);
+    expect(configSchema.parse({ TEMPORAL_PAYLOAD_KEY: '' }).TEMPORAL_PAYLOAD_KEY).toBeUndefined();
+  });
+
+  it('refuses to start in production without a key, empty included', () => {
+    expect(issuePaths(prod)).toEqual(['TEMPORAL_PAYLOAD_KEY']);
+    expect(issuePaths({ ...prod, TEMPORAL_PAYLOAD_KEY: '' })).toEqual(['TEMPORAL_PAYLOAD_KEY']);
+    expect(configSchema.safeParse({ ...prod, TEMPORAL_PAYLOAD_KEY: PAYLOAD_KEY }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses a malformed key in every environment without echoing it', () => {
+    for (const bad of ['0123456789abcdef0123456789abcdef0123456789abcdef', 'k1:c2hvcnQ=']) {
+      const res = configSchema.safeParse({ TEMPORAL_PAYLOAD_KEY: bad });
+      expect(res.success).toBe(false);
+      expect(JSON.stringify(res.error?.issues)).not.toContain(bad);
+    }
   });
 });

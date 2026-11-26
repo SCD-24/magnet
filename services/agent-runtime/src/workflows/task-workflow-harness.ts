@@ -3,6 +3,10 @@
  * activities. Test-only (excluded from the build).
  */
 import { fileURLToPath } from 'node:url';
+import {
+  temporalClientDataConverter,
+  temporalWorkerDataConverter,
+} from '@magnet/service-kit/temporal';
 import type {
   RunContext,
   RuntimeActivities,
@@ -22,6 +26,7 @@ import type { ControlHolder } from './control-wait.js';
  */
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';
+const CLIENT_MODULE = '@temporalio/client';
 
 const input = {
   taskId: 'T',
@@ -71,6 +76,7 @@ interface HolderControl {
 const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
 
 interface Handle {
+  workflowId: string;
   signal(name: string, arg: unknown): Promise<void>;
   query(name: string): Promise<unknown>;
   result(): Promise<unknown>;
@@ -102,6 +108,8 @@ export interface Harness {
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
   /** Replay a history against the current workflow code; rejects on non-determinism. */
   replay(history: unknown): Promise<void>;
+  /** Signal a workflow through a client WITHOUT the codec: what policy-guard sends (plain json/plain). */
+  signalPlain(workflowId: string, name: string, arg: unknown): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -195,6 +203,8 @@ export interface HarnessOptions {
   withWorker?: boolean;
   /** false bundles the workflow without the turn wait: the shape in-flight histories have. */
   turnWait?: boolean;
+  /** TEMPORAL_PAYLOAD_KEY for the client and the workers: the payload encryption of #906. */
+  payloadKey?: string;
 }
 
 const TURN_WAIT_REQUEST = './turn-wait.js';
@@ -229,8 +239,15 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const testing: any = await import(TESTING_MODULE);
   const workerMod: any = await import(WORKER_MODULE);
+  const clientMod: any = await import(CLIENT_MODULE);
   /* eslint-enable @typescript-eslint/no-explicit-any */
-  const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
+  const keyConfig = { TEMPORAL_PAYLOAD_KEY: options.payloadKey };
+  const clientConverter = temporalClientDataConverter(keyConfig);
+  const workerConverter = temporalWorkerDataConverter(keyConfig);
+  const env = await testing.TestWorkflowEnvironment.createTimeSkipping({
+    ...timeSkippingOptions(),
+    ...(clientConverter === undefined ? {} : { client: { dataConverter: clientConverter } }),
+  });
   const calls: string[] = [];
   const events: { type: string; payload: unknown }[] = [];
   let failStep = false;
@@ -278,6 +295,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       workflowsPath,
       activities,
       bundlerOptions,
+      ...(workerConverter === undefined ? {} : { dataConverter: workerConverter }),
     });
   const [w1, w2] = (await Promise.all([
     mk(
@@ -343,7 +361,18 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         args: [{ ...(unattended ? { ...input, unattended: true } : input), ...extra }],
       });
     },
-    replay: (history) => workerMod.Worker.runReplayHistory({ workflowsPath }, history),
+    replay: (history) =>
+      workerMod.Worker.runReplayHistory(
+        {
+          workflowsPath,
+          ...(workerConverter === undefined ? {} : { dataConverter: workerConverter }),
+        },
+        history,
+      ),
+    signalPlain: (workflowId, name, arg) =>
+      new clientMod.WorkflowClient({ connection: env.connection })
+        .getHandle(workflowId)
+        .signal(name, arg),
     close: async () => {
       w1?.shutdown();
       w2?.shutdown();

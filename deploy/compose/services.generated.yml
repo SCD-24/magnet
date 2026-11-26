@@ -246,6 +246,7 @@ services:
       SPIRE_SERVER_ADDRESS: 'unix:///tmp/spire-server/private/api.sock'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
@@ -323,6 +324,7 @@ services:
       SPIRE_AGENT_ADMIN_SOCKET: '/run/spire/agent/admin/admin.sock'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:4040:4040'
     volumes:
@@ -370,6 +372,7 @@ services:
       REGISTRY_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:4050:4050'
     volumes:

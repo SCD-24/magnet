@@ -1,5 +1,6 @@
 import { defaultBudgetLimit } from '@magnet/api-contract';
 import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
+import { refineTemporalCodec, temporalCodecShape } from '@magnet/service-kit/temporal';
 import { z } from 'zod';
 
 /** Default HTTP port for agent-worker. */
@@ -83,6 +84,8 @@ export const configSchema = z
     TEMPORAL_ADDRESS: z.string().default('localhost:7233'),
     TEMPORAL_NAMESPACE: z.string().default('default'),
     ...temporalTlsShape,
+    /** `<keyId>:<base64 of 32 bytes>` AES-256-GCM key for Temporal payloads (#906); required in production. */
+    ...temporalCodecShape,
     DATABASE_URL: z.string().min(1).optional(),
     MODEL_GATEWAY_URL: z.string().min(1).optional(),
     MODEL_GATEWAY_TLS_CERT: z.string().min(1).optional(),
@@ -163,6 +166,7 @@ export const configSchema = z
     ),
   })
   .superRefine(refineTemporalTls)
+  .superRefine(refineTemporalCodec)
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;
     for (const key of ['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const) {

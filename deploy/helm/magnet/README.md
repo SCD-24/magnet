@@ -99,6 +99,33 @@ networkPolicy:
     extraInternalIngress: *prom
 ```
 
+## Temporal payload encryption (#906)
+
+agent-runtime, agent-worker and task-scheduler encrypt every Temporal payload they write (workflow and activity
+inputs and results, signals, and failure messages and stack traces) with AES-256-GCM, so task text is not
+plaintext in Temporal's database, its backups or the Temporal UI.
+
+- **Key:** Vault path `magnet/temporal/payload-codec`, key `key`, value `<keyId>:<base64 of 32 random bytes>`
+  (for example `k1:$(openssl rand -base64 32)`). One value is shared by the three services (each gets it as
+  `TEMPORAL_PAYLOAD_KEY`). **You must create it in Vault before upgrading:** the ExternalSecret does not sync
+  without it and the pods do not start. A service with `NODE_ENV=production` refuses to start without the key,
+  and every environment refuses a malformed one. Compose dev mode and `dev:all` leave it unset and stay plaintext;
+  Compose production mode (`deploy/compose/production.env`) needs it in the host `.env` and stops those three
+  services without it.
+- **Key loss = history loss.** Encrypted histories and in-flight workflows cannot be read without the key. Back
+  it up with the Temporal database. This version holds one key: do not replace it while workflows are running.
+  Random 96-bit IVs limit one key to about 2^32 payloads (NIST SP 800-38D); key rotation (decode keys by id) is
+  a follow-up, so plan a rotation before a very busy installation gets near that.
+- **Rolling update:** a new pod writes ciphertext that a pod without the codec cannot read, so activities and
+  workflow tasks fail until all three services run the new version. Deploy with a brief drain (no running tasks).
+- **Reads accept plaintext:** payloads written before the key existed, and policy-guard's `approvalResolved` signal
+  (still plain `json/plain`), are read as they are. So the codec adds confidentiality, not sender authentication:
+  a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
+  is no associated data either: a ciphertext copied from one workflow decrypts in another.
+- Not encrypted: workflow ids (`task-<taskId>`), workflow and activity type names, task queues, and the
+  free-text reasons Temporal stores outside payloads (terminate and cancel reasons, failure messages created by a
+  client, which uses the default failure converter; only workers encode failures).
+
 ## Temporal frontend mTLS (client certificates)
 
 `temporalTls.enabled=true` (set by `values-selfhost.yaml` and `values-saas.yaml`; off in the dev defaults and the kind
@@ -132,7 +159,8 @@ one (#906):
   With an external Temporal (`temporal.externalAddress`) the clients still send the certificate; the external
   server's TLS is yours to configure.
 - Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
-  Docker Compose (plaintext, dev), an authorizer/claim mapper and a payload codec (later slices of #906).
+  Docker Compose (plaintext, dev), an authorizer/claim mapper and encryption of policy-guard's own Temporal payloads
+  (later slices of #906).
 
 It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's
 default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and authorisation on the

@@ -3,6 +3,11 @@ import { ChannelLinks } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { RuntimeActivities } from '@magnet/runtime-contracts';
 import { checkPeerUrls, createGrpcClient, temporalConnectOptions } from '@magnet/service-kit';
+import {
+  dataConverterOption,
+  temporalClientDataConverter,
+  temporalWorkerDataConverter,
+} from '@magnet/service-kit/temporal';
 import type { Logger } from '@magnet/service-kit';
 import { Context } from '@temporalio/activity';
 import { Client, Connection } from '@temporalio/client';
@@ -97,6 +102,7 @@ async function startWorker(
     workflowsPath: entry,
     bundlerOptions: workflowBundlerOptions(entry),
     activities,
+    ...dataConverterOption(temporalWorkerDataConverter(config)),
   });
   return { connection, worker };
 }
@@ -105,7 +111,11 @@ async function connectClient(
   config: RuntimeConfig,
 ): Promise<{ clientConn: Connection; temporal: Client }> {
   const clientConn = await Connection.connect(temporalConnectOptions(config));
-  const temporal = new Client({ connection: clientConn, namespace: config.TEMPORAL_NAMESPACE });
+  const temporal = new Client({
+    connection: clientConn,
+    namespace: config.TEMPORAL_NAMESPACE,
+    ...dataConverterOption(temporalClientDataConverter(config)),
+  });
   return { clientConn, temporal };
 }
 

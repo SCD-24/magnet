@@ -9,6 +9,9 @@ import { configSchema } from './config.js';
 import { computerClient, grpcClients } from './runtime-clients.js';
 import type { RuntimeConfig } from './runtime-clients.js';
 
+/** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
+const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
 vi.mock('@magnet/service-kit', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@magnet/service-kit')>()),
   createGrpcClient: vi.fn(() => ({ resolveHandle: vi.fn() })),
@@ -97,6 +100,7 @@ describe('production config refuses plaintext peers', () => {
     RUNTIME_TLS_CERT: cert,
     RUNTIME_TLS_KEY: key,
     RUNTIME_TLS_CA: ca,
+    TEMPORAL_PAYLOAD_KEY: PAYLOAD_KEY,
   };
 
   it('accepts https peers', () => {

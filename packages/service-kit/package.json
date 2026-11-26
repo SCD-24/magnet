@@ -9,6 +9,11 @@
       "development": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./temporal": {
+      "types": "./src/temporal.ts",
+      "development": "./src/temporal.ts",
+      "default": "./dist/temporal.js"
+    },
     "./testing": {
       "types": "./src/testing/index.ts",
       "development": "./src/testing/index.ts",
@@ -26,6 +31,8 @@
     "@bufbuild/protobuf": "^2.17.0",
     "@connectrpc/connect": "^2.3.0",
     "@connectrpc/connect-node": "^2.3.0",
+    "@temporalio/common": "1.25.0",
+    "@temporalio/proto": "1.25.0",
     "jose": "^6.2.17",
     "pino": "^10.4.0",
     "zod": "^4.6.7"

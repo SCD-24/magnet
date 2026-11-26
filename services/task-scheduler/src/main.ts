@@ -11,6 +11,7 @@ import {
   temporalConnectOptions,
 } from '@magnet/service-kit';
 import type { HealthServer, Logger } from '@magnet/service-kit';
+import { dataConverterOption, temporalClientDataConverter } from '@magnet/service-kit/temporal';
 import { Client, Connection } from '@temporalio/client';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -107,7 +108,11 @@ async function startScheduler(
   let connection: Connection | undefined;
   try {
     connection = await Connection.connect(temporalConnectOptions(config));
-    const temporal = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE });
+    const temporal = new Client({
+      connection,
+      namespace: config.TEMPORAL_NAMESPACE,
+      ...dataConverterOption(temporalClientDataConverter(config)),
+    });
     const deps = fireDeps(config, { pool, temporal, logger });
     const loops = buildLoops(config, deps, registryClient(config));
     for (const loop of loops) loop.start();

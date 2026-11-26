@@ -1,4 +1,5 @@
 import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
+import { refineTemporalCodec, temporalCodecShape } from '@magnet/service-kit/temporal';
 import { z } from 'zod';
 
 /** Default HTTP port for task-scheduler. */
@@ -34,6 +35,8 @@ export const configSchema = z
     TEMPORAL_ADDRESS: z.string().min(1).optional(),
     TEMPORAL_NAMESPACE: z.string().default('default'),
     ...temporalTlsShape,
+    /** `<keyId>:<base64 of 32 bytes>` AES-256-GCM key for Temporal payloads (#906); required in production. */
+    ...temporalCodecShape,
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
@@ -45,6 +48,7 @@ export const configSchema = z
     USER_ROUTINE_MAX_RUNS_PER_DAY: intervalMs(DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY),
   })
   .superRefine(refineTemporalTls)
+  .superRefine(refineTemporalCodec)
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== 'production') return;
     for (const key of SCHEDULER_KEYS) {

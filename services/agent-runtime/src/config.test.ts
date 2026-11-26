@@ -8,6 +8,9 @@ import {
   subAgentLimits,
 } from './config.js';
 
+/** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
+const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
 const TLS = {
   TOOL_REGISTRY_URL: 'https://tools',
   RUNTIME_TLS_CERT: 'c',
@@ -221,6 +224,7 @@ describe('configSchema', () => {
       DATABASE_URL: 'd',
       REGISTRY_URL: 'https://r',
       MEMORY_ENGINE_URL: 'https://m',
+      TEMPORAL_PAYLOAD_KEY: PAYLOAD_KEY,
       ...TLS,
     });
     expect(res.success).toBe(true);
@@ -236,5 +240,44 @@ describe('Temporal client mTLS config (#906)', () => {
       false,
     );
     expect(configSchema.safeParse({ TEMPORAL_TLS_SERVER_NAME: 'x' }).success).toBe(false);
+  });
+});
+
+describe('Temporal payload key config (#906)', () => {
+  const prod = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'd',
+    REGISTRY_URL: 'https://r',
+    MEMORY_ENGINE_URL: 'https://m',
+    TOOL_REGISTRY_URL: 'https://t',
+    MODEL_GATEWAY_URL: 'https://g',
+    RUNTIME_TLS_CERT: 'c',
+    RUNTIME_TLS_KEY: 'k',
+    RUNTIME_TLS_CA: 'a',
+  };
+  const issuePaths = (env: object): unknown[] => {
+    const res = configSchema.safeParse(env);
+    return res.success ? [] : res.error.issues.map((i) => i.path[0]);
+  };
+
+  it('is optional outside production, and an empty value counts as unset', () => {
+    expect(configSchema.safeParse({}).success).toBe(true);
+    expect(configSchema.parse({ TEMPORAL_PAYLOAD_KEY: '' }).TEMPORAL_PAYLOAD_KEY).toBeUndefined();
+  });
+
+  it('refuses to start in production without a key, empty included', () => {
+    expect(issuePaths(prod)).toEqual(['TEMPORAL_PAYLOAD_KEY']);
+    expect(issuePaths({ ...prod, TEMPORAL_PAYLOAD_KEY: '' })).toEqual(['TEMPORAL_PAYLOAD_KEY']);
+    expect(configSchema.safeParse({ ...prod, TEMPORAL_PAYLOAD_KEY: PAYLOAD_KEY }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses a malformed key in every environment without echoing it', () => {
+    for (const bad of ['0123456789abcdef0123456789abcdef0123456789abcdef', 'k1:c2hvcnQ=']) {
+      const res = configSchema.safeParse({ TEMPORAL_PAYLOAD_KEY: bad });
+      expect(res.success).toBe(false);
+      expect(JSON.stringify(res.error?.issues)).not.toContain(bad);
+    }
   });
 });
