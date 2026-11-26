@@ -46,7 +46,8 @@ What needs an operator in this range:
    into Vault and issuing each token with only its own policy is still your job. The command is in the
    [Helm README](../deploy/helm/magnet/README.md#per-service-vault-tokens-819). The render fails when two
    services read one Vault path and key. If your tokens today carry a wider policy, nothing changes until you
-   reissue them.
+   reissue them and revoke the old ones: `infra/vault/helm-issue-tokens.sh issue`, restart, then
+   `revoke-previous` ([entry](#helm-retiring-a-shared-vault-token-819)).
 5. **EKS or GKE, tofu:** read "EKS and GKE network policy" below before you `tofu apply`.
 
 ### Database migrations 0233-0243
@@ -162,8 +163,9 @@ and the migrations' own comments, not measured.
 
 ## Compose: per-service Vault tokens (#970) and retiring the shared token (#819)
 
-**Who:** Compose installs (`docker compose`, `pnpm infra:up`, `pnpm dev:all`). Helm is not affected: it already
-reads one Vault token per service from `magnet/<svc>/vault`.
+**Who:** Compose installs (`docker compose`, `pnpm infra:up`, `pnpm dev:all`). Helm does not need the three
+variables: it already reads one Vault token per service from `magnet/<svc>/vault`. Retiring an old shared Vault
+token on Helm is a separate, manual step: see [the Helm entry](#helm-retiring-a-shared-vault-token-819).
 
 **Breaking since #970:** `vault-init` and the three Vault clients require `VAULT_MODEL_GATEWAY_TOKEN`,
 `VAULT_OAUTH_BROKER_TOKEN` and `VAULT_EGRESS_PROXY_TOKEN`. With an older `.env`, `docker compose up` stops with
@@ -173,7 +175,7 @@ reads one Vault token per service from `magnet/<svc>/vault`.
 `VAULT_DEV_ROOT_TOKEN` token, exactly as #970 left it. That token has the `magnet-services` policy: read, write and
 delete on every user's secrets. No service in this repo uses it, but it stays valid until you retire it.
 
-### Order of steps
+### Order of steps (Compose)
 
 1. **Set the three per-service tokens first.** In the host `.env`, give `VAULT_MODEL_GATEWAY_TOKEN`,
    `VAULT_OAUTH_BROKER_TOKEN` and `VAULT_EGRESS_PROXY_TOKEN` three new random values (for example
@@ -198,6 +200,32 @@ stored secret.
 
 **dev:all smoke (CI):** the generated throw-away `.env` sets `VAULT_REVOKE_SHARED_TOKEN=1` and no longer maps
 `VAULT_TOKEN` to the shared token.
+
+## Helm: retiring a shared Vault token (#819)
+
+**Who:** Helm installs where `magnet/model-gateway/vault`, `magnet/oauth-broker/vault` and
+`magnet/egress-proxy/vault` hold a token you issued before the per-service policies (#993), above all one broad
+token pasted into all three entries. The chart creates and revokes no Vault token, so before this change nothing
+in the repo ever revoked such a token. If you issued the three tokens with their own policies, only the rotation
+case below applies.
+
+**New, opt-in, nothing changes until you run it:** `infra/vault/helm-issue-tokens.sh`, with two modes. It is not
+part of `helm install` or `helm upgrade`; the chart renders and behaves as before.
+
+1. `infra/vault/helm-issue-tokens.sh issue` writes the three policies, creates three new tokens (one per service,
+   only its own policy) and stores them in the three entries. It revokes nothing.
+2. Let External Secrets sync, restart the three services, check that they work.
+3. `infra/vault/helm-issue-tokens.sh revoke-previous` revokes the tokens the entries held before (all older KV
+   versions), each one alone (`revoke-orphan`, so its child tokens stay valid), and warns about a deleted or
+   destroyed version it cannot read. The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
+   `VAULT_OLD_SHARED_TOKEN` as well (read it with `read -r -s`, never in the command line) when the old shared token
+   was never stored in those entries.
+
+**If something breaks after step 3:** a service still running with the old token gets 403 from Vault. Restart it
+so it reads the new token. A revoked token cannot be restored; run `issue` again for a fresh one.
+
+Details, the variables and how to find an old token you cannot name are in the
+[Helm README](../deploy/helm/magnet/README.md#per-service-vault-tokens-819).
 
 ## Upgrade from 5976c877 (#939) to 0a9c2169 (#956): Temporal payload key, Keycloak master realm, Helm checks
 

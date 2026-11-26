@@ -523,22 +523,54 @@ With `vaultPolicies.enabled=true` (default `false`, which renders nothing) the c
 - fails the render if two enabled services read `VAULT_TOKEN` from the same Vault path and key;
 - fails the render if an enabled service reads `VAULT_TOKEN` but the chart has no policy for it.
 
-The chart cannot see which policy a token in Vault really carries. Loading the policies and issuing the
-tokens is your job. For example, with a Vault token that may write policies and create tokens:
+The chart cannot see which policy a token in Vault really carries, and it creates and revokes no Vault
+token (a hook Job would need a Vault admin token inside the cluster). Loading the policies, issuing the
+tokens and **revoking the old ones is your job**, and `infra/vault/helm-issue-tokens.sh` does it from a
+workstation. It needs `vault` and a Vault token that may write policies, create tokens, revoke tokens and write
+`magnet/*/vault` (`VAULT_ADDR` and `VAULT_TOKEN` set; never one of the service tokens). Revoking uses
+`auth/token/revoke-orphan`, which needs the `sudo` capability on that path, so the operator policy needs
+`path "auth/token/revoke-orphan" { capabilities = ["update", "sudo"] }` (and `update` on `auth/token/lookup`,
+`auth/token/create`, `sys/policies/acl/magnet-*`, plus `create`/`update`/`read` on `<mount>/data/magnet/*/vault` and `read` on
+`<mount>/metadata/magnet/*/vault`):
 
 ```sh
-for svc in model-gateway oauth-broker egress-proxy; do
-  kubectl get configmap -n magnet magnet-vault-policies -o "jsonpath={.data.magnet-${svc}\.hcl}" \
-    | vault policy write "magnet-${svc}" -
-  vault token create -orphan -policy="magnet-${svc}" -ttl=2160h \
-    -display-name="magnet-${svc}" -field=token \
-    | vault kv put -mount=secret "magnet/${svc}/vault" token=-
-done
+# 1. Write the three policies, create one orphan token per service (only its own policy, TTL 2160h by default,
+#    VAULT_SERVICES_TOKEN_TTL to change it) and store each at magnet/<svc>/vault, key token. Revokes nothing.
+infra/vault/helm-issue-tokens.sh issue
+# 2. Let External Secrets sync (refreshInterval, or force it), then restart model-gateway, oauth-broker and
+#    egress-proxy and check that they work (save an LLM key, connect an OAuth app, make one credentialed
+#    egress request).
+# 3. Only then revoke what the entries held before. Export VAULT_OLD_SHARED_TOKEN when one token that
+#    all three services shared was never stored in those entries (for example a broad token you issued once
+#    and pasted in three places). Read it without echoing it and do not write it in the command line, where it
+#    would land in your shell history and in the process list:
+#      read -r -s VAULT_OLD_SHARED_TOKEN && export VAULT_OLD_SHARED_TOKEN
+infra/vault/helm-issue-tokens.sh revoke-previous
 ```
 
-No service renews its token, so set the TTL to your rotation interval and issue a new token (then
-restart the service) before it expires. A token past its TTL makes the service's Vault calls fail. Short-lived
-tokens through Kubernetes auth are the next slice of #819 and are not in the chart yet.
+If `issue` stops on the second or third service, the earlier services already hold new tokens and every old token is still valid; fix the cause and run `issue` again (it rotates again, and `revoke-previous` retires every older version).
+
+Why two steps: running pods keep the old token until they restart. Revoking first makes their Vault calls
+fail with 403. `revoke-previous` revokes the tokens in the older KV versions of the three entries, never a
+token the entries hold now and never `VAULT_TOKEN`, skips a token that is already gone and can be run again
+after a failure. It prints no token and passes none to `vault` as an argument (stdin only). It revokes each
+token alone (`revoke-orphan`): a child token created from an old token, such as the operator's own or one another
+application made, is not revoked with it and becomes an orphan that lives until its own TTL. If an older KV
+version was deleted or destroyed, the token in it may still be valid and the script cannot name it: it prints a
+warning with the version. For a deleted version run `vault kv undelete -versions=<n> <mount>/magnet/<svc>/vault`
+and `revoke-previous` again; for a destroyed one use the accessor search below. Policies you load by hand from the ConfigMap above work as well; the
+script uses the same files (`infra/vault/policies/*.hcl`). Rollback: a revoked token cannot be brought back;
+issue a new one with `issue` (or `vault token create` by hand) and restart the services.
+
+An old token that sits in none of the three entries and that you cannot name stays valid until its TTL ends:
+find it with `vault list auth/token/accessors` and `vault token lookup -accessor <accessor>` (look for a
+policy wider than the three above, such as `root` or `magnet-services`) and revoke it with
+`vault token revoke -mode=orphan -accessor <accessor>` (`-mode=orphan` keeps its children alive; without it
+`vault token revoke` revokes the whole tree below the token).
+
+No service renews its token, so set the TTL to your rotation interval and run `issue`, restart the
+services and then `revoke-previous` again before it expires. A token past its TTL makes the service's Vault
+calls fail. Short-lived tokens through Kubernetes auth are the next slice of #819 and are not in the chart yet.
 
 ## Adding a service
 

@@ -57,6 +57,29 @@ describe('static wiring (no helm needed)', () => {
     }
   });
 
+  it('documents how an old shared token is revoked, and the chart itself issues or revokes nothing', () => {
+    expect(existsSync(join(root, 'infra/vault/helm-issue-tokens.sh'))).toBe(true);
+    const readme = read('deploy/helm/magnet/README.md');
+    expect(readme).toContain('infra/vault/helm-issue-tokens.sh issue');
+    expect(readme).toContain('infra/vault/helm-issue-tokens.sh revoke-previous');
+    expect(readme).toContain('VAULT_OLD_SHARED_TOKEN');
+    expect(read('docs/release-notes.md')).toContain(
+      '## Helm: retiring a shared Vault token (#819)',
+    );
+    // No template or hook may carry a Vault admin credential or call the Vault API: the chart stays token-free.
+    const templates = join(chart, 'templates');
+    const files = [templates, join(templates, 'hooks')].flatMap((dir) =>
+      readdirSync(dir)
+        .filter((f) => f.endsWith('.yaml') || f.endsWith('.tpl'))
+        .map((f) => join(dir, f)),
+    );
+    for (const f of files) {
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(
+        /vault (token|policy) |auth\/token|X-Vault-Token/,
+      );
+    }
+  });
+
   it('is off by default and the schema allows only a boolean enabled', () => {
     expect(values.vaultPolicies).toEqual({ enabled: false });
     const schema = JSON.parse(read('deploy/helm/magnet/values.schema.json')) as object;
