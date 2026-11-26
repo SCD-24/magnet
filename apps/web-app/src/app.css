@@ -860,7 +860,7 @@ samp {
   line-height: 18px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 639px) {
   .composer-hint {
     display: none;
   }
