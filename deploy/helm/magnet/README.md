@@ -152,9 +152,17 @@ one (#906):
   **The internode CA must not trust the service CA:** `internal-frontend` gives every caller system-admin claims and
   uses the internode TLS settings, so any certificate that chains to the internode `ca.crt` is an administrator there
   (the NetworkPolicy is the only other barrier, and kind's default network plugin does not enforce it).
-  **Before upgrading into enforce mode** check that each of the four client `tls.crt` files has exactly one URI SAN
+  **Before upgrading into enforce mode** each of the four client `tls.crt` files needs exactly one URI SAN
   `spiffe://<trust domain>/<svc>`: without it the client is denied, workflows stall and no pod crash-loops, so a
-  rollout check does not catch it (use `audit` with `temporalAuthz.allowAudit=true` for one release if unsure).
+  rollout check does not catch it. The chart checks this for you (#1025): in enforce mode a `pre-install,pre-upgrade`
+  hook Job (`<release>-temporal-san-check`, hook weight -15, before db-bootstrap and migrate) reads the four
+  `magnet/<svc>/tls` `tls.crt` values from Vault through its own hook ExternalSecret, runs
+  `files/temporal/check-client-sans.mjs` in the migrator image, and fails the release, naming each client and why
+  (missing file, no or two URI SANs, wrong id or trust domain; never the certificate content), before any new pod
+  rolls out. The trust domain is `MAGNET_TEMPORAL_TRUST_DOMAIN` on the frontend (default `magnet.local`). It is not
+  rendered in `audit` mode, with `temporal.externalAddress`, or with `temporalAuthz.checkClientSans=false`. It checks
+  the SAN only, not the chain, validity or key usage. If you are unsure, use `audit` with
+  `temporalAuthz.allowAudit=true` for one release instead.
   Every other certificate that chains to the frontend's `ca.crt` (other services, `agent/<id>` SVIDs, a certificate
   with no or two URI SANs, the frontend certificate itself) is denied everything except health and `GetSystemInfo`.
   The mode is `MAGNET_TEMPORAL_AUTHZ_MODE` on the frontend pods (`temporal.server.frontend.additionalEnv`), set to

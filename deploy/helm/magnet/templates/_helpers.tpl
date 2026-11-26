@@ -237,6 +237,23 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 {{- end -}}
 
 {{/*
+Value of one env var on the in-cluster Temporal frontend ("" when unset). The subchart gives the frontend its own
+additionalEnv when set, else server.additionalEnv (the same rule validate-temporal-tls.yaml applies).
+Context: dict "root" $ "name" <env name>.
+*/}}
+{{- define "magnet.temporalFrontendEnv" -}}
+{{- $t := .root.Values.temporal -}}
+{{- $env := default (default list (dig "server" "additionalEnv" nil $t)) (dig "server" "frontend" "additionalEnv" nil $t) -}}
+{{- $out := "" -}}
+{{- range $e := $env -}}
+{{- if eq (toString (index $e "name")) $.name -}}
+{{- $out = toString (default "" (index $e "value")) -}}
+{{- end -}}
+{{- end -}}
+{{- $out -}}
+{{- end -}}
+
+{{/*
 Hook annotations. Context: dict "weight" <int> "policy" <hook-delete-policy>
 ["events" <hook events, default pre-install,pre-upgrade>].
 */}}

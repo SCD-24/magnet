@@ -173,8 +173,12 @@ temporalTls:
 # image (infra/temporal-server: SPIFFE claim mapper + per-identity allow-list; temporal.server.image, as the
 # overlays set it) with MAGNET_TEMPORAL_AUTHZ_MODE=enforce (temporal.server.frontend.additionalEnv). audit (log
 # would-deny, then allow) is refused unless allowAudit=true: that is the opt-in for one rollout release.
+# checkClientSans (#1025): in enforce mode a pre-install/pre-upgrade Job checks that the tls.crt of each Temporal client
+# in Vault (magnet/<svc>/tls) has exactly one URI SAN spiffe://<trust domain>/<svc>, and fails the release before the
+# new pods roll out; false skips the Job.
 temporalAuthz:
   allowAudit: false
+  checkClientSans: true
 
 # Subchart (go.temporal.io/helm-charts, 1.x) values: sql persistence only (the chart no longer
 # bundles cassandra/elasticsearch/prometheus/grafana/mysql/postgresql, and fails if they are set). The DB password comes from the

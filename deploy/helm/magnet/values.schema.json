@@ -193,7 +193,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "allowAudit": { "type": "boolean" }
+        "allowAudit": { "type": "boolean" },
+        "checkClientSans": { "type": "boolean" }
       }
     },
     "temporal": {

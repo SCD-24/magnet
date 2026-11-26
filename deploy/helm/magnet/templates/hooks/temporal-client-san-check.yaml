@@ -1,0 +1,133 @@
+{{- /*
+Pre-install/pre-upgrade check (#1025, follow-up of #946): the Magnet Temporal authorizer in enforce mode reads the caller from the
+single URI SAN spiffe://<trust domain>/<service> of the client certificate and denies everything else, without a
+crash-loop. This Job fails the upgrade BEFORE the database hooks and the new pods, when one of the Temporal clients
+(services with TEMPORAL_ADDRESS and an mtls block, so agent-runtime, agent-worker, task-scheduler, policy-guard) has a
+tls.crt in Vault without exactly that SAN. It reads the certificates straight from Vault through its own hook
+ExternalSecret (not the live <svc>-tls Secret, which can be up to refreshInterval old), and the script is a hook
+ConfigMap too, so the very first upgrade into this check finds both. The trust domain is
+MAGNET_TEMPORAL_TRUST_DOMAIN on the Temporal frontend (default magnet.local, as in the authorizer).
+Rendered only for the in-cluster Temporal with temporalTls.enabled and enforce mode (audit never denies); switch it off
+with temporalAuthz.checkClientSans=false. Hook order: -20 ExternalSecret and ConfigMap, -15 this Job, -10 db-bootstrap,
+0 migrate. backoffLimit 0: a bad certificate is not transient; a failed Job and its logs are kept.
+*/ -}}
+{{- $ta := default dict .Values.temporalAuthz }}
+{{- $tt := default dict .Values.temporalTls }}
+{{- $mode := lower (include "magnet.temporalFrontendEnv" (dict "root" $ "name" "MAGNET_TEMPORAL_AUTHZ_MODE")) }}
+{{- if and .Values.temporal.enabled (not .Values.temporal.externalAddress) $tt.enabled (ne (toString $ta.checkClientSans) "false") (eq $mode "enforce") }}
+{{- $trustDomain := default "magnet.local" (include "magnet.temporalFrontendEnv" (dict "root" $ "name" "MAGNET_TEMPORAL_TRUST_DOMAIN")) }}
+{{- $clients := list }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled $svc.mtls (ne (toString (default "" (dig "env" "TEMPORAL_ADDRESS" "" $svc))) "") }}
+{{- $clients = append $clients $name }}
+{{- end }}
+{{- end }}
+{{- if $clients }}
+{{- $name := include "magnet.releaseScopedName" (dict "root" $ "suffix" "temporal-san-check") }}
+{{- $secret := printf "%s-env" $name }}
+{{- $data := list }}
+{{- range $c := $clients }}
+{{- $data = append $data (dict "secretKey" (printf "%s.crt" $c) "path" (printf "magnet/%s/tls" $c) "key" "tls.crt") }}
+{{- end }}
+{{- $events := "pre-install,pre-upgrade" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "events" $events "weight" -20 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+data:
+  check-client-sans.mjs: |-
+    {{- .Files.Get "files/temporal/check-client-sans.mjs" | nindent 4 }}
+---
+apiVersion: {{ include "magnet.externalSecretApiVersion" $ }}
+kind: ExternalSecret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "events" $events "weight" -20 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+spec:
+  refreshInterval: {{ default "1h" .Values.secrets.refreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ .Values.secrets.clusterSecretStore }}
+  target:
+    name: {{ $secret }}
+    creationPolicy: Owner
+  data:
+  {{- range $data }}
+    - secretKey: {{ .secretKey }}
+      remoteRef:
+        key: {{ .path }}
+        property: {{ .key }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+    app.kubernetes.io/name: temporal-san-check
+  annotations:
+    {{- include "magnet.hookAnnotations" (dict "events" $events "weight" -15 "policy" "before-hook-creation,hook-succeeded") | nindent 4 }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "magnet.labels" . | nindent 8 }}
+        app.kubernetes.io/name: temporal-san-check
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: {{ include "magnet.image" (dict "root" $ "image" .Values.migrations.image "name" "migrations.image") }}
+          {{- with include "magnet.pullPolicy" (dict "root" $ "image" .Values.migrations.image) }}
+          {{ . }}
+          {{- end }}
+          command: ["node", "/scripts/check-client-sans.mjs", {{ $trustDomain | quote }}{{ range $clients }}, {{ . | quote }}{{ end }}]
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            {{- include "magnet.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 256Mi }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ $name }}
+        - name: certs
+          secret:
+            secretName: {{ $secret }}
+{{- end }}
+{{- end }}
