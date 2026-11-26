@@ -2,6 +2,7 @@ import type { ToolRisk } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import { ToolReviewList } from './ToolReviewList';
+import { CONNECTOR_TEMPLATES, findTemplate, type ConnectorTemplate } from './connectorTemplates';
 import {
   prefixFrom,
   useBack,
@@ -14,6 +15,7 @@ import {
 const URL_ID = 'connector-url';
 const NAME_ID = 'connector-name';
 const KEY_ID = 'connector-key';
+const TEMPLATE_ID = 'connector-template';
 const KEY_HELP_ID = 'connector-key-help';
 const REVIEW_TITLE_ID = 'connector-review-title';
 const KEY_HELP = 'Sent only to this server, in the Authorization header. It is never shown again.';
@@ -62,11 +64,29 @@ function TextField({ id, label, value, disabled, onChange }: TextFieldProps) {
   );
 }
 
+function KeyHelp({ template }: { template: ConnectorTemplate | undefined }) {
+  return (
+    <p id={KEY_HELP_ID} className="settings-help">
+      {template ? template.tokenHelp + ' ' : ''}
+      {KEY_HELP}
+      {template && (
+        <>
+          {' '}
+          <a href={template.docsUrl} target="_blank" rel="noopener noreferrer">
+            {template.name + ' setup guide (opens in a new tab)'}
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
+
 function KeyField({ form }: { form: ConnectorForm }) {
   const { fields, set, request } = form;
+  const template = findTemplate(fields.template);
   return (
     <div className="field">
-      <label htmlFor={KEY_ID}>API key (optional)</label>
+      <label htmlFor={KEY_ID}>{template ? template.tokenLabel : 'API key (optional)'}</label>
       <input
         id={KEY_ID}
         type="password"
@@ -74,12 +94,33 @@ function KeyField({ form }: { form: ConnectorForm }) {
         autoComplete="off"
         spellCheck={false}
         disabled={request.busy}
+        aria-required={template !== undefined}
         aria-describedby={KEY_HELP_ID}
         onChange={(event) => set('key')(event.target.value)}
       />
-      <p id={KEY_HELP_ID} className="settings-help">
-        {KEY_HELP}
-      </p>
+      <KeyHelp template={template} />
+    </div>
+  );
+}
+
+function TemplateField({ form }: { form: ConnectorForm }) {
+  const { fields, startFrom, request } = form;
+  return (
+    <div className="field">
+      <label htmlFor={TEMPLATE_ID}>Start from</label>
+      <select
+        id={TEMPLATE_ID}
+        value={fields.template}
+        disabled={request.busy}
+        onChange={(event) => startFrom(event.target.value)}
+      >
+        <option value="">Any server</option>
+        {CONNECTOR_TEMPLATES.map((template) => (
+          <option key={template.id} value={template.id}>
+            {template.label}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
@@ -147,6 +188,7 @@ function DetailsForm({ form, refocus, onClose }: DetailsFormProps) {
   useRefocus(refocus);
   return (
     <form className="new-agent" onSubmit={onSubmit(form.submitDetails)} aria-busy={request.busy}>
+      <TemplateField form={form} />
       <AddressFields form={form} />
       <KeyField form={form} />
       <FormError text={request.error} />
@@ -234,7 +276,7 @@ export function CustomConnectorDialog(props: CustomConnectorDialogProps) {
       title="Add a custom connector"
       closeLabel="Close"
       className="new-agent-modal"
-      initialFocus={`#${URL_ID}`}
+      initialFocus={`#${TEMPLATE_ID}`}
       onClose={props.onClose}
     >
       {form.preview ? (

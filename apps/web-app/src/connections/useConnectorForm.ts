@@ -7,6 +7,7 @@ import type { ToolRisk } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { ApiError, isUnauthorized } from '../api';
 import { connectFailureOf, type ConnectionsApi } from './connectionsApi';
+import { findTemplate } from './connectorTemplates';
 import { strictestClasses } from './ToolReviewList';
 
 const PREFIX_MAX = 24;
@@ -20,6 +21,7 @@ const TOOLS_CHANGED =
   "The server's tools changed since you reviewed them. Go back and preview again.";
 const NOTHING_TO_REGISTER = 'No tool can be registered: every tool has lint findings.';
 const KEY_REJECTED = 'The key can only use printable characters without spaces.';
+const KEY_REQUIRED = 'Paste the key to continue. This server does not work without one.';
 
 /** Plain-language name of each connect or disconnect step. */
 export const STEP_LABELS: Record<ConnectionStep, string> = {
@@ -40,6 +42,8 @@ export interface ConnectorFormProps {
 }
 
 interface Fields {
+  /** Id of the vendor template the form started from; empty for a blank form. */
+  template: string;
   url: string;
   name: string;
   key: string;
@@ -64,6 +68,12 @@ function detailsProblem(fields: Fields): string {
   const name = fields.name.trim();
   if (name.length === 0 || name.length > NAME_MAX) return 'Enter a name of up to 128 characters.';
   return '';
+}
+
+/** A template's vendor server has no sign-in but a token, so the key is required for it. */
+function keyProblem(key: string, template: string): string {
+  if (key !== '' && !KEY_PATTERN.test(key)) return KEY_REJECTED;
+  return key === '' && findTemplate(template) ? KEY_REQUIRED : '';
 }
 
 function connectFailureText(failure: ConnectFailureBody): string {
@@ -150,8 +160,7 @@ function useSubmitDetails({ fields, setFields, request, connection, props, done 
     const { key } = fields;
     // The key never stays in the input once the form is submitted.
     setFields((all) => ({ ...all, key: '' }));
-    const keyRejected = key !== '' && !KEY_PATTERN.test(key);
-    const problem = keyRejected ? KEY_REJECTED : detailsProblem(fields);
+    const problem = keyProblem(key, fields.template) || detailsProblem(fields);
     if (problem) return request.setError(problem);
     const url = fields.url.trim();
     const body = key ? { url, api_key: key, name: fields.name.trim() } : { url };
@@ -165,6 +174,38 @@ function useSubmitDetails({ fields, setFields, request, connection, props, done 
 }
 
 /**
+ * The value a field has after the template changes: the new template's value, or empty for the
+ * blank form. A value the user typed is kept; only an empty one or the previous template's own
+ * value is replaced.
+ */
+function afterTemplate(current: string, previous: string | undefined, next: string): string {
+  return current === '' || current === previous ? next : current;
+}
+
+/**
+ * The field setters: `set` changes one field; `startFrom` picks a vendor template, which fills its
+ * address and name unless the user typed their own, and clears a key typed for another server.
+ */
+function useSetters(setFields: Dispatch<SetStateAction<Fields>>) {
+  const set = (field: keyof Fields) => (value: string) =>
+    setFields((all) => ({ ...all, [field]: value }));
+  const startFrom = (id: string): void => {
+    const picked = findTemplate(id);
+    setFields((all) => {
+      const before = findTemplate(all.template);
+      return {
+        ...all,
+        url: afterTemplate(all.url, before?.url, picked?.url ?? ''),
+        name: afterTemplate(all.name, before?.name, picked?.name ?? ''),
+        template: id,
+        key: '',
+      };
+    });
+  };
+  return { set, startFrom };
+}
+
+/**
  * State of the connector form: the fields, the preview, the chosen risk classes and the details
  * submit, which clears the key input and previews the server. A pasted key goes in the preview
  * request, which creates the connection that holds it.
@@ -172,7 +213,7 @@ function useSubmitDetails({ fields, setFields, request, connection, props, done 
  * @returns the form.
  */
 export function useConnectorForm(props: ConnectorFormProps) {
-  const [fields, setFields] = useState<Fields>({ url: '', name: '', key: '' });
+  const [fields, setFields] = useState<Fields>({ template: '', url: '', name: '', key: '' });
   const [preview, setPreview] = useState<PreviewConnectorResponse | null>(null);
   const [classes, setClasses] = useState<Record<string, ToolRisk>>({});
   const request = useRequest(props.onUnauthorized);
@@ -181,12 +222,12 @@ export function useConnectorForm(props: ConnectorFormProps) {
     setClasses(strictestClasses(result.tools));
     setPreview(result);
   };
-  const set = (field: keyof Fields) => (value: string) =>
-    setFields((all) => ({ ...all, [field]: value }));
+  const { set, startFrom } = useSetters(setFields);
   const submitDetails = useSubmitDetails({ fields, setFields, request, connection, props, done });
   return {
     fields,
     set,
+    startFrom,
     preview,
     setPreview,
     classes,

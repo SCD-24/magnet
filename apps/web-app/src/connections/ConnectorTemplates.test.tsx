@@ -1,0 +1,150 @@
+import type { PreviewConnectorResponse } from '@magnet/api-contract';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { CONNECTOR_TEMPLATES } from './connectorTemplates';
+import { CustomConnectorDialog } from './CustomConnectorDialog';
+
+const KEY = 'lin_api_Secret123';
+const PREVIEW: PreviewConnectorResponse = {
+  schema_hash: 'ab12cd34ef56',
+  connection_id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C6',
+  tools: [
+    {
+      name: 'list_issues',
+      description: 'Lists issues.',
+      input_schema: { type: 'object' },
+      lint_findings: [],
+      annotations: {},
+      proposed_class: 'read',
+    },
+  ],
+};
+
+function open() {
+  const api = {
+    previewConnector: jest.fn().mockResolvedValue(PREVIEW),
+    registerConnector: jest.fn(),
+    deleteConnection: jest.fn().mockResolvedValue(undefined),
+  };
+  render(
+    <CustomConnectorDialog
+      api={api}
+      onUnauthorized={jest.fn()}
+      onClose={jest.fn()}
+      onRegistered={jest.fn()}
+    />,
+  );
+  return api;
+}
+
+function fill(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+describe('vendor templates in the custom connector dialog', () => {
+  it('starts with focus on Start from and an optional key', () => {
+    open();
+    const dialog = screen.getByRole('dialog', { name: 'Add a custom connector' });
+    expect(within(dialog).getByLabelText('Start from')).toHaveFocus();
+    expect(within(dialog).getByLabelText('API key (optional)')).toHaveAttribute(
+      'aria-required',
+      'false',
+    );
+    expect(within(dialog).getByLabelText('Server address')).toHaveValue('');
+  });
+
+  it('fills the address and name, asks for the token and links the vendor guide', async () => {
+    const api = open();
+    fill('Start from', 'linear-read');
+    expect(screen.getByLabelText('Server address')).toHaveValue(
+      'https://mcp.linear.app/mcp/readonly',
+    );
+    expect(screen.getByLabelText('Name')).toHaveValue('Linear');
+    expect(screen.getByLabelText('API key')).toHaveAttribute('aria-required', 'true');
+    const guide = screen.getByRole('link', { name: 'Linear setup guide (opens in a new tab)' });
+    expect(guide).toHaveAttribute('href', 'https://linear.app/docs/mcp');
+    expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+    expect(await screen.findByText(/Paste the key to continue/)).toBeVisible();
+    expect(api.previewConnector).not.toHaveBeenCalled();
+    fill('API key', KEY);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+    await screen.findByRole('heading', { name: 'Review the tools' });
+    expect(api.previewConnector).toHaveBeenCalledWith({
+      url: 'https://mcp.linear.app/mcp/readonly',
+      api_key: KEY,
+      name: 'Linear',
+    });
+    expect(document.body.innerHTML).not.toContain(KEY);
+  });
+
+  it('clears a typed key when the template changes and keeps the blank form optional', () => {
+    open();
+    fill('Start from', 'gitlab');
+    expect(screen.getByLabelText('Access token')).toBeVisible();
+    fill('Access token', KEY);
+    fill('Start from', 'linear-write');
+    expect(screen.getByLabelText('API key')).toHaveValue('');
+    fill('Start from', '');
+    expect(screen.getByLabelText('API key (optional)')).toHaveAttribute('aria-required', 'false');
+  });
+
+  it('empties the address and name when going back to Any server', () => {
+    open();
+    fill('Start from', 'linear-read');
+    fill('Start from', '');
+    expect(screen.getByLabelText('Server address')).toHaveValue('');
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+    expect(screen.getByLabelText('API key (optional)')).toBeVisible();
+  });
+
+  it('keeps an address and name the user typed when the template changes', () => {
+    open();
+    fill('Start from', 'gitlab');
+    fill('Server address', 'https://git.example.com/api/v4/mcp');
+    fill('Name', 'Our GitLab');
+    fill('Start from', 'linear-read');
+    expect(screen.getByLabelText('Server address')).toHaveValue(
+      'https://git.example.com/api/v4/mcp',
+    );
+    expect(screen.getByLabelText('Name')).toHaveValue('Our GitLab');
+    fill('Start from', '');
+    expect(screen.getByLabelText('Server address')).toHaveValue(
+      'https://git.example.com/api/v4/mcp',
+    );
+    expect(screen.getByLabelText('Name')).toHaveValue('Our GitLab');
+  });
+
+  it('keeps an address typed before any template was chosen and fills the empty name', () => {
+    open();
+    fill('Server address', 'https://mine.example.com/mcp');
+    fill('Start from', 'linear-write');
+    expect(screen.getByLabelText('Server address')).toHaveValue('https://mine.example.com/mcp');
+    expect(screen.getByLabelText('Name')).toHaveValue('Linear');
+  });
+
+  it('replaces the previous template values with the next template', () => {
+    open();
+    fill('Start from', 'linear-read');
+    fill('Start from', 'gitlab');
+    expect(screen.getByLabelText('Server address')).toHaveValue('https://gitlab.com/api/v4/mcp');
+    expect(screen.getByLabelText('Name')).toHaveValue('GitLab');
+  });
+
+  it('lets the address be edited after a template, for a self-hosted GitLab', () => {
+    open();
+    fill('Start from', 'gitlab');
+    fill('Server address', 'https://git.example.com/api/v4/mcp');
+    expect(screen.getByLabelText('Server address')).toHaveValue(
+      'https://git.example.com/api/v4/mcp',
+    );
+  });
+
+  it('lists only https addresses with distinct ids', () => {
+    const ids = CONNECTOR_TEMPLATES.map((template) => template.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const template of CONNECTOR_TEMPLATES) {
+      expect(template.url).toMatch(/^https:\/\//);
+      expect(template.docsUrl).toMatch(/^https:\/\//);
+    }
+  });
+});
