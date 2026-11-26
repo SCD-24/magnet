@@ -1,0 +1,90 @@
+# 0002: Per-service Vault tokens and policies
+
+Status: Proposed (Refs #819). Design note only; nothing in this record is implemented yet.
+
+## Context
+
+Three services call Vault KV v2 at `secret/`: model-gateway, oauth-broker and egress-proxy.
+
+- **Compose:** `infra/vault/init.sh` creates one orphan token with the id `$VAULT_DEV_ROOT_TOKEN` and the policy `magnet-services` (`infra/vault/magnet-services.hcl`). All three services get that same token as `VAULT_TOKEN`. Its lifetime is `VAULT_SERVICES_TOKEN_TTL` (default `87600h`), and no service renews it.
+- **Helm:** each service already reads its own token from its own Vault path (`magnet/<svc>/vault` in `deploy/services.yaml`). The chart does not define what policy sits behind each token, so an operator can give all three the same broad token.
+- `magnet-services` is no longer root (#819 slice), but it is the union of what the three services need: create, read and update on `secret/data/users/*`, and read, list and delete on `secret/metadata/users/*`.
+
+**Why it matters:** if any one of the three services is compromised, the shared token gives the attacker read, write and delete on every user's secrets of every kind. egress-proxy is the most exposed of the three, because it parses traffic from user VMs. Today a compromise there means it can also overwrite LLM keys and OAuth refresh records, and delete any user's secrets. With a per-service policy it could only read credentials, which it already sees in clear when it injects them.
+
+## What each service does in Vault (from the code at b07c165a; unchanged at 432dc631)
+
+Paths are relative to the KV v2 mount `secret/`. `<uid>` is one path segment. In a Vault policy that segment is matched with `+`.
+
+| Service | data/ (GET read, POST write) | metadata/ | Source |
+|---|---|---|---|
+| model-gateway | read and write `users/<uid>/llm/*`, `users/<uid>/llm-pending/*`, `users/<uid>/creds/*`, `users/<uid>/hosts/*` | GET on `creds/*` only (presence check, `readPresence`); DELETE on all four directories (`hosts/*` through `writeIndex` with an empty route list) | `services/model-gateway/src/vault.ts` (`call('data'\|'metadata', …)`, `secretPath` dirs `llm`, `llm-pending`, `creds`), `vault-hosts.ts` (`creds`, `hosts`) |
+| oauth-broker | write only (POST, never GET) `users/<uid>/creds/conn.*`; read and write `users/<uid>/oauth/conn.*`; CAS writes (`options.cas`) on `oauth/` | LIST `users/` and `users/<uid>/oauth/`; DELETE `creds/conn.*` and `oauth/conn.*` | `services/oauth-broker/src/vault.rs` (`list_keys`, `cas_put_refresh`, the two `delete` calls) |
+| egress-proxy | read only: `users/<uid>/creds/*` (both `user.*` and `conn.*`) and `users/<uid>/hosts/*` | none | `services/egress-proxy/src/credentials.rs` (`get` on `secret/data/…` only) |
+
+No service calls `sys/` or `auth/` (no token lookup or renew), so no policy needs `auth/token/*`.
+
+### Answered questions (review by dev-mag on PR #966)
+1. **Does egress-proxy read `creds/conn.*`? Yes.** `VaultStore::resolve_record` reads `creds/<handle>` for any handle that passes `safe_handle`, with no `user.` check; a connection-bound MCP server or OAuth connector has the handle `conn.<id>`. The `user.` restriction applies only to the `hosts/` index (`USER_HANDLE_PREFIX`). egress-proxy keeps `read` on `creds/*`. Narrowing it to `creds/user.*` would break every connection with 502 `credential_unavailable`.
+2. **Does model-gateway ever LIST? No.** Every call goes through `makeCall` in `src/vault.ts` with GET, POST or DELETE, and there is no `?list=true`. It gets no `list`.
+
+## Decision (proposed)
+
+Replace the one shared policy with three policies, one token per service. Each policy grants only the rows above.
+
+`infra/vault/policies/model-gateway.hcl`:
+```hcl
+path "secret/data/users/+/llm/*"           { capabilities = ["create", "read", "update"] }
+path "secret/data/users/+/llm-pending/*"   { capabilities = ["create", "read", "update"] }
+path "secret/data/users/+/creds/*"         { capabilities = ["create", "read", "update"] }
+path "secret/data/users/+/hosts/*"         { capabilities = ["create", "read", "update"] }
+path "secret/metadata/users/+/llm/*"         { capabilities = ["delete"] }
+path "secret/metadata/users/+/llm-pending/*" { capabilities = ["delete"] }
+path "secret/metadata/users/+/creds/*"       { capabilities = ["read", "delete"] }
+path "secret/metadata/users/+/hosts/*"       { capabilities = ["delete"] }
+```
+`delete` on `hosts/*` is needed: `writeIndex` in `vault-hosts.ts` removes the index through a metadata DELETE when the last route of a host goes (from `deleteUserSecret` and `putHostRoutes`). Metadata `read` is used only by the presence check on `creds/`.
+
+`infra/vault/policies/oauth-broker.hcl`:
+```hcl
+path "secret/data/users/+/creds/conn.*"     { capabilities = ["create", "update"] }
+path "secret/data/users/+/oauth/conn.*"     { capabilities = ["create", "read", "update"] }
+path "secret/metadata/users/"               { capabilities = ["list"] }
+path "secret/metadata/users/+/oauth/"       { capabilities = ["list"] }
+path "secret/metadata/users/+/creds/conn.*" { capabilities = ["delete"] }
+path "secret/metadata/users/+/oauth/conn.*" { capabilities = ["delete"] }
+```
+
+`infra/vault/policies/egress-proxy.hcl`:
+```hcl
+path "secret/data/users/+/creds/*" { capabilities = ["read"] }
+path "secret/data/users/+/hosts/*" { capabilities = ["read"] }
+```
+
+**The LIST on `users/` is a real limit.** oauth-broker's refresh sweep needs to enumerate users. That leaks user ids to that service, but not secret values. It is a smaller grant than today's `list` on all of `metadata/users/*`.
+
+### Rollout in slices (each one PR)
+
+1. **Compose: three tokens.** `init.sh` writes the three policies and creates three tokens. Each has the same fail-closed checks it has today: its id comes from `.env`, it is revoked and recreated if its policies differ, and creation is refused if the id equals the root token. `services.generated.yml` (through `deploy/services.yaml`) gives each service its own variable. Keep `magnet-services` and `VAULT_DEV_ROOT_TOKEN` for one release as a deprecated fallback, then revoke them. Static tests in `infra/vault-init.test.ts`: no policy contains `sys/`, `auth/` or `sudo`; egress-proxy has only `read`; no two services share a token variable.
+2. **Helm: document and check the policies.** Ship the three HCL files with the chart, or in `infra/tofu` for the Vault module, and state in `deploy/helm/magnet/README.md` that each `magnet/<svc>/vault` token must be issued with its own policy. If the tofu Vault module manages policies, create them there.
+3. **Short-lived credentials.** Use Kubernetes auth (Helm: role bound to the service account, `token_ttl` in hours, renewed by Vault Agent or by the service) or AppRole (Compose). This needs renewal code in the two Rust services and in model-gateway, and testing against a live Vault, so it comes last.
+
+### Unseal key and root token on `vault-init-data` (the other half of the #819 item)
+
+**Compose:** Compose is declared dev-grade in the README, so this is accepted there. After slice 1, `init.sh` could revoke the initial root token once setup is done and create a new one only when needed (`vault operator generate-root`). That makes a stolen volume worth less. It stays a separate, optional change.
+
+**Helm/production:** must not use `infra/vault/init.sh`. Use auto-unseal (cloud KMS) and no stored root token. The tofu Vault module is where that should be checked. I have not reviewed it for this record.
+
+## Consequences
+
+- A compromised egress-proxy can no longer write or delete any secret, and can read nothing outside `creds/` and `hosts/` (so no LLM keys or OAuth refresh records).
+- A compromised oauth-broker can no longer read LLM keys or any credential under `creds/` (it can only overwrite or delete `creds/conn.*`). It can still read OAuth refresh records under `oauth/conn.*`, which it needs.
+- A compromised egress-proxy can still read both `creds/user.*` and `creds/conn.*`, which it needs for injection.
+- model-gateway keeps broad write access to users' secrets, because it is the write path for the settings UI. It is the service whose compromise still matters most.
+- Three tokens to provision instead of one, in both Compose `.env` and Vault for Helm.
+
+## Not verified
+
+- No policy above has been loaded into a real Vault. The `+` and `*` matching and the CAS-write capability (`update`) are from Vault's documented policy semantics, not from a test.
+- The service-to-path table is from reading the code, not from a Vault audit log of a running stack.
+- The tofu Vault module and how Helm tokens are issued today were not reviewed.
