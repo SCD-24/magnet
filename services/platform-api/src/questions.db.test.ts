@@ -224,6 +224,36 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
     expect(await types(userB)).toEqual([[], []]);
   });
 
+  it('lists the three question.* types explicitly: another question.* type is in no history or index (#964)', async () => {
+    const { threadId } = await ask();
+    await withUserContext(admin, userA, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, 'question.future', $2, now(), $3, 'test', 'system')`,
+        [ulid(), JSON.stringify({ id: ulid(), threadId }), userA],
+      ),
+    );
+    const plain = await listThreadEvents(api, userA, threadId, null, LIMIT);
+    const page = await listThreadPage(api, userA, threadId, null, 10);
+    expect(plain.map((e) => e.type)).toEqual(['question.asked']);
+    expect(page.events.map((e) => e.type)).toEqual(['question.asked']);
+    const predicates = await admin.query<{ indexname: string; indexdef: string }>(
+      `SELECT indexname, indexdef FROM pg_indexes
+       WHERE schemaname = 'event_log' AND indexname IN
+         ('event_user_question_thread_idx', 'event_user_question_id_idx')`,
+    );
+    expect(predicates.rows.map((r) => r.indexname).sort()).toEqual([
+      'event_user_question_id_idx',
+      'event_user_question_thread_idx',
+    ]);
+    for (const { indexdef } of predicates.rows) {
+      expect(indexdef).toContain("'question.asked'");
+      expect(indexdef).toContain("'question.answered'");
+      expect(indexdef).toContain("'question.expired'");
+      expect(indexdef).not.toContain('~~');
+    }
+  });
+
   it('lets no service role forge question events', async () => {
     const { id } = await ask();
     const forged = (role: string, type: string, source: string, trust: string): Promise<unknown> =>

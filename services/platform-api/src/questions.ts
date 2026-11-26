@@ -19,6 +19,14 @@ import {
 } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
+/**
+ * The three question.* event types as an SQL `IN` list, spelled out: the partial indexes of 0233
+ * (re-created by 0236) and event_log.thread_event_ids name exactly these types, and a query can use
+ * an index only when its type test implies the index predicate. A later question.* type is
+ * therefore in no index or history until it is added here, in a migration and in EVENT_TYPES.
+ */
+export const QUESTION_TYPES_SQL = "('question.asked', 'question.answered', 'question.expired')";
+
 /** Path of an answer to an agent's question; capture 1 is the question id. */
 export const QUESTION_ANSWER_PATH = /^\/v1\/questions\/([^/]+)\/answer$/;
 
@@ -36,7 +44,7 @@ const HTTP_FORBIDDEN = 403;
  * query as well as of row-level security, and the partial index of 0233 serves it.
  */
 const QUESTION_SQL = `SELECT type, payload FROM event_log.event
-  WHERE type LIKE 'question.%' AND user_id = $2 AND payload->>'id' = $1
+  WHERE type IN ${QUESTION_TYPES_SQL} AND user_id = $2 AND payload->>'id' = $1
   ORDER BY id`;
 const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
 const ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';

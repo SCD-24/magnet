@@ -43,7 +43,8 @@ const inserts: unknown[][] = [];
 function fakePool(): pg.Pool {
   const query = vi.fn((text: string, p: unknown[] = []) => {
     sql.push(text);
-    if (text.includes("type LIKE 'question.%'")) return Promise.resolve({ rows: seed.events });
+    if (text.includes("type IN ('question.asked', 'question.answered', 'question.expired')"))
+      return Promise.resolve({ rows: seed.events });
     if (text.includes('FROM registry.agent'))
       return Promise.resolve({ rowCount: +seed.agentOwned });
     if (text.includes('FROM runtime.room_member'))
