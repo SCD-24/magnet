@@ -3,6 +3,99 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Upgrade from 5976c877 (#939) to 0a9c2169 (#956): Temporal payload key, Keycloak master realm, Helm checks
+
+Covers the 11 commits `5976c877..0a9c2169` (PRs #940, #941, #944, #945, #947, #949, #950, #951, #953, #954, #956).
+There are no database migrations in this range. #941, #949, #950, #953, #954 and #956 need no operator action
+(docs, the question card in the chat UI, tests, CI).
+
+**Breaking:** `agent-runtime`, `agent-worker` and `task-scheduler` need `TEMPORAL_PAYLOAD_KEY` (#947). With
+`NODE_ENV=production` (Helm overlays, Compose production mode) they refuse to start without it, and every
+environment refuses a malformed one. A pod or container that runs without it fails closed, never plaintext.
+
+### Before you start
+
+1. **Generate the key once**: `k1:$(openssl rand -base64 32)`. Format `<keyId>:<base64 of 32 bytes>`; the id is 1-64
+   characters of `A-Z a-z 0-9 . _ -`. One value is shared by the three services. Do not print it into logs or tickets.
+2. **Back it up with the Temporal database backup, and keep it permanently.** Without it encrypted history and
+   in-flight workflows cannot be read. This version holds one key: do not replace it while workflows are running
+   (rotation is a follow-up).
+3. **Stop running tasks.** A new pod writes ciphertext that a pod without the codec cannot read, so during a rolling
+   update workflows and activities fail until all three services run the new version. Drain first: no running tasks.
+4. **Helm only, before `helm upgrade`:**
+   - Write the key to Vault path `magnet/temporal/payload-codec`, key `key` (mount `secret`, as `deploy/ci/seed-vault.sh`
+     does). The ExternalSecret does not sync without it and the pods do not start.
+   - Render first: `helm template` with your overlays now fails on (a) a `from` list item with none of `podSelector`,
+     `namespaceSelector`, `ipBlock` (for example `from: [{}]`) in `extraIngress` / `extraInternalIngress` (#944);
+     (b) `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` or `OIDC_JWKS_URL` under `secretEnv` with `NODE_ENV=production`, unless
+     `OIDC_ALLOW_INSECURE_HTTP: "1"` is set (#944 / #918; move the URL to `env`). `podSelector: {}` and
+     `namespaceSelector: {}` stay valid.
+   - Keycloak: make sure the `magnet-keycloak-admin` Secret holds the **current** admin credential (see lockout below).
+5. **Compose only:** set `TEMPORAL_PAYLOAD_KEY=<key>` in the host `.env`. Production mode passes
+   `${TEMPORAL_PAYLOAD_KEY:-}`, so an empty value stops the three services.
+
+### Order of steps
+
+1. Back up Postgres and the Temporal database. Record the running commit/image tags (rollback).
+2. Stop or drain running tasks (check 3 above).
+3. Create the key (Vault, or host `.env` for Compose). Fix any Helm values from check 4.
+4. Deploy 0a9c2169: `helm upgrade ... ` with your usual overlays, or
+   `docker compose --env-file .env --env-file deploy/compose/production.env up -d --build`.
+5. Helm: the `keycloak-realm-security` post-upgrade Job now hardens the `master` realm too (#940), see below.
+   Compose: the `keycloak-realm-security` service does the same.
+6. Run the smoke checklist.
+
+### Keycloak master realm (#940)
+
+The realm-security hook now applies lockout (5 failures, temporary, up to 15 minutes, never permanent) and the password
+policy (`length(12) and notUsername and notEmail`) to `master` as well as `magnet`. It reads both realms before changing
+either: a stricter or unreadable realm (exit 3 / 4) changes neither and fails the Job (and so the upgrade).
+
+- The password policy only applies to passwords set later; an existing short admin password stays valid until changed.
+- **Lockout caveat:** the Job retries exit 1 (not ready, wrong credential) for about 10 minutes (Compose: 5). With a
+  stale `magnet-keycloak-admin` Secret the retries are failed master logins, which lock the admin out for up to 15
+  minutes, and a later upgrade keeps it locked. Fix the Secret first. A lock can outlast the retry window, so with a
+  correct Secret the Job can still fail: wait for the lock to end (or clear it in the admin console: Users, the admin
+  user) and re-run `helm upgrade` (Compose: `up` again). The Job cannot yet tell a lockout from "not ready" (open on #933).
+- Exit 3: re-run by hand with `--force` or `KC_ALLOW_WEAKER=1` only if weakening is intended. Failed Job logs:
+  `kubectl logs job/<release>-keycloak-realm-security -n <namespace>`.
+
+### Behaviour changes users will notice
+
+- **Step-up (#945):** turning on the agent override, an all-agent allowlist entry, an allowed bundle (or adding a host to
+  an allowed bundle), and the computer root needs a fresh WebAuthn step-up (`acr=stepup`, `auth_time` at most 300 s old).
+  Turning off, one-agent allowlist entries and size/placement edits stay free. Existing overrides, allowlist rows, bundles
+  and `root_enabled=true` are not revoked. Deploy web-app together with platform-api and policy-guard: the web-app handles
+  the 403 `step_up_required`.
+- **Routines (#951):** an unattended (routine-triggered) run may now `resume` a routine. An unattended `create` is
+  not refused any more but asks a human (approval card, 24 h approval TTL; the task waits and fails if nobody answers;
+  a proactive task is blocked, never asked); the approval cannot become a standing rule. Routine `delete` is still refused
+  unattended. Attended create is unchanged.
+
+### Rollback
+
+- Not covered by a tested procedure in the repo; the points below follow from the codec docs.
+- Keep `TEMPORAL_PAYLOAD_KEY` (Vault path / host `.env`) even when rolling back: history written after the upgrade is
+  ciphertext. Services from before #947 cannot read it, so a rollback to 5976c877 is only clean if nothing ran, or
+  nothing that must still be read ran, after the upgrade (or if you restore the pre-upgrade Temporal database backup,
+  losing what came after). Plaintext written before the upgrade stays readable by the new version.
+- Drain tasks before rolling back too. `helm rollback` / redeploying the old tag does not undo the master-realm lockout and
+  password policy (they are realm settings): they stay on unless you change them in Keycloak.
+- The step-up and routine changes need no data rollback (no migration, nothing revoked).
+
+### Post-deploy smoke checklist
+
+- [ ] `agent-runtime`, `agent-worker`, `task-scheduler` are up with 0 restarts; logs show no `TEMPORAL_PAYLOAD_KEY` error
+      (and the log/env never shows the value).
+- [ ] `platform-api`, `event-ingestion`, `policy-guard` are up (no https-required OIDC error).
+- [ ] Start a task: it runs to completion. In the Temporal UI or database the new workflow's payloads show
+      `binary/encrypted`, not task text.
+- [ ] `GET /admin/realms/master` and `GET /admin/realms/magnet` show `bruteForceProtected: true`; the
+      `keycloak-realm-security` Job/service completed; the admin login still works.
+- [ ] Turning on the agent override / computer root asks for WebAuthn; turning them off does not.
+- [ ] A routine-triggered run can resume a routine; an unattended create shows an approval card.
+- [ ] The web UI loads and a question card (#949/#956) renders in chat.
+
 ## OIDC discovery and keys must be https in production (#905, PR #915, commit 5750e30c)
 
 **Breaking for Compose production installs and for Helm installs with `NODE_ENV=production`.**
