@@ -69,7 +69,9 @@ pub const UNATTENDED_APPROVAL_TTL_SECS: i64 = 86_400;
 pub const RUN_GRANT_TTL_SECS: i64 = 86_400;
 /// Default `acr` value that counts as a step-up authentication.
 pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
-/// Default maximum age of `auth_time` for a step-up, in seconds.
+/// Default maximum age of `auth_time` for a step-up, in seconds. Platform API's
+/// `STEP_UP_MAX_AGE_SECS` and the Keycloak realm's `loa-max-age` must equal it; the check is
+/// `infra/step-up-max-age.test.ts`, so change them together.
 pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
 /// Default per-request deadline for the intent judge, in milliseconds.
 pub const DEFAULT_INTENT_JUDGE_TIMEOUT_MS: u64 = 5_000;

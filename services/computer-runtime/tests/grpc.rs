@@ -187,8 +187,17 @@ async fn only_the_platform_api_may_save_settings_or_restart_a_vm() {
             .update_computer_settings(update(USER, AGENT, (true, false), 0))
             .await
             .unwrap_err();
+        // The root switch is the one the Platform API guards with a step-up: a caller that
+        // reaches this RPC directly must not skip that check (#948).
+        let rooted = c
+            .update_computer_settings(UpdateComputerSettingsRequest {
+                root_enabled: true,
+                ..update(USER, AGENT, (false, false), 0)
+            })
+            .await
+            .unwrap_err();
         let restarted = c.restart_to_apply(restart()).await.unwrap_err();
-        for refused in [saved, restarted] {
+        for refused in [saved, rooted, restarted] {
             assert_eq!(
                 (refused.code(), refused.message()),
                 (Code::PermissionDenied, "caller_not_allowed"),

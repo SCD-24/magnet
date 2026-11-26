@@ -3313,8 +3313,9 @@ export const VerifyRunStateSchema: GenEnum<VerifyRunState> = /*@__PURE__*/
 /**
  * Computer is the lifecycle control surface of the Computer Runtime. Every call is mTLS and the
  * caller's SPIFFE id is checked per RPC group: the Platform API and the Agent Runtime for the
- * lifecycle, settings, control and stream RPCs; the Agent Worker for ExecuteComputerAction and
- * ExecuteFileAction; the VM itself (spiffe://magnet.local/vm/<vm_id>, equal to the request's
+ * lifecycle, settings read, control and stream RPCs (UpdateComputerSettings and RestartToApply
+ * answer the Platform API only, which holds the step-up check for the root switch); the Agent
+ * Worker for ExecuteComputerAction and ExecuteFileAction; the VM itself (spiffe://magnet.local/vm/<vm_id>, equal to the request's
  * vm_id) for the shared-file RPCs. Other callers get PERMISSION_DENIED.
  * Illegal lifecycle transitions return FAILED_PRECONDITION.
  *

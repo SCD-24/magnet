@@ -3,7 +3,9 @@
 Rust gRPC service (`computer.v1.Computer`, `proto/computer/v1/computer.proto`) that owns Computer VM
 lifecycle, the input lock, the desktop stream, action execution and the agent-facing shared-file RPCs.
 Every call is mTLS; the caller's SPIFFE id (`spiffe://magnet.local/<workload>`) is checked per RPC:
-`/platform-api` and `/agent-runtime` for lifecycle, settings, control and stream; `/agent-worker` for
+`/platform-api` and `/agent-runtime` for lifecycle, settings read, control and stream
+(`UpdateComputerSettings` and `RestartToApply` answer `/platform-api` only: the step-up check for
+`root_enabled` lives there, so no other caller may save settings); `/agent-worker` for
 `ExecuteComputerAction` and `ExecuteFileAction`; `/vm/<vm_id>` for the shared-file RPCs. Anyone else
 gets `PERMISSION_DENIED` (`caller_not_allowed`).
 

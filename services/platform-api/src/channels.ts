@@ -18,7 +18,10 @@ export function hasStepUp(acr: string | undefined): boolean {
   return acr === STEP_UP_ACR;
 }
 
-/** Seconds a step-up stays fresh; mirrors policy-guard's `STEP_UP_MAX_AGE_SECS` default. */
+/**
+ * Seconds a step-up stays fresh; mirrors policy-guard's `DEFAULT_STEP_UP_MAX_AGE_SECS`.
+ * `infra/step-up-max-age.test.ts` pins both values (and the Keycloak realm's) to 300.
+ */
 export const STEP_UP_MAX_AGE_SECS = 300;
 /** Clock skew tolerated for an `auth_time` in the future, in seconds. */
 export const STEP_UP_MAX_SKEW_SECS = 60;
