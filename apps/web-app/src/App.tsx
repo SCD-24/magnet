@@ -29,6 +29,7 @@ import { DevelopmentProvider, useDevelopmentProbe } from './development/Developm
 import type { DevelopmentApi } from './development/developmentApi';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
+import { AgentOpenerProvider, type AgentOpener } from './agentOpener';
 import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
 import type { SettingsPageId } from './settings/settingsRoutes';
 import type { StreamFactory } from './stream';
@@ -238,6 +239,12 @@ function NewAgentSlot(props: BodyProps) {
   );
 }
 
+/** What chat replies need to turn an agent link into a pill that opens that agent's chat. */
+function agentOpenerFor(props: BodyProps): AgentOpener {
+  const { agents, archivedAgents } = props.session;
+  return { agents, archivedAgents, open: openAgentFor(props) };
+}
+
 function Ready(props: BodyProps) {
   const { sharedFiles, sharedRoute } = props;
   // Chat replies show the user's /shared/ images inline through this.
@@ -248,18 +255,20 @@ function Ready(props: BodyProps) {
   // Chat links and notices open Settings at a row through this (e.g. /settings#web-search).
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
-      <SharedImageProvider value={sharedImages}>
-        <SubAgentsProvider value={props.api.listSubAgents}>
-          <GateProvider gate={props.api.gate}>
-            <VersionBanner />
-            <div className="view" hidden={pageShown(props)}>
-              <Chat {...props} />
-            </div>
-            <PageViews {...props} onOpenAgent={openAgentFor(props)} />
-            <NewAgentSlot {...props} />
-          </GateProvider>
-        </SubAgentsProvider>
-      </SharedImageProvider>
+      <AgentOpenerProvider value={agentOpenerFor(props)}>
+        <SharedImageProvider value={sharedImages}>
+          <SubAgentsProvider value={props.api.listSubAgents}>
+            <GateProvider gate={props.api.gate}>
+              <VersionBanner />
+              <div className="view" hidden={pageShown(props)}>
+                <Chat {...props} />
+              </div>
+              <PageViews {...props} onOpenAgent={openAgentFor(props)} />
+              <NewAgentSlot {...props} />
+            </GateProvider>
+          </SubAgentsProvider>
+        </SharedImageProvider>
+      </AgentOpenerProvider>
     </SettingsOpenerProvider>
   );
 }

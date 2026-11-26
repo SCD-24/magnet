@@ -1,9 +1,11 @@
 import type { MouseEvent, ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { parseAgentHref } from '../agentOpener';
 import { parseSettingsHref } from '../settingsLink';
 import type { SettingsTarget } from '../settingsLink';
 import { useSettingsOpener } from '../settingsOpener';
+import { AgentPill } from './AgentPill';
 import { CodeBlock } from './CodeBlock';
 import { SHARED_SRC_PREFIX, SharedImage } from './SharedImage';
 
@@ -30,7 +32,12 @@ function safeUrl(value: string | undefined): URL | undefined {
 function urlTransform(value: string, key: string, node: { tagName?: string }): string {
   const sharedImage =
     key === 'src' && node.tagName === 'img' && value.startsWith(SHARED_SRC_PREFIX);
-  return sharedImage || safeUrl(value) || parseSettingsHref(value) ? value : '';
+  return sharedImage ||
+    safeUrl(value) ||
+    parseSettingsHref(value) ||
+    (key === 'href' && parseAgentHref(value))
+    ? value
+    : '';
 }
 
 interface MdNode {
@@ -131,6 +138,9 @@ const components: Components = {
   h6: heading('h6'),
   a({ href, children }) {
     if (!href) return <>{children}</>;
+    // The pill shows the current handle, never the link text the agent wrote.
+    const agentId = parseAgentHref(href);
+    if (agentId) return <AgentPill agentId={agentId} />;
     const target = parseSettingsHref(href);
     if (target)
       return (
