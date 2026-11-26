@@ -57,7 +57,8 @@ function taskStore() {
     if (sql.startsWith('SELECT id, parent_task_id FROM runtime.task')) {
       return find(p).map((t) => ({ id: t.id, parent_task_id: t.parent }));
     }
-    if (sql.startsWith('SELECT id FROM runtime.task')) return find(p).map((t) => ({ id: t.id }));
+    if (sql.startsWith('SELECT id, unattended FROM runtime.task'))
+      return find(p).map((t) => ({ id: t.id, unattended: false }));
     if (sql.startsWith('INSERT INTO runtime.task')) {
       const delegated = sql.includes('parent_task_id');
       const [id, owner] = p as [string, string];

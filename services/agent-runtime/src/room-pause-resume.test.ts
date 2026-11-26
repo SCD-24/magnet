@@ -100,13 +100,17 @@ function fakeDeps(events: Row[], opts: FakeOpts = {}) {
       const row = { lead_agent_id: null, archived_at: opts.archived === true ? 'now' : null };
       return Promise.resolve({ rows: [row] });
     }
-    if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
+    if (
+      !sql.startsWith('INSERT INTO runtime.task') &&
+      sql.includes('FROM runtime.task') &&
+      sql.includes('hop, correlation_id')
+    ) {
       const parent = { hop: 9, correlation_id: CORR, definition_version: SENDER_VERSION };
       return Promise.resolve({ rows: params[0] === TASK ? [parent] : [] });
     }
     if (
       sql.startsWith('SELECT 1 FROM runtime.task') ||
-      sql.startsWith('SELECT id FROM runtime.task')
+      sql.startsWith('SELECT id, unattended FROM runtime.task')
     ) {
       const key = `${String(params[0])}:${String(params[1])}`;
       return Promise.resolve({ rows: tasks.has(key) ? [{ id: TASK }] : [] });

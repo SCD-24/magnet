@@ -141,7 +141,11 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
     if (sql.includes('count(*)') && sql.includes('FROM runtime.task')) {
       return Promise.resolve({ rows: [{ n: opts.corrTasks ?? 0 }] });
     }
-    if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
+    if (
+      !sql.startsWith('INSERT INTO runtime.task') &&
+      sql.includes('FROM runtime.task') &&
+      sql.includes('hop, correlation_id')
+    ) {
       const from = opts.nextFrom;
       if (from !== undefined && from.taskId === params[0] && from.agentId === params[1]) {
         const row = { hop: from.parentHop, correlation_id: from.correlationId ?? CORR };

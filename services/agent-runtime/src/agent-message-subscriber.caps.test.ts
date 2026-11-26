@@ -49,8 +49,8 @@ describe('agent-message subscriber caps and taint', () => {
     await subscriber(db, t).sub.drain();
     expect(db.tasks.size).toBe(1);
     expect(t.calls[0]?.input).toMatchObject({ ownerAgentId: RECIPIENT, taint: ['web'] });
-    // The task row records the taint once (inherited_taint, the second to last insert param).
-    expect([...db.tasks.values()].map((x) => x.params.at(-2))).toEqual([['web']]);
+    // The task row records the taint once (inherited_taint, the third to last insert param, before the run id and the sender task id).
+    expect([...db.tasks.values()].map((x) => x.params.at(-3))).toEqual([['web']]);
   });
 
   it('a message origin reaches the woken task input; an old event without one has no key', async () => {

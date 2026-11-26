@@ -36,7 +36,11 @@ function decideDeps(held: unknown, approved: boolean, guard: ReturnType<typeof g
     if (sql.includes('FROM runtime.room WHERE')) {
       return Promise.resolve({ rows: [{ lead_agent_id: null, archived_at: null }] });
     }
-    if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
+    if (
+      !sql.startsWith('INSERT INTO runtime.task') &&
+      sql.includes('FROM runtime.task') &&
+      sql.includes('hop, correlation_id')
+    ) {
       const parent = { hop: 0, correlation_id: CORR, definition_version: 7 };
       return Promise.resolve({ rows: [parent] });
     }

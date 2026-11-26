@@ -5,7 +5,8 @@ import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
-import { createDelegatedTask } from './agent-wake.js';
+import { createDelegatedTask, wakeAgent } from './agent-wake.js';
+import type { AgentWake } from './agent-wake.js';
 import { handleKeepAwakeCheck } from './keep-awake-check-subscriber.js';
 import { handleProgramsRestored } from './programs-restored-subscriber.js';
 import { createTask } from './routing.js';
@@ -20,7 +21,8 @@ const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOu
 /**
  * runtime.task.unattended is written by every task creator: true for the wake-fired, restart
  * continuation and keep-awake check tasks, false for a user message, and a delegated or sub-agent
- * child inherits its parent task's value.
+ * child inherits its parent task's value, and so does an agent-message wake from its sender task
+ * (a routine run counting as unattended).
  */
 describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
@@ -92,6 +94,15 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
          VALUES ($1, NULL, $2, 'task.created', $3, now(), $4, 'agent-runtime', 'system')`,
         [ulid(), id, JSON.stringify(created), userId],
       ),
+    );
+    return id;
+  };
+
+  /** A running routine-run task (unattended flag unset: the routine id marks it). */
+  const routineTask = async (): Promise<string> => {
+    const id = await taskWith(false);
+    await withUserContext(admin, userId, (c) =>
+      c.query('UPDATE runtime.task SET routine_id = $2 WHERE id = $1', [id, ulid()]),
     );
     return id;
   };
@@ -182,6 +193,47 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       const row = { ...rowOf(), payload };
       await handleKeepAwakeCheck(deps, row);
       expect(await unattendedOfEvent(row.id)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  /** An agent-message wake sent from the given task, as the Guard-cleared delivery makes it. */
+  const wakeFrom = async (senderTaskId: string): Promise<boolean | undefined> => {
+    const row = rowOf();
+    const wake: AgentWake = {
+      ...{ via: 'message', row, senderAgentId: agentId, recipientAgentId: agentId, hop: 1 },
+      ...{ senderTaskId, correlationId: ulid(), threadId: ulid(), text: 'resume it', taint: [] },
+      wakeCap: { limit: 50, dropped: {} as AgentWake['wakeCap']['dropped'] },
+    };
+    await wakeAgent(deps, wake);
+    return unattendedOfEvent(row.id);
+  };
+
+  /** The `unattended` of the workflow input the latest start was given. */
+  const startedUnattended = (): unknown => {
+    const calls = (deps.temporal.workflow.start as ReturnType<typeof vi.fn>).mock.calls;
+    return (calls.at(-1) as unknown as [string, { args: [{ unattended?: boolean }] }])[1].args[0]
+      .unattended;
+  };
+
+  it(
+    'an agent-message wake inherits unattended from the sender task, a routine run included',
+    async () => {
+      expect(await wakeFrom(await taskWith(true))).toBe(true);
+      expect(startedUnattended()).toBe(true);
+      expect(await wakeFrom(await routineTask())).toBe(true);
+      expect(startedUnattended()).toBe(true);
+      expect(await wakeFrom(await taskWith(false))).toBe(false);
+      expect(startedUnattended()).toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'an agent-message wake from a sender task with no row is unattended (fail closed)',
+    async () => {
+      expect(await wakeFrom(ulid())).toBe(true);
+      expect(startedUnattended()).toBe(true);
     },
     TIMEOUT_MS,
   );

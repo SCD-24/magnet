@@ -126,13 +126,17 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
       const rows = opts.roomGone === true ? [] : [{ lead_agent_id: null, archived_at: null }];
       return Promise.resolve({ rows });
     }
-    if (sql.includes('FROM runtime.task') && sql.includes('hop, correlation_id')) {
+    if (
+      !sql.startsWith('INSERT INTO runtime.task') &&
+      sql.includes('FROM runtime.task') &&
+      sql.includes('hop, correlation_id')
+    ) {
       const parent = { hop: 0, correlation_id: CORR, definition_version: SENDER_VERSION };
       return Promise.resolve({ rows: [parent] });
     }
     if (
       sql.startsWith('SELECT 1 FROM runtime.task') ||
-      sql.startsWith('SELECT id FROM runtime.task')
+      sql.startsWith('SELECT id, unattended FROM runtime.task')
     ) {
       const key = `${String(params[0])}:${String(params[1])}`;
       return Promise.resolve({ rows: tasks.has(key) ? [{ id: TASK }] : [] });

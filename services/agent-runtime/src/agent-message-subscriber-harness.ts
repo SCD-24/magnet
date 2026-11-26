@@ -103,7 +103,7 @@ export function fakeDb(msgs: Msg[], opts: { withText?: boolean } = {}) {
       tasks.set(key, { id: params[0] as string, params });
       return Promise.resolve({ rows: [{ id: params[0] }] });
     }
-    if (text.startsWith('SELECT id FROM runtime.task')) {
+    if (text.startsWith('SELECT id, unattended FROM runtime.task')) {
       const found = tasks.get(`${String(params[0])}:${String(params[1])}`);
       return Promise.resolve({ rows: found === undefined ? [] : [{ id: found.id }] });
     }

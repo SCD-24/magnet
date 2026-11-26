@@ -41,7 +41,7 @@ function setup(agent: Agent | null = {}) {
       tasks.set(key, params[0] as string);
       return { rows: [{ id: params[0] }] };
     }
-    if (sql.startsWith('SELECT id FROM runtime.task')) {
+    if (sql.startsWith('SELECT id, unattended FROM runtime.task')) {
       return { rows: [{ id: tasks.get(`${String(params[0])}/${String(params[1])}`) }] };
     }
     return { rows: [] };

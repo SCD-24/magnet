@@ -52,7 +52,7 @@ function fakeDeps() {
       tasks.add(key);
       return Promise.resolve({ rows: [{ id: params[0] }] });
     }
-    if (sql.startsWith('SELECT id FROM runtime.task')) {
+    if (sql.startsWith('SELECT id, unattended FROM runtime.task')) {
       return Promise.resolve({ rows: [{ id: 'existing' }] });
     }
     if (sql.includes('count(*)')) return Promise.resolve({ rows: [{ n: 0 }] });
@@ -120,6 +120,72 @@ describe('wakeAgent run id', () => {
   it('stays null when the sender task has no run (created before run ids)', async () => {
     expect((await wakeWith([{ run_id: null }]))[11]).toBeNull();
     expect((await wakeWith([]))[11]).toBeNull();
+  });
+});
+
+describe('wakeAgent unattended', () => {
+  /** The task insert (sql and params) a wake makes. */
+  async function insertOf(w: AgentWake): Promise<{ sql: string; params: unknown[] }> {
+    const t = fakeDeps();
+    const seen: { sql: string; params: unknown[] }[] = [];
+    const base = (t.deps.pool as unknown as { query: (s: string, p?: unknown[]) => unknown }).query;
+    const spy = (sql: string, params: unknown[] = []): unknown => {
+      if (sql.startsWith('INSERT INTO runtime.task')) seen.push({ sql, params });
+      return base(sql, params);
+    };
+    const client = { query: spy, release: vi.fn() };
+    const pool = { query: spy, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+    await wakeAgent({ ...t.deps, pool }, w);
+    return seen[0] ?? { sql: '', params: [] };
+  }
+
+  it('stores the task as inheriting the unattended state of the sender task (#986)', async () => {
+    const { sql, params } = await insertOf({ ...wake([]), senderTaskId: 'SENDER_TASK' });
+    expect(sql).toContain('p.unattended OR p.routine_id IS NOT NULL');
+    expect(sql).toContain('p.id = $13::public.ulid');
+    expect(params[12]).toBe('SENDER_TASK');
+  });
+
+  it('stores the task as unattended when the sender task row is missing (#986)', async () => {
+    const { sql } = await insertOf({ ...wake([]), senderTaskId: 'GONE' });
+    // Fail closed: no sender row to inherit from must not make an attended task.
+    expect(sql).toContain('p.id = $13::public.ulid), true)');
+    expect(sql).not.toContain('), false)');
+  });
+
+  /** The workflow inputs a wake starts when the task insert reports `unattended` (or a repeat finds it stored). */
+  async function startedWith(stored: boolean, repeat: boolean): Promise<ChannelTaskInput[]> {
+    const t = fakeDeps();
+    const base = (t.deps.pool as unknown as { query: (s: string, p?: unknown[]) => unknown }).query;
+    const spy = (sql: string, params: unknown[] = []): unknown => {
+      if (sql.startsWith('INSERT INTO runtime.task')) {
+        const rows = repeat ? [] : [{ id: params[0], unattended: stored }];
+        return Promise.resolve({ rows });
+      }
+      if (sql.startsWith('SELECT id, unattended FROM runtime.task')) {
+        return Promise.resolve({ rows: [{ id: 'existing', unattended: stored }] });
+      }
+      return base(sql, params);
+    };
+    const client = { query: spy, release: vi.fn() };
+    const pool = { query: spy, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+    await wakeAgent({ ...t.deps, pool }, wake([]));
+    return t.starts;
+  }
+
+  it('starts the workflow unattended when the stored task inherited it from the sender (#986)', async () => {
+    const [input] = await startedWith(true, false);
+    expect(input?.unattended).toBe(true);
+  });
+
+  it('starts a repeated wake unattended from the stored task state (#986)', async () => {
+    const [input] = await startedWith(true, true);
+    expect(input?.unattended).toBe(true);
+  });
+
+  it('leaves the workflow input attended when the stored task is attended', async () => {
+    expect((await startedWith(false, false))[0]?.unattended).toBeUndefined();
+    expect((await startedWith(false, true))[0]?.unattended).toBeUndefined();
   });
 });
 

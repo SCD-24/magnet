@@ -22,6 +22,7 @@ import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
+import { insertTask, withParent } from './routing-task-sql.js';
 import { pinnableVersionOf } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
@@ -122,11 +123,6 @@ export interface TaskSeed {
   };
 }
 
-const insertTask = (seed: Pick<TaskSeed, 'input'>): string => `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, inherited_taint, run_id, unattended)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11, $12, ${seed.input.unattended === true})
-  ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
-
 const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id, inherited_taint, run_id, unattended)
   VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE((SELECT p.unattended FROM runtime.task p WHERE p.id = $12::public.ulid), false))
@@ -137,7 +133,7 @@ const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
   VALUES ($1, NULL, $2, $3, $4, now(), $5, 'agent-runtime', 'system')`;
 
 const SELECT_TASK =
-  'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
+  'SELECT id, unattended FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
 
 const SELECT_TASK_PARENT =
   'SELECT id, parent_task_id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
@@ -210,12 +206,26 @@ async function recordTaskCreated(
   await c.query(INSERT_CREATED_EVENT, [...event, seed.row.user_id]);
 }
 
+/** What the insert or the lookup of a task found. */
+interface Found {
+  taskId: string;
+  inserted: boolean;
+  unattended: boolean;
+}
+
+type StoredTask = { id: string; unattended: boolean };
+const found = (t: StoredTask, inserted: boolean): Found => ({
+  taskId: t.id,
+  inserted,
+  unattended: t.unattended === true,
+});
+
 /** Insert the task and its task.created event in one transaction so they commit together. */
 async function insertOrFind(
   deps: RoutingDeps,
   seed: TaskSeed,
   version: number,
-): Promise<{ taskId: string; inserted: boolean } | undefined> {
+): Promise<Found | undefined> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
   const params: (string | number | null | readonly string[])[] = [newTaskId, agentId, seed.goal];
@@ -227,13 +237,13 @@ async function insertOrFind(
       return undefined;
     }
     const lineage = await lineageOf(c, seed.run, seed.input.taint ?? []);
-    const res = await c.query<{ id: string }>(insertTask(seed), [...params, ...lineage]);
+    const res = await c.query<StoredTask>(insertTask(seed), withParent(seed, params, lineage));
     if (res.rows[0] !== undefined) {
       await recordTaskCreated(c, deps, seed, newTaskId);
-      return { taskId: res.rows[0].id, inserted: true };
+      return found(res.rows[0], true);
     }
-    const found = await c.query<{ id: string }>(SELECT_TASK, [row.id, agentId]);
-    return { taskId: found.rows[0]?.id ?? newTaskId, inserted: false };
+    const own = await c.query<StoredTask>(SELECT_TASK, [row.id, agentId]);
+    return found(own.rows[0] ?? { id: newTaskId, unattended: false }, false);
   });
 }
 
@@ -325,10 +335,12 @@ export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Pro
     if (wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);
     return;
   }
-  const { taskId, inserted } = found;
+  const { taskId, inserted, unattended } = found;
   const { row, agentId } = seed;
+  // The stored state, which may have been inherited from the sender task, not just the seed's.
   await startWorkflow(deps, {
     ...seed.input,
+    ...(unattended ? { unattended: true } : {}),
     taskId,
     userId: row.user_id,
     ownerAgentId: agentId,
