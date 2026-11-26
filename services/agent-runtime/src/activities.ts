@@ -1,4 +1,5 @@
 import { withUserContext } from '@magnet/db';
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type {
   AgentMessageLimits,
   FailPlanRunInput,
@@ -31,6 +32,8 @@ import type { ModelRouter, SubAgentLimits } from './sub-agent.js';
 import { questionActivities } from './question-answer.js';
 import type { QuestionActivities } from './question-answer.js';
 import { taskCancelActivities } from './task-cancel-record.js';
+import { closeOpenQuestions, questionExpiryActivities } from './question-expiry.js';
+import type { QuestionExpiryActivities } from './question-expiry.js';
 import type { TaskCancelActivities } from './task-cancel-record.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -223,13 +226,15 @@ function appendTaskEventActivity(
       throw new Error('appendTaskEvent: only task.* events are allowed');
     }
     const eventId = newId();
-    await withUserContext(deps.pool, userId, (c) =>
-      c.query(
+    await withUserContext(deps.pool, userId, async (c) => {
+      await c.query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
            VALUES ($1, NULL, $2, $3, $4, now(), $5, $6, $7)`,
         [eventId, taskId, type, JSON.stringify(payload), userId, EVENT_SOURCE, EVENT_TRUST],
-      ),
-    );
+      );
+      // A failed task never gets its answer: close the cards of the questions it still waits on.
+      if (type === EVENT_TYPES.taskFailed) await closeOpenQuestions(c, newId, { userId, taskId });
+    });
     return { eventId };
   };
 }
@@ -274,6 +279,7 @@ type ServedActivities = RuntimeActivities &
   ThreadTurnActivities &
   TaskCancelActivities &
   QuestionActivities &
+  QuestionExpiryActivities &
   PlanRunActivities;
 
 /**
@@ -289,6 +295,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): ServedActivi
     ...threadTurnActivities(deps),
     ...taskCancelActivities(deps),
     ...questionActivities(deps),
+    ...questionExpiryActivities({ pool: deps.pool, newId: deps.newId ?? ulid }),
     ...subAgentActivities(deps, messaging),
     ...planRunActivities(deps),
     sendAgentMessage:

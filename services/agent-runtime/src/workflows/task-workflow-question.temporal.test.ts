@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { type Harness, startHarness } from './task-workflow-harness.js';
 
@@ -31,6 +31,11 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     await h.close();
   }, SERVER_TIMEOUT_MS);
 
+  beforeEach(() => {
+    h.expiry.inputs.length = 0;
+    h.expiry.outcome = 'expired';
+  });
+
   it(
     'waits for the answer, resumes the step with the chosen option as the tool result and replies',
     async () => {
@@ -45,6 +50,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
       });
       expect(await handle.result()).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs).toHaveLength(2);
+      expect(h.expiry.inputs).toHaveLength(0);
       expect(h.step.inputs[1]?.resume).toEqual({
         ...state,
         completed: [
@@ -119,6 +125,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
         ],
       });
       expect(h.calls.slice(before)).not.toContain('describeQuestionAnswer');
+      expect(h.expiry.inputs).toEqual([
+        { userId: expect.any(String), taskId: expect.any(String), questionId: QUESTION },
+      ]);
     },
     SERVER_TIMEOUT_MS,
   );
@@ -129,6 +138,70 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
       asksOnce(h, new Date(Date.now() - HOUR_MS).toISOString());
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('did not answer in time');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'records the expiry for a deadline that has already passed',
+    async () => {
+      asksOnce(h, new Date(Date.now() - HOUR_MS).toISOString());
+      await h.run(false);
+      expect(h.expiry.inputs).toHaveLength(1);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'treats a deadline that does not parse as passed: no wait on NaN, the question expires',
+    async () => {
+      asksOnce(h, 'not a date');
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(h.expiry.inputs).toHaveLength(1);
+      expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('did not answer in time');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'uses the answer whose signal lands after the deadline when expireQuestion finds it recorded',
+    async () => {
+      h.expiry.outcome = 'answered';
+      asksOnce(h, new Date(Date.now() + 60_000).toISOString());
+      const handle = await h.start();
+      await vi.waitFor(() => expect(h.expiry.inputs).toHaveLength(1));
+      await handle.signal('questionAnswered', { questionId: QUESTION, optionIds: ['late'] });
+      expect(await handle.result()).toEqual({ replyEventId: 'R' });
+      expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('choice:late');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'resumes with the timeout text when the recorded answer never signals within the grace period',
+    async () => {
+      h.expiry.outcome = 'answered';
+      asksOnce(h, new Date(Date.now() + 60_000).toISOString());
+      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+      expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('did not answer in time');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'counts the question wait toward the wait limit',
+    async () => {
+      // Every resume asks again: the workflow must stop at the limit instead of looping.
+      h.step.impl = () =>
+        Promise.resolve({
+          kind: 'awaiting_question',
+          toolUseId: 'TU',
+          questionId: QUESTION,
+          expiresAt: new Date(Date.now() - HOUR_MS).toISOString(),
+          state,
+        });
+      await expect(h.run(false)).rejects.toThrow();
+      expect(h.calls).toContain('status:failed');
     },
     SERVER_TIMEOUT_MS,
   );

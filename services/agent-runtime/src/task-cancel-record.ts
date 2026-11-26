@@ -3,6 +3,7 @@ import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type { TaskCancelledPayload } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { closeOpenQuestions } from './question-expiry.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 
 const EVENT_SOURCE = 'agent-runtime';
@@ -84,6 +85,8 @@ export function closeCancelledTask(
     if (res.rows.length === 0) return { kind: 'finished' };
     const params = [newId(), taskId, EVENT_TYPES.taskCancelled, JSON.stringify(payload), userId];
     await c.query(INSERT_CANCELLED, [...params, EVENT_SOURCE, EVENT_TRUST]);
+    // A question the task still waits on can no longer be answered: close its card (#973).
+    await closeOpenQuestions(c, newId, { userId, taskId });
     return { kind: 'cancelled' };
   });
 }

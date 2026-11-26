@@ -14,6 +14,9 @@ import type {
 } from '@magnet/runtime-contracts';
 import type { DeliveryActivities } from '../delivery-types.js';
 import type { QuestionActivities } from '../question-answer.js';
+import type { QuestionExpiryActivities } from '../question-expiry.js';
+import { expiryActivities, newExpiryControl } from './question-expiry-harness.js';
+import type { ExpiryControl } from './question-expiry-harness.js';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
@@ -93,6 +96,7 @@ export interface Harness {
   send: SendControl;
   turn: TurnControl;
   control: HolderControl;
+  expiry: ExpiryControl;
   /** Resolves once setTaskStatus records `status` (from now on). */
   statusSeen(status: string): Promise<void>;
   /** Hold setTaskStatus(`status`) after it records, until the returned release is called. */
@@ -130,12 +134,15 @@ function recordingActivities(
   committed: Harness['committed'] = {},
   cancelFailures: Harness['cancelFailures'] = { remaining: 0 },
   control: HolderControl = { answers: [NO_CLIENT], reads: 0 },
+  expiry: ExpiryControl = newExpiryControl(),
 ): RuntimeActivities &
   Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify'> &
   ThreadTurnActivities &
   TaskCancelActivities &
-  QuestionActivities {
+  QuestionActivities &
+  QuestionExpiryActivities {
   return {
+    ...expiryActivities(expiry),
     // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     mustWaitForTurn: (i) => {
       turn.inputs.push(i);
@@ -270,6 +277,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const committed: Harness['committed'] = {};
   const cancelFailures: Harness['cancelFailures'] = { remaining: 0 };
   const control: HolderControl = { answers: [NO_CLIENT], reads: 0 };
+  const expiry = newExpiryControl();
   const statusWaits: { status: string; resolve: () => void }[] = [];
   const holds = new Map<string, Promise<void>>();
   const failStatus = new Map<string, Error>();
@@ -317,6 +325,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         committed,
         cancelFailures,
         control,
+        expiry,
       ),
     ),
     ...(options.withWorker === false ? [] : [mk('agent-worker', workerActs)]),
@@ -328,6 +337,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     send,
     turn,
     control,
+    expiry,
     statusSeen: (status) =>
       new Promise<void>((resolve) => {
         statusWaits.push({ status, resolve });

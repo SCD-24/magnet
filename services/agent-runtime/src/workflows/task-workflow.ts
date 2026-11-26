@@ -224,7 +224,7 @@ async function resumeState(
     return runDelegations(input, base, result, delegationDeps(input, base, waiters));
   }
   if (result.kind === 'awaiting_question') {
-    return resumeAfterQuestion(input, result, waiters.questions);
+    return resumeAfterQuestion(input, result, waiters.questions, countWait);
   }
   // A kind this workflow does not know must not be waited on as an approval.
   if (result.kind !== 'awaiting_approval') {
