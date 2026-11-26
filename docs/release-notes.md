@@ -3,9 +3,257 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Upgrade from 5976c877 (#939) to b2466177 (#1028): full runbook, Temporal authorizer, Keycloak TLS, Vault root token
+
+**Who:** everyone who runs a build from `5976c877` (the deployed commit this note was written for) and moves to
+`main` at `b2466177` or newer. This is the one place to read first. It covers `5976c877..b2466177`, 56 commits:
+the two entries below it (`5976c877..0a9c2169` and `0a9c2169..87c169fc`, 41 commits, kept as they are for the
+detail) plus the 15 commits `87c169fc..b2466177` described here. A host that already runs `87c169fc` only needs the
+sections marked **new since 87c169fc**.
+
+**There are 13 database migrations in the whole range and none after `87c169fc`.** Everything new since
+`87c169fc` is deploy configuration: Helm values and hooks, Compose services, scripts. The rest is web-app,
+platform-api and agent code that needs a normal full deploy (#1010, #1013, #1014, #1016, #1019, #1029).
+
+### What an operator has to do, all in one table
+
+| Change | Affects | Action before you deploy |
+| --- | --- | --- |
+| Migrations `0233`-`0243`, 13 files, including a duplicate `0239` and `0241` (#957 .. #1008) | every install | None to prepare; they run first in the deploy ([list](#migrations-in-this-range)). Back up first. |
+| `TEMPORAL_PAYLOAD_KEY` (#947) | all installs: `agent-runtime`, `agent-worker`, `task-scheduler` | **Create it.** Helm: Vault `magnet/temporal/payload-codec`, key `key`. Compose: host `.env`. Format `k1:$(openssl rand -base64 32)`. Details: [earlier entry](#upgrade-from-5976c877-939-to-0a9c2169-956-temporal-payload-key-keycloak-master-realm-helm-checks). |
+| Per-service Vault tokens in `.env` (#970, #976) | Compose | **Set `VAULT_MODEL_GATEWAY_TOKEN`, `VAULT_OAUTH_BROKER_TOKEN`, `VAULT_EGRESS_PROXY_TOKEN`** (three different random values, all different from `VAULT_DEV_ROOT_TOKEN`), or `up` stops with `set in .env`. [Compose entry](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819). |
+| Script `infra/vault/helm-issue-tokens.sh` (#1022) | Helm, optional but recommended | Run `issue` before the upgrade (or later), restart the three services, then `revoke-previous`. Tokens last 2160h (90 days) and nothing renews them: calendar the next `issue`. [Helm entry](#helm-retiring-a-shared-vault-token-819). |
+| Vault root token no longer stored (#1028) | Compose | **Stop using the file `root-token` on the `vault-init-data` volume** (scripts, runbooks). `vault-init` revokes and deletes it on the first `up`. See [below](#vault-root-token-is-no-longer-stored-1028-new-since-87c169fc). |
+| Temporal authorizer, enforce mode, internal frontend (#1011, #1024) and the SAN pre-upgrade check (#1026) | Helm with `temporalTls.enabled` (`values-saas.yaml`, `values-selfhost.yaml`, kind) | **Provide the Magnet Temporal server image, check the four client certificates, check the internode CA.** See [below](#temporal-authorizer-in-enforce-mode-1011-1024-1026-new-since-87c169fc). Breaking. |
+| Keycloak https listener (#1021) | Compose: automatic. Helm: opt-in `keycloakTls.enabled` | Helm opt-in: write Vault `magnet/keycloak/tls` first. Both: expect one Keycloak restart. See [below](#keycloak-https-listener-1021-new-since-87c169fc). |
+| NetworkPolicy enforcement on EKS (#962) and GKE (#1001) | `tofu apply` of `infra/tofu/providers/aws` or `gcp` | Staging first; GKE recreates the nodes once. [Section](#eks-and-gke-network-policy-962-1001-refs-961-staging-first). |
+| Encrypted backup and restore (#1027) | Compose | **Not in this range.** The PR is open, not merged at `b2466177`. Nothing to deploy or configure; take your own backups (step 1 below). |
+| `ask_user` tool, `0241_ask_user_tool` (#996, #1009, #1012) | agents | Nobody has it until you grant it per agent. It is refused in unattended runs, now also inside `agent-worker` (#1012). |
+| Step-up for risky settings (#945), routines (#951), Keycloak `master` realm (#940) | all | Behaviour changes, no setup. [Earlier entry](#upgrade-from-5976c877-939-to-0a9c2169-956-temporal-payload-key-keycloak-master-realm-helm-checks). |
+| Agent link pill, rail sections, task status "waits for your answer" (#1010, #1013, #1014, #1016, #1019, #1029) | web-app, platform-api, agent-runtime | None. Deploy all services together: web-app reads the new optional `question` field of the task status (#1010), and the roster in the prompt context gets an optional `id` (#1029). Both are additive. |
+| `gate:verify` refuses a PR body without an `Agent:` line (#1023) | contributors only | Not an operator action. |
+
+### Migrations in this range
+
+`migrate` applies the 13 files in file-name order, one transaction each, before the new services start (Compose
+one-shot, Helm hook Job). All are additive and have no down step:
+
+| File | Subject |
+| --- | --- |
+| `0233_question_events_indexes` | indexes for question events |
+| `0234_thread_event_ids_questions` | `event_log.thread_event_ids` includes questions |
+| `0235_question_answered_event` | event type `question.answered` and its policy |
+| `0236_question_types_explicit` | explicit question types, rebuilds indexes |
+| `0237_question_asked_once_idx` | one `question.asked` per question |
+| `0238_agent_worker_question_asked` | policy for `agent_worker_writer` |
+| `0239_agent_worker_question_source_owner` | policy pin for `agent_worker_writer` |
+| `0239_routine_paused_by` | `scheduling.routine.paused_by`; routines that are off become "paused by the user" |
+| `0240_runtime_reads_question_answered` | `runtime_service` may read `question.answered` |
+| `0241_ask_user_tool` | seeds the `ask_user` tool |
+| `0241_runtime_appends_question_expired` | `runtime_service` may append `question.expired` |
+| `0242_question_open_count` | two functions: at most one open question per task |
+| `0243_follow_up_ensure_paused_by` | plan follow-up routine stays off when the user paused it |
+
+The **duplicate numbers `0239` and `0241` are not an error**: the migrator sorts by the whole file name and records
+it. A run from a `5976c877` database reports 13 applied files; a second run applies none. Lock behaviour (SHARE lock
+on `event_log.event` while four files build indexes, `lock_timeout = 5s` and "run it again" on a lock error) is in the
+[entry for `0a9c2169..87c169fc`](#upgrade-from-0a9c2169-956-to-87c169fc-1009-migrations-0233-0243-vault-tokens-network-policy);
+run the migrations with tasks stopped.
+
+### Vault root token is no longer stored (#1028), new since 87c169fc
+
+**Who:** Compose installs (`vault-init`). Helm has no `vault-init`.
+
+- Before: `vault-init` saved the initial root token as `root-token` on the `vault-init-data` volume.
+- Now: a first run keeps the root token in memory and revokes it when the script exits. Every later run makes a
+  root token from the unseal key (`vault operator generate-root`) and revokes it on exit. The token has no expiry:
+  it lives only until `vault-init` exits, so a hard kill (`docker kill`, host crash) can leave a valid root token
+  behind. If that happens, revoke it by hand. An install
+  that still has the file uses that token once, revokes it and deletes the file. A stored token that is already
+  dead is replaced from the unseal key.
+- **Do not confuse the two names.** The Vault root token is gone. `VAULT_DEV_ROOT_TOKEN` in `.env` is the
+  deprecated *shared services token* (policy `magnet-services`, see the Compose entry); it stays set and is
+  unaffected.
+- **Operator action:** anything of yours that read `root-token` from the volume stops working after the first `up`.
+  Use the generate-root flow with the unseal key instead.
+- **The unseal key stays on the volume.** Whoever is root on the host can still make a root token, so this removes a
+  standing credential, not host-root access. Back up `vault-init-data` and `vault-data` together: without the
+  unseal key the Vault cannot be opened. **Those two together are the unseal key plus all Vault data: a copy is a
+  full compromise.** Encrypt the backup, restrict access to it and do not store it on the same host.
+- **If the revoke fails, `vault-init` exits non-zero** ("could not revoke the root token used by this run; revoke it
+  by hand") and every service that waits for `vault-init` stays down. Check the `vault-init` log after the first `up`.
+- **Rollback trap:** an image from before #1028 refuses to run when `root-token` is missing ("Vault is initialised but
+  .../root-token are missing", exit 1). After this upgrade the file is gone, so a Compose rollback of `vault-init`
+  needs a root token written back to `root-token` by hand. Reasoned from the old script, not tried. See Rollback.
+
+### Temporal authorizer in enforce mode (#1011, #1024, #1026), new since 87c169fc
+
+**Who:** Helm installs with `temporalTls.enabled=true` (the saas and selfhost overlays, the kind smoke) and the
+in-cluster Temporal. Compose runs the stock Temporal image and is unchanged. With `temporal.externalAddress` no
+authorizer and no check run, and the frontend NetworkPolicy does not apply: restrict the network yourself.
+
+**What changes.** The Temporal server image is now `ghcr.io/scd-24/magnet-temporal-server`, the stock
+`temporalio/server` 1.32.2 (the version of the subchart and Compose, so no Temporal schema change) with Magnet's
+claim mapper and authorizer, built from `infra/temporal-server` by `deploy/docker/temporal-server.Dockerfile`. The
+frontend runs it with `MAGNET_TEMPORAL_AUTHZ_MODE=enforce`. The caller is the single URI SAN
+`spiffe://<trust domain>/<service>` of the client certificate (trust domain `magnet.local` unless
+`MAGNET_TEMPORAL_TRUST_DOMAIN` says otherwise). Allowed, in namespace `default` only: `agent-runtime` and
+`agent-worker` as workers (never namespace administration), `task-scheduler` `StartWorkflowExecution` and
+`DescribeNamespace`, `policy-guard` `SignalWorkflowExecution`. Every other certificate that chains to the frontend CA
+gets nothing except health and `GetSystemInfo`. `internal-frontend` is now enabled: Temporal's own system worker, the
+admin tools and the namespace job use it.
+
+**The render now fails** with `temporalTls.enabled=true` when a Temporal service runs another image, when
+`internal-frontend` is off, or when `temporal.server.frontend.additionalEnv` (or, if that is unset, `temporal.server.additionalEnv`) does not set
+`MAGNET_TEMPORAL_AUTHZ_MODE` to `enforce`. `audit` renders only with `temporalAuthz.allowAudit=true` and is meant
+for one release. The overlays in the repo set all three; **your own overlay or values must set them too.**
+
+**Operator actions before `helm upgrade`:**
+
+1. **The image must exist in your registry.** `deploy.yml` builds it and writes `temporal.server.image.tag:
+   <sha>@<digest>` into `images-values.yaml`; the overlays default to `repository: ghcr.io/scd-24/magnet-temporal-server`,
+   `tag: 0.0.0-dev`. If you do not deploy through `deploy.yml`, build it
+   (`docker build -f deploy/docker/temporal-server.Dockerfile .` from the repository root), push it, and set
+   `temporal.server.image.repository` and `tag`. Whether `0.0.0-dev` matches how self-host images are published is still open (#1025): set a tag you pushed.
+2. **Each of the four clients' `tls.crt` needs exactly one URI SAN `spiffe://<trust domain>/<svc>`**: `agent-runtime`,
+   `agent-worker`, `task-scheduler`, `policy-guard` in Vault `magnet/<svc>/tls`. A client without it is denied, its
+   workflows stall, and no pod crash-loops, so a rollout check does not notice. #1026 checks it for you: a
+   `pre-install,pre-upgrade` hook Job `<release>-temporal-san-check` (hook weight -15, before `db-bootstrap` at -10 and
+   `migrate` at 0) reads the four certificates from Vault and **fails the release** naming the client and the reason,
+   before any new pod rolls out and before the migrations run. It needs the External Secrets operator to sync its hook
+   ExternalSecret and `node` in the migrator image. It checks the SAN only, not chain, validity or key usage. Switch it off
+   with `temporalAuthz.checkClientSans=false`; it is not rendered in `audit` mode. If you are unsure of your certificates, use
+   `MAGNET_TEMPORAL_AUTHZ_MODE=audit` with `temporalAuthz.allowAudit=true` for one release, look for
+   `Temporal call would be denied by the authorizer.` lines for the four clients in the frontend logs, then remove both.
+3. **The internode CA must not trust the service CA.** `internal-frontend` treats every caller that chains to the
+   internode `ca.crt` as a Temporal system administrator. Check `magnet/temporal/internode-tls`.
+4. Plan for **a Temporal restart** (new image, new `internal-frontend` pods): workflows are unavailable during it.
+   This is one more reason to drain tasks first.
+
+Not verified: the image was never built here, no real Temporal ran in enforce mode, and the hook Job never ran in a
+cluster (#946 and #1025 are open for the live checks).
+
+### Keycloak https listener (#1021), new since 87c169fc
+
+**Compose, automatic.** `tls-init` now also issues a Keycloak server certificate from the dev CA (SAN `keycloak`,
+`localhost`, `127.0.0.1`) into `${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak`. Keycloak serves https on 8443 inside
+the Compose network (not published to the host) and now waits for `tls-init`. The `keycloak-realm-security` one-shot
+uses `https://keycloak:8443` and trusts only that CA (`KC_CA_FILE`; no insecure switch). Port 8080 stays for the
+services and the host. No `.env` change. The `keycloak` container is recreated: expect a short login outage. A
+missing `keytool` in the Keycloak image makes the one-shot fail (exit 2); it does not block other services. A
+Keycloak that rejects the certificate or the new settings is a login outage, not only a failed one-shot.
+**If you supply your own `MAGNET_TLS_DIR`** without the CA key (`ca.key`), `tls-init` cannot sign and writes no
+`keycloak/` directory, so the `keycloak` container has no certificate and does not start (login outage). Provide
+`keycloak/{tls.crt,tls.key,ca.crt}` in that directory before the upgrade (the key readable by uid 1000, SAN `keycloak`).
+Reasoned from `scripts/dev-tls-init.mjs`, not run.
+
+**Helm, opt-in.** `keycloakTls.enabled` defaults to `false`; nothing changes for the hook. To turn it on:
+
+1. **First** write Vault `magnet/keycloak/tls` with `tls.crt`, `tls.key` and `ca.crt`. The certificate needs the SAN
+   `<keycloak fullname>-http.<namespace>.svc` (for example `keycloak-http.magnet.svc`).
+2. Then set `keycloakTls.enabled=true` and upgrade. With the Secret missing, Keycloak refuses to start (a login
+   outage); with a wrong SAN or CA the post-upgrade `keycloak-realm-security` Job fails and so does the release.
+3. The hook then calls `https://<fullname>-http.<namespace>.svc:8443/auth`; the NetworkPolicy allows it on 8443 only.
+   `realmSecurity.keycloakUrl` must be https while `keycloakTls.enabled`.
+
+Regardless of the switch, the `keycloak` subchart values gained an optional `tls` volume and two `envFrom` entries, so
+**the Keycloak StatefulSet rolls on this upgrade** (brief login outage). The plain HTTP listener stays on, and the
+services' `OIDC_ISSUER` still use it; moving them to https is not done (#905, #919 stay open). Not verified: no Keycloak
+26.8.2, `kcadm.sh --truststore` or `keytool` was run.
+
+### Steps in order
+
+1. **Back up** Postgres (including the Temporal and Keycloak databases). Compose: also the `vault-data` and
+   `vault-init-data` volumes (Vault and its unseal key). Record the running commit and image tags. The two Vault
+   volumes together are a full Vault compromise: encrypt the copy, restrict access, keep it off the host.
+   The `vault-init-data` copy alone holds the unseal key and, on an install that still has the file, the old
+   `root-token`: treat it as a **root credential** for Vault, not as an ordinary backup.
+   The repo has no tested backup tool in this range (#1027 is not merged).
+2. **Stop or drain running tasks**: none `running` or waiting. #971 and #973 changed the task workflow and a task that
+   is mid-flight while pods roll can meet old and new workflow code (replay not verified); the Temporal restart and
+   the payload codec add to that.
+3. **Create `TEMPORAL_PAYLOAD_KEY`** and store it in your secret manager or Vault backup, **separately from the
+   Postgres/Temporal backup**: the key next to the ciphertext it protects undoes the codec. Keep it for as long as you
+   keep any Temporal backup taken after the upgrade (without it those payloads cannot be read).
+4. **Compose:** set the three per-service Vault tokens in `.env`. Keep `VAULT_DEV_ROOT_TOKEN`; leave
+   `VAULT_REVOKE_SHARED_TOKEN` empty until you have checked that nothing else uses the shared token.
+   **Helm:** run `infra/vault/helm-issue-tokens.sh issue` if you want per-service tokens (optional); render your
+   overlays with `helm template` and fix what the new checks refuse (`from: [{}]` in `extraIngress`, OIDC URL in
+   `secretEnv`, Temporal image/mode/internal-frontend from the section above); make sure the `magnet-keycloak-admin`
+   Secret holds the current admin credential (the `master` realm lockout, earlier entry).
+5. **Helm:** have the Temporal server image ready and the four client certificates and the internode CA checked
+   (section above). Decide whether to switch on `keycloakTls` now (write its Vault path first) or later.
+6. **EKS / GKE:** `tofu apply` of the network policy on staging, run its checks, then prod. Add metrics scrapers to
+   `extraIngress` / `extraInternalIngress` first.
+7. **Deploy `b2466177` (or newer)**: `helm upgrade ...` with your overlays, or
+   `docker compose --env-file .env --env-file deploy/compose/production.env up -d --build`. Helm order:
+   hook ExternalSecret and ConfigMap (-20), `temporal-san-check` (-15), `db-bootstrap` (-10), `migrate` (0), the
+   release, `keycloak-realm-security` (post-upgrade). Compose: `db-bootstrap`, `migrate`, `tls-init` and `vault-init`
+   (revokes the old root token) run as one-shots, then the services follow their `depends_on`.
+8. Check that `migrate` exited 0 and applied 13 files (a re-run says 0). Check the `vault-init` log (Compose) and the
+   `temporal-san-check` Job log (Helm).
+9. **Helm, after the services run with the new tokens:** `infra/vault/helm-issue-tokens.sh revoke-previous`.
+   **Compose:** once nothing else uses the shared token, set `VAULT_REVOKE_SHARED_TOKEN=1` and `up -d vault-init`.
+10. Run the smoke checklist, then start tasks again.
+
+### Rollback
+
+- No procedure in this range was tested. Roll the services back together and keep `TEMPORAL_PAYLOAD_KEY` (history
+  written after the upgrade is ciphertext that a pre-#947 service cannot read; restoring the pre-upgrade Temporal
+  backup loses what came after).
+- **Migrations:** additive, no down step, do not drop anything by hand. Older services against the new schema were not
+  tested. `0239_routine_paused_by` is not undone.
+- **Temporal authorizer:** the image carries no data change. To roll back, use `helm rollback <release> <revision>`
+  or deploy the previous commit's chart. Do not set stock image / `internal-frontend` off on the new chart with
+  `temporalTls.enabled=true`: the render is refused (see above). For a faster relief set the mode to `audit` together with
+  `temporalAuthz.allowAudit=true`: denials are then logged and allowed. A Temporal restart happens either way.
+- **Keycloak TLS:** set `keycloakTls.enabled=false` (the hook goes back to `http://keycloak-http/auth`). The
+  StatefulSet rolls on this upgrade even with TLS off (the Keycloak env and volume entries changed), so expect
+  a restart either way. Compose: the earlier image simply ignores the extra certificate. The `master` realm lockout and password policy stay in the
+  realm either way.
+- **Vault, Compose:** a revoked token cannot be restored. After #1028 the file `root-token` is gone and an image from
+  before #1028 stops at "root-token are missing". Make a root token with `vault operator generate-root` from the
+  unseal key and write it to `root-token` on `vault-init-data` (create it with `install -m 0600`, owner root). The
+  old `vault-init` reads that file on every `up` and never replaces it, so **leave the token in the file while you
+  run the old image**; revoking it makes the next `up` fail with 403 and the three Vault clients stay down. This
+  brings the standing root credential back. On roll-forward the new `vault-init` uses it once, revokes it and
+  deletes the file. Not tried. For the shared services token and `VAULT_REVOKE_SHARED_TOKEN`, see the Compose entry.
+- **Vault, Helm:** a revoked old token is gone; run `helm-issue-tokens.sh issue` again and restart the services.
+- **Network policy:** `tofu` alone does not revert enforcement; see the rollback in its section.
+
+### Post-deploy smoke checklist
+
+- [ ] `migrate` exited 0 (13 files applied from `5976c877`); `agent-runtime`, `agent-worker` and `task-scheduler` are up
+      with 0 restarts and no `TEMPORAL_PAYLOAD_KEY` error; the key never appears in logs.
+- [ ] Start a task; it runs to completion; the new workflow's payloads in Temporal are `binary/encrypted`.
+- [ ] Helm: the `temporal-san-check` Job completed (or you set `checkClientSans=false` on purpose);
+      `kubectl get pods` shows the Magnet image (`magnet-temporal-server`) on `frontend`, `history`, `matching`, `worker`
+      and a running `internal-frontend`; the frontend logs show no `PermissionDenied` for the four clients and the
+      workflow above still ran; `temporal` namespace commands from admin-tools still work through the internal frontend.
+- [ ] A pod outside the four clients, or a certificate without the SPIFFE SAN, is denied on the frontend (Helm).
+- [ ] Compose: `vault-init` exited 0; `docker compose run --rm --no-deps --entrypoint ls vault-init /vault/init`
+      shows `unseal-key` and no `root-token` (the `vault-init` log shows the revoke; do not copy an old root token out
+      to test it, that creates the credential copy #1028 removes);
+      model-gateway, oauth-broker and egress-proxy are up and each uses its own token (save an LLM key; make one
+      credentialed egress request).
+- [ ] Keycloak is Ready; login still works through the usual URL; `keycloak-realm-security` completed (Compose service
+      exit 0, Helm Job); `GET /admin/realms/master` and `/magnet` show `bruteForceProtected: true`. With
+      `keycloakTls.enabled`: the Job log shows it talked to `https://...:8443`.
+- [ ] Helm with `vaultPolicies.enabled=true`: the ConfigMap `<release>-vault-policies` has three `magnet-*.hcl` keys, and
+      each service token carries only its own policy.
+- [ ] A question card renders in chat and the task status shows that the task waits for the answer; an agent reply can use
+      the agent link pill; a routine the user paused is not resumed by an unattended run.
+- [ ] EKS / GKE: the staging checklist passed before prod.
+
+Not verified for this entry: nothing here was run against a real cluster, Compose host, Vault, Keycloak or Temporal.
+Statements come from the merged commits, the migrations, the READMEs and the scripts. Lock times, replay of old workflow
+histories, the Keycloak and Temporal live behaviour and the EKS probe behaviour are reasoned, not measured.
+
 ## Upgrade from 0a9c2169 (#956) to 87c169fc (#1009): migrations 0233-0243, Vault tokens, network policy
 
-**Who:** everyone who runs a build from `0a9c2169` or older and moves to `87c169fc`. This covers the commits
+**Who:** everyone who runs a build from `0a9c2169` or older and moves to `87c169fc`. Moving to `main` after
+`87c169fc`, read the [full runbook](#upgrade-from-5976c877-939-to-b2466177-1028-full-runbook-temporal-authorizer-keycloak-tls-vault-root-token)
+first. This covers the commits
 `0a9c2169..87c169fc` on `main`. If you upgrade from before `5976c877`, do the
 [earlier entry](#upgrade-from-5976c877-939-to-0a9c2169-956-temporal-payload-key-keycloak-master-realm-helm-checks)
 first (or in the same step) and read both.
@@ -299,7 +547,7 @@ either: a stricter or unreadable realm (exit 3 / 4) changes neither and fails th
 ### Rollback
 
 - Not covered by a tested procedure in the repo; the points below follow from the codec docs.
-- Keep `TEMPORAL_PAYLOAD_KEY` (Vault path / host `.env`) even when rolling back: history written after the upgrade is
+- Keep `TEMPORAL_PAYLOAD_KEY` (Vault path / host `.env`; stored apart from the Temporal backup) even when rolling back: history written after the upgrade is
   ciphertext. Services from before #947 cannot read it, so a rollback to 5976c877 is only clean if nothing ran, or
   nothing that must still be read ran, after the upgrade (or if you restore the pre-upgrade Temporal database backup,
   losing what came after). Plaintext written before the upgrade stays readable by the new version.
