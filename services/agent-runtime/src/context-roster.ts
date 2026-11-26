@@ -28,6 +28,7 @@ function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext
     .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0))
     .slice(0, ROSTER_MAX)
     .map((a) => ({
+      id: a.id,
       handle: a.handle,
       title: (a.name ?? '').slice(0, TITLE_MAX),
       description: (a.description ?? '').slice(0, DESCRIPTION_MAX),

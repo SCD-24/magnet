@@ -219,8 +219,13 @@ describe('buildContext teammate roster', () => {
     expect(a.listAgents).toHaveBeenCalledWith({ userId: USER, pageSize: 50 });
     expect(out.context.self).toEqual({ handle: 'coord', title: 'title coord' });
     expect(out.context.teammates).toEqual([
-      { handle: 'research', title: 'title research', description: 'does research' },
-      { handle: 'writer', title: 'title writer', description: 'does writer' },
+      {
+        id: 'ID-research',
+        handle: 'research',
+        title: 'title research',
+        description: 'does research',
+      },
+      { id: 'ID-writer', handle: 'writer', title: 'title writer', description: 'does writer' },
     ]);
   });
 

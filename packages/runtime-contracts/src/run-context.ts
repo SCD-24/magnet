@@ -6,8 +6,11 @@ export interface RunContext {
   memoryItems: { kind: string; content: string; scope: string }[];
   /** The agent running this turn; optional so in-flight workflows replay. */
   self?: { handle: string; title: string };
-  /** The user's other agents (by handle, max 20); unset if unreadable. Optional for replay. */
-  teammates?: { handle: string; title: string; description: string }[];
+  /**
+   * The user's other agents (by handle, max 20); unset if unreadable. Optional for replay.
+   * `id` is the agent id the prompt offers for a `magnet://agent/<id>` link; unset in old contexts.
+   */
+  teammates?: { id?: string; handle: string; title: string; description: string }[];
   /**
    * Room turns only: the room's members in join order, this agent and the lead marked. Unset
    * outside rooms. Separate from `teammates`, which is the user's wider team. Optional for replay.
