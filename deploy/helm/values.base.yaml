@@ -61,8 +61,10 @@ cleanup:
 # be read) without changing anything, and that fails the release: set enabled=false to skip it. The
 # image is the Keycloak image (kcadm.sh); keep tag equal to keycloak.image.tag (a test checks).
 # keycloakUrl is the one place that sets the URL the Job uses to reach Keycloak (KC_URL, including the /auth
-# path). Empty = http://<keycloak fullname>-http<keycloak.http.relativePath> in the cluster. Keycloak has no
-# in-cluster TLS yet: set an https URL here once it has (see the chart README, "Realm security hook").
+# path). Empty = https://<keycloak fullname>-http.<namespace>.svc:8443<relativePath> while keycloakTls.enabled, else
+# http://<keycloak fullname>-http<keycloak.http.relativePath> in the cluster. With keycloakTls.enabled it must be https
+# (the chart refuses otherwise) and the Job trusts the CA from the magnet-keycloak-tls Secret (see the chart README,
+# "Keycloak TLS listener").
 realmSecurity:
   enabled: true
   activeDeadlineSeconds: 900
@@ -72,6 +74,13 @@ realmSecurity:
     tag: '26.8.2'
     digest: 'sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3'
     pullPolicy: IfNotPresent
+
+# Keycloak https listener (#919, #933), opt-in. enabled=true: Keycloak also serves https on 8443 with the certificate from
+# Vault magnet/keycloak/tls (tls.crt, tls.key, ca.crt; ExternalSecret magnet-keycloak-tls), and the realm-security hook
+# Job talks to it over https only, trusting that CA. The plain HTTP listener (8080) stays for the ingress controller and
+# the OIDC clients. The certificate needs the SAN <keycloak fullname>-http.<namespace>.svc. enabled=false renders nothing.
+keycloakTls:
+  enabled: false
 
 # Pre-install Job running infra/postgres/init/01-databases.sh against an external
 # Postgres. Vault holds the admin credentials and one password per role.
@@ -251,9 +260,9 @@ keycloak:
     username: keycloak
     existingSecret: magnet-keycloak-db
     existingSecretKey: password
-  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}}]'
-  extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}}]'
-  extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true}]'
+  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}},{"configMapRef":{"name":"magnet-keycloak-tls-env","optional":true}}]'
+  extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}},{"name":"tls","secret":{"secretName":"magnet-keycloak-tls","optional":true}}]'
+  extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true},{"name":"tls","mountPath":"/etc/keycloak-tls","readOnly":true}]'
 
 # Subchart (spiffe.github.io/helm-charts-hardened) values; trust domain matches infra/spire.
 spire:

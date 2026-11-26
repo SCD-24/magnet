@@ -1,0 +1,30 @@
+{{- /*
+Keycloak https listener (#919, #933). Opt-in: keycloakTls.enabled (default false = Keycloak serves plain HTTP only, as before).
+
+Keycloak keeps its plain HTTP listener (8080: the ingress controller and the OIDC clients still use it, see the
+NetworkPolicy) and adds https on 8443, from the Secret magnet-keycloak-tls (ExternalSecret from Vault
+magnet/keycloak/tls: tls.crt, tls.key, ca.crt; see externalsecrets-deps.yaml). The keycloakx subchart reads this
+ConfigMap through extraEnvFrom (values.base.yaml; optional) and mounts the Secret as an optional volume at
+/etc/keycloak-tls. With the Secret missing the files are missing too, and Keycloak refuses to start: it does not fall
+back to a listener without the certificate.
+
+  KC_HTTPS_CERTIFICATE_FILE / _KEY_FILE   the mounted certificate and key
+  KC_HTTP_MANAGEMENT_SCHEME=http          health (9000) stays plain HTTP: the subchart's kubelet probes use HTTP, and
+                                          without this the management interface would inherit TLS and fail them
+
+The certificate must carry the names the hook Job dials: <keycloak fullname>-http.<namespace>.svc (and <fullname>-http).
+Pods read this ConfigMap at start: restart the Keycloak StatefulSet after changing it. Keycloak re-reads the
+certificate files on its own schedule (https-certificate-reload-period, 1h default), so a rotated Secret needs no restart.
+*/ -}}
+{{- if and .Values.keycloak.enabled (default dict .Values.keycloakTls).enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: magnet-keycloak-tls-env
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  KC_HTTPS_CERTIFICATE_FILE: /etc/keycloak-tls/tls.crt
+  KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/keycloak-tls/tls.key
+  KC_HTTP_MANAGEMENT_SCHEME: "http"
+{{- end }}

@@ -897,6 +897,8 @@ describe('docker-compose.yml', () => {
       for (const [key, value] of envEntries(svc)) {
         // File paths under /var/run/magnet (mTLS PEMs, signing key dir) are not secret values.
         if (value.startsWith('/var/run/magnet/')) continue;
+        // Keycloak's https certificate and key files (tls-init, mounted at /opt/keycloak/tls; #919, #933), same rule.
+        if (name === 'keycloak' && value.startsWith('/opt/keycloak/tls/')) continue;
         // Plain endpoint URLs (e.g. EGRESS_KEYS_URL, the mTLS endpoint policy-guard pushes signing keys to) carry no credentials.
         if (key.endsWith('_URL') && /^https?:\/\/[^@/]+(\/|$)/.test(value)) continue;
         // The S3 access key id is the fixed, non-secret name of the service's MinIO user.

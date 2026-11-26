@@ -217,17 +217,23 @@ services:
   # Dev default: `start-dev --import-realm` (plain HTTP, dev caches, dynamic hostname). Production
   # mode (deploy/compose/production.env) sets MAGNET_KEYCLOAK_COMMAND to `start ...` (#819): a fixed
   # hostname from KC_HOSTNAME (a full URL, from the host .env; `start` refuses to boot without one)
-  # and plain HTTP only on the loopback-bound port. Still no TLS and not for internet-facing use.
+  # and plain HTTP on the loopback-bound port 8080 (the services and the OIDC issuer still use it). It also
+  # serves https on 8443 inside the Compose network (#919, #933) with a certificate tls-init issues from the dev CA
+  # (SAN keycloak, localhost): the realm-security one-shot below uses that, so the admin password never crosses
+  # the network in plain HTTP. 8443 is not published to the host. Still not for internet-facing use.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: ${MAGNET_KEYCLOAK_COMMAND:-start-dev --import-realm}
     volumes:
       - ./infra/keycloak:/opt/keycloak/data/import:ro
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak:/opt/keycloak/tls:ro
     depends_on:
       bind-guard:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      tls-init:
+        condition: service_completed_successfully
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?set in .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
@@ -235,6 +241,10 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
+      # https listener on 8443 (#919, #933): certificate and key from tls-init (dev CA), mounted above.
+      KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/tls/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/tls/tls.key
+      KC_HTTP_MANAGEMENT_SCHEME: http
       # Pass-through: unset in .env means the variable is not set in the container at all.
       KC_HOSTNAME:
       # Optional (#933): a separate, non-public URL for the admin console (Keycloak --hostname-admin), for example
@@ -250,7 +260,8 @@ services:
   # stricter than the script's values) and 4 (the realm cannot be read) change nothing and leave this
   # service failed: `docker compose ps -a` shows it and `up --wait` fails. Set KC_ALLOW_WEAKER=1 in .env
   # only to accept a deliberate weakening. The admin password is passed as an environment variable,
-  # never as an argument. It also hardens the `master` realm (#933): a lockout there (up to 15 minutes) can
+  # never as an argument. It talks https to Keycloak (https://keycloak:8443) and trusts only the dev CA from
+  # tls-init (KC_CA_FILE), not the system truststore (#919, #933). It also hardens the `master` realm (#933): a lockout there (up to 15 minutes) can
   # outlast this service's retry window (5 minutes), so it can fail while the admin is locked; re-run `up`.
   # No other service waits for it.
   keycloak-realm-security:
@@ -258,11 +269,15 @@ services:
     entrypoint: ['/bin/sh', '/upgrade/apply-realm-security-retry.sh']
     volumes:
       - ./infra/keycloak-upgrade:/upgrade:ro
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak/ca.crt:/keycloak-ca/ca.crt:ro
     depends_on:
       keycloak:
         condition: service_started
+      tls-init:
+        condition: service_completed_successfully
     environment:
-      KC_URL: http://keycloak:8080
+      KC_URL: https://keycloak:8443
+      KC_CA_FILE: /keycloak-ca/ca.crt
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?set in .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
       KC_ALLOW_WEAKER: ${KC_ALLOW_WEAKER:-}

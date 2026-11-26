@@ -11,6 +11,7 @@ including from other pods of the namespace and from other namespaces. Allowed:
      networkPolicy.keycloak.allowedServices) and the realm-security hook Job (only with realmSecurity.enabled),
      HTTP port only;
   3. the other Keycloak pods (Infinispan/JGroups clustering when replicas > 1), any port;
+     With keycloakTls.enabled the hook is allowed on the https port 8443 instead, and not on the HTTP port;
   4. networkPolicy.keycloak.extraIngress, appended as given (every rule needs a `from`), for example Prometheus
      scraping the management port (9000).
 A NetworkPolicy cannot filter by URL path: the controller can still ask for any path, and /auth/admin stays hidden
@@ -26,7 +27,10 @@ Not rendered when keycloak.enabled=false (an external Keycloak is guarded by its
 {{- $icLabels := default dict $ic.podLabels }}
 {{- $callers := list }}
 {{- range $kcp.allowedServices }}{{- $callers = append $callers . }}{{- end }}
-{{- if (default dict .Values.realmSecurity).enabled }}{{- $callers = append $callers "keycloak-realm-security" }}{{- end }}
+{{- $tlsOn := (default dict .Values.keycloakTls).enabled }}
+{{- $hook := (default dict .Values.realmSecurity).enabled }}
+{{- /* With keycloakTls the hook talks https (8443) only; without it, it shares the HTTP port rule. */ -}}
+{{- if and $hook (not $tlsOn) }}{{- $callers = append $callers "keycloak-realm-security" }}{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -75,6 +79,18 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $port }}
+    {{- end }}
+    {{- if and $tlsOn $hook }}
+    # The realm-security hook Job over the https listener (keycloakTls.enabled): 8443 only, no plain HTTP.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/part-of: magnet
+              app.kubernetes.io/name: "keycloak-realm-security"
+      ports:
+        - protocol: TCP
+          port: 8443
     {{- end }}
     # The Keycloak pods themselves (cluster cache), any port.
     - from:

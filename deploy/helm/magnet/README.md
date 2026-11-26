@@ -35,7 +35,7 @@ While `keycloak.enabled`, `templates/networkpolicy-keycloak.yaml` renders a defa
 `networkPolicy.keycloak.allowedServices` (platform-api, event-ingestion, policy-guard; a test keeps the list equal to the
 services whose `OIDC_ISSUER` defaults to the in-cluster Keycloak) and the `keycloak-realm-security` hook Job (only with
 `realmSecurity.enabled`). It also allows (3) the Keycloak pods themselves (cluster cache), any port. The management
-port (9000: health, metrics) and 8443 are open to nothing else, and so are other pods, other namespaces and a second
+port (9000: health, metrics) and 8443 are open to nothing else (except, with `keycloakTls.enabled`, the hook Job on 8443, see "Keycloak TLS listener and the https hook"), and so are other pods, other namespaces and a second
 ingress. Set `networkPolicy.keycloak.enabled=false` to drop it.
 
 Rule (1) does not depend on `ingress.enabled`: a self-host install (`ingress.enabled=false`, `keycloak.externalUrl`
@@ -222,43 +222,65 @@ environment variables, never as arguments.
   outlast the Job's retry window (about 10 minutes; Compose: 5), so with the right Secret the Job can still
   fail while the admin is locked: wait for the lock to end (or clear it in the admin console, Users, the
   admin user) and re-run `helm upgrade`. Making the Job tell a lockout from "not ready" is open on #933.
-- By default the Job sends the admin password to `http://keycloak-http/auth` over the pod network in plain
-  HTTP: the chart's Keycloak serves no TLS yet (it starts with `--http-enabled=true` and no https port).
-  Use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the script
-  inside the Keycloak pod instead. Once Keycloak (or a terminating proxy in front of it) has an in-cluster
-  https endpoint, switch the Job with `realmSecurity.keycloakUrl` (next section).
+- By default (`keycloakTls.enabled=false`) the Job sends the admin password to `http://keycloak-http/auth` over the pod
+  network in plain HTTP. Set `keycloakTls.enabled=true` and it uses an https listener and a CA it trusts instead
+  (next section). Otherwise use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the
+  script inside the Keycloak pod.
 - The Job can retry for about 10 minutes (`activeDeadlineSeconds` 900) but `helm install/upgrade` waits
   5 minutes for a hook by default: pass `--timeout 15m` on a slow first install. With `--atomic`, a
   refused realm (exit 3) rolls the upgrade back.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.
 
-### Switching the hook to https (#919, #933)
+### Keycloak TLS listener and the https hook (#919, #933)
 
-The URL the hook Job gives `kcadm.sh` (`KC_URL` in the Job) comes from one value, **`realmSecurity.keycloakUrl`**.
+`keycloakTls.enabled` (default `false`) turns on, in one switch:
+
+- **An https listener on Keycloak (8443)**, next to the plain HTTP one (8080). The certificate is the Secret
+  `magnet-keycloak-tls` (keys `tls.crt`, `tls.key`, `ca.crt`), an ExternalSecret from Vault `magnet/keycloak/tls`
+  (`templates/externalsecrets-deps.yaml`). The subchart gets `KC_HTTPS_CERTIFICATE_FILE`/`_KEY_FILE` from the ConfigMap
+  `magnet-keycloak-tls-env` and mounts the Secret at `/etc/keycloak-tls` (an optional volume: with the Secret missing
+  Keycloak refuses to start, it does not serve without the certificate). `KC_HTTP_MANAGEMENT_SCHEME=http` keeps the
+  health port 9000 on plain HTTP, because the subchart's kubelet probes use HTTP and the management interface would
+  otherwise inherit TLS. The `keycloak-http` Service already exposes 8443.
+- **The hook on https.** `KC_URL` becomes `https://<keycloak.fullnameOverride>-http.<namespace>.svc:8443<relativePath>`
+  (`https://keycloak-http.magnet.svc:8443/auth`). The certificate must therefore carry the SAN
+  `<fullname>-http.<namespace>.svc` (add `<fullname>-http` and `.svc.cluster.local` if you use them). The Job mounts only
+  `ca.crt` from the Secret (never the key) and passes it as `KC_CA_FILE`: `apply-realm-security.sh` imports it with
+  `keytool` into a throw-away PKCS12 truststore and gives that to `kcadm.sh` (`--truststore`, password through `KC_CLI_TRUSTSTORE_PASSWORD`), so the admin password goes only
+  to a server that proves its name under that CA. An unreadable or unusable CA exits 2 (final, not retried). There is no
+  switch to skip verification. `realmSecurity.keycloakUrl` still overrides the URL, but with `keycloakTls.enabled` the
+  chart refuses a value that is not https.
+- **The NetworkPolicy** allows the hook on 8443 only and drops it from the HTTP-port rule, so the Job cannot fall back to
+  plain HTTP. The ingress controller and the OIDC clients stay on the HTTP port (8080).
+
+What this does not do: the plain HTTP listener stays on (the ingress controller and the services' `OIDC_ISSUER`
+`http://keycloak-http/...` still use it; moving them to https needs the services to trust the CA, a separate change,
+#905/#915); it does not rotate the certificate (Keycloak re-reads the files hourly, ExternalSecret refreshes with
+`secrets.refreshInterval`); a pod with access to the Secret or to Vault can read the key.
+
+Without `keycloakTls.enabled` the table below applies: `realmSecurity.keycloakUrl` is the one value that sets `KC_URL`.
 
 | `realmSecurity.keycloakUrl`        | `KC_URL` in the Job                                                                                     |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `''` (default)                     | `http://<keycloak.fullnameOverride>-http<keycloak.http.relativePath>`, i.e. `http://keycloak-http/auth` |
+| `''` (default)                     | `http://<keycloak.fullnameOverride>-http<keycloak.http.relativePath>`, i.e. `http://keycloak-http/auth` (`https://...:8443/...` with `keycloakTls.enabled`) |
 | `https://keycloak.magnet.svc/auth` | that URL, with one trailing `/` removed                                                                 |
 
-The value must be a full `http(s)` URL including the `/auth` path, without query, fragment or credentials (the
-schema refuses anything else). The chart has no TLS setting for Keycloak to follow, so nothing turns this on
-for you: Keycloak itself still has to listen on https. What to check before you set it:
+The value must be a full `http(s)` URL including the `/auth` path, without query, fragment or credentials (the schema
+refuses anything else). Use an in-cluster address, not the public host: the Job logs in to the `master` realm and calls
+the admin API, which the public ingress deliberately does not route (#930). With your own https endpoint and no
+`keycloakTls`, the Job still has no `KC_CA_FILE`, so the certificate must be publicly trusted by the image's Java.
 
-- **Use an in-cluster address, not the public host.** The Job logs in to the `master` realm and calls the admin
-  API; the public ingress deliberately routes neither (#930). `keycloak.externalUrl` would fail.
-- **The certificate must be trusted by the Job's image.** `apply-realm-security.sh` passes no `--truststore` to
-  `kcadm.sh`, so a certificate from a private CA fails the TLS handshake (the Job retries, then times out). A
-  publicly trusted certificate works. Supporting a private CA needs a script change and is not done here.
-- **The NetworkPolicy** (`networkPolicy.keycloak.httpPort`, default 8080) allows the Job on that one port. An https
-  listener on another port needs `networkPolicy.keycloak.httpPort` changed to it (that also moves the services
-  and controller rules) or an `extraIngress` rule for the Job pods (`app.kubernetes.io/name: keycloak-realm-security`).
-- The Keycloak Service must expose that port; the subchart's `keycloak-http` Service only exposes http (80) by
-  default, so a new address usually means a second Service or a proxy.
+**Compose** does the same without a switch: `tls-init` issues `keycloak/tls.crt|tls.key|ca.crt` from the dev CA (SAN
+`keycloak`, `localhost`, `127.0.0.1`), Keycloak serves it on 8443 (not published to the host) and the
+`keycloak-realm-security` one-shot uses `https://keycloak:8443` with only `ca.crt` mounted. Port 8080 stays for the services
+and the host.
 
-Not verified: no Keycloak was started with TLS and no Job ran against an https URL; only the rendered `KC_URL`
-is checked, by tests.
+Not verified: no Keycloak, `kcadm.sh`, `keytool` or cluster was run. Only the rendered Job, ConfigMap, ExternalSecret,
+NetworkPolicy and Compose file, and the script against a fake `keytool`/`kcadm`, are checked by tests. Whether Keycloak
+26.8.2 accepts `KC_HTTP_MANAGEMENT_SCHEME`/`KC_HTTPS_CERTIFICATE_*` as set here, whether `kcadm.sh config credentials`
+takes `--truststore` with the password in `KC_CLI_TRUSTSTORE_PASSWORD` as the script passes them (read in the Keycloak source, not run), whether the Keycloak image has `keytool` on its PATH, and
+the TLS handshake itself are unconfirmed.
 
 ## Keycloak on the public ingress (#930)
 
@@ -340,7 +362,7 @@ changes.
 `OIDC_ISSUER`, `OIDC_DISCOVERY_URL` or `OIDC_JWKS_URL` in `services.<name>.secretEnv` of such a service fails the render too
 (#918): the secret's value is not known at render time, so the chart cannot check it. Put the URL in `env` (checked), or set
 `OIDC_ALLOW_INSECURE_HTTP: "1"` to accept an unchecked secret (the service still refuses a non-https URL at startup).
-Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` by default (switch it with `realmSecurity.keycloakUrl`, see "Switching the hook to https").
+Not covered: the realm-security hook Job talks to `http://keycloak-http/auth` unless `keycloakTls.enabled=true` (see "Keycloak TLS listener and the https hook"; the `keycloakTls.enabled=true` NetworkPolicy allows it on 8443 only).
 
 ## Cleanup
 

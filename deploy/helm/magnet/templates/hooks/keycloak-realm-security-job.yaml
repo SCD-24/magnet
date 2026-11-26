@@ -14,12 +14,18 @@ exits 3 and 4 are final. A failed Job is kept (only a successful one is deleted)
 {{- $kcName := default "keycloak" $kc.fullnameOverride }}
 {{- $kcPath := default "" (($kc.http | default dict).relativePath) }}
 {{- /*
-The URL the Job gives kcadm (KC_URL) comes from ONE value, realmSecurity.keycloakUrl (#919, #933). Empty (default)
-= the in-cluster plain-HTTP Service. The chart's Keycloak serves no TLS yet (kc.sh start --http-enabled=true, no
-https port), so there is nothing to switch to automatically; set the value to an https URL once Keycloak (or a
-terminating proxy) offers one. A trailing slash is dropped, as kcadm appends its own paths.
+The URL the Job gives kcadm (KC_URL) comes from realmSecurity.keycloakUrl (#919, #933) when set, else from the Keycloak
+listener the chart runs: with keycloakTls.enabled the in-cluster https Service port (<name>-http.<namespace>.svc:8443;
+the Keycloak certificate needs that name in its SAN), otherwise the plain-HTTP Service. With keycloakTls.enabled the Job
+also mounts the CA from the magnet-keycloak-tls Secret and gives it to the script (KC_CA_FILE), which builds a truststore
+for kcadm from it. A trailing slash on an explicit URL is dropped, as kcadm appends its own paths.
 */ -}}
-{{- $kcUrl := default (printf "http://%s-http%s" $kcName $kcPath) (trimSuffix "/" (default "" .Values.realmSecurity.keycloakUrl)) }}
+{{- $tlsOn := default false (default dict .Values.keycloakTls).enabled }}
+{{- $defaultUrl := ternary (printf "https://%s-http.%s.svc:8443%s" $kcName .Release.Namespace $kcPath) (printf "http://%s-http%s" $kcName $kcPath) $tlsOn }}
+{{- $kcUrl := default $defaultUrl (trimSuffix "/" (default "" .Values.realmSecurity.keycloakUrl)) }}
+{{- if and $tlsOn (not (hasPrefix "https://" (lower $kcUrl))) }}
+{{- fail (printf "keycloakTls.enabled=true but realmSecurity.keycloakUrl is %q: the hook sends the admin password to it, so it must be an https URL (or empty for the chart's https Service). Its NetworkPolicy rule is for the https port only (#919, #933)." $kcUrl) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -77,6 +83,10 @@ spec:
               value: "120"
             - name: KC_URL
               value: {{ $kcUrl | quote }}
+            {{- if $tlsOn }}
+            - name: KC_CA_FILE
+              value: /keycloak-ca/ca.crt
+            {{- end }}
             - name: KEYCLOAK_ADMIN
               valueFrom:
                 secretKeyRef:
@@ -95,6 +105,11 @@ spec:
             - name: scripts
               mountPath: /scripts
               readOnly: true
+            {{- if $tlsOn }}
+            - name: keycloak-ca
+              mountPath: /keycloak-ca
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -102,4 +117,12 @@ spec:
           configMap:
             name: {{ $name }}
             defaultMode: 0555
+        {{- if $tlsOn }}
+        - name: keycloak-ca
+          secret:
+            secretName: magnet-keycloak-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
 {{- end }}

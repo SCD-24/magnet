@@ -101,7 +101,7 @@ describe('static wiring (no helm needed)', () => {
   it('the chart README names the value to change', () => {
     const readme = read('deploy/helm/magnet/README.md');
     expect(readme).toContain('realmSecurity.keycloakUrl');
-    expect(readme).toContain('Switching the hook to https');
+    expect(readme).toContain('Keycloak TLS listener and the https hook');
   });
 });
 

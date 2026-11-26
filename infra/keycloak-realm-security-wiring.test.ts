@@ -182,9 +182,13 @@ describe('Compose one-shot keycloak-realm-security', () => {
   it('runs the wrapper in the Keycloak image after keycloak started, as a one-shot', () => {
     expect(svc?.image).toBe(compose.services.keycloak?.image);
     expect(svc?.entrypoint).toEqual(['/bin/sh', '/upgrade/apply-realm-security-retry.sh']);
-    expect(svc?.volumes).toEqual(['./infra/keycloak-upgrade:/upgrade:ro']);
+    expect(svc?.volumes).toEqual([
+      './infra/keycloak-upgrade:/upgrade:ro',
+      '${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak/ca.crt:/keycloak-ca/ca.crt:ro',
+    ]);
     expect(svc?.restart).toBe('no');
     expect(svc?.depends_on?.keycloak).toEqual({ condition: 'service_started' });
+    expect(svc?.depends_on?.['tls-init']).toEqual({ condition: 'service_completed_successfully' });
   });
 
   it('takes the admin credentials from .env through environment variables, not arguments', () => {
@@ -196,7 +200,9 @@ describe('Compose one-shot keycloak-realm-security', () => {
     expect(svc?.environment?.KC_BOOTSTRAP_ADMIN_PASSWORD).toBe(
       '${KEYCLOAK_ADMIN_PASSWORD:?set in .env}',
     );
-    expect(svc?.environment?.KC_URL).toBe('http://keycloak:8080');
+    // https over the Compose network, trusting only the dev CA from tls-init (#919, #933).
+    expect(svc?.environment?.KC_URL).toBe('https://keycloak:8443');
+    expect(svc?.environment?.KC_CA_FILE).toBe('/keycloak-ca/ca.crt');
   });
 
   it('does not set KC_ALLOW_WEAKER to a forcing value by default', () => {

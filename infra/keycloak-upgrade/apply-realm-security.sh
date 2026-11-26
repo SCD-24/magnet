@@ -31,7 +31,14 @@
 #     < infra/keycloak-upgrade/apply-realm-security.sh
 # Add `-- --force` after `sh -s` (or `KC_ALLOW_WEAKER=1` to env/-e) to override the check.
 #
-# Environment: KC_URL (default http://localhost:8080), KC_REALMS (space-separated realm names; default
+# TLS (#919, #933): with an https KC_URL, kcadm checks the server certificate against Java's default truststore.
+# A certificate from a private CA (the chart's keycloakTls, the Compose dev CA) needs KC_CA_FILE: the PEM file of
+# the CA (or the self-signed certificate). The script imports it into a throw-away PKCS12 truststore with keytool
+# (in the Keycloak image) and hands that to kcadm (`config credentials --truststore`, password in KC_CLI_TRUSTSTORE_PASSWORD) when it logs in, so the admin
+# password is never sent to a server that cannot prove its name under that CA. A missing or unusable KC_CA_FILE
+# exits 2 (final, not retried). There is no switch to skip verification.
+#
+# Environment: KC_URL (default http://localhost:8080), KC_CA_FILE (PEM CA for an https KC_URL, optional), KC_REALMS (space-separated realm names; default
 # "$KC_REALM master"), KC_REALM (the application realm, default magnet; ignored when KC_REALMS is set),
 # KC_ADMIN_USER / KC_ADMIN_PASSWORD (default KC_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD, then the
 # legacy KEYCLOAK_ADMIN / KEYCLOAK_ADMIN_PASSWORD that the Helm secret provides).
@@ -53,6 +60,7 @@ for arg in "$@"; do
 done
 
 KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
+KEYTOOL="${KEYTOOL:-keytool}"
 URL="${KC_URL:-http://localhost:8080}"
 REALMS="${KC_REALMS:-${KC_REALM:-magnet} master}"
 # The names go into a URL path (realms/<name>): allow only plain realm-name characters.
@@ -99,11 +107,33 @@ trap 'rm -f "$CONFIG"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# The CA goes into a PKCS12 truststore next to the config file (removed with it); `config credentials` below stores it
+# in the config file, so the later get/update calls use it too. A truststore holds public
+# certificates only: its password protects integrity, not a secret, and kcadm needs one to open it.
+TRUSTSTORE=""
+if [ -n "${KC_CA_FILE:-}" ]; then
+  if [ ! -r "$KC_CA_FILE" ]; then
+    echo "KC_CA_FILE '$KC_CA_FILE' is not a readable file" >&2
+    exit 2
+  fi
+  TRUSTSTORE="$CONFIG.truststore.p12"
+  trap 'rm -f "$CONFIG" "$TRUSTSTORE"' EXIT
+  # kcadm stores the truststore PATH in its config file but not the password: every later get/update reads the
+  # password from KC_CLI_TRUSTSTORE_PASSWORD (else it would prompt on the console), so export it for the whole run.
+  KC_CLI_TRUSTSTORE_PASSWORD="kc-ca-trust"
+  export KC_CLI_TRUSTSTORE_PASSWORD
+  if ! "$KEYTOOL" -importcert -noprompt -alias keycloak-ca -file "$KC_CA_FILE" -keystore "$TRUSTSTORE" \
+    -storetype PKCS12 -storepass "$KC_CLI_TRUSTSTORE_PASSWORD" >/dev/null; then
+    echo "could not import KC_CA_FILE '$KC_CA_FILE' into a truststore (not a PEM certificate?)" >&2
+    exit 2
+  fi
+fi
+
 # The password goes in through KC_CLI_PASSWORD (kcadm reads it when --user is set and no password option is given),
 # not as a command-line argument: an argument is world-readable in /proc/<pid>/cmdline and `ps`, an environment
 # variable is only readable by the same user and root. It is set for this one command only.
 KC_CLI_PASSWORD="$USER_PASS" "$KCADM" config credentials --config "$CONFIG" --server "$URL" --realm master \
-  --user "$USER_NAME"
+  --user "$USER_NAME" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}
 
 is_number() {
   case "$1" in

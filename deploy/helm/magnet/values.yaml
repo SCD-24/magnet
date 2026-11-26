@@ -33,6 +33,8 @@ realmSecurity:
     tag: '26.8.2'
     digest: 'sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3'
     pullPolicy: 'IfNotPresent'
+keycloakTls:
+  enabled: false
 dbBootstrap:
   enabled: false
   host: 'magnet-pg-rw.magnet-data.svc'
@@ -155,9 +157,9 @@ keycloak:
     username: 'keycloak'
     existingSecret: 'magnet-keycloak-db'
     existingSecretKey: 'password'
-  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}}]'
-  extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}}]'
-  extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true}]'
+  extraEnvFrom: '[{"secretRef":{"name":"magnet-keycloak-admin"}},{"configMapRef":{"name":"magnet-keycloak-hostname","optional":true}},{"configMapRef":{"name":"magnet-keycloak-tls-env","optional":true}}]'
+  extraVolumes: '[{"name":"realm","configMap":{"name":"magnet-keycloak-realm"}},{"name":"tls","secret":{"secretName":"magnet-keycloak-tls","optional":true}}]'
+  extraVolumeMounts: '[{"name":"realm","mountPath":"/opt/keycloak/data/import","readOnly":true},{"name":"tls","mountPath":"/etc/keycloak-tls","readOnly":true}]'
 spire:
   enabled: false
   global:

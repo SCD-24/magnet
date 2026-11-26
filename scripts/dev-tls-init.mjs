@@ -10,6 +10,7 @@
  * the agent attests with no join token.
  * Also issues Vault's server certificate from the dev CA (`vault/`, #819), so the Compose Vault
  * listener can serve TLS that every service already trusts through its `bundle.pem`.
+ * Likewise Keycloak's server certificate (`keycloak/`, #919, #933) for its https listener and the realm-security one-shot.
  *
  * Usage: node scripts/dev-tls-init.mjs <manifest.yaml> <tlsDir>
  */
@@ -50,6 +51,15 @@ export const VAULT_TLS_DIR = 'vault';
 export const VAULT_TLS_SAN = 'DNS:vault,DNS:localhost,IP:127.0.0.1';
 /** Validity of Vault's server cert; tls-init re-issues it once it no longer verifies. */
 const VAULT_CERT_DAYS = '365';
+/** uid/gid of the Keycloak image (quay.io/keycloak/keycloak runs as 1000). */
+export const KEYCLOAK_UID = 1000;
+/** Directory (under the TLS dir) of Keycloak's server cert, key and CA copy (#919, #933). */
+export const KEYCLOAK_TLS_DIR = 'keycloak';
+/**
+ * Names Keycloak is reached by on the Compose network: `keycloak` (the services and the realm-security
+ * one-shot, https://keycloak:8443) and localhost/127.0.0.1 from the host and Keycloak's own container.
+ */
+export const KEYCLOAK_TLS_SAN = 'DNS:keycloak,DNS:localhost,IP:127.0.0.1';
 const MODE_PRIVATE = 0o600;
 const MODE_PUBLIC = 0o644;
 /** @deprecated Prefer RUST_SERVICE_UID; kept for callers that still import SERVICE_UID. */
@@ -176,34 +186,58 @@ function writeSpireAgentCert(tlsDir) {
 }
 
 /**
- * Issue Vault's TLS server cert (`vault/tls.crt`, `vault/tls.key`) from the dev CA, unless one
- * that still verifies against the current CA exists, and copy the CA to `vault/ca.crt` (re-copied
- * on every run, so a regenerated CA propagates). Server auth only: Vault never presents it as a
- * client. Ownership is left to the Vault side: the `vault` user's uid is resolved in the Vault
- * image, not here.
+ * Issue a TLS server cert (`<name>/tls.crt`, `<name>/tls.key`) from the dev CA, unless one that still verifies
+ * against the current CA exists, and copy the CA to `<name>/ca.crt` (re-copied on every run, so a regenerated CA
+ * propagates). Server auth only: the server never presents it as a client.
  * @param {string} tlsDir - TLS directory holding ca.crt and ca.key.
- * @returns {void}
+ * @param {{dir: string, cn: string, san: string, days: string}} spec - target directory, subject CN, SAN list, validity.
+ * @returns {string} the directory the files are in.
  */
-export function writeVaultCert(tlsDir) {
-  const dir = join(tlsDir, VAULT_TLS_DIR);
+function writeServerCert(tlsDir, spec) {
+  const dir = join(tlsDir, spec.dir);
   mkdirSync(dir, { recursive: true });
   const caCert = join(tlsDir, 'ca.crt');
   copyFileSync(caCert, join(dir, 'ca.crt'));
   chmodSync(join(dir, 'ca.crt'), MODE_PUBLIC);
   const [cert, key] = [join(dir, 'tls.crt'), join(dir, 'tls.key')];
-  if (existsSync(key) && signedByCa(caCert, cert)) return;
+  if (existsSync(key) && signedByCa(caCert, cert)) return dir;
   const [csr, ext] = [join(dir, 'tls.csr'), join(dir, 'tls.ext')];
-  writeKeyAndCsr(key, csr, 'vault');
+  writeKeyAndCsr(key, csr, spec.cn);
   const usage = 'keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n';
-  writeFileSync(ext, `subjectAltName=${VAULT_TLS_SAN}\nbasicConstraints=CA:FALSE\n${usage}`);
+  writeFileSync(ext, `subjectAltName=${spec.san}\nbasicConstraints=CA:FALSE\n${usage}`);
   const sign = ['x509', '-req', '-in', csr, '-CA', caCert, '-CAkey', join(tlsDir, 'ca.key')];
-  sign.push('-CAserial', join(dir, 'ca.srl'), '-CAcreateserial', '-days', VAULT_CERT_DAYS);
+  sign.push('-CAserial', join(dir, 'ca.srl'), '-CAcreateserial', '-days', spec.days);
   try {
     execFileSync('openssl', [...sign, '-extfile', ext, '-out', cert], { stdio: 'ignore' });
   } finally {
     for (const tmp of [ext, csr]) rmSync(tmp, { force: true });
   }
   chmodSync(cert, MODE_PUBLIC);
+  return dir;
+}
+
+/**
+ * Issue Vault's TLS server cert (`vault/tls.crt`, `vault/tls.key`) from the dev CA (see writeServerCert).
+ * Ownership is left to the Vault side: the `vault` user's uid is resolved in the Vault image, not here.
+ * @param {string} tlsDir - TLS directory holding ca.crt and ca.key.
+ * @returns {void}
+ */
+export function writeVaultCert(tlsDir) {
+  const spec = { dir: VAULT_TLS_DIR, cn: 'vault', san: VAULT_TLS_SAN, days: VAULT_CERT_DAYS };
+  writeServerCert(tlsDir, spec);
+}
+
+/**
+ * Issue Keycloak's TLS server cert (`keycloak/tls.crt`, `keycloak/tls.key`, `keycloak/ca.crt`) from the dev CA (#919,
+ * #933). Keycloak's image runs as uid 1000 and the key is 0600, so as root the directory is handed to that uid
+ * (every run, like the service material); the realm-security one-shot reads only ca.crt (0644).
+ * @param {string} tlsDir - TLS directory holding ca.crt and ca.key.
+ * @returns {void}
+ */
+export function writeKeycloakCert(tlsDir) {
+  const spec = { dir: KEYCLOAK_TLS_DIR, cn: 'keycloak', san: KEYCLOAK_TLS_SAN, days: VAULT_CERT_DAYS };
+  const dir = writeServerCert(tlsDir, spec);
+  if (process.getuid?.() === 0) chownTree(dir, KEYCLOAK_UID);
 }
 
 /**
@@ -216,6 +250,7 @@ export function ensureSpireMaterial(tlsDir) {
   writeSpireServerCa(tlsDir);
   writeSpireAgentCert(tlsDir);
   writeVaultCert(tlsDir);
+  writeKeycloakCert(tlsDir);
 }
 
 /**

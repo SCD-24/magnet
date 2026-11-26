@@ -42,6 +42,11 @@
         "image": { "$ref": "#/definitions/image" }
       }
     },
+    "keycloakTls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" } }
+    },
     "dbBootstrap": {
       "type": "object",
       "required": ["enabled"],

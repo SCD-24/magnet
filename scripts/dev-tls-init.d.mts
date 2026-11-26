@@ -7,3 +7,6 @@ export function applyServiceOwnership(
   manifest: { services?: Array<{ name: string; language?: string }> },
   tlsDir: string,
 ): void;
+export const KEYCLOAK_UID: number;
+export function writeVaultCert(tlsDir: string): void;
+export function writeKeycloakCert(tlsDir: string): void;
