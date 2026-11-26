@@ -155,7 +155,7 @@ schemas:
     owner: event_log_owner
     writers:
       agent_worker_writer:
-        reason: 'event-log: writers may only append (0012); tool.outcome joins its allowed types (0113), tool.started (0144) and question.asked (0238, untrusted, one per question id by question_asked_once_idx 0237).'
+        reason: 'event-log: writers may only append (0012); tool.outcome joins its allowed types (0113), tool.started (0144) and question.asked (0238, untrusted, one per question id by question_asked_once_idx 0237; source pinned to agent-worker, 0239).'
         tables:
           event: [INSERT]
       brain_writer:

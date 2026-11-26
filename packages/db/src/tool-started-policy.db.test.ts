@@ -22,7 +22,7 @@ describe.skipIf(!dbUrl)('tool.started event policy (0144, integration)', () => {
         randomUlid(),
         A,
         TOOL_STARTED,
-        'agent:test',
+        'agent-worker',
         'untrusted',
       ]);
       expect(res.rowCount).toBe(1);
@@ -33,7 +33,7 @@ describe.skipIf(!dbUrl)('tool.started event policy (0144, integration)', () => {
     await inTx(async (c) => {
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE agent_worker_writer');
-      const wrongTrust = [randomUlid(), A, TOOL_STARTED, 'agent:test', 'system'];
+      const wrongTrust = [randomUlid(), A, TOOL_STARTED, 'agent-worker', 'system'];
       await expectDenied(c, INSERT_SQL, wrongTrust, PG_INSUFFICIENT_PRIVILEGE);
     });
   });

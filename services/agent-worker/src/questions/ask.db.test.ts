@@ -146,6 +146,16 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
     expect(await theirs.events()).toEqual([]);
   });
 
+  it("refuses a task of another agent of the same user, and asks under the task's own agent", async () => {
+    const s = await seed();
+    // Agent b is the user's too, but the running task is a's.
+    const other = await s.ask(s.scope({ agentId: s.b }));
+    expect(other).toEqual({ ok: false, text: QUESTION_NOT_AVAILABLE_TEXT });
+    expect(await s.events()).toEqual([]);
+    expect(await s.ask(s.scope())).toMatchObject({ ok: true });
+    expect(await s.events()).toHaveLength(1);
+  });
+
   it('refuses a task that ended or does not exist', async () => {
     for (const status of ['done', 'failed', 'cancelled']) {
       const s = await seed(status);
@@ -159,13 +169,16 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
 
   it('is the only way in: agent_worker_writer cannot insert a trusted or expired question', async () => {
     const s = await seed();
-    const insert = (type: string, trust: string) =>
+    const insert = (type: string, trust: string, source = 'agent-worker') =>
       s.inTenant(async (c) => {
         await c.query('SET LOCAL ROLE agent_worker_writer');
         const sql = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
-          VALUES ($1, $2, $3, now(), 'agent-worker', $4)`;
-        return c.query(sql, [ulid(), s.userId, type, trust]);
+          VALUES ($1, $2, $3, now(), $5, $4)`;
+        return c.query(sql, [ulid(), s.userId, type, trust, source]);
       });
+    await expect(insert('question.asked', 'untrusted', 'other-service')).rejects.toMatchObject({
+      code: '42501',
+    });
     await expect(insert('question.asked', 'system')).rejects.toMatchObject({ code: '42501' });
     await expect(insert('question.asked', 'user')).rejects.toMatchObject({ code: '42501' });
     await expect(insert('question.expired', 'untrusted')).rejects.toMatchObject({ code: '42501' });

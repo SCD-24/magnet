@@ -26,7 +26,7 @@ const OTHER_ROLES = [
   { role: 'runtime_service', source: 'agent-runtime', trust: 'system' },
   { role: 'scheduler_service', source: 'task-scheduler', trust: 'system' },
   { role: 'event_ingestion_writer', source: 'web-app', trust: 'user' },
-  { role: 'agent_worker_writer', source: 'agent:test', trust: 'untrusted' },
+  { role: 'agent_worker_writer', source: 'agent-worker', trust: 'untrusted' },
   { role: 'computer_service', source: 'computer-runtime', trust: 'system' },
   { role: 'platform_api_files', source: 'platform-api', trust: 'user' },
   { role: GUARD_ROLE, source: 'policy-guard', trust: 'system' },

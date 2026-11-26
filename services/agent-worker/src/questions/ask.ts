@@ -8,7 +8,7 @@
  * (trusted step state), the question id from the Guard request id of the call, the expiry from the
  * clock; none can be set from model input. The payload is validated against
  * `questionAskedPayloadSchema`, the contract the answer route reads it with, before anything is
- * inserted. The insert is `agent_worker_writer`'s, narrowed to trust `untrusted` (0238).
+ * inserted. The insert is `agent_worker_writer`'s, narrowed to trust `untrusted` and source `agent-worker` (0238, 0239).
  */
 import { lockTaskEnd, withUserContext } from '@magnet/db';
 import {
@@ -40,7 +40,7 @@ export const QUESTION_FAILED_TEXT =
   'question_failed: the question could not be saved; try again later';
 
 const WRITER_ROLE_SQL = 'SET LOCAL ROLE agent_worker_writer';
-const TASK_STATUS_SQL = 'SELECT status FROM runtime.task WHERE id = $1';
+const TASK_STATUS_SQL = 'SELECT status FROM runtime.task WHERE id = $1 AND owner_agent_id = $2';
 const IS_ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -154,9 +154,10 @@ async function threadAllowed(c: pg.PoolClient, scope: QuestionScope): Promise<bo
   return roomsQueries.isMember(c, scope.userId, scope.agentId, scope.threadId);
 }
 
-/** Whether the task is the user's own (row-level security) and has not ended. */
-async function taskOpen(c: pg.PoolClient, taskId: string): Promise<boolean> {
-  const task = await c.query<{ status: string | null }>(TASK_STATUS_SQL, [taskId]);
+/** Whether the task is the user's own (row-level security) and the asking agent's, and has not ended. */
+async function taskOpen(c: pg.PoolClient, scope: QuestionScope): Promise<boolean> {
+  const params = [scope.taskId, scope.agentId];
+  const task = await c.query<{ status: string | null }>(TASK_STATUS_SQL, params);
   const row = task.rows[0];
   return row !== undefined && !ENDED_STATUSES.includes(row.status ?? '');
 }
@@ -194,7 +195,7 @@ export async function askQuestion(
       if (!(await threadAllowed(c, scope))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
       await c.query(WRITER_ROLE_SQL);
       await lockTaskEnd(c, scope.taskId);
-      if (!(await taskOpen(c, scope.taskId))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
+      if (!(await taskOpen(c, scope))) return refused(QUESTION_NOT_AVAILABLE_TEXT);
       if (!(await write(c, scope, payload))) {
         // The first ask's expiry stands; this retry's was computed from a later clock.
         return { ok: true, result: { question_id: payload.id, duplicate: true } };

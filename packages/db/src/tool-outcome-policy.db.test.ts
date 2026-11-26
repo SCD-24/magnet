@@ -25,7 +25,7 @@ const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at,
 const WRITERS = [
   { role: GUARD_ROLE, source: 'policy-guard', trust: 'system' },
   { role: 'computer_service', source: 'computer-runtime', trust: 'system' },
-  { role: 'agent_worker_writer', source: 'agent:test', trust: 'untrusted' },
+  { role: 'agent_worker_writer', source: 'agent-worker', trust: 'untrusted' },
 ] as const;
 /** Roles that hold INSERT on event_log.event but whose policies do not list tool.outcome. */
 const OTHER_ROLES = [
@@ -101,9 +101,9 @@ describe.skipIf(!dbUrl)('tool.outcome event policies (0113, integration)', () =>
     await inTx(async (c) => {
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE agent_worker_writer');
-      const wrongTrust = [randomUlid(), A, TOOL_OUTCOME, 'agent:test', 'system'];
+      const wrongTrust = [randomUlid(), A, TOOL_OUTCOME, 'agent-worker', 'system'];
       await expectDenied(c, INSERT_SQL, wrongTrust, PG_INSUFFICIENT_PRIVILEGE);
-      const otherType = [randomUlid(), A, 'task.created', 'agent:test', 'untrusted'];
+      const otherType = [randomUlid(), A, 'task.created', 'agent-worker', 'untrusted'];
       await expectDenied(c, INSERT_SQL, otherType, PG_INSUFFICIENT_PRIVILEGE);
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE computer_service');

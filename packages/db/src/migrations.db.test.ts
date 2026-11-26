@@ -26,6 +26,9 @@ import {
 const EXT_TYPE = 'ext.ping';
 /** A policy.* type, which no cross-tenant subscriber policy admits. */
 const POLICY_TYPE = 'policy.decision';
+/** An event as agent_worker_writer appends it: its policy pins the source (0239). */
+const WORKER_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
+  VALUES ($1, $2, $3, now(), 'agent-worker', COALESCE($4, 'system'))`;
 /** The one event shape event_ingestion_writer may append (0112). */
 const INGEST_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, 'message.received', now(), 'web-app', 'user')`;
@@ -120,16 +123,16 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
     await inTx(async (c) => {
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE agent_worker_writer');
-      await c.query(EVENT_SQL, [fixture('1'), A, 'agent.reply', 'untrusted']);
+      await c.query(WORKER_EVENT_SQL, [fixture('1'), A, 'agent.reply', 'untrusted']);
       await expectDenied(
         c,
-        EVENT_SQL,
+        WORKER_EVENT_SQL,
         [fixture('2'), A, 'message.received', 'untrusted'],
         PG_INSUFFICIENT_PRIVILEGE,
       );
       await expectDenied(
         c,
-        EVENT_SQL,
+        WORKER_EVENT_SQL,
         [fixture('7'), A, 'agent.reply', 'user'],
         PG_INSUFFICIENT_PRIVILEGE,
       );
