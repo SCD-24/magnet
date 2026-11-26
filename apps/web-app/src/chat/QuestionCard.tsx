@@ -169,6 +169,11 @@ function Deadline({
   return <DeadlineLine {...rest} expiresAt={expiresAt} at={at} />;
 }
 
+/** Whether a deadline can be read, so a line is shown for it. */
+function hasDeadline(expiresAt?: string): boolean {
+  return expiresAt !== undefined && !Number.isNaN(Date.parse(expiresAt));
+}
+
 function Alert({ phase, error }: { phase: QuestionPhase; error?: string }) {
   if (phase !== 'error') return null;
   return (
@@ -195,7 +200,7 @@ function Pending(props: QuestionCardProps & { labelId: string }) {
       <Deadline expiresAt={props.expiresAt} fixed={props.now} id={deadlineId} />
       <SendButton
         busy={busy}
-        describedBy={props.expiresAt === undefined ? labelId : labelId + ' ' + deadlineId}
+        describedBy={hasDeadline(props.expiresAt) ? labelId + ' ' + deadlineId : labelId}
         disabled={picked.length === 0}
         onClick={() => onAnswer(picked)}
       />

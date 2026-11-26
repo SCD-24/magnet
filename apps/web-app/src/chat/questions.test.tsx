@@ -194,6 +194,18 @@ describe('useQuestions', () => {
     expect(hasOpenQuestion(hook.result.current)).toBe(false);
   });
 
+  it('keeps a card answered when its own request fails or 404s after the answered event', async () => {
+    for (const error of [new ApiError(500, 'unknown'), new ApiError(404, 'not_found')]) {
+      let fail: (error: unknown) => void = () => undefined;
+      const pending = new Promise<void>((_, reject) => (fail = reject));
+      const { hook } = setup(jest.fn().mockReturnValue(pending));
+      act(() => hook.result.current.answer(hook.result.current.state.questions[0], ['a']));
+      act(() => hook.result.current.ingest([item(answered(), 'E3')], false));
+      await act(async () => fail(error));
+      expect(hook.result.current.state.ui['q1']).toEqual({ phase: 'answered', answeredIds: ['a'] });
+    }
+  });
+
   it('lets an accepted answer win over an expiry that arrived first', async () => {
     let done: () => void = () => undefined;
     const pending = new Promise<void>((resolve) => (done = resolve));

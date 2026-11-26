@@ -69,7 +69,7 @@ describe('QuestionCard', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not send your answer. Try again.');
   });
 
-  it('keeps focus on the card when the answer replaces the focused button', () => {
+  it('takes focus when the user sent the answer and focus fell to the page', () => {
     const props = {
       id: 'q1',
       handle: '@atlas',
@@ -120,6 +120,9 @@ describe('QuestionCard', () => {
   it('shows no deadline line when none is given or it cannot be read', () => {
     setup({ expiresAt: 'soon' });
     expect(screen.queryByText(/Expire/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send answer' })).toHaveAccessibleDescription(
+      'Where should I deploy?',
+    );
   });
 
   it('warns but keeps the controls usable once the deadline has passed on this clock', () => {
@@ -255,5 +258,33 @@ describe('QuestionCard', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('leaves focus where it is when another control has it after the user sent', () => {
+    const props = {
+      id: 'q1',
+      handle: '@atlas',
+      question: 'Where?',
+      options: OPTIONS,
+      onAnswer: jest.fn(),
+    };
+    const view = render(
+      <div>
+        <button type="button">Composer</button>
+        <ul>
+          <QuestionCard {...props} phase="submitting" />
+        </ul>
+      </div>,
+    );
+    screen.getByRole('button', { name: 'Composer' }).focus();
+    view.rerender(
+      <div>
+        <button type="button">Composer</button>
+        <ul>
+          <QuestionCard {...props} phase="answered" answeredIds={['b']} />
+        </ul>
+      </div>,
+    );
+    expect(screen.getByRole('button', { name: 'Composer' })).toHaveFocus();
   });
 });

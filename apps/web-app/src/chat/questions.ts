@@ -91,12 +91,13 @@ function withCard(state: QuestionsState, id: string, ui: QuestionUi): QuestionsS
 }
 
 /**
- * The result of an answer request. A card that expired meanwhile stays expired unless the server
- * accepted the answer, so a late failure does not bring its controls back.
+ * The result of an answer request. A card that settled meanwhile (answered elsewhere or expired)
+ * keeps that unless the server accepted the answer, so a late failure does not bring its controls
+ * back or turn an answered card into an expired one.
  */
 function settled(state: QuestionsState, id: string, ui: QuestionUi): QuestionsState {
   const now = state.ui[id];
-  if (now?.phase === 'expired' && ui.phase !== 'answered') return state;
+  if (!isOpen(now) && ui.phase !== 'answered') return state;
   return withCard(state, id, keepAnswer(now, ui));
 }
 
