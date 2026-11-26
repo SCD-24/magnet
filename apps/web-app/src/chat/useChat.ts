@@ -240,7 +240,7 @@ function useActions(input: ActionsArgs) {
     send,
     retry: useOlderRetry({ retry: useRetry(args, state), state, previous }),
     ...stops,
-    pending: pendingView(state, waiting),
+    pending: pendingView(state, waiting, asking),
   };
 }
 

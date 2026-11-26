@@ -53,6 +53,24 @@ describe('useChat questions', () => {
     expect(view.result.current.questions.state.questions).toEqual([]);
   });
 
+  it('says a held message waits for the answer, then returns to queued once answered', async () => {
+    const latest = jest.fn().mockResolvedValue(latestPage([], null, [taskCreated('T1', 'K1')]));
+    const { view, handlers } = setup({ latest });
+    await settle();
+    act(() => handlers.current?.onEvent(asked('q1')));
+    act(() => handlers.current?.onAlive?.('K1', true));
+    expect(view.result.current.pending?.phase).toBe('queued-question');
+    act(() =>
+      handlers.current?.onEvent({
+        id: 'E9',
+        type: 'question.answered',
+        payload: { id: 'q1', optionIds: ['a'] },
+      }),
+    );
+    act(() => handlers.current?.onAlive?.('K1', true));
+    expect(view.result.current.pending?.phase).toBe('queued');
+  });
+
   it('does not call a working turn stalled while a question waits for the user', async () => {
     jest.useFakeTimers();
     try {
@@ -61,7 +79,8 @@ describe('useChat questions', () => {
       await settle();
       act(() => handlers.current?.onEvent(asked('q1')));
       act(() => void jest.advanceTimersByTime(STILL_WORKING_AFTER_MS * 10));
-      expect(view.result.current.pending?.phase).toBe('thinking');
+      // Not 'still' or 'stalled': the row says it waits for the user's answer.
+      expect(view.result.current.pending?.phase).toBe('question');
     } finally {
       jest.useRealTimers();
     }

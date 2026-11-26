@@ -150,8 +150,8 @@ export type PendingPhase = 'thinking' | 'still' | 'stalled' | 'queued';
 
 /** What the thread shows in place of an endless typing indicator while a turn is pending. */
 export interface PendingView {
-  /** 'waiting' means an approval is open: the timers are paused and nothing is stalled. */
-  phase: PendingPhase | 'waiting' | 'paused';
+  /** 'waiting' (approval) and 'question' are open: the timers pause, nothing is stalled. 'queued-question': held behind a question. */
+  phase: PendingPhase | 'waiting' | 'question' | 'queued-question' | 'paused';
   /** 'paused': ISO time the user took over the agent's desktop (the task waits for them). */
   pausedSince?: string;
   /** Retries already made of the message this turn answers (for the 'Still failing' line). */

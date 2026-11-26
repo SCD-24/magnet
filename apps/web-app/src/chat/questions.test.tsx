@@ -2,7 +2,12 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { ApiError, type ThreadItem } from '../api';
 import { Thread } from './Thread';
 import { QuestionCards } from './QuestionCards';
-import { hasOpenQuestion, useQuestionTap, waitingQuestionTaskIds } from './questions';
+import {
+  askingAgentIds,
+  hasOpenQuestion,
+  useQuestionTap,
+  waitingQuestionTaskIds,
+} from './questions';
 import {
   applyQuestionEvent,
   initialQuestionsState,
@@ -221,9 +226,11 @@ describe('useQuestions', () => {
     const owners = { T1: 'A1' };
     expect(hasOpenQuestion(hook.result.current)).toBe(true);
     expect(waitingQuestionTaskIds(hook.result.current, owners, ['T1'])).toEqual(['T1']);
+    expect([...askingAgentIds(hook.result.current)]).toEqual(['A1']);
     act(() => hook.result.current.ingest([item(expired(), 'E3')], false));
     expect(hasOpenQuestion(hook.result.current)).toBe(false);
     expect(waitingQuestionTaskIds(hook.result.current, owners, ['T1'])).toEqual([]);
+    expect(askingAgentIds(hook.result.current).size).toBe(0);
   });
 
   it('treats 409 as already answered, 404 as closed and 401 as a signed-out session', async () => {

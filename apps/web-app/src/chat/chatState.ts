@@ -8,7 +8,6 @@ import {
   type ChatAction,
   type ChatState,
   type PendingPhase,
-  type PendingView,
   type Turn,
 } from './chatTypes';
 import {
@@ -386,15 +385,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 /**
  * The pending row's view of a conversation.
  * @param state - current state.
- * @param waiting - true while an approval of this thread is open.
+ * @param waiting - an approval is open; `asking` - a question is open.
  * @returns the view, or undefined when no turn is pending.
  */
-export function pendingView(state: ChatState, waiting: boolean): PendingView | undefined {
+export function pendingView(state: ChatState, waiting: boolean, asking = false) {
   if (!state.working) return undefined;
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
   const extra = { ...pendingTools(state), ...pendingStop(state), ...pendingFacts(state) };
-  const view = { ...viewPhase(state, waiting), retryCount, status: pendingStatus(state), ...extra };
+  const hold = viewPhase(state, waiting, asking);
+  const view = { ...hold, retryCount, status: pendingStatus(state), ...extra };
   const askTaskId = view.phase === 'queued' ? state.pending.at(-1) : state.pending[0];
   return askTaskId === undefined ? view : { ...view, askTaskId };
 }

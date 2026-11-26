@@ -104,16 +104,19 @@ export function pausedTasks(state: ChatState): ReadonlyMap<string, string> {
 }
 
 /**
- * The 1:1 pending view's phase: waiting for an approval, else paused by the user's hold, else the
- * turn's clock phase.
+ * The 1:1 pending view's phase: waiting for an approval, else for the answer to a question (a
+ * queued message then says why it is held), else paused by the user's hold, else the clock phase.
  * @param state - current state.
  * @param waiting - true while an approval of this thread is open.
+ * @param asking - true while a question of this thread is open.
  */
 export function viewPhase(
   state: ChatState,
   waiting: boolean,
+  asking = false,
 ): Pick<PendingView, 'phase' | 'pausedSince'> {
   if (waiting) return { phase: 'waiting' };
+  if (asking) return { phase: state.phase === 'queued' ? 'queued-question' : 'question' };
   const since = pausedTasks(state).values().next().value;
   return since === undefined ? { phase: state.phase } : { phase: 'paused', pausedSince: since };
 }

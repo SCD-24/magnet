@@ -19,6 +19,7 @@ import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
 import { SubAgentSignals } from './TaskSubAgents';
+import { askingAgentIds, waitingQuestionTaskIds } from './questions';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
 import { PickLeadPrompt } from './PickLeadPrompt';
@@ -77,11 +78,16 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
     list.filter((a) => (ui[a.id]?.phase ?? 'idle') !== 'resolved').map((a) => a.taskId),
   );
   const paused = pausedTasks(chat.state);
+  const { questions, state } = chat;
+  const asked = new Set(waitingQuestionTaskIds(questions, state.owners, state.pending));
+  const asking = askingAgentIds(questions);
   return agentPendings(chat.state).flatMap((item) => {
     const agent = agents.find((candidate) => candidate.id === item.agentId);
     if (!agent) return [];
     const since = paused.get(item.taskId);
     let phase: AgentPlaceholder['phase'] = since === undefined ? item.phase : 'paused';
+    if (item.phase === 'queued' && asking.has(item.agentId)) phase = 'queued-question';
+    else if (asked.has(item.taskId)) phase = 'question';
     if (waiting.has(item.taskId)) phase = 'waiting';
     const pausedSince = phase === 'paused' ? since : undefined;
     const stop = chat.state.stopping?.[item.taskId];

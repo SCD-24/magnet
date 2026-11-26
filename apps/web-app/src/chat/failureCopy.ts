@@ -45,6 +45,18 @@ export const QUEUED_TEXT = 'Queued: waiting for the current task to finish.';
 /** Muted text while the turn waits for the user's approval. */
 export const WAITING_TEXT = 'Waiting for your approval.';
 
+/** Muted text while the turn waits for the user's answer to the agent's question. */
+export const QUESTION_WAIT_TEXT = 'Waiting for your answer.';
+
+/**
+ * Muted text while a message is held because its agent waits for the user's answer to a question.
+ * @param handle - the agent's handle, e.g. '@scout'.
+ * @returns e.g. 'Queued: @scout is waiting for your answer above.'
+ */
+export function queuedBehindQuestionText(handle: string): string {
+  return `Queued: ${handle} is waiting for your answer above.`;
+}
+
 const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 /**

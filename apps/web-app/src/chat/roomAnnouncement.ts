@@ -5,6 +5,8 @@ import {
   failureCopy,
   pausedText,
   QUEUED_TEXT,
+  QUESTION_WAIT_TEXT,
+  queuedBehindQuestionText,
   statusAnnouncement,
   STILL_WORKING_TEXT,
   thinkingLabel,
@@ -40,6 +42,12 @@ function tasksByAgent(items: AgentPlaceholder[]): AgentTasks[] {
   return [...groups.values()];
 }
 
+/** Names the agent when every held message waits on the same agent's question. */
+function heldText(held: AgentPlaceholder[]): string {
+  const names = new Set(held.map(nameOf));
+  return names.size === 1 ? queuedBehindQuestionText([...names][0] ?? '') : QUEUED_TEXT;
+}
+
 function roomStatus(items: AgentPlaceholder[]): string {
   const stalled = items.find((item) => item.phase === 'stalled');
   if (stalled) return failureCopy('stalled', nameOf(stalled)).message;
@@ -50,6 +58,9 @@ function roomStatus(items: AgentPlaceholder[]): string {
   const still = agents.find((group) => group.phases.every((phase) => phase === 'still'));
   if (still) return `${formatHandle(still.agent.handle)}: ${STILL_WORKING_TEXT}`;
   if (items.some((item) => item.phase === 'waiting')) return WAITING_TEXT;
+  if (items.some((item) => item.phase === 'question')) return QUESTION_WAIT_TEXT;
+  const held = items.filter((item) => item.phase === 'queued-question');
+  if (held.length > 0 && held.length === items.length) return heldText(held);
   if (items.length > 0 && items.every((item) => item.phase === 'queued')) return QUEUED_TEXT;
   const names = agents.map((group) => formatHandle(group.agent.handle));
   if (names.length === 1) return thinkingLabel(names[0]);
@@ -107,6 +118,8 @@ function pendingLine(pending: PendingView, name: string): string {
   if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
     return pausedText(pending.pausedSince);
   }
+  if (pending.phase === 'question') return QUESTION_WAIT_TEXT;
+  if (pending.phase === 'queued-question') return queuedBehindQuestionText(name);
   if (pending.phase === 'queued') return QUEUED_TEXT;
   if (pending.status) return statusAnnouncement(pending.status);
   if (pending.phase === 'still') return STILL_WORKING_TEXT;

@@ -1,4 +1,5 @@
 import type { Agent } from '../api';
+import type { PendingView } from './chatTypes';
 import { pausedText } from './failureCopy';
 import { roomAnnouncement, threadAnnouncement } from './roomAnnouncement';
 import type { AgentPlaceholder } from './RoomPlaceholders';
@@ -44,6 +45,38 @@ describe('roomAnnouncement status line', () => {
     const pending = { phase: 'paused' as const, pausedSince: since, retryCount: 0 };
     const view = { turns: [], agents: AGENTS, streaming: PW_QA, pending };
     expect(threadAnnouncement(view)).toBe(pausedText(since));
+  });
+
+  it('announces an open question before the thinking line, and names the agent a held message waits on', () => {
+    const asking = placeholder('T1', ATLAS, 'question');
+    expect(roomAnnouncement([], AGENTS, [asking, placeholder('T2', BEA)])).toBe(
+      'Waiting for your answer.',
+    );
+    const held = placeholder('T2', ATLAS, 'queued-question');
+    expect(roomAnnouncement([], AGENTS, [held])).toBe(
+      'Queued: @atlas is waiting for your answer above.',
+    );
+    expect(roomAnnouncement([], AGENTS, [placeholder('T3', ATLAS, 'queued')])).toBe(
+      'Queued: waiting for the current task to finish.',
+    );
+    expect(roomAnnouncement([], AGENTS, [asking, placeholder('T2', ATLAS, 'waiting')])).toBe(
+      'Waiting for your approval.',
+    );
+  });
+
+  it('announces the question and the held message of a 1:1 thread', () => {
+    const view = (pending: PendingView) => ({
+      turns: [],
+      agents: AGENTS,
+      streaming: ATLAS,
+      pending,
+    });
+    expect(threadAnnouncement(view({ phase: 'question', retryCount: 0 }))).toBe(
+      'Waiting for your answer.',
+    );
+    expect(threadAnnouncement(view({ phase: 'queued-question', retryCount: 0 }))).toBe(
+      'Queued: @atlas is waiting for your answer above.',
+    );
   });
 
   it('lists each thinking agent once, in first-seen order', () => {

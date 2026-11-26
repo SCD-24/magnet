@@ -9,6 +9,8 @@ import {
   STILL_FAILING_AFTER,
   STILL_FAILING_TEXT,
   QUEUED_TEXT,
+  QUESTION_WAIT_TEXT,
+  queuedBehindQuestionText,
   STILL_WORKING_TEXT,
   WAITING_TEXT,
   failureCopy,
@@ -311,10 +313,10 @@ function Stopping({ stop }: { stop: StopPhase }) {
 }
 
 /** A message queued behind the agent's current task: no typing dots, since nothing runs for it yet. */
-function Queued(props: { handle: string; onCancel?: () => void }) {
+function Queued(props: { handle: string; text?: string; onCancel?: () => void }) {
   return (
     <p className="pending-text" role="status">
-      <span>{QUEUED_TEXT}</span>
+      <span>{props.text ?? QUEUED_TEXT}</span>
       {props.onCancel && <StopControl handle={props.handle} onCancel={props.onCancel} />}
     </p>
   );
@@ -322,9 +324,13 @@ function Queued(props: { handle: string; onCancel?: () => void }) {
 
 function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   const phase = pending?.phase ?? 'thinking';
-  if (phase === 'queued' && !pending?.stop) {
-    return <Queued handle={formatHandle(agent.handle)} onCancel={onCancel} />;
+  if ((phase === 'queued' || phase === 'queued-question') && !pending?.stop) {
+    const handle = formatHandle(agent.handle);
+    const text = phase === 'queued' ? undefined : queuedBehindQuestionText(handle);
+    return <Queued handle={handle} text={text} onCancel={onCancel} />;
   }
+  if (phase === 'question' && !pending?.stop)
+    return <p className="pending-text">{QUESTION_WAIT_TEXT}</p>;
   if (phase === 'waiting' && !pending?.stop) return <p className="pending-text">{WAITING_TEXT}</p>;
   if (phase === 'paused' && pending?.pausedSince !== undefined && !pending.stop) {
     return <p className="pending-text">{pausedText(pending.pausedSince)}</p>;
@@ -372,7 +378,7 @@ function PendingAsk({ agent, pending, taskId, onAskStatus }: PendingRowProps) {
 
 /**
  * The row shown while a turn is pending: typing indicator with Stop under it whenever the running task is known,
- * plus 'Still working…' after 15s without events or alive frames, or 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
+ * plus 'Still working…' after 15s without events or alive frames, 'Waiting for your approval.' or 'Waiting for your answer.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
  * until the server cancels the task. The stalled phase is a FailureCard instead. While thinking, still working or queued it offers 'Ask for status' (a snapshot; the server's when `onAskStatus` is set).
  * @param props - agent, phase and Stop handler.
  * @returns the row.

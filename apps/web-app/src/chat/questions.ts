@@ -279,6 +279,16 @@ export function waitingQuestionTaskIds(
   );
 }
 
+/**
+ * Ids of the agents that wait on an unanswered question: a message to one of them is held.
+ * @param questions - the thread's questions.
+ * @returns the agent ids.
+ */
+export function askingAgentIds(questions: Questions): Set<string> {
+  const { questions: list, ui } = questions.state;
+  return new Set(list.filter((one) => isOpen(ui[one.id])).map((one) => one.agentId));
+}
+
 function questionItems(items: ThreadItem[]): QuestionItem[] {
   return items.filter(
     (item): item is ThreadItem & QuestionItem =>

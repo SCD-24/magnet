@@ -26,6 +26,7 @@ function mockChat() {
   (useChat as jest.Mock).mockReturnValue({
     state: { ...initialChatState, turns: [turn] },
     approvals: { state: { approvals: [], ui: {} } },
+    questions: { state: { questions: [], ui: {} } },
     history: 'idle',
     retryHistory: jest.fn(),
     posting: false,

@@ -301,6 +301,34 @@ describe('queued turn', () => {
   });
 });
 
+describe('turn waiting on the user question', () => {
+  it('says Waiting for your answer, as plain text without typing dots or Ask for status', () => {
+    const { container } = renderThread(pending('question'));
+    expect(document.querySelector('.pending-text')).toHaveTextContent('Waiting for your answer.');
+    expect(screen.queryByText('Waiting for your approval.')).not.toBeInTheDocument();
+    expect(container.querySelector('.turn-dots')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask for status' })).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Waiting for your answer.',
+    );
+  });
+
+  it('says why a queued message is held, and still offers Stop', () => {
+    const { onCancel } = renderThread({
+      streaming: AGENT,
+      pending: { phase: 'queued-question', retryCount: 0 },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Queued: @atlas is waiting for your answer above.',
+    );
+    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Queued: @atlas is waiting for your answer above.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+});
+
 describe('live step status', () => {
   const retrying = (attempt: number, reason?: RetryReason): Partial<ThreadProps> => ({
     streaming: AGENT,

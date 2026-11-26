@@ -163,6 +163,19 @@ describe('pause while the user controls the desktop', () => {
     expect(pendingView(paused, true)?.phase).toBe('waiting');
   });
 
+  it('shows an open question as its own phase, below an approval and above a pause', () => {
+    expect(pendingView(running, false, true)).toMatchObject({ phase: 'question' });
+    expect(pendingView(paused, false, true)?.phase).toBe('question');
+    expect(pendingView(paused, true, true)?.phase).toBe('waiting');
+    expect(pendingView(running, false, false)?.phase).toBe('thinking');
+  });
+
+  it('keeps a queued message queued while a question is open, and says why', () => {
+    const queued = { ...running, phase: 'queued' as const };
+    expect(pendingView(queued, false, true)?.phase).toBe('queued-question');
+    expect(pendingView(queued, false, false)?.phase).toBe('queued');
+  });
+
   describe('with fake timers', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
