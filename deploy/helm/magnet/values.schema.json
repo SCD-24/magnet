@@ -63,6 +63,13 @@
         "refreshInterval": { "type": "string" }
       }
     },
+    "vaultPolicies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
     "ingress": {
       "type": "object",
       "required": ["enabled"],

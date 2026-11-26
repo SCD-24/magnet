@@ -453,6 +453,48 @@ services:
       key: rootCA.pem
 ```
 
+## Per-service Vault tokens (#819)
+
+Three services call Vault directly with a token: model-gateway, oauth-broker and egress-proxy. Each reads
+its own token from its own Vault entry (`magnet/<svc>/vault`, key `token`). **Issue each of those tokens
+with only its own policy.** Never reuse one token for two services, and never give a service the root
+token or the `magnet-read` policy of the External Secrets role. The policies and the reasons for each
+grant are in `docs/architecture/adr/0002-per-service-vault-tokens.md`. In short:
+
+- **egress-proxy:** read only, on `users/+/creds/*` and `users/+/hosts/*`. It is the most exposed
+  service (it parses traffic from user VMs), so it gets no write, no delete and no list.
+- **oauth-broker:** write and delete `creds/conn.*`, read and write `oauth/conn.*`, list user ids.
+- **model-gateway:** read and write `llm/`, `llm-pending/`, `creds/user.*`, `creds/web-search` and
+  `hosts/` for users. No grant on `creds/conn.*`, which belongs to oauth-broker.
+
+`files/vault-policies/*.hcl` holds the policies. They are identical copies of
+`infra/vault/policies/*.hcl`, the ones Compose loads, and a test keeps them identical. They assume the
+KV v2 mount `secret/`. If yours differs, change the `secret/` prefix before you load them.
+
+With `vaultPolicies.enabled=true` (default `false`, which renders nothing) the chart:
+
+- renders the ConfigMap `<release>-vault-policies` with the keys `magnet-model-gateway.hcl`,
+  `magnet-oauth-broker.hcl` and `magnet-egress-proxy.hcl`;
+- fails the render if two enabled services read `VAULT_TOKEN` from the same Vault path and key;
+- fails the render if an enabled service reads `VAULT_TOKEN` but the chart has no policy for it.
+
+The chart cannot see which policy a token in Vault really carries. Loading the policies and issuing the
+tokens is your job. For example, with a Vault token that may write policies and create tokens:
+
+```sh
+for svc in model-gateway oauth-broker egress-proxy; do
+  kubectl get configmap -n magnet magnet-vault-policies -o "jsonpath={.data.magnet-${svc}\.hcl}" \
+    | vault policy write "magnet-${svc}" -
+  vault token create -orphan -policy="magnet-${svc}" -ttl=2160h \
+    -display-name="magnet-${svc}" -field=token \
+    | vault kv put -mount=secret "magnet/${svc}/vault" token=-
+done
+```
+
+No service renews its token, so set the TTL to your rotation interval and issue a new token (then
+restart the service) before it expires. A token past its TTL makes the service's Vault calls fail. Short-lived
+tokens through Kubernetes auth are the next slice of #819 and are not in the chart yet.
+
 ## Adding a service
 
 Edit `deploy/services.yaml`, then run `pnpm deploy:gen`.

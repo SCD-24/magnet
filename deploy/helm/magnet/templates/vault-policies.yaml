@@ -1,0 +1,41 @@
+{{- /*
+Per-service Vault policies (#819, docs/architecture/adr/0002-per-service-vault-tokens.md). Opt-in:
+vaultPolicies.enabled=false (the default) renders nothing and checks nothing.
+
+With vaultPolicies.enabled=true:
+- A ConfigMap <release>-vault-policies carries the three policies (files/vault-policies/*.hcl, copies of
+  infra/vault/policies/*.hcl). They hold paths and capabilities only, never a secret. The operator loads
+  them into Vault as magnet-<svc> and issues the token at magnet/<svc>/vault with only that policy.
+- The render fails when an enabled service reads VAULT_TOKEN from secretEnv and has no policy here, or when
+  two enabled services read VAULT_TOKEN from the same Vault path and key (one shared token).
+The chart cannot see which policy a token in Vault carries; that stays the operator's job.
+*/ -}}
+{{- $vp := default dict .Values.vaultPolicies }}
+{{- if $vp.enabled }}
+{{- $known := list "model-gateway" "oauth-broker" "egress-proxy" }}
+{{- $seen := dict }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled $svc.secretEnv (hasKey $svc.secretEnv "VAULT_TOKEN") }}
+{{- $ref := index $svc.secretEnv "VAULT_TOKEN" }}
+{{- if not (has $name $known) }}
+{{- fail (printf "vaultPolicies.enabled=true: service %s reads VAULT_TOKEN but the chart ships no Vault policy for it (files/vault-policies/). Add one, or remove its VAULT_TOKEN (#819)." $name) }}
+{{- end }}
+{{- $id := printf "%s#%s" $ref.path $ref.key }}
+{{- if hasKey $seen $id }}
+{{- fail (printf "vaultPolicies.enabled=true: services %s and %s read VAULT_TOKEN from the same Vault entry %s (key %s). Each service needs its own token with its own policy (#819)." (get $seen $id) $name $ref.path $ref.key) }}
+{{- end }}
+{{- $_ := set $seen $id $name }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "vault-policies") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  {{- range $svc := $known }}
+  {{ printf "magnet-%s.hcl" $svc }}: |-
+    {{- $.Files.Get (printf "files/vault-policies/%s.hcl" $svc) | nindent 4 }}
+  {{- end }}
+{{- end }}

@@ -90,6 +90,13 @@ secrets:
   clusterSecretStore: vault-backend
   refreshInterval: 1h
 
+# Per-service Vault policies (#819, ADR 0002). enabled=false renders nothing. enabled=true renders the
+# ConfigMap <release>-vault-policies with magnet-model-gateway/-oauth-broker/-egress-proxy.hcl (to load
+# into Vault) and fails the render if two services share one VAULT_TOKEN entry or a service reads
+# VAULT_TOKEN without a shipped policy. See the chart README, "Per-service Vault tokens".
+vaultPolicies:
+  enabled: false
+
 ingress:
   enabled: false
   host: ''

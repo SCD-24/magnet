@@ -44,6 +44,8 @@ secrets:
   vaultAddr: 'http://vault:8200'
   clusterSecretStore: 'vault-backend'
   refreshInterval: '1h'
+vaultPolicies:
+  enabled: false
 ingress:
   enabled: false
   host: ''
