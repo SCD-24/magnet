@@ -310,6 +310,40 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
       },
     );
 
+    it.each(['extraIngress', 'extraInternalIngress'])(
+      'rejects an empty peer in from of %s (#917: `from: [{}]` fails at the API server)',
+      (key) => {
+        for (const from of ['[{}]', '[{"podSelector":{"matchLabels":{"a":"b"}}},{}]']) {
+          expect(() =>
+            render(
+              '--set-json',
+              `networkPolicy.temporalFrontend.${key}=[{"from":${from},"ports":[{"protocol":"TCP","port":7233}]}]`,
+            ),
+          ).toThrow(/from/);
+        }
+        // A peer with only unknown keys is as empty as `{}`.
+        expect(() =>
+          render('--set-json', `networkPolicy.temporalFrontend.${key}=[{"from":[{"bogus":1}]}]`),
+        ).toThrow(/from/);
+      },
+    );
+
+    it.each(['extraIngress', 'extraInternalIngress'])(
+      'still accepts a peer with a podSelector, namespaceSelector or ipBlock in %s, wide selectors included (#917)',
+      (key) => {
+        for (const peer of [
+          '{"podSelector":{}}',
+          '{"namespaceSelector":{}}',
+          '{"ipBlock":{"cidr":"10.0.0.0/8"}}',
+          '{"namespaceSelector":{"matchLabels":{"a":"b"}},"podSelector":{"matchLabels":{"c":"d"}}}',
+        ]) {
+          expect(() =>
+            render('--set-json', `networkPolicy.temporalFrontend.${key}=[{"from":[${peer}]}]`),
+          ).not.toThrow();
+        }
+      },
+    );
+
     it('stays within 63 chars for a long release name', () => {
       const name = 'magnet-release-name-that-is-exactly-fifty-three-chars';
       const res = spawnSync(

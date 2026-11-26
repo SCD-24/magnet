@@ -167,6 +167,12 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
   value: {{ $rendered | quote }}
 {{- end }}
 {{- end }}
+{{- /* #918: a secretEnv value is not known at render time, so it cannot be checked for https. In production refuse the keys outright. */ -}}
+{{- range $key, $ref := default dict $svc.secretEnv }}
+{{- if and (has $key (list "OIDC_ISSUER" "OIDC_DISCOVERY_URL" "OIDC_JWKS_URL")) (eq (toString (default "" $env.NODE_ENV)) "production") (ne (toString (default "" $env.OIDC_ALLOW_INSECURE_HTTP)) "1") }}
+{{- fail (printf "%s of service %s comes from secretEnv, whose value cannot be checked at render time: with NODE_ENV=production OIDC discovery and keys must be fetched over https (#905, #918). Set it under services.%s.env instead (checked here), or accept the unchecked secret deliberately with services.%s.env.OIDC_ALLOW_INSECURE_HTTP=\"1\" (the service still refuses a non-https URL at startup)." $key $name $name $name) }}
+{{- end }}
+{{- end }}
 {{- if or (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (hasKey (default dict $svc.secretEnv) "MAGNET_INSECURE_DEV_AUTH") }}
 {{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service %s): inter-service caller auth is mTLS" $name) }}
 {{- end }}

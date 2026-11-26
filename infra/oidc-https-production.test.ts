@@ -146,6 +146,36 @@ describe.skipIf(!helmAvailable && !helmRequired)(
       expect(ok.stdout).toContain('http://keycloak-http/auth/realms/magnet');
     });
 
+    it.each(['OIDC_ISSUER', 'OIDC_DISCOVERY_URL', 'OIDC_JWKS_URL'])(
+      'refuses %s in secretEnv of a production service: its value is not checked at render time (#918)',
+      (key) => {
+        const secret = `{"path":"magnet/platform-api/oidc","key":"${key.toLowerCase()}"}`;
+        const res = helm(
+          ...SELFHOST,
+          ...HTTPS_ISSUER,
+          '--set-json',
+          `services.platform-api.secretEnv.${key}=${secret}`,
+        );
+        expect(res.status).not.toBe(0);
+        expect(res.stderr).toContain(`${key} of service platform-api comes from secretEnv`);
+        expect(res.stderr).toMatch(/OIDC_ALLOW_INSECURE_HTTP/);
+        // The explicit opt-in accepts it for that service.
+        const ok = helm(
+          ...SELFHOST,
+          ...HTTPS_ISSUER,
+          '--set-json',
+          `services.platform-api.secretEnv.${key}=${secret}`,
+          '--set-string',
+          'services.platform-api.env.OIDC_ALLOW_INSECURE_HTTP=1',
+        );
+        expect(ok.status, ok.stderr).toBe(0);
+        // Without NODE_ENV=production (dev defaults) it is not checked.
+        expect(helm('--set-json', `services.platform-api.secretEnv.${key}=${secret}`).status).toBe(
+          0,
+        );
+      },
+    );
+
     it('a value other than 1 is not an opt-in', () => {
       const all = SERVICES.flatMap((n) => [
         '--set-string',

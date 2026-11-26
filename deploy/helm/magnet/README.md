@@ -139,7 +139,9 @@ default `kindnet`), the object is accepted and has no effect. Not covered: egres
 frontend (later slices of #906; see the mTLS section above). The Temporal UI (`temporal.web.enabled`, off by default) is a Temporal subchart pod, so
 it is allowed to reach the frontend, and the policies do not restrict who can reach the UI itself: keep it off or
 restrict it separately (it has no authentication by default). `extraIngress` items must have a `from` (the schema
-requires it; a rule without one would open the frontend to everything).
+requires it; a rule without one would open the frontend to everything). Each `from` item must set a `podSelector`, `namespaceSelector` or `ipBlock`: `from: [{}]` is refused at
+`helm template`/`lint` (the API server would refuse it as `must specify a peer`). `podSelector: {}` and
+`namespaceSelector: {}` stay allowed (valid, match everything); whether to block or warn on them is open (#917).
 
 ## Admin emails
 
@@ -270,7 +272,11 @@ the rendered URL. The issuer is, in order: `keycloak.externalUrl` + `/realms/mag
 `keycloak.externalUrl` to an https URL (for example `--set keycloak.externalUrl=https://sso.example.com/auth`).
 To accept plaintext on purpose (not recommended), set `services.<name>.env.OIDC_ALLOW_INSECURE_HTTP: "1"` on each
 of those services; any other value is not an opt-in. Without `NODE_ENV=production` (default values, kind) nothing
-changes. Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above).
+changes.
+`OIDC_ISSUER`, `OIDC_DISCOVERY_URL` or `OIDC_JWKS_URL` in `services.<name>.secretEnv` of such a service fails the render too
+(#918): the secret's value is not known at render time, so the chart cannot check it. Put the URL in `env` (checked), or set
+`OIDC_ALLOW_INSECURE_HTTP: "1"` to accept an unchecked secret (the service still refuses a non-https URL at startup).
+Not covered: the realm-security hook Job still talks to `http://keycloak-http/auth` (see above).
 
 ## Cleanup
 

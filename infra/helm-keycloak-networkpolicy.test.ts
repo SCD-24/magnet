@@ -265,6 +265,23 @@ describe('Keycloak NetworkPolicy (#933, part of #919)', () => {
       expect(res.stderr).toContain('bogus');
     });
 
+    it('refuses an empty peer in extraIngress `from` (schema, #917)', () => {
+      const res = spawnSync(
+        'helm',
+        [
+          'template',
+          'magnet',
+          chart,
+          ...selfhost,
+          '--set-json',
+          'networkPolicy.keycloak.extraIngress=[{"from":[{}],"ports":[{"port":9000}]}]',
+        ],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('extraIngress');
+    });
+
     it('refuses an extraIngress rule without `from` (schema)', () => {
       const res = spawnSync(
         'helm',
