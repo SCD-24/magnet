@@ -1,6 +1,13 @@
 import type { ThreadItem } from '../api';
 import { chatReducer, initialChatState, pendingView, type ChatState } from './chatState';
-import { buildSnapshot, formatDuration, pendingFacts, taskFacts } from './statusSnapshot';
+import type { TaskStatusResponse } from '@magnet/api-contract';
+import {
+  buildSnapshot,
+  formatDuration,
+  pendingFacts,
+  snapshotFromServer,
+  taskFacts,
+} from './statusSnapshot';
 
 const THREAD = 'th';
 const T0 = Date.parse('2026-01-01T10:00:00.000Z');
@@ -125,5 +132,59 @@ describe('facts in the pending view', () => {
     expect(facts?.startedAt).toBe(at(0));
     expect(facts?.lastAt).toBe(at(40));
     expect(facts?.tools).toHaveLength(1);
+  });
+});
+
+describe('server snapshot of a task that waits for the answer to a question', () => {
+  const AT = at(600);
+  const QUESTION = { askedAt: at(60), expiresAt: at(3600) };
+  const base: TaskStatusResponse = {
+    asOf: AT,
+    state: 'awaiting_approval',
+    subject: { relation: 'own', visible: true, startedAt: at(0), lastEventAt: at(60) },
+    current: null,
+    stepsDone: 0,
+    stepsFailed: 0,
+    approval: null,
+    question: QUESTION,
+  };
+
+  it('names the agent whose question is open, not an approval', () => {
+    const snap = snapshotFromServer(base, '@atlas');
+    expect(snap.body).toBe("Waiting for your answer to @atlas's question.");
+    expect(snap.asOf).toBe(AT);
+  });
+
+  it('says it without the agent when the handle is not known', () => {
+    expect(snapshotFromServer(base).body).toBe('Waiting for your answer.');
+  });
+
+  it('keeps the approval wording when an approval is open as well', () => {
+    const both = { ...base, approval: { toolRef: 'shell@1', action: 'run' } };
+    expect(snapshotFromServer(both, '@atlas').body).toBe('Waiting for your approval: Command.');
+  });
+
+  it('reads as running when the server sends no question, or null', () => {
+    for (const question of [undefined, null]) {
+      const body = snapshotFromServer({ ...base, state: 'running', question }, '@atlas').body;
+      expect(body).toBe('Running for 10 min. Thinking, no tool running.');
+    }
+  });
+
+  it('tells a queued message that the agent waits for the answer', () => {
+    const queued = { ...base, state: 'queued' as const };
+    expect(snapshotFromServer(queued, '@atlas').body).toBe(
+      'Your message is queued. @atlas waits for your answer to its question. Yours starts when it finishes.',
+    );
+    expect(snapshotFromServer(queued).body).toBe(
+      'Your message is queued. The agent waits for your answer to its question. Yours starts when it finishes.',
+    );
+  });
+
+  it('keeps the busy line for a queued message when no question is open', () => {
+    const queued = { ...base, state: 'queued' as const, question: null };
+    expect(snapshotFromServer(queued, '@atlas').body).toBe(
+      'Your message is queued. The task ahead has run for 10 min. Yours starts when it finishes.',
+    );
   });
 });

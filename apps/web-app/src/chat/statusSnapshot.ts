@@ -152,7 +152,16 @@ function serverRunning(res: TaskStatusResponse, asOf: number): string {
   return `${head}${doing}${stepsText(res.stepsDone, res.stepsFailed)}${tail}`;
 }
 
-function serverQueued(res: TaskStatusResponse, asOf: number): string {
+/** 'Waiting for your answer to @agent's question.', or without the handle when it is not known. */
+function questionWaitText(handle: string | undefined): string {
+  return handle ? `Waiting for your answer to ${handle}'s question.` : 'Waiting for your answer.';
+}
+
+function serverQueued(res: TaskStatusResponse, asOf: number, handle: string | undefined): string {
+  if (res.question) {
+    const who = handle ?? 'The agent';
+    return `Your message is queued. ${who} waits for your answer to its question. Yours starts when it finishes.`;
+  }
   const started = since(res.subject?.startedAt, asOf);
   if (!res.subject?.visible) {
     const ago = started === undefined ? '' : ` that started ${started} ago`;
@@ -166,13 +175,16 @@ function serverQueued(res: TaskStatusResponse, asOf: number): string {
  * Builds the status snapshot from the server's answer (`GET /v1/tasks/:id/status`). Durations are
  * measured against the server's `asOf`, so a wrong client clock does not skew them.
  * @param res - the validated answer.
+ * @param handle - the asked agent's handle with its @, to name whose question is open; the answer has none.
  * @returns the snapshot, dated with the server's `asOf`.
  */
-export function snapshotFromServer(res: TaskStatusResponse): StatusSnapshot {
+export function snapshotFromServer(res: TaskStatusResponse, handle?: string): StatusSnapshot {
   const asOf = ms(res.asOf) ?? Date.now();
   const stamp = new Date(asOf).toISOString();
   if (res.state === 'finished') return { asOf: stamp, body: FINISHED_TEXT };
-  if (res.state === 'queued') return { asOf: stamp, body: serverQueued(res, asOf) };
+  if (res.state === 'queued') return { asOf: stamp, body: serverQueued(res, asOf, handle) };
+  // A question is not an approval: it has its own wording, and an approval still wins when both are open.
+  if (res.question && !res.approval) return { asOf: stamp, body: questionWaitText(handle) };
   if (res.approval) {
     const label = toolLabel(res.approval.toolRef, res.approval.action);
     return { asOf: stamp, body: `Waiting for your approval: ${label}.` };

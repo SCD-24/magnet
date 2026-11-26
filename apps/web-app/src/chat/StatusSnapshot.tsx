@@ -93,11 +93,11 @@ const isTooSoon = (error: unknown): boolean =>
 
 /** The snapshot of one ask: the server's when it answers, else the client's (never while queued). */
 async function takeSnapshot(props: AskStatusProps, now: () => number): Promise<Taken> {
-  const { facts, taskId, fetchStatus, queued } = props;
+  const { facts, taskId, fetchStatus, queued, handle } = props;
   const failed = { snapshot: { asOf: new Date(now()).toISOString(), body: STATUS_FAILED_TEXT } };
   if (fetchStatus && taskId) {
     try {
-      return { snapshot: snapshotFromServer(await withTimeout(fetchStatus(taskId))) };
+      return { snapshot: snapshotFromServer(await withTimeout(fetchStatus(taskId)), handle) };
     } catch (error) {
       if (isTooSoon(error)) return { tooSoon: true };
       if (queued || !facts) return failed;

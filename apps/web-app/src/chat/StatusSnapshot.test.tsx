@@ -139,6 +139,15 @@ describe('Ask for status with a server reader', () => {
     ).toBeInTheDocument();
   });
 
+  it('names the agent whose question the queued message waits behind', async () => {
+    const question = { askedAt: AT, expiresAt: '2026-01-01T11:00:00.000Z' };
+    renderQueued(jest.fn().mockResolvedValue({ ...running, current: null, question }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for status' }));
+    expect(await screen.findByText(/Your message is queued/)).toHaveTextContent(
+      'Your message is queued. @atlas waits for your answer to its question. Yours starts when it finishes.',
+    );
+  });
+
   it('says the task just finished', async () => {
     renderQueued(
       jest.fn().mockResolvedValue({ ...running, state: 'finished', subject: null, current: null }),
