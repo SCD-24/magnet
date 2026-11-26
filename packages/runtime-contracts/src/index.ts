@@ -137,6 +137,19 @@ export type StepResult =
   | { kind: 'silent' }
   | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
   | { kind: 'awaiting_control'; state: StepState }
+  | {
+      /**
+       * The step asked the user an option question (question.asked is already written) and waits
+       * for the answer. `toolUseId` is the ask call's tool_use id: the workflow resumes the step
+       * with a tool_result for it in `state.completed`, so the call must not stay in `state.pending`.
+       */
+      kind: 'awaiting_question';
+      toolUseId: string;
+      questionId: string;
+      /** ISO time after which the question can no longer be answered. */
+      expiresAt: string;
+      state: StepState;
+    }
   | { kind: 'continue'; state: StepState } // near the activity time limit: run a fresh step, no wait
   | {
       kind: 'agent_messages';

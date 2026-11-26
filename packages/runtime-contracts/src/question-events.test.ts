@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES, INTERNAL_EVENT_TYPES } from './index.js';
 import {
+  QUESTION_ANSWERED_SIGNAL,
   QUESTION_MAX_OPTIONS,
   questionAnsweredPayloadSchema,
+  questionAnsweredSignalSchema,
   questionAskedPayloadSchema,
   questionExpiredPayloadSchema,
 } from './question-events.js';
@@ -64,5 +66,22 @@ describe('question event payloads', () => {
     expect(questionAnsweredPayloadSchema.safeParse({ ...base, optionIds: [] }).success).toBe(false);
     expect(questionExpiredPayloadSchema.safeParse({ id: ID, threadId: THREAD }).success).toBe(true);
     expect(questionExpiredPayloadSchema.safeParse({ id: ID }).success).toBe(false);
+  });
+});
+
+describe('questionAnswered signal', () => {
+  it('is named questionAnswered and carries the question and chosen option ids', () => {
+    expect(QUESTION_ANSWERED_SIGNAL).toBe('questionAnswered');
+    expect(
+      questionAnsweredSignalSchema.safeParse({ questionId: ID, optionIds: ['yes'] }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a signal with no usable shape', () => {
+    const bad = (s: object): boolean => questionAnsweredSignalSchema.safeParse(s).success;
+    expect(bad({ questionId: ID })).toBe(false);
+    expect(bad({ questionId: ID, optionIds: [] })).toBe(false);
+    expect(bad({ questionId: 'nope', optionIds: ['a'] })).toBe(false);
+    expect(bad({ questionId: ID, optionIds: [''] })).toBe(false);
   });
 });

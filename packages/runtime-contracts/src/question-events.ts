@@ -60,3 +60,19 @@ export const questionExpiredPayloadSchema = z.object({ id: ulid, threadId: ulid 
 
 /** Payload of question.expired. */
 export type QuestionExpiredPayload = z.infer<typeof questionExpiredPayloadSchema>;
+
+/** Temporal signal agent-runtime sends a task workflow when its waiting question is answered. */
+export const QUESTION_ANSWERED_SIGNAL = 'questionAnswered';
+
+/**
+ * Payload of the questionAnswered signal: the question and the option ids the user chose, as
+ * recorded in question.answered. Option ids are not trusted here; the label lookup keeps only ids
+ * that belong to the stored question.
+ */
+export const questionAnsweredSignalSchema = z.object({
+  questionId: ulid,
+  optionIds: z.array(optionId).min(1).max(QUESTION_MAX_OPTIONS),
+});
+
+/** Payload of the questionAnswered signal. */
+export type QuestionAnsweredSignal = z.infer<typeof questionAnsweredSignalSchema>;

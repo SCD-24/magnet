@@ -13,6 +13,7 @@ import type {
   SendAgentMessageInput,
 } from '@magnet/runtime-contracts';
 import type { DeliveryActivities } from '../delivery-types.js';
+import type { QuestionActivities } from '../question-answer.js';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
@@ -132,7 +133,8 @@ function recordingActivities(
 ): RuntimeActivities &
   Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify'> &
   ThreadTurnActivities &
-  TaskCancelActivities {
+  TaskCancelActivities &
+  QuestionActivities {
   return {
     // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     mustWaitForTurn: (i) => {
@@ -177,6 +179,11 @@ function recordingActivities(
       calls.push('status:cancelled');
       events.push({ type: 'task.cancelled', payload: i.payload });
       return Promise.resolve({ kind: 'cancelled' });
+    },
+    // The answer text comes from the stored option labels; here it just echoes the chosen ids.
+    describeQuestionAnswer: (i) => {
+      calls.push('describeQuestionAnswer');
+      return Promise.resolve({ content: 'choice:' + i.optionIds.join(','), isError: false });
     },
     buildContext: () => {
       calls.push('buildContext');

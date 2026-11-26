@@ -45,6 +45,7 @@ import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
 import { createProgramsRestoredSubscriber } from './programs-restored-subscriber.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
+import { createQuestionAnsweredSubscriber } from './question-answered-subscriber.js';
 import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
@@ -303,7 +304,7 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -317,6 +318,7 @@ export const SUBSCRIBERS = [
   createWakeFiredSubscriber,
   createProgramsRestoredSubscriber,
   createTaskCancelSubscriber,
+  createQuestionAnsweredSubscriber,
 ] as const;
 
 function allActivities(p: {

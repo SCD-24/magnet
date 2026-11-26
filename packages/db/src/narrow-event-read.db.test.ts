@@ -19,6 +19,7 @@ const RUNTIME_READABLE: readonly string[] = [
   COMPUTER_CONTROL_CHANGED_EVENT,
   AGENT_DELETED_EVENT,
   EVENT_TYPES.taskCancelRequested,
+  EVENT_TYPES.questionAnswered,
 ];
 /** Types user event triggers can match: not platform-internal, not policy.*. */
 const EXTERNAL_TYPES: readonly string[] = ['ext.ping', 'webhook.received', 'github.push'];

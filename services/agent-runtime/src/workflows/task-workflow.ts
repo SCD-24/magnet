@@ -22,6 +22,8 @@ import type {
 } from '@magnet/runtime-contracts';
 import { installApprovalHandler } from './approval-wait.js';
 import type { ApprovalWaiter } from './approval-wait.js';
+import { installQuestionHandler, resumeAfterQuestion } from './question-wait.js';
+import type { QuestionWaiter } from './question-wait.js';
 import { installControlHandler, resumeAfterControl, resumeParkedControl } from './control-wait.js';
 import type { ControlWaiter } from './control-wait.js';
 import { APPROVAL_NOT_GRANTED_TEXT, runDelegations } from './delegation-wait.js';
@@ -32,6 +34,7 @@ import type { TaskFailure } from './failure-reason.js';
 import { cancelEnd, installCancelReasonHandler, shieldFromUserCancel } from './task-cancel.js';
 import type { CancelReasonHolder } from './task-cancel.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
+import { toStepInput } from './step-input.js';
 import { waitForTurn } from './turn-wait.js';
 
 export type { ChannelTaskInput } from '../delivery-types.js';
@@ -177,6 +180,7 @@ type Suspension = Exclude<StepResult, { kind: 'replied' | 'silent' }>;
 type Waiters = {
   approvals: ApprovalWaiter;
   control: ControlWaiter;
+  questions: QuestionWaiter;
   countWait: () => void;
   onSpawn: () => void;
 };
@@ -219,6 +223,9 @@ async function resumeState(
   if (result.kind === 'delegations') {
     return runDelegations(input, base, result, delegationDeps(input, base, waiters));
   }
+  if (result.kind === 'awaiting_question') {
+    return resumeAfterQuestion(input, result, waiters.questions);
+  }
   // A kind this workflow does not know must not be waited on as an approval.
   if (result.kind !== 'awaiting_approval') {
     throw ApplicationFailure.nonRetryable(`unknown_step_result: ${(result as Suspension).kind}`);
@@ -238,10 +245,11 @@ async function stepUntilReply(
   base: RunAgentStepInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
+  questions: QuestionWaiter,
   onSpawn: () => void,
 ): Promise<string | undefined> {
   let resume: StepState | undefined;
-  const waiters = { approvals, control, countWait: waitCounter(), onSpawn };
+  const waiters = { approvals, control, questions, countWait: waitCounter(), onSpawn };
   let rounds = 0;
   while (rounds < MAX_STEP_ROUNDS) {
     control.reset();
@@ -256,30 +264,6 @@ async function stepUntilReply(
     resume = resumed.state;
   }
   throw ApplicationFailure.nonRetryable('too_many_step_rounds');
-}
-
-/** Step input from the task and its built context; `model` only when the definition pins one. */
-function toStepInput(
-  input: TaskWorkflowInput,
-  built: Awaited<ReturnType<typeof runtime.buildContext>>,
-) {
-  const { taskId, userId, ownerAgentId, threadId, userText } = input;
-  const { instructions, modelClass, context, tools, definitionVersion, model } = built;
-  return {
-    ...{ taskId, userId, agentId: ownerAgentId, threadId, userText },
-    ...{ instructions, modelClass, context, tools, definitionVersion },
-    ...(model === undefined ? {} : { model }),
-    ...(input.unattended === true ? { unattended: true } : {}),
-    // Taint inherited from the agent turn that woke this task: kept for the whole run.
-    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
-    ...(input.origin === undefined ? {} : { origin: input.origin }),
-    ...(input.attachments === undefined || input.attachments.length === 0
-      ? {}
-      : { attachments: input.attachments }),
-    ...(input.alsoNamed === undefined || input.alsoNamed.length === 0
-      ? {}
-      : { alsoNamed: input.alsoNamed }),
-  };
 }
 
 /** What the task workflow returns: the agent.reply id, absent when the task ended silently. */
@@ -301,6 +285,7 @@ async function runStep(
   input: ChannelTaskInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
+  questions: QuestionWaiter,
   onSpawn: () => void,
 ): Promise<string | undefined> {
   const { taskId, userId, ownerAgentId, threadId } = input;
@@ -311,7 +296,7 @@ async function runStep(
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);
-  return stepUntilReply(input, step, approvals, control, onSpawn);
+  return stepUntilReply(input, step, approvals, control, questions, onSpawn);
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
@@ -383,10 +368,11 @@ async function endThrown(
 export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult> {
   const approvals = installApprovalHandler();
   const control = installControlHandler();
+  const questions = installQuestionHandler();
   const cancel = installCancelReasonHandler();
   let spawned = false;
   try {
-    const replyEventId = await runStep(input, approvals, control, () => {
+    const replyEventId = await runStep(input, approvals, control, questions, () => {
       spawned = true;
     });
     // The step committed its end: a user cancel landing from here on is a no-op.

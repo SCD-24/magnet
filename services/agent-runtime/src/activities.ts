@@ -28,6 +28,8 @@ import { threadTurnActivities } from './thread-turn.js';
 import type { ThreadTurnActivities } from './thread-turn.js';
 import { subAgentActivities } from './sub-agent-activities.js';
 import type { ModelRouter, SubAgentLimits } from './sub-agent.js';
+import { questionActivities } from './question-answer.js';
+import type { QuestionActivities } from './question-answer.js';
 import { taskCancelActivities } from './task-cancel-record.js';
 import type { TaskCancelActivities } from './task-cancel-record.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
@@ -267,20 +269,26 @@ function setTaskStatusActivity(deps: RuntimeActivityDeps): RuntimeActivities['se
   };
 }
 
+/** Everything the runtime serves on its task queue (the delivery activities are added in runtime.ts). */
+type ServedActivities = RuntimeActivities &
+  ThreadTurnActivities &
+  TaskCancelActivities &
+  QuestionActivities &
+  PlanRunActivities;
+
 /**
  * Create the activities served on the agent-runtime task queue.
  * @param deps - pool, memory, agent and tool-catalog clients, optional id generator.
  * @returns the activity implementations.
  */
-export function createRuntimeActivities(
-  deps: RuntimeActivityDeps,
-): RuntimeActivities & ThreadTurnActivities & TaskCancelActivities & PlanRunActivities {
+export function createRuntimeActivities(deps: RuntimeActivityDeps): ServedActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
   warnDisabledTools(deps);
   return {
     ...delegationActivities({ messaging, getAgent: (r) => deps.agents.getAgent(r) }),
     ...threadTurnActivities(deps),
     ...taskCancelActivities(deps),
+    ...questionActivities(deps),
     ...subAgentActivities(deps, messaging),
     ...planRunActivities(deps),
     sendAgentMessage:
