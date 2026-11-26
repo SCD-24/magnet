@@ -38,9 +38,6 @@ import type pg from 'pg';
 export const ROUTINE_ACTIONS_PATH = '/v1/routine-actions';
 /** A decision older than this (seconds) may not be executed for the first time. */
 export const FIRST_EXECUTION_MAX_AGE_SECONDS = 900;
-/** Tool error of create and resume from a routine run: a routine may not spawn routines. */
-export const ROUTINES_UNATTENDED_TEXT =
-  'routines_unattended: routines cannot be created or resumed in an unattended run; ask the user in chat';
 /** Tool error when the routine store failed; nothing was changed. */
 export const ROUTINES_FAILED_TEXT =
   'routines_failed: the routine store is unavailable; nothing was changed, try again later';
@@ -71,13 +68,9 @@ const DECISION_SQL = `SELECT user_id, agent_id, task_id, request_id, tool_ref, a
 const CLAIM_SQL = 'SELECT result FROM scheduling.routine_action WHERE decision_id = $1';
 const INSERT_CLAIM_SQL = `INSERT INTO scheduling.routine_action (decision_id, user_id, agent_id, result)
   VALUES ($1, $2, $3, $4::jsonb)`;
-const TASK_SQL = 'SELECT routine_id FROM runtime.task WHERE id = $1';
 
 /** Tool ref of a stored mutation decision; capture 1 is the action. */
 const STORED_TOOL_REF = new RegExp(`^routines@\\d+:(${ROUTINE_MUTATION_ACTIONS.join('|')})$`);
-/** Actions that would start unattended work and so need a user in the loop. */
-const ATTENDED_ONLY: ReadonlySet<RoutineMutationAction> = new Set(['create', 'resume']);
-
 /** Dependencies of the internal routine-actions handler. */
 export interface AgentRoutinesDeps {
   pool: pg.Pool;
@@ -257,28 +250,15 @@ async function hashMatches(row: DecisionRow, r: RoutineActionRequest): Promise<b
   return expected.equals(row.action_hash);
 }
 
-/** True when the task exists and is not itself a routine run. */
-async function attendedTask(c: pg.PoolClient, taskId: string): Promise<boolean> {
-  const found = await c.query<{ routine_id: string | null }>(TASK_SQL, [taskId]);
-  const row = found.rows[0];
-  return row !== undefined && row.routine_id === null;
-}
-
 /**
- * First-execution checks: decision age, Action Hash and, for create/resume, an attended task.
+ * First-execution checks: decision age and Action Hash. Whether an unattended run may take the
+ * action (resume yes, create only with a human's approval) is the Guard's decision (#544).
  * @throws Refusal for the first check that fails.
  */
-async function assertExecutable(
-  c: pg.PoolClient,
-  r: RoutineActionRequest,
-  d: { row: DecisionRow; action: RoutineMutationAction },
-): Promise<void> {
-  if (!d.row.is_fresh) throw new Refusal(HTTP_FORBIDDEN, DECISION_EXPIRED_TEXT, 'expired');
-  if (!(await hashMatches(d.row, r))) {
+async function assertExecutable(r: RoutineActionRequest, row: DecisionRow): Promise<void> {
+  if (!row.is_fresh) throw new Refusal(HTTP_FORBIDDEN, DECISION_EXPIRED_TEXT, 'expired');
+  if (!(await hashMatches(row, r))) {
     throw new Refusal(HTTP_FORBIDDEN, DECISION_INVALID_TEXT, 'hash_mismatch');
-  }
-  if (ATTENDED_ONLY.has(d.action) && !(await attendedTask(c, r.taskId))) {
-    throw new Refusal(HTTP_FORBIDDEN, ROUTINES_UNATTENDED_TEXT, 'routine_run');
   }
 }
 
@@ -296,7 +276,7 @@ async function execute(
   const decision = await loadDecision(c, r);
   const prior = await storedResult(c, r.decisionId);
   if (prior !== undefined) return { ...prior, replay: true, action: decision.action };
-  await assertExecutable(c, r, decision);
+  await assertExecutable(r, decision.row);
   const result = await HANDLERS[decision.action](c, r);
   await c.query(INSERT_CLAIM_SQL, [r.decisionId, r.userId, r.agentId, JSON.stringify(result)]);
   return { result, replay: false, action: decision.action };

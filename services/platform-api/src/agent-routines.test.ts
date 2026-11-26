@@ -20,7 +20,6 @@ import {
   DECISION_INVALID_TEXT,
   FIRST_EXECUTION_MAX_AGE_SECONDS,
   ROUTINES_FAILED_TEXT,
-  ROUTINES_UNATTENDED_TEXT,
   ROUTINE_ACTIONS_PATH,
   createAgentRoutinesHandler,
 } from './agent-routines.js';
@@ -286,19 +285,20 @@ describe('decision re-check', () => {
     expectNothingRan();
   });
 
-  it.each(['create', 'resume'] as const)('refuses %s from a routine-run task', async (action) => {
-    const r = await allowed(action, action === 'create' ? NEW_ROUTINE : { routine_id: ulid() });
-    db.task = ulid();
-    expect(await post(r)).toEqual(refusedWith(ROUTINES_UNATTENDED_TEXT));
-    expectNothingRan();
-  });
-
-  it('refuses create when the task row is not visible', async () => {
-    const r = await allowed('create', NEW_ROUTINE);
-    db.task = undefined;
-    expect(await post(r)).toEqual(refusedWith(ROUTINES_UNATTENDED_TEXT));
-    expectNothingRan();
-  });
+  it.each(['create', 'resume'] as const)(
+    'executes %s of a routine-run task: the Guard already decided (#544)',
+    async (action) => {
+      const args = action === 'create' ? NEW_ROUTINE : { routine_id: ulid() };
+      const r = await allowed(action, args);
+      db.task = ulid();
+      const routine = storedRoutine(r);
+      vi.mocked(createRoutine).mockResolvedValue(routine);
+      vi.mocked(updateRoutine).mockResolvedValue(routine);
+      expect((await post(r)).status).toBe(HTTP.ok);
+      expect(ran(CLAIM_INSERT)).toBe(true);
+      expect(ran('FROM runtime.task')).toBe(false);
+    },
+  );
 
   it('lets a routine run pause its routine without a task check', async () => {
     const r = await allowed('pause', { routine_id: ulid() });

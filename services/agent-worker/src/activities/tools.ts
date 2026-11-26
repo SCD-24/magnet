@@ -13,7 +13,6 @@ import type {
 import { ConnectError } from '@connectrpc/connect';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteResult } from '../computer/client.js';
-import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type WorkerScope } from './worker-tools.js';
 import { controlWaitResult, errorResult, recordedWorkerCall, settle } from './worker-outcome.js';
@@ -164,8 +163,6 @@ async function propose(
   const bad = inputError(tool, call.input);
   if (bad !== undefined) return { result: errorResult(call.toolUseId, bad) };
   const ref = tool.toolRef;
-  const refused = isRoutinesTool(ref) && unattendedRefusal(ctx.unattended === true, tool.action);
-  if (refused) return { result: errorResult(call.toolUseId, refused) };
   const a = { call, tool, requestId };
   const out = await startAndPropose(ctx, a, alreadyStarted);
   if (out === GUARD_UNAVAILABLE) return guardUnavailable(ctx, a);

@@ -64,7 +64,7 @@ After a dispatched or blocked tool call, the Guard appends a `tool.outcome` even
 
 ## Worker-executed tools
 
-The agent worker executes the routines, skills, rooms, secrets, plan and memory tools itself after an ALLOW. For these the Guard decides and records, returns an empty result, mints no Execution Token and dispatches nothing. The plan tool is matched by its exact refs: the 14 `plan@1:<action>` actions (`create`, `show`, `update`, `task`, `verify`, `review`, `record_review`, `finding`, `map`, `checks`, `ship`, `state`, `note`, `decision`) on `internal:plan`. Another version, another action or another destination is `destination_invalid`. A read (`plan_read`) and a reversible write (`plan_write`) of an accepted plan action skip the judge.
+The agent worker executes the routines, skills, rooms, secrets, plan and memory tools itself after an ALLOW. In an unattended run (a routine's task) `routines@:create` is a built-in always-ask (`always_ask_unattended_routine_create`): it asks a human and is never silently allowed (a skip-all counts it approved; a proactive task is blocked); `resume`, `pause` and `update` follow the ordinary stages (#544). For these the Guard decides and records, returns an empty result, mints no Execution Token and dispatches nothing. The plan tool is matched by its exact refs: the 14 `plan@1:<action>` actions (`create`, `show`, `update`, `task`, `verify`, `review`, `record_review`, `finding`, `map`, `checks`, `ship`, `state`, `note`, `decision`) on `internal:plan`. Another version, another action or another destination is `destination_invalid`. A read (`plan_read`) and a reversible write (`plan_write`) of an accepted plan action skip the judge.
 
 ## Taint in enforce
 

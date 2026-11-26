@@ -2,11 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Outcome } from '@magnet/guard-proto';
 import type { AgentTool, RoutineActionRequest } from '@magnet/runtime-contracts';
 import { fakePool } from '@magnet/db/testing';
-import {
-  executeRoutines,
-  ROUTINES_FAILED_TEXT,
-  ROUTINES_UNATTENDED_TEXT,
-} from '../routines/executor.js';
+import { executeRoutines, ROUTINES_FAILED_TEXT } from '../routines/executor.js';
 import type { RoutinesClient } from '../routines/executor.js';
 import { allow, ask, base, decided, harness, textRes, useRes } from './step-harness.js';
 
@@ -35,7 +31,17 @@ const createTool: AgentTool = {
   toolRef: 'routines@1:create',
   action: 'create',
 };
-const input = { ...base, userId: USER, agentId: AGENT, tools: [listTool, createTool] };
+const resumeTool: AgentTool = {
+  ...listTool,
+  modelName: 'routines_resume',
+  toolRef: 'routines@1:resume',
+  action: 'resume',
+};
+const input = {
+  ...base,
+  ...{ userId: USER, agentId: AGENT },
+  tools: [listTool, createTool, resumeTool],
+};
 const gatewayDown = new Error('gateway down');
 const ownerRefusal = { ok: false, text: 'not_found: routine not found' } as const;
 const ownerTimeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
@@ -123,16 +129,32 @@ describe('routines tool execution after the Guard decides', () => {
     const roundTwoFailure = (h: ReturnType<typeof harness>, unattended = false) =>
       h.acts.runAgentStep({ ...input, unattended }).catch((e: unknown) => e);
 
-    it('refuses an unattended create before the Guard and stays retryable', async () => {
-      const h = harness([useRes('routines_create'), gatewayDown], [allow('')]);
-      const err = await roundTwoFailure(h, true);
-      expect(h.proposed).toHaveLength(0);
+    it('proposes an unattended create to the Guard and executes nothing on its ASK (#544)', async () => {
+      const h = harness([useRes('routines_create'), textRes('done')], [ask('ap1')]);
+      const res = await h.acts.runAgentStep({ ...input, unattended: true });
+      expect(h.proposed).toHaveLength(1);
+      expect(h.proposed[0]).toMatchObject({ toolRef: createTool.toolRef, unattended: true });
       expect(execute).not.toHaveBeenCalled();
-      expect(h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value).toMatchObject({
-        isError: true,
-        content: ROUTINES_UNATTENDED_TEXT,
-      });
-      expect(err).not.toMatchObject({ type: 'ToolStepFailedAfterExecution' });
+      expect(res).toMatchObject({ kind: 'awaiting_approval', approvalIds: ['ap1'] });
+    });
+
+    it('executes an unattended create the Guard ALLOWed after a human approved it (#544)', async () => {
+      execute.mockResolvedValueOnce({ ok: true, result: { routine: { id: 'r1' } } });
+      const h = harness([useRes('routines_create'), textRes('done')], [allow('')]);
+      await h.acts.runAgentStep({ ...input, unattended: true });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0]?.[0]).toMatchObject({ action: 'create', unattended: true });
+      expect(toolResult(h)).toMatchObject({ isError: false });
+    });
+
+    it('lets an unattended run resume an existing routine through the Guard (#544)', async () => {
+      execute.mockResolvedValueOnce({ ok: true, result: { routine: { id: 'r1', enabled: true } } });
+      const h = harness([useRes('routines_resume'), textRes('done')], [allow('')]);
+      await h.acts.runAgentStep({ ...input, unattended: true });
+      expect(h.proposed[0]).toMatchObject({ toolRef: resumeTool.toolRef, unattended: true });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0]?.[0]).toMatchObject({ action: 'resume', unattended: true });
+      expect(toolResult(h)).toMatchObject({ isError: false });
     });
 
     it('stays retryable when the routines call fails without a committed change', async () => {

@@ -92,8 +92,8 @@ export const INSTALL_ONLY_FACT_START = 'System packages can only be installed';
 /**
  * Actions the Guard refuses in an unattended run, each with how the unattended block names it:
  * write-irreversible ones (policy-guard eval/hard.rs `unattended`), skills propose
- * (eval/skills_propose.rs), routine create and resume (worker routines/executor.ts). Routine
- * actions share one item, said once.
+ * (eval/skills_propose.rs). A routine create is not here: in an unattended run it asks a human
+ * (eval/builtin.rs `always_ask_unattended_routine_create`, #544) and resume is allowed.
  */
 export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[] = [
   ['computer', 'install_packages', 'install_packages'],
@@ -104,8 +104,6 @@ export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[]
   ],
   ['computer', 'exec_root', 'exec_root'],
   ['files', 'delete', 'deleting files'],
-  ['routines', 'create', 'creating, resuming or deleting routines'],
-  ['routines', 'resume', 'creating, resuming or deleting routines'],
-  ['routines', 'delete', 'creating, resuming or deleting routines'],
+  ['routines', 'delete', 'deleting routines'],
   ['skills', 'propose', 'proposing skills'],
 ];

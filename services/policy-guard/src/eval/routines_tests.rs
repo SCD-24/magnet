@@ -14,6 +14,8 @@ struct RoutinesCase {
     risk: RiskClass,
     taint: Vec<String>,
     unattended: bool,
+    approved: bool,
+    mode: AgentMode,
 }
 
 impl RoutinesCase {
@@ -25,6 +27,8 @@ impl RoutinesCase {
             risk,
             taint: vec![],
             unattended: false,
+            approved: false,
+            mode: AgentMode::Normal,
         }
     }
 
@@ -33,7 +37,7 @@ impl RoutinesCase {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: serde_json::Value::Null,
-            actions: Some(crate::eval::every_test_actions()),
+            actions: Some([crate::eval::every_test_actions(), routine_actions()].concat()),
         };
         let ctx = EvalCtx {
             agent_id: "AGENT",
@@ -43,20 +47,25 @@ impl RoutinesCase {
             arguments: &args,
             taint: &self.taint,
             justification: "",
-            mode: AgentMode::Normal,
+            mode: self.mode,
             risk: self.risk,
             allowed_domains: &self.domains,
             credential_handle: "",
             destination_arg: "",
             grant: Some(&g),
             rules: &[],
-            approved: false,
+            approved: self.approved,
             control_held_by_user: false,
             unattended: self.unattended,
             restart: None,
         };
         evaluate(&ctx, judge)
     }
+}
+
+/// The routines tool's actions the shared test grant does not list.
+fn routine_actions() -> Vec<String> {
+    ["update", "pause", "resume"].map(str::to_string).to_vec()
 }
 
 #[test]
@@ -119,5 +128,72 @@ fn list_skips_the_judge() {
         let d = c.eval(judge);
         assert_eq!(d.outcome, Outcome::Allow, "{judge:?}");
         assert_eq!(d.reason, "routines_read", "{judge:?}");
+    }
+}
+
+/// #544: an unattended run may not create a routine unless a human says yes.
+#[test]
+fn an_unattended_create_asks_a_human_and_is_not_silently_allowed() {
+    for tool_ref in ["routines@1:create", "routines@2:create"] {
+        let mut c = RoutinesCase::new(tool_ref, RiskClass::WriteReversible);
+        c.unattended = true;
+        for judge in [
+            JudgeResult::Allow,
+            JudgeResult::Ask,
+            JudgeResult::Unavailable,
+        ] {
+            let d = c.eval(judge);
+            assert_eq!(
+                (d.outcome, d.stage.as_str(), d.reason.as_str()),
+                (
+                    Outcome::Ask,
+                    "always_ask",
+                    "always_ask_unattended_routine_create"
+                ),
+                "{tool_ref} {judge:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_approved_unattended_create_is_allowed() {
+    let mut c = RoutinesCase::new("routines@1:create", RiskClass::WriteReversible);
+    (c.unattended, c.approved) = (true, true);
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!(d.outcome, Outcome::Allow, "{d:?}");
+}
+
+#[test]
+fn an_unattended_proactive_create_is_blocked_never_asked() {
+    let mut c = RoutinesCase::new("routines@1:create", RiskClass::WriteReversible);
+    (c.unattended, c.mode) = (true, AgentMode::Proactive);
+    for approved in [false, true] {
+        c.approved = approved;
+        assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Block);
+    }
+}
+
+#[test]
+fn an_attended_create_does_not_take_the_unattended_always_ask() {
+    let c = RoutinesCase::new("routines@1:create", RiskClass::WriteReversible);
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!((d.outcome, d.stage.as_str()), (Outcome::Allow, "grant"));
+}
+
+/// #544: resuming a routine that was enabled before is allowed with no human present; so are the
+/// other reversible actions. Only create asks.
+#[test]
+fn an_unattended_resume_is_allowed() {
+    for tool_ref in ["routines@1:resume", "routines@1:pause", "routines@1:update"] {
+        let mut c = RoutinesCase::new(tool_ref, RiskClass::WriteReversible);
+        c.unattended = true;
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(
+            (d.outcome, d.stage.as_str()),
+            (Outcome::Allow, "grant"),
+            "{tool_ref}"
+        );
+        assert_eq!(d.reason, "grant_allow", "{tool_ref}");
     }
 }

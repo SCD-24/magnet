@@ -16,9 +16,6 @@ export type { RoutinesClient } from './client.js';
 
 /** Tool ref prefix of the first-party `routines` tool. */
 export const ROUTINES_TOOL_PREFIX = 'routines@';
-/** Tool error of create and resume in an unattended run: a routine may not spawn routines. */
-export const ROUTINES_UNATTENDED_TEXT =
-  'routines_unattended: routines cannot be created or resumed in an unattended run; ask the user in chat';
 /** Tool error when the routine store could not be reached or failed; nothing was changed. */
 export const ROUTINES_FAILED_TEXT =
   'routines_failed: the routine store is unavailable; nothing was changed, try again later';
@@ -31,17 +28,6 @@ const ROUTINES_ROLE_SQL = 'SET LOCAL ROLE agent_worker_routines';
 const LIST_ACTION = 'list';
 /** Actions platform-api executes. */
 const MUTATIONS: ReadonlySet<string> = new Set(ROUTINE_MUTATION_ACTIONS);
-/** Actions that would start unattended work and so need a user in the loop. */
-const ATTENDED_ONLY = new Set(['create', 'resume']);
-
-/**
- * The tool error for an action an unattended run may not take, or undefined. Checked before the
- * Guard is asked, so a refused call is neither proposed nor counted as executed.
- */
-export function unattendedRefusal(unattended: boolean, action: string): string | undefined {
-  return unattended && ATTENDED_ONLY.has(action) ? ROUTINES_UNATTENDED_TEXT : undefined;
-}
-
 /** What the routines tool needs from the step besides the call. */
 export interface RoutinesScope {
   /** User-context pool; the worker reads routines on it. */
@@ -144,8 +130,6 @@ function failed(call: RoutinesCall, err: unknown): RoutinesOutcome {
 export async function executeRoutines(call: RoutinesCall): Promise<RoutinesOutcome> {
   const isList = call.action === LIST_ACTION;
   if (!isList && !MUTATIONS.has(call.action)) return { ok: false, text: UNKNOWN_ACTION_TEXT };
-  const refusal = unattendedRefusal(call.unattended, call.action);
-  if (refusal !== undefined) return { ok: false, text: refusal };
   try {
     return await (isList ? list(call) : mutate(call));
   } catch (err) {

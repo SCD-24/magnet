@@ -18,7 +18,6 @@ import {
   DECISION_EXPIRED_TEXT,
   DECISION_INVALID_TEXT,
   FIRST_EXECUTION_MAX_AGE_SECONDS,
-  ROUTINES_UNATTENDED_TEXT,
   ROUTINE_ACTIONS_PATH,
   createAgentRoutinesHandler,
 } from './agent-routines.js';
@@ -243,14 +242,14 @@ describe.skipIf(databaseUrl === undefined)(
       expect(await s.claim(req.decisionId)).toBeUndefined();
     });
 
-    it('refuses create and resume from a routine run, and still pauses', async () => {
+    it('executes create, pause and resume from a routine run: the Guard decided (#544)', async () => {
       const s = await seed();
-      const id = routineOf(await s.run('create', NEW_ROUTINE)).id;
-      const unattended = refused(HTTP_FORBIDDEN, ROUTINES_UNATTENDED_TEXT);
       const routineRun = { routineRun: true };
-      expect(await s.run('create', NEW_ROUTINE, routineRun)).toEqual(unattended);
-      expect(await s.run('resume', { routine_id: id }, routineRun)).toEqual(unattended);
+      const id = routineOf(await s.run('create', NEW_ROUTINE, routineRun)).id;
       expect(routineOf(await s.run('pause', { routine_id: id }, routineRun)).enabled).toBe(false);
+      expect(await s.row(id)).toMatchObject({ enabled: false });
+      expect(routineOf(await s.run('resume', { routine_id: id }, routineRun)).enabled).toBe(true);
+      expect(await s.row(id)).toMatchObject({ enabled: true });
       expect(await s.count(s.a)).toBe(1);
     });
 

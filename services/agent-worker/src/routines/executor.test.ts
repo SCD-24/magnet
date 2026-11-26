@@ -9,12 +9,7 @@ import { ROUTINE_MUTATION_ACTIONS } from '@magnet/runtime-contracts';
 import type { RoutineActionRequest, RoutineActionResponse } from '@magnet/runtime-contracts';
 import { createRoutinesClient, ROUTINE_ACTION_PATH, ROUTINES_API_TIMEOUT_MS } from './client.js';
 import type { RoutinesClient } from './client.js';
-import {
-  executeRoutines,
-  ROUTINES_FAILED_TEXT,
-  ROUTINES_NOT_CONFIGURED_TEXT,
-  ROUTINES_UNATTENDED_TEXT,
-} from './executor.js';
+import { executeRoutines, ROUTINES_FAILED_TEXT, ROUTINES_NOT_CONFIGURED_TEXT } from './executor.js';
 import type { RoutinesCall } from './executor.js';
 
 const USER = '01HZY000000000000000000AB1';
@@ -109,16 +104,17 @@ describe('executeRoutines mutations through platform-api', () => {
     });
   });
 
-  it('refuses create and resume in an unattended run before asking the owner', async () => {
+  it('sends create, resume and pause of an unattended run to the owner: the Guard decided (#544)', async () => {
     const owner = fakeOwner(() => Promise.resolve({ ok: true, result: {} }));
-    const refused = { ok: false, text: ROUTINES_UNATTENDED_TEXT };
-    for (const action of ['create', 'resume']) {
+    for (const action of ['create', 'resume', 'pause']) {
       const { routinesCall } = call(action, { client: owner.client, unattended: true });
-      expect(await executeRoutines(routinesCall)).toEqual(refused);
+      expect(await executeRoutines(routinesCall)).toEqual({ ok: true, result: {} });
     }
-    expect(owner.sent).toEqual([]);
-    const { routinesCall } = call('pause', { client: owner.client, unattended: true });
-    expect(await executeRoutines(routinesCall)).toEqual({ ok: true, result: {} });
+    expect(owner.sent.map((r) => r.toolRef)).toEqual([
+      'routines@1:create',
+      'routines@1:resume',
+      'routines@1:pause',
+    ]);
   });
 
   it('rejects an unknown action without asking the owner', async () => {

@@ -4,6 +4,7 @@
 
 use super::hard;
 use super::mcp::is_mcp_tool;
+use super::tool_ref::parse_tool_ref;
 use super::{
     AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_HARD,
     STAGE_MODE,
@@ -27,6 +28,9 @@ const REASON_UNATTENDED_LOGIN_READ: &str = "unattended_login_read";
 
 /// Reason code of a built-in always-ask ASK.
 const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
+
+/// Reason code of the always-ask ASK on a routine create in an unattended run (#544).
+pub const REASON_ALWAYS_ASK_ROUTINE_CREATE: &str = "always_ask_unattended_routine_create";
 
 /// Reason code of the always-ask ASK on an irreversible or spending MCP tool call.
 const REASON_ALWAYS_ASK_CONNECTOR: &str = "always_ask_connector";
@@ -65,10 +69,21 @@ pub(crate) fn is_login_read_page(tool_ref: &str, arguments: &Value) -> bool {
             .is_some_and(|v| v.as_bool() != Some(false))
 }
 
+/// Whether `tool_ref` is the routines tool's `create` action, at any version.
+pub(crate) fn is_routine_create(tool_ref: &str) -> bool {
+    parse_tool_ref(tool_ref)
+        .is_some_and(|(tool_id, _version, action)| tool_id == "routines" && action == "create")
+}
+
 /// The reason code of the built-in always-ask `ctx` hits, if any, besides a desktop program start.
 fn builtin_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     if is_install_packages(ctx.tool_ref) {
         return Some(REASON_ALWAYS_ASK_BUILTIN);
+    }
+    // A routine is future unattended work: nobody present may create one without a human's yes.
+    // Resume of an existing routine is not an always-ask: the user enabled it before.
+    if ctx.unattended && is_routine_create(ctx.tool_ref) {
+        return Some(REASON_ALWAYS_ASK_ROUTINE_CREATE);
     }
     let irreversible = matches!(ctx.risk, RiskClass::WriteIrreversible | RiskClass::Spend);
     (is_mcp_tool(ctx.tool_ref) && irreversible).then_some(REASON_ALWAYS_ASK_CONNECTOR)
