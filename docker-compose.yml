@@ -350,7 +350,7 @@ services:
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
     image: hashicorp/vault:2.2.2
-    # Root: it writes the root-owned vault-init-data volume (unseal key and initial root token).
+    # Root: it writes the root-owned vault-init-data volume (the unseal key; the root token is never stored, #1020).
     user: '0:0'
     entrypoint: ['/bin/sh', '/vault/init.sh']
     environment:

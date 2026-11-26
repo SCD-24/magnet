@@ -56,15 +56,42 @@ case "$1" in
       init)
         [ -f "$d/initialized" ] && { echo "already initialized" >&2; exit 2; }
         touch "$d/initialized" "$d/unsealed"
+        echo "${ROOT}" >> "$d/roots"
         printf 'Unseal Key 1: ${KEY}\\n\\nInitial Root Token: ${ROOT}\\n\\nVault initialized with 1 key shares.\\n'
         exit 0 ;;
       unseal)
         [ "$3" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
         touch "$d/unsealed"; exit 0 ;;
+      generate-root)
+        # Stand-in for the OTP flow: -generate-otp, -init -otp=, -nonce= with the key on stdin, -decode=-.
+        [ -f "$d/unsealed" ] || { echo "Vault is sealed" >&2; exit 2; }
+        [ -f "$d/genroot-fails" ] && { echo "generate-root failed" >&2; exit 2; }
+        shift 2; nonce=""; otp=""; mode=update
+        for a in "$@"; do case "$a" in
+          -cancel) rm -f "$d/gen-nonce"; exit 0 ;;
+          -generate-otp) echo "fake-otp-0123456789"; exit 0 ;;
+          -init) mode=init ;;
+          -otp=*) otp="\${a#-otp=}" ;;
+          -nonce=*) nonce="\${a#-nonce=}" ;;
+          -decode=-) mode=decode ;;
+        esac; done
+        case "$mode" in
+          init) echo "fake-nonce-1" > "$d/gen-nonce"; echo "$otp" > "$d/gen-otp"
+            printf '{\\n  "nonce": "fake-nonce-1",\\n  "started": true\\n}\\n'; exit 0 ;;
+          update)
+            [ "$nonce" = "$(cat "$d/gen-nonce" 2>/dev/null)" ] || { echo "bad nonce" >&2; exit 2; }
+            [ "$(cat)" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
+            n=$(cat "$d/gen-count" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$d/gen-count"
+            echo "hvs.generated-$n" >> "$d/roots"
+            printf '{\\n  "complete": true,\\n  "encoded_token": "enc-hvs.generated-%s"\\n}\\n' "$n"; exit 0 ;;
+          decode)
+            [ "$otp" = "$(cat "$d/gen-otp" 2>/dev/null)" ] || { echo "bad otp" >&2; exit 2; }
+            t="$(cat)"; echo "\${t#enc-}"; exit 0 ;;
+        esac ;;
     esac ;;
 esac
-# Everything below needs the root token and an unsealed Vault.
-[ "$VAULT_TOKEN" = "${ROOT}" ] || { echo "permission denied" >&2; exit 2; }
+# Everything below needs a valid root token and an unsealed Vault.
+grep -qx "$VAULT_TOKEN" "$d/roots" 2>/dev/null || { echo "permission denied" >&2; exit 2; }
 [ -f "$d/unsealed" ] || { echo "Vault is sealed" >&2; exit 2; }
 case "$1 $2" in
   "secrets list")
@@ -74,6 +101,7 @@ case "$1 $2" in
     [ -s "$4" ] || { echo "no policy file" >&2; exit 2; }
     cp "$4" "$d/policy.$3" ;;
   "token lookup")
+    [ $# -eq 2 ] && exit 0
     for a in "$@"; do id="$a"; done
     grep -qx "$id" "$d/tokens" 2>/dev/null || exit 2
     case " $* " in *" -format=json "*)
@@ -83,6 +111,10 @@ case "$1 $2" in
       printf '{\\n  "data": {\\n    "id": "%s",\\n    "identity_policies": [%s],\\n    "policies": [\\n      %s\\n    ]\\n  }\\n}\\n' "$id" "$ids" "$pols" ;;
     esac ;;
   "token revoke")
+    if [ "$3" = "-self" ]; then
+      [ -f "$d/self-revoke-fails" ] && { echo "revoke failed" >&2; exit 2; }
+      grep -vx "$VAULT_TOKEN" "$d/roots" > "$d/roots.new" || true; mv "$d/roots.new" "$d/roots"; exit 0
+    fi
     [ -f "$d/revoke-fails" ] && { echo "revoke failed" >&2; exit 2; }
     grep -vx "$3" "$d/tokens" > "$d/tokens.new" || true
     mv "$d/tokens.new" "$d/tokens"; rm -f "$d/pol.$3" ;;
@@ -109,10 +141,13 @@ const run = (script: string, extra: Record<string, string> = {}) =>
     encoding: 'utf8',
     timeout: 20_000,
   });
-const calls = (): string[] => {
+const rawCalls = (): string[] => {
   const file = join(state, 'calls.log');
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 };
+// Every run ends by revoking its own root token (#1020); the tests about service tokens ignore that call.
+const SELF_REVOKE = 'token revoke -self';
+const calls = (): string[] => rawCalls().filter((c) => c !== SELF_REVOKE);
 
 beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'vault-init-'));
@@ -150,7 +185,8 @@ describe('infra/vault/init.sh', () => {
     const res = run(INIT);
     expect(res.status, res.stderr).toBe(0);
     expect(readFileSync(join(initDir, 'unseal-key'), 'utf8').trim()).toBe(KEY);
-    expect(readFileSync(join(initDir, 'root-token'), 'utf8').trim()).toBe(ROOT);
+    expect(existsSync(join(initDir, 'root-token'))).toBe(false);
+    expect(readFileSync(join(state, 'roots'), 'utf8').trim()).toBe('');
     expect(existsSync(join(state, 'kv'))).toBe(true);
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual(ALL_TOKENS);
     expect(readFileSync(join(state, 'policy.magnet-services'), 'utf8')).toBe(
@@ -315,7 +351,6 @@ describe('infra/vault/init.sh', () => {
   });
 
   it('refuses to use the Vault initial root token as the services token, changing nothing', () => {
-    expect(run(INIT).status).toBe(0);
     const before = calls().length;
     const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: ROOT });
     expect(res.status).toBe(1);
@@ -351,6 +386,109 @@ describe('infra/vault/init.sh', () => {
     const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: '' });
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain('VAULT_DEV_ROOT_TOKEN');
+  });
+
+  describe('no root token at rest (#1020)', () => {
+    const roots = (): string[] =>
+      readFileSync(join(state, 'roots'), 'utf8').split('\n').filter(Boolean);
+    const rootRevokes = (): number => rawCalls().filter((c) => c === SELF_REVOKE).length;
+
+    it('first run: never writes the initial root token, and revokes it on exit', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(existsSync(join(initDir, 'root-token'))).toBe(false);
+      for (const f of ['unseal-key']) {
+        expect(readFileSync(join(initDir, f), 'utf8')).not.toContain(ROOT);
+      }
+      expect(roots()).toEqual([]);
+      expect(rootRevokes()).toBe(1);
+    });
+
+    it('later runs: make a root token from the unseal key, use it, and revoke it again', () => {
+      expect(run(INIT).status).toBe(0);
+      rmSync(join(state, 'unsealed')); // restart
+      const before = rawCalls().length;
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      const after = rawCalls().slice(before);
+      expect(after.some((c) => c.startsWith('operator generate-root -init'))).toBe(true);
+      expect(after.filter((c) => c === SELF_REVOKE)).toHaveLength(1);
+      expect(after.indexOf(SELF_REVOKE)).toBe(after.length - 1);
+      expect(roots()).toEqual([]);
+      expect(existsSync(join(initDir, 'root-token'))).toBe(false);
+      // the generated token did the work: the policy write needed it
+      expect(after.some((c) => c.startsWith('policy write magnet-services '))).toBe(true);
+    });
+
+    it('the unseal key is passed on stdin, never as an argument', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(run(INIT).status).toBe(0);
+      expect(rawCalls().some((c) => c.includes(KEY))).toBe(false);
+    });
+
+    it('upgrade: uses a stored root-token file once, then revokes it and deletes the file', () => {
+      expect(run(INIT).status).toBe(0);
+      // an install from before #1020: the initial root token is valid and stored
+      mkdirSync(initDir, { recursive: true });
+      writeFileSync(join(state, 'roots'), `${ROOT}\n`);
+      writeFileSync(join(initDir, 'root-token'), `${ROOT}\n`);
+      const before = rawCalls().length;
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      const after = rawCalls().slice(before);
+      expect(after.some((c) => c.startsWith('operator generate-root'))).toBe(false);
+      expect(after.filter((c) => c === SELF_REVOKE)).toHaveLength(1);
+      expect(existsSync(join(initDir, 'root-token'))).toBe(false);
+      expect(roots()).toEqual([]);
+    });
+
+    it('upgrade: a stored token that no longer works is deleted and replaced from the unseal key', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(join(initDir, 'root-token'), 'hvs.long-revoked\n');
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      expect(existsSync(join(initDir, 'root-token'))).toBe(false);
+      expect(roots()).toEqual([]);
+    });
+
+    it('revokes the run root token even when the run fails half-way', () => {
+      expect(run(INIT).status).toBe(0);
+      const res = run(INIT, { VAULT_POLICY_FILE: join(work, 'nope.hcl') });
+      expect(res.status).toBe(1);
+      expect(roots()).toEqual([]);
+      expect(rawCalls().filter((c) => c === SELF_REVOKE)).toHaveLength(2);
+    });
+
+    it('fails (non-zero) and says so when the root token cannot be revoked', () => {
+      writeFileSync(join(state, 'self-revoke-fails'), '');
+      const res = run(INIT);
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('could not revoke the root token');
+    });
+
+    it('fails clearly when no root token can be generated, and changes nothing', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(join(state, 'genroot-fails'), '');
+      const before = rawCalls().length;
+      const res = run(INIT);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('could not generate a root token');
+      const after = rawCalls().slice(before);
+      expect(after.some((c) => c.startsWith('token create') || c.startsWith('policy write'))).toBe(
+        false,
+      );
+    });
+
+    it('does not leave a half-done root generation behind: cancels before it starts one', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(run(INIT).status).toBe(0);
+      const log = rawCalls();
+      const cancel = log.lastIndexOf('operator generate-root -cancel');
+      const init = log.findIndex(
+        (c, i) => i > cancel && c.startsWith('operator generate-root -init'),
+      );
+      expect(cancel).toBeGreaterThanOrEqual(0);
+      expect(init).toBeGreaterThan(cancel);
+    });
   });
 
   describe('per-service tokens (#819, ADR 0002)', () => {
@@ -416,7 +554,7 @@ describe('infra/vault/init.sh', () => {
     it.each(SERVICE_TOKENS.map(([name]) => [name]))(
       'refuses %s equal to the Vault initial root token, changing no token',
       (name) => {
-        expect(run(INIT).status).toBe(0);
+        // Fresh Vault: the initial root token is ROOT; the run must refuse before changing any token.
         const before = calls().length;
         const res = run(INIT, { [name]: ROOT });
         expect(res.status).toBe(1);
@@ -425,6 +563,7 @@ describe('infra/vault/init.sh', () => {
         expect(after.some((c) => c.startsWith('token') && !c.startsWith('token lookup'))).toBe(
           false,
         );
+        expect(readFileSync(join(state, 'roots'), 'utf8').trim()).toBe('');
       },
     );
 
@@ -624,7 +763,7 @@ describe('infra/vault/volume-init.sh and the non-root Vault (#819)', () => {
     expect(calls().filter((c) => c.startsWith('chown'))).toHaveLength(1);
     expect(statSync(keyFile).mode & 0o777).toBe(0o400);
     expect(statSync(initDir).mode & 0o777).toBe(0o711);
-    expect(statSync(join(initDir, 'root-token')).mode & 0o077).toBe(0);
+    expect(existsSync(join(initDir, 'root-token'))).toBe(false);
     // An existing install (key file written by an older root-only run) is fixed on the next up.
     chmodSync(keyFile, 0o600);
     expect(run(INIT, owner).status).toBe(0);

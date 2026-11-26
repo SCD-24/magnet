@@ -1,8 +1,15 @@
 #!/bin/sh
 # DEV-ONLY: idempotently prepare the persistent dev Vault (compose one-shot `vault-init`).
 #
-#   1. Initialise Vault (1 key share) if it is not initialised yet and save the unseal key and the
-#      initial root token on the `vault-init-data` volume (read by infra/vault/entrypoint.sh).
+#   1. Initialise Vault (1 key share) if it is not initialised yet and save the unseal key on the
+#      `vault-init-data` volume (read by infra/vault/entrypoint.sh). The initial root token is NOT
+#      saved (#1020): it is used in memory for this run and revoked when the script exits. Later
+#      runs get a short-lived root token from the unseal key (`vault operator generate-root`) and
+#      revoke it on exit too, so no root token is on disk or valid between runs. An install from
+#      before #1020 has a $VAULT_INIT_DIR/root-token file: it is used once, then revoked and deleted.
+#      Limit: the unseal key still sits on the same volume, so anyone with root on the host can
+#      generate a root token the same way. This keeps a copy of the volume's root-token file or
+#      a leaked token from being a standing credential; it does not defend against host root.
 #   2. Make sure Vault is unsealed.
 #   3. Enable the KV v2 engine at `secret/` (where platform-api stores provider keys).
 #   4. Write the `magnet-services` policy (infra/vault/magnet-services.hcl: only secret/*/users/*,
@@ -22,7 +29,7 @@
 #      $VAULT_EGRESS_PROXY_TOKEN exist with exactly their own policy (plus default), with the same
 #      revoke-and-recreate rule. The four token ids must all differ and none may be the root token.
 #   Also hands the unseal key file to $VAULT_UNSEAL_FILE_OWNER (compose: the non-root `vault` user
-#   that runs the server and must read it) with mode 0400. The root token file stays root-only.
+#   that runs the server and must read it) with mode 0400.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
 # The services token's lifetime is VAULT_SERVICES_TOKEN_TTL (default 87600h, the previous fixed value;
 # digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
@@ -41,6 +48,7 @@ dir="${VAULT_INIT_DIR:-/vault/init}"
 tries="${VAULT_INIT_TRIES:-60}"
 pause="${VAULT_INIT_SLEEP:-2}"
 key_file="$dir/unseal-key"
+# Only an install from before #1020 has this file; it is revoked and removed below.
 token_file="$dir/root-token"
 policy_file="${VAULT_POLICY_FILE:-/vault/magnet-services.hcl}"
 policy_dir="${VAULT_POLICY_DIR:-/vault/policies}"
@@ -99,9 +107,46 @@ while [ "$(status_code)" -eq 1 ]; do
   sleep "$pause"
 done
 
+# The root token of this run, if any. Revoked by the EXIT trap, so it is gone however the script ends.
+root_token=""
+
+# revoke_root: revoke this run's root token and remove the legacy root-token file. A failed revoke
+# fails the script: a root token that stays valid is the thing this step exists to prevent.
+revoke_root() {
+  rc=$?
+  trap - EXIT
+  if [ -n "$root_token" ]; then
+    if VAULT_TOKEN="$root_token" vault token revoke -self >/dev/null 2>&1; then
+      rm -f "$token_file"
+    else
+      echo "vault-init: could not revoke the root token used by this run; revoke it by hand" >&2
+      [ "$rc" -ne 0 ] || rc=1
+    fi
+  fi
+  exit "$rc"
+}
+trap revoke_root EXIT
+# A signal (compose stop) must also end in the EXIT trap; plain sh does not run it for a killed script.
+trap 'exit 143' HUP INT TERM
+
+# new_root_token: print a fresh root token made from the unseal key (the documented
+# `vault operator generate-root` flow, driven with -otp and stdin so nothing prompts). The unseal key
+# goes in on stdin; the OTP and nonce are useless without the key. A half-done generation is cancelled first.
+new_root_token() {
+  vault operator generate-root -cancel >/dev/null 2>&1 || true
+  otp="$(vault operator generate-root -generate-otp)" || return 1
+  start="$(vault operator generate-root -init -otp="$otp" -format=json)" || return 1
+  nonce="$(printf '%s' "$start" | tr -d ' \t\r\n' | sed -n 's/.*"nonce":"\([^"]*\)".*/\1/p')"
+  [ -n "$nonce" ] || return 1
+  done_json="$(vault operator generate-root -nonce="$nonce" -format=json - <"$key_file")" || return 1
+  encoded="$(printf '%s' "$done_json" | tr -d ' \t\r\n' | sed -n 's/.*"encoded_token":"\([^"]*\)".*/\1/p')"
+  [ -n "$encoded" ] || return 1
+  printf '%s\n' "$encoded" | vault operator generate-root -decode=- -otp="$otp"
+}
+
 if vault status -format=json 2>/dev/null | grep -q '"initialized": *true'; then
-  if [ ! -s "$key_file" ] || [ ! -s "$token_file" ]; then
-    echo "vault-init: Vault is initialised but $key_file / $token_file are missing." >&2
+  if [ ! -s "$key_file" ]; then
+    echo "vault-init: Vault is initialised but $key_file is missing." >&2
     echo "vault-init: the vault-init-data volume was lost; run 'docker compose down -v' to reset the dev Vault." >&2
     exit 1
   fi
@@ -116,10 +161,9 @@ else
     echo "vault-init: could not read the unseal key or root token from 'vault operator init'" >&2
     exit 1
   fi
+  # The key goes to disk first; the root token stays in memory and is revoked on exit.
   printf '%s\n' "$unseal_key" >"$key_file.tmp"
-  printf '%s\n' "$root_token" >"$token_file.tmp"
   mv "$key_file.tmp" "$key_file"
-  mv "$token_file.tmp" "$token_file"
 fi
 
 # The server runs as a non-root user and reads the unseal key to auto-unseal; an install from before
@@ -146,7 +190,25 @@ while [ "$(status_code)" -ne 0 ]; do
   sleep "$pause"
 done
 
-VAULT_TOKEN="$(cat "$token_file")"
+if [ -z "$root_token" ] && [ -s "$token_file" ]; then
+  # Install from before #1020: use the stored token once; the EXIT trap revokes it and deletes the file.
+  # A token that no longer works (revoked by hand) is replaced from the unseal key instead.
+  root_token="$(cat "$token_file")"
+  if ! VAULT_TOKEN="$root_token" vault token lookup >/dev/null 2>&1; then
+    echo "vault-init: the stored root token no longer works; deleting it"
+    rm -f "$token_file"
+    root_token=""
+  fi
+fi
+if [ -z "$root_token" ]; then
+  echo "vault-init: making a short-lived root token from the unseal key"
+  root_token="$(new_root_token)" || root_token=""
+  if [ -z "$root_token" ]; then
+    echo "vault-init: could not generate a root token from $key_file" >&2
+    exit 1
+  fi
+fi
+VAULT_TOKEN="$root_token"
 export VAULT_TOKEN
 
 if ! vault secrets list -format=json | grep -q '"secret/"'; then
@@ -159,7 +221,7 @@ fi
 for var in VAULT_DEV_ROOT_TOKEN VAULT_MODEL_GATEWAY_TOKEN VAULT_OAUTH_BROKER_TOKEN VAULT_EGRESS_PROXY_TOKEN; do
   eval "value=\${$var}"
   if [ "$value" = "$VAULT_TOKEN" ]; then
-    echo "vault-init: $var equals the Vault initial root token ($token_file)." >&2
+    echo "vault-init: $var equals the Vault initial root token." >&2
     echo "vault-init: set $var in .env to a different random string; nothing was changed." >&2
     exit 1
   fi

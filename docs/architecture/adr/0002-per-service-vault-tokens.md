@@ -73,7 +73,7 @@ path "secret/data/users/+/hosts/*" { capabilities = ["read"] }
 
 ### Unseal key and root token on `vault-init-data` (the other half of the #819 item)
 
-**Compose:** Compose is declared dev-grade in the README, so this is accepted there. After slice 1, `init.sh` could revoke the initial root token once setup is done and create a new one only when needed (`vault operator generate-root`). That makes a stolen volume worth less. It stays a separate, optional change.
+**Compose:** Compose is declared dev-grade in the README, so this is accepted there. Done in #1020: `init.sh` no longer stores the initial root token. It uses it in memory on the first run, and on later runs makes a short-lived root token from the unseal key (`vault operator generate-root`). It revokes that token when the script exits, however it exits, and deletes a `root-token` file left by an older install after revoking the token in it. **Remaining limit:** the unseal key (one share, threshold 1) stays on the same volume, so anyone with root on the host can still make a root token the same way. This removes a standing credential, not host-root access to Vault. Closing that needs the unseal key off the host (customer key service or manual unseal), which is a separate decision (#1020, decision 2).
 
 **Helm/production:** must not use `infra/vault/init.sh`. Use auto-unseal (cloud KMS) and no stored root token. The tofu Vault module is where that should be checked. I have not reviewed it for this record.
 
