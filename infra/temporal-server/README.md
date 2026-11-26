@@ -22,7 +22,7 @@ authorization block replaced; re-diff it on every Temporal upgrade.
 | `task-scheduler`                | `StartWorkflowExecution`, `DescribeNamespace`                                                                                                                   |
 | `policy-guard`                  | `SignalWorkflowExecution`                                                                                                                                       |
 
-Namespace administration is not reachable on the public frontend for any of the four identities. Temporal's own services (`AuthType` `temporal`, subject `internal`, set by Temporal's internal claim mapper on `internal-frontend`) are allowed everything; `SpiffeMapper` only produces `mtls` claims, so a public client cannot present itself as internal. Slice 2 has to decide which frontend the system worker, admin-tools and the namespace job reach (audit-mode `would-deny` logs show it).
+Namespace administration is not reachable on the public frontend for any of the four identities. Temporal's own services (`AuthType` `temporal`, subject `internal`, set by Temporal's internal claim mapper on `internal-frontend`) are allowed everything; `SpiffeMapper` only produces `mtls` claims, so a public client cannot present itself as internal. The chart enables `internal-frontend` (slice 2), so the system worker, admin-tools and the namespace job use it and never need a grant on the public frontend.
 
 ## Settings (environment of the frontend pods)
 
@@ -35,7 +35,8 @@ Namespace administration is not reachable on the public frontend for any of the 
 ## Rollout
 
 Run `audit` for one release, check the frontend logs show no `Temporal call would be denied` line for the four
-clients, then switch to `enforce`. The image is not wired into the chart yet.
+clients, then switch to `enforce`. The chart (`deploy/helm/magnet`) runs this image in `enforce` mode explicitly and refuses
+`audit` without `temporalAuthz.allowAudit=true`; the kind smoke (`deploy/ci/check-temporal-tls.sh`) checks the denials.
 
 ## Tests
 

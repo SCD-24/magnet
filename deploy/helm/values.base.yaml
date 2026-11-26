@@ -169,6 +169,13 @@ temporalTls:
   allowPlaintext: false
   serverName: ''
 
+# Temporal frontend authorizer (#946). With temporalTls.enabled the in-cluster frontend must run the Magnet server
+# image (infra/temporal-server: SPIFFE claim mapper + per-identity allow-list; temporal.server.image, as the
+# overlays set it) with MAGNET_TEMPORAL_AUTHZ_MODE=enforce (temporal.server.frontend.additionalEnv). audit (log
+# would-deny, then allow) is refused unless allowAudit=true: that is the opt-in for one rollout release.
+temporalAuthz:
+  allowAudit: false
+
 # Subchart (go.temporal.io/helm-charts, 1.x) values: sql persistence only (the chart no longer
 # bundles cassandra/elasticsearch/prometheus/grafana/mysql/postgresql, and fails if they are set). The DB password comes from the
 # existingSecret created by the chart's External Secrets (Vault).

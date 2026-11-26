@@ -143,12 +143,34 @@ one (#906):
   `magnet/temporal/frontend-tls`, together with the CA that issued the frontend certificate itself (the chart's own
   admin pods present the frontend certificate as their client certificate). Services read the files at start-up; an unreadable file stops the service, it never
   falls back to plaintext.
-- **Trust model (read this):** there is no authorizer in the deployed image yet (the code for one, a SPIFFE claim
-  mapper and per-identity allow-list, is in `infra/temporal-server` and is not deployed by the chart; #946), so every certificate that chains to the frontend's `ca.crt`
-  is a full Temporal client with namespace-wide rights, and the same `ca.crt` verifies the frontend itself. If you
-  put the shared service CA there, any service certificate from it (not only the four clients) is a Temporal admin
-  client, and a service certificate with the SAN `temporal-frontend` would pass as the frontend. Prefer an issuer
-  that only signs the four Temporal clients, and a separate CA for the frontend certificate. In-cluster, the
+- **Authorizer (#946):** the overlays run the in-cluster Temporal with the Magnet server image
+  (`ghcr.io/scd-24/magnet-temporal-server`, built from `infra/temporal-server` by `deploy/docker/temporal-server.Dockerfile`;
+  deploy.yml pins it through `images-values.yaml` as `tag: <sha>@<digest>`). Its claim mapper reads the caller from the
+  single SPIFFE URI SAN `spiffe://magnet.local/<service>` of the client certificate, and its authorizer allows only the
+  four clients, only in namespace `default`: agent-runtime and agent-worker as workers (Writer, never namespace
+  administration), task-scheduler `StartWorkflowExecution` + `DescribeNamespace`, policy-guard `SignalWorkflowExecution`.
+  **The internode CA must not trust the service CA:** `internal-frontend` gives every caller system-admin claims and
+  uses the internode TLS settings, so any certificate that chains to the internode `ca.crt` is an administrator there
+  (the NetworkPolicy is the only other barrier, and kind's default network plugin does not enforce it).
+  **Before upgrading into enforce mode** check that each of the four client `tls.crt` files has exactly one URI SAN
+  `spiffe://<trust domain>/<svc>`: without it the client is denied, workflows stall and no pod crash-loops, so a
+  rollout check does not catch it (use `audit` with `temporalAuthz.allowAudit=true` for one release if unsure).
+  Every other certificate that chains to the frontend's `ca.crt` (other services, `agent/<id>` SVIDs, a certificate
+  with no or two URI SANs, the frontend certificate itself) is denied everything except health and `GetSystemInfo`.
+  The mode is `MAGNET_TEMPORAL_AUTHZ_MODE` on the frontend pods (`temporal.server.frontend.additionalEnv`), set to
+  `enforce` explicitly in the overlays. **`internal-frontend` is on** (`temporal.server.internal-frontend.enabled`):
+  Temporal's own system worker, the admin tools and the namespace job use it (internode certificate, Temporal's own
+  claim mapper = system admin), so namespace administration never goes through the public frontend. The render fails
+  with TLS on if any Temporal service runs another image (`temporal.server.image`, or a per-service
+  `temporal.server.<service>.image` override, which the subchart lets win), internal-frontend is off, or the mode is not `enforce`. `audit`
+  (log `Temporal call would be denied`, then allow) renders only with `temporalAuthz.allowAudit=true`: use it for one
+  release when an operator-issued certificate set may lack the SPIFFE URI SAN (self-host Vault), check the frontend
+  logs for `would-deny` lines of the four clients, then remove both settings. Operator certificates for the four
+  clients **must** carry the SAN, or `enforce` denies them (the stalled workflows show as `PermissionDenied`).
+  **Trust model:** the frontend `ca.crt` also verifies the frontend itself. If you put the shared service CA there,
+  a service certificate with the SAN `temporal-frontend` would pass as the frontend; and without the authorizer
+  image (`temporalTls.allowPlaintext` paths, external Temporal) every certificate that chains to it is a full Temporal
+  client. Prefer an issuer that only signs the four Temporal clients, and a separate CA for the frontend certificate. In-cluster, the
   frontend NetworkPolicy limits who can reach port 7233; with `temporal.externalAddress` there is no such policy
   and you must restrict the network yourself.
 - **Production refuses plaintext:** a service with `NODE_ENV=production` and a `TEMPORAL_ADDRESS` fails the render
@@ -166,8 +188,8 @@ one (#906):
   a connection or TLS error text. **Not run yet:** it has never run on a live kind cluster (Actions is off, no
   kind here); the first run may need fixes. It does not check that the workers decode encrypted histories.
 - Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
-  Docker Compose (plaintext, dev), an authorizer/claim mapper and encryption of policy-guard's own Temporal payloads
-  (later slices of #906).
+  Docker Compose (plaintext, dev), encryption of policy-guard's own Temporal payloads (later slice of #906). The authorizer is not applied to
+  `temporal.externalAddress` (your Temporal runs whatever authorizer you configured).
 
 It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's
 default `kindnet`), the object is accepted and has no effect. Not covered: egress from the clients, and authorisation on the
@@ -261,10 +283,10 @@ What this does not do: the plain HTTP listener stays on (the ingress controller 
 
 Without `keycloakTls.enabled` the table below applies: `realmSecurity.keycloakUrl` is the one value that sets `KC_URL`.
 
-| `realmSecurity.keycloakUrl`        | `KC_URL` in the Job                                                                                     |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `realmSecurity.keycloakUrl`        | `KC_URL` in the Job                                                                                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `''` (default)                     | `http://<keycloak.fullnameOverride>-http<keycloak.http.relativePath>`, i.e. `http://keycloak-http/auth` (`https://...:8443/...` with `keycloakTls.enabled`) |
-| `https://keycloak.magnet.svc/auth` | that URL, with one trailing `/` removed                                                                 |
+| `https://keycloak.magnet.svc/auth` | that URL, with one trailing `/` removed                                                                                                                     |
 
 The value must be a full `http(s)` URL including the `/auth` path, without query, fragment or credentials (the schema
 refuses anything else). Use an in-cluster address, not the public host: the Job logs in to the `master` realm and calls

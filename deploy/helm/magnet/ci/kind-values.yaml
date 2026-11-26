@@ -23,6 +23,17 @@ temporalTls:
 temporal:
   enabled: true
   server:
+    # Magnet server image with the authorizer (#946), built by the smoke job (list-images.mjs --bake) and kind-loaded.
+    image:
+      repository: 'ghcr.io/scd-24/magnet-temporal-server'
+      tag: ci
+      pullPolicy: Never
+    frontend:
+      additionalEnv:
+        - name: MAGNET_TEMPORAL_AUTHZ_MODE
+          value: 'enforce'
+    internal-frontend:
+      enabled: true
     tls:
       internode:
         enabled: true

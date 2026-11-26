@@ -62,6 +62,24 @@ images.push({
   sharedCacheScope: '',
 });
 
+// The Temporal server image with the Magnet authorizer (#946): not a service of deploy/services.yaml. It is
+// built whenever the chart runs the in-cluster Temporal; the repository is the one the overlays pass to the
+// subchart (temporal.server.image), so it cannot drift from what the chart pulls.
+const TEMPORAL_SERVER_NAME = 'temporal-server';
+const temporalImage = {
+  ...values.temporal?.server?.image,
+  ...kindValues.temporal?.server?.image,
+};
+if (temporalImage.repository) {
+  images.push({
+    name: TEMPORAL_SERVER_NAME,
+    repository: temporalImage.repository,
+    dockerfile: 'deploy/docker/temporal-server.Dockerfile',
+    buildArgs: '',
+    sharedCacheScope: '',
+  });
+}
+
 /** Effective `enabled` flag: the kind overlay wins over the chart default; unset means enabled. */
 function isEnabled(chartEntry, overlayEntry) {
   return (overlayEntry?.enabled ?? chartEntry?.enabled) !== false;
@@ -72,7 +90,9 @@ function deployedImages(list) {
   return list.filter((image) =>
     image.name === 'migrator'
       ? isEnabled(values.migrations, kindValues.migrations)
-      : isEnabled(values.services?.[image.name], kindValues.services?.[image.name]),
+      : image.name === TEMPORAL_SERVER_NAME
+        ? isEnabled(values.temporal, kindValues.temporal)
+        : isEnabled(values.services?.[image.name], kindValues.services?.[image.name]),
   );
 }
 

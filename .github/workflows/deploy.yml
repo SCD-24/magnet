@@ -151,7 +151,9 @@ jobs:
             echo 'services:'
             for dir in digests/digest-*; do
               name=${dir#digests/digest-}
+              # migrator and temporal-server are not entries of `services:` (separate blocks below).
               [ "$name" != migrator ] || continue
+              [ "$name" != temporal-server ] || continue
               echo "  ${name}:"
               echo '    image:'
               echo "      digest: $(cat "$dir/digest.txt")"
@@ -159,6 +161,11 @@ jobs:
             echo 'migrations:'
             echo '  image:'
             echo "    digest: $(cat digests/digest-migrator/digest.txt)"
+            # The Temporal subchart renders <repository>:<tag>, so tag@digest pins the image built here (#946).
+            echo 'temporal:'
+            echo '  server:'
+            echo '    image:'
+            echo "      tag: ${GITHUB_SHA}@$(cat digests/digest-temporal-server/digest.txt)"
           } >images-values.yaml
           cat images-values.yaml
 

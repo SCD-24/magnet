@@ -85,6 +85,8 @@ temporalTls:
   enabled: false
   allowPlaintext: false
   serverName: ''
+temporalAuthz:
+  allowAudit: false
 temporal:
   enabled: true
   externalAddress: ''

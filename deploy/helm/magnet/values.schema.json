@@ -189,6 +189,13 @@
         "serverName": { "type": "string" }
       }
     },
+    "temporalAuthz": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowAudit": { "type": "boolean" }
+      }
+    },
     "temporal": {
       "type": "object",
       "properties": {

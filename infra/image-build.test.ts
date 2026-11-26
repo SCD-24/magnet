@@ -508,7 +508,10 @@ describe('bake definition for the Kind smoke install', () => {
         (s) => (kind.services?.[s.name]?.enabled ?? chart.services?.[s.name]?.enabled) !== false,
       )
       .map((s) => s.name);
-    expect([...inGroup].sort()).toEqual([...deployed, 'migrator'].sort());
+    // The in-cluster Temporal runs the Magnet server image (#946; infra/temporal-server), not a manifest service.
+    const kindTemporal = (kind as { temporal?: { enabled?: boolean } }).temporal?.enabled;
+    const temporal = kindTemporal === true ? ['temporal-server'] : [];
+    expect([...inGroup].sort()).toEqual([...deployed, 'migrator', ...temporal].sort());
   });
 });
 

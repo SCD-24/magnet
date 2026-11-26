@@ -1,0 +1,5 @@
+# Replaces the root .dockerignore for deploy/docker/temporal-server.Dockerfile only (BuildKit picks
+# <Dockerfile>.dockerignore first). Allowlist: the image builds the Go module in infra/temporal-server only.
+*
+!infra/temporal-server/
+infra/temporal-server/README.md

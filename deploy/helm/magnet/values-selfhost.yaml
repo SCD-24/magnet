@@ -16,6 +16,19 @@ temporal:
   enabled: true
   server:
     replicaCount: 1
+    # Magnet Temporal server (#946): SPIFFE claim mapper and per-identity allow-list on the public frontend.
+    # deploy.yml sets the tag to the commit sha (images-values.yaml); 0.0.0-dev is the chart's dev appVersion.
+    image:
+      repository: 'ghcr.io/scd-24/magnet-temporal-server'
+      tag: '0.0.0-dev'
+    frontend:
+      additionalEnv:
+        - name: MAGNET_TEMPORAL_AUTHZ_MODE
+          value: 'enforce'
+    # Namespace admin, admin tools and Temporal's own system worker use the internal frontend (internode TLS,
+    # no Magnet authorizer); the public frontend only serves the four clients' allow-listed calls.
+    internal-frontend:
+      enabled: true
     tls:
       internode:
         enabled: true
