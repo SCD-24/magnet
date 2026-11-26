@@ -234,6 +234,8 @@
 .section-pick {
   display: flex;
   flex-direction: column;
+  /* A fieldset's default min-width is min-content, which keeps a long name from truncating. */
+  min-width: 0;
   max-height: 40vh;
   margin: 0;
   padding: 0;

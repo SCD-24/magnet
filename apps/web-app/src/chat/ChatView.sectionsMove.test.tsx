@@ -55,6 +55,8 @@ const stored = () =>
     open: boolean;
     agentIds: string[];
   }[];
+/** The text of every polite status region on the page. */
+const said = (): string[] => screen.getAllByRole('status').map((el) => el.textContent ?? '');
 const flush = () =>
   act(async () => {
     await new Promise((r) => setTimeout(r, 0));
@@ -70,6 +72,24 @@ function seed(sections: { name: string; agentIds?: string[]; open?: boolean }[])
       agentIds: s.agentIds ?? [],
     })),
   });
+}
+
+const HIDDEN_KEY = `magnet.rail.hidden.${SCOPE}`;
+
+function stubMobile(matches: boolean): void {
+  window.matchMedia = jest.fn().mockImplementation(() => ({
+    matches,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })) as never;
+}
+
+async function pickSection(name: string): Promise<void> {
+  fireEvent.click(screen.getByRole('radio', { name }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+  });
+  await flush();
 }
 
 async function openMove(handle: string): Promise<void> {
@@ -122,7 +142,7 @@ describe('move an agent to a section', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(stored()[0]).toMatchObject({ open: true, agentIds: ['A1'] });
     expect(header(/^Work/)).toHaveTextContent('Work (1)');
-    expect(rail().getByRole('status')).toHaveTextContent('Moved @atlas to Work.');
+    expect(said()).toContain('Moved @atlas to Work.');
     expect(row('@atlas')).toHaveFocus();
   });
 
@@ -135,7 +155,7 @@ describe('move an agent to a section', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Move' }));
     });
     expect(stored()[0]?.agentIds).toEqual([]);
-    expect(rail().getByRole('status')).toHaveTextContent('Moved @bolt to Teammates.');
+    expect(said()).toContain('Moved @bolt to Teammates.');
   });
 
   it('keeps one section per agent', async () => {
@@ -178,7 +198,7 @@ describe('move an agent to a section', () => {
     });
     await flush();
     expect(stored()).toMatchObject([{ name: 'Ops', agentIds: ['A3'] }]);
-    expect(rail().getByRole('status')).toHaveTextContent('Moved @cobalt to Ops.');
+    expect(said()).toContain('Moved @cobalt to Ops.');
   });
 
   it('disables New section… at ten sections and says why', async () => {
@@ -210,9 +230,7 @@ describe('reorder sections by menu', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(names()).toEqual(['Home', 'Work', 'Ops']);
-    expect(rail().getByRole('status')).toHaveTextContent(
-      'Section "Work" moved to position 2 of 3.',
-    );
+    expect(said()).toContain('Section "Work" moved to position 2 of 3.');
     expect(header(/^Work/)).toHaveFocus();
     fireEvent.contextMenu(header(/^Work/));
     await act(async () => {
@@ -243,5 +261,71 @@ describe('reorder sections by menu', () => {
       fireEvent.click(item('Move section down'));
     });
     expect(stored().find((s) => s.name === 'Work')?.agentIds).toEqual(['A2']);
+  });
+});
+
+describe('the move announcement', () => {
+  it('is said on a phone after the drawer closes, and not again when the drawer reopens', async () => {
+    stubMobile(true);
+    seed([{ name: 'Work' }]);
+    await renderChat();
+    const menu = screen.getByRole('button', { name: 'Open agent list' });
+    fireEvent.click(menu);
+    await openMove('@atlas');
+    expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
+    await pickSection('Work');
+    expect(said()).toContain('Moved @atlas to Work.');
+    expect(stored()[0]?.agentIds).toEqual(['A1']);
+    fireEvent.click(menu);
+    expect(rail().getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('is said once: a remounted rail does not repeat it', async () => {
+    seed([{ name: 'Work' }]);
+    await renderChat();
+    await openMove('@atlas');
+    await pickSection('Work');
+    expect(said().filter((t) => t === 'Moved @atlas to Work.')).toHaveLength(1);
+    expect(rail().getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('clears the text once it has been said', async () => {
+    seed([{ name: 'Work' }]);
+    await renderChat();
+    jest.useFakeTimers();
+    try {
+      await openMove('@atlas');
+      fireEvent.click(screen.getByRole('radio', { name: 'Work' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+      });
+      expect(said()).toContain('Moved @atlas to Work.');
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(said().join('')).toBe('');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('says a hidden agent stays under Hidden', async () => {
+    seed([{ name: 'Work' }]);
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A2']));
+    await renderChat();
+    fireEvent.click(rail().getByRole('button', { name: 'Hidden (1)' }));
+    await openMove('@bolt');
+    await pickSection('Work');
+    expect(said()).toContain('Moved @bolt to Work. It stays under Hidden until you show it.');
+    expect(stored()[0]?.agentIds).toEqual(['A2']);
+  });
+
+  it('does not say that for a visible agent', async () => {
+    seed([{ name: 'Work' }]);
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['A2']));
+    await renderChat();
+    await openMove('@atlas');
+    await pickSection('Work');
+    expect(said()).toContain('Moved @atlas to Work.');
   });
 });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { formatHandle } from './handle';
 import { MoveToSectionDialog } from './MoveToSectionDialog';
@@ -28,12 +28,19 @@ function focusLater(selectors: string[], fallback: HTMLElement): void {
   }, 0);
 }
 
+/** How long a result stays in the live region; long enough for a screen reader to take it. */
+const CLEAR_AFTER_MS = 5000;
+
 const headerOf = (id: string): string => `[data-section-id="${CSS.escape(id)}"]`;
 const rowOf = (id: string): string => `[data-agent-id="${CSS.escape(id)}"]`;
 
-/** Text the rail's live region says after an agent moves; `to` is a section name or null for none. */
-export function movedText(handle: string, to: string | null): string {
-  return `Moved ${handle} to ${to ?? 'Teammates'}.`;
+/**
+ * Text the live region says after an agent moves; `to` is a section name or null for none.
+ * A hidden agent stays in the Hidden group, so the text says so.
+ */
+export function movedText(handle: string, to: string | null, hidden = false): string {
+  const text = `Moved ${handle} to ${to ?? 'Teammates'}.`;
+  return hidden ? `${text} It stays under Hidden until you show it.` : text;
 }
 
 /** Text the rail's live region says after a section moves; `position` counts from 1. */
@@ -60,6 +67,8 @@ interface DialogArgs {
   ask: Ask;
   control: RailSections;
   agents: Agent[];
+  /** Ids of the hidden agents. */
+  hiddenIds: ReadonlySet<string>;
   say: (text: string) => void;
   setAsk: (ask: Ask | undefined) => void;
 }
@@ -73,10 +82,12 @@ const handleOf = (agents: Agent[], id: string): string => {
 function assignAgent(
   args: DialogArgs & { agentId: string; to: string | null; name: string | null; back: HTMLElement },
 ) {
-  const { control, agents, say, setAsk, agentId, to, name, back } = args;
+  const { control, agents, hiddenIds, say, setAsk, agentId, to, name, back } = args;
   control.assign(agentId, to);
   if (to) control.setOpen(to, true);
-  say(movedText(handleOf(agents, agentId), name));
+  // Hidden wins for display, unless every agent is hidden and the rail then shows them all.
+  const hidden = hiddenIds.has(agentId) && agents.some((a) => !hiddenIds.has(a.id));
+  say(movedText(handleOf(agents, agentId), name, hidden));
   setAsk(undefined);
   focusLater([rowOf(agentId), to ? headerOf(to) : '[data-teammates-label]'], back);
 }
@@ -143,12 +154,46 @@ function DialogFor(args: DialogArgs): ReactNode {
   );
 }
 
+/**
+ * The polite live region for agent and section results. It is rendered by ChatView, not the rail,
+ * so it stays mounted when a phone's drawer closes. The text is cleared after it has been said, so
+ * nothing is read again later.
+ */
+function SectionLiveRegion({ notice }: { notice: { text: string } | undefined }) {
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    setMessage(notice.text);
+    const timer = window.setTimeout(() => setMessage(''), CLEAR_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  return (
+    <div className="visually-hidden" role="status" aria-live="polite">
+      {message}
+    </div>
+  );
+}
+
+/** The open dialog and the live region, both rendered by ChatView outside the rail. */
+function SectionOutput(props: {
+  ask: Ask | undefined;
+  notice: { text: string } | undefined;
+  args: Omit<DialogArgs, 'ask'>;
+}) {
+  const { ask, notice, args } = props;
+  return (
+    <>
+      {ask && <DialogFor {...args} ask={ask} />}
+      <SectionLiveRegion notice={notice} />
+    </>
+  );
+}
+
 /** What the section actions hand to the rail and ChatView. */
 export interface SectionActions {
   handlers: SectionMenuHandlers & Pick<RailMenuHandlers, 'onMoveToSection'>;
+  /** The open dialog, if any, and the live region for results; ChatView renders it outside the rail. */
   dialog: ReactNode;
-  /** The last result to announce in the rail's live region; a new object for each result. */
-  notice: { text: string } | undefined;
 }
 
 /**
@@ -157,12 +202,14 @@ export interface SectionActions {
  * @param control - the sections and their actions.
  * @param drawer - the phone drawer.
  * @param agents - the active agents, to name the one being moved.
- * @returns the handlers for the rail, the dialog node to render outside the rail and the notice.
+ * @param hiddenIds - ids of the hidden agents.
+ * @returns the handlers for the rail, the dialog node to render outside the rail, with the live region that announces the results.
  */
 export function useSectionActions(
   control: RailSections,
   drawer: RailDrawer,
   agents: Agent[],
+  hiddenIds: ReadonlySet<string>,
 ): SectionActions {
   const [ask, setAsk] = useState<Ask | undefined>(undefined);
   const [notice, setNotice] = useState<{ text: string } | undefined>(undefined);
@@ -180,6 +227,6 @@ export function useSectionActions(
       open((back) => ({ kind: 'move', agentId, back }), opener),
   };
   const say = (text: string): void => setNotice({ text });
-  const dialog = ask && <DialogFor {...{ ask, control, agents, say, setAsk }} />;
-  return { handlers, dialog, notice };
+  const args = { control, agents, hiddenIds, say, setAsk };
+  return { handlers, dialog: <SectionOutput {...{ ask, notice, args }} /> };
 }

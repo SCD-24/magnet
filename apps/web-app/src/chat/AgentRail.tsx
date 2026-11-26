@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
@@ -64,8 +64,6 @@ export interface AgentRailProps extends RailMenuHandlers, SectionMenuHandlers {
   sections?: RailSectionView[];
   /** Opens or closes a section. */
   onToggleSection?: (id: string, open: boolean) => void;
-  /** A result for the rail's live region (agent or section moved); a new object says it again. */
-  notice?: { text: string };
   /** Shows the 'Jump to…' field that opens the quick switcher. */
   onJumpTo?: () => void;
   /** Whether the quick switcher is open (aria-expanded of the field). */
@@ -308,14 +306,7 @@ function RailMenu(args: {
   );
 }
 
-/** Says a section result (agent or section moved) in the live region; a new object says it again. */
-function useAnnounce(notice: { text: string } | undefined, say: (text: string) => void): void {
-  useEffect(() => {
-    if (notice) say(notice.text);
-  }, [notice, say]);
-}
-
-/** The one polite live region of the rail; it announces Show in sidebar, Archive and section results. */
+/** The one polite live region of the rail; it announces Show in sidebar, Archive and Delete section results. */
 function RailLiveRegion({ message }: { message: string }) {
   return (
     <div className="visually-hidden" role="status" aria-live="polite">
@@ -354,7 +345,6 @@ export function AgentRail(rail: AgentRailProps) {
   const wired = withAnnouncements(rail, setMessage);
   const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(wired);
   const sectionMenu = useSectionMenu(wired, nav, wired.sections);
-  useAnnounce(rail.notice, setMessage);
   const tooltip = useRailTooltip();
   return (
     <nav ref={nav} className="rail" aria-label="Agents">

@@ -82,16 +82,15 @@ export function useRailSectionViews(
  * @param lists - the active and archived agents.
  * @param hiddenIds - ids of the hidden agents.
  * @param drawer - the phone drawer, which closes before the dialog opens.
- * @returns the lists, the handlers (create, rename, delete, reorder, move an agent), the dialog to render and the notice.
+ * @returns the lists, the handlers (create, rename, delete, reorder, move an agent), the dialog to render (with the live region for results).
  */
 export function useRailSectionWiring(
   scope: string,
   lists: { agents: Agent[]; archivedAgents?: Agent[] },
   hiddenIds: ReadonlySet<string>,
   drawer: RailDrawer,
-): RailSectionsProps &
-  SectionActions['handlers'] & { sectionDialog: ReactNode; notice: SectionActions['notice'] } {
+): RailSectionsProps & SectionActions['handlers'] & { sectionDialog: ReactNode } {
   const { control, ...views } = useRailSectionViews(scope, lists, hiddenIds);
-  const { handlers, dialog, notice } = useSectionActions(control, drawer, lists.agents);
-  return { ...views, ...handlers, sectionDialog: dialog, notice };
+  const { handlers, dialog } = useSectionActions(control, drawer, lists.agents, hiddenIds);
+  return { ...views, ...handlers, sectionDialog: dialog };
 }
