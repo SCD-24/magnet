@@ -33,4 +33,7 @@
 
 .agent-mark-ring[data-ring='blocked'] {
   stroke: var(--color-destructive);
+  /* A second cue besides the colour: dashed, where waiting is solid. Red and the qa orange are
+     close in dark. The dash is in screen px, like the stroke (vector-effect in AgentMark.tsx). */
+  stroke-dasharray: 5 3;
 }
