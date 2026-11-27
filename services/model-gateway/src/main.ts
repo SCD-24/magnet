@@ -29,6 +29,7 @@ import type { ProviderAuth } from './providers/types.js';
 import type { DecisionAdapters } from './route-decision.js';
 import { createSubscriptionOAuth, subscriptionProviderNames } from './subscription-oauth.js';
 import { createCredentialStore } from './vault.js';
+import { startTokenRenewal } from './vault-token-renew.js';
 
 const SERVICE_NAME = 'model-gateway';
 
@@ -229,7 +230,16 @@ export async function start(config: Config): Promise<Running> {
     logger.warn('VAULT_ADDR/VAULT_TOKEN not set; gRPC ModelGateway server disabled');
     return health;
   }
-  return startRpc(config, logger, health, addr, token);
+  const running = await startRpc(config, logger, health, addr, token);
+  // The per-service token has a finite TTL (#819); keep it alive while the service runs.
+  const renewal = startTokenRenewal({ addr, token, logger });
+  return {
+    ...running,
+    close: async () => {
+      renewal.stop();
+      await running.close();
+    },
+  };
 }
 
 await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

@@ -22,7 +22,7 @@ Paths are relative to the KV v2 mount `secret/`. `<uid>` is one path segment. In
 | oauth-broker | write only (POST, never GET) `users/<uid>/creds/conn.*`; read and write `users/<uid>/oauth/conn.*`; CAS writes (`options.cas`) on `oauth/` | LIST `users/` and `users/<uid>/oauth/`; DELETE `creds/conn.*` and `oauth/conn.*` | `services/oauth-broker/src/vault.rs` (`list_keys`, `cas_put_refresh`, the two `delete` calls) |
 | egress-proxy | read only: `users/<uid>/creds/*` (both `user.*` and `conn.*`) and `users/<uid>/hosts/*` | none | `services/egress-proxy/src/credentials.rs` (`get` on `secret/data/…` only) |
 
-No service calls `sys/` or `auth/` (no token lookup or renew), so no policy needs `auth/token/*`.
+No service calls `sys/` or `auth/` except model-gateway, which renews its own token with `auth/token/renew-self` (#819). Vault's built-in `default` policy, which every token made with `-policy` keeps, already allows that one path, so no policy here needs `auth/token/*`. oauth-broker and egress-proxy do not renew yet.
 
 ### Answered questions (review by dev-mag on PR #966)
 1. **Does egress-proxy read `creds/conn.*`? Yes.** `VaultStore::resolve_record` reads `creds/<handle>` for any handle that passes `safe_handle`, with no `user.` check; a connection-bound MCP server or OAuth connector has the handle `conn.<id>`. The `user.` restriction applies only to the `hosts/` index (`USER_HANDLE_PREFIX`). egress-proxy keeps `read` on `creds/*`. Narrowing it to `creds/user.*` would break every connection with 502 `credential_unavailable`.
