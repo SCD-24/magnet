@@ -234,7 +234,7 @@ The Cargo workspace (`Cargo.toml`) holds seven crates under `crates/` (`action-h
 
 ## Documentation
 
-See [docs/](docs/). To connect Linear, GitLab, Notion, Atlassian or Slack with a token, see [Connect a vendor's MCP server](docs/connectors.md).
+See [docs/](docs/). To connect Linear, GitLab, Notion, Atlassian or Slack with a token, see [Connect a vendor's MCP server](docs/connectors.md). To set the license key and keep it out of database logs, see [License key](docs/license.md).
 
 ## License
 
