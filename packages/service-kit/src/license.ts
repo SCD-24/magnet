@@ -83,9 +83,16 @@ export interface LicenseStatus {
   graceEndsAt?: number;
 }
 
-/** Options for {@link verifyLicenseKey}; the defaults are the embedded keys. */
+/**
+ * Options for {@link verifyLicenseKey}. Production code passes none: the defaults are the embedded
+ * {@link LICENSE_PUBLIC_KEYS} and {@link LICENSE_REVOKED_KEY_IDS}. Never fill these from the
+ * environment, a request or a config file an admin can edit: whoever controls `publicKeys` can
+ * mint a key that verifies.
+ */
 export interface VerifyLicenseKeyOptions {
+  /** Test-only override of the embedded public keys. Do not pass it in application code. */
   publicKeys?: ReadonlyMap<string, JWK>;
+  /** Override of the embedded withdrawn `key_id` list; used by tests. */
   revokedKeyIds?: ReadonlySet<string>;
 }
 
@@ -117,12 +124,17 @@ type Failure = { ok: false; reason: LicenseKeyFailure; keyId?: string };
 const fail = (reason: LicenseKeyFailure): Failure => ({ ok: false, reason });
 
 /**
- * Size, whitespace and shape checks, before any parsing.
+ * Size, whitespace and shape checks, before any parsing. The type is `unknown` on purpose: the
+ * value can come from an env var, JSON or an untyped caller, and a non-string must be refused, not
+ * throw in `normalizeLicenseKey`.
  * @param raw - the key as given.
- * @returns the normalised key, or the failure.
+ * @returns the normalised key, or the failure: unset (`undefined`, `null`) is `empty`, any other
+ *   non-string is `malformed`.
  */
-function readKey(raw: string | undefined): string | Failure {
-  const input = raw ?? '';
+function readKey(raw: unknown): string | Failure {
+  if (raw === undefined || raw === null) return fail('empty');
+  if (typeof raw !== 'string') return fail('malformed');
+  const input = raw;
   if (input.length > RAW_INPUT_MAX_CHARS) return fail('too_large');
   const key = normalizeLicenseKey(input);
   if (key === '') return fail('empty');
@@ -175,7 +187,7 @@ async function openPayload(key: string, jwk: JWK): Promise<{ json: unknown } | F
  * anything: the caller turns a failure into the `invalid` status and carries on.
  *
  * The algorithm is pinned to EdDSA, the key comes only from the embedded map by `kid`, and a
- * header that names or embeds a key (`jku`, `jwk`, `x5u`, `x5c`, `crit`) is refused. Expiry is not
+ * header that names or embeds a key (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64`) is refused. Expiry is not
  * judged here: the caller works out `valid`, `grace` and `expired` from `expiresAt`.
  * @param raw - the key as pasted or read from `MAGNET_LICENSE_KEY`.
  * @param options - test or rotation overrides for the key map and the revoked list.
@@ -224,9 +236,14 @@ function readClaims(json: unknown, revoked: ReadonlySet<string>): LicenseKeyResu
  * the first start and `unregistered` after that. A key that is present but refused is `invalid`,
  * also during the trial, because the admin set it and it does not work. A valid signature is
  * `valid` until `expiresAt`, `grace` for 30 days after, then `expired`.
+ *
+ * All times are Unix epoch SECONDS (UTC), the same unit as the key's `issued_at` and `expires_at`.
+ * They are not milliseconds: pass `Math.floor(Date.now() / 1000)`, not `Date.now()`. A
+ * `firstStartedAtSeconds` later than `nowSeconds` (clock set back, bad row) is clamped to
+ * `nowSeconds`, so the trial can never run longer than {@link LICENSE_TRIAL_DAYS} from now.
  * @param result - the outcome of {@link verifyLicenseKey}.
- * @param nowSeconds - the current time, epoch seconds.
- * @param firstStartedAtSeconds - when this server first started, epoch seconds.
+ * @param nowSeconds - the current time, in epoch seconds.
+ * @param firstStartedAtSeconds - when this server first started, in epoch seconds.
  * @returns the state and the dates the UI needs.
  */
 export function computeLicenseStatus(
@@ -236,7 +253,8 @@ export function computeLicenseStatus(
 ): LicenseStatus {
   if (!result.ok) {
     if (result.reason !== 'empty') return { state: 'invalid' };
-    const trialEndsAt = firstStartedAtSeconds + LICENSE_TRIAL_DAYS * SECONDS_PER_DAY;
+    const firstStarted = Math.min(firstStartedAtSeconds, nowSeconds);
+    const trialEndsAt = firstStarted + LICENSE_TRIAL_DAYS * SECONDS_PER_DAY;
     return nowSeconds < trialEndsAt ? { state: 'trial', trialEndsAt } : { state: 'unregistered' };
   }
   const { claims } = result;

@@ -115,6 +115,24 @@ describe('verifyLicenseKey: refused', () => {
     expect(await check(longValid)).toEqual({ ok: false, reason: 'too_large' });
   });
 
+  it('never throws on a non-string value, whatever the caller types say', async () => {
+    const untyped = verifyLicenseKey as (raw: unknown, options?: object) => Promise<unknown>;
+    expect(await untyped(null, { publicKeys: keys })).toEqual({ ok: false, reason: 'empty' });
+    for (const raw of [
+      42,
+      0,
+      true,
+      {},
+      [],
+      ['a.b.c'],
+      Symbol('k'),
+      () => 'a.b.c',
+      new String('a.b.c'),
+    ]) {
+      expect(await untyped(raw, { publicKeys: keys })).toEqual({ ok: false, reason: 'malformed' });
+    }
+  });
+
   it('refuses text that is not a compact JWS', async () => {
     for (const raw of ['not a key', 'a.b', 'a.b.c.d', 'a.b.c!', '....']) {
       expect(await check(raw)).toEqual({ ok: false, reason: 'malformed' });
@@ -151,14 +169,18 @@ describe('verifyLicenseKey: refused', () => {
       { jku: 'https://evil.example/keys.json' },
       { x5u: 'https://evil.example/cert.pem' },
       { x5c: ['AAAA'] },
+      { x5t: 'AAAA' },
+      { 'x5t#S256': 'AAAA' },
     ]) {
       expect(await check(await sign(goodClaims, extra))).toEqual({ ok: false, reason: 'header' });
     }
     // A hand-built header: the signing library refuses to make one with an unknown critical name.
-    const crit = `${b64url({ alg: 'EdDSA', typ: LICENSE_KEY_TYP, kid: KID, crit: ['exp'], exp: 1 })}..AAAA`;
-    expect(await check(crit)).toMatchObject({ ok: false });
-    const b64 = `${b64url({ alg: 'EdDSA', typ: LICENSE_KEY_TYP, kid: KID, b64: false, crit: ['b64'] })}..AAAA`;
-    expect(await check(b64)).toMatchObject({ ok: false });
+    // The payload is real and the signature is junk: the header check must stop it first.
+    const payload = b64url(goodClaims);
+    const crit = `${b64url({ alg: 'EdDSA', typ: LICENSE_KEY_TYP, kid: KID, crit: ['exp'], exp: 1 })}.${payload}.AAAA`;
+    expect(await check(crit)).toEqual({ ok: false, reason: 'header' });
+    const b64 = `${b64url({ alg: 'EdDSA', typ: LICENSE_KEY_TYP, kid: KID, b64: false, crit: ['b64'] })}.${payload}.AAAA`;
+    expect(await check(b64)).toEqual({ ok: false, reason: 'header' });
   });
 
   it('refuses an unknown or missing kid, even when the signature is fine', async () => {
@@ -262,6 +284,23 @@ describe('computeLicenseStatus', () => {
       trialEndsAt: start + 30 * DAY,
     });
     expect(computeLicenseStatus(empty, start + 30 * DAY - 1, start).state).toBe('trial');
+  });
+
+  it('clamps a first start in the future, so the trial is never longer than 30 days from now', () => {
+    expect(computeLicenseStatus(empty, NOW, NOW + 100 * DAY)).toEqual({
+      state: 'trial',
+      trialEndsAt: NOW + 30 * DAY,
+    });
+    // A first start equal to now is the boundary: still 30 days.
+    expect(computeLicenseStatus(empty, NOW, NOW)).toEqual({
+      state: 'trial',
+      trialEndsAt: NOW + 30 * DAY,
+    });
+    // A past first start is not changed by the clamp.
+    expect(computeLicenseStatus(empty, NOW, start)).toEqual({
+      state: 'trial',
+      trialEndsAt: start + 30 * DAY,
+    });
   });
 
   it('is unregistered from day 30 without a key', () => {
