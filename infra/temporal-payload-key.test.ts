@@ -6,14 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
 /**
- * #906 payload codec: agent-runtime, agent-worker and task-scheduler read TEMPORAL_PAYLOAD_KEY from
+ * #906 payload codec: agent-runtime, agent-worker, task-scheduler and policy-guard (#946) read TEMPORAL_PAYLOAD_KEY from
  * Vault magnet/temporal/payload-codec, Compose leaves it empty (plaintext), and the kind smoke's
  * Vault seeding writes a value the services accept (not the default hex string).
  */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
-const CLIENTS = ['agent-runtime', 'agent-worker', 'task-scheduler'];
+const CLIENTS = ['agent-runtime', 'agent-worker', 'task-scheduler', 'policy-guard'];
 const PATH = 'magnet/temporal/payload-codec';
 
 const helmAvailable =
@@ -55,7 +55,7 @@ describe('Temporal payload key wiring (#906)', () => {
   });
 
   it.skipIf(!helmAvailable && !helmRequired)(
-    'the chart renders an ExternalSecret entry for the key on each of the three services',
+    'the chart renders an ExternalSecret entry for the key on each of the four services',
     () => {
       const res = spawnSync(
         'helm',

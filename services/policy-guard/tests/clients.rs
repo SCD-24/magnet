@@ -13,8 +13,8 @@ use guard_proto::temporal::api::workflowservice::v1::{
     SignalWorkflowExecutionRequest, SignalWorkflowExecutionResponse,
 };
 use policy_guard::clients::{
-    ClientError, GrpcClients, Retry, TemporalSignals, TemporalTlsMaterial, UserDirectory,
-    WorkflowSignals,
+    ClientError, GrpcClients, PayloadKey, Retry, TemporalSignals, TemporalTlsMaterial,
+    UserDirectory, WorkflowSignals,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -64,6 +64,31 @@ async fn signal_has_workflow_id_name_and_json_payload() {
         body,
         serde_json::json!({"approvalId": "A1", "approved": true})
     );
+}
+
+#[tokio::test]
+async fn a_signal_is_encrypted_when_the_client_has_a_payload_key() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    let port = serve::<Temporal, _, _>(
+        move |req: SignalWorkflowExecutionRequest| {
+            sink.lock().unwrap().push(req);
+            Ok(SignalWorkflowExecutionResponse {})
+        },
+        None,
+    )
+    .await;
+    let key = PayloadKey::parse("k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap();
+    let client = TemporalSignals::connect(&format!("http://127.0.0.1:{port}"), "magnet-ns")
+        .unwrap()
+        .with_retry(NO_WAIT)
+        .with_payload_key(key);
+    client.signal_approval("T1", "A1", true).await.unwrap();
+    let seen = seen.lock().unwrap();
+    let payload = &seen[0].input.as_ref().unwrap().payloads[0];
+    assert_eq!(payload.metadata["encoding"], b"binary/encrypted".to_vec());
+    assert_eq!(payload.metadata["encryption-key-id"], b"k1".to_vec());
+    assert!(!String::from_utf8_lossy(&payload.data).contains("approvalId"));
 }
 
 #[tokio::test]

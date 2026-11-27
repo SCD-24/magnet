@@ -57,6 +57,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rand = "0.10"
+ring = "0.17"
 futures-util = "0.3"
 unicode-normalization = "0.1"
 # vm-daemon read_page: HTML to Markdown. The rcdom backend (MIT/Apache-2.0) instead of the

@@ -101,25 +101,32 @@ networkPolicy:
 
 ## Temporal payload encryption (#906)
 
-agent-runtime, agent-worker and task-scheduler encrypt every Temporal payload they write (workflow and activity
+agent-runtime, agent-worker, task-scheduler and policy-guard (its `approvalResolved` signal, #946) encrypt every Temporal payload they write (workflow and activity
 inputs and results, signals, and failure messages and stack traces) with AES-256-GCM, so task text is not
 plaintext in Temporal's database, its backups or the Temporal UI.
 
 - **Key:** Vault path `magnet/temporal/payload-codec`, key `key`, value `<keyId>:<base64 of 32 random bytes>`
-  (for example `k1:$(openssl rand -base64 32)`). One value is shared by the three services (each gets it as
+  (for example `k1:$(openssl rand -base64 32)`). One value is shared by the four services (each gets it as
   `TEMPORAL_PAYLOAD_KEY`). **You must create it in Vault before upgrading:** the ExternalSecret does not sync
-  without it and the pods do not start. A service with `NODE_ENV=production` refuses to start without the key,
+  without it and the pods do not start. A service with `NODE_ENV=production` (policy-guard too) refuses to start without the key,
   and every environment refuses a malformed one. Compose dev mode and `dev:all` leave it unset and stay plaintext;
   Compose production mode (`deploy/compose/production.env`) needs it in the host `.env` and stops those three
   services without it.
 - **Key loss = history loss.** Encrypted histories and in-flight workflows cannot be read without the key. Back
-  it up with the Temporal database. This version holds one key: do not replace it while workflows are running.
-  Random 96-bit IVs limit one key to about 2^32 payloads (NIST SP 800-38D); key rotation (decode keys by id) is
-  a follow-up, so plan a rotation before a very busy installation gets near that.
+  it up with the Temporal database.
+  Random 96-bit IVs limit one key to about 2^32 payloads (NIST SP 800-38D), so rotate before a very busy installation
+  gets near that.
+- **Key rotation (#946):** the value may list up to 8 keys with distinct ids, separated by commas:
+  `<newId>:<base64>,<oldId>:<base64>`. The **first** key encrypts, **every** key decrypts (the payload names its key id).
+  Rotate in two steps: (1) write `new,old` to Vault and restart agent-runtime, agent-worker, task-scheduler and
+  policy-guard **until all four run it** (a service that still holds only `old` cannot read what the others now write
+  with `new`, so this is also a short drain window: no running tasks); (2) once no workflow, history or backup you
+  still need holds `old`-encrypted payloads, drop `old`. A payload whose key id is not listed fails loudly. Not verified
+  on a live Temporal. policy-guard reads only the first key (it only encrypts).
 - **Rolling update:** a new pod writes ciphertext that a pod without the codec cannot read, so activities and
   workflow tasks fail until all three services run the new version. Deploy with a brief drain (no running tasks).
 - **Reads accept plaintext:** payloads written before the key existed, and policy-guard's `approvalResolved` signal
-  (still plain `json/plain`), are read as they are. So the codec adds confidentiality, not sender authentication:
+  (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. A strict mode that refuses plaintext is not built: workflows started before the key existed still hold plaintext payloads. So the codec adds confidentiality, not sender authentication:
   a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
   is no associated data either: a ciphertext copied from one workflow decrypts in another.
 - Not encrypted: workflow ids (`task-<taskId>`), workflow and activity type names, task queues, and the
@@ -196,7 +203,7 @@ one (#906):
   a connection or TLS error text. **Not run yet:** it has never run on a live kind cluster (Actions is off, no
   kind here); the first run may need fixes. It does not check that the workers decode encrypted histories.
 - Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
-  Docker Compose (plaintext, dev), encryption of policy-guard's own Temporal payloads (later slice of #906). The authorizer is not applied to
+  Docker Compose (plaintext, dev), The authorizer is not applied to
   `temporal.externalAddress` (your Temporal runs whatever authorizer you configured).
 
 It only works on a CNI that enforces NetworkPolicy (Calico, Cilium, ...). On one that does not (for example kind's

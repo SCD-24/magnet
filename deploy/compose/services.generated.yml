@@ -667,6 +667,7 @@ services:
       PRINCIPALS_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
       TOOL_RISK_URL: 'https://tool-mcp-registry:4111'
       USER_DIRECTORY_URL: 'https://agent-registry:4101'
     ports:

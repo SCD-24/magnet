@@ -7,8 +7,9 @@ use policy_guard::api::{run_resignal_loop, Deps, Guard};
 use policy_guard::clients::{check_peers, GrpcClients};
 use policy_guard::clients::{TemporalSignals, TemporalTlsMaterial};
 use policy_guard::config::{
-    check_gate_mode_in_production, check_oidc_https_in_production, Config, APPROVAL_TTL_SECS,
-    KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL, TLS_ENV_PREFIX,
+    check_gate_mode_in_production, check_oidc_https_in_production, check_payload_key_in_production,
+    Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
+    TLS_ENV_PREFIX,
 };
 use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
@@ -47,12 +48,23 @@ fn grpc_peers(cfg: &Config) -> [(&'static str, Option<&str>); 7] {
 /// address is then refused), in plaintext otherwise.
 fn connect_temporal(cfg: &Config) -> Result<TemporalSignals, Box<dyn std::error::Error>> {
     let (address, namespace) = (&cfg.temporal_address, &cfg.temporal_namespace);
-    let Some(tls) = &cfg.temporal_tls else {
-        tracing::warn!("TEMPORAL_TLS_* is unset; the Temporal frontend connection is plaintext");
-        return Ok(TemporalSignals::connect(address, namespace)?);
+    let signals = match &cfg.temporal_tls {
+        None => {
+            tracing::warn!(
+                "TEMPORAL_TLS_* is unset; the Temporal frontend connection is plaintext"
+            );
+            TemporalSignals::connect(address, namespace)?
+        }
+        Some(tls) => {
+            let material = TemporalTlsMaterial::read(tls)?;
+            TemporalSignals::connect_tls(address, namespace, &material)?
+        }
     };
-    let material = TemporalTlsMaterial::read(tls)?;
-    Ok(TemporalSignals::connect_tls(address, namespace, &material)?)
+    let Some(key) = &cfg.temporal_payload_key else {
+        tracing::warn!("TEMPORAL_PAYLOAD_KEY is unset; the approvalResolved signal is plain JSON");
+        return Ok(signals);
+    };
+    Ok(signals.with_payload_key(key.clone()))
 }
 
 #[tokio::main]
@@ -63,6 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = Config::from_env()?;
     check_gate_mode_in_production(is_production(), |k| std::env::var(k).ok())?;
     check_oidc_https_in_production(is_production(), |k| std::env::var(k).ok())?;
+    check_payload_key_in_production(is_production(), |k| std::env::var(k).ok())?;
     tracing::info!(
         gate_mode = cfg.gate_mode.as_str(),
         vm_gate_mode = cfg.vm_gate_mode.as_str(),

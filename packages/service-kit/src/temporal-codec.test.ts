@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import proto from '@temporalio/proto';
@@ -83,6 +84,75 @@ describe('AesGcmPayloadCodec (#906)', () => {
     const [dec] = await codec.decode([enc ?? {}]);
     expect(Buffer.from(dec?.data ?? [])).toEqual(Buffer.from([0, 1, 2, 255]));
     expect(Buffer.from(dec?.metadata?.['extra'] ?? []).toString()).toBe('m');
+  });
+});
+
+describe('key rotation: a TEMPORAL_PAYLOAD_KEY list (#946)', () => {
+  const oldKey = keyValue('old');
+  const newKey = keyValue('new');
+  const meta = (p: { metadata?: Record<string, Uint8Array> | null }, k: string): string =>
+    Buffer.from(p.metadata?.[k] ?? []).toString();
+
+  it('encrypts with the first key and decrypts payloads of every listed key', async () => {
+    const before = new AesGcmPayloadCodec(oldKey);
+    const rotated = new AesGcmPayloadCodec(`${newKey},${oldKey}`);
+    const [fromOld] = await before.encode([jsonPayload('history')]);
+    const [fromNew] = await rotated.encode([jsonPayload('fresh')]);
+    expect(meta(fromNew ?? {}, KEY_ID_METADATA)).toBe('new');
+    expect(meta(fromOld ?? {}, KEY_ID_METADATA)).toBe('old');
+    const [a, b] = await rotated.decode([fromOld ?? {}, fromNew ?? {}]);
+    expect(Buffer.from(a?.data ?? []).toString()).toBe('history');
+    expect(Buffer.from(b?.data ?? []).toString()).toBe('fresh');
+  });
+
+  it('after the old key is dropped its payloads fail loudly, not silently', async () => {
+    const [fromOld] = await new AesGcmPayloadCodec(oldKey).encode([jsonPayload('history')]);
+    await expect(new AesGcmPayloadCodec(newKey).decode([fromOld ?? {}])).rejects.toThrow(
+      /unknown encryption-key-id/,
+    );
+  });
+
+  it('refuses a list with a repeated id, an empty entry, a bad entry or too many keys', () => {
+    const [id, b64] = oldKey.split(':');
+    const many = Array.from({ length: 9 }, (_, i) => keyValue(`k${i}`)).join(',');
+    for (const value of [
+      `${oldKey},${id}:${randomBytes(32).toString('base64')}`,
+      `${oldKey},`,
+      `,${oldKey}`,
+      `${oldKey},bad`,
+      `${oldKey},x:${b64?.slice(1)}`,
+      many,
+    ]) {
+      const res = schema.safeParse({ TEMPORAL_PAYLOAD_KEY: value });
+      expect(res.success, value).toBe(false);
+      expect(JSON.stringify(res.error?.issues)).not.toContain(b64);
+      expect(() => new AesGcmPayloadCodec(value)).toThrow(/TEMPORAL_PAYLOAD_KEY/);
+    }
+    expect(schema.safeParse({ TEMPORAL_PAYLOAD_KEY: `${newKey},${oldKey}` }).success).toBe(true);
+    expect(
+      schema.safeParse({
+        TEMPORAL_PAYLOAD_KEY: Array.from({ length: 8 }, (_, i) => keyValue(`k${i}`)).join(','),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('decrypts the payload policy-guard (Rust) wrote: known answer shared with its unit test', async () => {
+    const hex = readFileSync(
+      new URL('../../../services/policy-guard/src/clients/payload_codec_kat.hex', import.meta.url),
+      'utf8',
+    ).trim();
+    const codec = new AesGcmPayloadCodec(`k1:${Buffer.alloc(32, 1).toString('base64')}`);
+    const [plain] = await codec.decode([
+      {
+        metadata: {
+          encoding: Buffer.from(ENCRYPTED_ENCODING),
+          [KEY_ID_METADATA]: Buffer.from('k1'),
+        },
+        data: Buffer.from(hex, 'hex'),
+      },
+    ]);
+    expect(meta(plain ?? {}, 'encoding')).toBe('json/plain');
+    expect(Buffer.from(plain?.data ?? []).toString()).toBe('{"a":1}');
   });
 });
 

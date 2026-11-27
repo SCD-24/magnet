@@ -3,6 +3,16 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## policy-guard encrypts its Temporal signal; Temporal payload keys can rotate (#946)
+
+**Who:** every install that sets `TEMPORAL_PAYLOAD_KEY` (Helm: Vault `magnet/temporal/payload-codec`). Nothing to do if the key is already set for the other three services.
+
+- policy-guard now gets `TEMPORAL_PAYLOAD_KEY` too (same Vault path and key as agent-runtime, same Compose variable) and encrypts the `approvalResolved` signal with it. With `NODE_ENV=production` it **refuses to start without the key** (like the three TypeScript services). Without a key (dev, Compose) the signal stays plain JSON.
+- `TEMPORAL_PAYLOAD_KEY` may list up to 8 keys with distinct ids, comma separated: `<newId>:<b64>,<oldId>:<b64>`. The first encrypts, all decrypt. Format and the two-step rotation: Helm README, "Temporal payload encryption". A single key behaves as before.
+- Rolling update: agent-runtime, agent-worker and task-scheduler already decode encrypted signals; roll policy-guard after them (or together, with no tasks waiting for an approval).
+- Not changed: the codec still reads plaintext payloads (no strict mode: older workflow histories hold plaintext).
+- Tested: Rust unit and stub-server tests for the encryption, a known-answer vector shared between the Rust and Node codecs, vitest for rotation. **Not run:** a live Temporal, a worker decoding a signal sent by policy-guard, a rotation on a cluster, CI.
+
 ## Helm refuses an http:// Vault in production and can trust a private-CA Vault (#819)
 
 **Who:** Helm installs with `NODE_ENV=production` services (the SaaS and self-host overlays). If `secrets.vaultAddr` is already `https://` and your Vault certificate chains to a CA the pods trust, nothing changes. The SaaS deploy workflow's `--set secrets.vaultAddr=...` keeps working.

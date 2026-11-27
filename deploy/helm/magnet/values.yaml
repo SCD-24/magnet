@@ -612,6 +612,9 @@ services:
       DATABASE_URL:
         path: 'magnet/policy-guard/db'
         key: 'database_url'
+      TEMPORAL_PAYLOAD_KEY:
+        path: 'magnet/temporal/payload-codec'
+        key: 'key'
     dependsOnMigrations: true
     replicas: 1
     resources: {}

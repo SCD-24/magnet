@@ -11,6 +11,7 @@ use serde_json::json;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 use tonic::Code;
 
+use super::payload_codec::PayloadKey;
 use super::{ClientError, WorkflowSignals};
 use crate::config::TemporalTls;
 
@@ -45,19 +46,27 @@ pub fn workflow_id_for(task_id: &str) -> String {
 }
 
 /// Builds the `approvalResolved` signal; `request_id` is the approval id for server-side dedup.
-#[must_use]
+/// With a `payload_key` the payload is encrypted like the TypeScript services' payloads
+/// (`binary/encrypted`, #946); without one it stays `json/plain` (dev and Compose).
 pub fn signal_request(
     namespace: &str,
     task_id: &str,
     approval_id: &str,
     approved: bool,
-) -> SignalWorkflowExecutionRequest {
+    payload_key: Option<&PayloadKey>,
+) -> Result<SignalWorkflowExecutionRequest, ClientError> {
     let body = json!({"approvalId": approval_id, "approved": approved});
-    let payload = Payload {
+    let mut payload = Payload {
         metadata: HashMap::from([("encoding".to_string(), ENCODING_JSON.to_vec())]),
         data: body.to_string().into_bytes(),
     };
-    SignalWorkflowExecutionRequest {
+    if let Some(key) = payload_key {
+        // The error text names no secret; it is retried like any other signal failure.
+        payload = key
+            .encrypt(&payload)
+            .map_err(|e| ClientError::Unavailable(e.to_string()))?;
+    }
+    Ok(SignalWorkflowExecutionRequest {
         namespace: namespace.to_string(),
         workflow_execution: Some(WorkflowExecution {
             workflow_id: workflow_id_for(task_id),
@@ -69,7 +78,7 @@ pub fn signal_request(
         }),
         identity: SIGNAL_IDENTITY.to_string(),
         request_id: approval_id.to_string(),
-    }
+    })
 }
 
 /// PEM material for the Temporal frontend mTLS connection.
@@ -116,6 +125,7 @@ pub struct TemporalSignals {
     channel: Channel,
     namespace: String,
     retry: Retry,
+    payload_key: Option<PayloadKey>,
 }
 
 impl TemporalSignals {
@@ -133,6 +143,7 @@ impl TemporalSignals {
             channel,
             namespace: namespace.to_string(),
             retry: DEFAULT_RETRY,
+            payload_key: None,
         })
     }
 
@@ -183,7 +194,15 @@ impl TemporalSignals {
             channel,
             namespace: namespace.to_string(),
             retry: DEFAULT_RETRY,
+            payload_key: None,
         })
+    }
+
+    /// Encrypts every signal payload with `key` (`TEMPORAL_PAYLOAD_KEY`, #946).
+    #[must_use]
+    pub fn with_payload_key(mut self, key: PayloadKey) -> Self {
+        self.payload_key = Some(key);
+        self
     }
 
     /// Replaces the retry policy.
@@ -202,7 +221,13 @@ impl WorkflowSignals for TemporalSignals {
         approval_id: &str,
         approved: bool,
     ) -> Result<(), ClientError> {
-        let req = signal_request(&self.namespace, task_id, approval_id, approved);
+        let req = signal_request(
+            &self.namespace,
+            task_id,
+            approval_id,
+            approved,
+            self.payload_key.as_ref(),
+        )?;
         let mut last = String::new();
         for attempt in 0..self.retry.attempts.max(1) {
             if attempt > 0 && !self.retry.delay.is_zero() {
@@ -217,5 +242,42 @@ impl WorkflowSignals for TemporalSignals {
             }
         }
         Err(ClientError::Unavailable(last))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key() -> PayloadKey {
+        PayloadKey::parse("k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap()
+    }
+
+    #[test]
+    fn without_a_key_the_signal_is_plain_json() {
+        let req = signal_request("ns", "T1", "A1", true, None).unwrap();
+        let p = &req.input.unwrap().payloads[0];
+        assert_eq!(p.metadata["encoding"], b"json/plain".to_vec());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&p.data).unwrap(),
+            json!({"approvalId": "A1", "approved": true})
+        );
+    }
+
+    #[test]
+    fn with_a_key_the_signal_payload_is_encrypted_and_the_rest_is_unchanged() {
+        let key = key();
+        let req = signal_request("ns", "T1", "A1", false, Some(&key)).unwrap();
+        assert_eq!(req.namespace, "ns");
+        assert_eq!(req.signal_name, "approvalResolved");
+        assert_eq!(req.request_id, "A1");
+        assert_eq!(req.workflow_execution.unwrap().workflow_id, "task-T1");
+        let payloads = req.input.unwrap().payloads;
+        assert_eq!(payloads.len(), 1);
+        let p = &payloads[0];
+        assert_eq!(p.metadata["encoding"], b"binary/encrypted".to_vec());
+        assert_eq!(p.metadata["encryption-key-id"], b"k1".to_vec());
+        let text = String::from_utf8_lossy(&p.data);
+        assert!(!text.contains("approvalId") && !text.contains("A1"));
     }
 }

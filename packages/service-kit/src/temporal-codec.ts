@@ -29,6 +29,10 @@ const BASE64_QUANTUM = 4;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const KEY_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+/** Separates the keys of a TEMPORAL_PAYLOAD_KEY list: the first encrypts, every key decrypts. */
+const KEY_SEPARATOR = ',';
+/** Most keys one TEMPORAL_PAYLOAD_KEY may list (a rotation holds two or three). */
+export const MAX_PAYLOAD_KEYS = 8;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /** An empty value counts as unset (Helm renders no empty env, Compose may pass one). */
@@ -40,7 +44,8 @@ const unsetWhenEmpty = z.preprocess(
 /**
  * Zod shape of the Temporal payload encryption environment (#906): spread it into a service's env
  * object. TEMPORAL_PAYLOAD_KEY is `<keyId>:<base64 of 32 random bytes>` (Vault
- * magnet/temporal/payload-codec); unset or empty means payloads stay plaintext (dev and Compose).
+ * magnet/temporal/payload-codec), or several of them separated by commas for a rotation (the first
+ * encrypts, all decrypt); unset or empty means payloads stay plaintext (dev and Compose).
  * An invalid value is refused at parse time, in every environment.
  */
 export const temporalCodecShape = {
@@ -58,12 +63,18 @@ export interface TemporalCodecConfig {
   TEMPORAL_PAYLOAD_KEY?: string | undefined;
 }
 
+/** One parsed `<keyId>:<base64>` entry. */
+interface PayloadKey {
+  id: string;
+  key: Buffer;
+}
+
 /**
- * Why a TEMPORAL_PAYLOAD_KEY value is invalid, without echoing it.
- * @param value - the raw `<keyId>:<base64>` value.
+ * Why one `<keyId>:<base64>` entry is invalid, without echoing it.
+ * @param value - the raw entry.
  * @returns a message, or undefined when valid.
  */
-function payloadKeyProblem(value: string): string | undefined {
+function payloadKeyEntryProblem(value: string): string | undefined {
   const sep = value.indexOf(':');
   const format = 'TEMPORAL_PAYLOAD_KEY must be <keyId>:<base64 of 32 bytes>';
   if (sep <= 0) return `${format} (no key id)`;
@@ -78,6 +89,42 @@ function payloadKeyProblem(value: string): string | undefined {
   // Refuse non-canonical padding bits: the text must be exactly what its bytes encode to.
   if (raw.toString('base64') !== b64) return `${format} (not canonical base64)`;
   return undefined;
+}
+
+/**
+ * Why a TEMPORAL_PAYLOAD_KEY value is invalid, without echoing it. The value is one entry
+ * `<keyId>:<base64>` or a comma-separated list of up to MAX_PAYLOAD_KEYS entries with distinct key
+ * ids: the first entry encrypts, every entry decrypts (key rotation).
+ * @param value - the raw value.
+ * @returns a message, or undefined when valid.
+ */
+function payloadKeyProblem(value: string): string | undefined {
+  const entries = value.split(KEY_SEPARATOR);
+  if (entries.length > MAX_PAYLOAD_KEYS) {
+    return `TEMPORAL_PAYLOAD_KEY lists more than ${MAX_PAYLOAD_KEYS} keys`;
+  }
+  for (const entry of entries) {
+    const problem = payloadKeyEntryProblem(entry);
+    if (problem !== undefined) return problem;
+  }
+  const ids = entries.map((e) => e.slice(0, e.indexOf(':')));
+  if (new Set(ids).size !== ids.length) return 'TEMPORAL_PAYLOAD_KEY repeats a key id';
+  return undefined;
+}
+
+/**
+ * Parses a valid TEMPORAL_PAYLOAD_KEY value.
+ * @param value - the raw value.
+ * @returns the keys in order: the first encrypts.
+ * @throws Error when the value is malformed (the message never contains the value).
+ */
+function parsePayloadKeys(value: string): PayloadKey[] {
+  const problem = payloadKeyProblem(value);
+  if (problem !== undefined) throw new Error(problem);
+  return value.split(KEY_SEPARATOR).map((entry) => {
+    const sep = entry.indexOf(':');
+    return { id: entry.slice(0, sep), key: Buffer.from(entry.slice(sep + 1), 'base64') };
+  });
 }
 
 /**
@@ -99,25 +146,30 @@ export function refineTemporalCodec(env: TemporalCodecConfig, ctx: z.RefinementC
 /**
  * AES-256-GCM payload codec (the format of Temporal's encryption sample): the whole serialised
  * `Payload` is encrypted under a random 12-byte IV, and the result carries
- * `encoding: binary/encrypted` plus `encryption-key-id`. Decoding passes payloads without that
- * encoding through unchanged (plaintext written before the key existed, and policy-guard's raw
- * `json/plain` signals); an encrypted payload with an unknown key id or a failed GCM tag throws.
+ * `encoding: binary/encrypted` plus `encryption-key-id`. Encoding uses the first key of the list;
+ * decoding picks the key by that id, so a rotation lists the new key next to the old one.
+ * Decoding passes payloads without that encoding through unchanged (plaintext written before the
+ * key existed); an encrypted payload with an unknown key id or a failed GCM tag throws.
+ * policy-guard encrypts its `approvalResolved` signal in the same format (Rust).
  * This gives confidentiality only, not sender authentication.
  */
 export class AesGcmPayloadCodec implements TemporalPayloadCodec {
   private readonly key: Buffer;
   private readonly keyId: string;
+  private readonly keysById: ReadonlyMap<string, Buffer>;
 
   /**
-   * @param keyValue - `<keyId>:<base64 of 32 bytes>`.
+   * @param keyValue - `<keyId>:<base64 of 32 bytes>`, or a comma-separated list of them: the
+   *   first key encrypts, every key decrypts.
    * @throws Error when the value is malformed (the message never contains the value).
    */
   constructor(keyValue: string) {
-    const problem = payloadKeyProblem(keyValue);
-    if (problem !== undefined) throw new Error(problem);
-    const sep = keyValue.indexOf(':');
-    this.keyId = keyValue.slice(0, sep);
-    this.key = Buffer.from(keyValue.slice(sep + 1), 'base64');
+    const keys = parsePayloadKeys(keyValue);
+    const [first] = keys;
+    if (first === undefined) throw new Error('TEMPORAL_PAYLOAD_KEY lists no key');
+    this.keyId = first.id;
+    this.key = first.key;
+    this.keysById = new Map(keys.map((k) => [k.id, k.key]));
   }
 
   /** Encrypt each payload. */
@@ -149,12 +201,12 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
     if (encoding === undefined || encoding === null) return payload;
     if (Buffer.from(encoding).toString() !== ENCRYPTED_ENCODING) return payload;
     const id = payload.metadata?.[KEY_ID_METADATA];
-    if (id === undefined || id === null || Buffer.from(id).toString() !== this.keyId) {
-      throw new Error('encrypted payload has an unknown encryption-key-id');
-    }
+    const key =
+      id === undefined || id === null ? undefined : this.keysById.get(Buffer.from(id).toString());
+    if (key === undefined) throw new Error('encrypted payload has an unknown encryption-key-id');
     const data = Buffer.from(payload.data ?? new Uint8Array());
     if (data.length < IV_BYTES + TAG_BYTES) throw new Error('encrypted payload is too short');
-    const decipher = createDecipheriv('aes-256-gcm', this.key, data.subarray(0, IV_BYTES));
+    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, IV_BYTES));
     decipher.setAuthTag(data.subarray(data.length - TAG_BYTES));
     const plain = Buffer.concat([
       decipher.update(data.subarray(IV_BYTES, data.length - TAG_BYTES)),

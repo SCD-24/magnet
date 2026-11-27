@@ -1034,6 +1034,10 @@ services:
       DATABASE_URL:
         path: magnet/policy-guard/db
         key: database_url
+      # Encrypts the approvalResolved signal payload (#946); the same value as agent-runtime's.
+      TEMPORAL_PAYLOAD_KEY:
+        path: magnet/temporal/payload-codec
+        key: key
     mtls:
       prefix: GUARD
       mountPath: /var/run/magnet/tls
@@ -1061,6 +1065,8 @@ services:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # Empty = the approvalResolved signal stays plain JSON (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#946).
+        TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'

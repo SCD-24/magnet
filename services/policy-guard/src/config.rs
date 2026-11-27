@@ -4,6 +4,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::clients::PayloadKey;
+
 /// Env prefix for `GUARD_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "GUARD";
 /// Workload path of the only service allowed to call the approval RPCs.
@@ -106,6 +108,8 @@ pub const SWEEP_BATCH: u64 = 1_000;
 /// Most users one retention sweep visits.
 pub const SWEEP_USER_BATCH: i32 = 500;
 
+/// Environment variable holding the Temporal payload key (`<keyId>:<base64>`, rotation list).
+const PAYLOAD_KEY_VAR: &str = "TEMPORAL_PAYLOAD_KEY";
 /// Environment variable selecting the destination gate mode.
 const GATE_MODE_VAR: &str = "GATE_MODE";
 /// The egress proxy's VM gate. The computer taint exemption applies only in `enforce`.
@@ -162,6 +166,19 @@ pub fn check_gate_mode_in_production(
         Some("off") if !allow_off => Err(ConfigError(GATE_MODE_VAR.to_string())),
         Some(_) => Ok(()),
     }
+}
+
+/// Production encrypts the Temporal signal payload: `TEMPORAL_PAYLOAD_KEY` must be set and
+/// non-empty, like in the TypeScript services (#906, #946). Outside production nothing is
+/// checked here. The error names the variable.
+pub fn check_payload_key_in_production(
+    production: bool,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(), ConfigError> {
+    if production && get(PAYLOAD_KEY_VAR).is_none_or(|v| v.is_empty()) {
+        return Err(ConfigError(PAYLOAD_KEY_VAR.to_string()));
+    }
+    Ok(())
 }
 
 /// With `1`, production accepts a plaintext `http://` OIDC issuer or JWKS URL.
@@ -301,6 +318,9 @@ pub struct Config {
     /// Client certificate for the Temporal frontend (`TEMPORAL_TLS_*`); `None` connects in
     /// plaintext (dev).
     pub temporal_tls: Option<TemporalTls>,
+    /// Key that encrypts the `approvalResolved` signal payload (`TEMPORAL_PAYLOAD_KEY`); `None`
+    /// (unset or empty) sends it as plain JSON (dev and Compose).
+    pub temporal_payload_key: Option<PayloadKey>,
     /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
     /// Most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
@@ -391,6 +411,12 @@ impl Config {
             temporal_address: req("TEMPORAL_ADDRESS")?,
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
             temporal_tls: TemporalTls::from_lookup(&get)?,
+            // A malformed value is an error that names the variable, never the value.
+            temporal_payload_key: get(PAYLOAD_KEY_VAR)
+                .filter(|v| !v.is_empty())
+                .map(|v| PayloadKey::parse(&v))
+                .transpose()
+                .map_err(|_| ConfigError(PAYLOAD_KEY_VAR.to_string()))?,
             computer_decision_ttl_secs: computer_ttl,
             gate_mode,
             vm_gate_mode,
@@ -529,6 +555,40 @@ mod tests {
             assert!(check(&pairs).is_err(), "{not_one}");
         }
         assert!(check(&[("GATE_MODE_ALLOW_OFF", "1")]).is_err());
+    }
+
+    #[test]
+    fn the_payload_key_is_optional_and_a_malformed_one_is_refused_without_echo() {
+        let key = format!("k1:{}", "A".repeat(43) + "=");
+        assert_eq!(parse(&env(&[])).unwrap().temporal_payload_key, None);
+        assert_eq!(
+            parse(&env(&[("TEMPORAL_PAYLOAD_KEY", "")]))
+                .unwrap()
+                .temporal_payload_key,
+            None
+        );
+        let cfg = parse(&env(&[("TEMPORAL_PAYLOAD_KEY", &key)])).unwrap();
+        assert_eq!(cfg.temporal_payload_key.unwrap().id(), "k1");
+        let list = format!("k2:{},{key}", "A".repeat(43) + "=");
+        let cfg = parse(&env(&[("TEMPORAL_PAYLOAD_KEY", &list)])).unwrap();
+        assert_eq!(cfg.temporal_payload_key.unwrap().id(), "k2");
+        let secret = "k1:c2VjcmV0LXNlY3JldA==";
+        let err = parse(&env(&[("TEMPORAL_PAYLOAD_KEY", secret)])).unwrap_err();
+        assert_eq!(err.0, "TEMPORAL_PAYLOAD_KEY");
+        assert!(!err.to_string().contains("c2VjcmV0"));
+    }
+
+    #[test]
+    fn production_refuses_an_unset_or_empty_payload_key() {
+        let check = |production: bool, pairs: &[(&str, &str)]| {
+            let e = env(pairs);
+            check_payload_key_in_production(production, |k| e.get(k).cloned())
+        };
+        for bad in [&[][..], &[("TEMPORAL_PAYLOAD_KEY", "")]] {
+            assert_eq!(check(true, bad).unwrap_err().0, "TEMPORAL_PAYLOAD_KEY");
+            assert!(check(false, bad).is_ok());
+        }
+        assert!(check(true, &[("TEMPORAL_PAYLOAD_KEY", "k1:x")]).is_ok());
     }
 
     #[test]

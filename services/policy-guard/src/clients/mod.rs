@@ -1,9 +1,11 @@
 //! Outbound dependencies, each behind a trait so tests can inject fakes.
 
 mod grpc;
+mod payload_codec;
 mod temporal;
 
 pub use grpc::{check_peers, check_plaintext, GrpcClients};
+pub use payload_codec::{PayloadKey, PayloadKeyError, ENCRYPTED_ENCODING, KEY_ID_METADATA};
 pub use temporal::{
     signal_request, workflow_id_for, Retry, TemporalSignals, TemporalTlsMaterial, DEFAULT_RETRY,
     SIGNAL_APPROVAL_RESOLVED,

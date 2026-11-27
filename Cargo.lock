@@ -1962,6 +1962,7 @@ dependencies = [
  "rand 0.10.3",
  "rcgen",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "service-kit",
