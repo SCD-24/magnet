@@ -6,6 +6,7 @@ import { ensureFirstAgent } from './agent-bootstrap.js';
 import type { BootstrapDeps } from './agent-bootstrap.js';
 import type { ServerBuild } from './config.js';
 import { readLicense } from './license-status.js';
+import type { LicenseDeps } from './license-status.js';
 import { MODEL_PROVIDER_NAMES } from './model-providers.js';
 
 /** Dependencies of GET /v1/me. */
@@ -20,6 +21,8 @@ export interface MeDeps extends BootstrapDeps {
   licenseKey?: string | undefined;
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
   now?: (() => number) | undefined;
+  /** Test seam for the license verifier; see {@link LicenseDeps}. Never set in production. */
+  licenseVerifier?: LicenseDeps['licenseVerifier'];
 }
 
 /** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */

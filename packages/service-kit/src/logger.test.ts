@@ -29,4 +29,14 @@ describe('createLogger', () => {
       expect(out).not.toContain(leaked);
     }
   });
+
+  it('redacts licenseKey at the top and nested, and still logs a storage key', () => {
+    const { lines, stream } = capture();
+    const log = createLogger('svc', 'info', stream);
+    log.info({ licenseKey: 'lic-1', body: { licenseKey: 'lic-2' }, key: 'files/abc' }, 'x');
+    const out = lines.join('');
+    expect(out).not.toContain('lic-1');
+    expect(out).not.toContain('lic-2');
+    expect(out).toContain('files/abc');
+  });
 });

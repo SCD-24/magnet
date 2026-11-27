@@ -127,3 +127,46 @@ export function registrationHref(instanceId: string | undefined): string {
   const body = encodeURIComponent(instanceId === undefined ? '' : `Instance ID: ${instanceId}\n`);
   return `mailto:${REGISTRATION_EMAIL}?subject=${subject}&body=${body}`;
 }
+
+/** Where the key in use comes from, as far as the page can act on it. */
+export type KeyOrigin = 'environment' | 'settings' | 'none' | 'unknown';
+
+/**
+ * Where the key comes from. A server older than this page says `environment` or nothing, and then
+ * the page offers no paste field (its PUT route does not exist).
+ * @param license - the license.
+ */
+export function keyOrigin(license: License): KeyOrigin {
+  const source = license.keySource;
+  return source === 'environment' || source === 'settings' || source === 'none'
+    ? source
+    : 'unknown';
+}
+
+const KEY_ERRORS: Readonly<Record<string, string>> = {
+  key_empty: 'Paste your license key first.',
+  key_too_large: 'That is too long to be a license key. Paste only the key from the email.',
+  payload_too_large: 'That is too long to be a license key. Paste only the key from the email.',
+  key_invalid:
+    'This key is not valid. Check that you copied all of it. If it still fails, ask for a new key.',
+  key_revoked: 'This key has been withdrawn. Ask for a new one.',
+  invalid_body:
+    'This key is not valid. Check that you copied all of it. If it still fails, ask for a new key.',
+  key_from_environment: "This server's key is set in its deploy settings. Reload this page.",
+};
+const KEY_FORBIDDEN = 'Only administrators can save a license key.';
+const KEY_FAILED =
+  'The key could not be saved. Try again. If it keeps failing, check the platform-api logs.';
+const HTTP_FORBIDDEN = 403;
+
+/**
+ * The sentence under the paste field for a failed save. The server's code picks it; a 403 and
+ * anything unknown (network, 5xx, an older server with no such route) get fixed sentences. The
+ * text never repeats what the user pasted.
+ * @param reason - `ApiError.reason`, the server's code, or '' when there is none.
+ * @param error - the thrown value, to tell a 403 from the rest.
+ */
+export function keyErrorText(reason: string, error?: unknown): string {
+  if ((error as { status?: unknown } | undefined)?.status === HTTP_FORBIDDEN) return KEY_FORBIDDEN;
+  return KEY_ERRORS[reason] ?? KEY_FAILED;
+}

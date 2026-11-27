@@ -195,7 +195,14 @@ const PAGES: Record<SettingsPageId, Render> = {
         onUnauthorized={props.onUnauthorized}
       />
     ),
-  license: (props) => <LicensePage license={props.session.license ?? null} />,
+  license: (props) => (
+    <LicensePage
+      license={props.session.license ?? null}
+      api={props.session.isAdmin ? props.admin?.license : undefined}
+      onChanged={props.onLicenseChanged}
+      onUnauthorized={props.onUnauthorized}
+    />
+  ),
 };
 
 /** The row the address names (`#row`), if any. */

@@ -24,8 +24,9 @@ function dateRow(license: License): Row | undefined {
 }
 
 function sourceLabel(source: string | undefined): string | undefined {
-  if (source === undefined) return undefined;
-  return source === 'environment' ? 'Server environment' : source;
+  if (source === undefined || source === 'none') return undefined;
+  if (source === 'environment') return 'Server environment';
+  return source === 'settings' ? 'Saved in Settings' : source;
 }
 
 function idValue(id: string | undefined): ReactNode {

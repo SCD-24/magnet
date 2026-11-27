@@ -3,9 +3,11 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { isAdminEmail, sendError, sendJson } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
+import { LICENSE_PATH, saveLicense } from './admin-license.js';
+import type { AdminLicenseDeps } from './admin-license.js';
 
 /** Dependencies of the admin routes. */
-export interface AdminDeps {
+export interface AdminDeps extends AdminLicenseDeps {
   userDirectory: Client<typeof UserDirectory>;
 }
 
@@ -42,6 +44,7 @@ export function isAdminCaller(c: AdminCaller): boolean {
 /** Whether the request targets an admin route. */
 export function isAdminRoute(method: string | undefined, path: string): boolean {
   if (method === 'GET') return path === LIST_PATH || path === DECISIONS_PATH;
+  if (method === 'PUT') return path === LICENSE_PATH;
   return method === 'POST' && DECIDE_PATH.test(path);
 }
 
@@ -174,7 +177,7 @@ async function decide(
 }
 
 /**
- * Handle the admin account routes (list pending, approve, reject); non-admins get 403.
+ * Handle the admin routes (list pending, approve, reject, save the license key); non-admins get 403.
  * @param deps - admin dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -196,6 +199,7 @@ export async function handleAdmin(
   if (req.method === 'GET') {
     return path === DECISIONS_PATH ? listDecisions(deps, c, q, res) : listUsers(deps, c, req, res);
   }
+  if (req.method === 'PUT') return saveLicense(deps, c.userId, req, res);
   const m = DECIDE_PATH.exec(path);
   const id = m?.[1] ?? '';
   if (!ULID.test(id)) return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid id');

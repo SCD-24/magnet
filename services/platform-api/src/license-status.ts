@@ -1,9 +1,13 @@
-import { computeLicenseStatus, verifyLicenseKey } from '@magnet/service-kit';
-import type { LicenseStatus, Logger } from '@magnet/service-kit';
+import { computeLicenseStatus, normalizeLicenseKey, verifyLicenseKey } from '@magnet/service-kit';
+import type { LicenseKeyResult, LicenseStatus, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 
-/** Where the license key comes from in this version: the server environment only. */
-export const LICENSE_KEY_SOURCE = 'environment';
+/**
+ * Where the key in use comes from. `environment`: MAGNET_LICENSE_KEY is set (it always wins).
+ * `settings`: no environment key, and an administrator saved one (PUT /v1/admin/license). `none`:
+ * neither.
+ */
+export type LicenseKeySource = 'environment' | 'settings' | 'none';
 
 /** Dependencies of {@link readLicense}. */
 export interface LicenseDeps {
@@ -13,6 +17,11 @@ export interface LicenseDeps {
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
   now?: (() => number) | undefined;
   logger?: Logger | undefined;
+  /**
+   * Test seam: the key verifier. Production never sets it, so `verifyLicenseKey` with the embedded
+   * public keys is the only verifier there (#1046 I1: no public key from a request, env or config).
+   */
+  licenseVerifier?: ((raw: unknown) => Promise<LicenseKeyResult>) | undefined;
 }
 
 /** `license` in the GET /v1/me body for an administrator. Dates are ISO 8601 UTC. */
@@ -31,7 +40,7 @@ export interface AdminLicense {
   graceEndsAt?: string;
   /** Random id of this server, for the registration link. */
   instanceId: string;
-  keySource: typeof LICENSE_KEY_SOURCE;
+  keySource: LicenseKeySource;
 }
 
 /** `license` in the GET /v1/me body for everyone else: the state and nothing else. */
@@ -40,7 +49,73 @@ export interface MemberLicense {
 }
 
 const SELECT_INSTANCE_SQL = 'SELECT instance_id, first_started_at FROM runtime.instance';
+/** Only platform_api_license can read or write runtime.instance_license (migration 0246). */
+const LICENSE_ROLE_SQL = 'SET LOCAL ROLE platform_api_license';
+const SELECT_KEY_SQL = 'SELECT license_key FROM runtime.instance_license';
+const UPSERT_KEY_SQL = `INSERT INTO runtime.instance_license (singleton, license_key, key_id, set_by)
+  VALUES (true, $1, $2, $3)
+  ON CONFLICT (singleton) DO UPDATE
+  SET license_key = EXCLUDED.license_key, key_id = EXCLUDED.key_id,
+      set_by = EXCLUDED.set_by, set_at = now()`;
 const MS_PER_SECOND = 1000;
+
+/**
+ * Whether MAGNET_LICENSE_KEY counts as set: not empty after {@link normalizeLicenseKey}. The one
+ * test behind the key `readLicense` uses, `keySource` and the 409 of PUT /v1/admin/license, so the
+ * three cannot disagree.
+ * @param licenseKey - MAGNET_LICENSE_KEY as configured.
+ */
+export function isEnvironmentKeySet(licenseKey: string | undefined): boolean {
+  return typeof licenseKey === 'string' && normalizeLicenseKey(licenseKey) !== '';
+}
+
+/**
+ * Run `fn` in a transaction as platform_api_license. It never gets the key of a request, only
+ * what the verifier returned, and the transaction is rolled back on any error.
+ */
+async function asLicenseRole<T>(
+  pool: pg.Pool,
+  fn: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(LICENSE_ROLE_SQL);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** The key an administrator saved in Settings, or undefined when there is none. */
+async function readStoredKey(pool: pg.Pool): Promise<string | undefined> {
+  const { rows } = await asLicenseRole(pool, (client) =>
+    client.query<{ license_key: string }>(SELECT_KEY_SQL),
+  );
+  return rows[0]?.license_key;
+}
+
+/**
+ * Save the key an administrator pasted: one row, last write wins. Call it only with a key that
+ * `verifyLicenseKey` accepted, and take `keyId` from its claims, never from the request.
+ * @param pool - pool of platform-api.
+ * @param key - the normalised key.
+ * @param keyId - `key_id` of the verified claims.
+ * @param userId - the administrator who saved it.
+ */
+export async function saveLicenseKey(
+  pool: pg.Pool,
+  key: string,
+  keyId: string,
+  userId: string,
+): Promise<void> {
+  await asLicenseRole(pool, (client) => client.query(UPSERT_KEY_SQL, [key, keyId, userId]));
+}
 
 /**
  * An epoch-seconds value as ISO 8601 UTC. A value `Date` cannot represent gives undefined, so a
@@ -71,8 +146,34 @@ function statusFields(status: LicenseStatus): Omit<AdminLicense, 'instanceId' | 
 }
 
 /**
+ * The status of the key in use and where it came from. The environment key wins when it is set;
+ * the stored key is not even read then.
+ * @param deps - pool, environment key, clock and the test seam.
+ * @param firstStartedAt - `first_started_at` of runtime.instance.
+ */
+async function currentStatus(
+  deps: LicenseDeps,
+  firstStartedAt: Date,
+): Promise<{ status: LicenseStatus; keySource: LicenseKeySource }> {
+  const nowSeconds = Math.floor((deps.now?.() ?? Date.now()) / MS_PER_SECOND);
+  const startedSeconds = Math.floor(firstStartedAt.getTime() / MS_PER_SECOND);
+  const fromEnvironment = isEnvironmentKeySet(deps.licenseKey);
+  const stored = fromEnvironment ? undefined : await readStoredKey(deps.pool);
+  const keySource: LicenseKeySource = fromEnvironment
+    ? 'environment'
+    : stored === undefined
+      ? 'none'
+      : 'settings';
+  const verify = deps.licenseVerifier ?? verifyLicenseKey;
+  const result = await verify(fromEnvironment ? deps.licenseKey : stored);
+  return { status: computeLicenseStatus(result, nowSeconds, startedSeconds), keySource };
+}
+
+/**
  * The license for GET /v1/me: the key checked offline, the clock and the first start stored in
- * `runtime.instance` (migration 0245). It never throws: a failed read answers undefined and the
+ * `runtime.instance` (migration 0245). The key is MAGNET_LICENSE_KEY when that is set, otherwise
+ * the one an administrator saved in Settings (`runtime.instance_license`, migration 0246); it is
+ * never returned or logged. It never throws: a failed read answers undefined and the
  * caller leaves `license` out, so the web app shows "this server does not report license status"
  * and nothing else breaks. Administrators get the details and the instance id; everyone else gets
  * the state only.
@@ -90,15 +191,12 @@ export async function readLicense(
     );
     const row = rows[0];
     if (row === undefined) throw new Error('runtime.instance has no row');
-    const nowSeconds = Math.floor((deps.now?.() ?? Date.now()) / MS_PER_SECOND);
-    const startedSeconds = Math.floor(row.first_started_at.getTime() / MS_PER_SECOND);
-    const result = await verifyLicenseKey(deps.licenseKey);
-    const status = computeLicenseStatus(result, nowSeconds, startedSeconds);
+    const { status, keySource } = await currentStatus(deps, row.first_started_at);
     if (!isAdmin) return { state: status.state };
     return {
       ...statusFields(status),
       instanceId: row.instance_id,
-      keySource: LICENSE_KEY_SOURCE,
+      keySource,
     };
   } catch (err) {
     deps.logger?.warn({ err }, 'license status unavailable; GET /v1/me omits license');

@@ -29,6 +29,7 @@ logins:
       - platform_api_computer
       - platform_api_files
       - platform_api_guidance
+      - platform_api_license
       - platform_api_model_routing
       - platform_api_plans
       - platform_api_preferences
@@ -453,6 +454,10 @@ schemas:
         reason: 'Platform API reads and writes the per-user preferences row (theme); rows are never deleted (0130).'
         tables:
           user_preferences: [INSERT, UPDATE]
+      platform_api_license:
+        reason: 'Platform API saves the license key an administrator pastes in Settings; the one row is written and replaced, never deleted, and no other role can read it (0246).'
+        tables:
+          instance_license: [INSERT, UPDATE]
       platform_api_model_routing:
         reason: 'Platform API reads and writes the per-user model routing row (tiers and decider); rows are never deleted (0165).'
         tables:

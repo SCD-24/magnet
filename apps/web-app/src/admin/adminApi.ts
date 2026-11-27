@@ -1,4 +1,5 @@
 import { send, type ApiConfig } from '../api';
+import { licenseApi, type LicenseApi } from '../license/licenseApi';
 
 /** Approval state of an account. */
 export type SignupStatus = 'pending' | 'approved' | 'rejected';
@@ -39,6 +40,8 @@ export interface DecisionsPage {
 
 /** Calls of the admin API (`/v1/admin/users`). Failures reject with an ApiError (403 for non-admins). */
 export interface AdminApi {
+  /** Saves the license key (`PUT /v1/admin/license`); the License page uses it. */
+  license: LicenseApi;
   listUsers(status: ListStatus): Promise<PendingUser[]>;
   fetchDecisions(cursor?: string): Promise<DecisionsPage>;
   approveUser(id: string): Promise<{ id: string; status: SignupStatus }>;
@@ -65,6 +68,7 @@ export function adminApi(config: ApiConfig): AdminApi {
       'POST',
     );
   return {
+    license: licenseApi(config),
     listUsers: async (status) =>
       (await send<{ users: PendingUser[] }>(config, `${base}?status=${status}`)).users,
     fetchDecisions: (cursor) => send<DecisionsPage>(config, decisionsUrl(config.apiUrl, cursor)),

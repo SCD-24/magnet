@@ -11,6 +11,8 @@ const SENSITIVE_KEYS = [
   'accessToken',
   'refreshToken',
   'secret',
+  // The license key (#977). Not bare `key`: shared-files logs the object-storage key of a file.
+  'licenseKey',
   'cookie',
   'Cookie',
   'set-cookie',

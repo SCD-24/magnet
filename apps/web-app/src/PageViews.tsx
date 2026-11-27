@@ -45,6 +45,8 @@ export interface PageViewsProps {
   sharedFiles?: SharedFilesApi;
   system?: SystemApi;
   admin?: AdminApi;
+  /** Reloads the session after a license key was saved. */
+  onLicenseChanged?: () => void;
   /** Its `shared` client offers the Shared computer page. */
   computer?: Pick<ComputerAccess, 'shared'>;
   agentTemplates?: AgentTemplatesApi;

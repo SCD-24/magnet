@@ -86,6 +86,7 @@ type BodyProps = RoutedApp & {
   session: Session;
   onUnauthorized: () => void;
   onProvidersChanged: (ready?: boolean) => void;
+  onLicenseChanged: () => void;
   onAgentChanged: SessionControl['applyAgent'];
   onAgentSaved: SessionControl['replaceAgent'];
   onAgentPlaced: SessionControl['placeAgent'];
@@ -364,6 +365,7 @@ export function App(props: AppProps) {
         {...{ session, newAgent, deepLink }}
         onUnauthorized={expire}
         onProvidersChanged={refreshProviders}
+        onLicenseChanged={() => void refresh()}
         {...agentEditProps(control)}
         {...settingsProps(settings)}
         {...routes}

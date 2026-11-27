@@ -3,21 +3,40 @@ import type { Agents } from '@magnet/guard-proto';
 import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
-import { readLicense } from './license-status.js';
+import { isEnvironmentKeySet, readLicense } from './license-status.js';
 import { sendMe } from './me.js';
 
 const DAY_MS = 86_400_000;
 const NOW = Date.parse('2026-12-01T00:00:00Z');
 const INSTANCE_ID = '3f6c1d0e-8a52-4b1f-9c57-0d2b7a4e9f10';
 
-/** A pool whose one query answers the instance row (or throws, or answers no row). */
-function poolWith(first: Date | 'none' | Error): pg.Pool & { query: ReturnType<typeof vi.fn> } {
+/**
+ * A pool whose instance query answers the row (or throws, or answers no row), and whose
+ * connections answer the stored-key transaction: `stored` is the saved key, or none.
+ */
+function poolWith(
+  first: Date | 'none' | Error,
+  stored?: string,
+): pg.Pool & { query: ReturnType<typeof vi.fn>; statements: string[] } {
+  const statements: string[] = [];
   const query = vi.fn(() => {
     if (first instanceof Error) return Promise.reject(first);
     const rows = first === 'none' ? [] : [{ instance_id: INSTANCE_ID, first_started_at: first }];
     return Promise.resolve({ rows });
   });
-  return { query } as unknown as pg.Pool & { query: ReturnType<typeof vi.fn> };
+  const client = {
+    query: vi.fn((sql: string) => {
+      statements.push(sql);
+      const rows = sql.startsWith('SELECT license_key') && stored ? [{ license_key: stored }] : [];
+      return Promise.resolve({ rows });
+    }),
+    release: vi.fn(),
+  };
+  const connect = vi.fn(() => Promise.resolve(client));
+  return { query, connect, statements } as unknown as pg.Pool & {
+    query: ReturnType<typeof vi.fn>;
+    statements: string[];
+  };
 }
 
 const startedDaysAgo = (days: number): Date => new Date(NOW - days * DAY_MS);
@@ -29,7 +48,7 @@ describe('readLicense: administrator', () => {
       state: 'trial',
       trialEndsAt: new Date(NOW + 20 * DAY_MS).toISOString(),
       instanceId: INSTANCE_ID,
-      keySource: 'environment',
+      keySource: 'none',
     });
   });
 
@@ -41,7 +60,7 @@ describe('readLicense: administrator', () => {
     expect(license).toEqual({
       state: 'unregistered',
       instanceId: INSTANCE_ID,
-      keySource: 'environment',
+      keySource: 'none',
     });
   });
 
@@ -62,6 +81,72 @@ describe('readLicense: administrator', () => {
   it('reads the clock when no test clock is given', async () => {
     const license = await readLicense({ pool: poolWith(new Date()) }, true);
     expect(license).toMatchObject({ state: 'trial' });
+  });
+});
+
+const SAVED_KEY = 'saved-key-SECRET';
+const OK_CLAIMS = {
+  keyId: 'key-001',
+  holder: 'Acme Ltd',
+  tier: 'paid' as const,
+  maxAccounts: 50,
+  issuedAt: NOW / 1000 - 86_400,
+  expiresAt: NOW / 1000 + 86_400 * 100,
+  offline: false,
+};
+/** A verifier that accepts one key; the real one has no public key to check against in tests. */
+const fakeVerifier = (raw: unknown) =>
+  Promise.resolve(
+    raw === SAVED_KEY || raw === 'env-key-SECRET'
+      ? ({ ok: true, claims: OK_CLAIMS } as const)
+      : ({ ok: false, reason: 'signature' } as const),
+  );
+
+describe('readLicense: key source', () => {
+  it('reads the key saved in Settings when the environment has none, and says so', async () => {
+    const pool = poolWith(startedDaysAgo(40), SAVED_KEY);
+    const license = await readLicense(
+      { pool, licenseVerifier: fakeVerifier, now: () => NOW },
+      true,
+    );
+    expect(license).toMatchObject({ state: 'valid', holder: 'Acme Ltd', keySource: 'settings' });
+    expect(JSON.stringify(license)).not.toContain('SECRET');
+    expect(pool.statements[1]).toBe('SET LOCAL ROLE platform_api_license');
+  });
+
+  it('uses only the environment key when it is set, and never reads the stored one', async () => {
+    const pool = poolWith(startedDaysAgo(40), SAVED_KEY);
+    const license = await readLicense(
+      { pool, licenseKey: 'env-key-SECRET', licenseVerifier: fakeVerifier, now: () => NOW },
+      true,
+    );
+    expect(license).toMatchObject({ state: 'valid', keySource: 'environment' });
+    expect(pool.statements).toEqual([]);
+  });
+
+  it('an invalid environment key is not replaced by a valid stored one', async () => {
+    const pool = poolWith(startedDaysAgo(40), SAVED_KEY);
+    const license = await readLicense(
+      { pool, licenseKey: 'bad', licenseVerifier: fakeVerifier, now: () => NOW },
+      true,
+    );
+    expect(license).toMatchObject({ state: 'invalid', keySource: 'environment' });
+  });
+
+  it.each([
+    ['unset', undefined, false],
+    ['empty', '', false],
+    ['only whitespace', ' \n\t', false],
+    ['a key', 'a.b.c', true],
+  ])('environment key counts as set: %s', (_label, value, set) => {
+    expect(isEnvironmentKeySet(value)).toBe(set);
+  });
+
+  it('leaves license out when the stored key cannot be read', async () => {
+    const pool = poolWith(startedDaysAgo(1));
+    (pool as unknown as { connect: () => Promise<never> }).connect = () =>
+      Promise.reject(new Error('role missing'));
+    expect(await readLicense({ pool, now: () => NOW }, true)).toBeUndefined();
   });
 });
 

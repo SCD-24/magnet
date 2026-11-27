@@ -1,6 +1,6 @@
 import type { Client } from '@connectrpc/connect';
 import { createBearerVerifier } from '@magnet/service-kit';
-import type { Logger } from '@magnet/service-kit';
+import type { LicenseKeyResult, Logger } from '@magnet/service-kit';
 import type {
   AgentAdmin,
   Agents,
@@ -22,6 +22,9 @@ import type { SharedFilesService } from './shared-files.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
+
+/** The license key verifier signature (`verifyLicenseKey` of service-kit). */
+export type LicenseVerifier = (raw: unknown) => Promise<LicenseKeyResult>;
 
 /** Dependencies of {@link createRoutes}. */
 export interface RoutesDeps extends SecretsDeps {
@@ -73,6 +76,11 @@ export interface RoutesDeps extends SecretsDeps {
   server?: { version: string; builtAt?: string } | undefined;
   /** MAGNET_LICENSE_KEY; unset means no key. Checked offline for GET /v1/me, never logged. */
   licenseKey?: string | undefined;
+  /**
+   * Test seam of PUT /v1/admin/license and GET /v1/me: replaces the license key verifier. Never set
+   * outside tests; unset, the real verifier with the embedded public keys is used.
+   */
+  licenseVerifier?: LicenseVerifier | undefined;
   /** Receives warnings the routes cannot answer with. */
   logger?: Logger | undefined;
 }
