@@ -841,6 +841,38 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(join(dst.state, 'volumes', `p_${v}`)), false, v);
   });
 
+  test('a light backup restored onto a host with the full-stack volumes stops, or with --force empties them (#1097)', () => {
+    const src = makeInstall(base, 'light-force-src');
+    seed(src);
+    dropLightVolumes(src);
+    src.env.FAKE_DOCKER_RUNNING = '1';
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub, '--light']).status, 0);
+    const file = backupIn(out);
+    const args = ['--identity', identity, '--sha256', sha256(file), file];
+
+    // The host still has the three volumes (and the core ones) from a full stack.
+    const dst = makeInstall(base, 'light-force-dst');
+    seed(dst);
+    for (const v of LIGHT_GONE) {
+      mkdirSync(join(dst.state, 'volumes', `p_${v}`), { recursive: true });
+      writeFileSync(join(dst.state, 'volumes', `p_${v}`, 'old'), 'OLD');
+    }
+    const refused = sh(dst, 'restore.sh', args);
+    assert.notEqual(refused.status, 0);
+    for (const v of LIGHT_GONE) assert.match(refused.stderr, new RegExp(`volume ${v}`), v);
+    for (const v of LIGHT_GONE)
+      assert.equal(readFileSync(join(dst.state, 'volumes', `p_${v}`, 'old'), 'utf8'), 'OLD', v);
+
+    const forced = sh(dst, 'restore.sh', [...args.slice(0, 4), '--force', file]);
+    assert.equal(forced.status, 0, forced.stderr);
+    for (const v of LIGHT_GONE) {
+      assert.equal(existsSync(join(dst.state, 'volumes', `p_${v}`, 'old')), false, `${v} was emptied`);
+      assert.match(forced.stderr, new RegExp(`no ${v} but the volume p_${v} exists`));
+    }
+    assert.equal(readFileSync(join(dst.state, 'volumes/p_vault-init-data/unseal-key'), 'utf8'), UNSEAL);
+  });
+
   test('--light still backs up the light volumes that exist, and still stops on a missing core volume (#1017)', () => {
     const inst = makeInstall(base, 'light-partial');
     seed(inst);

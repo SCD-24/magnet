@@ -55,7 +55,9 @@ With `--light`, each of the three volumes is saved if it exists and skipped with
 volumes are never optional. Without `--light` a missing volume still stops the backup before anything is stopped, and
 the message names the option. `restore.sh` needs no option: it creates a volume only when the archive holds it, so a
 light backup restores into a light stack. Restoring a full backup into a light stack leaves `minio-data` and the
-computer volumes as unused volumes; delete them yourself if you do not want the data.
+computer volumes as unused volumes; delete them yourself if you do not want the data. Restoring a light backup onto a
+host that still has those three volumes from a full stack stops, like any non-empty volume, until you add `--force`,
+which then empties them, so the restored database is not paired with an old object store.
 
 ## Restore
 

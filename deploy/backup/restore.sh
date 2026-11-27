@@ -31,7 +31,9 @@
 #                       stored next to the backup protects against corruption only, not against whoever
 #                       can write the backup: keep your own copy of the hash elsewhere and use --sha256.
 #   --skip-checksum     restore without checking the hash. Only for a file you made and kept yourself.
-#   --force             replace data in volumes, .env, .agent-vm-image and the TLS directory that are not empty.
+#   --force             replace data in volumes, .env, .agent-vm-image and the TLS directory that are not empty. A light
+#                       backup has no minio-data or computer volumes: if this host has them, they count as not empty
+#                       and --force empties them.
 #   COMPOSE_PROJECT_NAME, MAGNET_BACKUP_IMAGE: as in backup.sh.
 #   MAGNET_TLS_DIR     the TLS directory is the one the restored .env names (Compose reads it from there; default
 #                      infra/tls/dev). If you export MAGNET_TLS_DIR too, it must name the same directory, or
@@ -252,6 +254,21 @@ for v in "${LIGHT_VOLUMES[@]}" "${OPTIONAL_VOLUMES[@]}"; do
     mounts+=(-v "$name:/restore/volumes/$v")
   fi
 done
+# A light backup (#1017) holds none of the light volumes. When this host still has them from a full stack, they are
+# mounted too, so a restore without --force stops on them like on any other non-empty volume, and --force empties
+# them: otherwise the restored database would sit next to an old object store and old computer state (#1097).
+if existing_volumes=$(docker volume ls -q); then
+  for v in "${LIGHT_VOLUMES[@]}"; do
+    printf '%s\n' "$names" | grep -Eq "^volumes/$v(/|\$)" && continue
+    name="${project}_${v}"
+    if printf '%s\n' "$existing_volumes" | grep -Fxq -- "$name"; then
+      echo "restore: this backup has no $v but the volume $name exists on this host$([ "$force" -eq 0 ] || printf '; --force empties it')" >&2
+      mounts+=(-v "$name:/restore/volumes/$v")
+    fi
+  done
+else
+  die "docker volume ls failed, so this script cannot tell whether old light-stack volumes exist. No data was restored."
+fi
 mkdir -p "$tls_dir"
 mounts+=(-v "$tls_dir:/restore/files/tls")
 vm_dir=$root/.agent-vm-image
