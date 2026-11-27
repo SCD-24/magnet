@@ -14,10 +14,16 @@ const CSS = readFileSync(join(__dirname, 'agentMark.css'), 'utf8').replace(/\/\*
 const THEME = readFileSync(join(__dirname, '..', 'theme.css'), 'utf8');
 const FRAME_MS = 100;
 
-/** All fill and stroke colours of the SVG file for a variant, in document order. */
+/**
+ * The fill and stroke colours of the front face in the SVG file for a variant, in document order:
+ * the elements marked data-front (the copies behind them are the slab's side).
+ */
 function colorsOf(variant: AgentLogoVariant): string[] {
   const svg = readFileSync(join(BRAND_DIR, logoSrc(variant)), 'utf8');
-  return [...svg.matchAll(/(?:fill|stroke)="(#[0-9a-f]{6})"/g)].map((m) => m[1] ?? '');
+  const front = svg.match(/<[a-z]+ [^>]*data-front="true"[^>]*>/g) ?? [];
+  return front.flatMap((tag) =>
+    [...tag.matchAll(/(?:fill|stroke)="(#[0-9a-f]{6})"/g)].map((m) => m[1] ?? ''),
+  );
 }
 
 /** Colours of the front face (the copies behind it are the slab's side), in document order. */

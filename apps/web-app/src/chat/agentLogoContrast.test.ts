@@ -39,7 +39,7 @@ function readLogo(variant: string): { tile: string; arc: string } {
     'utf8',
   );
   const tile = svg.match(/<rect[^>]*width="192"[^>]*fill="(#[0-9a-fA-F]{6})"/)?.[1];
-  const arc = svg.match(/<path[^>]*stroke="(#[0-9a-fA-F]{6})"/)?.[1];
+  const arc = svg.match(/<path[^>]*data-front="true"[^>]*stroke="(#[0-9a-fA-F]{6})"/)?.[1];
   if (!tile || !arc) throw new Error(`neutral-${variant}: tile fill or arc stroke not found`);
   return { tile, arc };
 }

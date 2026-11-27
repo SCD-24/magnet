@@ -35,7 +35,7 @@ export function markStateText(state?: AgentMarkState): string | undefined {
 }
 
 /** The five colours of one mark. Same values as public/brand/logo-agent-<variant>.svg. */
-interface MarkPalette {
+export interface MarkPalette {
   tile: string;
   arch: string;
   tips: string;
@@ -109,7 +109,7 @@ export function AgentMark({ variant, state, seedKey }: AgentMarkProps) {
 }
 
 /** The moving body: the tile, then the face (raised layer and eyes) on top, then the ring. */
-function MarkBody(props: { palette: MarkPalette; live: boolean; children: ReactNode }) {
+export function MarkBody(props: { palette: MarkPalette; live: boolean; children: ReactNode }) {
   return (
     <g data-layer="root" transform={REST.root}>
       <Tile palette={props.palette} />

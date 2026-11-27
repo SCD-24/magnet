@@ -1,10 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
-  <rect width="192" height="192" rx="44" fill="#7d7234"/>
-  <path d="M52 132V84a44 44 0 0 1 88 0v48" fill="none" stroke="#f8f0c8" stroke-width="22" stroke-linecap="butt"/>
-  <rect x="41" y="122" width="22" height="20" rx="2" fill="#fffaf0"/>
-  <rect x="129" y="122" width="22" height="20" rx="2" fill="#fffaf0"/>
-  
-  
-  <rect x="73" y="67" width="14" height="31" rx="7" fill="#f6f5ff"/>
-  <rect x="105" y="67" width="14" height="31" rx="7" fill="#f6f5ff"/>
+  <g data-layer="root" transform="matrix(0.9 0 0 0.9 9.6 9.6)">
+  <path data-layer="side" d="M1.92 49.15L2.28 43.50L3.36 37.91L5.12 32.46L7.56 27.25L10.61 22.37L14.24 17.91L18.37 13.93L22.94 10.52L27.87 7.72L33.08 5.59L38.47 4.15L43.96 3.45L143.31 -2.66L148.80 -2.63L154.19 -1.86L159.40 -0.36L164.33 1.83L168.90 4.68L173.63 7.72L177.76 11.18L181.39 15.20L184.44 19.70L186.88 24.61L188.64 29.85L189.72 35.31L190.08 40.92L190.08 142.85L189.72 148.50L188.64 154.09L186.88 159.54L184.44 164.75L181.39 169.63L177.76 174.09L173.63 178.07L169.06 181.48L164.13 184.28L158.92 186.41L153.53 187.85L148.04 188.55L48.69 194.66L43.20 194.63L37.81 193.86L32.60 192.36L27.67 190.17L23.10 187.32L18.37 184.28L14.24 180.82L10.61 176.80L7.56 172.30L5.12 167.39L3.36 162.15L2.28 156.69L1.92 151.08Z" fill="#5a5225">
+  </path>
+  <rect data-layer="tile" data-front="true" width="192" height="192" rx="44" fill="#7d7234" transform="matrix(0.955 -0.059 0 0.98 1.924 6.031)">
+  </rect>
+  <g data-layer="face">
+  <g data-layer="raised" transform="matrix(0.955 -0.059 0 0.98 1.924 6.031)">
+  <path d="M52 132V84a44 44 0 0 1 88 0v48" fill="none" stroke="#b3ad90" stroke-width="22" stroke-linecap="butt">
+  </path>
+  <rect x="41" y="122" width="22" height="20" rx="2" fill="#b8b4ad">
+  </rect>
+  <rect x="129" y="122" width="22" height="20" rx="2" fill="#b8b4ad">
+  </rect>
+  </g>
+  <g data-layer="raised" transform="matrix(0.955 -0.059 0 0.98 -0.441 4.513)">
+  <path data-front="true" d="M52 132V84a44 44 0 0 1 88 0v48" fill="none" stroke="#f8f0c8" stroke-width="22" stroke-linecap="butt">
+  </path>
+  <rect data-front="true" x="41" y="122" width="22" height="20" rx="2" fill="#fffaf0">
+  </rect>
+  <rect data-front="true" x="129" y="122" width="22" height="20" rx="2" fill="#fffaf0">
+  </rect>
+  </g>
+  <g data-layer="eye" transform="matrix(0.955 -0.059 0 0.98 1.924 6.031)">
+  <rect data-front="true" x="73" y="67" width="14" height="31" rx="7" fill="#f6f5ff">
+  </rect>
+  </g>
+  <g data-layer="eye" transform="matrix(0.955 -0.059 0 0.98 1.924 6.031)">
+  <rect data-front="true" x="105" y="67" width="14" height="31" rx="7" fill="#f6f5ff">
+  </rect>
+  </g>
+  </g>
+  </g>
 </svg>
