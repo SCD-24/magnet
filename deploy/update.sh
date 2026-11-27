@@ -40,7 +40,7 @@
 #   --light                 the install runs the light override (deploy/compose/light.yml, #1017): add it to every
 #                           Compose command of this script (update and rollback) and pass --light to backup.sh.
 #                           Without it this script runs the full stack, so an update of a light install would start
-#                           MinIO and the computer services again. install.sh and status.sh do not know the override.
+#                           MinIO and the computer services again. install.sh does not know the override; status.sh takes the same --light.
 #   --keep N                pass to backup.sh: after the pre-update backup is complete, delete older backups in --out
 #                           and keep the newest N (N is at least 2; the rollback target is never deleted, see
 #                           deploy/backup/backup.sh). If the rotation fails, backup.sh exits 1 and the update stops

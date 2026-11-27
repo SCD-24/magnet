@@ -276,6 +276,36 @@ describe('deploy/status.sh', () => {
     }
   });
 
+  test('--light adds deploy/compose/light.yml to the Compose call; without it the flags are unchanged (#1017)', () => {
+    const light = makeInstall();
+    const r = run(light, ['--light']);
+    assert.equal(r.status, 0, r.stderr);
+    const calls = readFileSync(light.calls, 'utf8');
+    assert.match(
+      calls,
+      /compose --env-file \.env --env-file deploy\/compose\/production\.env -f docker-compose\.yml -f deploy\/compose\/proxy\.yml -f deploy\/compose\/light\.yml config --services/,
+    );
+    assert.match(calls, /light\.yml ps -a --format/);
+    const plain = makeInstall();
+    run(plain);
+    assert.doesNotMatch(readFileSync(plain.calls, 'utf8'), /light\.yml/);
+  });
+
+  test('--light combines with --wait in either order and still exits 2 on a bad value', () => {
+    for (const args of [
+      ['--light', '--wait', '0'],
+      ['--wait=0', '--light'],
+    ]) {
+      const inst = makeInstall();
+      const r = run(inst, args);
+      assert.equal(r.status, 0, args.join(' ') + ': ' + r.stderr);
+      assert.match(readFileSync(inst.calls, 'utf8'), /light\.yml config --services/);
+    }
+    const bad = makeInstall();
+    assert.equal(run(bad, ['--light', '--wait', 'x']).status, 2);
+    assert.equal(readFileSync(bad.calls, 'utf8'), '');
+  });
+
   test('bad arguments exit 2 before docker is called', () => {
     for (const args of [
       ['--wait'],
