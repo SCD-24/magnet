@@ -1,0 +1,496 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import process from 'node:process';
+import { after, before, describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+import { fakeUpstream, freePort, request } from './proxy-harness.mjs';
+
+// deploy/install.sh, deploy/proxy/proxy-guard.sh and deploy/acceptance.sh (#1020, S4). Docker is never
+// run: install.sh is used with --render-only and --verify, which touch only files. The acceptance script
+// runs against a real Caddy (CADDY_BIN, else `caddy`) in front of fake upstreams. Nothing here proves
+// Docker, TLS, ACME or Keycloak behaviour.
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const DOMAIN = 'magnet.example.com';
+
+const tmpDirs = [];
+/** A scratch copy of the files install.sh reads, so tests never touch the repository. */
+function makeRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'magnet-install-'));
+  tmpDirs.push(dir);
+  mkdirSync(join(dir, 'deploy'), { recursive: true });
+  mkdirSync(join(dir, 'infra/keycloak'), { recursive: true });
+  cpSync(join(root, 'deploy/install.sh'), join(dir, 'deploy/install.sh'));
+  cpSync(
+    join(root, 'infra/keycloak/magnet-realm.json'),
+    join(dir, 'infra/keycloak/magnet-realm.json'),
+  );
+  return dir;
+}
+const install = (dir, ...args) =>
+  spawnSync('bash', [join(dir, 'deploy/install.sh'), ...args], { encoding: 'utf8' });
+const envMap = (dir) =>
+  Object.fromEntries(
+    readFileSync(join(dir, '.env'), 'utf8')
+      .split('\n')
+      .filter((l) => /^[A-Z_0-9]+=/.test(l))
+      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+  );
+const realmPath = (dir) => join(dir, 'deploy/rendered/realm/magnet-realm.json');
+
+after(() => {
+  for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
+});
+
+describe('install.sh --domain validation', () => {
+  const bad = [
+    '',
+    'localhost',
+    'Magnet.Example.com',
+    'https://magnet.example.com',
+    'magnet.example.com:8443',
+    'magnet.example.com/path',
+    '*.example.com',
+    'magnet.example.com.',
+    'magnet_x.example.com',
+    '10.0.0.1',
+    'a b.example.com',
+    'magnet.example.com\nMAGNET_X=1',
+    'magnet.example.com;rm',
+    '-a.example.com',
+    'a-.example.com',
+    '$(id).example.com',
+    '"a".example.com',
+  ];
+  for (const d of bad)
+    test(`refuses ${JSON.stringify(d)} and writes nothing`, () => {
+      const dir = makeRepo();
+      const r = install(dir, '--render-only', '--domain', d);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /--domain/);
+      assert.throws(() => statSync(join(dir, '.env')));
+      assert.throws(() => statSync(join(dir, 'deploy/rendered')));
+    });
+
+  for (const d of ['magnet.example.com', 'a.io', 'my-magnet.sub.example.co.uk', 'x1.example.com']) {
+    test(`accepts ${d}`, () => {
+      const dir = makeRepo();
+      const r = install(dir, '--render-only', '--domain', d);
+      assert.equal(r.status, 0, r.stderr);
+    });
+  }
+
+  test('a missing --domain is refused', () => {
+    const r = install(makeRepo(), '--render-only');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /--domain is required/);
+  });
+});
+
+describe('install.sh --render-only', () => {
+  let dir;
+  let res;
+  before(() => {
+    dir = makeRepo();
+    res = install(dir, '--render-only', '--domain', DOMAIN);
+  });
+
+  test('succeeds, starts nothing and writes .env with mode 600', () => {
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /nothing started/);
+    assert.equal(statSync(join(dir, '.env')).mode & 0o777, 0o600);
+  });
+
+  test('derives every public URL from the domain, in one place', () => {
+    const e = envMap(dir);
+    const auth = `https://auth.${DOMAIN}`;
+    assert.equal(e.MAGNET_DOMAIN, DOMAIN);
+    assert.equal(e.KC_HOSTNAME, auth);
+    assert.equal(e.KC_HOSTNAME_ADMIN, 'http://localhost:8080');
+    assert.equal(e.OIDC_ISSUER, `${auth}/realms/magnet`);
+    assert.equal(e.VITE_OIDC_ISSUER, e.OIDC_ISSUER);
+    assert.equal(e.OIDC_DISCOVERY_URL, e.OIDC_ISSUER);
+    assert.equal(e.OIDC_JWKS_URL, `${auth}/realms/magnet/protocol/openid-connect/certs`);
+    assert.equal(e.WEB_ORIGIN, `https://${DOMAIN}`);
+    assert.equal(e.OAUTH_REDIRECT_URI, `https://${DOMAIN}/oauth/callback`);
+    assert.equal(e.VITE_PLATFORM_API_URL, `https://api.${DOMAIN}`);
+    assert.equal(e.VITE_PLATFORM_WS_URL, `wss://api.${DOMAIN}`);
+    assert.equal(e.VITE_EVENT_INGESTION_URL, `https://events.${DOMAIN}`);
+    assert.equal(e.OIDC_ALLOW_INSECURE_HTTP, '');
+    assert.equal(e.MAGNET_BIND_ADDR, undefined);
+    assert.equal(e.MAGNET_INSECURE_DEV_AUTH, undefined);
+  });
+
+  test('generates distinct, non-empty secrets and never a blank required one', () => {
+    const e = envMap(dir);
+    const secrets = Object.entries(e).filter(([k]) => /(PASSWORD|TOKEN|SECRET|KEY)$/.test(k) && k !== 'VAULT_REVOKE_SHARED_TOKEN');
+    assert.ok(secrets.length >= 25, `only ${secrets.length} secrets`);
+    for (const [k, v] of secrets) assert.ok(v.length >= 32, `${k} is short or empty`);
+    const values = secrets.map(([, v]) => v);
+    assert.equal(new Set(values).size, values.length, 'two secrets share a value');
+    assert.match(e.TEMPORAL_PAYLOAD_KEY, /^k1:[A-Za-z0-9+/]{43}=$/);
+    assert.equal(e.VAULT_REVOKE_SHARED_TOKEN, '1');
+  });
+
+  test('sets every variable the Compose files require (:?set in .env) so `up` cannot stop on one', () => {
+    const e = envMap(dir);
+    const texts = [
+      'docker-compose.yml',
+      'deploy/compose/services.generated.yml',
+      'deploy/compose/proxy.yml',
+    ].map(read);
+    const required = new Set();
+    for (const t of texts) for (const m of t.matchAll(/\$\{([A-Z0-9_]+):\?/g)) required.add(m[1]);
+    assert.ok(required.size >= 30);
+    const missing = [...required].filter((k) => !e[k]);
+    assert.deepEqual(missing, []);
+  });
+
+  test('every generated name is a variable the stack knows (no typo that silently does nothing)', () => {
+    const known = [
+      read('.env.example'),
+      read('docker-compose.yml'),
+      read('deploy/compose/services.generated.yml'),
+      read('deploy/compose/proxy.yml'),
+    ].join('\n');
+    for (const k of Object.keys(envMap(dir))) assert.ok(known.includes(k), `${k} is not used anywhere`);
+  });
+
+  test('renders the realm: sign-up off, exact redirect URI, post-logout URI, web origin', () => {
+    const realm = JSON.parse(readFileSync(realmPath(dir), 'utf8'));
+    assert.equal(realm.registrationAllowed, false);
+    const client = realm.clients.find((c) => c.clientId === 'magnet-web');
+    assert.deepEqual(client.redirectUris, [`https://${DOMAIN}/callback`]);
+    assert.deepEqual(client.webOrigins, [`https://${DOMAIN}`]);
+    assert.equal(client.attributes['post.logout.redirect.uris'], `https://${DOMAIN}`);
+    assert.equal(client.attributes['pkce.code.challenge.method'], 'S256');
+    assert.doesNotMatch(readFileSync(realmPath(dir), 'utf8'), /localhost|\*/);
+  });
+
+  test('changes nothing else in the realm and leaves the tracked template alone', () => {
+    const before = JSON.parse(read('infra/keycloak/magnet-realm.json'));
+    const after = JSON.parse(readFileSync(realmPath(dir), 'utf8'));
+    before.registrationAllowed = false;
+    const c = before.clients.find((x) => x.clientId === 'magnet-web');
+    c.redirectUris = [`https://${DOMAIN}/callback`];
+    c.webOrigins = [`https://${DOMAIN}`];
+    c.attributes['post.logout.redirect.uris'] = `https://${DOMAIN}`;
+    assert.deepEqual(after, before);
+    assert.equal(
+      readFileSync(join(dir, 'infra/keycloak/magnet-realm.json'), 'utf8'),
+      read('infra/keycloak/magnet-realm.json'),
+    );
+  });
+
+  test('the web client redirect path is the one the SPA uses', () => {
+    assert.match(read('apps/web-app/src/auth.ts'), /CALLBACK_PATH = '\/callback'/);
+  });
+
+  test('never overwrites an existing .env', () => {
+    const before = readFileSync(join(dir, '.env'), 'utf8');
+    const r = install(dir, '--render-only', '--domain', DOMAIN);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /never overwrites/);
+    assert.equal(readFileSync(join(dir, '.env'), 'utf8'), before);
+  });
+
+  test('two installs get different secrets', () => {
+    const other = makeRepo();
+    install(other, '--render-only', '--domain', DOMAIN);
+    assert.notEqual(envMap(other).POSTGRES_PASSWORD, envMap(dir).POSTGRES_PASSWORD);
+  });
+
+  test('--no-kvm adds the fake driver, the default does not', () => {
+    assert.equal(envMap(dir).VM_DRIVER, undefined);
+    const nk = makeRepo();
+    assert.equal(install(nk, '--render-only', '--no-kvm', '--domain', DOMAIN).status, 0);
+    assert.equal(envMap(nk).VM_DRIVER, 'fake');
+    assert.equal(envMap(nk).COMPUTER_VMS_AVAILABLE, 'false');
+  });
+
+  test('a realm template that changed shape is refused, not half rendered', () => {
+    const d = makeRepo();
+    const p = join(d, 'infra/keycloak/magnet-realm.json');
+    writeFileSync(p, readFileSync(p, 'utf8').replace('"registrationAllowed": true,', ''));
+    const r = install(d, '--render-only', '--domain', DOMAIN);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /template .* changed/);
+  });
+});
+
+describe('install.sh --verify (the gate)', () => {
+  const fresh = () => {
+    const dir = makeRepo();
+    assert.equal(install(dir, '--render-only', '--domain', DOMAIN).status, 0);
+    return dir;
+  };
+  const tamper = (dir, from, to) => {
+    const p = realmPath(dir);
+    const t = readFileSync(p, 'utf8');
+    assert.ok(t.includes(from), from);
+    writeFileSync(p, t.replace(from, to));
+  };
+
+  test('passes on a fresh render', () => {
+    const r = install(fresh(), '--verify', '--domain', DOMAIN);
+    assert.equal(r.status, 0, r.stderr);
+  });
+
+  test('refuses a different domain with the re-install message (S4 finding 4)', () => {
+    const r = install(fresh(), '--verify', '--domain', 'other.example.com');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /new install/);
+    assert.match(r.stderr, /issuer/);
+  });
+
+  test('refuses open sign-up', () => {
+    const d = fresh();
+    tamper(d, '"registrationAllowed": false,', '"registrationAllowed": true,');
+    const r = install(d, '--verify');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /sign-up/);
+  });
+
+  for (const [name, from, to] of [
+    ['a wildcard redirect URI', `"https://${DOMAIN}/callback"`, `"https://${DOMAIN}/*"`],
+    ['a subdomain wildcard redirect URI', `"https://${DOMAIN}/callback"`, `"https://*.${DOMAIN}/callback"`],
+    ['a localhost redirect URI', `"https://${DOMAIN}/callback"`, '"http://localhost:5173/*"'],
+    ['an extra redirect URI', `["https://${DOMAIN}/callback"]`, `["https://${DOMAIN}/callback","https://${DOMAIN}/x"]`],
+    ['a wrong web origin', `"webOrigins": ["https://${DOMAIN}"]`, `"webOrigins": ["https://evil.example"]`],
+    ['a wildcard post-logout URI', `"post.logout.redirect.uris": "https://${DOMAIN}"`, `"post.logout.redirect.uris": "https://${DOMAIN}/*"`],
+  ])
+    test(`refuses ${name}`, () => {
+      const d = fresh();
+      tamper(d, from, to);
+      const r = install(d, '--verify');
+      assert.notEqual(r.status, 0, r.stdout);
+      assert.match(r.stderr, /verify/);
+    });
+
+  test('refuses a missing realm', () => {
+    const d = fresh();
+    rmSync(join(d, 'deploy/rendered'), { recursive: true });
+    assert.match(install(d, '--verify').stderr, /no rendered realm/);
+  });
+
+  test('refuses a loose .env mode', () => {
+    const d = fresh();
+    spawnSync('chmod', ['644', join(d, '.env')]);
+    assert.match(install(d, '--verify').stderr, /mode 644/);
+  });
+
+  for (const [k, v, msg] of [
+    ['OIDC_ALLOW_INSECURE_HTTP', '1', /OIDC_ALLOW_INSECURE_HTTP/],
+    ['MAGNET_BIND_ADDR', '0.0.0.0', /MAGNET_BIND_ADDR/],
+    ['MAGNET_INSECURE_DEV_AUTH', '1', /INSECURE_DEV_AUTH/],
+    ['OIDC_ISSUER', 'http://localhost:8080/realms/magnet', /OIDC_ISSUER/],
+    ['KC_HOSTNAME', 'http://localhost:8080', /KC_HOSTNAME/],
+    ['VITE_OIDC_ISSUER', 'https://auth.other.example/realms/magnet', /VITE_OIDC_ISSUER/],
+    ['OAUTH_REDIRECT_URI', 'http://localhost:5173/oauth/callback', /OAUTH_REDIRECT_URI/],
+  ])
+    test(`refuses .env with ${k}=${v}`, () => {
+      const d = fresh();
+      const p = join(d, '.env');
+      const t = readFileSync(p, 'utf8');
+      writeFileSync(p, `${t.replace(new RegExp(`^${k}=.*\n`, 'm'), '')}${k}=${v}\n`, { mode: 0o600 });
+      const r = install(d, '--verify');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, msg);
+    });
+});
+
+describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () => {
+  const guard = (file) =>
+    spawnSync('sh', [join(root, 'deploy/proxy/proxy-guard.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, MAGNET_DOMAIN: DOMAIN, MAGNET_REALM_FILE: file },
+    });
+  const rendered = () => {
+    const d = makeRepo();
+    install(d, '--render-only', '--domain', DOMAIN);
+    return realmPath(d);
+  };
+
+  test('passes the rendered realm', () => {
+    assert.equal(guard(rendered()).status, 0);
+  });
+
+  test('refuses the tracked localhost template (open sign-up)', () => {
+    const r = guard(join(root, 'infra/keycloak/magnet-realm.json'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /proxy-guard/);
+  });
+
+  test('refuses a missing file, sign-up, a wildcard and another domain', () => {
+    assert.equal(guard(join(tmpdir(), 'no-such-realm.json')).status, 1);
+    for (const [from, to] of [
+      ['"registrationAllowed": false,', '"registrationAllowed": true,'],
+      [`"https://${DOMAIN}/callback"`, `"https://${DOMAIN}/*"`],
+      [`"webOrigins": ["https://${DOMAIN}"]`, '"webOrigins": ["*"]'],
+      [`"https://${DOMAIN}/callback"`, '"https://other.example/callback"'],
+    ]) {
+      const p = rendered();
+      writeFileSync(p, readFileSync(p, 'utf8').replace(from, to));
+      assert.equal(guard(p).status, 1, from);
+    }
+  });
+});
+
+describe('deploy/compose/proxy.yml wiring (static)', () => {
+  const overlay = parse(read('deploy/compose/proxy.yml'));
+  const base = parse(read('docker-compose.yml'));
+
+  test('the proxy waits for the guard, and has the auth host as a network alias', () => {
+    assert.equal(
+      overlay.services.proxy.depends_on['proxy-guard'].condition,
+      'service_completed_successfully',
+    );
+    assert.deepEqual(overlay.services.proxy.networks.default.aliases, ['auth.${MAGNET_DOMAIN}']);
+  });
+
+  test('Keycloak imports the rendered realm at the path the base file mounts the template', () => {
+    const mount = (svc) => svc.volumes.find((v) => v.endsWith(':/opt/keycloak/data/import:ro'));
+    assert.ok(mount(base.services.keycloak).startsWith('./infra/keycloak:'));
+    assert.ok(mount(overlay.services.keycloak).startsWith('${MAGNET_REALM_DIR:?'));
+  });
+
+  test('the guard mounts the same realm directory and its script', () => {
+    const g = overlay.services['proxy-guard'];
+    assert.ok(g.volumes.some((v) => v.startsWith('${MAGNET_REALM_DIR:?') && v.endsWith(':/realm:ro')));
+    assert.ok(g.volumes.includes('./deploy/proxy/proxy-guard.sh:/proxy-guard/check.sh:ro'));
+    assert.equal(g.restart, 'no');
+    assert.match(g.image, /^alpine:/);
+  });
+
+  test('the install script is executable and shell syntax is valid', () => {
+    for (const f of ['deploy/install.sh', 'deploy/acceptance.sh'])
+      assert.equal(spawnSync('bash', ['-n', join(root, f)]).status, 0, f);
+    assert.equal(spawnSync('sh', ['-n', join(root, 'deploy/proxy/proxy-guard.sh')]).status, 0);
+    for (const f of ['deploy/install.sh', 'deploy/acceptance.sh', 'deploy/proxy/proxy-guard.sh'])
+      assert.ok(statSync(join(root, f)).mode & 0o100, `${f} is not executable`);
+  });
+});
+
+const caddyBin = process.env.CADDY_BIN ?? 'caddy';
+const hasCaddy = spawnSync(caddyBin, ['version']).status === 0;
+if (!hasCaddy)
+  console.warn('WARNING: caddy not installed (set CADDY_BIN), skipping acceptance.sh tests');
+
+/** A fake Keycloak that behaves like the happy path, or like an install with open sign-up. */
+function fakeKeycloak(domain, { openSignup }) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const send = (code, body, type = 'text/html') => {
+      res.writeHead(code, { 'content-type': type });
+      res.end(body);
+    };
+    if (url.pathname === '/realms/magnet/.well-known/openid-configuration')
+      return send(200, JSON.stringify({ issuer: `http://auth.${domain}/realms/magnet` }), 'application/json');
+    if (url.pathname.endsWith('/registrations'))
+      return send(200, openSignup ? '<input name="password-confirm">' : '<p>Registration not allowed</p>');
+    if (url.pathname.endsWith('/protocol/openid-connect/auth')) {
+      const ru = url.searchParams.get('redirect_uri');
+      return ru === `http://${domain}/callback`
+        ? send(302, '')
+        : send(400, '<p>Invalid parameter: redirect_uri</p>');
+    }
+    return send(200, 'ok');
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const suite = hasCaddy ? describe : describe.skip;
+suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
+  const DOM = 'magnet.test';
+  const servers = [];
+  let caddy;
+  let port;
+  let kcPort;
+  let caddyLog = '';
+
+  const startCaddy = async (openSignup) => {
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, MAGNET_DOMAIN: DOM, MAGNET_SITE_SCHEME: 'http://' };
+    for (const n of ['web', 'api', 'events']) {
+      const s = await fakeUpstream(n);
+      servers.push(s);
+      env[`MAGNET_${n.toUpperCase()}_UPSTREAM`] = `127.0.0.1:${s.address().port}`;
+    }
+    const kc = await fakeKeycloak(DOM, { openSignup });
+    servers.push(kc);
+    kcPort = kc.address().port;
+    env.MAGNET_KEYCLOAK_UPSTREAM = `127.0.0.1:${kcPort}`;
+    port = await freePort();
+    env.MAGNET_HTTP_PORT = String(port);
+    caddy = spawn(caddyBin, ['run', '--config', join(root, 'deploy/proxy/Caddyfile'), '--adapter', 'caddyfile'], {
+      env,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    caddy.stderr.on('data', (c) => (caddyLog += c));
+    for (let i = 0; i < 100; i++) {
+      try {
+        await request(port, DOM, '/');
+        return;
+      } catch {
+        await sleep(100);
+      }
+    }
+    throw new Error(`caddy did not start:\n${caddyLog}`);
+  };
+  const stop = async () => {
+    caddy?.kill('SIGKILL');
+    await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
+  };
+  // Async on purpose: the fake upstreams live in this process, so a blocking spawnSync would starve them.
+  const accept = (domain = DOM) =>
+    new Promise((resolve) => {
+      const child = spawn('bash', [join(root, 'deploy/acceptance.sh'), '--domain', domain], {
+        env: {
+          PATH: process.env.PATH,
+          MAGNET_ACCEPT_SCHEME: 'http',
+          MAGNET_ACCEPT_CONNECT_TO: '127.0.0.1:' + port,
+          MAGNET_ACCEPT_SKIP_PORTS: '1',
+        },
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => (stdout += c));
+      child.stderr.on('data', (c) => (stderr += c));
+      const timer = setTimeout(() => child.kill('SIGKILL'), 120000);
+      child.on('close', (status) => {
+        clearTimeout(timer);
+        resolve({ status, stdout, stderr });
+      });
+    });
+
+  describe('healthy install', () => {
+    before(() => startCaddy(false));
+    after(stop);
+    test('every check passes, including the encoded-slash and WebSocket ones', async () => {
+      const r = await accept();
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+      assert.match(r.stdout, /all checks passed/);
+      assert.match(r.stdout, /PASS {2}api WebSocket upgrade/);
+      assert.match(r.stdout, /PASS {2}auth \/realms\/magnet%2F\.\.%2Fmaster\/ -> 400/);
+      assert.match(r.stdout, /PASS {2}discovery issuer is http:\/\/auth\.magnet\.test\/realms\/magnet/);
+    });
+    test('rejects a malformed --domain', async () => {
+      assert.equal((await accept('https://x')).status, 2);
+    });
+  });
+
+  describe('install with open sign-up', () => {
+    before(() => startCaddy(true));
+    after(stop);
+    test('fails and says why', async () => {
+      const r = await accept();
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /FAIL {2}auth registrations shows a registration form/);
+    });
+  });
+});

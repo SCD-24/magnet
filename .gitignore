@@ -24,3 +24,6 @@ infra/tls/
 /*-pg16.sql
 /*-pg16-summary.txt
 /*-pg16-restore.log
+
+# Rendered by deploy/install.sh (#1020)
+deploy/rendered/

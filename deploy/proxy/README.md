@@ -29,12 +29,54 @@ allow-list is the same two prefixes. Keep the two apart in `OIDC_ISSUER`:
 | Helm       | `https://<host>/auth/realms/magnet`   |
 | this proxy | `https://auth.<domain>/realms/magnet` |
 
-## Set in `.env`
+## Install with `deploy/install.sh` (S4)
+
+```sh
+deploy/install.sh --domain magnet.example.com            # preflight, render, verify, start
+deploy/install.sh --render-only --domain magnet.example.com   # write .env and the realm, start nothing
+deploy/install.sh --verify [--domain magnet.example.com]      # check the files of an existing install
+deploy/acceptance.sh --domain magnet.example.com         # from ANOTHER host, after the start
+```
+
+Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT or cloud host),
+`--skip-dns-check`. The script stops at the first failure, in this order:
+
+1. `--domain` must be a plain lowercase DNS name (no scheme, port, path, wildcard, trailing dot, IP). It is
+   written into `.env`, the Caddyfile environment and image build arguments.
+2. Preflight: Docker, Compose v2, `/dev/kvm`, disk, memory, ports 80 and 443 free, no earlier Magnet volumes,
+   all four names resolve to this host (a failed certificate request is retried and hits Let's Encrypt rate
+   limits).
+3. `.env` (mode 600, never overwritten) with every secret generated. Everything that depends on the domain is
+   written by one function (`render_env`), see the table below.
+4. The Keycloak realm is rendered to `deploy/rendered/realm/` (git-ignored): `registrationAllowed: false`,
+   redirect URI exactly `https://<domain>/callback` (the SPA's OIDC callback), post-logout URI and web origin
+   exactly `https://<domain>`. No wildcard. `infra/keycloak/magnet-realm.json` is not edited. Keycloak imports
+   a realm once, so this happens before the first `up`.
+5. `verify_install` checks `.env` and the rendered realm. The overlay has a second, independent gate: the
+   one-shot `proxy-guard` service re-checks the realm file the proxy's Keycloak will import, and the proxy
+   `depends_on` it, so the proxy does not start with sign-up open or a wildcard redirect.
+6. `docker compose ... up -d --build`.
+
+The installer is for a new server. It refuses a host that has Magnet volumes, and refuses to run when `.env`
+exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database: on an existing
+install sign-up stays whatever the database says (close it in the admin console).
+
+### Changing the domain later
+
+A new domain changes the issuer, so every token and session breaks, and the web image must be rebuilt
+(`VITE_*` are build arguments). `deploy/install.sh --verify --domain <new>` therefore fails on an install made
+for another domain. Treat a new domain as a new install: back up, remove the stack and its volumes, and run
+the installer on the clean host. There is no in-place re-render.
+
+### What `.env` derives from the domain
 
 ```sh
 MAGNET_DOMAIN=magnet.example.com
 KC_HOSTNAME=https://auth.magnet.example.com
+KC_HOSTNAME_ADMIN=http://localhost:8080
 OIDC_ISSUER=https://auth.magnet.example.com/realms/magnet
+OIDC_DISCOVERY_URL=https://auth.magnet.example.com/realms/magnet
+OIDC_JWKS_URL=https://auth.magnet.example.com/realms/magnet/protocol/openid-connect/certs
 VITE_OIDC_ISSUER=https://auth.magnet.example.com/realms/magnet
 VITE_PLATFORM_API_URL=https://api.magnet.example.com
 VITE_PLATFORM_WS_URL=wss://api.magnet.example.com
@@ -43,16 +85,40 @@ WEB_ORIGIN=https://magnet.example.com
 OAUTH_REDIRECT_URI=https://magnet.example.com/oauth/callback
 ```
 
-The `VITE_*` values are build arguments: the web-app image has to be built with them (runtime configuration
-is open decision 1 of #1020). The realm's redirect URIs and web origins must name `https://<domain>` before
-the first `up` (triage finding 4 of #1020, the install script's job). Start the stack with the overlay:
+Internal OIDC URLs (S4 item 5): with `MAGNET_NODE_ENV=production`, platform-api, event-ingestion and
+policy-guard refuse `http://` OIDC URLs (#905). The installer uses the public issuer for discovery and keys,
+and `OIDC_ALLOW_INSECURE_HTTP` stays empty. Inside the Compose network the name `auth.<domain>` is an alias of
+the proxy container (`deploy/compose/proxy.yml`), so the backends reach Keycloak through the proxy and its
+allow-list, with the public certificate, and no hairpin through the public address. A backend that starts
+before the certificate exists fails its first discovery request and retries (`restart: unless-stopped`).
+
+The admin console stays off the internet (`KC_HOSTNAME_ADMIN=http://localhost:8080`). Reach it with
+`ssh -L 8080:127.0.0.1:8080 <server>` and `http://localhost:8080`.
+
+## Set by hand instead (no installer)
+
+Set the same names as above in `.env`, put a realm with sign-up off and the exact URIs in a directory, and
+point `MAGNET_REALM_DIR` at it. The overlay needs `MAGNET_REALM_DIR` and `MAGNET_DOMAIN`. Start the stack
+with the overlay:
 
 ```sh
 docker compose --env-file .env --env-file deploy/compose/production.env \
   -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
 ```
 
-Ports 80 and 443 must be reachable from the internet for the certificates.
+The `VITE_*` values are build arguments: the web-app image has to be built with them (runtime configuration
+is open decision 1 of #1020). Ports 80 and 443 must be reachable from the internet for the certificates.
+
+## External acceptance (`deploy/acceptance.sh`)
+
+Run from another host. It checks: 200 for the web root, `/oauth/callback`, `/callback`, `api` `/healthz`, a
+WebSocket upgrade on `/v1/stream`, `events` `/v1/messages`, and the discovery document (its `issuer` must equal
+`https://auth.<domain>/realms/magnet`); 400 or 404 for `auth.<domain>/`, `/admin`, `/realms/master`,
+`/realms/MASTER/` and the encoded-slash and dot-segment variants; that the registration page shows no form;
+that a redirect URI of `https://<domain>.evil.example/`, `https://<domain>/x` or with a wildcard is refused and
+the exact one is accepted; that the internal ports (5432, 7233, 8080, 8200, 8210, 8233, 8443, 9000, 9001,
+4000-4240) are closed. Not checked, do by hand: that a forged `X-Forwarded-For` is ignored in the Keycloak
+login event, and that the login page renders its CSS (a `/resources/` asset path needs a browser).
 
 ## Rules the Caddyfile enforces
 
@@ -74,12 +140,21 @@ Ports 80 and 443 must be reachable from the internet for the certificates.
 
 ```sh
 node --test scripts/proxy.test.mjs          # CADDY_BIN=/path/to/caddy if it is not on the PATH
+node --test scripts/install.test.mjs        # the installer, the guard and acceptance.sh (acceptance needs Caddy)
 ```
 
 The static checks always run. The routing tests need Caddy and are skipped with a warning without it.
 
 ## Not verified
 
+- `deploy/install.sh`, `deploy/acceptance.sh` and `deploy/proxy/proxy-guard.sh` are tested for their file
+  output and logic only (`scripts/install.test.mjs`). The preflight (Docker, KVM, disk, memory, ports, DNS)
+  and the real `up` have never run. The disk and memory minimums are guesses, not measured.
+- Whether platform-api, event-ingestion and policy-guard start when `https://auth.<domain>` is not yet
+  reachable (first boot, before the certificate), and whether Node and the Rust services accept the Let's
+  Encrypt chain, are not checked. The network alias is the answer to #905 on paper only.
+- `deploy/acceptance.sh` ran against a real Caddy and fake upstreams, not against Keycloak: what Keycloak
+  answers to the registration page and to a bad `redirect_uri` is assumed (a 400 or an error page).
 - No `docker compose` run: the overlay, the service names and ports, `depends_on`, and that Keycloak accepts
   `KC_PROXY_HEADERS=xforwarded` together with `--hostname-backchannel-dynamic=true` were read, not run.
 - No TLS, ACME or HTTP-to-HTTPS redirect (the tests use plain `http://` site blocks).
