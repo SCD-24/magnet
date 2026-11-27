@@ -96,6 +96,174 @@ describe('apply-realm-security.sh --check-signup-only', () => {
   });
 });
 
+// --check-redirects (#1020, infosec I1): the magnet-web client of the live realm must carry exactly the
+// redirect URI, web origin and post-logout URI of https://$MAGNET_DOMAIN. The fake kcadm answers `get clients`
+// with FAKE_CLIENTS, in the pretty layout kcadm prints (`"key" : value`, arrays on one line or split).
+const DOMAIN = 'magnet.example.com';
+const clientJson = (o: { redirects?: string; origins?: string; logout?: string | null } = {}) =>
+  [
+    '[ {',
+    `  "redirectUris" : ${o.redirects ?? '[ "https://' + DOMAIN + '/callback" ]'},`,
+    `  "webOrigins" : ${o.origins ?? '[ "https://' + DOMAIN + '" ]'},`,
+    '  "attributes" : {',
+    '    "pkce.code.challenge.method" : "S256"' +
+      (o.logout === null
+        ? ''
+        : `,\n    "post.logout.redirect.uris" : "${o.logout ?? 'https://' + DOMAIN}"`),
+    '  }',
+    '} ]',
+  ].join('\n');
+const redirects = (
+  name: string,
+  clients: string,
+  env: Record<string, string> = {},
+  args = ['--check-redirects'],
+) =>
+  runUpgrade(
+    name,
+    { registrationAllowed: false },
+    { args, env: { MAGNET_DOMAIN: DOMAIN, FAKE_CLIENTS: clients, ...env } },
+  );
+
+describe('apply-realm-security.sh --check-redirects', () => {
+  it('exits 0 for exactly the rendered values, however kcadm lays the arrays out', () => {
+    for (const [i, c] of [
+      clientJson(),
+      clientJson({ redirects: '[\n    "https://' + DOMAIN + '/callback"\n  ]' }),
+    ].entries()) {
+      const r = redirects('re-ok-' + i, c);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.updated).toBe(false);
+      expect(r.stdout).toContain('are exactly those of https://magnet.example.com');
+    }
+    const r = redirects('re-ok-call', clientJson());
+    expect(r.calls.some((c) => c.startsWith('get clients -r magnet '))).toBe(true);
+    expect(r.calls.some((c) => c.includes('clientId=magnet-web'))).toBe(true);
+    expect(r.calls.some((c) => c.startsWith('get realms/'))).toBe(false);
+  });
+
+  it('exits 5 for the localhost template values of an older backup', () => {
+    const r = redirects(
+      're-localhost',
+      clientJson({
+        redirects: '[ "http://localhost:5173/*" ]',
+        origins: '[ "http://localhost:5173" ]',
+        logout: null,
+      }),
+    );
+    expect(r.status).toBe(5);
+    expect(r.updated).toBe(false);
+    expect(r.stderr).toContain('redirectUris: have');
+    expect(r.stderr).toContain('webOrigins: have');
+    expect(r.stderr).toContain('post.logout.redirect.uris: have');
+  });
+
+  it('exits 5 for an added host, a wildcard, a lookalike, a trailing blank or a different post-logout URI', () => {
+    const bad: Record<string, string> = {
+      extra: clientJson({
+        redirects: '[ "https://' + DOMAIN + '/callback", "https://evil.example/cb" ]',
+      }),
+      wildcard: clientJson({ redirects: '[ "https://' + DOMAIN + '/*" ]' }),
+      lookalike: clientJson({ origins: '[ "https://' + DOMAIN + '.evil.example" ]' }),
+      blank: clientJson({ redirects: '[ "https://' + DOMAIN + '/callback " ]' }),
+      logout: clientJson({ logout: 'https://evil.example' }),
+      'other-domain': clientJson({ origins: '[ "https://other.example.org" ]' }),
+      empty: clientJson({ redirects: '[ ]' }),
+    };
+    for (const [name, c] of Object.entries(bad)) {
+      const r = redirects('re-bad-' + name, c);
+      expect(r.status, name).toBe(5);
+      expect(r.stderr, name).toContain(
+        'does not have the redirect settings of https://magnet.example.com',
+      );
+    }
+  });
+
+  it('exits 4 (fail closed) when the client cannot be read or is not exactly one', () => {
+    const two = clientJson() + '\n' + clientJson({ redirects: '[ "https://evil.example/cb" ]' });
+    for (const [name, c] of Object.entries({
+      empty: '',
+      none: '[ ]',
+      error: 'HTTP 403 Forbidden',
+      'two clients': two,
+    })) {
+      const r = redirects('re-unread-' + name.replace(' ', '-'), c);
+      expect(r.status, name).toBe(4);
+      expect(r.updated).toBe(false);
+    }
+  });
+
+  it('passes kcadm exit 1 on (so the retry wrapper retries it) instead of a final exit 4', () => {
+    const r = redirects('re-kcadm-fail', '', { FAKE_CLIENTS_FAIL: '1' });
+    expect(r.status).toBe(1);
+    expect(r.updated).toBe(false);
+  });
+
+  it('exits 5 when the post-logout attribute is given twice (one of them wrong)', () => {
+    const c = clientJson().replace(
+      '"pkce.code.challenge.method" : "S256"',
+      '"post.logout.redirect.uris" : "https://evil.example", "pkce.code.challenge.method" : "S256"',
+    );
+    expect(redirects('re-dup-logout', c).status).toBe(5);
+  });
+
+  it('exits 2 without a usable MAGNET_DOMAIN, before it reads anything', () => {
+    for (const [i, d] of [
+      '',
+      'Magnet.Example.com',
+      'a b.example.com',
+      'x.example.com;rm',
+    ].entries()) {
+      const r = redirects('re-nodomain-' + i, clientJson(), { MAGNET_DOMAIN: d });
+      expect(r.status, JSON.stringify(d)).toBe(2);
+      expect(r.calls.some((c) => c.startsWith('get clients'))).toBe(false);
+    }
+  });
+
+  it('passes the realm name of KC_REALM and refuses a bad one', () => {
+    const r = redirects('re-realm', clientJson(), { KC_REALM: 'acme' });
+    expect(r.status).toBe(0);
+    expect(r.calls.some((c) => c.startsWith('get clients -r acme '))).toBe(true);
+    expect(redirects('re-realm-bad', clientJson(), { KC_REALM: '../x' }).status).toBe(2);
+  });
+
+  it('combined with --check-signup-only: both run; open sign-up or bad redirects each give 5, both fine give 0', () => {
+    const both = ['--check-signup-only', '--check-redirects'];
+    const ok = redirects('re-both-ok', clientJson(), {}, both);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stdout).toContain('sign-up is closed');
+    expect(ok.stdout).toContain('redirect settings');
+
+    const openSignup = runUpgrade(
+      're-both-open',
+      { registrationAllowed: true },
+      { args: both, env: { MAGNET_DOMAIN: DOMAIN, FAKE_CLIENTS: clientJson() } },
+    );
+    expect(openSignup.status).toBe(5);
+    expect(openSignup.stderr).toContain('sign-up is open');
+    expect(openSignup.stderr).not.toContain('redirect settings');
+
+    const badRedirect = redirects(
+      're-both-bad',
+      clientJson({ origins: '[ "http://localhost:5173" ]' }),
+      {},
+      both,
+    );
+    expect(badRedirect.status).toBe(5);
+    expect(badRedirect.stderr).toContain('does not have the redirect settings');
+    expect(badRedirect.stdout).toContain('sign-up is closed');
+
+    // An unreadable answer beats the 5s: exit 4.
+    const unreadable = redirects('re-both-unread', '', {}, both);
+    expect(unreadable.status).toBe(4);
+  });
+
+  it('never updates anything and does not need the lockout values', () => {
+    const r = redirects('re-noupdate', clientJson({ origins: '[ "http://localhost:5173" ]' }));
+    expect(r.calls.some((c) => c.startsWith('update '))).toBe(false);
+  });
+});
+
 describe('proxy overlay wires signup-guard (static)', () => {
   const overlay = parse(readFileSync(join(root, 'deploy/compose/proxy.yml'), 'utf8')) as {
     services: Record<string, Svc>;
@@ -107,13 +275,15 @@ describe('proxy overlay wires signup-guard (static)', () => {
     );
   });
 
-  it('signup-guard runs the retry wrapper with --check-signup-only, as a one-shot, over https with the CA', () => {
+  it('signup-guard runs the retry wrapper with --check-signup-only and --check-redirects, as a one-shot, over https with the CA', () => {
     const g = overlay.services['signup-guard'] as Svc;
     expect(g.entrypoint).toEqual([
       '/bin/sh',
       '/upgrade/apply-realm-security-retry.sh',
       '--check-signup-only',
+      '--check-redirects',
     ]);
+    expect(g.environment?.MAGNET_DOMAIN).toBe('${MAGNET_DOMAIN:?set in .env}');
     expect(g.restart).toBe('no');
     expect(g.environment?.KC_URL).toBe('https://keycloak:8443');
     expect(g.environment?.KC_CA_FILE).toBe('/keycloak-ca/ca.crt');

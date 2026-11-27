@@ -65,6 +65,10 @@ sign-up behind the proxy. The overlay's one-shot `signup-guard` asks the running
 realms, not the file) and the proxy does not start while `registrationAllowed` is true or cannot be read. If that
 happens: `ssh -L 8080:127.0.0.1:8080 <server>`, open `http://localhost:8080`, realm `magnet`, Realm settings, Login, turn
 User registration off, then run the start command again. `docker compose logs signup-guard` says which realm was open.
+The same guard also compares the `magnet-web` client (Clients, `magnet-web`: Valid redirect URIs, Web origins, and the
+"Valid post logout redirect URIs" setting) with `https://<MAGNET_DOMAIN>/callback`, `https://<MAGNET_DOMAIN>` and
+`https://<MAGNET_DOMAIN>`; a backup from before the proxy install keeps the localhost values and holds the proxy back until
+you fix them. Exit 1 after the retry window means Keycloak could not be reached or the admin credentials in `.env` are wrong.
 
 Restore decrypts into pipes, so no plaintext copy of the archive is written. It copies the (still encrypted)
 backup to a private temporary directory next to it first, so the file cannot change between the checks and the
@@ -106,10 +110,14 @@ backup, so a crafted one can plant its own secrets and data. The checksum is wha
 - The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
   another one. A missing volume stops the backup before anything is stopped.
 - A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it.
-- The `signup-guard` check covers sign-up only. A restored realm can differ in other ways (redirect URIs, web origins, users
-  added by someone else); `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
+- `signup-guard` checks the live `magnet` and `master` realms for open sign-up, and the `magnet-web` client of the `magnet`
+  realm for exactly the redirect URI, web origin and post-logout URI of `https://<MAGNET_DOMAIN>` (`--check-redirects`).
+  It does not check other clients, users added by someone else, or other self-registration paths.
+  `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
 - Not covered here (later slices of #1020): `update.sh` taking a backup first, backup rotation, install-time key
-  setup, and a restore test on a real Docker host.
+  setup, and a restore test on a real Docker host. `scripts/backup.test.mjs` has a clean-host restore test (no volumes,
+  no `.env`, no rendered realm; restore, `install.sh --render-realm`, `install.sh --verify`) with Docker replaced by the
+  fake; it does not start a stack, so Keycloak, `signup-guard` and the proxy are not exercised by it.
 
 Tests: `node --test scripts/backup.test.mjs` (real `age` and `tar`, Docker replaced by
 `deploy/backup/test/fake-docker.mjs`).

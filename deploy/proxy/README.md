@@ -60,12 +60,15 @@ Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT 
    API and the proxy `depends_on` it too: a database restored from an older backup keeps its old sign-up setting
    (the file is not read again), and `proxy-guard` cannot see that. Exit 5 means sign-up is open, 4 that it could not be
    read. See "After a restore" in `deploy/backup/README.md`. It runs the same script as `keycloak-realm-security`
-   with `--check-signup-only` and changes nothing.
+   with `--check-signup-only --check-redirects` and changes nothing: the second flag compares the `magnet-web` client of
+   the live `magnet` realm with `https://<domain>/callback` (redirect URI), `https://<domain>` (web origin) and
+   `https://<domain>` (post-logout URI), exit 5 on any difference.
 6. `docker compose ... up -d --build`.
 
 The installer is for a new server. It refuses a host that has Magnet volumes, and refuses to run when `.env`
 exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database; `signup-guard` checks
-the database for sign-up only, and the proxy stays down until it is closed (admin console through the SSH tunnel).
+the database for sign-up and for the redirect settings of the `magnet-web` client, and the proxy stays down until they are
+right (admin console through the SSH tunnel). It does not look at other clients or users.
 
 ### Changing the domain later
 

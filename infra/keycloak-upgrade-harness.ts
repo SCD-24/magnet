@@ -24,6 +24,10 @@ writeFileSync(
     // FAKE_FAIL_UPDATE=<realm path> makes `update <that path>` fail with exit 1.
     'if [ "$1" = update ] && [ "$2" = "${FAKE_FAIL_UPDATE:-}" ]; then exit 1; fi',
     // FAKE_REALM_MASTER (when set) answers `get realms/master`; FAKE_REALM answers every other realm.
+    // FAKE_CLIENTS (when set) answers `get clients ...` (the magnet-web client read of --check-redirects).
+    // FAKE_CLIENTS_FAIL (when set) makes `get clients` fail with exit 1 and no output (Keycloak not ready).
+    'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS_FAIL+x}" ]; then exit 1; fi',
+    'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS+x}" ]; then printf "%s\\n" "$FAKE_CLIENTS"; exit 0; fi',
     'if [ "$1" = get ]; then',
     '  if [ "$2" = realms/master ] && [ -n "${FAKE_REALM_MASTER+x}" ]; then printf "%s\\n" "$FAKE_REALM_MASTER"; else printf "%s\\n" "$FAKE_REALM"; fi',
     'fi',

@@ -384,6 +384,12 @@ now behave alike. Not run against a real Vault.
   usage text; Helm installs run no `signup-guard`.
 - #1055 also changes `deploy/proxy/README.md` accordingly. Upgrading installs that only had `proxy-guard`: the first `up` after the
   update starts `signup-guard`; if the live realm has sign-up open, the proxy stays down on that first `up`.
+- **Later change (#1020): `signup-guard` also checks the redirect settings.** It now runs with `--check-redirects` too and
+  needs `MAGNET_DOMAIN` (already in `.env`). The proxy stays down (exit 5) unless the `magnet-web` client of the live
+  `magnet` realm has `redirectUris` exactly `https://<domain>/callback`, `webOrigins` exactly `https://<domain>` and
+  the post-logout URI `https://<domain>`. An install made with `deploy/install.sh` has these; an install whose realm came
+  from the localhost template, or whose client was edited, must fix them in the admin console (Clients, `magnet-web`) before
+  the proxy starts. Other clients and users are still not checked. Not run against a real Keycloak.
 
 **4. Restore starts with the installer's command (#1056).**
 

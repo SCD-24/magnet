@@ -225,6 +225,97 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
   });
 
+  test('clean-host restore: from the backup and the key alone to install.sh --verify, on a host with no volumes (#1020)', () => {
+    const DOMAIN = 'magnet.example.com';
+    const installSh = (inst, ...args) =>
+      spawnSync('bash', [join(inst.repo, 'deploy/install.sh'), ...args], {
+        env: inst.env,
+        encoding: 'utf8',
+      });
+    /** The files install.sh reads, next to the backup scripts in the scratch repo. */
+    const withInstaller = (inst) => {
+      cpSync(join(repoRoot, 'deploy/install.sh'), join(inst.repo, 'deploy/install.sh'));
+      mkdirSync(join(inst.repo, 'infra/keycloak'), { recursive: true });
+      cpSync(
+        join(repoRoot, 'infra/keycloak/magnet-realm.json'),
+        join(inst.repo, 'infra/keycloak/magnet-realm.json'),
+      );
+    };
+
+    // Source install: a real .env and realm from install.sh, plus the volumes, TLS and proxy-data.
+    const src = makeInstall(base, 'clean-src');
+    withInstaller(src);
+    seed(src);
+    rmSync(join(src.repo, '.env'));
+    const made = installSh(src, '--render-only', '--domain', DOMAIN);
+    assert.equal(made.status, 0, made.stderr);
+    writeFileSync(join(src.repo, '.env'), ENV_SECRET + '\n', { flag: 'a' });
+    mkdirSync(join(src.state, 'volumes/p_proxy-data/caddy'), { recursive: true });
+    writeFileSync(join(src.state, 'volumes/p_proxy-data/caddy/acme-account'), 'ACME-ACCOUNT');
+    const out = join(src.dir, 'out');
+    const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(b.status, 0, b.stderr);
+    const file = backupIn(out);
+    // A backup holds no rendered realm: that is why restore needs install.sh --render-realm.
+    const members = spawnSync(
+      'sh',
+      ['-c', 'age -d -i "$1" "$2" | tar -tf -', 'sh', identity, file],
+      {
+        encoding: 'utf8',
+      },
+    ).stdout;
+    assert.doesNotMatch(members, /rendered/);
+
+    // A fresh host: nothing but the repository files and an empty TLS directory.
+    const dst = makeInstall(base, 'clean-dst');
+    withInstaller(dst);
+    assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume before the restore');
+    assert.equal(existsSync(join(dst.repo, '.env')), false);
+    assert.equal(existsSync(join(dst.repo, 'deploy/rendered')), false);
+    assert.deepEqual(readdirSync(dst.tls), []);
+
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    // No --force was needed, and nothing was removed: the restore created every volume itself.
+    const dockerCalls = calls(dst);
+    assert.equal(
+      dockerCalls.some((c) => /^volume (rm|prune)/.test(c)),
+      false,
+    );
+    const created = dockerCalls
+      .filter((c) => c.startsWith('volume create '))
+      .map((c) => c.slice(14));
+    assert.deepEqual(created.sort(), [...VOLUMES, 'proxy-data'].map((v) => 'p_' + v).sort());
+    assert.equal(
+      readFileSync(join(dst.state, 'volumes/p_proxy-data/caddy/acme-account'), 'utf8'),
+      'ACME-ACCOUNT',
+    );
+    assert.equal(
+      readFileSync(join(dst.repo, '.env'), 'utf8'),
+      readFileSync(join(src.repo, '.env'), 'utf8'),
+    );
+    assert.equal(statSync(join(dst.repo, '.env')).mode & 0o777, 0o600);
+    assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
+
+    // The restored host has no rendered realm yet: the proxy overlay would not start, and --verify says why.
+    assert.equal(existsSync(join(dst.repo, 'deploy/rendered')), false);
+    const before = installSh(dst, '--verify');
+    assert.notEqual(before.status, 0);
+    assert.match(before.stderr, /no rendered realm/);
+
+    // The documented next step: re-render from the restored .env, then verify. .env is left as it was.
+    const envBefore = sha256(join(dst.repo, '.env'));
+    const render = installSh(dst, '--render-realm');
+    assert.equal(render.status, 0, render.stderr);
+    assert.equal(sha256(join(dst.repo, '.env')), envBefore);
+    const verify = installSh(dst, '--verify');
+    assert.equal(verify.status, 0, verify.stderr);
+    assert.match(verify.stdout, new RegExp('verify: ok for ' + DOMAIN));
+    const realm = readFileSync(join(dst.repo, 'deploy/rendered/realm/magnet-realm.json'), 'utf8');
+    assert.match(realm, /"registrationAllowed": false,/);
+    assert.match(realm, new RegExp('"redirectUris": \\["https://' + DOMAIN + '/callback"\\]'));
+  });
+
   test('proxy-data (ACME account and certificates) is backed up and restored when it exists (#1020)', () => {
     const src = makeInstall(base, 'pd-src');
     seed(src);

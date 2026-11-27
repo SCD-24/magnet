@@ -36,6 +36,14 @@
 # proxy waits for it: proxy-guard checks the realm FILE, but Keycloak imports it only once, so a database
 # restored from an older backup keeps whatever sign-up setting it had. Exit 4 if the value cannot be read.
 #
+# --check-redirects (#1020, infosec I1) is the same kind of read-only gate for the redirect settings of the
+# `magnet-web` client in the application realm (KC_REALM): redirectUris must be exactly
+# ["https://$MAGNET_DOMAIN/callback"], webOrigins exactly ["https://$MAGNET_DOMAIN"] and the
+# post.logout.redirect.uris attribute exactly "https://$MAGNET_DOMAIN". Anything else (a localhost value from an
+# older template, a wildcard, an added host) exits 5; an answer it cannot read exits 4. MAGNET_DOMAIN is
+# required (exit 2 without it). It combines with --check-signup-only (both run, one exit code). Only that one
+# client is read: other clients and users are not checked.
+#
 # TLS (#919, #933): with an https KC_URL, kcadm checks the server certificate against Java's default truststore.
 # A certificate from a private CA (the chart's keycloakTls, the Compose dev CA) needs KC_CA_FILE: the PEM file of
 # the CA (or the self-signed certificate). The script imports it into a throw-away PKCS12 truststore with keytool
@@ -52,6 +60,7 @@ set -eu
 # Only 1 or true force; KC_ALLOW_WEAKER=0, false, no or anything else leaves the check on.
 FORCE=""
 CHECK_SIGNUP_ONLY=""
+CHECK_REDIRECTS=""
 case "${KC_ALLOW_WEAKER:-}" in
   1 | true) FORCE=1 ;;
 esac
@@ -59,8 +68,9 @@ for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     --check-signup-only) CHECK_SIGNUP_ONLY=1 ;;
+    --check-redirects) CHECK_REDIRECTS=1 ;;
     *)
-      echo "usage: apply-realm-security.sh [--force | --check-signup-only]" >&2
+      echo "usage: apply-realm-security.sh [--force | --check-signup-only] [--check-redirects]" >&2
       exit 2
       ;;
   esac
@@ -214,30 +224,100 @@ weakens() {
   esac
 }
 
-# --check-signup-only: a read-only gate on the LIVE realms. Anything but an explicit false counts as open
-# (fail closed); an unreadable answer is exit 4, like the lockout read below.
-if [ -n "$CHECK_SIGNUP_ONLY" ]; then
-  OPEN=""
-  SEEN=""
-  for REALM in $REALMS; do
-    case " $SEEN " in *" $REALM "*) continue ;; esac
-    SEEN="${SEEN:+$SEEN }$REALM"
-    CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields registrationAllowed)"
-    case "$(current_value registrationAllowed)" in
-      false) ;;
-      true) OPEN="${OPEN:+$OPEN }$REALM" ;;
-      *)
-        echo "cannot read registrationAllowed of realm \"$REALM\"; nothing changed" >&2
-        exit 4
-        ;;
+# How many times the fixed string $2 occurs in $1 (shell only).
+count_of() {
+  _rest="$1"
+  _c=0
+  while :; do
+    case "$_rest" in
+      *"$2"*) _c=$((_c + 1)); _rest="${_rest#*"$2"}" ;;
+      *) break ;;
     esac
   done
-  if [ -n "$OPEN" ]; then
-    echo "sign-up is open in realm(s) \"$OPEN\" (registrationAllowed is true). This happens when the database comes from an older backup or install: Keycloak imports the realm file only once. Close it (admin console through an SSH tunnel, Realm settings > Login > User registration off), then run the start command again. Nothing was changed." >&2
-    exit 5
+  echo "$_c"
+}
+
+# Read-only gates on the LIVE realms (--check-signup-only, --check-redirects). Anything but the expected value
+# counts as a failure (fail closed); an unreadable answer is exit 4, like the lockout read below.
+if [ -n "$CHECK_SIGNUP_ONLY" ] || [ -n "$CHECK_REDIRECTS" ]; then
+  BAD=0
+  if [ -n "$CHECK_SIGNUP_ONLY" ]; then
+    OPEN=""
+    SEEN=""
+    for REALM in $REALMS; do
+      case " $SEEN " in *" $REALM "*) continue ;; esac
+      SEEN="${SEEN:+$SEEN }$REALM"
+      CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields registrationAllowed)"
+      case "$(current_value registrationAllowed)" in
+        false) ;;
+        true) OPEN="${OPEN:+$OPEN }$REALM" ;;
+        *)
+          echo "cannot read registrationAllowed of realm \"$REALM\"; nothing changed" >&2
+          exit 4
+          ;;
+      esac
+    done
+    if [ -n "$OPEN" ]; then
+      echo "sign-up is open in realm(s) \"$OPEN\" (registrationAllowed is true). This happens when the database comes from an older backup or install: Keycloak imports the realm file only once. Close it (admin console through an SSH tunnel, Realm settings > Login > User registration off), then run the start command again. Nothing was changed." >&2
+      BAD=1
+    else
+      echo "sign-up is closed in realm(s) \"$SEEN\""
+    fi
   fi
-  echo "sign-up is closed in realm(s) \"$SEEN\""
-  exit 0
+  if [ -n "$CHECK_REDIRECTS" ]; then
+    DOMAIN="${MAGNET_DOMAIN:-}"
+    # The domain is compared as text and printed: only plain DNS-name characters (install.sh validates the same).
+    case "$DOMAIN" in
+      '' | *[!a-z0-9.-]*)
+        echo "--check-redirects needs MAGNET_DOMAIN (a lowercase DNS name)" >&2
+        exit 2
+        ;;
+    esac
+    APP_REALM="${KC_REALM:-magnet}"
+    case "$APP_REALM" in
+      '' | *[!A-Za-z0-9._-]* | . | ..)
+        echo "invalid realm name in KC_REALM: '$APP_REALM'" >&2
+        exit 2
+        ;;
+    esac
+    # One line with the blanks OUTSIDE quotes removed, so the exact text is compared whatever the layout of
+    # kcadm's JSON is, while a blank inside a value stays (and then fails the comparison). Only sed and shell
+    # builtins: the Keycloak image is minimal (no grep, wc or tr is assumed).
+    # kcadm runs on its own (not as the head of a pipe) so that its exit 1 ("not ready / not logged in")
+    # stops the script under `set -e` and the retry wrapper retries it, instead of becoming a final exit 4.
+    RAW="$("$KCADM" get clients -r "$APP_REALM" --config "$CONFIG" -q clientId=magnet-web \
+      --fields redirectUris,webOrigins,attributes)"
+    FLAT="$(printf '%s\n' "$RAW" |
+      sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
+    # Each key exactly once (a missing client prints nothing or `[]`; a second client would repeat a key).
+    for _k in redirectUris webOrigins; do
+      if [ "$(count_of "$FLAT" "\"$_k\":")" -ne 1 ]; then
+        echo "cannot read $_k of client magnet-web in realm \"$APP_REALM\" (not exactly one value); nothing changed" >&2
+        exit 4
+      fi
+    done
+    _redirects="$(printf '%s' "$FLAT" | sed -n 's/.*"redirectUris":\(\[[^]]*\]\).*/\1/p')"
+    _origins="$(printf '%s' "$FLAT" | sed -n 's/.*"webOrigins":\(\[[^]]*\]\).*/\1/p')"
+    _logout="$(printf '%s' "$FLAT" | sed -n 's/.*"post\.logout\.redirect\.uris":"\([^"]*\)".*/\1/p')"
+    if [ "$(count_of "$FLAT" 'post.logout.redirect.uris')" -gt 1 ]; then
+      _logout="(more than one)"
+    fi
+    WRONG=""
+    [ "$_redirects" = "[\"https://$DOMAIN/callback\"]" ] || WRONG="$WRONG
+  redirectUris: have '$_redirects', want '[\"https://$DOMAIN/callback\"]'"
+    [ "$_origins" = "[\"https://$DOMAIN\"]" ] || WRONG="$WRONG
+  webOrigins: have '$_origins', want '[\"https://$DOMAIN\"]'"
+    [ "$_logout" = "https://$DOMAIN" ] || WRONG="$WRONG
+  post.logout.redirect.uris: have '$_logout', want 'https://$DOMAIN'"
+    if [ -n "$WRONG" ]; then
+      echo "client magnet-web of realm \"$APP_REALM\" does not have the redirect settings of https://$DOMAIN:$WRONG
+This happens when the database comes from an older backup or install (an older template names localhost) or someone edited the client: Keycloak imports the realm file only once. Fix them in the admin console through an SSH tunnel (Clients > magnet-web), then run the start command again. Nothing was changed." >&2
+      BAD=1
+    else
+      echo "redirect settings of client magnet-web in realm \"$APP_REALM\" are exactly those of https://$DOMAIN"
+    fi
+  fi
+  exit "$((BAD * 5))"
 fi
 
 # Read the current values before changing anything.
