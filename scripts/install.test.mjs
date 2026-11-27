@@ -310,6 +310,36 @@ describe('install.sh --verify (the gate)', () => {
       assert.match(r.stderr, /verify/);
     });
 
+  for (const [name, from, to] of [
+    [
+      'a second redirectUris on the same line',
+      `"redirectUris": ["https://${DOMAIN}/callback"],`,
+      `"redirectUris": ["https://${DOMAIN}/callback"], "redirectUris": ["https://evil.example/cb"],`,
+    ],
+    [
+      'a second webOrigins on the same line',
+      `"webOrigins": ["https://${DOMAIN}"],`,
+      `"webOrigins": ["https://${DOMAIN}"], "webOrigins": ["https://evil.example"],`,
+    ],
+    [
+      'a second post-logout URI on the same line',
+      `"post.logout.redirect.uris": "https://${DOMAIN}"`,
+      `"post.logout.redirect.uris": "https://${DOMAIN}", "post.logout.redirect.uris": "https://evil.example"`,
+    ],
+    [
+      'a key name written with a \\u escape',
+      `"redirectUris": ["https://${DOMAIN}/callback"],`,
+      `"redirectUris": ["https://${DOMAIN}/callback"], "redirect\\u0055ris": ["https://evil.example/cb"],`,
+    ],
+  ])
+    test(`refuses ${name} (#1020)`, () => {
+      const d = fresh();
+      tamper(d, from, to);
+      const r = install(d, '--verify');
+      assert.notEqual(r.status, 0, r.stdout);
+      assert.match(r.stderr, /exactly once|backslash-u/);
+    });
+
   test('refuses a missing realm', () => {
     const d = fresh();
     rmSync(join(d, 'deploy/rendered'), { recursive: true });
@@ -407,6 +437,35 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
       const r = guard(p);
       assert.equal(r.status, 1, r.stdout);
       assert.match(r.stderr, msg);
+    });
+
+  // A \u escape spells a key name that no grep for the plain name sees; Jackson decodes it (infosec 7209740198).
+  for (const [name, from, to] of [
+    [
+      'a redirectUris key written with a \\u escape',
+      `"redirectUris": ["https://${DOMAIN}/callback"],`,
+      `"redirectUris": ["https://${DOMAIN}/callback"], "redirect\\u0055ris": ["https://evil.example/cb"],`,
+    ],
+    [
+      'a registrationAllowed key written with a \\u escape',
+      '"registrationAllowed": false,',
+      '"registrationAllowed": false, "registration\\u0041llowed": true,',
+    ],
+    [
+      'a URL written with a \\u escape',
+      `"webOrigins": ["https://${DOMAIN}"],`,
+      `"webOrigins": ["https://${DOMAIN}"], "web\\u004frigins": ["*"],`,
+    ],
+  ])
+    test(`refuses ${name} (#1020)`, () => {
+      const p = rendered();
+      const t = readFileSync(p, 'utf8');
+      assert.ok(t.includes(from), from);
+      writeFileSync(p, t.replace(from, to));
+      assert.ok(readFileSync(p, 'utf8').includes('\\u00'));
+      const r = guard(p);
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, /backslash-u/);
     });
 
   test('refuses a missing file, sign-up, a wildcard and another domain', () => {

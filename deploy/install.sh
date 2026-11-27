@@ -175,6 +175,12 @@ verify_install() {
   [ -f "$REALM_OUT" ] || die "verify: no rendered realm at $REALM_OUT; the proxy is not started without it"
   grep -qF '"registrationAllowed": false,' "$REALM_OUT" || die "verify: the realm allows sign-up; the proxy is not started"
   ! grep -qF '"registrationAllowed": true' "$REALM_OUT" || die "verify: the realm allows sign-up; the proxy is not started"
+  # Same checks as deploy/proxy/proxy-guard.sh: no \u escapes (they can spell a key name), each key exactly once.
+  ! grep -qF '\u' "$REALM_OUT" || die "verify: the realm contains a backslash-u escape; write key names and URLs in plain text"
+  local key
+  for key in '"redirectUris"' '"webOrigins"' 'post\.logout\.redirect\.uris'; do
+    [ "$(grep -o "$key" "$REALM_OUT" | wc -l)" -eq 1 ] || die "verify: $key must occur exactly once in the realm"
+  done
   grep -qF "\"redirectUris\": [\"https://$d/callback\"]," "$REALM_OUT" || die "verify: realm redirectUris are not exactly https://$d/callback"
   grep -qF "\"webOrigins\": [\"https://$d\"]," "$REALM_OUT" || die "verify: realm webOrigins are not exactly https://$d"
   grep -qF "\"post.logout.redirect.uris\": \"https://$d\"" "$REALM_OUT" || die "verify: realm post-logout URI is not exactly https://$d"
