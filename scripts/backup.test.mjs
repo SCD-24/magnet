@@ -225,6 +225,36 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
   });
 
+  test('proxy-data (ACME account and certificates) is backed up and restored when it exists (#1020)', () => {
+    const src = makeInstall(base, 'pd-src');
+    seed(src);
+    mkdirSync(join(src.state, 'volumes/p_proxy-data/caddy'), { recursive: true });
+    writeFileSync(join(src.state, 'volumes/p_proxy-data/caddy/acme-account'), 'ACME-ACCOUNT');
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    const file = backupIn(out);
+    const dst = makeInstall(base, 'pd-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(
+      readFileSync(join(dst.state, 'volumes/p_proxy-data/caddy/acme-account'), 'utf8'),
+      'ACME-ACCOUNT',
+    );
+  });
+
+  test('an install without the proxy volume still backs up, and restore does not create proxy-data (#1020)', () => {
+    const src = makeInstall(base, 'nopd-src');
+    seed(src);
+    const out = join(src.dir, 'out');
+    const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(b.status, 0, b.stderr);
+    const file = backupIn(out);
+    const dst = makeInstall(base, 'nopd-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(join(dst.state, 'volumes/p_proxy-data')), false);
+  });
+
   test('the restore message gives the installer start command, not a bare `docker compose up -d` (#1020 S5)', () => {
     const src = makeInstall(base, 'msg-src');
     seed(src);

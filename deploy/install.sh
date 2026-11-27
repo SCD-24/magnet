@@ -311,7 +311,8 @@ Next, by hand:
        ssh -L 8080:127.0.0.1:8080 <this server>   then   http://localhost:8080
      Sign in as KEYCLOAK_ADMIN_USER (in $ENV_FILE), realm "magnet", Users > Add user.
   2. From ANOTHER host check the install from outside:  deploy/acceptance.sh --domain $domain
-  3. Back up $ENV_FILE: it is the only copy of the secrets (deploy/backup/backup.sh).
+  3. Make an ENCRYPTED backup: $ENV_FILE is the only copy of the secrets, and a plain copy of it is not a backup.
+       deploy/backup/backup.sh --recipient age1... --out DIR    (the private key stays off this server)
 EOF
 }
 

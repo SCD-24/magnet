@@ -2,7 +2,8 @@
 
 `backup.sh` writes one age-encrypted file with everything in the state table of #1020: the eight named volumes
 (`postgres18-data`, `minio-data`, `vault-data`, `vault-init-data`, `spire-server-data`, `spire-agent-data`,
-`computer-runtime-state`, `computer-runtime-cold-tier`), `.env`, the TLS directory (`MAGNET_TLS_DIR`) and, unless
+`computer-runtime-state`, `computer-runtime-cold-tier`), the proxy's `proxy-data` volume when it exists (the ACME account
+and issued certificates; without it a restore asks Let's Encrypt for new ones, which is rate-limited), `.env`, the TLS directory (`MAGNET_TLS_DIR`) and, unless
 `--skip-vm-image` is given, `.agent-vm-image`.
 
 ## Why it is always encrypted
@@ -89,7 +90,7 @@ backup. So:
   and kept yourself. Signing the backup (for example `ssh-keygen -Y sign`) with a key kept off the server is stronger
   than a hash if you can do it.
 - Restore accepts only the members `backup.sh` writes: regular files and directories under `volumes/<the eight
-volumes>`, `files/tls`, `files/repo/.env` and `files/repo/.agent-vm-image`. It refuses the whole archive, before
+volumes or proxy-data>`, `files/tls`, `files/repo/.env` and `files/repo/.agent-vm-image`. It refuses the whole archive, before
   anything is changed, if it holds anything else: another path (for example `docker-compose.yml` or a script in the
   checkout), a `..` or absolute path, a symbolic or hard link, a device. The container never gets the repository
   checkout: `.env` is streamed out of the archive and written by the script, and only the volumes, the TLS directory

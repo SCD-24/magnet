@@ -29,6 +29,10 @@ umask 077
 
 VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
   computer-runtime-state computer-runtime-cold-tier)
+# Only the bundled TLS proxy overlay creates this one (ACME account and issued certificates). It is backed up
+# when it exists, so an install without the proxy still works; restoring it saves four new certificate
+# requests, which Let's Encrypt rate-limits (#1020).
+OPTIONAL_VOLUMES=(proxy-data)
 # Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
 # on the volumes. Update tag and digest together in backup.sh and restore.sh.
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
@@ -95,6 +99,10 @@ for v in "${VOLUMES[@]}"; do
   name="${project}_${v}"
   docker volume inspect "$name" > /dev/null 2>&1 || die "volume $name not found (set COMPOSE_PROJECT_NAME if the project is not '$project')"
   mounts+=(-v "$name:/backup/volumes/$v:ro")
+done
+for v in "${OPTIONAL_VOLUMES[@]}"; do
+  name="${project}_${v}"
+  if docker volume inspect "$name" > /dev/null 2>&1; then mounts+=(-v "$name:/backup/volumes/$v:ro"); fi
 done
 members=(volumes files/repo/.env files/tls)
 mounts+=(-v "$root/.env:/backup/files/repo/.env:ro" -v "$tls_dir:/backup/files/tls:ro")
