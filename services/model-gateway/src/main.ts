@@ -29,7 +29,7 @@ import type { ProviderAuth } from './providers/types.js';
 import type { DecisionAdapters } from './route-decision.js';
 import { createSubscriptionOAuth, subscriptionProviderNames } from './subscription-oauth.js';
 import { createCredentialStore } from './vault.js';
-import { startTokenRenewal } from './vault-token-renew.js';
+import { startTokenRenewal, type TokenRenewal } from './vault-token-renew.js';
 
 const SERVICE_NAME = 'model-gateway';
 
@@ -224,7 +224,14 @@ async function startRpc(
  */
 export async function start(config: Config): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
+  // /healthz goes 503 once the renewal loop has stopped and the last lease is over (#819, infosec I1 on #1112).
+  const live: { renewal?: TokenRenewal } = {};
+  const health = await startHealthServer({
+    service: SERVICE_NAME,
+    port: config.PORT,
+    logger,
+    notReady: () => live.renewal?.notReady(),
+  });
   const { VAULT_ADDR: addr, VAULT_TOKEN: token } = config;
   if (addr === undefined || token === undefined) {
     logger.warn('VAULT_ADDR/VAULT_TOKEN not set; gRPC ModelGateway server disabled');
@@ -232,11 +239,12 @@ export async function start(config: Config): Promise<Running> {
   }
   const running = await startRpc(config, logger, health, addr, token);
   // The per-service token has a finite TTL (#819); keep it alive while the service runs.
-  const renewal = startTokenRenewal({ addr, token, logger });
+  const started = startTokenRenewal({ addr, token, logger });
+  live.renewal = started;
   return {
     ...running,
     close: async () => {
-      renewal.stop();
+      started.stop();
       await running.close();
     },
   };

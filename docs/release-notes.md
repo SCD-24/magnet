@@ -50,6 +50,14 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - A 400 or 403, or a token that is not renewable, stops renewing and logs `vault token renewal stopped` at error level; the service keeps running until the token expires. Renewing does not lift the token's max TTL: tokens are still bound by `max_lease_ttl` (or the explicit max TTL), so the rotation interval is now the new `VAULT_SERVICES_TOKEN_MAX_TTL` (an explicit max TTL set by `vault-init` and `helm-issue-tokens.sh issue`; default 87600h on Compose, the TTL, 2160h, on Helm), and `VAULT_SERVICES_TOKEN_TTL` is only the renewal window. Tokens that already exist keep the max TTL they were created with (none, so the system `max_lease_ttl`): on Helm run `issue` and `revoke-previous` again to get a bounded token.
 - Unit-tested with a mocked Vault and a paused clock; **not run against a live Vault or Docker.**
 
+## model-gateway `/healthz` goes 503 when its Vault token has expired; `uninstall.sh --purge` refuses a `.` path component (#819)
+
+**Who:** every install. Nothing to do.
+
+- When model-gateway's renewal loop has stopped by itself (400/403 or a token that is not renewable) and the last lease Vault granted is over, `/healthz` answers 503 `not_ready` with the reason, so `docker compose ps` and the Helm probes show it instead of staying green until every Vault call fails. Until the lease is over, and when no renewal ever succeeded, health is unchanged.
+- `deploy/uninstall.sh --purge` refuses a `MAGNET_TLS_DIR` with a `.` component after a directory name (`tls/.`, `tls/./ca`), as it already did for `..`. It failed closed before (`rm` refuses `.`); now the refusal says why.
+- Unit-tested with a mocked Vault and a manual clock, and with the stub-docker script tests; **not run against a live Vault, Docker or a cluster.**
+
 ## Daily usage report scheduler, off by default; migration `0248` (#977 slice F2b)
 
 **Who:** every install runs migration `0248`. **Helm without `dbBootstrap` and other-named logins need a grant.** Nothing is sent unless an owner sets `MAGNET_LICENSE_HEARTBEAT_URL`.

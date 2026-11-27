@@ -606,6 +606,38 @@ suite('deploy/uninstall.sh', () => {
       }
     });
 
+    test("a '.' component after a directory name is refused, from .env and from the shell, and the keys stay", () => {
+      for (const where of ['env', 'shell']) {
+        for (const tail of ['/.', '/./', '//.', '/./ca']) {
+          const value = 'tls-link' + tail;
+          const label = where + ' ' + value;
+          const inst = where === 'env' ? envOnlyInstall(value) : makeInstall();
+          const real = join(inst.dir, 'real-tls-' + where);
+          mkdirSync(join(real, 'ca'), { recursive: true });
+          writeFileSync(join(real, 'ca/ca.key'), 'CA-KEY');
+          symlinkSync(real, join(inst.repo, 'tls-link'));
+          const r = run(inst, args, where === 'shell' ? { MAGNET_TLS_DIR: value } : {});
+          assert.notEqual(r.status, 0, label);
+          assert.match(r.stderr, /has a '\.' component/, label);
+          assert.match(r.stderr, /Nothing was changed/, label);
+          assert.doesNotMatch(r.stdout + r.stderr, /uninstall: purged/, label);
+          assert.ok(existsSync(join(real, 'ca/ca.key')), label);
+          assert.ok(lstatSync(join(inst.repo, 'tls-link')).isSymbolicLink(), label);
+          assertIntact(inst);
+          assert.equal(calls(inst).length, 0, label);
+        }
+      }
+    });
+
+    test("a leading './' in .env is still read as a plain relative path", () => {
+      const inst = envOnlyInstall('./state/tls-dot');
+      mkdirSync(join(inst.repo, 'state/tls-dot/ca'), { recursive: true });
+      writeFileSync(join(inst.repo, 'state/tls-dot/ca/ca.key'), 'CA-KEY');
+      const r = run(inst, args);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.ok(!existsSync(join(inst.repo, 'state/tls-dot')));
+    });
+
     test('a symbolic link as the TLS directory is refused, and the keys it points to stay (infosec L1)', () => {
       const inst = envOnlyInstall('tls-link');
       const real = join(inst.dir, 'real-tls');

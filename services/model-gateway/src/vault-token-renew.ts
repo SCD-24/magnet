@@ -22,6 +22,8 @@ export interface TokenRenewalOptions {
   token: string;
   logger: Logger;
   fetch?: typeof fetch;
+  /** Clock for the lease deadline, in ms since the epoch. Default: `Date.now`. */
+  now?: () => number;
   /** Schedule `fn` after `ms`; returns the cancel function. Default: an unref'd `setTimeout`. */
   schedule?: (fn: () => void, ms: number) => () => void;
 }
@@ -30,6 +32,14 @@ export interface TokenRenewalOptions {
 export interface TokenRenewal {
   /** Stop renewing; a renew call in flight is ignored when it ends. */
   stop: () => void;
+  /**
+   * Why the service's Vault token can no longer be relied on, or undefined. Only a loop that ended by itself
+   * (400/403 or a token that is not renewable) can answer: once the lease of the last successful renewal is
+   * over, the token is expired and every Vault call fails, so /healthz must say so (#819, infosec I1 on #1112).
+   * Before that, and when no renewal ever succeeded, it stays undefined: a 403 on the first call may only mean
+   * that `auth/token/renew-self` is not allowed while the token itself still works.
+   */
+  notReady: () => string | undefined;
 }
 
 const defaultSchedule = (fn: () => void, ms: number): (() => void) => {
@@ -53,7 +63,8 @@ function readAuth(body: unknown): { lease: number; renewable: boolean } | undefi
   return { lease: auth.lease_duration, renewable: auth.renewable };
 }
 
-type Outcome = { next: number } | { stop: string };
+/** `leaseMs` is the lease Vault reported on a successful call. */
+type Outcome = { next: number; leaseMs?: number } | { stop: string; leaseMs?: number };
 
 /** Calls `auth/token/renew-self`; undefined when Vault cannot be reached (the token is never logged). */
 async function callRenewSelf(opts: TokenRenewalOptions): Promise<Response | undefined> {
@@ -90,9 +101,18 @@ async function renewOnce(opts: TokenRenewalOptions): Promise<Outcome> {
   if (!res.ok) return retry(`Vault answered ${res.status}`);
   const auth = readAuth(await res.json().catch(() => undefined));
   if (auth === undefined) return retry('the reply had no lease');
-  if (!auth.renewable) return { stop: 'the token is not renewable' };
   opts.logger.debug(`vault token renewed; lease ${auth.lease}s`);
-  return { next: nextRenewDelayMs(auth.lease) };
+  const leaseMs = auth.lease * MS_PER_SECOND;
+  if (!auth.renewable) return { stop: 'the token is not renewable', leaseMs };
+  return { next: nextRenewDelayMs(auth.lease), leaseMs };
+}
+
+/** What the loop knows: stopped by the caller, ended by itself, when the last lease ends, the timer to cancel. */
+interface RenewalState {
+  stopped: boolean;
+  ended?: string;
+  validUntil?: number;
+  cancel?: () => void;
 }
 
 /**
@@ -104,22 +124,35 @@ async function renewOnce(opts: TokenRenewalOptions): Promise<Outcome> {
  */
 export function startTokenRenewal(opts: TokenRenewalOptions): TokenRenewal {
   const schedule = opts.schedule ?? defaultSchedule;
-  let stopped = false;
-  let cancel: (() => void) | undefined;
+  const now = opts.now ?? Date.now;
+  const state: RenewalState = { stopped: false };
   const run = async (): Promise<void> => {
     const outcome = await renewOnce(opts);
-    if (stopped) return;
+    if (state.stopped) return;
+    if (outcome.leaseMs !== undefined) state.validUntil = now() + outcome.leaseMs;
     if ('stop' in outcome) {
+      state.ended = outcome.stop;
       opts.logger.error(`vault token renewal stopped: ${outcome.stop}`);
       return;
     }
-    cancel = schedule(() => void run(), outcome.next);
+    state.cancel = schedule(() => void run(), outcome.next);
   };
   void run();
   return {
     stop: () => {
-      stopped = true;
-      cancel?.();
+      state.stopped = true;
+      state.cancel?.();
     },
+    notReady: () => expiredReason(state.ended, state.validUntil, now()),
   };
+}
+
+/** The `notReady` text: the loop ended by itself and the last lease Vault granted is over. */
+function expiredReason(
+  ended: string | undefined,
+  validUntil: number | undefined,
+  at: number,
+): string | undefined {
+  if (ended === undefined || validUntil === undefined || at < validUntil) return undefined;
+  return `the Vault token has expired: renewal stopped (${ended}) and its last lease is over`;
 }

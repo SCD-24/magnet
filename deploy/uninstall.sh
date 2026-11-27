@@ -68,7 +68,7 @@ tls_err=""
 # it from there), else from the shell, else infra/tls/dev. A shell value that differs from the .env value is refused,
 # as restore.sh does, because the script would delete a directory the stack does not use and leave the CA and
 # signing keys behind. A value that cannot be read as one plain path (variable expansion, quotes left over, spaces,
-# a comment, a '..' component) is refused too. Sets tls_dir (absolute) and returns 0, or sets tls_err and returns 1.
+# a comment, a '..' component, a '.' component after a directory name) is refused too. Sets tls_dir (absolute) and returns 0, or sets tls_err and returns 1.
 abs_path() {
   local p="$1"
   case "$p" in /*) ;; *) p=$ROOT/$p ;; esac
@@ -100,6 +100,13 @@ resolve_tls_dir() {
     tls_dir=$env_tls
   else
     tls_dir=${shell_tls:-infra/tls/dev}
+  fi
+  # "link/." and "link/./x" name the directory behind a symbolic link, so the symlink test below would not see the
+  # link. rm refuses to remove ".", so nothing would be deleted, but the result must be this refusal and not a
+  # half-done purge (infosec note on #1111). A leading "./" and a bare "/." (refused as the root) are not matched.
+  if [[ "$tls_dir" =~ [^/]/+\.(/|$) ]]; then
+    tls_err="MAGNET_TLS_DIR ('$tls_dir') has a '.' component after a directory name, so this script cannot tell whether it is a symbolic link; write the plain path"
+    return 1
   fi
   # Absolute, without trailing slashes: "link/" would make the symlink test below look through the link.
   tls_dir="$(abs_path "$tls_dir")"

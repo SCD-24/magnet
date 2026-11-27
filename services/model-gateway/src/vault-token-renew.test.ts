@@ -32,8 +32,10 @@ function setup(replies: (() => Response | Promise<Response>)[]) {
     delays.push(ms);
     return cancel;
   });
+  const clock = { ms: 1_000_000 };
   const renewal = startTokenRenewal({
     addr: 'https://vault:8210/',
+    now: () => clock.ms,
     token: TOKEN,
     fetch: fetchMock as unknown as typeof fetch,
     logger: logger as never,
@@ -48,6 +50,7 @@ function setup(replies: (() => Response | Promise<Response>)[]) {
   const settle = (): Promise<void> => new Promise((r) => setImmediate(r));
   return {
     renewal,
+    clock,
     fetchMock,
     logger,
     delays,
@@ -159,5 +162,55 @@ describe('startTokenRenewal', () => {
     ]);
     expect(logged).not.toContain(TOKEN);
     expect(logged).not.toContain('super-secret');
+  });
+});
+
+describe('notReady (health after the loop stops, infosec I1 on #1112)', () => {
+  it('is undefined while the loop runs, also after a transient failure', async () => {
+    const t = setup([() => lease(7_200), () => new Response('{}', { status: 503 })]);
+    await t.settle();
+    expect(t.renewal.notReady()).toBeUndefined();
+    await t.fire();
+    await t.settle();
+    t.clock.ms += 10 * 3_600_000;
+    expect(t.renewal.notReady()).toBeUndefined();
+  });
+
+  it('after a 403 stays undefined until the last lease is over, then names the expiry', async () => {
+    const t = setup([() => lease(7_200), () => new Response('{}', { status: 403 })]);
+    await t.settle();
+    await t.fire();
+    await t.settle();
+    expect(t.schedule).toHaveBeenCalledTimes(1);
+    t.clock.ms += 7_200_000 - 1;
+    expect(t.renewal.notReady()).toBeUndefined();
+    t.clock.ms += 1;
+    const reason = t.renewal.notReady();
+    expect(reason).toContain('expired');
+    expect(reason).toContain('403');
+    expect(reason).not.toContain(TOKEN);
+  });
+
+  it('a token that is not renewable is not ready once its lease is over', async () => {
+    const t = setup([() => lease(3_600, false)]);
+    await t.settle();
+    expect(t.renewal.notReady()).toBeUndefined();
+    t.clock.ms += 3_600_000;
+    expect(t.renewal.notReady()).toContain('not renewable');
+  });
+
+  it('a 403 on the very first call never turns health red: the token may still work', async () => {
+    const t = setup([() => new Response('{}', { status: 403 })]);
+    await t.settle();
+    t.clock.ms += 1_000 * 3_600_000;
+    expect(t.renewal.notReady()).toBeUndefined();
+  });
+
+  it('stop() on a running loop does not turn health red', async () => {
+    const t = setup([() => lease(60)]);
+    await t.settle();
+    t.renewal.stop();
+    t.clock.ms += 3_600_000;
+    expect(t.renewal.notReady()).toBeUndefined();
   });
 });
