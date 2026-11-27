@@ -372,6 +372,8 @@ services:
       VAULT_EGRESS_PROXY_TOKEN: ${VAULT_EGRESS_PROXY_TOKEN:?set in .env}
       # Lifetime of the services token when it is created (#819); empty or unset means 87600h (10 years).
       VAULT_SERVICES_TOKEN_TTL: ${VAULT_SERVICES_TOKEN_TTL:-87600h}
+      # Hard ceiling of that token (explicit max TTL): renewal never takes it past this; empty or unset means 87600h.
+      VAULT_SERVICES_TOKEN_MAX_TTL: ${VAULT_SERVICES_TOKEN_MAX_TTL:-87600h}
       # 1 revokes the deprecated shared VAULT_DEV_ROOT_TOKEN token for good (#819); empty or unset keeps it.
       VAULT_REVOKE_SHARED_TOKEN: ${VAULT_REVOKE_SHARED_TOKEN:-}
       # The key file goes to the non-root vault user so entrypoint.sh can auto-unseal.

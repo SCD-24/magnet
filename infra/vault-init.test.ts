@@ -287,7 +287,7 @@ describe('infra/vault/init.sh', () => {
   it('creates the services token with the 87600h default lifetime when no TTL is set', () => {
     run(INIT);
     const create = calls().find((c) => c.startsWith('token create'));
-    expect(create).toContain('-ttl=87600h');
+    expect(create).toContain(' -ttl=87600h ');
   });
 
   it.each(['24h', '30d', '90m', '3600s', '720h'])(
@@ -299,7 +299,7 @@ describe('infra/vault/init.sh', () => {
       expect(creates).toHaveLength(ALL_TOKENS.length);
       for (const create of creates) {
         expect(create).toContain(` -ttl=${ttl} `);
-        expect(create).not.toContain('-ttl=87600h');
+        expect(create).not.toContain(' -ttl=87600h ');
       }
     },
   );
@@ -307,8 +307,40 @@ describe('infra/vault/init.sh', () => {
   it('treats an empty VAULT_SERVICES_TOKEN_TTL as the default', () => {
     const res = run(INIT, { VAULT_SERVICES_TOKEN_TTL: '' });
     expect(res.status, res.stderr).toBe(0);
-    expect(calls().find((c) => c.startsWith('token create'))).toContain('-ttl=87600h');
+    expect(calls().find((c) => c.startsWith('token create'))).toContain(' -ttl=87600h ');
   });
+
+  it('sets an explicit max TTL of 87600h on every token by default', () => {
+    expect(run(INIT).status).toBe(0);
+    const creates = calls().filter((c) => c.startsWith('token create'));
+    expect(creates).toHaveLength(ALL_TOKENS.length);
+    for (const create of creates) expect(create).toContain(' -explicit-max-ttl=87600h ');
+  });
+
+  it('honours VAULT_SERVICES_TOKEN_MAX_TTL, and treats an empty one as the default', () => {
+    expect(run(INIT, { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status).toBe(0);
+    for (const create of calls().filter((c) => c.startsWith('token create'))) {
+      expect(create).toContain(' -ttl=24h ');
+      expect(create).toContain(' -explicit-max-ttl=90d ');
+    }
+  });
+
+  it('treats an empty VAULT_SERVICES_TOKEN_MAX_TTL as the default', () => {
+    expect(run(INIT, { VAULT_SERVICES_TOKEN_MAX_TTL: '' }).status).toBe(0);
+    for (const create of calls().filter((c) => c.startsWith('token create')))
+      expect(create).toContain(' -explicit-max-ttl=87600h ');
+  });
+
+  it.each(['0h', '24', 'h', '1.5h', '-1h', '24x', ' 24h', '010h', '24h;touch x', '1w'])(
+    'refuses VAULT_SERVICES_TOKEN_MAX_TTL=%j before touching Vault',
+    (ttl) => {
+      const res = run(INIT, { VAULT_SERVICES_TOKEN_MAX_TTL: ttl });
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('VAULT_SERVICES_TOKEN_MAX_TTL');
+      expect(res.stderr).toContain('nothing was changed');
+      expect(calls()).toEqual([]);
+    },
+  );
 
   it.each(['0h', '24', 'h', '1.5h', '-1h', '24x', '1h2', ' 24h', '010h', '24h;touch x', '1w'])(
     'refuses VAULT_SERVICES_TOKEN_TTL=%j before touching Vault',

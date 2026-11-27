@@ -203,6 +203,34 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
       expect(c).toContain('-ttl=30d');
   });
 
+  it('sets the explicit max TTL to the TTL by default, and to VAULT_SERVICES_TOKEN_MAX_TTL when given', () => {
+    expect(run('issue').status).toBe(0);
+    for (const c of calls().filter((c) => c.startsWith('token create')))
+      expect(c).toContain('-explicit-max-ttl=2160h');
+    expect(run('issue', { VAULT_SERVICES_TOKEN_TTL: '30d' }).status).toBe(0);
+    const last = calls().filter((c) => c.startsWith('token create')).slice(-3);
+    for (const c of last) expect(c).toContain('-explicit-max-ttl=30d');
+    expect(run('issue', { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status).toBe(0);
+    for (const c of calls().filter((c) => c.startsWith('token create')).slice(-3)) {
+      expect(c).toContain('-ttl=24h');
+      expect(c).toContain('-explicit-max-ttl=90d');
+    }
+  });
+
+  it.each(['', '0', '24', 'h', '1.5h', '1w', '24h;x'])(
+    'refuses VAULT_SERVICES_TOKEN_MAX_TTL=%j before any Vault call',
+    (ttl) => {
+      const res = run('issue', { VAULT_SERVICES_TOKEN_MAX_TTL: ttl });
+      if (ttl === '') {
+        expect(res.status, res.stderr).toBe(0);
+        return;
+      }
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('VAULT_SERVICES_TOKEN_MAX_TTL');
+      expect(calls()).toEqual([]);
+    },
+  );
+
   it('revokes a token again by accessor when it could not be stored, and stops', () => {
     flag('kv-put-fails');
     const res = run('issue');

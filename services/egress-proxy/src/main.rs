@@ -38,6 +38,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
     let mut config = ProxyConfig::from_env()?;
     let vault = VaultStore::from_env();
+    // The per-service token has a finite TTL (#819); the handle keeps it renewed until main returns.
+    let _renewal = vault.as_ref().map(VaultStore::spawn_renewal);
     if vault.is_none() && config.disable_interception() {
         tracing::warn!(
             "VAULT_ADDR/VAULT_TOKEN unset: VM TLS interception is off, HTTPS is tunnelled"

@@ -250,6 +250,17 @@ impl VaultStore {
         })
     }
 
+    /// Keeps this store's own Vault token alive (#819): renews it at half its lease until the
+    /// returned handle is dropped. Must run inside a tokio runtime.
+    #[must_use]
+    pub fn spawn_renewal(&self) -> service_kit::vault_renew::TokenRenewal {
+        service_kit::vault_renew::spawn(
+            self.client.clone(),
+            self.addr.clone(),
+            self.token.clone(),
+        )
+    }
+
     /// Builds from `VAULT_ADDR` and `VAULT_TOKEN`; `None` if unset or unusable.
     #[must_use]
     pub fn from_env() -> Option<Self> {

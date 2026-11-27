@@ -29,7 +29,9 @@
 #       reported, see below. Run it again after a failed or partial run: it is safe to repeat.
 #
 # Token values are never printed. Env: VAULT_KV_MOUNT (secret), VAULT_SERVICES_TOKEN_TTL (2160h: digits and one
-# unit s, m, h or d; no service renews its token, so this is your rotation interval), VAULT_POLICY_DIR,
+# unit s, m, h or d; the services renew their token at half the lease, so this is the renewal window),
+# VAULT_SERVICES_TOKEN_MAX_TTL (same format, default: the TTL; the hard ceiling, `-explicit-max-ttl`, and your
+# rotation interval: renewal never takes a token past it), VAULT_POLICY_DIR,
 # VAULT_OLD_SHARED_TOKEN (set it in the environment without echoing it, for example `read -r -s`; never write it
 # in a command line). Token values and the JSON of token create and lookup stay in shell variables; token
 # values go to vault on stdin only, never as arguments. Accessors may be printed and passed as arguments.
@@ -48,6 +50,7 @@ esac
 : "${VAULT_TOKEN:?VAULT_TOKEN is required (an operator token, never one of the service tokens)}"
 mount="${VAULT_KV_MOUNT:-secret}"
 ttl="${VAULT_SERVICES_TOKEN_TTL:-2160h}"
+max_ttl="${VAULT_SERVICES_TOKEN_MAX_TTL:-$ttl}"
 policy_dir="${VAULT_POLICY_DIR:-$(dirname "$0")/policies}"
 old_shared="${VAULT_OLD_SHARED_TOKEN:-}"
 services="model-gateway oauth-broker egress-proxy"
@@ -56,6 +59,10 @@ ledger_prefix="magnet-ops/vault-accessors"
 # Everything is checked before the first Vault call, so a typo changes nothing.
 if ! printf '%s' "$ttl" | grep -Eq '^[0-9]+[smhd]$'; then
   echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_TTL='$ttl' must be digits and one unit s, m, h or d; nothing was changed." >&2
+  exit 1
+fi
+if ! printf '%s' "$max_ttl" | grep -Eq '^[0-9]+[smhd]$'; then
+  echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_MAX_TTL='$max_ttl' must be digits and one unit s, m, h or d; nothing was changed." >&2
   exit 1
 fi
 if [ -n "$old_shared" ] && [ "$mode" != revoke-previous ]; then
@@ -132,7 +139,7 @@ if [ "$mode" = issue ]; then
     vault policy write "magnet-$svc" "$policy_dir/$svc.hcl" >/dev/null
   done
   for svc in $services; do
-    created="$(vault token create -orphan -policy="magnet-$svc" -ttl="$ttl" -display-name="magnet-$svc" -format=json | tr -d ' \t\r\n')"
+    created="$(vault token create -orphan -policy="magnet-$svc" -ttl="$ttl" -explicit-max-ttl="$max_ttl" -display-name="magnet-$svc" -format=json | tr -d ' \t\r\n')"
     token="$(printf '%s' "$created" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')"
     accessor="$(printf '%s' "$created" | sed -n 's/.*"accessor":"\([^"]*\)".*/\1/p')"
     created=""

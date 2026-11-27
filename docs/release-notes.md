@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## oauth-broker and egress-proxy renew their own Vault token (#819)
+
+**Who:** every install. Nothing to do; model-gateway already did this.
+
+- On start, each service calls `auth/token/renew-self` on its `VAULT_TOKEN` and again at half of the lease Vault reports (at least 30 s, at most one day apart; a network error or 5xx is retried after 60 s). The token value does not change, so no restart is needed. The `default` policy already allows the call.
+- A 400 or 403, or a token that is not renewable, stops renewing and logs `vault token renewal stopped` at error level; the service keeps running until the token expires. Renewing does not lift the token's max TTL: tokens are still bound by `max_lease_ttl` (or the explicit max TTL), so the rotation interval is now the new `VAULT_SERVICES_TOKEN_MAX_TTL` (an explicit max TTL set by `vault-init` and `helm-issue-tokens.sh issue`; default 87600h on Compose, the TTL, 2160h, on Helm), and `VAULT_SERVICES_TOKEN_TTL` is only the renewal window. Tokens that already exist keep the max TTL they were created with (none, so the system `max_lease_ttl`): on Helm run `issue` and `revoke-previous` again to get a bounded token.
+- Unit-tested with a mocked Vault and a paused clock; **not run against a live Vault or Docker.**
+
 ## Daily usage report scheduler, off by default; migration `0248` (#977 slice F2b)
 
 **Who:** every install runs migration `0248`. **Helm without `dbBootstrap` and other-named logins need a grant.** Nothing is sent unless an owner sets `MAGNET_LICENSE_HEARTBEAT_URL`.

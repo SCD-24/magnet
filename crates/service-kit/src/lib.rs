@@ -14,6 +14,7 @@ mod mtls_tests;
 pub mod pump;
 #[cfg(any(test, feature = "test-certs"))]
 pub mod test_certs;
+pub mod vault_renew;
 
 use std::future::Future;
 use std::net::SocketAddr;

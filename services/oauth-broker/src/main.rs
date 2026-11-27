@@ -122,6 +122,8 @@ fn flow(
 async fn serve_grpc(vault: VaultStore) -> Result<(), BoxError> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
+    // The per-service token has a finite TTL (#819); the handle keeps it renewed until this returns.
+    let _renewal = vault.spawn_renewal();
     let vault = Arc::new(vault);
     let (flow, refresher) = oauth_flow(&vault, &tls)?.unzip();
     let refresh = refresher.map(|r| {

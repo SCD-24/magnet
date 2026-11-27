@@ -33,8 +33,9 @@
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
 # The services token's lifetime is VAULT_SERVICES_TOKEN_TTL (default 87600h, the previous fixed value;
 # digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
-# token keeps its old lifetime, and the services do not renew it, so a short value means a token that
-# expires and is only recreated on the next `up` (the services must then be restarted).
+# token keeps its old lifetime. The services renew it at half the lease, so this is the renewal window; the
+# hard ceiling is VAULT_SERVICES_TOKEN_MAX_TTL (default 87600h, `-explicit-max-ttl`, same format). Past the
+# ceiling the token expires and is only recreated on the next `up` (the services must then be restarted).
 # Talks to Vault over its TLS listener (#819): VAULT_ADDR defaults to https://vault:8210 and VAULT_CACERT to the
 # dev CA copy at /vault/tls/ca.crt (Compose sets both).
 # Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_CACERT, VAULT_INIT_DIR, VAULT_POLICY_FILE,
@@ -66,6 +67,7 @@ if [ -n "$dupes" ]; then
   exit 1
 fi
 token_ttl="${VAULT_SERVICES_TOKEN_TTL:-87600h}"
+token_max_ttl="${VAULT_SERVICES_TOKEN_MAX_TTL:-87600h}"
 
 # Checked first so a typo changes nothing in Vault: empty or 0 keeps the shared token, 1 revokes it.
 revoke_shared="${VAULT_REVOKE_SHARED_TOKEN:-}"
@@ -90,6 +92,20 @@ case "$token_ttl" in
 esac
 if [ "$ttl_ok" -ne 1 ]; then
   echo "vault-init: VAULT_SERVICES_TOKEN_TTL='$token_ttl' is not a duration like 24h, 30d or 90m; nothing was changed." >&2
+  exit 1
+fi
+max_ttl_ok=0
+case "$token_max_ttl" in
+  *[smhd])
+    max_digits="${token_max_ttl%?}"
+    case "$max_digits" in
+      '' | 0* | *[!0-9]*) ;;
+      *) max_ttl_ok=1 ;;
+    esac
+    ;;
+esac
+if [ "$max_ttl_ok" -ne 1 ]; then
+  echo "vault-init: VAULT_SERVICES_TOKEN_MAX_TTL='$token_max_ttl' is not a duration like 24h, 30d or 90m; nothing was changed." >&2
   exit 1
 fi
 
@@ -271,7 +287,7 @@ ensure_token() {
   fi
   if ! vault token lookup "$1" >/dev/null 2>&1; then
     echo "vault-init: creating the $2 token with the $2 policy"
-    vault token create -id="$1" -policy="$2" -orphan -ttl="$token_ttl" -display-name="$2" >/dev/null
+    vault token create -id="$1" -policy="$2" -orphan -ttl="$token_ttl" -explicit-max-ttl="$token_max_ttl" -display-name="$2" >/dev/null
   fi
 }
 

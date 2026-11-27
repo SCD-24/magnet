@@ -693,9 +693,10 @@ policy wider than the three above, such as `root` or `magnet-services`) and revo
 tokens `issue` creates, which are orphans and whose `magnet-<svc>` policies grant no `auth/token/create`, so they
 have no children. For any other token, check `vault token lookup -accessor <accessor>` first.
 
-No service renews its token, so set the TTL to your rotation interval and run `issue`, restart the
-services and then `revoke-previous` again before it expires. A token past its TTL makes the service's Vault
-calls fail. Short-lived tokens through Kubernetes auth are the next slice of #819 and are not in the chart yet.
+The services renew their token at half the lease, so `VAULT_SERVICES_TOKEN_TTL` is only the renewal window.
+`issue` also sets Vault's explicit max TTL, `VAULT_SERVICES_TOKEN_MAX_TTL` (default: the TTL, 2160h): renewal never
+takes a token past it, so set it to your rotation interval, run `issue`, restart the services and then
+`revoke-previous` again before it is reached. A token past its max TTL makes the service's Vault calls fail. Short-lived tokens through Kubernetes auth are the next slice of #819 and are not in the chart yet.
 
 ## Adding a service
 
