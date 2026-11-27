@@ -120,6 +120,22 @@ docker compose --env-file .env --env-file deploy/compose/production.env \
 The `VITE_*` values are build arguments: the web-app image has to be built with them (runtime configuration
 is open decision 1 of #1020). Ports 80 and 443 must be reachable from the internet for the certificates.
 
+## Stack health (`deploy/status.sh`)
+
+```sh
+deploy/status.sh [--wait SECONDS]     # on the server; exit 0 healthy, 1 not healthy, 2 cannot tell
+```
+
+Reads `docker compose ps -a` with the installer's flags and judges every service of `docker compose config --services`
+(opt-in profiles count only when `COMPOSE_PROFILES` enables them). A long-running service must be `running`, and
+`healthy` when it has a healthcheck. A one-shot (`restart: 'no'`: `migrate`, `vault-init`, `proxy-guard`,
+`signup-guard` and the other init services) must have `exited` with code 0. A service with no container fails. It prints
+one line per container with `OK` or `FAIL`, never a log line or a value from `.env`. `--wait SECONDS` keeps checking
+until the stack is healthy (for the minutes after an install or update, while healthchecks are `starting`).
+A `FAIL` on `proxy` while `signup-guard` failed means the proxy was held back (see "After a restore").
+It checks Compose's view from the server, not the public names: use `deploy/acceptance.sh` for that. The list of
+one-shots is in the script; `scripts/status.test.mjs` fails when it drifts from the Compose files.
+
 ## External acceptance (`deploy/acceptance.sh`)
 
 Run from another host. It checks: 200 for the web root, `/oauth/callback`, `/callback`, `api` `/healthz`, a
