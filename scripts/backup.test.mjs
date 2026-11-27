@@ -470,7 +470,44 @@ suite('backup.sh and restore.sh', () => {
       assert.notEqual(r2.status, 0);
       assert.match(r2.stderr, /is refused.*files that git tracks/);
       assert.equal(existsSync(join(dst2.repo, 'deploy/backup/restore.sh')), true);
+
+      // the tracked-files test ignores case too (a case-insensitive file system reaches ./DEPLOY/BACKUP, F2)
+      const upper = backupWithTlsDirInEnv('tlstrackedupper', 'MAGNET_TLS_DIR=./DEPLOY/BACKUP');
+      const r3 = sh(dst2, 'restore.sh', [...restoreArgs(upper), '--force']);
+      assert.notEqual(r3.status, 0);
+      assert.match(r3.stderr, /is refused.*files that git tracks/);
       assert.equal(existsSync(join(dst2.state, 'volumes')), false, 'no volume may be created');
+    });
+
+    test('refuses .GIT (a case-insensitive file system) and a checkout whose git cannot answer (#1020)', () => {
+      const upper = backupWithTlsDirInEnv('tlsupper', 'MAGNET_TLS_DIR=./.GIT/hooks');
+      const dst = makeInstall(base, 'tlsupper-dst');
+      delete dst.env.MAGNET_TLS_DIR;
+      const r = sh(dst, 'restore.sh', [...restoreArgs(upper), '--force']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /is refused.*inside \.git/);
+      assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+
+      // a .git that git cannot read (here: not a repository; in life: "dubious ownership") is "unknown", so refused
+      const file = backupWithTlsDirInEnv('tlsbadgit', 'MAGNET_TLS_DIR=./tlsdir');
+      const dst2 = makeInstall(base, 'tlsbadgit-dst');
+      delete dst2.env.MAGNET_TLS_DIR;
+      mkdirSync(join(dst2.repo, '.git'), { recursive: true });
+      const r2 = sh(dst2, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.notEqual(r2.status, 0);
+      assert.match(r2.stderr, /is refused.*git ls-files failed/);
+      assert.match(r2.stderr, /Nothing was changed/);
+      assert.equal(existsSync(join(dst2.state, 'volumes')), false, 'no volume may be created');
+
+      // a real repository with nothing tracked in that directory is accepted
+      const dst3 = makeInstall(base, 'tlsgoodgit-dst');
+      delete dst3.env.MAGNET_TLS_DIR;
+      assert.equal(
+        spawnSync('git', ['-C', dst3.repo, 'init', '-q'], { encoding: 'utf8' }).status,
+        0,
+      );
+      const r3 = sh(dst3, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.doesNotMatch(r3.stderr, /is refused/);
     });
 
     test('refuses the checkout itself and a symlink inside it that leads outside', () => {
@@ -492,6 +529,11 @@ suite('backup.sh and restore.sh', () => {
       const outside = join(base, 'tlsok-elsewhere');
       const file = backupWithTlsDirInEnv('tlsok', `MAGNET_TLS_DIR=${outside}`);
       const dst = makeInstall(base, 'tlsok-dst');
+      // a real install is a git checkout: git ls-files exits 128 for a path outside it, which must not refuse (#1020)
+      assert.equal(
+        spawnSync('git', ['-C', dst.repo, 'init', '-q'], { encoding: 'utf8' }).status,
+        0,
+      );
       dst.env.MAGNET_TLS_DIR = outside;
       const r = sh(dst, 'restore.sh', restoreArgs(file));
       assert.equal(r.status, 0, r.stderr);

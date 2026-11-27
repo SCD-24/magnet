@@ -236,8 +236,9 @@ tls_refuse() {
 [ "$tls_dir" != / ] || tls_refuse "${env_tls:-$shell_tls}" "it is the filesystem root"
 if [ -n "$env_tls" ]; then
   [[ "$env_tls" =~ (^|/)\.\.(/|$) ]] && tls_refuse "$env_tls" "it has a '..' component"
+  tls_inside=0
   case "$tls_dir" in
-    "$root_real"/*) ;;
+    "$root_real"/*) tls_inside=1 ;;
     *)
       [ -n "$shell_tls" ] ||
         tls_refuse "$env_tls" "it is not inside the checkout $root_real; if it is right, export MAGNET_TLS_DIR=$env_tls and run again"
@@ -245,12 +246,26 @@ if [ -n "$env_tls" ]; then
   esac
   # Inside the checkout is still not safe: --force empties the directory, so a forged .env must not aim it at
   # .git (hooks) or at code (#1020 I4). Refused: .git and anything under it, and any directory with a file
-  # that git tracks (needs git; a checkout without .git has nothing tracked to protect).
-  case "$tls_dir" in
-    "$root_real"/.git | "$root_real"/.git/*) tls_refuse "$env_tls" "it is inside .git" ;;
-  esac
-  if command -v git > /dev/null && [ -n "$(git -C "$root" ls-files -- "$tls_dir" 2> /dev/null | head -n 1)" ]; then
-    tls_refuse "$env_tls" "it holds files that git tracks in the checkout"
+  # that git tracks (needs git; a checkout without .git has nothing tracked to protect). Both checks are only for a
+  # directory inside the checkout: outside it nothing is tracked, and git ls-files exits 128 for such a path.
+  # The .git test is on the lower-cased path, so a case-insensitive file system (macOS, Windows) cannot reach .git
+  # as .GIT (#1020).
+  if [ "$tls_inside" -eq 1 ]; then
+    tls_lower=$(printf '%s' "$tls_dir" | tr '[:upper:]' '[:lower:]')
+    root_lower=$(printf '%s' "$root_real" | tr '[:upper:]' '[:lower:]')
+    case "$tls_lower" in
+      "$root_lower"/.git | "$root_lower"/.git/*) tls_refuse "$env_tls" "it is inside .git" ;;
+    esac
+  # A checkout that has a .git must answer `git ls-files`: if git is missing or refuses the repository (for
+  # example "dubious ownership" after sudo), the answer is unknown and the .env value is refused, not accepted.
+  # safe.directory on the command line applies to this one call only and changes no git config.
+    if [ -e "$root_real/.git" ]; then
+      command -v git > /dev/null || tls_refuse "$env_tls" "the checkout has a .git but git is not installed, so tracked files cannot be checked"
+      # :(icase) so a case-insensitive file system cannot reach tracked files as ./SCRIPTS (#1020).
+      tracked=$(git -c "safe.directory=$root_real" -C "$root_real" ls-files -- ":(icase)$tls_dir" 2> /dev/null) ||
+        tls_refuse "$env_tls" "git ls-files failed in the checkout, so tracked files cannot be checked"
+      [ -z "$tracked" ] || tls_refuse "$env_tls" "it holds files that git tracks in the checkout"
+    fi
   fi
 fi
 echo "restore: TLS directory: $tls_dir$([ "$force" -eq 0 ] || printf ' (--force empties it before the restore)')" >&2
