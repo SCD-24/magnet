@@ -284,6 +284,23 @@
   outline-offset: 2px;
 }
 
+/* Touch: keep the 24px pill, grow only the hit area to the tap target (as .routine-switch does). */
+@media (pointer: coarse) {
+  .agent-pill {
+    position: relative;
+  }
+
+  .agent-pill::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: var(--tap-target-size);
+    transform: translateY(-50%);
+  }
+}
+
 .agent-pill-handle {
   max-width: 24ch;
   overflow: hidden;
