@@ -78,8 +78,9 @@ cluster, Vault or Keycloak.**
 
 - `vault-init` now unseals a sealed Vault with `vault write sys/unseal key=@<file>`: the key is read from the file and
   is not in the process list. The earlier `vault operator unseal "$(cat file)"` put it in the process list of the
-  `vault-init` container. **`infra/vault/entrypoint.sh`, the auto-unseal loop inside the `vault` container, still passes
-  the key as an argument** (not changed by #1038).
+  `vault-init` container. `infra/vault/entrypoint.sh`, the auto-unseal loop inside the `vault` container, did the same
+  and now uses the same `vault write sys/unseal key=@<file>` call (#1020). It is a bind-mounted script: **recreate the
+  `vault` container** (see below) for it to take effect.
 - `infra/vault/config.hcl` has a new top-level line `enable_unauthenticated_access = ["generate-root"]`. Vault 2.x
   answers 403 on `sys/generate-root` for a caller without a token, and `vault-init` has none when it makes its
   short-lived root token from the unseal key on every run after the first (#1028). Only `generate-root` is listed; the

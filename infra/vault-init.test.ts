@@ -61,8 +61,8 @@ case "$1" in
         printf 'Unseal Key 1: ${KEY}\\n\\nInitial Root Token: ${ROOT}\\n\\nVault initialized with 1 key shares.\\n'
         exit 0 ;;
       unseal)
-        # Like the real CLI (Vault 2.2.2): the key is an argument (entrypoint.sh); with no argument it prompts
-        # on a terminal and fails when stdin is not one (a pipe or a file), so init.sh must not rely on that.
+        # Like the real CLI (Vault 2.2.2): the key is an argument; with no argument it prompts on a
+        # terminal and fails when stdin is not one (a pipe or a file), so init.sh and entrypoint.sh use "write sys/unseal".
         if [ $# -ge 3 ]; then k="$3"
         elif [ -t 0 ]; then k="$(cat)"
         else
@@ -495,7 +495,7 @@ describe('infra/vault/init.sh', () => {
       expect(piped.status).toBe(1);
       expect(piped.stderr).toContain('not a terminal');
       expect(existsSync(join(state, 'unsealed'))).toBe(false);
-      // the argument form (entrypoint.sh) and `write sys/unseal key=-` on stdin still work
+      // the argument form and `write sys/unseal key=-` on stdin still work
       expect(
         spawnSync(vault, ['write', 'sys/unseal', 'key=-'], { env, input: `${KEY}\n` }).status,
       ).toBe(0);
@@ -772,11 +772,25 @@ describe('infra/vault/entrypoint.sh', () => {
     expect(res.status, res.stderr).toBe(0);
     // An empty value falls back to the default, like an unset one.
     const lines = readFileSync(log, 'utf8').trim().split('\n');
-    expect(lines.some((l) => l.startsWith('operator '))).toBe(true);
+    expect(lines.some((l) => l.startsWith('write '))).toBe(true);
     for (const l of lines) {
       expect(l.split(' ').slice(1)).toEqual(['https://127.0.0.1:8210', '/vault/tls/ca.crt']);
     }
     expect(read('./vault/entrypoint.sh')).not.toContain('8200');
+  });
+
+  it('reads the unseal key from the key file, never as an argument (#1020)', () => {
+    writeFileSync(join(state, 'initialized'), '');
+    mkdirSync(initDir);
+    writeFileSync(join(initDir, 'unseal-key'), `${KEY}\n`);
+    const res = entry();
+    expect(res.status, res.stderr).toBe(0);
+    expect(existsSync(join(state, 'unsealed'))).toBe(true);
+    expect(calls().filter((c) => c.startsWith('operator unseal'))).toEqual([]);
+    const writes = calls().filter((c) => c.startsWith('write sys/unseal'));
+    expect(writes.length).toBeGreaterThan(0);
+    for (const w of writes) expect(w).toBe(`write sys/unseal key=@${join(initDir, 'unseal-key')}`);
+    expect(calls().some((c) => c.includes(KEY))).toBe(false);
   });
 
   it('leaves Vault sealed on first boot, before vault-init has stored a key', () => {

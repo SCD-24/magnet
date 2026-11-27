@@ -26,7 +26,10 @@ unseal_loop() {
     # -r: running non-root, an install from before that change still has a root-only key file until
     # vault-init hands it over; skip quietly meanwhile instead of unsealing with an empty key.
     if [ "$code" -eq 2 ] && [ -s "$key_file" ] && [ -r "$key_file" ]; then
-      vault operator unseal "$(cat "$key_file")" >/dev/null 2>&1 || echo "vault: unseal with $key_file failed" >&2
+      # The key is read from the file, so it is not in the process list. `vault operator unseal` cannot do that
+      # (with no argument it insists on a terminal, Vault 2.2.2); `vault write sys/unseal key=@file` is the same
+      # API call and needs no token.
+      vault write sys/unseal key=@"$key_file" >/dev/null 2>&1 || echo "vault: unseal with $key_file failed" >&2
     fi
     sleep "$interval"
   done
