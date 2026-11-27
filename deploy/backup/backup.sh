@@ -17,6 +17,7 @@
 #   --recipient KEY         age public key; repeatable. MAGNET_BACKUP_RECIPIENT also works.
 #   --recipient-file FILE   age recipients file (one public key per line); repeatable.
 #   --out DIR               directory for the backup (created with mode 700). Required.
+#                           One backup.sh runs per --out at a time (a lock on the directory); a second one stops.
 #   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
 #   --light                 the install runs the light override (deploy/compose/light.yml, #1017): minio-data and the
 #                           two computer-runtime volumes may be missing; they are backed up when they exist.
@@ -158,6 +159,17 @@ version_file=
 
 mkdir -p "$out"
 chmod 700 "$out"
+# One backup.sh per --out at a time (#1108 I1). Rotation deletes the .partial files of "earlier" stamps and old
+# backups, which would destroy the file another run is still writing. The lock is taken before the stack is
+# stopped and held to the end (rotation included); the kernel drops it when this process dies. The lock is on
+# the directory itself, so no file is left in --out. It is not update.sh's .update.lock: update.sh holds that one
+# while it runs this script. Without flock(1) the check is skipped.
+if command -v flock > /dev/null; then
+  exec 8< "$out"
+  flock -n 8 || die "another backup.sh is running in $out"
+else
+  echo "backup: WARNING: flock is not installed; two backups in the same --out are not prevented" >&2
+fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 final="$out/magnet-backup-$stamp.tar.age"
 partial="$final.partial"

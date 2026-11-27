@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -791,6 +791,38 @@ suite('backup.sh and restore.sh', () => {
     assert.notEqual(r.status, 0);
     assert.deepEqual(readdirSync(out), []);
     assert.ok(calls(inst).includes('compose start'), 'stack must be started again');
+  });
+
+  // #1108 I1: rotation deletes the .partial of an "earlier" stamp, so two backup.sh in one --out must not overlap.
+  const hasFlock = spawnSync('flock', ['--version']).status === 0;
+  test('a second backup.sh in the same --out stops before the stack is touched, and works once the first is done (#1108)', { skip: !hasFlock }, async () => {
+    const inst = makeInstall(base, 'flock');
+    seed(inst);
+    inst.env.FAKE_DOCKER_RUNNING = '1';
+    const out = join(inst.dir, 'out');
+    mkdirSync(out, { recursive: true });
+    // Stands in for a running backup.sh: holds the same lock on the directory.
+    const holder = spawn('sh', ['-c', 'exec 7< "$1" && flock -n 7 && echo locked && exec sleep 60', 'sh', out], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        holder.once('error', reject);
+        holder.stdout.once('data', resolve);
+      });
+      writeFileSync(join(out, 'magnet-backup-20200101T000000Z.tar.age.partial'), 'being written');
+      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--keep', '2']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /another backup\.sh is running in /);
+      assert.equal(calls(inst).includes('compose stop'), false, 'the stack was not stopped');
+      assert.deepEqual(readdirSync(out), ['magnet-backup-20200101T000000Z.tar.age.partial']);
+    } finally {
+      holder.kill();
+      await new Promise((resolve) => holder.once('close', resolve));
+    }
+    const again = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(readdirSync(out).includes('.backup.lock'), false, 'no lock file is left in --out');
   });
 
   test('a missing volume stops the backup before the stack is touched', () => {

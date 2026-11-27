@@ -70,6 +70,8 @@ fewer than `N`. A `pre-update` line that names no backup file, or an `update.log
 scrubbing** (see Uninstall), and every backup holds every secret: expiring the copies you moved off this server is your
 job, `--keep` does not reach them.
 
+**One backup per `--out` at a time (#1108).** `backup.sh` takes a non-blocking `flock` on the `--out` directory before it stops the stack and holds it to the end, rotation included. A second `backup.sh` on the same `--out` (for example a cron job that overlaps a manual run) stops with `another backup.sh is running in DIR` and changes nothing, so rotation cannot delete the `.partial` of the run still writing. The kernel drops the lock when the process dies; no lock file is left in `--out`. Without `flock(1)` (util-linux) the script warns and runs unlocked. `update.sh` keeps its own `.update.lock` and is not affected. Not checked on NFS or other network file systems, where `flock` may not lock across hosts.
+
 ## Restore
 
 On a clean host with the repository checked out, `age` and Docker installed, and the private key copied there for
