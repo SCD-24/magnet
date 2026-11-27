@@ -18,6 +18,10 @@
 #   --recipient-file FILE   age recipients file (one public key per line); repeatable.
 #   --out DIR               directory for the backup (created with mode 700). Required.
 #   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
+#   --light                 the install runs the light override (deploy/compose/light.yml, #1017): minio-data and the
+#                           two computer-runtime volumes may be missing; they are backed up when they exist.
+#                           Without this option a missing volume stops the backup. Also set COMPOSE_FILE to
+#                           docker-compose.yml:deploy/compose/light.yml, as for every Compose command.
 #   --keep-running          do not stop the stack. The copy may be inconsistent: only for a stack
 #                           that is already stopped, or a test.
 #
@@ -32,8 +36,9 @@
 set -euo pipefail
 umask 077
 
-VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
-  computer-runtime-state computer-runtime-cold-tier)
+VOLUMES=(postgres18-data vault-data vault-init-data spire-server-data spire-agent-data)
+# The volumes the light override removes (deploy/compose/light.yml). Required, like VOLUMES, unless --light.
+LIGHT_VOLUMES=(minio-data computer-runtime-state computer-runtime-cold-tier)
 # Only the bundled TLS proxy overlay creates this one (ACME account and issued certificates). It is backed up
 # when it exists, so an install without the proxy still works; restoring it saves four new certificate
 # requests, which Let's Encrypt rate-limits (#1020).
@@ -54,6 +59,7 @@ recipient_files=()
 out=
 skip_vm=0
 keep_running=0
+light=0
 
 if [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ]; then recipients+=("$MAGNET_BACKUP_RECIPIENT"); fi
 while [ $# -gt 0 ]; do
@@ -62,6 +68,7 @@ while [ $# -gt 0 ]; do
     --recipient-file) [ $# -ge 2 ] || die "--recipient-file needs a value"; recipient_files+=("$2"); shift 2 ;;
     --out) [ $# -ge 2 ] || die "--out needs a value"; out=$2; shift 2 ;;
     --skip-vm-image) skip_vm=1; shift ;;
+    --light) light=1; shift ;;
     --keep-running) keep_running=1; shift ;;
     -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -108,6 +115,16 @@ for v in "${VOLUMES[@]}"; do
   name="${project}_${v}"
   docker volume inspect "$name" > /dev/null 2>&1 || die "volume $name not found (set COMPOSE_PROJECT_NAME if the project is not '$project')"
   mounts+=(-v "$name:/backup/volumes/$v:ro")
+done
+for v in "${LIGHT_VOLUMES[@]}"; do
+  name="${project}_${v}"
+  if docker volume inspect "$name" > /dev/null 2>&1; then
+    mounts+=(-v "$name:/backup/volumes/$v:ro")
+  elif [ "$light" -eq 1 ]; then
+    echo "backup: --light: no volume $name, skipped"
+  else
+    die "volume $name not found (set COMPOSE_PROJECT_NAME if the project is not '$project'; on the light stack, deploy/compose/light.yml, use --light)"
+  fi
 done
 for v in "${OPTIONAL_VOLUMES[@]}"; do
   name="${project}_${v}"

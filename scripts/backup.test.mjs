@@ -783,6 +783,78 @@ suite('backup.sh and restore.sh', () => {
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /volume p_minio-data not found/);
     assert.equal(calls(inst).includes('compose stop'), false);
+    assert.match(r.stderr, /--light/, 'the error names the light option');
+  });
+
+  // The light override (deploy/compose/light.yml, #1017) removes these three volumes' services.
+  const LIGHT_GONE = ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier'];
+  const dropLightVolumes = (inst) => {
+    for (const v of LIGHT_GONE) rmSync(join(inst.state, `volumes/p_${v}`), { recursive: true });
+  };
+
+  test('--light backs up a stack without the object store and computer volumes, and restore does not create them (#1017)', () => {
+    const src = makeInstall(base, 'light-src');
+    seed(src);
+    dropLightVolumes(src);
+    src.env.FAKE_DOCKER_RUNNING = '1';
+    const out = join(src.dir, 'out');
+    const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub, '--light']);
+    assert.equal(b.status, 0, b.stderr);
+    for (const v of LIGHT_GONE) assert.match(b.stdout, new RegExp(`no volume p_${v}, skipped`));
+    const file = backupIn(out);
+
+    const dst = makeInstall(base, 'light-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    const read = (rel) => readFileSync(join(dst.state, 'volumes', rel), 'utf8');
+    assert.equal(read('p_vault-init-data/unseal-key'), UNSEAL);
+    assert.equal(read('p_postgres18-data/PG_VERSION'), '18\n');
+    const created = calls(dst)
+      .filter((c) => c.startsWith('volume create '))
+      .map((c) => c.slice(14))
+      .sort();
+    assert.deepEqual(
+      created,
+      VOLUMES.filter((v) => !LIGHT_GONE.includes(v))
+        .map((v) => 'p_' + v)
+        .sort(),
+    );
+    for (const v of LIGHT_GONE)
+      assert.equal(existsSync(join(dst.state, 'volumes', `p_${v}`)), false, v);
+  });
+
+  test('--light still backs up the light volumes that exist, and still stops on a missing core volume (#1017)', () => {
+    const inst = makeInstall(base, 'light-partial');
+    seed(inst);
+    writeFileSync(join(inst.state, 'volumes/p_minio-data/marker'), 'kept');
+    rmSync(join(inst.state, 'volumes/p_computer-runtime-state'), { recursive: true });
+    const out = join(inst.dir, 'out');
+    const b = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--light']);
+    assert.equal(b.status, 0, b.stderr);
+    assert.match(b.stdout, /no volume p_computer-runtime-state, skipped/);
+    assert.doesNotMatch(b.stdout, /p_minio-data, skipped/);
+    const dst = makeInstall(base, 'light-partial-dst');
+    const file = backupIn(out);
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(dst.state, 'volumes/p_minio-data/marker'), 'utf8'), 'kept');
+    assert.equal(existsSync(join(dst.state, 'volumes/p_computer-runtime-state')), false);
+
+    // a core volume is never optional, with or without --light
+    const core = makeInstall(base, 'light-core');
+    seed(core);
+    rmSync(join(core.state, 'volumes/p_vault-data'), { recursive: true });
+    core.env.FAKE_DOCKER_RUNNING = '1';
+    const c = sh(core, 'backup.sh', [
+      '--out',
+      join(core.dir, 'out'),
+      '--recipient',
+      pub,
+      '--light',
+    ]);
+    assert.notEqual(c.status, 0);
+    assert.match(c.stderr, /volume p_vault-data not found/);
+    assert.equal(calls(core).includes('compose stop'), false);
   });
 
   /**

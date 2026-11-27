@@ -9,7 +9,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 
 - Start it with `docker compose -f docker-compose.yml -f deploy/compose/light.yml up -d`. It needs Compose 2.24 or later (the file uses `!reset`).
 - It removes `minio`, `minio-init`, `computer-runtime` and `computer-cold-tier-init`. Shared folders answer 503, agents get no `computer@*` tools, and a tool result over 16 KiB is not checkpointed. SPIRE stays, on purpose: without it every agent would share one Guard certificate.
-- Keep the `MINIO_*` and `COMPUTER_*` values in `.env`: Compose still reads them. `deploy/backup/backup.sh` and `restore.sh` name the removed volumes and stop at the first missing one; they are not adapted yet.
+- Keep the `MINIO_*` and `COMPUTER_*` values in `.env`: Compose still reads them. Back up the light stack with `deploy/backup/backup.sh --light` (and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml` so the stop and start use the same files): it skips `minio-data` and the two computer volumes when they are missing. Without `--light`, a missing volume still stops the backup, as before; `restore.sh` creates only the volumes the archive holds. Run on a fake Docker only, not a real host.
 - Read from each service's config and merged with a Compose parser library; **not run on Docker**, idle memory not measured.
 
 ## `deploy/update.sh` updates and rolls back a Compose install (#1020)

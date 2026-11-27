@@ -2,7 +2,7 @@
 
 `backup.sh` writes one age-encrypted file with everything in the state table of #1020: the eight named volumes
 (`postgres18-data`, `minio-data`, `vault-data`, `vault-init-data`, `spire-server-data`, `spire-agent-data`,
-`computer-runtime-state`, `computer-runtime-cold-tier`), the proxy's `proxy-data` volume when it exists (the ACME account
+`computer-runtime-state`, `computer-runtime-cold-tier`; the last three are optional with `--light`, see below), the proxy's `proxy-data` volume when it exists (the ACME account
 and issued certificates; without it a restore asks Let's Encrypt for new ones, which is rate-limited), `.env`, the TLS directory (`MAGNET_TLS_DIR`) and, unless
 `--skip-vm-image` is given, `.agent-vm-image`.
 
@@ -40,6 +40,22 @@ the file. Record the printed sha256 somewhere that is not this server (restore n
 of everything above, so treat each as sensitive even though it is encrypted. `--recipient-file` takes a file of
 public keys, so more than one person or key can open a backup. `--keep-running` skips the stop and may produce an
 inconsistent copy; use it only on a stack that is already stopped.
+
+**The light stack (#1017).** The override `deploy/compose/light.yml` has no `minio`, `computer-runtime` or
+`computer-cold-tier-init`, so their volumes (`minio-data`, `computer-runtime-state`, `computer-runtime-cold-tier`) do
+not exist. Add `--light` and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml` (the stop and start then use
+the same files as your `up`):
+
+```sh
+export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml
+deploy/backup/backup.sh --light --recipient age1... --out /var/backups/magnet
+```
+
+With `--light`, each of the three volumes is saved if it exists and skipped with a printed line if not. The five core
+volumes are never optional. Without `--light` a missing volume still stops the backup before anything is stopped, and
+the message names the option. `restore.sh` needs no option: it creates a volume only when the archive holds it, so a
+light backup restores into a light stack. Restoring a full backup into a light stack leaves `minio-data` and the
+computer volumes as unused volumes; delete them yourself if you do not want the data.
 
 ## Restore
 

@@ -52,8 +52,10 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
 # Backup layout this script understands (FORMAT in backup.sh). A higher number is refused.
 FORMAT=1
-VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
-  computer-runtime-state computer-runtime-cold-tier)
+VOLUMES=(postgres18-data vault-data vault-init-data spire-server-data spire-agent-data)
+# The volumes the light override removes (deploy/compose/light.yml, #1017). They are created only when the
+# archive holds them, so a backup of the light stack restores without them.
+LIGHT_VOLUMES=(minio-data computer-runtime-state computer-runtime-cold-tier)
 # In the archive only when the backed-up install used the bundled proxy; mounted only then.
 OPTIONAL_VOLUMES=(proxy-data)
 identity=
@@ -125,7 +127,7 @@ names=$(age -d -i "$identity" "$snap" | tar -tf -) || die "cannot decrypt or rea
 if printf '%s\n' "$types" | grep -q -e '^[^-d]' -e ' -> ' -e ' link to '; then
   die "refusing the archive: it holds links, devices or other special members. Nothing was changed."
 fi
-vol_alt=$(IFS='|'; printf '%s' "${VOLUMES[*]} ${OPTIONAL_VOLUMES[*]}" | tr ' ' '|')
+vol_alt=$(IFS='|'; printf '%s' "${VOLUMES[*]} ${LIGHT_VOLUMES[*]} ${OPTIONAL_VOLUMES[*]}" | tr ' ' '|')
 allowed="^(volumes|volumes/($vol_alt)(/.*)?|files/tls(/.*)?|files/VERSION|files/repo/\\.env|files/repo/\\.agent-vm-image(/.*)?)\$"
 dotdot='(^|/)\.\.(/|$)'
 while IFS= read -r name; do
@@ -240,7 +242,7 @@ for v in "${VOLUMES[@]}"; do
   docker volume create "$name" > /dev/null
   mounts+=(-v "$name:/restore/volumes/$v")
 done
-for v in "${OPTIONAL_VOLUMES[@]}"; do
+for v in "${LIGHT_VOLUMES[@]}" "${OPTIONAL_VOLUMES[@]}"; do
   if printf '%s\n' "$names" | grep -Eq "^volumes/$v(/|\$)"; then
     name="${project}_${v}"
     docker volume create "$name" > /dev/null
