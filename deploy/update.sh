@@ -200,12 +200,14 @@ start_stack() {
 }
 
 do_update() {
-  local ref="$1" out="$2" skip_vm="$3" build_ck="$4"
-  shift 4
+  local ref="$1" out="$2" skip_vm="$3" build_ck="$4" keep="$5"
+  shift 5
   local -a backup_args=("$@")
   [ -n "$ref" ] || die "--ref is required: the tag or commit to update to"
   [ -n "$out" ] || die "--out DIR is required: backups and update.log go there"
   [ "${#backup_args[@]}" -gt 0 ] || [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ] || die "a backup is taken first and is always encrypted: give --recipient or --recipient-file"
+  # --keep is added only after the recipient check above: on its own it is not a recipient (#1020, infosec I1/N1).
+  [ -z "$keep" ] || backup_args+=(--keep "$keep")
   command -v git >/dev/null || die "git is not installed"
   command -v docker >/dev/null || die "docker is not installed"
   [ -f "$ROOT/.env" ] || die "no $ROOT/.env: this is not an install made by deploy/install.sh"
@@ -399,8 +401,7 @@ main() {
     do_rollback "$out" "$identity" "$sha" "$yes"
   else
     [ -z "$identity" ] && [ -z "$sha" ] && [ "$yes" = 0 ] || die "--identity, --sha256 and --yes are for --rollback"
-    [ -z "$keep" ] || backup_args+=(--keep "$keep")
-    do_update "$ref" "$out" "$skip_vm" "$build_ck" "${backup_args[@]}"
+    do_update "$ref" "$out" "$skip_vm" "$build_ck" "$keep" "${backup_args[@]}"
   fi
 }
 

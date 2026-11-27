@@ -337,6 +337,17 @@ suite('deploy/update.sh', () => {
       assert.equal(backups(inst).length, 0);
     });
 
+    test('--keep alone is not a recipient: the early "give --recipient" check still stops the run, nothing is called', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--keep', '2'], { MAGNET_BACKUP_RECIPIENT: '' });
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /give --recipient/);
+      assert.equal(head(inst), inst.v1);
+      assert.equal(calls(inst).length, 0);
+      assert.equal(backups(inst).length, 0);
+    });
+
     test('a rotation that cannot finish stops the update before it changes anything, and deletes nothing', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
