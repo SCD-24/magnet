@@ -108,10 +108,12 @@ directory the restored `.env` names (default `infra/tls/dev`). Do not rely on an
 restore: if your shell exports a different directory than the restored `.env` names, `restore.sh` stops before it
 changes anything. Unset the variable, or export the same value. The backup is not trusted to aim `--force` at
 another directory: a `.env` value that is `/`, has a `..` component, or is not inside the checkout (symlinks resolved)
-is refused. A directory outside the checkout is used only when you export the same value yourself. `restore.sh` prints
+is refused, and so is a `.env` value that is `.git` or inside it, or that holds files git tracks (`--force` empties the directory). A `..` left after resolving (as in `/missing/..`) is refused for a shell value too. A directory outside the checkout is used only when you export the same value yourself. `restore.sh` prints
 the resolved directory before it restores, and says when `--force` will empty it. `backup.sh` still takes it from the shell (or the
 default), because the `.env` is not read there: export the value your `.env` has when you make a backup, or the wrong
 directory is saved (or the script stops with "TLS directory not found").
+
+**A `files/VERSION/` directory entry** in the archive (a hand-made backup) counts as a `files/VERSION`: it is read as the marker and refused as malformed, so it cannot be used to skip the version check.
 
 **Sign-up after a restore.** Keycloak imports the realm file only once, so a restored Postgres volume keeps whatever
 the backup had. A backup from before sign-up was closed (or from an install where someone opened it) would reopen

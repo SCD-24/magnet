@@ -39,8 +39,10 @@
 #                      infra/tls/dev). If you export MAGNET_TLS_DIR too, it must name the same directory, or
 #                      restore refuses before it changes anything. Unset it to use the .env value. A value from the
 #                      .env is refused when it is '/', has a '..' component or is not inside the checkout (the
-#                      backup is not trusted to point --force at another directory); to use a directory outside
-#                      the checkout, export MAGNET_TLS_DIR with that same value. The resolved directory is printed.
+#                      backup is not trusted to point --force at another directory), is .git or inside it, or holds files
+#                      that git tracks; to use a directory outside the checkout, export MAGNET_TLS_DIR with that same
+#                      value. A '..' that is left after resolving is refused for a shell value too. The resolved
+#                      directory is printed.
 #   MAGNET_RESTORE_TMPDIR   where the private (still encrypted) copy of the backup goes; default is the
 #                           directory of the backup file. It needs room for one more copy of the file.
 set -euo pipefail
@@ -145,8 +147,9 @@ members=(volumes files/tls)
 
 # files/VERSION: refuse a backup that is newer than this checkout, before anything is touched. It is read
 # from the archive like .env (tar -O to stdout, capped at 4 KiB) and never written to disk or the repo.
-[ "$(printf '%s\n' "$names" | grep -cx 'files/VERSION')" -le 1 ] || die "the archive holds more than one files/VERSION. Nothing was changed."
-if printf '%s\n' "$names" | grep -qx 'files/VERSION'; then
+# A directory entry (files/VERSION/) counts too: it would pass the allow-list below, skip the check and leave no marker.
+[ "$(printf '%s\n' "$names" | grep -Ecx 'files/VERSION/?')" -le 1 ] || die "the archive holds more than one files/VERSION. Nothing was changed."
+if printf '%s\n' "$names" | grep -Eqx 'files/VERSION/?'; then
   marker=$(age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/VERSION | head -c 4096) || die "cannot read files/VERSION from the archive. Nothing was changed."
   marker_get() { printf '%s\n' "$marker" | sed -n "s/^$1=//p" | head -n 1; }
   b_format=$(marker_get magnet-backup-format)
@@ -218,6 +221,9 @@ tls_resolve() {
 tls_dir=$(tls_resolve "$tls_dir")
 while [ "${#tls_dir}" -gt 1 ] && [ "${tls_dir%/}" != "$tls_dir" ]; do tls_dir=${tls_dir%/}; done
 root_real=$(cd "$root" && pwd -P)
+# A '..' that is still there after resolving (it follows a directory that does not exist yet, as in /nx/..) would
+# make mkdir -p and the mount point at the parent: refuse it, for a shell value as well as a .env value (#1020 I5).
+[[ "$tls_dir" =~ (^|/)\.\.(/|$) ]] && die "MAGNET_TLS_DIR '${env_tls:-$shell_tls}' (resolved to '$tls_dir') is refused: it has a '..' component. Nothing was changed."
 
 # The .env comes from the backup, which anyone with the public key can make (see above), and --force empties
 # the TLS directory. So a value from the .env is refused when it is the filesystem root, has a '..' component
@@ -237,6 +243,15 @@ if [ -n "$env_tls" ]; then
         tls_refuse "$env_tls" "it is not inside the checkout $root_real; if it is right, export MAGNET_TLS_DIR=$env_tls and run again"
       ;;
   esac
+  # Inside the checkout is still not safe: --force empties the directory, so a forged .env must not aim it at
+  # .git (hooks) or at code (#1020 I4). Refused: .git and anything under it, and any directory with a file
+  # that git tracks (needs git; a checkout without .git has nothing tracked to protect).
+  case "$tls_dir" in
+    "$root_real"/.git | "$root_real"/.git/*) tls_refuse "$env_tls" "it is inside .git" ;;
+  esac
+  if command -v git > /dev/null && [ -n "$(git -C "$root" ls-files -- "$tls_dir" 2> /dev/null | head -n 1)" ]; then
+    tls_refuse "$env_tls" "it holds files that git tracks in the checkout"
+  fi
 fi
 echo "restore: TLS directory: $tls_dir$([ "$force" -eq 0 ] || printf ' (--force empties it before the restore)')" >&2
 

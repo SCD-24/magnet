@@ -428,6 +428,47 @@ suite('backup.sh and restore.sh', () => {
       assert.ok(dst);
     });
 
+    test('refuses a ".." that survives resolving, from the .env and from the shell (#1020 I5)', () => {
+      const nx = join(base, 'tlsnx-nonexistent');
+      refused('tlsnx', nx + '/..', /'\.\.' component/, { shell: nx + '/..', args: ['--force'] });
+      // a shell value alone is the operator's own, but a '..' behind a missing directory still moves the target
+      const file = backupWithTlsDirInEnv('tlsnx2', 'A_OTHER=1');
+      const dst = makeInstall(base, 'tlsnx2-dst');
+      dst.env.MAGNET_TLS_DIR = nx + '/..';
+      const r = sh(dst, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /is refused.*'\.\.' component/);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+    });
+
+    test('refuses .git and a directory with files git tracks, also with --force (#1020 I4)', () => {
+      const file = backupWithTlsDirInEnv('tlsgit', 'MAGNET_TLS_DIR=./.git/hooks');
+      const dst = makeInstall(base, 'tlsgit-dst');
+      delete dst.env.MAGNET_TLS_DIR;
+      mkdirSync(join(dst.repo, '.git/hooks'), { recursive: true });
+      writeFileSync(join(dst.repo, '.git/hooks/pre-commit'), 'keep');
+      const r = sh(dst, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /is refused.*inside \.git/);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.equal(readFileSync(join(dst.repo, '.git/hooks/pre-commit'), 'utf8'), 'keep');
+      assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+
+      // a tracked directory (here: deploy/, which holds the scripts) is not a TLS directory either
+      const tracked = backupWithTlsDirInEnv('tlstracked', 'MAGNET_TLS_DIR=./deploy/backup');
+      const dst2 = makeInstall(base, 'tlstracked-dst');
+      delete dst2.env.MAGNET_TLS_DIR;
+      const git = (...args) => spawnSync('git', ['-C', dst2.repo, ...args], { encoding: 'utf8' });
+      assert.equal(git('init', '-q').status, 0);
+      assert.equal(git('add', 'deploy/backup/restore.sh').status, 0);
+      const r2 = sh(dst2, 'restore.sh', [...restoreArgs(tracked), '--force']);
+      assert.notEqual(r2.status, 0);
+      assert.match(r2.stderr, /is refused.*files that git tracks/);
+      assert.equal(existsSync(join(dst2.repo, 'deploy/backup/restore.sh')), true);
+      assert.equal(existsSync(join(dst2.state, 'volumes')), false, 'no volume may be created');
+    });
+
     test('refuses the checkout itself and a symlink inside it that leads outside', () => {
       refused('tlsself', '.', /not inside the checkout/, { args: ['--force'] });
       const file = backupWithTlsDirInEnv('tlslink', 'MAGNET_TLS_DIR=./link');
@@ -671,6 +712,46 @@ suite('backup.sh and restore.sh', () => {
       'magnet-backup-format=0000099\ncommit=unknown\nnewest-migration=0001_foundation.sql\n',
       /valid backup format number/,
     );
+  });
+
+  test('restore refuses a directory entry files/VERSION/ and a second entry, so the marker check cannot be skipped (#1020 I1)', () => {
+    const stage = join(base, 'ver-dir-stage');
+    mkdirSync(join(stage, 'files/repo'), { recursive: true });
+    mkdirSync(join(stage, 'files/tls'), { recursive: true });
+    mkdirSync(join(stage, 'volumes/vault-data'), { recursive: true });
+    mkdirSync(join(stage, 'files/VERSION'));
+    writeFileSync(join(stage, 'files/repo/.env'), 'A=1\n');
+    writeFileSync(join(stage, 'files/tls/ca.crt'), 'crt');
+    writeFileSync(join(stage, 'volumes/vault-data/data'), 'v');
+    const tarFile = join(base, 'ver-dir.tar');
+    // members in this order: the directory entry files/VERSION/ is listed, no regular files/VERSION
+    const t = spawnSync('tar', ['-C', stage, '-cf', tarFile, 'files/repo/.env', 'files/tls', 'volumes', 'files/VERSION']);
+    assert.equal(t.status, 0, String(t.stderr));
+    const file = join(base, 'ver-dir.tar.age');
+    assert.equal(spawnSync('age', ['-r', pub, '-o', file, tarFile]).status, 0);
+    const dst = makeInstall(base, 'ver-dir-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), '--force', file]);
+    assert.notEqual(r.status, 0, 'a files/VERSION directory must not skip the marker check');
+    assert.match(r.stderr, /valid backup format number|cannot read files\/VERSION|more than one files\/VERSION/);
+    assert.match(r.stderr, /Nothing was changed/);
+    assert.equal(existsSync(join(dst.repo, '.env')), false);
+    assert.deepEqual(readdirSync(dst.tls), []);
+    assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+  });
+
+  test('every migration file name in the repository matches the marker pattern, so a backup of this checkout restores (#1020 N1)', () => {
+    const pattern = /^[0-9]{4}_[A-Za-z0-9_.-]+\.sql$/;
+    const sqlFiles = readdirSync(join(repoRoot, 'db/migrations')).filter((n) => n.endsWith('.sql'));
+    assert.ok(sqlFiles.length > 0);
+    assert.deepEqual(
+      sqlFiles.filter((n) => !pattern.test(n)),
+      [],
+    );
+    // the same pattern is the one in backup.sh and restore.sh
+    for (const script of ['backup.sh', 'restore.sh']) {
+      const text = readFileSync(join(repoRoot, 'deploy/backup', script), 'utf8');
+      assert.ok(text.includes('^[0-9]{4}_[A-Za-z0-9_.-]+\\.sql$'), ` uses the pattern`);
+    }
   });
 
   test('restore refuses a malformed or hostile files/VERSION', () => {
