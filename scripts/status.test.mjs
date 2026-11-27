@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -55,7 +63,11 @@ describe('deploy/status.sh', () => {
     mkdirSync(join(repo, 'deploy'), { recursive: true });
     mkdirSync(bin, { recursive: true });
     cpSync(join(repoRoot, 'deploy/status.sh'), join(repo, 'deploy/status.sh'));
-    if (env) writeFileSync(join(repo, '.env'), 'MAGNET_DOMAIN=magnet.example.com\nSECRET=SECRET-MARKER-9f2a\n');
+    if (env)
+      writeFileSync(
+        join(repo, '.env'),
+        'MAGNET_DOMAIN=magnet.example.com\nSECRET=SECRET-MARKER-9f2a\n',
+      );
     writeFileSync(join(bin, 'docker'), FAKE_DOCKER);
     chmodSync(join(bin, 'docker'), 0o755);
     const rows = ps ?? healthyRows();
@@ -108,19 +120,46 @@ describe('deploy/status.sh', () => {
     const inst = makeInstall();
     run(inst);
     const calls = readFileSync(inst.calls, 'utf8');
-    assert.match(calls, /compose --env-file \.env --env-file deploy\/compose\/production\.env -f docker-compose\.yml -f deploy\/compose\/proxy\.yml config --services/);
+    assert.match(
+      calls,
+      /compose --env-file \.env --env-file deploy\/compose\/production\.env -f docker-compose\.yml -f deploy\/compose\/proxy\.yml config --services/,
+    );
     assert.match(calls, /compose .* ps -a --format/);
     assert.doesNotMatch(calls, /\b(up|down|stop|start|restart|rm|logs)\b/);
   });
 
   for (const [name, row, expected] of [
-    ['a service whose health is unhealthy', 'vault|running|unhealthy|0', /FAIL\s+vault\s+running but health is unhealthy/],
-    ['a service still starting', 'vault|running|starting|0', /FAIL\s+vault\s+running but health is starting/],
-    ['a long-running service that exited', 'platform-api|exited||137', /FAIL\s+platform-api\s+exited with code 137, should be running/],
-    ['a long-running service that is restarting', 'keycloak|restarting||1', /FAIL\s+keycloak\s+restarting, should be running/],
+    [
+      'a service whose health is unhealthy',
+      'vault|running|unhealthy|0',
+      /FAIL\s+vault\s+running but health is unhealthy/,
+    ],
+    [
+      'a service still starting',
+      'vault|running|starting|0',
+      /FAIL\s+vault\s+running but health is starting/,
+    ],
+    [
+      'a long-running service that exited',
+      'platform-api|exited||137',
+      /FAIL\s+platform-api\s+exited with code 137, should be running/,
+    ],
+    [
+      'a long-running service that is restarting',
+      'keycloak|restarting||1',
+      /FAIL\s+keycloak\s+restarting, should be running/,
+    ],
     ['a one-shot that exited non-zero', 'migrate|exited||1', /FAIL\s+migrate\s+exited with code 1/],
-    ['a one-shot that is still running', 'vault-init|running||0', /FAIL\s+vault-init\s+one-shot is running, not finished/],
-    ['a one-shot that was only created', 'signup-guard|created||0', /FAIL\s+signup-guard\s+one-shot is created, not finished/],
+    [
+      'a one-shot that is still running',
+      'vault-init|running||0',
+      /FAIL\s+vault-init\s+one-shot is running, not finished/,
+    ],
+    [
+      'a one-shot that was only created',
+      'signup-guard|created||0',
+      /FAIL\s+signup-guard\s+one-shot is created, not finished/,
+    ],
   ]) {
     test(`${name} fails the check, names it and exits 1`, () => {
       const inst = makeInstall({ ps: withRow(healthyRows(), row.split('|')[0], row) });
@@ -172,11 +211,18 @@ describe('deploy/status.sh', () => {
     const r = run(inst, ['--wait', '2']);
     assert.equal(r.status, 1);
     assert.ok(Date.now() - t0 >= 1500, 'it waited');
-    const rounds = readFileSync(inst.calls, 'utf8').split('\n').filter((c) => / ps -a /.test(c)).length;
+    const rounds = readFileSync(inst.calls, 'utf8')
+      .split('\n')
+      .filter((c) => / ps -a /.test(c)).length;
     assert.ok(rounds >= 2, `rounds: ${rounds}`);
     const once = makeInstall({ ps: rows });
     run(once, ['--wait=0']);
-    assert.equal(readFileSync(once.calls, 'utf8').split('\n').filter((c) => / ps -a /.test(c)).length, 1);
+    assert.equal(
+      readFileSync(once.calls, 'utf8')
+        .split('\n')
+        .filter((c) => / ps -a /.test(c)).length,
+      1,
+    );
   });
 
   test('--wait returns 0 as soon as the stack turns healthy', () => {
@@ -231,7 +277,14 @@ describe('deploy/status.sh', () => {
   });
 
   test('bad arguments exit 2 before docker is called', () => {
-    for (const args of [['--wait'], ['--wait', 'x'], ['--wait', '3601'], ['--wait', '-1'], ['--now'], ['extra']]) {
+    for (const args of [
+      ['--wait'],
+      ['--wait', 'x'],
+      ['--wait', '3601'],
+      ['--wait', '-1'],
+      ['--now'],
+      ['extra'],
+    ]) {
       const inst = makeInstall();
       const r = run(inst, args);
       assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
@@ -247,9 +300,16 @@ describe('deploy/status.sh', () => {
   });
 
   test('ONESHOTS is exactly the services with restart: no in the Compose files', () => {
-    const oneShots = SCRIPT.match(/ONESHOTS=\(([^)]*)\)/s)[1].split(/\s+/).filter(Boolean).sort();
+    const oneShots = SCRIPT.match(/ONESHOTS=\(([^)]*)\)/s)[1]
+      .split(/\s+/)
+      .filter(Boolean)
+      .sort();
     const found = [];
-    for (const f of ['docker-compose.yml', 'deploy/compose/proxy.yml', 'deploy/compose/services.generated.yml']) {
+    for (const f of [
+      'docker-compose.yml',
+      'deploy/compose/proxy.yml',
+      'deploy/compose/services.generated.yml',
+    ]) {
       let inServices = false;
       let service = '';
       for (const line of readFileSync(join(repoRoot, f), 'utf8').split('\n')) {

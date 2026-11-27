@@ -358,7 +358,11 @@ suite('backup.sh and restore.sh', () => {
         const r = sh(dst, 'restore.sh', restoreArgs(file));
         assert.equal(r.status, 0, form + r.stderr);
         assert.equal(readFileSync(join(dst.repo, 'certs/prod/ca/ca.key'), 'utf8'), CA_KEY, form);
-        assert.equal(existsSync(join(dst.repo, 'infra/tls/dev')), false, `${form}: not the default directory`);
+        assert.equal(
+          existsSync(join(dst.repo, 'infra/tls/dev')),
+          false,
+          `${form}: not the default directory`,
+        );
       }
     });
 
@@ -725,14 +729,33 @@ suite('backup.sh and restore.sh', () => {
     writeFileSync(join(stage, 'volumes/vault-data/data'), 'v');
     const tarFile = join(base, 'ver-dir.tar');
     // members in this order: the directory entry files/VERSION/ is listed, no regular files/VERSION
-    const t = spawnSync('tar', ['-C', stage, '-cf', tarFile, 'files/repo/.env', 'files/tls', 'volumes', 'files/VERSION']);
+    const t = spawnSync('tar', [
+      '-C',
+      stage,
+      '-cf',
+      tarFile,
+      'files/repo/.env',
+      'files/tls',
+      'volumes',
+      'files/VERSION',
+    ]);
     assert.equal(t.status, 0, String(t.stderr));
     const file = join(base, 'ver-dir.tar.age');
     assert.equal(spawnSync('age', ['-r', pub, '-o', file, tarFile]).status, 0);
     const dst = makeInstall(base, 'ver-dir-dst');
-    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), '--force', file]);
+    const r = sh(dst, 'restore.sh', [
+      '--identity',
+      identity,
+      '--sha256',
+      sha256(file),
+      '--force',
+      file,
+    ]);
     assert.notEqual(r.status, 0, 'a files/VERSION directory must not skip the marker check');
-    assert.match(r.stderr, /valid backup format number|cannot read files\/VERSION|more than one files\/VERSION/);
+    assert.match(
+      r.stderr,
+      /valid backup format number|cannot read files\/VERSION|more than one files\/VERSION/,
+    );
     assert.match(r.stderr, /Nothing was changed/);
     assert.equal(existsSync(join(dst.repo, '.env')), false);
     assert.deepEqual(readdirSync(dst.tls), []);
@@ -876,35 +899,47 @@ suite('backup.sh and restore.sh', () => {
 
   // #1108 I1: rotation deletes the .partial of an "earlier" stamp, so two backup.sh in one --out must not overlap.
   const hasFlock = spawnSync('flock', ['--version']).status === 0;
-  test('a second backup.sh in the same --out stops before the stack is touched, and works once the first is done (#1108)', { skip: !hasFlock }, async () => {
-    const inst = makeInstall(base, 'flock');
-    seed(inst);
-    inst.env.FAKE_DOCKER_RUNNING = '1';
-    const out = join(inst.dir, 'out');
-    mkdirSync(out, { recursive: true });
-    // Stands in for a running backup.sh: holds the same lock on the directory.
-    const holder = spawn('sh', ['-c', 'exec 7< "$1" && flock -n 7 && echo locked && exec sleep 60', 'sh', out], {
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    try {
-      await new Promise((resolve, reject) => {
-        holder.once('error', reject);
-        holder.stdout.once('data', resolve);
-      });
-      writeFileSync(join(out, 'magnet-backup-20200101T000000Z.tar.age.partial'), 'being written');
-      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--keep', '2']);
-      assert.notEqual(r.status, 0);
-      assert.match(r.stderr, /another backup\.sh is running in /);
-      assert.equal(calls(inst).includes('compose stop'), false, 'the stack was not stopped');
-      assert.deepEqual(readdirSync(out), ['magnet-backup-20200101T000000Z.tar.age.partial']);
-    } finally {
-      holder.kill();
-      await new Promise((resolve) => holder.once('close', resolve));
-    }
-    const again = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub]);
-    assert.equal(again.status, 0, again.stderr);
-    assert.equal(readdirSync(out).includes('.backup.lock'), false, 'no lock file is left in --out');
-  });
+  test(
+    'a second backup.sh in the same --out stops before the stack is touched, and works once the first is done (#1108)',
+    { skip: !hasFlock },
+    async () => {
+      const inst = makeInstall(base, 'flock');
+      seed(inst);
+      inst.env.FAKE_DOCKER_RUNNING = '1';
+      const out = join(inst.dir, 'out');
+      mkdirSync(out, { recursive: true });
+      // Stands in for a running backup.sh: holds the same lock on the directory.
+      const holder = spawn(
+        'sh',
+        ['-c', 'exec 7< "$1" && flock -n 7 && echo locked && exec sleep 60', 'sh', out],
+        {
+          stdio: ['ignore', 'pipe', 'ignore'],
+        },
+      );
+      try {
+        await new Promise((resolve, reject) => {
+          holder.once('error', reject);
+          holder.stdout.once('data', resolve);
+        });
+        writeFileSync(join(out, 'magnet-backup-20200101T000000Z.tar.age.partial'), 'being written');
+        const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--keep', '2']);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /another backup\.sh is running in /);
+        assert.equal(calls(inst).includes('compose stop'), false, 'the stack was not stopped');
+        assert.deepEqual(readdirSync(out), ['magnet-backup-20200101T000000Z.tar.age.partial']);
+      } finally {
+        holder.kill();
+        await new Promise((resolve) => holder.once('close', resolve));
+      }
+      const again = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub]);
+      assert.equal(again.status, 0, again.stderr);
+      assert.equal(
+        readdirSync(out).includes('.backup.lock'),
+        false,
+        'no lock file is left in --out',
+      );
+    },
+  );
 
   test('a missing volume stops the backup before the stack is touched', () => {
     const inst = makeInstall(base, 'novolume');
@@ -981,10 +1016,17 @@ suite('backup.sh and restore.sh', () => {
     const forced = sh(dst, 'restore.sh', [...args.slice(0, 4), '--force', file]);
     assert.equal(forced.status, 0, forced.stderr);
     for (const v of LIGHT_GONE) {
-      assert.equal(existsSync(join(dst.state, 'volumes', `p_${v}`, 'old')), false, `${v} was emptied`);
+      assert.equal(
+        existsSync(join(dst.state, 'volumes', `p_${v}`, 'old')),
+        false,
+        `${v} was emptied`,
+      );
       assert.match(forced.stderr, new RegExp(`no ${v} but the volume p_${v} exists`));
     }
-    assert.equal(readFileSync(join(dst.state, 'volumes/p_vault-init-data/unseal-key'), 'utf8'), UNSEAL);
+    assert.equal(
+      readFileSync(join(dst.state, 'volumes/p_vault-init-data/unseal-key'), 'utf8'),
+      UNSEAL,
+    );
   });
 
   test('--light still backs up the light volumes that exist, and still stops on a missing core volume (#1017)', () => {
@@ -1254,11 +1296,18 @@ suite('backup.sh and restore.sh', () => {
       writeFileSync(join(out, 'magnet-backup-20200101T000000Z.tar.age.bak'), 'copy');
       mkdirSync(join(out, 'magnet-backup-20190101T000000Z.tar.age'));
       writeFileSync(join(dirname(out), 'target'), 'outside');
-      symlinkSync(join(dirname(out), 'target'), join(out, 'magnet-backup-20180101T000000Z.tar.age'));
+      symlinkSync(
+        join(dirname(out), 'target'),
+        join(out, 'magnet-backup-20180101T000000Z.tar.age'),
+      );
       const r = run(inst, out, '--keep', '3');
       assert.equal(r.status, 0, r.stderr);
       const left = names(out);
-      assert.equal(left.filter((n) => STAMPED.test(n)).length, 5, `3 kept + a symlink + a directory: ${left}`);
+      assert.equal(
+        left.filter((n) => STAMPED.test(n)).length,
+        5,
+        `3 kept + a symlink + a directory: ${left}`,
+      );
       assert.ok(left.includes(OLD(5)) && left.includes(OLD(4)), 'the two newest old ones stay');
       for (const n of [1, 2, 3]) {
         assert.equal(left.includes(OLD(n)), false, `${OLD(n)} rotated out`);
@@ -1297,7 +1346,10 @@ suite('backup.sh and restore.sh', () => {
 
     test('an update.log record that names no backup file stops the rotation without deleting anything', () => {
       const { inst, out } = withOld('rot-badlog', 4);
-      writeFileSync(join(out, 'update.log'), '20200101T000000Z pre-update file=../../etc/passwd sha256=aa\n');
+      writeFileSync(
+        join(out, 'update.log'),
+        '20200101T000000Z pre-update file=../../etc/passwd sha256=aa\n',
+      );
       const r = run(inst, out, '--keep', '2');
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, /names no backup file; nothing was rotated/);
@@ -1327,7 +1379,10 @@ suite('backup.sh and restore.sh', () => {
       // root reads a mode 000 file, so the case cannot be built there
       if (process.getuid?.() === 0) return t.skip('root can read a mode 000 file');
       unreadableLog('mode000', (p) => {
-        writeFileSync(p, `20200101T000000Z pre-update file=${OLD(1)} sha256=aa commit=abc to=def\n`);
+        writeFileSync(
+          p,
+          `20200101T000000Z pre-update file=${OLD(1)} sha256=aa commit=abc to=def\n`,
+        );
         chmodSync(p, 0o000);
       });
     });
@@ -1374,7 +1429,10 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(r.status, 0, r.stderr);
       const left = names(out);
       assert.equal(left.includes(`${OLD(1)}.partial`), false);
-      assert.ok(left.includes('magnet-backup-29990101T000000Z.tar.age.partial'), 'a later stamp is not ours');
+      assert.ok(
+        left.includes('magnet-backup-29990101T000000Z.tar.age.partial'),
+        'a later stamp is not ours',
+      );
       assert.equal(left.includes('.magnet-restore.OLD123'), false);
       assert.ok(left.includes('.magnet-restore.NEW123'), 'a recent working copy may be in use');
     });

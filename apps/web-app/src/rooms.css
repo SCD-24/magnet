@@ -77,6 +77,17 @@
   flex: none;
 }
 
+/* Tighter gaps on phones, so the Lead chip stays whole beside the side-by-side member stack. */
+@media (max-width: 639px) {
+  .room-header {
+    gap: var(--space-2);
+  }
+
+  .room-header-lead {
+    gap: var(--space-1);
+  }
+}
+
 .room-empty {
   margin: auto;
   padding: var(--space-5);
@@ -186,15 +197,11 @@
 .room-members-stack {
   position: relative;
   display: inline-flex;
+  gap: var(--space-1);
 }
 
 .room-members-stack .agent-avatar {
   --avatar-size: 24px;
-  border: 2px solid var(--color-bg);
-}
-
-.room-members-stack .agent-avatar + .agent-avatar {
-  margin-left: calc(var(--space-2) * -1);
 }
 
 .room-members-dot {
@@ -205,14 +212,13 @@
 
 .room-members-skeleton {
   display: inline-flex;
+  gap: var(--space-1);
   margin-left: auto;
 }
 
 .room-members-skeleton span {
   width: 24px;
   height: 24px;
-  margin-left: calc(var(--space-2) * -1);
-  border: 2px solid var(--color-bg);
   border-radius: var(--radius-pill);
   background: var(--color-surface-2);
 }

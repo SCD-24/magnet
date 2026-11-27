@@ -46,16 +46,22 @@ test('reads every vendor entry of the dialog', () => {
 
 test('the connector page has a row for each vendor entry, with the same values', () => {
   const doc = read(DOC);
-  const rows = doc.split('\n').filter((line) => line.startsWith('| '));
-  for (const entry of templates()) {
-    const row = rows.find((line) => line.startsWith(`| ${entry.label} |`));
-    assert.ok(row, `${DOC} has no table row for "${entry.label}"`);
-    assert.ok(
-      row.includes(`\`${entry.url}\``),
-      `"${entry.label}": address differs from the dialog`,
+  // Cells are compared trimmed: an aligned table pads them with spaces.
+  const rows = doc
+    .split('\n')
+    .filter((line) => line.startsWith('| '))
+    .map((line) =>
+      line
+        .slice(1, -1)
+        .split('|')
+        .map((cell) => cell.trim()),
     );
-    assert.ok(row.includes(`| ${entry.tokenLabel} |`), `"${entry.label}": token field differs`);
-    assert.ok(row.includes(`](${entry.docsUrl})`), `"${entry.label}": guide link differs`);
+  for (const entry of templates()) {
+    const row = rows.find((cells) => cells[0] === entry.label);
+    assert.ok(row, `${DOC} has no table row for "${entry.label}"`);
+    assert.equal(row[1], `\`${entry.url}\``, `"${entry.label}": address differs from the dialog`);
+    assert.equal(row[2], entry.tokenLabel, `"${entry.label}": token field differs`);
+    assert.ok(row[4].endsWith(`](${entry.docsUrl})`), `"${entry.label}": guide link differs`);
   }
 });
 

@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 /// Never renew more often than this, whatever lease Vault reports.
 pub const MIN_RENEW_INTERVAL: Duration = Duration::from_secs(30);
 /// Never wait longer than this between renewals, so a long lease is still checked daily.
-pub const MAX_RENEW_INTERVAL: Duration = Duration::from_secs(86_400);
+pub const MAX_RENEW_INTERVAL: Duration = Duration::from_hours(24);
 /// Wait before trying again after a network error or a 5xx.
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60);
 /// Max time one renew call may take.
@@ -92,10 +92,9 @@ pub async fn renew_self(client: &reqwest::Client, addr: &str, token: &str) -> Re
         .timeout(RENEW_TIMEOUT)
         .send()
         .await;
-    let res = match sent {
-        Ok(res) => res,
-        // The error text can carry the URL but never the header value.
-        Err(_) => return RenewReply::Transient("Vault unreachable".to_string()),
+    // The error text can carry the URL but never the header value.
+    let Ok(res) = sent else {
+        return RenewReply::Transient("Vault unreachable".to_string());
     };
     let status = res.status().as_u16();
     if status == HTTP_BAD_REQUEST || status == HTTP_FORBIDDEN {
@@ -192,7 +191,7 @@ mod tests {
 
     #[test]
     fn renews_at_half_the_lease() {
-        assert_eq!(next_renew_delay(3_600), Duration::from_secs(1_800));
+        assert_eq!(next_renew_delay(3_600), Duration::from_mins(30));
     }
 
     #[test]
@@ -271,8 +270,8 @@ mod tests {
             at,
             [
                 Duration::ZERO,
-                Duration::from_secs(1_800),
-                Duration::from_secs(1_800 + 300)
+                Duration::from_mins(30),
+                Duration::from_mins(30) + Duration::from_mins(5)
             ]
         );
     }
@@ -293,7 +292,7 @@ mod tests {
                 Duration::ZERO,
                 RETRY_INTERVAL,
                 RETRY_INTERVAL * 2,
-                RETRY_INTERVAL * 2 + Duration::from_secs(1_800)
+                RETRY_INTERVAL * 2 + Duration::from_mins(30)
             ]
         );
     }

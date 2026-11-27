@@ -7,9 +7,19 @@
  * The mark's motion is not CSS: avatar/useMarkPose.ts writes it.
  * A still mark stays inside its box; a moving one may spill a few px past it (avatar/slab.ts),
  * so the svg does not clip.
+ * The role colour is the svg's `color`, which the magnet and the outlines of its white parts paint
+ * with: the strong tint on a light page, the light one on a dark page. AgentMark.tsx sets both
+ * tints; light-dark() picks by the page's color-scheme (theme.css), so a pinned theme and the OS
+ * one both apply. The build lowers light-dark() for its targets. The magnet's base copy is the
+ * side, the role colour darkened: AgentMark.tsx works out both shades, picked the same way.
  */
 .agent-mark {
   overflow: visible;
+  color: light-dark(var(--agent-mark-strong), var(--agent-mark-light));
+}
+
+.agent-mark [data-copy='base'] {
+  color: light-dark(var(--agent-mark-strong-side), var(--agent-mark-light-side));
 }
 
 .agent-mark-ring {

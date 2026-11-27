@@ -48,8 +48,6 @@ export function seedOf(key: string): number {
 interface MarkNodes {
   root: Element;
   face: Element;
-  side: Element | null;
-  tile: Element | null;
   raised: Element[];
   eyes: Element[];
   eyeRects: Element[];
@@ -66,9 +64,7 @@ function collectNodes(svg: SVGSVGElement): MarkNodes | null {
   const eyes = all('eye');
   const eyeRects = eyes.map((eye) => eye.firstElementChild).filter((e): e is Element => !!e);
   const overlays = collectOverlays(svg);
-  const side = svg.querySelector("[data-layer='side']");
-  const tile = svg.querySelector("[data-layer='tile']");
-  return { root, face, side, tile, raised: all('raised'), eyes, eyeRects, overlays, ring: null };
+  return { root, face, raised: all('raised'), eyes, eyeRects, overlays, ring: null };
 }
 
 const setAll = (nodes: Element[], values: string[]) =>
@@ -79,7 +75,7 @@ function setEye(rect: Element | undefined, eye: EyeFrame): void {
   rect?.setAttribute('height', String(eye.height));
 }
 
-/** Moves the ring with the slab, looking it up again once React has replaced it. */
+/** Moves the ring with the magnet, looking it up again once React has replaced it. */
 function writeRing(nodes: MarkNodes, pose: Pose): void {
   if (!nodes.ring?.isConnected) nodes.ring = nodes.root.querySelector('.agent-mark-ring');
   nodes.ring?.setAttribute('d', ringPath(pose));
@@ -95,8 +91,6 @@ function writeRing(nodes: MarkNodes, pose: Pose): void {
 function writePose(nodes: MarkNodes, pose: Pose, clock: MarkClock, ring = false): void {
   const frame = slabFrame(pose);
   nodes.root.setAttribute('transform', frame.root);
-  nodes.side?.setAttribute('d', frame.side);
-  nodes.tile?.setAttribute('transform', frame.tile);
   if (ring) writeRing(nodes, pose);
   setAll(nodes.raised, frame.raised);
   setAll(nodes.eyes, frame.eyes);

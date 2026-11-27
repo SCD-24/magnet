@@ -1,7 +1,16 @@
-import { eyeShapeFrame, slitShape } from './eyes';
+import { arcShape, eyeShapeFrame, slitShape } from './eyes';
 import { basePose, type Pose } from './pose';
 import { statePose } from './poseStates';
-import { FACE_Z, MARK_SIZE, eyeFrame, mul, planeMatrix, rootMatrix, viewBasis } from './slab';
+import {
+  FACE_Z,
+  MARK_SIZE,
+  OUTLINE_WIDTH,
+  eyeFrame,
+  mul,
+  planeMatrix,
+  rootMatrix,
+  viewBasis,
+} from './slab';
 
 /** The size the slit is judged at, the least it may be across there and between the two, CSS px. */
 const JUDGED_PX = 32;
@@ -58,6 +67,17 @@ describe('eye shapes', () => {
     expect(left?.transform).toMatch(/^rotate\(0 /);
     const apart = (right?.x ?? 0) - (left?.x ?? 0) - (left?.width ?? 0);
     expect(apart * (JUDGED_PX / MARK_SIZE)).toBeGreaterThanOrEqual(MIN_APART_PX);
+  });
+
+  it('keeps a gap between the outlines of the two arcs at 32px, at rest', () => {
+    const [left, right] = EYE_LEFT.map(arcShape);
+    const xs = (d = '') => [...d.matchAll(/-?[\d.]+/g)].map(Number);
+    // Each path is M x0 base Q x peak x1 base.
+    const [leftEnd, rightStart] = [xs(left?.d)[4] ?? 0, xs(right?.d)[0] ?? 0];
+    const under = (left?.strokeWidth ?? 0) + OUTLINE_WIDTH;
+    const [a, b] = mul(rootMatrix(basePose()), planeMatrix(viewBasis(basePose()), FACE_Z));
+    const apart = (rightStart - leftEnd - under) * Math.hypot(a, b) * (JUDGED_PX / MARK_SIZE);
+    expect(apart).toBeGreaterThanOrEqual(MIN_APART_PX);
   });
 
   it('thins the slit about its centre line as the eye blinks', () => {

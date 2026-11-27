@@ -208,10 +208,16 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     for (const c of calls().filter((c) => c.startsWith('token create')))
       expect(c).toContain('-explicit-max-ttl=2160h');
     expect(run('issue', { VAULT_SERVICES_TOKEN_TTL: '30d' }).status).toBe(0);
-    const last = calls().filter((c) => c.startsWith('token create')).slice(-3);
+    const last = calls()
+      .filter((c) => c.startsWith('token create'))
+      .slice(-3);
     for (const c of last) expect(c).toContain('-explicit-max-ttl=30d');
-    expect(run('issue', { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status).toBe(0);
-    for (const c of calls().filter((c) => c.startsWith('token create')).slice(-3)) {
+    expect(
+      run('issue', { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status,
+    ).toBe(0);
+    for (const c of calls()
+      .filter((c) => c.startsWith('token create'))
+      .slice(-3)) {
       expect(c).toContain('-ttl=24h');
       expect(c).toContain('-explicit-max-ttl=90d');
     }

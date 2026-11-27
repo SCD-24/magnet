@@ -1,28 +1,56 @@
 // Adapted from Open Bot Avatar (MIT, (c) 2026 Dominik Scholz), packages/core/src/marks.ts at e10afe49.
 /**
  * The state marks drawn over a live avatar: the three dots of a thinking one and the exclamation
- * mark of a blocked one. In Open Bot Avatar the body gives way to its mark; here the slab stays,
- * and each mark sits on the free lower part of the tile, on top of it, where it does not move with
- * the body. Pure functions of the pose's weights, the clock and reduced motion.
+ * mark of a blocked one. In Open Bot Avatar the body gives way to its mark; here the magnet stays,
+ * and each mark sits between its legs, under the eyes, where it does not move with the body. White
+ * with a role-colour outline like the eyes, so it shows on any page. Pure functions of the pose's
+ * weights, the clock and reduced motion.
  */
-import { mix, type PoseMarks } from './pose';
-import { MARK_SIZE } from './slab';
+import { applyMatrix } from './outline';
+import { basePose, mix, type PoseMarks } from './pose';
+import {
+  ARCH,
+  FACE_Z,
+  MARK_FIT,
+  OUTLINE_WIDTH,
+  RAISE_DEPTH,
+  mul,
+  planeMatrix,
+  rootMatrix,
+  viewBasis,
+} from './slab';
 
 const HALF = 2;
 const TAU = Math.PI * HALF;
-const CENTER_X = MARK_SIZE / HALF;
 const DEG_PER_HALF_TURN = 180;
 const DEG_PER_RAD = DEG_PER_HALF_TURN / Math.PI;
 const DECIMALS = 3;
+const round = (n: number) => Number(n.toFixed(DECIMALS));
+
+/**
+ * The magnet's centre line at rest, viewBox units, halfway through its depth: the resting view is
+ * turned, so the legs sit left of the box's centre and the marks centre between them.
+ */
+const CENTER_X = (() => {
+  const rest = basePose();
+  const plane = planeMatrix(viewBasis(rest), FACE_Z + RAISE_DEPTH / HALF);
+  return round(applyMatrix(mul(rootMatrix(rest), plane), [ARCH.cx, ARCH.cy])[0]);
+})();
 /** Share of its size a mark has as it starts to appear; it grows to 1 with its weight. */
 const MIN_SCALE = 0.5;
 
 /**
- * The length the dots are sized in (mark units), and their layout as shares of it: small and low
- * enough that a hopping dot stays clear of the pole tips above it.
+ * The marks' outline, viewBox units. They are drawn outside the fit, so it is scaled to match the
+ * outline the eyes and tips get inside it.
+ */
+export const MARK_OUTLINE = OUTLINE_WIDTH * MARK_FIT;
+
+/**
+ * The length the dots are sized in (mark units), and their layout as shares of it: close and low
+ * enough that a hopping dot stays clear of the eyes above it and the pole tips beside it.
  */
 const DOT_UNIT = 100;
-const DOT = { r: 0.07, step: 0.31, hop: 0.06, swell: 0.1, y: 1.62 };
+const DOT = { r: 0.065, step: 0.18, hop: 0.06, swell: 0.1, y: 1.5 };
 /** One dot's turn: the period (s), the beat between dots (s) and the share of the period in the air. */
 const HOP = { period: 1.25, beat: 0.17, air: 0.4 };
 
@@ -36,8 +64,11 @@ export const DOTS = {
   swell: DOT.swell,
 } as const;
 
-/** The length the bang is sized in (mark units), and its layout as shares of it. */
-const BANG_UNIT = 84;
+/**
+ * The length the bang is sized in (mark units), and its layout as shares of it: short enough to
+ * fit between the eyes and the magnet's feet.
+ */
+const BANG_UNIT = 52;
 const BANG_SHARE = { barW: 0.21, barH: 0.5, dot: 0.115, gap: 0.1, jump: 0.09, lag: 0.45 };
 /** One alarm per period (s): a jump over the first share of it, with a shake that dies away. */
 const ALARM = { period: 2.6, share: 0.3, shake: 0.2, shakes: 3 };
@@ -46,8 +77,8 @@ const BAR_W = BANG_SHARE.barW * BANG_UNIT;
 const BAR_H = BANG_SHARE.barH * BANG_UNIT;
 const BANG_R = BANG_SHARE.dot * BANG_UNIT;
 const BANG_TOTAL = BAR_H + BANG_SHARE.gap * BANG_UNIT + HALF * BANG_R;
-/** Low enough to clear the eyes, high enough to clear the blocked ring at 24px. */
-const BANG_Y = 137;
+/** Low enough to clear the eyes at the top of its jump, high enough to stay inside the box. */
+const BANG_Y = 157;
 
 /** The exclamation mark: its bar's rect and its dot, both about its centre line. */
 export const BANG = {
@@ -70,7 +101,6 @@ export interface MarkFrame {
   parts: string[];
 }
 
-const round = (n: number) => Number(n.toFixed(DECIMALS));
 /** Where in its period (0..1) a clock is. */
 const phase = (t: number, period: number) => (((t % period) + period) % period) / period;
 

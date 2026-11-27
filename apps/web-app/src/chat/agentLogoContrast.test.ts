@@ -31,35 +31,70 @@ const themes = {
 };
 
 const NON_TEXT_MIN = 3;
-const variants = ['a', 'b', 'c'] as const;
+const variants = [
+  'architect',
+  'design',
+  'dev',
+  'qa',
+  'pm',
+  'neutral-a',
+  'neutral-b',
+  'neutral-c',
+] as const;
+/** Page backgrounds a mark sits on: the rail, and the new-agent card at rest, hover and picked. */
+const pages = ['--color-bg', '--color-surface', '--color-surface-2', '--color-accent-soft'];
 
-function readLogo(variant: string): { tile: string; arc: string } {
+/** The colours one logo paints with: the role colour per colour scheme, and its white. */
+function readLogo(variant: string) {
   const svg = readFileSync(
-    join(__dirname, '..', '..', 'public', 'brand', `logo-agent-neutral-${variant}.svg`),
+    join(__dirname, '..', '..', 'public', 'brand', `logo-agent-${variant}.svg`),
     'utf8',
   );
-  const tile = svg.match(/<rect[^>]*width="192"[^>]*fill="(#[0-9a-fA-F]{6})"/)?.[1];
-  const arc = svg.match(/<path[^>]*data-front="true"[^>]*stroke="(#[0-9a-fA-F]{6})"/)?.[1];
-  if (!tile || !arc) throw new Error(`neutral-${variant}: tile fill or arc stroke not found`);
-  return { tile, arc };
+  const find = (pattern: RegExp, what: string): string => {
+    const found = svg.match(pattern)?.[1];
+    if (!found) throw new Error(`${variant}: ${what} not found`);
+    return found;
+  };
+  const strong = find(/<svg[^>]*\scolor="(#[0-9a-f]{6})"/, 'strong role colour');
+  const light = find(
+    /prefers-color-scheme: dark[\s\S]*?svg\s*\{\s*color: (#[0-9a-f]{6})/,
+    'dark-scheme role colour',
+  );
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+  const whiteParts = [...root.querySelectorAll('rect:not([fill="currentColor"])')];
+  const whites = new Set(whiteParts.map((part) => part.getAttribute('fill') ?? ''));
+  const [white] = whites;
+  if (!white || whites.size !== 1) throw new Error(`${variant}: expected one white fill`);
+  return { root, strong, light, white, whiteParts };
 }
 
-describe('neutral agent logos', () => {
-  describe.each(variants)('neutral-%s', (variant) => {
-    const { tile, arc } = readLogo(variant);
+describe('agent logos', () => {
+  describe.each(variants)('%s', (variant) => {
+    const { root, strong, light, white, whiteParts } = readLogo(variant);
+    const arches = [...root.querySelectorAll('path')].map((arch) => arch.getAttribute('stroke'));
 
-    it.each(Object.entries(themes))(
-      'tile has >=3:1 against %s bg and surface',
-      (_theme, tokens) => {
-        expect(contrast(tile, tokens['--color-bg'] as string)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
-        expect(contrast(tile, tokens['--color-surface'] as string)).toBeGreaterThanOrEqual(
-          NON_TEXT_MIN,
-        );
-      },
-    );
+    it('has no tile, and outlines the white tips and eyes in the role colour', () => {
+      expect(root.querySelector('rect[width="192"]')).toBeNull();
+      expect(arches).toEqual(['currentColor', 'currentColor']);
+      expect(whiteParts).toHaveLength(2 + 2);
+      for (const part of whiteParts) {
+        expect(part.getAttribute('stroke')).toBe('currentColor');
+        expect(part.getAttribute('paint-order')).toBe('stroke');
+      }
+    });
 
-    it('arc has >=3:1 against the tile', () => {
-      expect(contrast(arc, tile)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+    it('white has >=3:1 against its strong outline on a light page', () => {
+      expect(contrast(white, strong)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+    });
+
+    it.each(pages)('strong has >=3:1 against the light %s', (page) => {
+      expect(contrast(strong, themes.light[page] as string)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+    });
+
+    it.each(pages)('light tint and white have >=3:1 against the dark %s', (page) => {
+      const bg = themes.dark[page] as string;
+      expect(contrast(light, bg)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
+      expect(contrast(white, bg)).toBeGreaterThanOrEqual(NON_TEXT_MIN);
     });
   });
 });

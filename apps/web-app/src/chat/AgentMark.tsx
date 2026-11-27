@@ -1,9 +1,9 @@
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { AgentLogoVariant } from './agentLogo';
-import { EyeShapes, StateMarks } from './avatar/OverlayShapes';
+import { EyeShapes, MARK_WHITE, StateMarks, outlined } from './avatar/OverlayShapes';
 import { basePose } from './avatar/pose';
 import { RING_STATES, ringPath } from './avatar/ring';
-import { MARK_SIZE, TILE_RX, sideTint, slabFrame } from './avatar/slab';
+import { ARCH, MARK_SIZE, OUTLINE_WIDTH, TIPS, slabFrame } from './avatar/slab';
 import { useMarkPose } from './avatar/useMarkPose';
 
 /**
@@ -34,29 +34,57 @@ export function markStateText(state?: AgentMarkState): string | undefined {
   return state === undefined || state === 'idle' ? undefined : MARK_STATE_TEXT[state];
 }
 
-/** The five colours of one mark. Same values as public/brand/logo-agent-<variant>.svg. */
-export interface MarkPalette {
-  tile: string;
-  arch: string;
-  tips: string;
+/**
+ * The role colour of one mark, the magnet's: strong on a light page, light on a dark one.
+ * agentMark.css picks between them by the page's colour scheme, and
+ * public/brand/logo-agent-<variant>.svg (avatar/brandSvg.tsx) the same way.
+ */
+interface MarkPalette {
+  strong: string;
+  light: string;
 }
-
-const EYE_FILL = '#f6f5ff';
 
 /**
  * Colours per logo variant. A test compares these with the SVG files under
  * public/brand, which stay the source for the new-agent picker and the brand kit.
  */
 export const MARK_PALETTES: Readonly<Record<AgentLogoVariant, MarkPalette>> = {
-  architect: { tile: '#3d2fb8', arch: '#b8b0ff', tips: '#f6f5ff' },
-  design: { tile: '#6b2a8a', arch: '#e0a8ff', tips: '#fcf5ff' },
-  dev: { tile: '#0a5c52', arch: '#7eded2', tips: '#f6f5ff' },
-  qa: { tile: '#8a3a12', arch: '#ffb088', tips: '#fff8f2' },
-  pm: { tile: '#1e4a9a', arch: '#9cbcff', tips: '#f5f8ff' },
-  'neutral-a': { tile: '#716d9e', arch: '#e4e2f4', tips: '#f6f5ff' },
-  'neutral-b': { tile: '#7d7234', arch: '#f8f0c8', tips: '#fffaf0' },
-  'neutral-c': { tile: '#34808f', arch: '#c4eef6', tips: '#f2fafb' },
+  architect: { strong: '#3d2fb8', light: '#b8b0ff' },
+  design: { strong: '#6b2a8a', light: '#e0a8ff' },
+  dev: { strong: '#0a5c52', light: '#7eded2' },
+  qa: { strong: '#8a3a12', light: '#ffb088' },
+  pm: { strong: '#1e4a9a', light: '#9cbcff' },
+  'neutral-a': { strong: '#716d9e', light: '#e4e2f4' },
+  'neutral-b': { strong: '#7d7234', light: '#f8f0c8' },
+  'neutral-c': { strong: '#34808f', light: '#c4eef6' },
 };
+
+/** How much of the role colour the side shade keeps, the rest black. */
+const SIDE_SHARE = 0.72;
+const HEX = 16;
+const BYTE_DIGITS = 2;
+const HEX_PAIR = /[0-9a-f]{2}/gi;
+
+/**
+ * The side shade of a role colour, for the magnet's base copy: the colour mixed with black, as
+ * color-mix() in srgb would, worked out here because the build targets predate color-mix().
+ * @param hex - a `#rrggbb` colour.
+ * @returns the shade, `#rrggbb`.
+ */
+export function sideShade(hex: string): string {
+  const channels = hex.slice(1).match(HEX_PAIR) ?? [];
+  const dark = channels.map((c) => Math.round(parseInt(c, HEX) * SIDE_SHARE));
+  return `#${dark.map((v) => v.toString(HEX).padStart(BYTE_DIGITS, '0')).join('')}`;
+}
+
+/** The palette as the custom properties agentMark.css reads the role colour and its shade from. */
+const paletteStyle = (palette: MarkPalette) =>
+  ({
+    '--agent-mark-strong': palette.strong,
+    '--agent-mark-light': palette.light,
+    '--agent-mark-strong-side': sideShade(palette.strong),
+    '--agent-mark-light-side': sideShade(palette.light),
+  }) as CSSProperties;
 
 /** Props of AgentMark. */
 export interface AgentMarkProps {
@@ -71,21 +99,25 @@ export interface AgentMarkProps {
 const REST = slabFrame(basePose());
 /** The ring before a live mark's first frame; useMarkPose moves it with the slab from then on. */
 const REST_RING = ringPath(basePose());
-const ARCH = { d: 'M52 132V84a44 44 0 0 1 88 0v48', width: 22 };
-const TIPS = { y: 122, width: 22, height: 20, rx: 2, left: 41, right: 129 };
-const EYES = { left: 73, right: 105, width: 14, rx: 7 };
+/** The horseshoe as one stroke: up the left leg, over the arch, down the right leg. */
+export const ARCH_D =
+  `M${ARCH.cx - ARCH.r} ${ARCH.foot}V${ARCH.cy}` +
+  `a${ARCH.r} ${ARCH.r} 0 0 1 ${ARCH.r + ARCH.r} 0v${ARCH.foot - ARCH.cy}`;
+/** The eyes' left edges, width and corner radius, mark units. */
+export const EYES = { left: 73, right: 105, width: 14, rx: 7 } as const;
 
 /**
- * The magnet mark drawn inline as a thick, turned slab. Geometry is the 192-unit mark from
- * public/brand: a tile, a horseshoe, two pole tips, two eyes. Without a state, or idle, it is a
- * plain static SVG; with one, useMarkPose moves it, morphs its eyes and shows the thinking dots
- * or the blocked bang. Waiting and blocked also get a ring round the slab, a cue that does not
- * depend on motion. Decorative: the agent handle and the status text carry the meaning.
+ * The magnet mark drawn inline as a thick, turned horseshoe, filling the avatar box with no tile
+ * behind it, so it reads at small sizes. Geometry is the 192-unit mark from public/brand: a
+ * horseshoe, two pole tips, two eyes. The horseshoe is in the role colour; the white parts carry a
+ * role-colour outline so they show on a light page too. Without a state, or idle, it is a plain
+ * static SVG; with one, useMarkPose moves it, morphs its eyes and shows the thinking dots or the
+ * blocked bang. Waiting and blocked also get a ring round the magnet, a cue that does not depend
+ * on motion. Decorative: the agent handle and the status text carry the meaning.
  * @param props - colour variant, optional state and seed key.
  * @returns the SVG element, class `agent-avatar`.
  */
 export function AgentMark({ variant, state, seedKey }: AgentMarkProps) {
-  const palette = MARK_PALETTES[variant];
   const shown = state === undefined || state === 'idle' ? undefined : state;
   const ref = useRef<SVGSVGElement>(null);
   const instance = useId();
@@ -99,22 +131,25 @@ export function AgentMark({ variant, state, seedKey }: AgentMarkProps) {
       focusable="false"
       data-variant={variant}
       data-state={shown}
+      style={paletteStyle(MARK_PALETTES[variant])}
     >
-      <MarkBody palette={palette} live={shown !== undefined}>
+      <MarkBody live={shown !== undefined}>
         {shown && RING_STATES.has(shown) && <MarkRing state={shown} />}
       </MarkBody>
-      {shown && <StateMarks fill={EYE_FILL} />}
+      {shown && <StateMarks />}
     </svg>
   );
 }
 
-/** The moving body: the tile, then the face (raised layer and eyes) on top, then the ring. */
-export function MarkBody(props: { palette: MarkPalette; live: boolean; children: ReactNode }) {
+/**
+ * The moving body: the horseshoe's copies, then the face (the eyes) on top, then the ring. Still,
+ * it is also what avatar/brandSvg.tsx writes to the agent logo files.
+ */
+export function MarkBody(props: { live: boolean; children: ReactNode }) {
   return (
     <g data-layer="root" transform={REST.root}>
-      <Tile palette={props.palette} />
+      <RaisedStack />
       <g data-layer="face">
-        <RaisedStack palette={props.palette} />
         <MarkEyes live={props.live} />
       </g>
       {props.children}
@@ -122,63 +157,46 @@ export function MarkBody(props: { palette: MarkPalette; live: boolean; children:
   );
 }
 
-/** The tile: its silhouette as one solid side in the side tint, the nearer face over it. */
-function Tile({ palette }: { palette: MarkPalette }) {
-  return (
-    <>
-      <path data-layer="side" d={REST.side} fill={sideTint(palette.tile)} />
-      <rect
-        data-layer="tile"
-        data-front="true"
-        width={MARK_SIZE}
-        height={MARK_SIZE}
-        rx={TILE_RX}
-        fill={palette.tile}
-        transform={REST.tile}
-      />
-    </>
-  );
-}
-
-function RaisedStack({ palette }: { palette: MarkPalette }) {
+function RaisedStack() {
   const last = REST.raised.length - 1;
   return REST.raised.map((transform, i) => (
-    <g key={i} data-layer="raised" transform={transform}>
-      <RaisedCopy palette={palette} front={i === last} />
+    <g key={i} data-layer="raised" data-copy={i === last ? 'front' : 'base'} transform={transform}>
+      <RaisedCopy front={i === last} />
     </g>
   ));
 }
 
-/** One copy of the horseshoe and tips: the front one in the palette, the base in side tints. */
-function RaisedCopy({ palette, front }: { palette: MarkPalette; front: boolean }) {
-  const tag = front ? 'true' : undefined;
-  const tips = front ? palette.tips : sideTint(palette.tips);
+/**
+ * One copy of the horseshoe and tips, in the role colour. The front one has white tips; the base
+ * is all in the darker side shade (agentMark.css), its tips included.
+ */
+function RaisedCopy({ front }: { front: boolean }) {
   return (
     <>
       <path
-        data-front={tag}
-        d={ARCH.d}
+        d={ARCH_D}
         fill="none"
-        stroke={front ? palette.arch : sideTint(palette.arch)}
+        stroke="currentColor"
         strokeWidth={ARCH.width}
         strokeLinecap="butt"
       />
-      <Tips fill={tips} front={tag} />
+      <Tips fill={front ? MARK_WHITE : 'currentColor'} />
     </>
   );
 }
 
-function Tips({ fill, front }: { fill: string; front: 'true' | undefined }) {
+function Tips({ fill }: { fill: string }) {
   return [TIPS.left, TIPS.right].map((x) => (
     <rect
       key={x}
-      data-front={front}
+      data-part="tip"
       x={x}
       y={TIPS.y}
       width={TIPS.width}
       height={TIPS.height}
       rx={TIPS.rx}
       fill={fill}
+      {...outlined(OUTLINE_WIDTH)}
     />
   ));
 }
@@ -190,15 +208,15 @@ function MarkEyes({ live }: { live: boolean }) {
     return (
       <g key={x} data-layer="eye" transform={REST.eyes[i]}>
         <rect
-          data-front="true"
           x={x}
           y={rect?.y}
           width={EYES.width}
           height={rect?.height}
           rx={EYES.rx}
-          fill={EYE_FILL}
+          fill={MARK_WHITE}
+          {...outlined(OUTLINE_WIDTH)}
         />
-        {live && <EyeShapes left={x} fill={EYE_FILL} />}
+        {live && <EyeShapes left={x} />}
       </g>
     );
   });

@@ -64,7 +64,20 @@ describe('deploy/proxy files (static)', () => {
   test('compose overlay publishes only 80 and 443 and sets the Keycloak proxy headers', () => {
     const overlay = parse(read('deploy/compose/proxy.yml'));
     assert.deepEqual(overlay.services.proxy.ports, ['80:80', '443:443']);
-    assert.deepEqual(Object.keys(overlay.services).sort(), ['keycloak', 'proxy']);
+    // proxy-guard (#1042) and signup-guard (#1056) are one-shot gates the proxy waits on; they
+    // publish nothing, so the proxy stays the only service with a port.
+    assert.deepEqual(Object.keys(overlay.services).sort(), [
+      'keycloak',
+      'proxy',
+      'proxy-guard',
+      'signup-guard',
+    ]);
+    for (const [name, svc] of Object.entries(overlay.services))
+      if (name !== 'proxy') {
+        assert.equal(svc.ports, undefined, `${name} publishes ports`);
+        assert.equal(svc.expose, undefined, `${name} exposes ports`);
+        assert.equal(svc.network_mode, undefined, `${name} sets network_mode`);
+      }
     assert.equal(overlay.services.keycloak.environment.KC_PROXY_HEADERS, 'xforwarded');
     assert.match(overlay.services.proxy.image, /^caddy:\d+\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}$/);
     assert.ok(overlay.services.proxy.environment.MAGNET_DOMAIN.includes(':?'));

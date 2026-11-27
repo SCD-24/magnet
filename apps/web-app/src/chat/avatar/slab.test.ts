@@ -1,6 +1,6 @@
 import type { AgentMarkState } from '../AgentMark';
 import { blendPoses } from './animator';
-import { applyMatrix, convexHull, roundedSquare, type Point } from './outline';
+import { applyMatrix, convexHull, type Point } from './outline';
 import { basePose, type Pose } from './pose';
 import { DONE_TURN_S, statePose } from './poseStates';
 import { RING_GAP, RING_STATES, ringPoints } from './ring';
@@ -8,14 +8,12 @@ import {
   FACE_Z,
   MARK_SIZE,
   RAISE_DEPTH,
-  TILE_RX,
-  mul,
+  RAISE_SLICES,
+  magnetPoints,
   planeMatrix,
   raiseDepths,
   rootMatrix,
-  sideTint,
   slabFrame,
-  slabPoints,
   toTransform,
   viewBasis,
   type Matrix,
@@ -33,12 +31,23 @@ const RING_STROKE_PX = 2;
 const JUDGED_PX = 32;
 /**
  * Most a moving mark may reach past its box, mark units: 2px at 24px and 6px at 72px. The
- * largest seen at MARK_FIT 0.9 is about 14.4 (1.8px at 24px, 5.4px at 72px).
+ * largest seen at MARK_FIT 1.5 is about 12.7 (1.6px at 24px, 4.7px at 72px).
  */
 const MAX_SPILL = 16;
+const UNITS_PER_PX = MARK_SIZE / JUDGED_PX;
+/**
+ * The done spin is checked every FINE_S, and its silhouette's edges may move at most MAX_STEP_PX
+ * at 32px per step: a smooth turn moves about 0.1px in a ms, a jump moves as far at any step.
+ */
+const FINE_S = 1 / 1000;
+const MAX_STEP_PX = 0.5;
+/** Least width of each copy at 32px, CSS px, edge-on included. */
+const MIN_COPY_PX = 1.5;
+/** Least share of the box the still magnet spans across its wider side: it fills the box. */
+const MIN_FILL = 0.9;
 /**
  * Most a waiting or blocked mark's ring, its stroke included, reaches past the box at 32px, CSS
- * px. The largest seen is about 5.3 (the waiting lean); the rail, header and thread rows keep 12px
+ * px. The largest seen is about 3.3; the rail, header and thread rows keep 12px
  * between the avatar and the handle, and at least 8px to the row's edge and focus ring.
  */
 const MAX_RING_SPILL_PX = 6;
@@ -47,14 +56,6 @@ const GAP_TOLERANCE = 0.25;
 /** Ring checks take every few frames and blends: the ring is smooth in the pose. */
 const RING_SAMPLE = 3;
 const BLEND_SAMPLE = 97;
-
-/** Corners of the horseshoe's box, stroke and tips included. */
-const RAISED_BOX: [number, number][] = [
-  [41, 29],
-  [151, 29],
-  [41, 142],
-  [151, 142],
-];
 
 const apply = (m: Matrix, p: Point) => applyMatrix(m, p);
 
@@ -85,15 +86,13 @@ function* blends() {
         yield* from.flatMap((a) => to.flatMap((b) => BLEND_KS.map((k) => blendPoses(a, b, k))));
 }
 
-/** Least and greatest coordinate, x or y, of the slab in a pose. */
+/** The magnet's outline points on screen in a pose, both copies included. */
+const onScreen = (pose: Pose): Point[] =>
+  magnetPoints(viewBasis(pose)).map((p) => apply(rootMatrix(pose), p));
+
+/** Least and greatest coordinate, x or y, of the magnet in a pose. */
 function extent(pose: Pose): { lo: number; hi: number } {
-  const v = viewBasis(pose);
-  const root = rootMatrix(pose);
-  const tile = [FACE_Z, -FACE_Z].flatMap((z) =>
-    roundedSquare(MARK_SIZE, TILE_RX).map((p) => apply(mul(root, planeMatrix(v, z)), p)),
-  );
-  const top = mul(root, planeMatrix(v, FACE_Z + RAISE_DEPTH));
-  const all = [...tile, ...RAISED_BOX.map((p) => apply(top, p))].flat();
+  const all = onScreen(pose).flat();
   return { lo: Math.min(...all), hi: Math.max(...all) };
 }
 
@@ -103,9 +102,41 @@ const spill = (pose: Pose) => {
   return Math.max(-lo, hi - MARK_SIZE);
 };
 
+/** The done turn every `step` seconds, once per seed. */
+function* doneTurns(step: number): Generator<Pose[]> {
+  const frames = Math.ceil(DONE_TURN_S / step);
+  for (const seed of SEEDS)
+    yield Array.from({ length: frames }, (_, i) =>
+      statePose({ state: 'done', time: i * step, stateAge: i * step, seed, reducedMotion: false }),
+    );
+}
+
+/** The bounding box of some points: x0, y0, x1, y1. */
+function boxOf(points: Point[]): number[] {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Each copy's points on screen in a pose, back to front. */
+function copiesOnScreen(pose: Pose): Point[][] {
+  const points = onScreen(pose);
+  const per = points.length / RAISE_SLICES;
+  return raiseDepths().map((_, i) => points.slice(i * per, (i + 1) * per));
+}
+
 describe('slab', () => {
   it('draws the still mark at the fit, inside the viewBox', () => {
     expect(spill(basePose())).toBeLessThanOrEqual(0);
+  });
+
+  it('fills the box with the still magnet, with no tile round it', () => {
+    const points = onScreen(basePose());
+    const span = (axis: 0 | 1) =>
+      Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]));
+    expect(Math.max(span(0), span(1))).toBeGreaterThanOrEqual(MIN_FILL * MARK_SIZE);
+    expect(slabFrame(basePose())).not.toHaveProperty('tile');
+    expect(slabFrame(basePose())).not.toHaveProperty('side');
   });
 
   it('lets a moving mark spill no more than a few px past its box', () => {
@@ -120,36 +151,43 @@ describe('slab', () => {
     expect(raiseDepths()).toEqual([FACE_Z, FACE_Z + RAISE_DEPTH]);
   });
 
-  it.each([0, 0.3, Math.PI / 2 - 0.1, Math.PI - 0.3, -2.4])(
-    'fills the side as one shape: the hull of both faces (yaw %d)',
-    (yaw) => {
-      const v = viewBasis({ ...basePose(), yaw });
-      const side = slabFrame({ ...basePose(), yaw }).side;
-      // One closed outline, no copies: a single move, and every corner on the hull.
-      expect(side.match(/M/g)).toHaveLength(1);
-      const corners = side.slice(1, -1).split('L');
-      expect(corners).toHaveLength(convexHull(slabPoints(v)).length);
-    },
-  );
-
-  it('shows the face at rest and hides it once the slab has turned away', () => {
+  it('shows the face at rest and hides it once the magnet has turned away', () => {
     expect(slabFrame(basePose()).front).toBe(true);
     const away = { ...basePose(), yaw: Math.PI - 0.3 };
     const frame = slabFrame(away);
     expect(frame.front).toBe(false);
-    // Turned away, the face painted over the side is laid out where the back face is.
-    expect(frame.tile).toBe(toTransform(planeMatrix(viewBasis(away), -FACE_Z)));
-    expect(frame.raised[0]).toBe(toTransform(planeMatrix(viewBasis(away), -FACE_Z)));
+    // Turned away, the copies swap depths, so the one painted last is still the nearest.
+    expect(frame.raised).toEqual(
+      [...raiseDepths()].reverse().map((z) => toTransform(planeMatrix(viewBasis(away), z))),
+    );
+  });
+
+  it('turns through the done spin without the magnet jumping', () => {
+    let jump = 0;
+    for (const turn of doneTurns(FINE_S)) {
+      const boxes = turn.map((pose) => boxOf(onScreen(pose)));
+      boxes.slice(1).forEach((b, i) => {
+        const a = boxes[i] ?? b;
+        jump = Math.max(jump, ...b.map((v, k) => Math.abs(v - (a[k] ?? v))));
+      });
+    }
+    expect(jump / UNITS_PER_PX).toBeLessThanOrEqual(MAX_STEP_PX);
+  });
+
+  it('keeps each copy some width as it turns edge-on', () => {
+    const edgeOn = { ...basePose(), yaw: Math.PI / 2 };
+    const poses = [edgeOn, ...[...doneTurns(FRAME_S)].flat()];
+    let thinnest = Infinity;
+    for (const copy of poses.flatMap(copiesOnScreen)) {
+      const [x0 = 0, , x1 = 0] = boxOf(copy);
+      thinnest = Math.min(thinnest, x1 - x0);
+    }
+    expect(thinnest / UNITS_PER_PX).toBeGreaterThanOrEqual(MIN_COPY_PX);
   });
 
   it('treats yaw as a turn: a whole turn more draws the same frame', () => {
     const pose = { ...basePose(), yaw: basePose().yaw + 2 * Math.PI };
     expect(slabFrame(pose)).toEqual(slabFrame(basePose()));
-  });
-
-  it('darkens each channel for the side tint', () => {
-    expect(sideTint('#ffffff')).toBe('#b8b8b8');
-    expect(sideTint('#0a5c52')).toBe('#07423b');
   });
 });
 
@@ -165,8 +203,7 @@ function toSegment(p: Point, a: Point, b: Point): number {
 
 /** The silhouette of a pose on screen, and the ring round it. */
 function ringOf(pose: Pose) {
-  const root = rootMatrix(pose);
-  const outline = convexHull(slabPoints(viewBasis(pose)).map((p) => apply(root, p)));
+  const outline = convexHull(onScreen(pose));
   const gaps = ringPoints(pose).map((p) =>
     Math.min(...outline.map((a, i) => toSegment(p, a, outline[(i + 1) % outline.length] as Point))),
   );
@@ -189,7 +226,7 @@ describe('ring', () => {
     rings = ringPoses().map(ringOf);
   });
 
-  it('keeps the same gap to the slab outline all round, in every state and frame', () => {
+  it('keeps the same gap to the magnet outline all round, in every state and frame', () => {
     let [lo, hi] = [Infinity, -Infinity];
     for (const { gaps } of rings) {
       [lo, hi] = [Math.min(lo, ...gaps), Math.max(hi, ...gaps)];

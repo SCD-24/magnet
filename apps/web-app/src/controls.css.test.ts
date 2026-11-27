@@ -32,6 +32,17 @@ describe('stylesheets', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('puts no frame, corner or overlap round an agent avatar: the magnet has no tile', () => {
+    const avatarRules = files.flatMap((file) =>
+      [...read(file).matchAll(/([^{}]*\.agent-avatar[^{}]*)\{([^}]*)\}/g)].map(
+        (m) => `${file}: ${m[1]?.trim()} {${m[2]}}`,
+      ),
+    );
+    const framing = /\b(border|outline|box-shadow|background)[\w-]*\s*:|margin[\w-]*\s*:[^;]*-/;
+    expect(avatarRules.length).toBeGreaterThan(0);
+    expect(avatarRules.filter((r) => framing.test(r))).toEqual([]);
+  });
+
   it('detects a hex literal', () => {
     expect(HEX.test('a { color: #fff; }')).toBe(true);
     expect(HEX.test('a { color: var(--color-text); }')).toBe(false);

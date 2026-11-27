@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, render } from '@testing-library/react';
-import { AgentMark, MARK_PALETTES, markStateText, type AgentMarkState } from './AgentMark';
+import { AgentMark, MARK_PALETTES, markStateText, sideShade } from './AgentMark';
+import type { AgentMarkState } from './AgentMark';
 import { AgentAvatar } from './AgentAvatar';
 import { logoSrc, type AgentLogoVariant } from './agentLogo';
 import * as frameClock from './avatar/frameClock';
+import { MARK_WHITE } from './avatar/OverlayShapes';
 import * as reducedMotion from './avatar/reducedMotion';
 
 const VARIANTS = Object.keys(MARK_PALETTES) as AgentLogoVariant[];
@@ -14,29 +16,17 @@ const CSS = readFileSync(join(__dirname, 'agentMark.css'), 'utf8').replace(/\/\*
 const THEME = readFileSync(join(__dirname, '..', 'theme.css'), 'utf8');
 const FRAME_MS = 100;
 
-/**
- * The fill and stroke colours of the front face in the SVG file for a variant, in document order:
- * the elements marked data-front (the copies behind them are the slab's side).
- */
+/** The SVG file's role colours: the svg's `color`, then each `color` of its style, in order. */
 function colorsOf(variant: AgentLogoVariant): string[] {
   const svg = readFileSync(join(BRAND_DIR, logoSrc(variant)), 'utf8');
-  const front = svg.match(/<[a-z]+ [^>]*data-front="true"[^>]*>/g) ?? [];
-  return front.flatMap((tag) =>
-    [...tag.matchAll(/(?:fill|stroke)="(#[0-9a-f]{6})"/g)].map((m) => m[1] ?? ''),
-  );
-}
-
-/** Colours of the front face (the copies behind it are the slab's side), in document order. */
-function renderedColors(container: HTMLElement): string[] {
-  const nodes = [...container.querySelectorAll('[data-front]')];
-  return nodes
-    .flatMap((n) => [n.getAttribute('fill'), n.getAttribute('stroke')])
-    .filter((c): c is string => c !== null && c.startsWith('#'));
+  return [...svg.matchAll(/\bcolor(?:="|: )(#[0-9a-f]{6})/g)].map((m) => m[1] ?? '');
 }
 
 let frames: Map<number, FrameRequestCallback>;
 let clock: number;
 let observers: number;
+
+const attrs = (n: Element, ...names: string[]) => names.map((a) => n.getAttribute(a));
 
 /** Runs the queued animation frames, FRAME_MS after the previous ones. */
 function step(): void {
@@ -46,7 +36,7 @@ function step(): void {
   act(() => callbacks.forEach((callback) => callback(clock)));
 }
 
-/** What a frame writes: the root's, the face's and every copy's transform, the side, the eyes. */
+/** What a frame writes: the root's, the face's and every copy's transform, the eyes. */
 const transforms = (container: HTMLElement) =>
   [...container.querySelectorAll('[data-layer] , [data-layer] rect')].map(
     (n) => `${n.getAttribute('transform')} ${n.getAttribute('height')} ${n.getAttribute('d')}`,
@@ -78,22 +68,33 @@ afterEach(() => {
 });
 
 describe('AgentMark', () => {
-  it.each(VARIANTS)('%s front face uses the colours and order of its brand SVG file', (variant) => {
+  it.each(VARIANTS)('%s draws only the magnet, in its brand file colours', (variant) => {
+    const [strong, strongSide, light, lightSide] = colorsOf(variant);
+    expect(MARK_PALETTES[variant]).toEqual({ strong, light });
     const { container } = render(<AgentMark variant={variant} />);
-    expect(renderedColors(container)).toEqual(colorsOf(variant));
+    const svg = container.querySelector('svg');
+    const tint = (k: string) => svg?.style.getPropertyValue(`--agent-mark-${k}`);
+    const tints = ['strong', 'light', 'strong-side', 'light-side'].map(tint);
+    expect(tints).toEqual([strong, light, strongSide, lightSide]);
+    expect(container.querySelector("[data-layer='side'], [data-layer='tile']")).toBeNull();
+    const copies = [...container.querySelectorAll("[data-layer='raised']")];
+    expect(copies.map((c) => c.getAttribute('data-copy'))).toEqual(['base', 'front']);
+    const role = "> path[stroke='currentColor'], [data-copy='base'] [fill='currentColor']";
+    expect(container.querySelectorAll(`[data-layer='raised'] ${role}`)).toHaveLength(2 + 2);
   });
 
-  it('draws the slab side as one shape in a darker tint, the face over it', () => {
-    const { container } = render(<AgentMark variant="dev" />);
-    const sides = container.querySelectorAll("[data-layer='side']");
-    const tiles = container.querySelectorAll("[data-layer='tile']");
-    expect(sides).toHaveLength(1);
-    expect(tiles).toHaveLength(1);
-    expect(tiles[0]).toHaveAttribute('fill', MARK_PALETTES.dev.tile);
-    expect(sides[0]?.getAttribute('fill')).not.toBe(MARK_PALETTES.dev.tile);
-    expect(sides[0]?.compareDocumentPosition(tiles[0] as Element)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+  it('paints the eyes, tips, eye shapes and state marks white, outlined in the role colour', () => {
+    const { container } = render(<AgentMark variant="dev" state="thinking" />);
+    const white = "[data-copy='front'] [data-part='tip'], [data-layer='eye'] > rect, [data-mark]";
+    const parts = container.querySelectorAll(white);
+    expect(parts).toHaveLength(2 + 2 + 2 + 1 + 1);
+    const paint = [MARK_WHITE, 'currentColor', 'stroke'];
+    for (const part of parts) expect(attrs(part, 'fill', 'stroke', 'paint-order')).toEqual(paint);
+    for (const arc of container.querySelectorAll("[data-eye-shape='arc']")) {
+      const [under, over] = [...arc.children].map((n) => attrs(n, 'stroke', 'stroke-width'));
+      expect([under?.[0], over?.[0]]).toEqual(['currentColor', MARK_WHITE]);
+      expect(Number(under?.[1])).toBeGreaterThan(Number(over?.[1]));
+    }
   });
 
   it('is decorative and keeps the avatar class the layout selectors rely on', () => {
@@ -294,15 +295,15 @@ describe('AgentMark ring', () => {
     '%s ring sits in the body and moves with it',
     (state) => {
       const { container } = render(<AgentMark variant="qa" state={state} seedKey="a" />);
-      const shape = () =>
-        ['.agent-mark-ring', "[data-layer='side']"].map((s) =>
-          container.querySelector(s)?.getAttribute('d'),
-        );
+      const shape = () => [
+        container.querySelector('.agent-mark-ring')?.getAttribute('d'),
+        container.querySelector("[data-layer='raised']")?.getAttribute('transform'),
+      ];
       expect(ring(container)?.parentElement).toHaveAttribute('data-layer', 'root');
       const rest = shape();
       step();
       expect(shape()[0]).not.toBe(rest[0]);
-      // Blocked keeps the resting view, so only waiting's lean turns the side.
+      // Blocked keeps the resting view, so only waiting's lean turns the magnet.
       if (state === 'waiting') expect(shape()[1]).not.toBe(rest[1]);
     },
   );
@@ -312,10 +313,14 @@ describe('AgentMark ring', () => {
     expect(ring(container)).toBeNull();
   });
 
-  it('styles the ring outside any media query, and has no CSS motion left', () => {
-    expect(CSS).not.toMatch(/@media|animation|@keyframes|transition/);
-    expect(CSS).toContain(".agent-mark-ring[data-ring='waiting']");
-    expect(CSS).toContain(".agent-mark-ring[data-ring='blocked']");
+  it('styles the ring and the role colour outside any media query, with no CSS motion', () => {
+    // color-mix() is newer than the build targets, so the base copy's shade is worked out ahead.
+    expect(CSS).not.toMatch(/@media|animation|@keyframes|transition|color-mix/);
+    expect(CSS).toContain('light-dark(var(--agent-mark-strong), var(--agent-mark-light))');
+    expect(CSS).toMatch(/'base'\] \{\s*color: light-dark\(var\(--agent-mark-strong-side\), var\(/);
+    expect(sideShade(MARK_PALETTES.architect.strong)).toBe('#2c2284');
+    for (const r of ['waiting', 'blocked'])
+      expect(CSS).toContain(`.agent-mark-ring[data-ring='${r}']`);
   });
 });
 
@@ -345,11 +350,10 @@ describe('AgentMark ring contrast', () => {
     light: themeProps(THEME.match(/:root\s*\{([^}]+)\}/)?.[1] ?? ''),
     dark: themeProps(THEME.match(/:root\[data-theme='dark'\]\s*\{([^}]+)\}/)?.[1] ?? ''),
   };
+  const pages = ['--color-bg', '--color-surface', '--color-surface-2', '--color-accent-soft'];
   const rows = ['light', 'dark'].flatMap((theme) =>
     ['--color-warning', '--color-destructive'].flatMap((ring) =>
-      ['--color-surface', '--color-surface-2', '--color-accent-soft'].map(
-        (bg) => [theme, ring, bg] as const,
-      ),
+      pages.slice(1).map((bg) => [theme, ring, bg] as const),
     ),
   );
 
@@ -357,17 +361,25 @@ describe('AgentMark ring contrast', () => {
     const props = themes[theme as keyof typeof themes];
     expect(contrast(props[ring] ?? '', props[bg] ?? '')).toBeGreaterThanOrEqual(3);
   });
+
+  const colourRows = (['light', 'dark'] as const).flatMap((theme) =>
+    VARIANTS.flatMap((variant) => pages.map((bg) => [theme, variant, bg] as const)),
+  );
+
+  // On a light page the white shows against its outline, on a dark page against the page.
+  it.each(colourRows)('%s %s role colour and its white are at least 3:1 on %s', (theme, v, bg) => {
+    const page = themes[theme][bg] ?? '';
+    const role = MARK_PALETTES[v][theme === 'light' ? 'strong' : 'light'];
+    expect(contrast(role, page)).toBeGreaterThanOrEqual(3);
+    expect(contrast(MARK_WHITE, theme === 'light' ? role : page)).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe('AgentMark state text', () => {
   it('says what each state means in words, and nothing for idle', () => {
-    expect(markStateText('waiting')).toBe('waiting for you');
-    expect(markStateText('blocked')).toBe('failed');
-    expect(markStateText('working')).toBe('working');
-    expect(markStateText('thinking')).toBe('thinking');
-    expect(markStateText('done')).toBe('done');
-    expect(markStateText('idle')).toBeUndefined();
-    expect(markStateText(undefined)).toBeUndefined();
+    const words = ['thinking', 'working', 'waiting for you', 'failed', 'done'];
+    expect(STATES.map(markStateText)).toEqual(words);
+    expect([markStateText('idle'), markStateText(undefined)]).toEqual([undefined, undefined]);
   });
 });
 

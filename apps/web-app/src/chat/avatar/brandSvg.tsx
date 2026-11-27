@@ -1,18 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MarkBody, MARK_PALETTES, type MarkPalette } from '../AgentMark';
+import { MarkBody, MARK_PALETTES, sideShade } from '../AgentMark';
 import { MARK_SIZE } from './slab';
+import { TiledMark, type TiledPalette } from './TiledMark';
 import type { AgentLogoVariant } from '../agentLogo';
 
 /**
  * The standalone files under public/brand, drawn from the same code as the live AgentMark, so the
- * files show the resting 3D slab and cannot drift from the component. The files are still: no
- * script, no animation, no CSS, so they hold the same pose under reduced motion and anywhere an
- * `<img>`, the README or a favicon shows them. Regenerate with `pnpm brand:svg` after a change to
- * the mark's geometry or palettes; a test fails while the files differ from this output.
+ * files show the resting 3D mark and cannot drift from the component. The product mark (the mark,
+ * the wordmark, the favicon and app icons) is the magnet on its tile (avatar/TiledMark.tsx); the
+ * agent logos are the avatar's tile-less magnet. The files are still: no script and no animation,
+ * so they hold the same pose under reduced motion and anywhere an `<img>`, the README or a favicon
+ * shows them. The product files have no CSS. An agent logo's only CSS is a style element that
+ * picks its role colour by the viewer's colour scheme, as agentMark.css does in the app: strong on
+ * a light page, light on a dark one. Its side shades are worked out here, as plain colours, since
+ * the build targets predate color-mix(). Regenerate with `UPDATE_BRAND_SVG=1` and the brandSvg
+ * test after a change to the mark's geometry or palettes; the test fails while the files differ.
  */
 
 /** The product mark (logo-mark.svg, logo-wordmark.svg): the deep indigo tile and its violet arch. */
-export const BRAND_PALETTE: MarkPalette = { tile: '#14123a', arch: '#6d5dfc', tips: '#f6f5ff' };
+export const BRAND_PALETTE: TiledPalette = { tile: '#14123a', arch: '#6d5dfc', tips: '#f6f5ff' };
 
 /** The wordmark's canvas, and where and how big the mark sits in it (as Wordmark.tsx). */
 const WORDMARK = { width: 560, height: 160, mark: 'translate(16 8) scale(0.75)' };
@@ -27,28 +33,54 @@ function lines(markup: string): string {
   return markup.replace(/></g, '>\n  <');
 }
 
+/** The product mark's still drawing, with no wrapper. */
+const productBody = (): string => renderToStaticMarkup(<TiledMark palette={BRAND_PALETTE} />);
+
+/** An agent mark's still drawing, with no wrapper: the avatar's body with no state. */
+const agentBody = (): string => renderToStaticMarkup(<MarkBody live={false}>{null}</MarkBody>);
+
 /**
- * The mark's still drawing, with no wrapper.
- * @param palette - the colours.
- * @returns the markup of the mark's group.
+ * A standalone SVG of a mark drawn on a 192 unit square.
+ * @param drawing - the markup inside the svg element.
+ * @param size - the width and height in pixels; the drawing scales to it.
+ * @param extra - more attributes of the svg element, each with its leading space.
+ * @returns the file text.
  */
-function body(palette: MarkPalette): string {
-  return renderToStaticMarkup(
-    <MarkBody palette={palette} live={false}>
-      {null}
-    </MarkBody>,
-  );
+function standalone(drawing: string, size: number, extra = ''): string {
+  const box = `width="${size}" height="${size}" viewBox="0 0 ${MARK_SIZE} ${MARK_SIZE}"`;
+  return `<svg xmlns="${XMLNS}" ${box}${extra}>\n  ${lines(drawing)}\n</svg>\n`;
 }
 
 /**
- * A standalone SVG of the 3D mark, drawn on a 192 unit square.
- * @param palette - the colours.
- * @param size - the width and height in pixels; the drawing scales to it. Default 192.
+ * The product mark as a standalone SVG.
+ * @param size - the width and height in pixels. Default 192.
  * @returns the file text.
  */
-export function markSvg(palette: MarkPalette, size: number = MARK_SIZE): string {
-  const open = `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 ${MARK_SIZE} ${MARK_SIZE}">`;
-  return `${open}\n  ${lines(body(palette))}\n</svg>\n`;
+export function productMarkSvg(size: number = MARK_SIZE): string {
+  return standalone(productBody(), size);
+}
+
+/**
+ * An agent logo's colour rules: the magnet's base copy in the side shade, and on a dark page the
+ * light tint and its shade in place of the strong ones the svg's `color` gives.
+ * @param variant - the logo variant.
+ * @returns the style element.
+ */
+function schemeStyle(variant: AgentLogoVariant): string {
+  const { light, strong } = MARK_PALETTES[variant];
+  const base = (hex: string) => `[data-copy="base"] { color: ${sideShade(hex)}; }`;
+  const dark = `@media (prefers-color-scheme: dark) { svg { color: ${light}; } ${base(light)} }`;
+  return `<style>${base(strong)} ${dark}</style>`;
+}
+
+/**
+ * An agent logo as a standalone SVG: the tile-less magnet in its role colour.
+ * @param variant - the logo variant.
+ * @returns the file text.
+ */
+export function agentMarkSvg(variant: AgentLogoVariant): string {
+  const color = ` color="${MARK_PALETTES[variant].strong}"`;
+  return standalone(`${schemeStyle(variant)}${agentBody()}`, MARK_SIZE, color);
 }
 
 /**
@@ -61,7 +93,7 @@ export function wordmarkSvg(): string {
   const text =
     `<text x="180" y="104" font-family="Space Grotesk, Inter, sans-serif" font-weight="700" ` +
     `font-size="76" letter-spacing="-2" fill="${WORDMARK_INK}">magnet</text>`;
-  return `${open}\n  <g transform="${mark}">${lines(body(BRAND_PALETTE))}</g>\n  ${text}\n</svg>\n`;
+  return `${open}\n  <g transform="${mark}">${lines(productBody())}</g>\n  ${text}\n</svg>\n`;
 }
 
 /**
@@ -71,8 +103,8 @@ export function wordmarkSvg(): string {
  */
 export function iconFiles(): Record<string, string> {
   return {
-    'icon-192.svg': markSvg(BRAND_PALETTE, ICON_SMALL),
-    'icon-512.svg': markSvg(BRAND_PALETTE, ICON_LARGE),
+    'icon-192.svg': productMarkSvg(ICON_SMALL),
+    'icon-512.svg': productMarkSvg(ICON_LARGE),
   };
 }
 
@@ -82,11 +114,11 @@ export function iconFiles(): Record<string, string> {
  */
 export function brandFiles(): Record<string, string> {
   const files: Record<string, string> = {
-    'logo-mark.svg': markSvg(BRAND_PALETTE),
+    'logo-mark.svg': productMarkSvg(),
     'logo-wordmark.svg': wordmarkSvg(),
   };
   for (const variant of Object.keys(MARK_PALETTES) as AgentLogoVariant[]) {
-    files[`logo-agent-${variant}.svg`] = markSvg(MARK_PALETTES[variant]);
+    files[`logo-agent-${variant}.svg`] = agentMarkSvg(variant);
   }
   return files;
 }

@@ -42,7 +42,7 @@ export function MembersTrigger(props: MembersTriggerProps) {
 }
 
 /**
- * The overlapping avatars, with a working dot when any member is working.
+ * The avatars side by side, with a working dot when any member is working.
  * @param props - the members and the working count.
  * @returns the stack.
  */

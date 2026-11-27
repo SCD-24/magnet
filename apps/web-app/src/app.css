@@ -277,12 +277,7 @@ body {
   width: var(--avatar-size);
   height: var(--avatar-size);
   flex: none;
-  border-radius: 10px;
   object-fit: cover;
-}
-
-.rail-item .agent-avatar {
-  border-radius: var(--radius-control);
 }
 
 img.agent-avatar,

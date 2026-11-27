@@ -139,7 +139,6 @@
 .empty-chat .agent-avatar {
   width: 56px;
   height: 56px;
-  border-radius: var(--radius-card);
   font-size: var(--font-size-md);
 }
 

@@ -825,7 +825,10 @@ describe('docker-compose.yml', () => {
     ]);
     for (const [name, svc] of Object.entries(allServices)) {
       if (name === 'vault-init') continue;
-      expect(envEntries(svc).map(([k]) => k), name).not.toContain('VAULT_SERVICES_TOKEN_MAX_TTL');
+      expect(
+        envEntries(svc).map(([k]) => k),
+        name,
+      ).not.toContain('VAULT_SERVICES_TOKEN_MAX_TTL');
     }
     expect(envText).toMatch(/^VAULT_SERVICES_TOKEN_MAX_TTL=$/m);
   });

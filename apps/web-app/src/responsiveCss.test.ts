@@ -69,6 +69,15 @@ describe('responsive layout CSS', () => {
     expect(rules).not.toMatch(/:focus-visible[^{}]*\{\s*outline: none/);
   });
 
+  it('tightens the room header gaps on phones so the Lead chip is not clipped', () => {
+    const css = read('rooms.css');
+    const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
+    expect(phone).toMatch(/\.room-header \{\s*gap: var\(--space-2\);/);
+    expect(phone).toMatch(/\.room-header-lead \{\s*gap: var\(--space-1\);/);
+    // Equal specificity: the override only wins while it follows the base rules.
+    expect(css.split('@media (max-width: 639px)')[0]).toMatch(/\.room-header-lead \{/);
+  });
+
   it('gives Lessons, Shared computer and Agent guidance the same form-width column', () => {
     [
       'brain/BrainPage.tsx',

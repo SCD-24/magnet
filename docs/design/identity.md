@@ -6,7 +6,11 @@
 **Tone:** calm engineering product with quiet personality. Electric indigo for focus/authority; warm amber for approvals; soft violet-tinted neutrals so the UI never feels cold-gray.
 
 ## Logo
-**Mark:** a stylized U-magnet (open downward) on a deep indigo square with soft corners. White polar tips are the magnet poles, not facial features. Two tall solid white capsule eyes (Grok-style stadium/pill, 14×31 on the 192 grid, rx 7, aspect ~1:2.2, centers x 80/112, 18px gap, ~10px clearance to the arch; not round ovals; no pupils) sit inside the arch—no nose, no mouth, no coral. Same mark, tinted, for agent avatars. Since #1017 the files under `public/brand` draw the 3D slab the app's `AgentMark` shows at rest (turned slightly, a thin side, the horseshoe and tips raised off the tile). They are still: no script, CSS or animation, so reduced motion and `<img>` use see the same picture. They are generated from `AgentMark` (`src/chat/avatar/brandSvg.tsx`); after changing the mark run `UPDATE_BRAND_SVG=1 pnpm --filter @magnet/web-app exec jest src/chat/avatar/brandSvg`, which rewrites the SVGs, and re-render the PNGs (384px; the wordmark 1120x320) from them. The same run rewrites `public/icon-192.svg` and `icon-512.svg` (the favicon and the PWA icons in the web manifest): the product mark at 192 and 512 px. A test fails while an SVG differs from the code.
+**Mark:** a stylized U-magnet (open downward) on a deep indigo square with soft corners. White polar tips are the magnet poles, not facial features. Two tall solid white capsule eyes (Grok-style stadium/pill, 14×31 on the 192 grid, rx 7, aspect ~1:2.2, centers x 80/112, 18px gap, ~10px clearance to the arch; not round ovals; no pupils) sit inside the arch—no nose, no mouth, no coral. The product mark (`logo-mark`, the wordmark, the favicon and the app icons) draws it as a 3D slab at the resting pose of the app's `AgentMark` (turned slightly, a thin side, the horseshoe and tips raised off the tile; `src/chat/avatar/TiledMark.tsx`). It has no script, CSS or animation.
+
+**Agent marks:** the same magnet with no tile, filling the avatar box: the horseshoe in the agent's role colour (the strong tint on a light page, the light tint on a dark one, its base copy a darker shade of it), white eyes and pole tips outlined in that colour. The `logo-agent-*` files are the resting `AgentMark`; their only CSS is a style element that picks the role colour by `prefers-color-scheme`, with the shades as plain colours (no `color-mix()`). They have no script or animation, so reduced motion and `<img>` use see the same picture.
+
+**Generated files:** every SVG under `public/brand` is generated from the component code (`src/chat/avatar/brandSvg.tsx`); after changing the mark run `UPDATE_BRAND_SVG=1 pnpm --filter @magnet/web-app exec jest src/chat/avatar/brandSvg`, which rewrites the SVGs, and re-render the PNGs (384px; the wordmark 1120x320) from them. The same run rewrites `public/icon-192.svg` and `icon-512.svg` (the favicon and the PWA icons in the web manifest): the product mark at 192 and 512 px. A test fails while an SVG differs from the code.
 
 **Agent variants:** `logo-agent-{architect,dev,qa,pm,design,neutral-a,neutral-b,neutral-c}.svg` (+ PNG).
 
@@ -38,7 +42,7 @@ Self-hosted files, with system fonts after each family. Only the weights below s
 Keep the 4–32px space scale; add `--space-7: 48px`. Radii: control **8**, card **12**, turn **14**, pill **999**. Soft `--shadow-1/2` for composer + cards.
 
 ## Component notes
-- **Agent rail:** 248px; selected row uses `--color-accent-soft`; avatar rounded-10 square with colored logo variants; model as mono **pill badge** with colored dot.
+- **Agent rail:** 248px; selected row uses `--color-accent-soft`; avatar is the magnet mark alone, with no tile behind it, in its role colour (the strong tint on a light page, the light tint on a dark one) with white eyes and pole tips outlined in that colour; model as mono **pill badge** with colored dot.
 - **Model badge:** never the only color cue—always include the model id string.
 - **Chat bubbles:** user = filled accent; agent = surface + subtle border; asymmetric corner (4px “tail”).
 - **Approval cards:** warm amber wash + border; primary Approve = accent fill; Review/Decline = outline.

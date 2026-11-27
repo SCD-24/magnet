@@ -88,7 +88,6 @@
   display: block;
   width: var(--avatar-size);
   height: var(--avatar-size);
-  border-radius: var(--radius-control);
   object-fit: cover;
 }
 

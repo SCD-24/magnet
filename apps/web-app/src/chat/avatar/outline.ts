@@ -1,8 +1,7 @@
 /**
- * Plane geometry for the slab's outline: a rounded square as points, the convex hull of a set of
- * points, a hull pushed out by a fixed distance, and the SVG path of a polygon. avatar/slab.ts
- * fills the slab's side with the hull of its two faces; avatar/ring.ts draws the waiting and
- * blocked ring round that hull.
+ * Plane geometry for the magnet's outline: points through a matrix, the convex hull of a set of
+ * points, a hull pushed out by a fixed distance, and the SVG path of a polygon. avatar/ring.ts
+ * draws the waiting and blocked ring round the hull of the magnet's two copies (avatar/slab.ts).
  */
 import type { Matrix } from './slab';
 
@@ -11,36 +10,13 @@ export type Point = readonly [number, number];
 
 const HALF = 2;
 const QUARTER = Math.PI / HALF;
-/** Points per quarter circle of a corner; at a 44-unit radius a chord strays under 0.1 unit. */
-const CORNER_STEPS = 12;
+/** Steps per quarter turn of a pushed-out hull's rounded corners. */
+const TURN_STEPS = 12;
 /** Most a pushed-out hull turns between two of its points, radians: 7.5 degrees. */
-const MAX_TURN = QUARTER / CORNER_STEPS;
+const MAX_TURN = QUARTER / TURN_STEPS;
 /** Points a hull chain needs before it can drop one. */
 const CHAIN_MIN = 2;
 const DECIMALS = 2;
-
-/**
- * Points round a rounded square with its top left corner at the origin.
- * @param size - side length.
- * @param r - corner radius.
- * @returns the points, CORNER_STEPS + 1 per corner.
- */
-export function roundedSquare(size: number, r: number): Point[] {
-  const lo = r;
-  const hi = size - r;
-  const corners: [number, number, number][] = [
-    [hi, lo, -QUARTER],
-    [hi, hi, 0],
-    [lo, hi, QUARTER],
-    [lo, lo, Math.PI],
-  ];
-  return corners.flatMap(([cx, cy, from]) =>
-    Array.from({ length: CORNER_STEPS + 1 }, (_, i): Point => {
-      const a = from + (QUARTER * i) / CORNER_STEPS;
-      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-    }),
-  );
-}
 
 /**
  * A point through a matrix.

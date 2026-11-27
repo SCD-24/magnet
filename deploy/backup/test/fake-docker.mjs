@@ -8,7 +8,15 @@
 // container paths /backup and /restore rewritten into that tree, and copies writable mounts back.
 // That checks the script logic (what is read, what is written, what is piped), not Docker itself.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -18,7 +26,8 @@ appendFileSync(join(state, 'calls.log'), `${args.join(' ')}\n`);
 
 if (args[0] === 'volume' && args[1] === 'ls') {
   // deploy/uninstall.sh: `docker volume ls -q` lists every volume, ours and other projects'.
-  for (const n of existsSync(join(state, 'volumes')) ? readdirSync(join(state, 'volumes')) : []) console.log(n);
+  for (const n of existsSync(join(state, 'volumes')) ? readdirSync(join(state, 'volumes')) : [])
+    console.log(n);
   process.exit(0);
 }
 if (args[0] === 'volume' && args[1] === 'rm') {
@@ -70,10 +79,25 @@ if (args[0] === 'compose' && args[1] === 'config' && args.includes('--volumes'))
   // Names only, like the real one. FAKE_DOCKER_VOLUMES overrides the list (comma separated).
   const all = process.env.FAKE_DOCKER_VOLUMES
     ? process.env.FAKE_DOCKER_VOLUMES.split(',')
-    : ['postgres18-data', 'minio-data', 'vault-data', 'vault-init-data', 'spire-server-data', 'spire-agent-data',
-      'computer-runtime-state', 'computer-runtime-cold-tier', 'proxy-data', 'proxy-config', 'spire-agent-admin',
-      'spire-server-socket'];
-  process.exit(process.env.FAKE_DOCKER_CONFIG_RC ? Number(process.env.FAKE_DOCKER_CONFIG_RC) : (console.log(all.join('\n')), 0));
+    : [
+        'postgres18-data',
+        'minio-data',
+        'vault-data',
+        'vault-init-data',
+        'spire-server-data',
+        'spire-agent-data',
+        'computer-runtime-state',
+        'computer-runtime-cold-tier',
+        'proxy-data',
+        'proxy-config',
+        'spire-agent-admin',
+        'spire-server-socket',
+      ];
+  process.exit(
+    process.env.FAKE_DOCKER_CONFIG_RC
+      ? Number(process.env.FAKE_DOCKER_CONFIG_RC)
+      : (console.log(all.join('\n')), 0),
+  );
 }
 if (args[0] === 'compose' && args[1] === 'down') {
   mkdirSync(join(state, 'stopped'), { recursive: true });

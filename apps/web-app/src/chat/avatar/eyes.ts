@@ -3,7 +3,8 @@
  * The two eye shapes besides the plain pill: the happy arc and the flat slit of a waiting mark.
  * Open Bot Avatar morphs one outline point by point; here the three are ready shapes that
  * crossfade by the pose's eye look, so the pill keeps its own blink and squint writes.
- * The arc's proportions are Open Bot Avatar's, as shares of the eye's neutral size; the slit is
+ * The arc's height is Open Bot Avatar's, as shares of the eye's neutral size; it is narrower and
+ * thinner than theirs so that the outlines of the two arcs keep a gap at 32px. The slit is
  * shorter, level and thicker than theirs so that at 32px it reads as two closed eyes.
  */
 import { clamp, type EyeLook } from './pose';
@@ -13,7 +14,7 @@ const HALF = 2;
 const DEG_PER_HALF_TURN = 180;
 const DEG_PER_RAD = DEG_PER_HALF_TURN / Math.PI;
 const DECIMALS = 3;
-const ARC = { halfWidth: 0.72, base: 0.1, peak: 0.42, stroke: 0.6 };
+const ARC = { halfWidth: 0.5, base: 0.1, peak: 0.42, stroke: 0.4 };
 /** The slit: its length and thickness (shares of the eye's width) and its tip, radians. */
 const SLIT = { length: 1.5, thick: 0.8, tip: 0, minOpen: 0.3 };
 /**
@@ -21,7 +22,7 @@ const SLIT = { length: 1.5, thick: 0.8, tip: 0, minOpen: 0.3 };
  * waiting pose squeezes the face across the slit (its squash and its pitch), `squeeze`.
  */
 const SLIT_MIN = { px: 1.5, markPx: 32, squeeze: 0.94 };
-/** That least thickness in mark units: about 10.6. */
+/** That least thickness in mark units: about 6.4. */
 export const SLIT_MIN_HEIGHT =
   SLIT_MIN.px / ((SLIT_MIN.markPx / MARK_SIZE) * MARK_FIT * SLIT_MIN.squeeze);
 

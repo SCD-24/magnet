@@ -254,11 +254,7 @@ impl VaultStore {
     /// returned handle is dropped. Must run inside a tokio runtime.
     #[must_use]
     pub fn spawn_renewal(&self) -> service_kit::vault_renew::TokenRenewal {
-        service_kit::vault_renew::spawn(
-            self.client.clone(),
-            self.addr.clone(),
-            self.token.clone(),
-        )
+        service_kit::vault_renew::spawn(self.client.clone(), self.addr.clone(), self.token.clone())
     }
 
     /// Builds from `VAULT_ADDR` and `VAULT_TOKEN`; `None` if unset or unusable.

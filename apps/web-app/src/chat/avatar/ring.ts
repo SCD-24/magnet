@@ -1,21 +1,21 @@
 /**
  * The ring of a waiting or blocked mark: the cue that does not depend on motion. It follows the
- * slab's silhouette (the hull of the tile's front and back faces, side included) at the same gap
- * all round, so it tilts, lifts and squashes with the tile. The gap is measured on screen (the
- * viewBox), after the body's lift, roll and squash, then mapped back into the root's space, where
- * AgentMark draws the ring.
+ * magnet's silhouette (the hull of both copies of the horseshoe, the tips' outline included) at
+ * the same gap all round, so it tilts, lifts and squashes with the magnet. The gap is measured on
+ * screen (the viewBox), after the body's lift, roll and squash, then mapped back into the root's
+ * space, where AgentMark draws the ring.
  */
 import type { AgentMarkState } from '../AgentMark';
 import { applyMatrix, convexHull, invert, offsetHull, pathOf } from './outline';
 import type { Pose } from './pose';
-import { rootMatrix, slabPoints, viewBasis } from './slab';
+import { magnetPoints, rootMatrix, viewBasis } from './slab';
 
 /** The states that show the ring. */
 export const RING_STATES: ReadonlySet<AgentMarkState> = new Set(['waiting', 'blocked']);
 
 /**
  * Gap from the silhouette to the ring's centre line, viewBox units: 2.5px at 32px, so with the
- * 2px stroke (agentMark.css) 1.5px stays clear between tile and ring.
+ * 2px stroke (agentMark.css) 1.5px stays clear between magnet and ring.
  */
 export const RING_GAP = 15;
 
@@ -26,7 +26,7 @@ export const RING_GAP = 15;
  */
 export function ringPoints(pose: Pose) {
   const root = rootMatrix(pose);
-  const silhouette = convexHull(slabPoints(viewBasis(pose)).map((p) => applyMatrix(root, p)));
+  const silhouette = convexHull(magnetPoints(viewBasis(pose)).map((p) => applyMatrix(root, p)));
   return offsetHull(silhouette, RING_GAP);
 }
 
