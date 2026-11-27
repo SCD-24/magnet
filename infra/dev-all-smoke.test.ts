@@ -77,6 +77,11 @@ describe('buildSmokeEnv', () => {
     expect(empty.every((key) => OPTIONAL_ENV_KEYS.includes(key))).toBe(true);
   });
 
+  it('leaves MAGNET_LICENSE_KEY empty: optional, no key means the trial (#977)', () => {
+    expect(OPTIONAL_ENV_KEYS).toContain('MAGNET_LICENSE_KEY');
+    expect(env.MAGNET_LICENSE_KEY).toBe('');
+  });
+
   it('throws naming a key it does not know', () => {
     const drifted = `${exampleText}\nMYSTERY_KEY=\n`;
     expect(() => buildSmokeEnv(drifted, counter())).toThrow(/MYSTERY_KEY/);
