@@ -18,6 +18,9 @@ export const BRAND_PALETTE: MarkPalette = { tile: '#14123a', arch: '#6d5dfc', ti
 const WORDMARK = { width: 560, height: 160, mark: 'translate(16 8) scale(0.75)' };
 const WORDMARK_INK = '#14123a';
 const XMLNS = 'http://www.w3.org/2000/svg';
+/** The icon sizes in the web manifest (vite.config.ts). */
+const ICON_SMALL = 192;
+const ICON_LARGE = 512;
 
 /** One element per line, so a diff of a regenerated file is readable. */
 function lines(markup: string): string {
@@ -38,13 +41,13 @@ function body(palette: MarkPalette): string {
 }
 
 /**
- * A standalone SVG of the 3D mark, 192 units square.
+ * A standalone SVG of the 3D mark, drawn on a 192 unit square.
  * @param palette - the colours.
+ * @param size - the width and height in pixels; the drawing scales to it. Default 192.
  * @returns the file text.
  */
-export function markSvg(palette: MarkPalette): string {
-  const size = MARK_SIZE;
-  const open = `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`;
+export function markSvg(palette: MarkPalette, size: number = MARK_SIZE): string {
+  const open = `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 ${MARK_SIZE} ${MARK_SIZE}">`;
   return `${open}\n  ${lines(body(palette))}\n</svg>\n`;
 }
 
@@ -59,6 +62,18 @@ export function wordmarkSvg(): string {
     `<text x="180" y="104" font-family="Space Grotesk, Inter, sans-serif" font-weight="700" ` +
     `font-size="76" letter-spacing="-2" fill="${WORDMARK_INK}">magnet</text>`;
   return `${open}\n  <g transform="${mark}">${lines(body(BRAND_PALETTE))}</g>\n  ${text}\n</svg>\n`;
+}
+
+/**
+ * The favicon and the PWA icons, by name under public (not public/brand). The product mark at the
+ * two sizes the manifest lists in vite.config.ts.
+ * @returns file name to text.
+ */
+export function iconFiles(): Record<string, string> {
+  return {
+    'icon-192.svg': markSvg(BRAND_PALETTE, ICON_SMALL),
+    'icon-512.svg': markSvg(BRAND_PALETTE, ICON_LARGE),
+  };
 }
 
 /**
