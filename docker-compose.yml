@@ -572,7 +572,9 @@ services:
   # (distinct uid per service, or a read-only Docker API proxy) and a live stack to test it.
   # infra/compose.test.ts pins that spire-agent is the only service with the socket or `pid: host`.
   spire-agent:
-    image: ghcr.io/spiffe/spire-agent:1.16.0
+    # Pinned by tag and digest (the multi-arch index): this container holds the Docker socket (#819).
+    # Bump both together with the spire-server build stages below and the chart's SPIRE version.
+    image: ghcr.io/spiffe/spire-agent:1.16.0@sha256:ab3a8ce70435374cc5d84c81eabf0278dc046ddbc0a736d59694ba9e5975b1b6
     command: ['-config', '/opt/spire/conf/agent/agent.conf']
     # Bounded: a persistent failure (e.g. untrusted CA) stops after 5 retries instead of looping.
     # The 5-try limit applies only while MAGNET_RESTART_POLICY is unset.

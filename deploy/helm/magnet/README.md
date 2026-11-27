@@ -289,6 +289,23 @@ environment variables, never as arguments.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.
 
+### Open sign-up (#819)
+
+The imported `magnet` realm has self-registration open (`registrationAllowed: true`,
+`files/keycloak/magnet-realm.json`), and the chart has no sign-up gate: the hook above runs without
+`--check-signup-only`, so it does not read or change this setting. What limits the effect:
+
+- A new account is `pending` and platform-api refuses it until an admin approves it.
+- Admin rights need a verified email (`email_verified: true`). A self-registered user cannot get that while the
+  realm's `verifyEmail` is off.
+
+So open sign-up costs account spam, pending-user noise and a larger Keycloak attack surface; it does not give
+access. **Do not expose the ingress (Keycloak or the web app) to the public internet while sign-up is open.**
+(Compose refuses this: its proxy overlay checks the live realm. Helm has no such check.) To close it, turn off
+"User registration" in the `magnet` realm's Login settings in the admin console (there is no chart value for it). To check the live realm before going public, run
+`infra/keycloak-upgrade/apply-realm-security.sh --check-signup-only` by hand (it changes nothing and exits 5
+when a realm has sign-up open).
+
 ### Keycloak TLS listener and the https hook (#919, #933)
 
 `keycloakTls.enabled` (default `false`) turns on, in one switch:
@@ -634,8 +651,10 @@ issue a new one with `issue` (or `vault token create` by hand) and restart the s
 An old token that sits in none of the three entries and that you cannot name stays valid until its TTL ends:
 find it with `vault list auth/token/accessors` and `vault token lookup -accessor <accessor>` (look for a
 policy wider than the three above, such as `root` or `magnet-services`) and revoke it with
-`vault token revoke -mode=orphan -accessor <accessor>` (`-mode=orphan` keeps its children alive; without it
-`vault token revoke` revokes the whole tree below the token).
+`vault token revoke -accessor <accessor>`. There is no orphan mode by accessor (the Vault CLI rejects
+`-mode=orphan` together with `-accessor`): this revokes the token and all its child tokens. That is safe for the
+tokens `issue` creates, which are orphans and whose `magnet-<svc>` policies grant no `auth/token/create`, so they
+have no children. For any other token, check `vault token lookup -accessor <accessor>` first.
 
 No service renews its token, so set the TTL to your rotation interval and run `issue`, restart the
 services and then `revoke-previous` again before it expires. A token past its TTL makes the service's Vault

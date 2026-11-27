@@ -79,7 +79,7 @@ if [ "$mode" = issue ]; then
       if printf '%s' "$token" | vault write auth/token/revoke-orphan token=- >/dev/null 2>&1; then
         echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault; it was revoked again." >&2
       else
-        echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault and could not revoke it either: it is still valid. Revoke it with: vault token revoke -mode=orphan -accessor ${accessor:-<accessor: find the one with display name token-magnet-$svc in vault list auth/token/accessors>}" >&2
+        echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault and could not revoke it either: it is still valid. Revoke it with: vault token revoke -accessor ${accessor:-<accessor: find the one with display name token-magnet-$svc in vault list auth/token/accessors>} (this revokes the token's whole tree, which is safe here: it is an orphan with no children)" >&2
       fi
       exit 1
     fi

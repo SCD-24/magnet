@@ -149,7 +149,9 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expect(res.stderr).toContain('still valid');
     expect(res.stderr).not.toContain('it was revoked again');
     // The accessor is printed, so the operator can paste the revoke command (the token value never is).
-    expect(res.stderr).toContain('vault token revoke -mode=orphan -accessor acc-1');
+    expect(res.stderr).toContain('vault token revoke -accessor acc-1');
+    // The Vault CLI rejects -mode=orphan together with -accessor, so the message must not offer it.
+    expect(res.stderr).not.toContain('-mode=orphan');
     expect(lines('tokens')).toHaveLength(2);
     expect(`${res.stdout}${res.stderr}`).not.toContain(lines('tokens')[1]);
   });
@@ -380,7 +382,9 @@ describe('static wiring', () => {
   });
 
   it('never passes a token as an argument to vault (it would show in ps)', () => {
-    expect(sh).not.toMatch(/vault token (revoke|lookup)(?! -mode=orphan -accessor| -self)/);
+    expect(sh).not.toMatch(/vault token (revoke|lookup)(?! -accessor| -self)/);
+    // `vault token revoke -mode=orphan -accessor` is rejected by the Vault CLI (#819).
+    expect(sh).not.toMatch(/-mode=orphan\s+-accessor|-accessor\s+\S+\s+-mode=orphan/);
     expect(sh).not.toMatch(/auth\/token\/revoke token=/);
     expect(sh).toContain('auth/token/revoke-orphan');
     expect(sh).not.toMatch(/vault [^\n|&)]*"\$(token|now|prev|candidate|old_shared)"/);

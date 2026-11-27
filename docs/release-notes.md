@@ -1068,7 +1068,7 @@ part of `helm install` or `helm upgrade`; the chart renders and behaves as befor
    reason other than Vault's "bad token" (a 403 because the operator token may not `update` `auth/token/lookup`, a
    network error) is no longer skipped as "already gone": it is reported, nothing is revoked for it, and the run
    exits 1. Fix the cause and run it again. When `issue` cannot store or revoke a new token, its message now
-   contains the accessor and the exact `vault token revoke -mode=orphan -accessor <accessor>` command. The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
+   contains the accessor and the exact `vault token revoke -accessor <accessor>` command (it revokes the token's whole tree, which is safe for these orphan tokens; the Vault CLI rejects `-mode=orphan` with `-accessor`). The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
    `VAULT_OLD_SHARED_TOKEN` as well (read it with `read -r -s`, never in the command line) when the old shared token
    was never stored in those entries.
 
