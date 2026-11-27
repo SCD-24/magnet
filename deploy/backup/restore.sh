@@ -172,4 +172,12 @@ fi
 age -d -i "$identity" "$snap" | docker run --rm -i "${mounts[@]}" "$IMAGE" tar -C /restore -xpf - "${members[@]}"
 mv -f "$envtmp" "$root/.env"
 envtmp=
-echo "restore: done. Start the stack with: docker compose up -d"
+cat <<'MSG'
+restore: done. Start the stack the way the installer does, not with a bare `docker compose up -d`:
+  1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay needs it)
+  2. docker compose --env-file .env --env-file deploy/compose/production.env \
+       -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
+The proxy starts only if sign-up is closed in the restored database (signup-guard). If it is open, the
+proxy stays down: close it in the Keycloak admin console (ssh -L 8080:127.0.0.1:8080), then run 2 again.
+A Compose install without the bundled proxy: docker compose up -d
+MSG

@@ -4,6 +4,7 @@
 #   deploy/install.sh --domain magnet.example.com [--no-kvm] [--public-ip IP] [--skip-dns-check]
 #   deploy/install.sh --render-only --domain magnet.example.com   # write .env and the realm, start nothing
 #   deploy/install.sh --verify [--domain magnet.example.com]      # check an existing install's files
+#   deploy/install.sh --render-realm                              # re-render the realm file of an existing .env
 #
 # What it does, in this order, and stops at the first failure:
 #   1. Validates --domain as a plain lowercase DNS name (it is written into .env, the Caddyfile
@@ -238,7 +239,7 @@ check_prereqs() {
 }
 
 main() {
-  local domain="" kvm=yes render_only=0 verify_only=0 skip_dns=0 public_ip=""
+  local domain="" kvm=yes render_only=0 verify_only=0 render_realm_only=0 skip_dns=0 public_ip=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --domain) [ "$#" -ge 2 ] || die "--domain needs a value"; domain="$2"; shift 2 ;;
@@ -248,10 +249,26 @@ main() {
       --skip-dns-check) skip_dns=1; shift ;;
       --render-only) render_only=1; shift ;;
       --verify) verify_only=1; shift ;;
+      --render-realm) render_realm_only=1; shift ;;
       -h | --help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
       *) die "unknown option '$1' (see --help)" ;;
     esac
   done
+
+  if [ "$render_realm_only" = 1 ]; then
+    # After a restore (#1020, S5): backup.sh does not save deploy/rendered, and the proxy overlay mounts it. The
+    # domain is the one in the restored .env; nothing else is written and no secret is touched.
+    [ "$verify_only" = 0 ] && [ "$render_only" = 0 ] || die "--render-realm cannot be combined with --verify or --render-only"
+    [ -f "$ENV_FILE" ] || die "--render-realm needs the .env of the install (restore it first); there is none at $ENV_FILE"
+    local env_domain
+    env_domain="$(env_value MAGNET_DOMAIN)"
+    validate_domain "$env_domain"
+    [ -z "$domain" ] || [ "$domain" = "$env_domain" ] || die "--domain '$domain' is not the MAGNET_DOMAIN of $ENV_FILE ('$env_domain')"
+    render_realm "$env_domain"
+    verify_install "$env_domain"
+    say "rendered $REALM_OUT for $env_domain"
+    exit 0
+  fi
 
   if [ "$verify_only" = 1 ]; then
     [ -z "$domain" ] || validate_domain "$domain"

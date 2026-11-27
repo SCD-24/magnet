@@ -47,8 +47,23 @@ the restore only. Pass the sha256 you recorded when the backup was made (see bel
 
 ```sh
 deploy/backup/restore.sh --identity magnet-backup-key.txt --sha256 <hash> /path/to/magnet-backup-<stamp>.tar.age
-docker compose up -d
+deploy/install.sh --render-realm
+docker compose --env-file .env --env-file deploy/compose/production.env \
+  -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
 ```
+
+Start the stack with the command above (the one `deploy/install.sh` uses), not with a bare `docker compose up -d`.
+A bare `up` starts without `production.env` and without the proxy overlay: no TLS proxy, development settings, and none
+of the guards below. `deploy/install.sh --render-realm` is needed because a backup does not hold `deploy/rendered/`
+(the realm file the overlay mounts); it re-renders it from the `MAGNET_DOMAIN` of the restored `.env` and changes
+nothing else. A Compose install that never used the bundled proxy starts with its own command instead.
+
+**Sign-up after a restore.** Keycloak imports the realm file only once, so a restored Postgres volume keeps whatever
+the backup had. A backup from before sign-up was closed (or from an install where someone opened it) would reopen
+sign-up behind the proxy. The overlay's one-shot `signup-guard` asks the running Keycloak (the live `magnet` and `master`
+realms, not the file) and the proxy does not start while `registrationAllowed` is true or cannot be read. If that
+happens: `ssh -L 8080:127.0.0.1:8080 <server>`, open `http://localhost:8080`, realm `magnet`, Realm settings, Login, turn
+User registration off, then run the start command again. `docker compose logs signup-guard` says which realm was open.
 
 Restore decrypts into pipes, so no plaintext copy of the archive is written. It copies the (still encrypted)
 backup to a private temporary directory next to it first, so the file cannot change between the checks and the
@@ -90,6 +105,8 @@ backup, so a crafted one can plant its own secrets and data. The checksum is wha
 - The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
   another one. A missing volume stops the backup before anything is stopped.
 - A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it.
+- The `signup-guard` check covers sign-up only. A restored realm can differ in other ways (redirect URIs, web origins, users
+  added by someone else); `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
 - Not covered here (later slices of #1020): `update.sh` taking a backup first, backup rotation, install-time key
   setup, and a restore test on a real Docker host.
 

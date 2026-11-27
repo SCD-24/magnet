@@ -10,6 +10,7 @@
 #   2  missing admin credentials or a bad argument
 #   3  the realm is stricter than the script's values; nothing was changed
 #   4  the current realm values could not be read; nothing was changed
+#   5  (--check-signup-only) a realm has sign-up open; nothing was changed
 # If all attempts end in exit 1, this exits 1. It exits 0 only when the script exited 0.
 #
 # A wrong admin password most likely also exits 1 and is retried like "not ready": a bad credential

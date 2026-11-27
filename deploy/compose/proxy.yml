@@ -32,6 +32,8 @@ services:
     depends_on:
       proxy-guard:
         condition: service_completed_successfully
+      signup-guard:
+        condition: service_completed_successfully
       web-app:
         condition: service_started
       platform-api:
@@ -53,6 +55,30 @@ services:
     volumes:
       - ./deploy/proxy/proxy-guard.sh:/proxy-guard/check.sh:ro
       - ${MAGNET_REALM_DIR:?run deploy/install.sh --domain <name> first (it renders the realm)}:/realm:ro
+    restart: 'no'
+
+  # One-shot gate on the LIVE realms (#1020, S5): the proxy does not start while the `magnet` or `master` realm
+  # in Keycloak's database has sign-up open. proxy-guard only reads the realm FILE, and Keycloak imports it once,
+  # so a database restored from an older backup (or an older install) keeps whatever it had. Exit 5 = sign-up
+  # open (final, not retried), 4 = cannot read it, 1 after the retry window = Keycloak never came up. The
+  # stack stays up without the proxy, and Keycloak's loopback port lets the operator close sign-up (see
+  # deploy/proxy/README.md, "After a restore"). Same script, wrapper and CA as keycloak-realm-security.
+  signup-guard:
+    image: quay.io/keycloak/keycloak:26.8.2
+    entrypoint: ['/bin/sh', '/upgrade/apply-realm-security-retry.sh', '--check-signup-only']
+    volumes:
+      - ./infra/keycloak-upgrade:/upgrade:ro
+      - ${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak/ca.crt:/keycloak-ca/ca.crt:ro
+    depends_on:
+      keycloak:
+        condition: service_started
+      tls-init:
+        condition: service_completed_successfully
+    environment:
+      KC_URL: https://keycloak:8443
+      KC_CA_FILE: /keycloak-ca/ca.crt
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?set in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
     restart: 'no'
 
   # Keycloak sits behind the proxy (D3): read X-Forwarded-For, -Proto and -Host. Without it every client

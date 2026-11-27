@@ -56,11 +56,16 @@ Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT 
    one-shot `proxy-guard` service re-checks the realm file the proxy's Keycloak will import, and the proxy
    `depends_on` it, so the proxy does not start with sign-up open, a wildcard redirect or another post-logout
    URI. Keycloak `depends_on` it too, so a bad realm file is never imported (the import happens only once).
+   A second one-shot, `signup-guard`, checks the **live** realms (`magnet` and `master`) through Keycloak's admin
+   API and the proxy `depends_on` it too: a database restored from an older backup keeps its old sign-up setting
+   (the file is not read again), and `proxy-guard` cannot see that. Exit 5 means sign-up is open, 4 that it could not be
+   read. See "After a restore" in `deploy/backup/README.md`. It runs the same script as `keycloak-realm-security`
+   with `--check-signup-only` and changes nothing.
 6. `docker compose ... up -d --build`.
 
 The installer is for a new server. It refuses a host that has Magnet volumes, and refuses to run when `.env`
-exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database: on an existing
-install sign-up stays whatever the database says (close it in the admin console).
+exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database; `signup-guard` checks
+the database for sign-up only, and the proxy stays down until it is closed (admin console through the SSH tunnel).
 
 ### Changing the domain later
 

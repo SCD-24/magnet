@@ -225,6 +225,27 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
   });
 
+  test('the restore message gives the installer start command, not a bare `docker compose up -d` (#1020 S5)', () => {
+    const src = makeInstall(base, 'msg-src');
+    seed(src);
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    const file = backupIn(out);
+    const r = sh(makeInstall(base, 'msg-dst'), 'restore.sh', [
+      '--identity',
+      identity,
+      '--sha256',
+      sha256(file),
+      file,
+    ]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /deploy\/install\.sh --render-realm/);
+    assert.match(r.stdout, /--env-file \.env --env-file deploy\/compose\/production\.env/);
+    assert.match(r.stdout, /-f docker-compose\.yml -f deploy\/compose\/proxy\.yml up -d --build/);
+    assert.match(r.stdout, /signup-guard/);
+    assert.doesNotMatch(r.stdout, /Start the stack with: docker compose up -d\n/);
+  });
+
   test('restore fails with the wrong key and leaves the target untouched', () => {
     const src = makeInstall(base, 'wrongkey-src');
     seed(src);

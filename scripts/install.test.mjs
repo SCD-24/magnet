@@ -224,6 +224,43 @@ describe('install.sh --render-only', () => {
   });
 });
 
+describe('install.sh --render-realm (after a restore, #1020 S5)', () => {
+  test('re-renders the realm from the MAGNET_DOMAIN of an existing .env and passes the gate', () => {
+    const d = makeRepo();
+    assert.equal(install(d, '--render-only', '--domain', DOMAIN).status, 0);
+    const env = readFileSync(join(d, '.env'), 'utf8');
+    rmSync(join(d, 'deploy/rendered'), { recursive: true }); // backups do not hold it
+    const r = install(d, '--render-realm');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`rendered .* for `));
+    assert.equal(install(d, '--verify').status, 0);
+    assert.equal(readFileSync(join(d, '.env'), 'utf8'), env, '.env is not touched');
+  });
+
+  test('refuses without an .env, with another domain, and with --verify or --render-only', () => {
+    const none = install(makeRepo(), '--render-realm');
+    assert.notEqual(none.status, 0);
+    assert.match(none.stderr, /needs the \.env/);
+    const d = makeRepo();
+    install(d, '--render-only', '--domain', DOMAIN);
+    const other = install(d, '--render-realm', '--domain', 'other.example.com');
+    assert.notEqual(other.status, 0);
+    assert.match(other.stderr, /not the MAGNET_DOMAIN/);
+    assert.notEqual(install(d, '--render-realm', '--verify').status, 0);
+    assert.notEqual(install(d, '--render-realm', '--render-only').status, 0);
+  });
+
+  test('refuses a restored .env with a bad domain', () => {
+    const d = makeRepo();
+    install(d, '--render-only', '--domain', DOMAIN);
+    const p = join(d, '.env');
+    writeFileSync(p, readFileSync(p, 'utf8').replace(`MAGNET_DOMAIN=`, 'MAGNET_DOMAIN=*.evil'), {
+      mode: 0o600,
+    });
+    assert.notEqual(install(d, '--render-realm').status, 0);
+  });
+});
+
 describe('install.sh --verify (the gate)', () => {
   const fresh = () => {
     const dir = makeRepo();

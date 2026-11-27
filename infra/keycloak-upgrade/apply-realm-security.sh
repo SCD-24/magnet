@@ -31,6 +31,11 @@
 #     < infra/keycloak-upgrade/apply-realm-security.sh
 # Add `-- --force` after `sh -s` (or `KC_ALLOW_WEAKER=1` to env/-e) to override the check.
 #
+# --check-signup-only (#1020, S5) changes nothing: it reads every realm and exits 5 when one has
+# registrationAllowed other than false (open sign-up). The proxy overlay runs it as `signup-guard` and the
+# proxy waits for it: proxy-guard checks the realm FILE, but Keycloak imports it only once, so a database
+# restored from an older backup keeps whatever sign-up setting it had. Exit 4 if the value cannot be read.
+#
 # TLS (#919, #933): with an https KC_URL, kcadm checks the server certificate against Java's default truststore.
 # A certificate from a private CA (the chart's keycloakTls, the Compose dev CA) needs KC_CA_FILE: the PEM file of
 # the CA (or the self-signed certificate). The script imports it into a throw-away PKCS12 truststore with keytool
@@ -46,14 +51,16 @@ set -eu
 
 # Only 1 or true force; KC_ALLOW_WEAKER=0, false, no or anything else leaves the check on.
 FORCE=""
+CHECK_SIGNUP_ONLY=""
 case "${KC_ALLOW_WEAKER:-}" in
   1 | true) FORCE=1 ;;
 esac
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
+    --check-signup-only) CHECK_SIGNUP_ONLY=1 ;;
     *)
-      echo "usage: apply-realm-security.sh [--force]" >&2
+      echo "usage: apply-realm-security.sh [--force | --check-signup-only]" >&2
       exit 2
       ;;
   esac
@@ -206,6 +213,32 @@ weakens() {
     *) return 1 ;;
   esac
 }
+
+# --check-signup-only: a read-only gate on the LIVE realms. Anything but an explicit false counts as open
+# (fail closed); an unreadable answer is exit 4, like the lockout read below.
+if [ -n "$CHECK_SIGNUP_ONLY" ]; then
+  OPEN=""
+  SEEN=""
+  for REALM in $REALMS; do
+    case " $SEEN " in *" $REALM "*) continue ;; esac
+    SEEN="${SEEN:+$SEEN }$REALM"
+    CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields registrationAllowed)"
+    case "$(current_value registrationAllowed)" in
+      false) ;;
+      true) OPEN="${OPEN:+$OPEN }$REALM" ;;
+      *)
+        echo "cannot read registrationAllowed of realm \"$REALM\"; nothing changed" >&2
+        exit 4
+        ;;
+    esac
+  done
+  if [ -n "$OPEN" ]; then
+    echo "sign-up is open in realm(s) \"$OPEN\" (registrationAllowed is true). This happens when the database comes from an older backup or install: Keycloak imports the realm file only once. Close it (admin console through an SSH tunnel, Realm settings > Login > User registration off), then run the start command again. Nothing was changed." >&2
+    exit 5
+  fi
+  echo "sign-up is closed in realm(s) \"$SEEN\""
+  exit 0
+fi
 
 # Read the current values before changing anything.
 FIELDS=""
