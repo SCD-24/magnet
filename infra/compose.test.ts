@@ -715,6 +715,10 @@ describe('docker-compose.yml', () => {
     const env = Object.fromEntries(envEntries(init));
     expect(env.VAULT_ADDR).toBe('https://vault:8210');
     expect(env.VAULT_CACERT).toBe('/vault/tls/ca.crt');
+    // The server container's own auto-unseal (entrypoint.sh) uses the TLS listener too.
+    const server = Object.fromEntries(envEntries(services.vault as Service));
+    expect(server.VAULT_ADDR).toBe('https://127.0.0.1:8210');
+    expect(server.VAULT_CACERT).toBe('/vault/tls/ca.crt');
     // Never switch verification off on the way.
     expect(composeText).not.toMatch(/VAULT_SKIP_VERIFY/);
   });

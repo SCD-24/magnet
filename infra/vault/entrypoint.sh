@@ -7,7 +7,10 @@
 # Until the key file exists (first boot) the server just stays sealed and waits for vault-init.
 set -u
 
-export VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
+# The in-container unseal talks to the TLS listener (#819), like the healthcheck: the dev CA from
+# tls-init signed the cert for 127.0.0.1, so nothing crosses a plain-HTTP port any more.
+export VAULT_ADDR="${VAULT_ADDR:-https://127.0.0.1:8210}"
+export VAULT_CACERT="${VAULT_CACERT:-/vault/tls/ca.crt}"
 config="${VAULT_CONFIG:-/vault/config/config.hcl}"
 key_file="${VAULT_UNSEAL_KEY_FILE:-/vault/init/unseal-key}"
 interval="${VAULT_UNSEAL_INTERVAL:-2}"

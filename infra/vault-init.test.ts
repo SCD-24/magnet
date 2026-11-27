@@ -39,6 +39,7 @@ const ALL_TOKENS = [DEV_TOKEN, ...SERVICE_TOKENS.map(([, id]) => id)];
 const FAKE_VAULT = `#!/bin/sh
 d="$FAKE_VAULT_DIR"
 echo "$*" >> "$d/calls.log"
+[ -n "\${FAKE_VAULT_ENV_LOG:-}" ] && echo "$1 $VAULT_ADDR $VAULT_CACERT" >> "$FAKE_VAULT_ENV_LOG"
 [ -f "$d/unreachable" ] && [ "$1" = status ] && exit 1
 case "$1" in
   status)
@@ -735,6 +736,22 @@ describe('infra/vault/entrypoint.sh', () => {
     expect(res.status, res.stderr).toBe(0);
     expect(existsSync(join(state, 'unsealed'))).toBe(true);
     expect(calls().some((c) => c.startsWith('server'))).toBe(true);
+  });
+
+  it('talks to the TLS listener 8210 with the dev CA, not plain 8200 (#819)', () => {
+    writeFileSync(join(state, 'initialized'), '');
+    mkdirSync(initDir);
+    writeFileSync(join(initDir, 'unseal-key'), `${KEY}\n`);
+    const log = join(work, 'env.log');
+    const res = entry({ FAKE_VAULT_ENV_LOG: log, VAULT_ADDR: '', VAULT_CACERT: '' });
+    expect(res.status, res.stderr).toBe(0);
+    // An empty value falls back to the default, like an unset one.
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines.some((l) => l.startsWith('operator '))).toBe(true);
+    for (const l of lines) {
+      expect(l.split(' ').slice(1)).toEqual(['https://127.0.0.1:8210', '/vault/tls/ca.crt']);
+    }
+    expect(read('./vault/entrypoint.sh')).not.toContain('8200');
   });
 
   it('leaves Vault sealed on first boot, before vault-init has stored a key', () => {
