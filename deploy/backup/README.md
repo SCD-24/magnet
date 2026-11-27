@@ -171,6 +171,9 @@ same way it refuses `proxy-data`: restore with the `restore.sh` of the release t
 deploy/update.sh --ref v1.2.3 --out /srv/magnet-backups --recipient age1...
 ```
 
+Put `--out` **outside the repository** (as above, not under the checkout): the lock file, `update.log` or a backup
+inside it makes the git tree dirty, and the next update refuses to run.
+
 It checks that the git tree is clean, that `install.sh --verify` passes, that `MAGNET_IMAGE_TAG` is a pinned tag (or
 `--build-from-checkout` is given) and that `--ref` is a tag or commit that fast-forwards `HEAD`. Then it **takes an
 encrypted backup first and stops if that fails** (there is no way to skip it), prints the backup path and sha256 and
@@ -178,7 +181,8 @@ records both, and the commit before the update, in `OUT/update.log` (mode 600; i
 `git merge --ff-only`, recreate `vault` first when `infra/vault/config.hcl` or `entrypoint.sh` changed, pull and build,
 and `up -d --build` with the installer's flags. It reports the exit codes of `migrate`, `vault-init` and `signup-guard`:
 exit 0 is an update, exit 5 means the proxy is held back because live sign-up is open (close it as described above;
-not retried), exit 1 is a failure with the rollback command printed.
+not retried; it is reported as 5 only when `up`'s own failure is just that held-back proxy, that is, the other
+services are running), exit 1 is a failure with the rollback command printed.
 
 It never writes `.env`, never re-renders the realm, never touches a volume, never unseals Vault and never runs
 migrations itself (the `migrate` service does; migrations only go forward, so the backup is the way back).

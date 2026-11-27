@@ -31,7 +31,9 @@
 #
 # Options:
 #   --ref REF               the release to update to: a tag, or a commit (7-40 hex digits). Not a branch.
-#   --out DIR               directory for backups and update.log (mode 700). Required.
+#   --out DIR               directory for backups and update.log (mode 700). Required. Put it OUTSIDE the
+#                           repository: the lock file, update.log or a backup inside it make the git tree dirty,
+#                           and the next update refuses to run.
 #   --recipient KEY         age public key for the backup; repeatable. MAGNET_BACKUP_RECIPIENT also works.
 #   --recipient-file FILE   age recipients file; repeatable.
 #   --skip-vm-image         pass to backup.sh: leave out .agent-vm-image.
@@ -73,19 +75,50 @@ env_value() { grep -E "^$1=" "$ROOT/.env" | tail -n 1 | cut -d= -f2- || true; }
 
 dirty() { [ -n "$(git -C "$ROOT" status --porcelain)" ]; }
 
-# "exited <code>" of a one-shot, waiting for it to finish. Prints: a number, missing or timeout.
+# Start of the `up` phase (UTC, to the second). Set by do_update after the backup, which stops and starts the
+# stack itself.
+RUN_START=
+
+now_utc() { date -u +%Y-%m-%dT%H:%M:%S; }
+
+# "exited <code>" of a one-shot, waiting for it to finish. $2 is the exit code of `up`. Prints: a number, missing
+# (no container), stale or timeout. When `up` failed, a container last started before RUN_START is left over from
+# an earlier run (for example the build failed and `up` started nothing): its exit code says nothing about this
+# run, so it counts as stale and is not waited for. When `up` succeeded the one-shot was part of it and its exit
+# code is read whichever container it is.
 oneshot_exit() {
-  local svc="$1" id st waited=0
+  local svc="$1" up_rc="${2:-0}" id st state code started waited=0 seen fresh
   while :; do
-    id="$(compose ps -a -q "$svc" 2>/dev/null | head -n 1 || true)"
-    if [ -z "$id" ]; then echo missing; return; fi
-    st="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$id" 2>/dev/null || true)"
-    case "$st" in
-      "exited "* | "dead "*) echo "${st#* }"; return ;;
-    esac
+    seen=0 fresh=0
+    while IFS= read -r id; do
+      [ -n "$id" ] || continue
+      seen=1
+      st="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}} {{.State.StartedAt}}' "$id" 2>/dev/null || true)"
+      read -r state code started <<<"$st"
+      started="$(printf '%s' "${started:0:19}" | tr -dc 0-9)"
+      if [ "$up_rc" != 0 ]; then
+        [ -n "$started" ] && [ "$started" -ge "$(printf '%s' "$RUN_START" | tr -dc 0-9)" ] || continue
+      fi
+      fresh=1
+      case "$state" in
+        exited | dead) echo "$code"; return ;;
+      esac
+    done < <(compose ps -a -q "$svc" 2>/dev/null || true)
+    if [ "$seen" = 0 ]; then echo missing; return; fi
+    if [ "$fresh" = 0 ]; then echo stale; return; fi
     [ "$waited" -lt "$WAIT_S" ] || { echo timeout; return; }
     sleep "$POLL_S"
     waited=$((waited + POLL_S))
+  done
+}
+
+# True when every long-running service the proxy waits for is running.
+others_running() {
+  local svc id
+  for svc in keycloak web-app platform-api event-ingestion; do
+    id="$(compose ps -q "$svc" 2>/dev/null | head -n 1 || true)"
+    [ -n "$id" ] || return 1
+    [ "$(docker inspect --format '{{.State.Running}}' "$id" 2>/dev/null || true)" = true ] || return 1
   done
 }
 
@@ -128,18 +161,24 @@ tag_state() {
 # Prints nothing and returns 0 on success, 5 when the proxy is held back, 1 on failure.
 check_started() {
   local up_rc="$1" mig vi sg
-  mig="$(oneshot_exit migrate)"
-  vi="$(oneshot_exit vault-init)"
-  sg="$(oneshot_exit signup-guard)"
+  mig="$(oneshot_exit migrate "$up_rc")"
+  vi="$(oneshot_exit vault-init "$up_rc")"
+  sg="$(oneshot_exit signup-guard "$up_rc")"
   log_rec "check migrate=$mig vault-init=$vi signup-guard=$sg up=$up_rc"
   say "migrate exit: $mig, vault-init exit: $vi, signup-guard exit: $sg, docker compose up exit: $up_rc"
   if [ "$mig" != 0 ]; then echo "update: the database migration did not complete (migrate: $mig). Services that need it are not running." >&2; return 1; fi
   if [ "$vi" != 0 ]; then echo "update: vault-init did not complete (exit $vi): model-gateway, oauth-broker and egress-proxy cannot start. Read the vault-init container log yourself to see why (this script does not print or save it)." >&2; return 1; fi
   if [ "$sg" = 5 ]; then
+    # `up` exits non-zero in this case too (the proxy depends on signup-guard). That is only the held-back proxy
+    # when the rest of the stack is running; otherwise it is a failed start and must not look like one.
+    if [ "$up_rc" != 0 ] && ! others_running; then
+      echo "update: signup-guard exited 5, but docker compose up failed (exit $up_rc) and keycloak, web-app, platform-api and event-ingestion are not all running: this is a failed start, not only a held-back proxy." >&2
+      return 1
+    fi
     echo "update: PROXY HELD BACK: live sign-up (or the magnet-web redirects) is not closed in Keycloak, so the proxy did not start. Not retried. Close it as described in deploy/proxy/README.md ('After a restore'), then start the stack again with the installer's command." >&2
     return 5
   fi
-  if [ "$sg" != 0 ]; then echo "update: signup-guard did not pass (exit $sg), so the proxy is not up." >&2; return 1; fi
+  if [ "$sg" != 0 ]; then echo "update: signup-guard did not pass (exit $sg; stale or missing means it did not run in this update), so the proxy is not up." >&2; return 1; fi
   if [ "$up_rc" != 0 ]; then echo "update: docker compose up failed (exit $up_rc)" >&2; return 1; fi
   return 0
 }
@@ -195,9 +234,8 @@ do_update() {
   LOG="$out/update.log"
   [ -e "$LOG" ] || : >"$LOG"
   chmod 600 "$LOG"
-  if [ "$mode" = unpinned ]; then
-    say "images: built from this checkout at $new (not signed, not pinned by digest; there is no release signature to check yet)"
-  fi
+  # The Magnet images are built from the checkout in both modes, so the notice is always true.
+  say "images: built from this checkout at $new (not signed, not pinned by digest; there is no release signature to check yet)"
   say "backing up first (the stack is stopped for a moment)"
   local -a vm=()
   [ "$skip_vm" = 1 ] && vm=(--skip-vm-image)
@@ -239,6 +277,7 @@ do_update() {
 
   # 6 and 7. Start, check, verify.
   local rc=0 up_rc=0
+  RUN_START="$(now_utc)"
   start_stack || up_rc=$?
   if [ "$up_rc" = 11 ]; then fail_update "docker compose pull failed; nothing was started" "$out"; fi
   check_started "$up_rc" || rc=$?
@@ -309,6 +348,7 @@ do_rollback() {
   bash "$ROOT/deploy/install.sh" --render-realm || die "install.sh --render-realm failed after the restore (nothing was started)"
   local mode rc=0 up_rc=0
   mode="$(tag_state)"
+  RUN_START="$(now_utc)"
   start_stack || up_rc=$?
   [ "$up_rc" != 11 ] || { log_rec "rollback failed step=pull"; die "docker compose pull failed; the data is restored but nothing is started"; }
   check_started "$up_rc" || rc=$?

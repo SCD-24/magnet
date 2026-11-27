@@ -332,6 +332,14 @@ suite('deploy/update.sh', () => {
     assert.match(r.stdout, /built from this checkout.*not signed/);
   });
 
+  test('prints the "built from this checkout, not signed" notice for a pinned tag too', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), { MAGNET_IMAGE_TAG: 'v1.0.0' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /images: built from this checkout.*not signed/);
+  });
+
   test('recreates vault first and waits for it when its config changed', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0', { vault: true });
@@ -387,6 +395,58 @@ suite('deploy/update.sh', () => {
     assert.equal(head(inst), v2);
     assert.equal(calls(inst).filter((c) => /^compose up/.test(c)).length, 1, 'up ran once');
     assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /result proxy-held-back/);
+  });
+
+  test('signup-guard exit 5 with a failed up is a held-back proxy only while the other services run', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_EXIT_SIGNUP_GUARD: '5',
+      FAKE_DOCKER_UP_RC: '1',
+    });
+    assert.equal(r.status, 5, r.stdout + r.stderr);
+    assert.match(r.stderr, /PROXY HELD BACK/);
+  });
+
+  test('signup-guard exit 5 with a failed up and a service not running is a failure, not exit 5', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_EXIT_SIGNUP_GUARD: '5',
+      FAKE_DOCKER_UP_RC: '1',
+      FAKE_DOCKER_DOWN: 'platform-api',
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stderr, /PROXY HELD BACK/);
+    assert.match(r.stderr, /failed start, not only a held-back proxy/);
+    assert.match(r.stderr, /FAILED/);
+    assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /result failed/);
+  });
+
+  test('ignores the exit code of a one-shot container left over from an earlier run when up failed', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    // The build failed: `up` started nothing, and the old signup-guard container still says "exited 5".
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_EXIT_SIGNUP_GUARD: '5',
+      FAKE_DOCKER_UP_RC: '1',
+      FAKE_DOCKER_STALE: 'signup-guard',
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stderr, /PROXY HELD BACK/);
+    assert.match(r.stderr, /signup-guard did not pass \(exit stale/);
+    assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /signup-guard=stale/);
+  });
+
+  test('a stale migrate container does not pass for a finished migration when up failed', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_UP_RC: '1',
+      FAKE_DOCKER_STALE: 'migrate vault-init signup-guard',
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /migration did not complete \(migrate: stale\)/);
   });
 
   test('puts the checkout back and prints no secret when compose cannot read its config', () => {

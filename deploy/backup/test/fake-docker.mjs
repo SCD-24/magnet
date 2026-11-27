@@ -40,14 +40,22 @@ if (args[0] === 'volume') {
 // Update and rollback (deploy/update.sh). Behaviour comes from the environment:
 // FAKE_DOCKER_EXIT_<SERVICE> (dashes as underscores, upper case) is the exit code of a one-shot (default 0),
 // FAKE_DOCKER_PULL_RC, FAKE_DOCKER_UP_RC, FAKE_DOCKER_CONFIG_RC (a failing `config` prints a secret on stderr),
-// FAKE_DOCKER_VAULT_HEALTH (default healthy). `up` records the git HEAD of its working directory in up-heads.log.
+// FAKE_DOCKER_VAULT_HEALTH (default healthy), FAKE_DOCKER_STALE (space-separated one-shots whose container was last
+// started in 2000, as a leftover of an earlier run), FAKE_DOCKER_DOWN (space-separated services that are not
+// running). `up` records the git HEAD of its working directory in up-heads.log.
 if (args[0] === 'inspect') {
   const svc = args[args.length - 1].replace(/^id-/, '');
+  const words = (name) => (process.env[name] ?? '').split(/\s+/).filter(Boolean);
   if (args.join(' ').includes('Health.Status')) {
     console.log(process.env.FAKE_DOCKER_VAULT_HEALTH ?? 'healthy');
+  } else if (args.join(' ').includes('State.Running')) {
+    console.log(!words('FAKE_DOCKER_DOWN').includes(svc));
   } else {
     const code = process.env[`FAKE_DOCKER_EXIT_${svc.toUpperCase().replace(/-/g, '_')}`] ?? '0';
-    console.log(`exited ${code}`);
+    const started = words('FAKE_DOCKER_STALE').includes(svc)
+      ? '2000-01-01T00:00:00.000000000Z'
+      : new Date().toISOString().replace(/\.\d+Z$/, '.000000000Z');
+    console.log(`exited ${code} ${started}`);
   }
   process.exit(0);
 }
@@ -89,9 +97,11 @@ if (
   args[0] === 'compose' &&
   args[1] === 'ps' &&
   args.includes('-q') &&
-  args[args.length - 1] === 'vault'
+  ['vault', 'keycloak', 'web-app', 'platform-api', 'event-ingestion'].includes(
+    args[args.length - 1],
+  )
 ) {
-  console.log('id-vault');
+  console.log('id-' + args[args.length - 1]);
   process.exit(0);
 }
 
