@@ -723,11 +723,9 @@ describe('docker-compose.yml', () => {
     expect(composeText).not.toMatch(/VAULT_SKIP_VERIFY/);
   });
 
-  it('publishes Vault TLS 8210 on the bind address for dev:all, still beside 8200 until its removal (#819)', () => {
+  it('publishes only Vault TLS 8210 on the bind address; the plain 8200 is not published (#819)', () => {
     const ports = (services.vault as Service & { ports?: string[] }).ports ?? [];
-    expect(ports).toContain('${MAGNET_BIND_ADDR:-127.0.0.1}:8210:8210');
-    // Slice 3 of #819 removes 8200; until then it stays loopback-bound like every other port.
-    expect(ports).toContain('${MAGNET_BIND_ADDR:-127.0.0.1}:8200:8200');
+    expect(ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:8210:8210']);
   });
 
   it('model-gateway, oauth-broker and egress-proxy reach Vault over TLS and trust only the dev CA (#819)', () => {
@@ -742,8 +740,7 @@ describe('docker-compose.yml', () => {
         'service_completed_successfully',
       );
     }
-    // No Compose service talks plain HTTP to Vault any more (the 8200 listener stays for the
-    // tofu smoke; `pnpm dev:all` uses 8210).
+    // No Compose service talks plain HTTP to Vault any more (the 8200 listener is gone).
     expect(generatedText).not.toMatch(/http:\/\/vault:8200/);
     expect(generatedText).not.toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
   });

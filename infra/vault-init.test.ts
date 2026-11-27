@@ -1023,10 +1023,14 @@ describe('vault scripts and config', () => {
     }
   });
 
-  it('config.hcl uses persistent file storage and listens on 8200', () => {
+  it('config.hcl uses persistent file storage and has one TLS-only listener on 8210, no plain 8200 (#819)', () => {
     const conf = read('./vault/config.hcl');
     expect(conf).toMatch(/storage "file" \{\s*path = "\/vault\/file"/);
-    expect(conf).toContain('0.0.0.0:8200');
+    expect(conf.match(/^listener "tcp"/gm)).toHaveLength(1);
+    expect(conf).toContain('0.0.0.0:8210');
+    expect(conf).not.toMatch(/tls_disable/);
+    expect(conf).toContain('api_addr = "https://vault:8210"');
+    expect(conf).not.toMatch(/^[^#\n]*8200/m);
   });
 
   // Vault 2.x answers 403 on sys/generate-root without a token unless the config allows it (checked on

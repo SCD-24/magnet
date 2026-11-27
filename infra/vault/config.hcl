@@ -3,13 +3,12 @@
 # File storage on the `vault-data` volume keeps secrets (e.g. users' provider API keys) across
 # `docker compose down`/`up` and host restarts. Only `down -v` wipes them.
 # The server runs as the non-root `vault` user; /vault/file is chowned to it by `vault-volume-init`.
-# Two listeners (#819): 8210 serves TLS with a cert from the dev CA (issued by tls-init, mounted at
-# /vault/tls) and is what every Compose service and one-shot uses, and what `pnpm dev:all` uses on the
-# host-published port. 8200 stays plain HTTP only for the tofu smoke and goes away with it.
-# (8210, not 8201: 8201 is Vault's default cluster port for the 8200 listener.)
+# One listener (#819): 8210 serves TLS with a cert from the dev CA (issued by tls-init, mounted at
+# /vault/tls). It is what every Compose service and one-shot uses, and what `pnpm dev:all` uses on the
+# host-published port. There is no plain-HTTP listener (the former 8200 is gone).
 ui = true
 disable_mlock = true
-api_addr = "http://vault:8200"
+api_addr = "https://vault:8210"
 
 # Vault 2.x answers 403 on sys/generate-root and sys/rekey unless the caller sends a token, or the
 # endpoint is listed here. vault-init makes its short-lived root token from the unseal key with
@@ -24,11 +23,6 @@ max_lease_ttl = "87600h"
 
 storage "file" {
   path = "/vault/file"
-}
-
-listener "tcp" {
-  address     = "0.0.0.0:8200"
-  tls_disable = 1
 }
 
 listener "tcp" {

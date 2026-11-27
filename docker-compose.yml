@@ -294,8 +294,8 @@ services:
     # dev-CA cert from tls-init (vault-volume-init hands it to this user); the healthcheck,
     # vault-init and the three Vault clients (model-gateway, oauth-broker, egress-proxy) use it.
     # The in-container auto-unseal (entrypoint.sh) uses 8210 too. 8210 is also published, so
-    # `pnpm dev:all` reaches Vault over TLS (it trusts the dev CA in the TLS dir). Plain 8200 stays
-    # published only until the last slice of #819 removes that listener.
+    # `pnpm dev:all` reaches Vault over TLS (it trusts the dev CA in the TLS dir). There is no
+    # plain-HTTP listener and nothing publishes 8200 any more (#819).
     user: 'vault:vault'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     depends_on:
@@ -307,7 +307,6 @@ services:
       VAULT_ADDR: https://127.0.0.1:8210
       VAULT_CACERT: /vault/tls/ca.crt
     ports:
-      - '${MAGNET_BIND_ADDR:-127.0.0.1}:8200:8200'
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:8210:8210'
     volumes:
       - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
