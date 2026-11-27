@@ -1,6 +1,6 @@
 # License key: set it and keep it out of logs
 
-For the person who runs a Magnet server. It covers how to give the server its license key (#977), which source wins, and how a pasted key can end up in Postgres server logs and which settings stop that.
+For the person who runs a Magnet server. It covers how to give the server its license key (#977), what is in a key, which source wins, and how a pasted key can end up in Postgres server logs and which settings stop that.
 
 A missing, expired or invalid key never stops the server and never blocks access to data. With no key the server runs a 30-day trial from its first start, then reports itself as unregistered. The key is checked on your server and nothing is sent.
 
@@ -20,6 +20,32 @@ There are two ways. Use one.
 - A key saved in Settings earlier stays in the database but is not used. There is no remove button in this version. Empty `MAGNET_LICENSE_KEY` and restart to use the saved key again.
 
 To change an environment key, change the setting and restart. The browser cannot override it.
+
+## Key format
+
+A license key is one line of text: a compact JWS, three parts joined by dots (`header.payload.signature`, each Base64url). Emails and env files may wrap it or add a trailing newline: all whitespace is removed before the check. A key longer than 4096 characters after that is refused.
+
+The server checks it offline, with `jose`, against the public keys built into the release (`LICENSE_PUBLIC_KEYS` in `packages/service-kit/src/license.ts`). Nothing is sent and no key can be added by a header, a setting or the key itself.
+
+**Header.** `alg` is `EdDSA` (Ed25519) and `typ` is `magnet-license+jwt`. `kid` names the public key that signed it. A key whose header names or embeds another key (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64`) is refused.
+
+**Payload** (JSON, all seven claims required, no others are read):
+
+| Claim | Type | Meaning |
+| :-- | :-- | :-- |
+| `key_id` | string, 1 to 128 characters | Identifies this key. Withdrawn keys are listed by `key_id` in the release (`LICENSE_REVOKED_KEY_IDS`). |
+| `holder` | string, 1 to 200 characters | The organisation name the License page shows. |
+| `tier` | `free`, `evaluation` or `paid` | Which registration the key records. Every tier has every feature. |
+| `max_accounts` | positive integer or `null` | The account band. Recorded; the server does not enforce it. |
+| `issued_at` | integer, epoch seconds (UTC) | When the key was signed. |
+| `expires_at` | integer, epoch seconds (UTC), after `issued_at` | End of the term. |
+| `offline` | `true` or `false` | `true` is for a key that turns the usage report off. |
+
+**States.** Before `expires_at` the key is `valid`. For 30 days after it is `grace`, then `expired`. A key that is present but refused (bad signature, unknown `kid`, wrong header, missing or wrong claims, withdrawn `key_id`, too long, not a compact JWS) is `invalid`. With no key at all the server is in `trial` for 30 days from its first start, then `unregistered`. No state stops the server or blocks access to data.
+
+**Rotation.** A new release can carry a second public key under a new `kid`; keys signed with the old `kid` keep working until it is dropped from the release.
+
+Keys are signed by hand by the owner with a tool that is not in this repository. The signing private key is never in this repository, and the tests use a key pair made for each run.
 
 ## Where a pasted key is stored
 
