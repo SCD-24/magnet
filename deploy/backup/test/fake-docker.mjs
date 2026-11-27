@@ -39,7 +39,8 @@ if (args[0] === 'inspect') {
   }
   process.exit(0);
 }
-if (args[0] === 'compose' && args[1] === 'pull') process.exit(Number(process.env.FAKE_DOCKER_PULL_RC ?? 0));
+if (args[0] === 'compose' && args[1] === 'pull')
+  process.exit(Number(process.env.FAKE_DOCKER_PULL_RC ?? 0));
 if (args[0] === 'compose' && args[1] === 'up') {
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   appendFileSync(join(state, 'up-heads.log'), `${head}\n`);
@@ -48,7 +49,9 @@ if (args[0] === 'compose' && args[1] === 'up') {
 if (args[0] === 'compose' && args[1] === 'config') {
   const rc = Number(process.env.FAKE_DOCKER_CONFIG_RC ?? 0);
   if (rc !== 0) {
-    console.error('error while interpolating: required variable NEW_THING is missing a value: set in .env');
+    console.error(
+      'error while interpolating: required variable NEW_THING is missing a value: set in .env',
+    );
     console.error('TEMPORAL_PAYLOAD_KEY=CONFIG-ERROR-SECRET-MARKER-3c1d');
   }
   process.exit(rc);
@@ -57,7 +60,12 @@ if (args[0] === 'compose' && args[1] === 'ps' && args.includes('-q') && args.inc
   console.log(`id-${args[args.length - 1]}`);
   process.exit(0);
 }
-if (args[0] === 'compose' && args[1] === 'ps' && args.includes('-q') && args[args.length - 1] === 'vault') {
+if (
+  args[0] === 'compose' &&
+  args[1] === 'ps' &&
+  args.includes('-q') &&
+  args[args.length - 1] === 'vault'
+) {
   console.log('id-vault');
   process.exit(0);
 }
