@@ -107,7 +107,8 @@ cluster, Vault or Keycloak.**
   Reasoned from the files and the commit message, not run here. The commit message says it was checked on a Vault
   2.2.2 binary.
 - Anyone who can reach Vault's API can now start or cancel a `generate-root` attempt without a token. They cannot
-  finish one without the unseal key, but they can disturb `vault-init`. **Never publish Vault `8200`**; keep
+  finish one without the unseal key, but they can disturb `vault-init`. **Never publish Vault's port**
+  (this entry shipped when it was plain-HTTP `8200`; Compose now serves TLS on `8210` and publishes only that); keep
   `MAGNET_BIND_ADDR` on loopback.
 - A Vault image other than `hashicorp/vault:2.2.2` was not considered.
 
