@@ -56,6 +56,16 @@ Context: dict "root" $ "name" <service>.
 {{- end -}}
 
 {{/*
+Name of the ExternalSecret-created Secret holding a service's optional secretEnv entries (`optional: true`).
+Kept apart from the required one: External Secrets fails a whole ExternalSecret when one Vault property is
+missing, and an absent optional entry must not take DATABASE_URL and the others down with it.
+Context: dict "root" $ "name" <service>.
+*/}}
+{{- define "magnet.optionalEnvSecretName" -}}
+{{- include "magnet.releaseScopedName" (dict "root" .root "suffix" (printf "%s-env-optional" .name)) -}}
+{{- end -}}
+
+{{/*
 Image reference. Context: dict "root" $ "image" <image map> "name" <label for errors>.
 repository@digest when a digest is set, else repository:tag (tag, global.imageTag, appVersion).
 */}}
@@ -231,7 +241,12 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 - name: {{ $key }}
   valueFrom:
     secretKeyRef:
+      {{- if $ref.optional }}
+      name: {{ include "magnet.optionalEnvSecretName" (dict "root" $root "name" $name) }}
+      optional: true
+      {{- else }}
       name: {{ include "magnet.envSecretName" (dict "root" $root "name" $name) }}
+      {{- end }}
       key: {{ $key }}
 {{- end }}
 {{- end -}}

@@ -214,6 +214,16 @@ requires it; a rule without one would open the frontend to everything). Each `fr
 comma-separated, case-insensitive list of admin emails. The default is empty, which renders no variable and
 means no admins; installs that never set it keep booting.
 
+## License key
+
+`MAGNET_LICENSE_KEY` (#977) is read by platform-api from Vault `magnet/platform-api/license`, key `license_key`, through an
+`optional: true` `secretEnv` entry: the Deployment carries a `secretKeyRef`, never the key itself (so it is not in the pod
+spec or the Helm release Secret). `services.platform-api.env.MAGNET_LICENSE_KEY` is refused by the values schema. The entry
+is optional: without the Vault key the pod starts, and the instance runs in its 30-day trial, then `unregistered`. It is
+synced by its own ExternalSecret, `<release>-platform-api-env-optional`, so a missing entry cannot fail `DATABASE_URL` and
+the other secrets. To add a key: write it to Vault, then wait up to `secrets.refreshInterval` and restart platform-api (a
+`secretKeyRef` is read at pod start). Compose reads `MAGNET_LICENSE_KEY` from `.env`.
+
 ## Hook order
 
 1. Hook ExternalSecrets (weight -20)

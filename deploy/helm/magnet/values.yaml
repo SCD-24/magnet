@@ -191,7 +191,6 @@ services:
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: ''
-      MAGNET_LICENSE_KEY: ''
       NATIVE_DEVELOPMENT: 'true'
       OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: 'magnet-api'
@@ -207,6 +206,10 @@ services:
       DATABASE_URL:
         path: 'magnet/platform-api/db'
         key: 'database_url'
+      MAGNET_LICENSE_KEY:
+        path: 'magnet/platform-api/license'
+        key: 'license_key'
+        optional: true
       SHARED_FILES_S3_ACCESS_KEY:
         path: 'magnet/platform-api/s3'
         key: 'access_key'

@@ -150,6 +150,8 @@ for (const s of manifest.services) {
   if (!s.deploy?.kubernetes) continue;
   if (values.services?.[s.name]?.enabled === false) continue;
   for (const [env, ref] of Object.entries(s.secretEnv ?? {})) {
+    // Optional entries (the license key, #977) stay absent: a random value would be an invalid key.
+    if (ref.optional) continue;
     rows.push([ref.path, ref.key, env === 'DATABASE_URL' ? `dsn:${s.name}` : env === 'TEMPORAL_PAYLOAD_KEY' ? 'temporal-codec' : 'random']);
   }
   // mtls in the chart values covers both `mtls` and Helm-only `helmMtls` from the manifest.

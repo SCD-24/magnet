@@ -487,7 +487,10 @@ export function renderCompose(services) {
 function helmService(svc) {
   const secretEnv = Object.entries(svc.secretEnv ?? {})
     .sort(byKey)
-    .map(([name, ref]) => [name, { path: ref.path, key: ref.key }]);
+    .map(([name, ref]) => [
+      name,
+      { path: ref.path, key: ref.key, ...(ref.optional ? { optional: true } : {}) },
+    ]);
   return {
     enabled: true,
     kind: svc.kind,

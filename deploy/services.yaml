@@ -11,7 +11,10 @@
 #                default are listed with '' (Helm fills them per environment);
 #                Compose omits empty values so "all or none" checks do not trip.
 #   secretEnv    variable -> Vault KV v2 reference (path under the secrets mount,
-#                key inside the secret). Never put values here.
+#                key inside the secret). Never put values here. `optional: true` (Helm): the
+#                variable is read from a separate ExternalSecret and Secret (`<svc>-env-optional`)
+#                with an optional secretKeyRef, so a missing Vault entry leaves it unset and the
+#                container still starts. deploy/ci/seed-vault.sh does not seed optional entries.
 #   mtls         { prefix, mountPath }: PEM files <prefix>_TLS_CERT/KEY/BUNDLE are
 #                mounted under mountPath (the env entries name the file paths).
 #   helmMtls     Same shape as `mtls`, Helm only: the workload cert from Vault magnet/<svc>/tls.
@@ -109,10 +112,6 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
       MAGNET_ADMIN_EMAILS: ''
-      # Optional: license key (#977), a signed token checked offline; shown by GET /v1/me. Empty =
-      # no key (trial for 30 days from the first start, then unregistered). A bad key is never a
-      # startup error. Not in secretEnv: that would need a Vault entry for the stack to start.
-      MAGNET_LICENSE_KEY: ''
       # Fail-safe spend limits (micro-dollars, UTC day / month) for an agent with no saved budget row
       # and no user default; same values as agent-worker. 0 = no default for that period.
       AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
@@ -127,6 +126,14 @@ services:
       SHARED_FILES_S3_SECRET_KEY:
         path: magnet/platform-api/s3
         key: secret_key
+      # Optional license key (#977), a signed token checked offline; shown by GET /v1/me. Not set =
+      # no key (trial for 30 days from the first start, then unregistered). A bad key is never a
+      # startup error. Helm reads it from Vault, never from a plain env value; `optional` keeps
+      # the stack starting without a Vault entry (Compose: MAGNET_LICENSE_KEY in .env).
+      MAGNET_LICENSE_KEY:
+        path: magnet/platform-api/license
+        key: license_key
+        optional: true
     helmMtls:
       prefix: GUARD
       mountPath: /var/run/magnet/tls
