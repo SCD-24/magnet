@@ -274,8 +274,8 @@ Additive. Nothing is blocked in any state, and nothing is sent anywhere: the key
   Deleting the row would start the trial again; nothing in the product does that.
 - **`MAGNET_LICENSE_KEY` (optional).** Empty or unset = no key (trial, then `unregistered`). A key that does not
   verify is reported as `invalid` and never stops the start. Compose: set it in `.env` (listed in `.env.example`,
-  passed to `platform-api` only). Helm: `platform-api` env `MAGNET_LICENSE_KEY` in values (empty by default); it is a
-  plain environment value, so it appears in the Deployment spec (a Secret-based setting is not merged).
+  passed to `platform-api` only). Helm: read from Vault `magnet/platform-api/license`, key `license_key`, as an optional
+  secret; do not set it in the Helm values, where it would end up in git (the values schema refuses it).
 - Where it shows: `GET /v1/me` carries `license`; administrators see the state and details, everyone else only the
   `state`. The web app has a **Settings, License** page for administrators (#1049).
 - Deploy `platform-api` together with the migration. Rollback: `0245` has no down step; an older `platform-api`

@@ -10,7 +10,7 @@ There are two ways. Use one.
 
 | Way | How | Who can do it |
 | :-- | :-- | :-- |
-| Environment | Set `MAGNET_LICENSE_KEY` for platform-api (the `.env` file under Compose, the platform-api `env` in the Helm values) and restart platform-api. | Whoever controls the deploy config. |
+| Environment | Set `MAGNET_LICENSE_KEY` for platform-api (the `.env` file under Compose, Vault `magnet/platform-api/license`, key `license_key`, under Helm; do not put the key in Helm values) and restart platform-api. | Whoever controls the deploy config. |
 | Settings | Open **Settings**, then **License**, paste the key under **License key**, and choose **Save key**. | An administrator (an address in `MAGNET_ADMIN_EMAILS`, verified). |
 
 **The environment wins.** If `MAGNET_LICENSE_KEY` is set and not empty (spaces only count as empty), that key is the only one used:

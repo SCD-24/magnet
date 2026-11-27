@@ -148,14 +148,16 @@ describe('the License page content', () => {
     expect(status()).toHaveTextContent('an unknown date');
   });
 
-  it('shows the example, the steps for Compose and Kubernetes, and static usage text', () => {
+  it('shows the example, the steps for Compose and Kubernetes (Vault, not Helm values), and static usage text', () => {
     show({ state: 'unregistered' });
     expect(
       screen.getByText('MAGNET_LICENSE_KEY=<paste the key here>', { selector: 'pre' }),
     ).toHaveTextContent('MAGNET_LICENSE_KEY=<paste the key here>');
     expect(screen.getByText(/Docker Compose: add it to/)).toBeVisible();
-    const steps = screen.getByText(/Kubernetes: set/);
-    expect(steps).toHaveTextContent('services.platform-api.env.MAGNET_LICENSE_KEY');
+    const steps = screen.getByText(/Kubernetes: write the key to Vault/);
+    expect(steps).toHaveTextContent('magnet/platform-api/license');
+    expect(steps).toHaveTextContent('license_key');
+    expect(steps).not.toHaveTextContent('services.platform-api.env');
     expect(steps).not.toHaveTextContent(/secret/i);
     expect(screen.getByRole('heading', { name: 'Usage reporting' })).toBeVisible();
     expect(screen.getByText(/Not active in this version/)).toBeVisible();

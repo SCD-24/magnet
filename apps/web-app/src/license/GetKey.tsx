@@ -24,8 +24,8 @@ function Steps() {
       </li>
       <li>
         Docker Compose: add it to <code>.env</code>, then run <code>docker compose up -d</code>.
-        Kubernetes: set <code>services.platform-api.env.{KEY_VARIABLE}</code> in your Helm values,
-        then upgrade the release.
+        Kubernetes: write the key to Vault at <code>magnet/platform-api/license</code>, key{' '}
+        <code>license_key</code>, then restart platform-api. Do not put it in your Helm values.
       </li>
     </ol>
   );
