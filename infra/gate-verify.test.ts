@@ -184,6 +184,13 @@ describe('gate:verify', () => {
       );
       expect(template).toMatch(/^Agent: <handle or "human">$/m);
       expect(verifyAgentLine(template).message).toBe('AGENT LINE INVALID');
+      // The optional Task: line (#885) sits next to it and never changes the verdict.
+      expect(template).toMatch(/^Task: /m);
+    });
+
+    it('ignores a Task: line: it neither satisfies nor breaks the Agent: check (#885)', () => {
+      expect(verifyAgentLine('Agent: dev-mag\nTask: run 01ABC\n').ok).toBe(true);
+      expect(verifyAgentLine('Task: run 01ABC\n').message).toBe('AGENT LINE MISSING');
     });
 
     it('makes verifyPr exit 1 for a good gate block without a valid Agent: line', async () => {
