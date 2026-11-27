@@ -38,19 +38,19 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - Plain `8200` was still published then; slice 3 (entry above) removes it. `infra/vault/init.sh` now defaults to `https://vault:8210` with `/vault/tls/ca.crt` (Compose sets both anyway).
 - Reasoned from the files and unit tests; **not run against a real Vault or Docker.**
 
-## Upgrade from 5976c877 (#939) to main ab7f50c7 (#1071): checklist, backup, proxy and install script, Vault TLS only, license key, migrations 0244 to 0247
+## Upgrade from 5976c877 (#939) to main 4d682fa8 (#1075): checklist, backup, proxy and install script, Vault TLS only, license key, migrations 0244 to 0247
 
-**Who:** everyone who runs `5976c877` (the build deployed when this was written) and moves to `main` at `ab7f50c7`
-(#1071) or newer. (An earlier version of this entry ended at `4adaf460` (#1061); the part after it is
+**Who:** everyone who runs `5976c877` (the build deployed when this was written) and moves to `main` at `4d682fa8`
+(#1075) or newer. (Earlier versions of this entry ended at `4adaf460` (#1061) and at `ab7f50c7` (#1071); the part after `4adaf460` is
 [its own section](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070).) **Read this entry first, then the [full runbook for `b2466177`](#upgrade-from-5976c877-939-to-b2466177-1028-full-runbook-temporal-authorizer-keycloak-tls-vault-root-token)
 below it.** That entry holds the detail for everything up to `b2466177` (Temporal authorizer, Keycloak https listener,
 Vault root token, per-service Vault tokens, migrations `0233`-`0243`); this entry adds the nine commits that merged
 after it (`b2466177..1d85e26a`: #1027, #1030, #1031, #1032, #1034, #1035, #1036, #1037, #1038) and the nine after that
 (`1d85e26a..b3dc8355`: #1039, #1040, #1042, #1043, #1045, #1046, #1047, #1048, #1049; 18 commits in all) and the thirteen after
 that (`b3dc8355..4adaf460`: 13 commits, #1051-#1063) and the nine after that (`4adaf460..ab7f50c7`: #1050, #1064, #1065, #1066,
-`5f33fc7a` (Helm license key), #1068, #1069, #1070, #1071), and says what
+`5f33fc7a` (Helm license key), #1068, #1069, #1070, #1071) and the four after that (`ab7f50c7..4d682fa8`: #1072, #1073, #1074, #1075), and says what
 to do in what order. The ones that need action on an existing install are the proxy overlay (#1042), the Vault unseal
-address (#1043), the optional license key (#1046-#1049), the proxy guards (#1055, #1056, #1062), the removal of Vault's plain `8200` (#1058) and, **for Helm and any production database login that is not the dev `magnet_platform_api`**, the new role of migration `0246` (#1061); see [after `1d85e26a`](#after-1d85e26a-proxy-install-script-vault-unseal-address-license-1042-1043-1046-1049) and [after `b3dc8355`](#after-b3dc8355-vault-on-tls-only-keycloak-and-proxy-guards-restore-1052-1055-1056-1058-1059). **Since `4adaf460`** ([section](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070)): the proxy guard and `install.sh --verify` refuse any `\u` escape in the realm (#1065), a backup that holds `proxy-data` can only be restored by the `restore.sh` of the same or a newer release (#1066), Helm reads the license key from Vault `magnet/platform-api/license` (`5f33fc7a`), the Helm chart defaults to the Vault TLS port 8210 (#1070), and migration `0247` is new (#1068). It is written from the merged commits, files and READMEs; **nothing here was run on a real Compose host,
+address (#1043), the optional license key (#1046-#1049), the proxy guards (#1055, #1056, #1062), the removal of Vault's plain `8200` (#1058) and, **for Helm and any production database login that is not the dev `magnet_platform_api`**, the new role of migration `0246` (#1061); see [after `1d85e26a`](#after-1d85e26a-proxy-install-script-vault-unseal-address-license-1042-1043-1046-1049) and [after `b3dc8355`](#after-b3dc8355-vault-on-tls-only-keycloak-and-proxy-guards-restore-1052-1055-1056-1058-1059). **Since `4adaf460`** ([section](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070)): the proxy guard and `install.sh --verify` refuse any `\u` escape in the realm (#1065), a backup that holds `proxy-data` can only be restored by the `restore.sh` of the same or a newer release (#1066), Helm reads the license key from Vault `magnet/platform-api/license` (`5f33fc7a`), the Helm chart defaults to the Vault TLS port 8210 (#1070) and **refuses an `http://` Vault in production** (#1075), and migration `0247` is new (#1068). It is written from the merged commits, files and READMEs; **nothing here was run on a real Compose host,
 cluster, Vault or Keycloak.**
 
 ### What you must do, in one table (from `5976c877`)
@@ -69,6 +69,8 @@ cluster, Vault or Keycloak.**
 | **Proxy guard and `install.sh --verify` refuse `\u`** (#1065) | Compose with the proxy overlay, **only if you edited `deploy/rendered/realm/magnet-realm.json` by hand** | **Can stop the proxy stack.** Any JSON `\u` escape anywhere in the rendered realm (also in a description) now fails `proxy-guard`, so neither Keycloak nor the proxy starts. The realm that `install.sh` renders has none. Re-render with `deploy/install.sh --render-realm` or write the text plainly: [below](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070). |
 | **Backups with `proxy-data` need a `restore.sh` of the same or a newer release** (#1066) | Compose, backup and restore | From `ab7f50c7` the backup also holds the `proxy-data` volume when it exists. A `restore.sh` of `4adaf460` or older refuses such a backup as a whole (nothing is changed). **Restore with the `restore.sh` of the same or a newer release.** Older backups restore with the new script. [Below](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070). |
 | **Helm: license key from Vault; default Vault address 8210** (`5f33fc7a`, #1070) | Helm | Optional for the key: write it to Vault `magnet/platform-api/license`, key `license_key`, and restart platform-api; never in Helm values. Without the entry the pod starts (trial). Helm installs that relied on the default `http://vault:8200` now default to `https://vault:8210`: **set `secrets.vaultAddr` to your real TLS Vault**. [Below](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070). |
+| **Helm refuses an `http://` Vault when any service has `NODE_ENV=production`; optional Vault CA** (#1075) | Helm with the SaaS or self-host overlay (`NODE_ENV=production`) | **Can fail `helm upgrade` at render time, before anything is applied.** If `secrets.vaultAddr` (or a per-service `VAULT_ADDR` of model-gateway, oauth-broker or egress-proxy) is not `https://`, set an `https://` address. Installs that already use `https://` with a certificate the pods trust: no change; the SaaS deploy workflow's `--set secrets.vaultAddr=...` is accepted. Vault with a **private CA**: put the PEM CA in an existing ConfigMap and set `secrets.vaultCaConfigMap` (and `secrets.vaultCaKey`, default `ca.crt`). [Below](#after-4adaf460-proxy-guard-backup-restore-helm-license-key-and-vault-address-migration-0247-1065-1066-1068-1070). |
+| Temporal web UI is opt-in on Compose (#1072) | Compose | The `temporal-ui` service (port 8233) no longer starts with a plain `up -d`. If you use it, add `--profile temporal-ui` to the command. Nothing else depends on it. Read from the compose diff; not run. |
 | Encrypted backup and restore (#1027) | Compose | Optional, nothing is deployed. Use it for the backup in step 1: [limits below](#encrypted-backup-and-restore-1027-what-to-know-before-you-rely-on-it). |
 | Temporal authorizer, `internal-frontend`, SAN check (#1011, #1024, #1026) | Helm with `temporalTls.enabled` | Breaking. Provide the Magnet Temporal server image, check the four client certificates and the internode CA. See the full runbook below. |
 | **EKS** network policy (#962), GKE (#1001) | `tofu apply` of `infra/tofu/providers/aws` or `gcp` | **Staging first.** Enforces every NetworkPolicy in the cluster. [Section](#eks-and-gke-network-policy-962-1001-refs-961-staging-first). If you have no staging cluster, leave the apply for later: nothing else in this entry depends on it. |
@@ -98,7 +100,7 @@ cluster, Vault or Keycloak.**
    [-f docker-compose.yml -f deploy/compose/proxy.yml] up -d --force-recreate vault`, then the same command **without**
    `--force-recreate vault` (the full `up -d`). On a host that already ran `b2466177`, step 6 can leave `vault-init`
    failed with 403, and Compose then leaves `model-gateway`, `egress-proxy` and `oauth-broker` down; `up -d vault-init`
-   alone does not start them, the full `up -d` does. Check the `vault-init` log. Do not stop at `b2466177`: go straight to `ab7f50c7` (or at least `1d85e26a`).
+   alone does not start them, the full `up -d` does. Check the `vault-init` log. Do not stop at `b2466177`: go straight to `4d682fa8` (or at least `1d85e26a`).
 8. Check that `migrate` exited 0 and applied **17 files** from `5976c877` (a second run applies none; the "13 files"
    in the full runbook below counts to `b2466177` only). Check `vault-init` (Compose) and `temporal-san-check` (Helm).
 9. After the services run with their own tokens: Helm `helm-issue-tokens.sh revoke-previous`; Compose set
@@ -309,13 +311,15 @@ Additive. Nothing is blocked in any state, and nothing is sent anywhere: the key
   - **Role needed.** `0246` creates the `NOLOGIN` role `platform_api_license`; it is the only role that can read or write
     the table (`platform_api_reader` gets nothing, on purpose, so that nothing else can read the key or move
     `first_started_at`). `platform-api` runs `SET LOCAL ROLE platform_api_license` in a transaction. The migration
-    grants the role to the dev login `magnet_platform_api` (with `SET`, without `INHERIT`) only if that login exists.
+    grants the role to the dev login `magnet_platform_api` only if that login exists; that grant has no `WITH` clause, so the dev
+    login inherits the role (dev only, no operator action). The migrator's own grant, below, is `INHERIT FALSE, SET TRUE`.
     **On Helm, or with a production login of another name, make sure the `platform-api` login is a member of
     `platform_api_license` with `SET` allowed** (e.g. `GRANT platform_api_license TO <login> WITH INHERIT FALSE, SET TRUE`;
     the migration does this for the user that runs it when that user is not a superuser, which is the migrate login, not
     necessarily the `platform-api` one). Without it, reading the stored key fails: `GET /v1/me` leaves `license` out
     (the web app shows that the server does not report license status) and the save answers 500 `internal_error`. Nothing
     else breaks. Check with `select pg_has_role('<login>', 'platform_api_license', 'SET')`.
+    **Installs that set `MAGNET_LICENSE_KEY` need no grant:** the stored key is never read and the save answers 409.
   - Deploy `platform-api` and the web app together with `0246`. Rollback: no down step; an older `platform-api` ignores
     the table, and a key saved in Settings is then not used (an older build knows only `MAGNET_LICENSE_KEY`).
 - Not run: no database was migrated, no key was issued, saved or verified end to end here, and the grant on a Helm
@@ -409,7 +413,7 @@ the merged files and unit tests.
 ### After `4adaf460`: proxy guard, backup restore, Helm license key and Vault address, migration 0247 (#1065, #1066, #1068, #1070)
 
 Source: the merged diffs of `4adaf460..ab7f50c7` (9 commits) and infosec-mag's delta list for `4adaf460..be34a1ea`, checked against the
-files. #1050, #1064 and #1071 are docs, #1069 is a web-app change with no deploy impact. **Nothing was run on a real host.**
+files, plus `ab7f50c7..4d682fa8` (4 commits: #1072 to #1075, section 7 and the Temporal UI row). #1050, #1064, #1071 and #1073 are docs, #1069 and #1074 are web-app changes with no deploy impact. **Nothing was run on a real host.**
 
 **1. Compose with the proxy: `\u` in the rendered realm stops the stack (#1065).**
 
@@ -442,13 +446,28 @@ backup command (`deploy/backup/backup.sh --recipient age1... --out DIR`). The ag
 
 **4. Helm: the default Vault address is `https://vault:8210` (#1070).** See [the entry at the top](#helm-defaults-for-vault-point-at-the-tls-port-8210-not-plain-8200-819).
 Helm installs that set `secrets.vaultAddr` (the SaaS deploy workflow does) see no change. An install that relied on the default
-`http://vault:8200` must set `secrets.vaultAddr` to its own TLS Vault, and the pods must trust that certificate: the chart sets no CA for it.
+`http://vault:8200` must set `secrets.vaultAddr` to its own TLS Vault, and the pods must trust that certificate: a public CA, or a private CA that you hand to the chart with `secrets.vaultCaConfigMap` (#1075, section 7).
 (The Compose `8200` listener was already dropped in #1058, covered above.)
 
 **5. Migration `0247` (#1068).** Additive; the row is in the [migrations table](#migrations-after-b2466177-four-files-0244-0247). It runs in the
 normal `migrate` step. No env variable, no Helm value and no Compose file changed for it; `packages/db/schema-ownership.yaml` lists the new function.
 
 **6. Comments only:** #1070 also corrects the comments in `deploy/compose/production.env`: Vault runs as the non-root `vault` user, its unseal key is on a Docker volume and its tokens last 10 years by default. No behaviour change.
+
+**7. Helm: `http://` Vault refused in production, optional private CA (#1075), and the Temporal UI profile (#1072).** Entry at the top: [Helm refuses an http:// Vault](#helm-refuses-an-http-vault-in-production-and-can-trust-a-private-ca-vault-819).
+
+- **Render-time refusal.** When any enabled service has `NODE_ENV=production` (the SaaS and self-host overlays do, the kind smoke overlay does not), `helm template`
+  and `helm upgrade` fail if `secrets.vaultAddr`, or the `VAULT_ADDR` a Vault client (model-gateway, oauth-broker, egress-proxy) really gets, is not `https://`.
+  The failure is at render, before anything is applied. Set an `https://` address. The deploy workflow's `--set secrets.vaultAddr=...` passes.
+- **Private-CA Vault (replaces "the chart sets no CA" in section 4).** Set `secrets.vaultCaConfigMap` to an existing ConfigMap in the release namespace
+  that holds a PEM file of CA certificates under `secrets.vaultCaKey` (default `ca.crt`; certificates only, never a key). The chart mounts it read-only at
+  `/var/run/magnet/vault-ca/ca.pem` in those three services only. egress-proxy and oauth-broker get `VAULT_CACERT` (their Vault client then trusts only that file);
+  model-gateway gets `NODE_EXTRA_CA_CERTS`, so that CA is **also trusted for every provider API model-gateway calls**, because Node's `fetch` has no per-call CA. An env value
+  you set yourself for that variable wins. Empty (the default) means off, and a Vault with a public-CA certificate needs nothing.
+- **Action:** only for a Helm install with production services whose Vault address is `http://`, or whose Vault certificate chains to a private CA. Everyone else: none.
+- #1072 (Compose): `temporal-ui` is under the `temporal-ui` profile; see the table row above.
+- Source: the merged diff of #1075 (`4d682fa8`; the chart templates, schema and `deploy/helm/magnet/README.md`, "Vault address and CA") and the unit test it added (not run by me).
+  **Not run by me: `helm template`, a cluster or a Vault.** Whether a missing ConfigMap fails the install or leaves the pod waiting was not checked.
 
 Not run: no tests, no Compose, Helm, Vault, Keycloak or ACME. The cross-version restore (old `restore.sh` against a new archive) is
 read from the old member list, not tried.
@@ -472,6 +491,7 @@ read from the old member list, not tried.
   made after it; keep the newer `restore.sh` for those files.
 - **Helm license key and #1070:** going back, a key kept only in Vault is not read by the old chart (it read `env.MAGNET_LICENSE_KEY`),
   and the chart default returns to `http://vault:8200`; an explicit `secrets.vaultAddr` is unaffected either way.
+- **#1075:** going back to a commit before it removes the `http://` refusal and the `secrets.vaultCaConfigMap` setting. The ConfigMap you created is left alone.
 - **Proxy:** `docker compose up -d` without the overlay file removes it from the command; remove the `proxy` container
   by hand (`docker compose rm -sf proxy`) if it stays. Sign-up stays whatever you set in Keycloak.
 - Not tried.
