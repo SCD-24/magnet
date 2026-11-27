@@ -37,6 +37,10 @@
 #   --recipient KEY         age public key for the backup; repeatable. MAGNET_BACKUP_RECIPIENT also works.
 #   --recipient-file FILE   age recipients file; repeatable.
 #   --skip-vm-image         pass to backup.sh: leave out .agent-vm-image.
+#   --keep N                pass to backup.sh: after the pre-update backup is complete, delete older backups in --out
+#                           and keep the newest N (N is at least 2; the rollback target is never deleted, see
+#                           deploy/backup/backup.sh). If the rotation fails, backup.sh exits 1 and the update stops
+#                           before it changes anything, as for any failed backup (the new backup is kept).
 #   --build-from-checkout   needed while MAGNET_IMAGE_TAG is unset or one of "", dev, latest (not a pinned
 #                           release). The Magnet images are built from this checkout in every case; they are
 #                           not signed or pinned by digest, so they are as good as the commit you named.
@@ -361,7 +365,7 @@ do_rollback() {
 }
 
 main() {
-  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0
+  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0 keep=""
   local -a backup_args=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -370,6 +374,10 @@ main() {
       --recipient) [ "$#" -ge 2 ] || die "--recipient needs a value"; backup_args+=(--recipient "$2"); shift 2 ;;
       --recipient-file) [ "$#" -ge 2 ] || die "--recipient-file needs a value"; backup_args+=(--recipient-file "$2"); shift 2 ;;
       --skip-vm-image) skip_vm=1; shift ;;
+      --keep)
+        [ "$#" -ge 2 ] || die "--keep needs a value"
+        [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
+        keep="$((10#$2))"; shift 2 ;;
       --build-from-checkout) build_ck=1; shift ;;
       --rollback) rollback=1; shift ;;
       --identity) [ "$#" -ge 2 ] || die "--identity needs a value"; identity="$2"; shift 2 ;;
@@ -387,9 +395,11 @@ main() {
   fi
   if [ "$rollback" = 1 ]; then
     [ -z "$ref" ] || die "--rollback and --ref cannot be combined"
+    [ -z "$keep" ] || die "--keep is for an update (it rotates backups after the pre-update backup); a rollback deletes no backup"
     do_rollback "$out" "$identity" "$sha" "$yes"
   else
     [ -z "$identity" ] && [ -z "$sha" ] && [ "$yes" = 0 ] || die "--identity, --sha256 and --yes are for --rollback"
+    [ -z "$keep" ] || backup_args+=(--keep "$keep")
     do_update "$ref" "$out" "$skip_vm" "$build_ck" "${backup_args[@]}"
   fi
 }

@@ -191,6 +191,11 @@ deploy/update.sh --ref v1.2.3 --out /srv/magnet-backups --recipient age1...
 Put `--out` **outside the repository** (as above, not under the checkout): the lock file, `update.log` or a backup
 inside it makes the git tree dirty, and the next update refuses to run.
 
+Add `--keep N` (at least 2) to rotate old backups in `--out` after the pre-update backup is complete: `update.sh` passes
+it to `backup.sh`, so the rules of "Rotation" above apply (the backup just made and the previous rollback target are
+never deleted). If the rotation cannot finish, `backup.sh` exits 1, the update stops before it changes anything and the
+new backup is kept. `--keep` is refused with `--rollback`.
+
 It checks that the git tree is clean, that `install.sh --verify` passes, that `MAGNET_IMAGE_TAG` is a pinned tag (or
 `--build-from-checkout` is given) and that `--ref` is a tag or commit that fast-forwards `HEAD`. Then it **takes an
 encrypted backup first and stops if that fails** (there is no way to skip it), prints the backup path and sha256 and

@@ -279,6 +279,78 @@ suite('deploy/update.sh', () => {
     assert.ok(!calls(inst).some((c) => /^compose (pull|up)/.test(c)));
   });
 
+  describe('--keep N (backup rotation after the pre-update backup, #1020)', () => {
+    const OLD = (n) => `magnet-backup-2020010${n}T000000Z.tar.age`;
+    function withOldBackups(inst, log = '') {
+      mkdirSync(inst.out, { recursive: true, mode: 0o700 });
+      for (const n of [1, 2, 3, 4]) {
+        writeFileSync(join(inst.out, OLD(n)), `old ${n}`);
+        writeFileSync(join(inst.out, `${OLD(n)}.sha256`), `sum  ${OLD(n)}\n`);
+      }
+      if (log) writeFileSync(join(inst.out, 'update.log'), log, { mode: 0o600 });
+    }
+
+    test('rotates old backups after the backup, keeps the newest N and the rollback target, then updates', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      withOldBackups(inst, `20200101T010000Z pre-update file=${OLD(1)} sha256=${'0'.repeat(64)} commit=x to=y\n`);
+      const r = upd(inst, [...base_args(inst, 'v2.0.0'), '--keep', '2']);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const left = readdirSync(inst.out).filter((f) => f.endsWith('.tar.age'));
+      const fresh = left.filter((f) => !f.startsWith('magnet-backup-2020'));
+      assert.equal(fresh.length, 1, 'the new pre-update backup is kept');
+      assert.deepEqual(
+        left.filter((f) => f.startsWith('magnet-backup-2020')).sort(),
+        [OLD(1), OLD(4)],
+        'newest old one and the old rollback target stay; the rest is rotated out',
+      );
+      assert.ok(!existsSync(join(inst.out, `${OLD(2)}.sha256`)));
+      assert.match(r.stdout, /rotated out/);
+      assert.notEqual(head(inst), inst.v1, 'the update ran');
+      // the record of this update points at the new backup, so a rollback still has its target
+      const log = readFileSync(join(inst.out, 'update.log'), 'utf8');
+      assert.match(log, new RegExp(`pre-update file=${fresh[0]} `));
+    });
+
+    test('an update without --keep deletes no backup', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      withOldBackups(inst);
+      const r = upd(inst, base_args(inst, 'v2.0.0'));
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(backups(inst).length, 5);
+    });
+
+    test('refuses a --keep that is missing, below 2 or not a number before anything runs; rollback refuses it too', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      for (const bad of [['--keep'], ['--keep', '1'], ['--keep', '0'], ['--keep', 'x'], ['--keep', '-3'], ['--keep', '2.5']]) {
+        const r = upd(inst, [...base_args(inst, 'v2.0.0'), ...bad]);
+        assert.notEqual(r.status, 0, bad.join(' '));
+        assert.match(r.stderr, /--keep needs/, bad.join(' '));
+      }
+      const rb = upd(inst, ['--rollback', '--out', inst.out, '--identity', identity, '--yes', '--keep', '2']);
+      assert.notEqual(rb.status, 0);
+      assert.match(rb.stderr, /--keep is for an update/);
+      assert.equal(head(inst), inst.v1);
+      assert.equal(calls(inst).length, 0);
+      assert.equal(backups(inst).length, 0);
+    });
+
+    test('a rotation that cannot finish stops the update before it changes anything, and deletes nothing', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      // a pre-update record that names no backup file: the rollback target is unknown, so nothing is rotated
+      withOldBackups(inst, '20200101T010000Z pre-update file=not-a-backup commit=x to=y\n');
+      const r = upd(inst, [...base_args(inst, 'v2.0.0'), '--keep', '2']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /the backup failed: the update is stopped and nothing was changed/);
+      assert.equal(head(inst), inst.v1);
+      assert.ok(!calls(inst).some((c) => /^compose (pull|up)/.test(c)));
+      for (const n of [1, 2, 3, 4]) assert.ok(existsSync(join(inst.out, OLD(n))), `${OLD(n)} still there`);
+    });
+  });
+
   test('refuses a dirty tree, nothing changed', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
