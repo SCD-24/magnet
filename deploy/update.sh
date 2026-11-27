@@ -37,6 +37,10 @@
 #   --recipient KEY         age public key for the backup; repeatable. MAGNET_BACKUP_RECIPIENT also works.
 #   --recipient-file FILE   age recipients file; repeatable.
 #   --skip-vm-image         pass to backup.sh: leave out .agent-vm-image.
+#   --light                 the install runs the light override (deploy/compose/light.yml, #1017): add it to every
+#                           Compose command of this script (update and rollback) and pass --light to backup.sh.
+#                           Without it this script runs the full stack, so an update of a light install would start
+#                           MinIO and the computer services again. install.sh and status.sh do not know the override.
 #   --keep N                pass to backup.sh: after the pre-update backup is complete, delete older backups in --out
 #                           and keep the newest N (N is at least 2; the rollback target is never deleted, see
 #                           deploy/backup/backup.sh). If the rotation fails, backup.sh exits 1 and the update stops
@@ -63,11 +67,18 @@ COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env
 # and production.env too, so the proxy containers are stopped for a consistent copy.
 export COMPOSE_FILE="$ROOT/docker-compose.yml:$ROOT/deploy/compose/proxy.yml"
 export COMPOSE_ENV_FILES="$ROOT/.env,$ROOT/deploy/compose/production.env"
+LIGHT=0
 BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 
 die() { echo "update: $*" >&2; exit 1; }
 say() { echo "update: $*"; }
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
+# --light (set in main before anything runs): the override goes into our own Compose calls and into the ones that
+# backup.sh and restore.sh make through COMPOSE_FILE.
+use_light() {
+  COMPOSE+=(-f deploy/compose/light.yml)
+  export COMPOSE_FILE="$COMPOSE_FILE:$ROOT/deploy/compose/light.yml"
+}
 
 LOG=
 # One line per step: names, exit codes, commits, the backup file name and its sha256. Never a secret.
@@ -245,6 +256,7 @@ do_update() {
   say "backing up first (the stack is stopped for a moment)"
   local -a vm=()
   [ "$skip_vm" = 1 ] && vm=(--skip-vm-image)
+  [ "$LIGHT" != 1 ] || vm+=(--light)
   local text file path
   if ! text="$(bash "$ROOT/deploy/backup/backup.sh" "${backup_args[@]}" "${vm[@]}" --out "$out")"; then
     log_rec "backup-failed from=$old to=$new"
@@ -376,6 +388,7 @@ main() {
       --recipient) [ "$#" -ge 2 ] || die "--recipient needs a value"; backup_args+=(--recipient "$2"); shift 2 ;;
       --recipient-file) [ "$#" -ge 2 ] || die "--recipient-file needs a value"; backup_args+=(--recipient-file "$2"); shift 2 ;;
       --skip-vm-image) skip_vm=1; shift ;;
+      --light) LIGHT=1; shift ;;
       --keep)
         [ "$#" -ge 2 ] || die "--keep needs a value"
         [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
@@ -389,6 +402,7 @@ main() {
       *) die "unknown option '$1' (see --help)" ;;
     esac
   done
+  [ "$LIGHT" != 1 ] || use_light
   if [ -n "$out" ] && command -v flock >/dev/null; then
     mkdir -p "$out"
     chmod 700 "$out"

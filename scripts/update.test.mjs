@@ -130,7 +130,7 @@ suite('deploy/update.sh', () => {
     writeFileSync(
       join(bin, 'docker'),
       // node would read a `--env-file` after the script name as its own option: drop Compose's global flags here.
-      `#!/bin/sh\nif [ "$1" = compose ]; then shift; while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done; set -- compose "$@"; fi\nexec node "${join(repoRoot, 'deploy/backup/test/fake-docker.mjs')}" "$@"\n`,
+      `#!/bin/sh\nif [ "$1" = compose ]; then echo "COMPOSE_FILE=$COMPOSE_FILE $*" >> "$FAKE_DOCKER_STATE/flags.log"; shift; while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done; set -- compose "$@"; fi\nexec node "${join(repoRoot, 'deploy/backup/test/fake-docker.mjs')}" "$@"\n`,
     );
     chmodSync(join(bin, 'docker'), 0o755);
     const env = {
@@ -175,6 +175,11 @@ suite('deploy/update.sh', () => {
   const calls = (inst) =>
     existsSync(join(inst.state, 'calls.log'))
       ? readFileSync(join(inst.state, 'calls.log'), 'utf8').split('\n').filter(Boolean)
+      : [];
+  /** Every `docker compose` call with its global flags (the fake drops them from calls.log) and COMPOSE_FILE. */
+  const flags = (inst) =>
+    existsSync(join(inst.state, 'flags.log'))
+      ? readFileSync(join(inst.state, 'flags.log'), 'utf8').split('\n').filter(Boolean)
       : [];
   const head = (inst) => git(inst.repo, 'rev-parse', 'HEAD');
   const envHash = (inst) => sha256(join(inst.repo, '.env'));
@@ -293,7 +298,10 @@ suite('deploy/update.sh', () => {
     test('rotates old backups after the backup, keeps the newest N and the rollback target, then updates', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
-      withOldBackups(inst, `20200101T010000Z pre-update file=${OLD(1)} sha256=${'0'.repeat(64)} commit=x to=y\n`);
+      withOldBackups(
+        inst,
+        `20200101T010000Z pre-update file=${OLD(1)} sha256=${'0'.repeat(64)} commit=x to=y\n`,
+      );
       const r = upd(inst, [...base_args(inst, 'v2.0.0'), '--keep', '2']);
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const left = readdirSync(inst.out).filter((f) => f.endsWith('.tar.age'));
@@ -324,12 +332,28 @@ suite('deploy/update.sh', () => {
     test('refuses a --keep that is missing, below 2 or not a number before anything runs; rollback refuses it too', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
-      for (const bad of [['--keep'], ['--keep', '1'], ['--keep', '0'], ['--keep', 'x'], ['--keep', '-3'], ['--keep', '2.5']]) {
+      for (const bad of [
+        ['--keep'],
+        ['--keep', '1'],
+        ['--keep', '0'],
+        ['--keep', 'x'],
+        ['--keep', '-3'],
+        ['--keep', '2.5'],
+      ]) {
         const r = upd(inst, [...base_args(inst, 'v2.0.0'), ...bad]);
         assert.notEqual(r.status, 0, bad.join(' '));
         assert.match(r.stderr, /--keep needs/, bad.join(' '));
       }
-      const rb = upd(inst, ['--rollback', '--out', inst.out, '--identity', identity, '--yes', '--keep', '2']);
+      const rb = upd(inst, [
+        '--rollback',
+        '--out',
+        inst.out,
+        '--identity',
+        identity,
+        '--yes',
+        '--keep',
+        '2',
+      ]);
       assert.notEqual(rb.status, 0);
       assert.match(rb.stderr, /--keep is for an update/);
       assert.equal(head(inst), inst.v1);
@@ -340,12 +364,52 @@ suite('deploy/update.sh', () => {
     test('--keep alone is not a recipient: the early "give --recipient" check still stops the run, nothing is called', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
-      const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--keep', '2'], { MAGNET_BACKUP_RECIPIENT: '' });
+      const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--keep', '2'], {
+        MAGNET_BACKUP_RECIPIENT: '',
+      });
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, /give --recipient/);
       assert.equal(head(inst), inst.v1);
       assert.equal(calls(inst).length, 0);
       assert.equal(backups(inst).length, 0);
+    });
+
+    test('--light: every Compose call of the update names light.yml, and the backup is a --light backup (#1020, #1017)', () => {
+      const inst = makeInstall();
+      const v2 = release(inst.origin, 'v2.0.0');
+      // A light install has none of the volumes that light.yml removes.
+      for (const v of ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier'])
+        rmSync(join(inst.state, 'volumes', `p_${v}`), { recursive: true });
+      // Without --light the same host is a full stack with missing volumes: the backup refuses, nothing changes.
+      let r = upd(inst, base_args(inst, 'v2.0.0'));
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /backup failed/);
+      assert.equal(head(inst), inst.v1);
+      assert.ok(!flags(inst).some((c) => /light\.yml/.test(c)));
+
+      r = upd(inst, [...base_args(inst, 'v2.0.0'), '--light']);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(head(inst), v2);
+      assert.match(r.stdout, /--light: no volume p_minio-data, skipped/);
+      const compose = flags(inst).filter((c) => / compose /.test(c));
+      // pull and up are update.sh's own calls and carry the -f flags; ps, stop and start come from backup.sh,
+      // which reads COMPOSE_FILE.
+      const own = compose.filter((c) => / compose (--env-file \S+ )*-f .*\b(pull|up)\b/.test(c));
+      assert.equal(own.length, 2, compose.join('\n'));
+      for (const c of own)
+        assert.match(
+          c,
+          /-f docker-compose\.yml -f deploy\/compose\/proxy\.yml -f deploy\/compose\/light\.yml /,
+          c,
+        );
+      const viaEnv = compose.filter((c) => / compose (ps|stop|start)\b/.test(c));
+      assert.ok(viaEnv.length >= 2, compose.join('\n'));
+      for (const c of viaEnv)
+        assert.match(c, /^COMPOSE_FILE=\S*docker-compose\.yml:\S*proxy\.yml:\S*light\.yml /, c);
+      assert.ok(
+        compose.some((c) => / compose stop\b/.test(c)),
+        'the backup stopped the stack',
+      );
     });
 
     test('a rotation that cannot finish stops the update before it changes anything, and deletes nothing', () => {
@@ -358,7 +422,8 @@ suite('deploy/update.sh', () => {
       assert.match(r.stderr, /the backup failed: the update is stopped and nothing was changed/);
       assert.equal(head(inst), inst.v1);
       assert.ok(!calls(inst).some((c) => /^compose (pull|up)/.test(c)));
-      for (const n of [1, 2, 3, 4]) assert.ok(existsSync(join(inst.out, OLD(n))), `${OLD(n)} still there`);
+      for (const n of [1, 2, 3, 4])
+        assert.ok(existsSync(join(inst.out, OLD(n))), `${OLD(n)} still there`);
     });
   });
 
