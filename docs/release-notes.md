@@ -321,8 +321,10 @@ Additive. Nothing is blocked in any state, and nothing is sent anywhere: the key
   - **Role needed.** `0246` creates the `NOLOGIN` role `platform_api_license`; it is the only role that can read or write
     the table (`platform_api_reader` gets nothing, on purpose, so that nothing else can read the key or move
     `first_started_at`). `platform-api` runs `SET LOCAL ROLE platform_api_license` in a transaction. The migration
-    grants the role to the dev login `magnet_platform_api` only if that login exists; that grant has no `WITH` clause, so the dev
-    login inherits the role (dev only, no operator action). The migrator's own grant, below, is `INHERIT FALSE, SET TRUE`.
+    grants the role to the dev login `magnet_platform_api` only if that login exists, `WITH INHERIT FALSE, SET TRUE`, like the
+    migrator's own grant below (dev only, no operator action). A database that ran `0246` before this change keeps the earlier
+    grant without a `WITH` clause, so its dev login still inherits the role; to match, run
+    `GRANT platform_api_license TO magnet_platform_api WITH INHERIT FALSE, SET TRUE` as the role that granted it.
     **On Helm, or with a production login of another name, make sure the `platform-api` login is a member of
     `platform_api_license` with `SET` allowed** (e.g. `GRANT platform_api_license TO <login> WITH INHERIT FALSE, SET TRUE`;
     the migration does this for the user that runs it when that user is not a superuser, which is the migrate login, not

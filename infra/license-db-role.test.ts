@@ -16,7 +16,11 @@ describe('platform_api_license reaches the platform-api login (#977)', () => {
 
   it('0246 grants the role to the login that db-bootstrap creates', () => {
     expect(bootstrap).toContain("'magnet_platform_api'");
-    expect(migration).toMatch(/GRANT platform_api_license TO magnet_platform_api;/);
+    // INHERIT FALSE: the login reaches the key only through SET LOCAL ROLE, never by inheritance (#946 item 5).
+    expect(migration).toMatch(
+      /GRANT platform_api_license TO magnet_platform_api WITH INHERIT FALSE, SET TRUE/,
+    );
+    expect(migration).not.toMatch(/GRANT platform_api_license TO magnet_platform_api;/);
   });
 
   it('db-bootstrap runs before migrate in the chart, so the login exists when 0246 runs', () => {

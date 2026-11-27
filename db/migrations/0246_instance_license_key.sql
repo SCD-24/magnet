@@ -37,11 +37,12 @@ ALTER TABLE runtime.instance_license OWNER TO runtime_owner;
 GRANT USAGE ON SCHEMA runtime TO platform_api_license;
 GRANT SELECT, INSERT, UPDATE ON runtime.instance_license TO platform_api_license;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
+-- Dev service role may SET ROLE to the NOLOGIN role, only where it exists, and does not inherit it: the login
+-- has no access to the table on its own, only inside the SET LOCAL ROLE transaction (as 0027 and 0063).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN
-    GRANT platform_api_license TO magnet_platform_api;
+    EXECUTE 'GRANT platform_api_license TO magnet_platform_api WITH INHERIT FALSE, SET TRUE';
   END IF;
 END
 $$;
