@@ -74,6 +74,9 @@ infra/policy-upgrade/check-null-grant-actions.sql as the Postgres admin role (ps
 ON_ERROR_STOP=1 -d magnet -f ...). A non-zero exit lists tools whose grants have no action list;
 every action of those tools is blocked until they are fixed. The chart does not run it. Alert on
 policy-guard log records with event "policy.grant_actions_null". See the chart README.
+Before a release that changes FIRST_PARTY_ACTION_RENAMES or removes a seed action, also run
+db/checks/stored-first-party-actions.sql and db/checks/stored-tool-actions.sql as an RLS-bypassing admin role
+(read-only, must return no rows; see db/checks/README.md). The chart does not run them.
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
 their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade

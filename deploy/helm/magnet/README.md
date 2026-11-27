@@ -477,6 +477,12 @@ The chart does not run it for you. At run time the Guard logs a `WARN` record wi
 alerting. The chart ships no log or alert pipeline. Details:
 `services/policy-guard/README.md#grants-without-an-action-list`.
 
+Before a release that changes `FIRST_PARTY_ACTION_RENAMES` or removes a seed action, also run
+`db/checks/stored-first-party-actions.sql` (and `db/checks/stored-tool-actions.sql`, #861) the same way, as an
+admin role that bypasses row-level security: `psql -X -v ON_ERROR_STOP=1 -d magnet -f db/checks/stored-first-party-actions.sql`.
+They only read and must return no rows; a row is a stored agent spec naming an action that no longer exists
+(#841, #861). The chart does not run them. See `db/checks/README.md`.
+
 ## Destination gate
 
 Helm installs run the Policy Guard with `GATE_MODE=enforce` and the Egress Proxy with

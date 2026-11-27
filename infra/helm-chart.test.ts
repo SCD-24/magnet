@@ -322,12 +322,16 @@ describe('magnet umbrella chart (static checks)', () => {
     for (const file of ['README.md', 'templates/NOTES.txt']) {
       const text = read(file);
       expect(text, file).toContain('check-null-grant-actions.sql');
+      expect(text, file).toContain('stored-first-party-actions.sql');
       expect(text, file).toContain('policy.grant_actions_null');
       expect(text, file).toContain('GATE_MODE_ALLOW_OFF');
     }
     expect(
       existsSync(join(chart, '../../../infra/policy-upgrade/check-null-grant-actions.sql')),
     ).toBe(true);
+    for (const f of ['stored-first-party-actions.sql', 'stored-tool-actions.sql']) {
+      expect(existsSync(join(chart, '../../../db/checks', f)), f).toBe(true);
+    }
   });
 
   it('rejects an overlay that still sets insecureDevAuth', () => {
