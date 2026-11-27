@@ -1,35 +1,21 @@
-import { useState } from 'react';
 import type { Agent } from '../api';
-import { agentInitials, agentLogo } from './agentLogo';
+import { AgentMark, type AgentMarkState } from './AgentMark';
+import { agentLogo } from './agentLogo';
 
 /** Props of AgentAvatar. */
 export interface AgentAvatarProps {
   agent: Pick<Agent, 'id' | 'handle'>;
-}
-
-function Initials({ handle }: { handle: string }) {
-  return (
-    <span className="agent-avatar agent-avatar-initials" aria-hidden="true">
-      {agentInitials(handle)}
-    </span>
-  );
+  /** What the agent is doing. Without it the mark is still. */
+  state?: AgentMarkState;
 }
 
 /**
  * Colored role mark for a known teammate, otherwise a stable neutral mark.
- * A failed image load shows initials instead; the handle text stays the name.
- * @param props - agent id and handle.
+ * Drawn inline, so it cannot fail to load; the handle text stays the name.
+ * With a state the mark moves (see agentMark.css); reduced motion keeps it still.
+ * @param props - agent id and handle, optional state.
  * @returns the avatar.
  */
-export function AgentAvatar({ agent }: AgentAvatarProps) {
-  const [broken, setBroken] = useState(false);
-  if (broken) return <Initials handle={agent.handle} />;
-  return (
-    <img
-      className="agent-avatar"
-      src={agentLogo(agent).src}
-      alt=""
-      onError={() => setBroken(true)}
-    />
-  );
+export function AgentAvatar({ agent, state }: AgentAvatarProps) {
+  return <AgentMark variant={agentLogo(agent).variant} state={state} />;
 }

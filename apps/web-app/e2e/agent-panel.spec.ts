@@ -12,7 +12,7 @@ const VIEWPORT_HEIGHT = 844;
 const TABLET_WIDTH = 800;
 const MAC_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
+const LOGO_VARIANT = /^(architect|design|dev|qa|pm|neutral-[abc])$/;
 const TAB_PRESSES = 6;
 const PANEL_WIDTH = 360;
 const HEADER_HEIGHT = 56;
@@ -285,10 +285,9 @@ function narrowModalTests(): void {
 /** Asserts the panel header shows the agent's logo, handle and real title. */
 async function expectHeader(panel: Locator, handle: string, title: string): Promise<void> {
   const header = panel.locator('header');
-  const logo = header.locator('img.agent-avatar');
+  const logo = header.locator('svg.agent-avatar');
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveAttribute('src', LOGO_SRC);
-  await expect(header.locator('.agent-avatar-initials')).toHaveCount(0);
+  await expect(logo).toHaveAttribute('data-variant', LOGO_VARIANT);
   await expect(header.locator('.agent-panel-handle')).toHaveText(`@${handle}`);
   await expect(header.locator('.agent-panel-title')).toHaveText(title);
 }
@@ -300,8 +299,8 @@ function headerTests(): void {
     await openPanel(page);
     const panel = page.getByRole('complementary', { name: PANEL_NAME });
     await expectHeader(panel, AGENT_HANDLE, 'Triage Bot');
-    const logo = panel.locator('img.agent-avatar');
-    expect(await logo.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+    const logo = panel.locator('svg.agent-avatar');
+    await expect(logo).toHaveAttribute('aria-hidden', 'true');
     expect(errors).toEqual([]);
   });
 }

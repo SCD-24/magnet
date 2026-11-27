@@ -285,19 +285,9 @@ body {
   border-radius: var(--radius-control);
 }
 
-img.agent-avatar {
+img.agent-avatar,
+.agent-mark {
   display: block;
-}
-
-.agent-avatar-initials {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-accent-soft);
-  color: var(--color-accent-strong);
-  font-family: var(--font-display);
-  font-size: var(--font-size-xs);
-  font-weight: var(--weight-semibold);
 }
 
 .conversation {

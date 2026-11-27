@@ -29,7 +29,7 @@ describe('RoomHeader lead', () => {
     const chip = screen.getByText('Lead');
     expect(chip.closest('button')).toBeNull();
     expect(chip).toHaveClass('room-badge');
-    expect(container.querySelector('.room-header-lead img.agent-avatar')).not.toBeNull();
+    expect(container.querySelector('.room-header-lead svg.agent-avatar')).not.toBeNull();
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Members']);
   });
 

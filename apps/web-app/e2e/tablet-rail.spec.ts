@@ -23,7 +23,7 @@ test('is a 64px rail with the labels hidden and no menu button', async ({ page }
   expect(box?.width).toBe(ICON_RAIL_WIDTH);
   const label = await row(page).locator('.rail-item-text').boundingBox();
   expect(label?.width).toBeLessThanOrEqual(1);
-  await expect(row(page).locator('img.agent-avatar')).toBeVisible();
+  await expect(row(page).locator('svg.agent-avatar')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open agent list' })).toHaveCount(0);
   await expect(page.locator('select')).toHaveCount(0);
   expect(errors).toEqual([]);

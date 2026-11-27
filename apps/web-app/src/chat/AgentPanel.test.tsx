@@ -19,7 +19,7 @@ describe('AgentPanel desktop', () => {
 
   it('shows the role logo, handle and role title', () => {
     const { container } = render(<AgentPanel agent={BOLT} narrow={false} onClose={jest.fn()} />);
-    expect(container.querySelector('img')).toHaveAttribute('src', '/brand/logo-agent-dev.svg');
+    expect(container.querySelector('svg.agent-avatar')).toHaveAttribute('data-variant', 'dev');
     expect(screen.getByText('@dev-bolt')).toBeInTheDocument();
     expect(screen.getByText('Developer')).toBeInTheDocument();
   });

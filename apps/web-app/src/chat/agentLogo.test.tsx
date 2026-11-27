@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import type { Agent } from '../api';
 import { AgentRail } from './AgentRail';
 import { Thread } from './Thread';
@@ -63,16 +63,13 @@ describe('agent avatars', () => {
     );
     const item = screen.getByRole('button', { name: '@api-architect' });
     expect(within(item).queryByRole('img', { name: 'magnet' })).toBeNull();
-    expect(document.querySelector('.agent-avatar')).toHaveAttribute(
-      'src',
-      '/brand/logo-agent-architect.svg',
-    );
+    expect(document.querySelector('.agent-avatar')).toHaveAttribute('data-variant', 'architect');
   });
 
-  it('shows initials when the logo image fails', () => {
+  it('draws the mark inline, so there is no image to fail and no initials fallback', () => {
     render(<AgentRail agents={[agent('1', 'atlas')]} selectedId="1" onSelect={() => undefined} />);
-    fireEvent.error(document.querySelector('.agent-avatar') as Element);
-    expect(screen.getByText('AT')).toBeInTheDocument();
+    expect(document.querySelector('img.agent-avatar')).toBeNull();
+    expect(document.querySelector('svg.agent-avatar')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByRole('button', { name: '@atlas' })).toBeInTheDocument();
   });
 
@@ -83,10 +80,7 @@ describe('agent avatars', () => {
         agents={[agent('qa-1', 'qa-bot')]}
       />,
     );
-    expect(document.querySelector('.agent-avatar')).toHaveAttribute(
-      'src',
-      '/brand/logo-agent-qa.svg',
-    );
+    expect(document.querySelector('.agent-avatar')).toHaveAttribute('data-variant', 'qa');
     rerender(
       <Thread
         turns={[{ id: 't2', role: 'user', text: 'hello' }]}

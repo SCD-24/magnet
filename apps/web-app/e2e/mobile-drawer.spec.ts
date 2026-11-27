@@ -60,7 +60,7 @@ test('has a 56px header with a 44px menu button and no agent select', async ({ p
   const button = await menuButton(page).boundingBox();
   expect(button?.width).toBe(TAP_TARGET);
   expect(button?.height).toBe(TAP_TARGET);
-  await expect(page.locator('.chat-header img.agent-avatar')).toBeVisible();
+  await expect(page.locator('.chat-header svg.agent-avatar')).toBeVisible();
   await expect(page.locator('select')).toHaveCount(0);
   await expect(nav(page)).toHaveCount(0);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);

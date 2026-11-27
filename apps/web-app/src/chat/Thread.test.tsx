@@ -82,7 +82,7 @@ describe('Thread', () => {
       render(<Thread turns={[turn]} agents={AGENTS} />);
       const item = screen.getByText('on it').closest('li');
       expect(item).toHaveClass('turn-agent');
-      expect(item?.querySelector('img.agent-avatar')).not.toBeNull();
+      expect(item?.querySelector('svg.agent-avatar')).not.toBeNull();
       expect(item?.querySelector('.turn-author')).toHaveTextContent('@atlas');
       expect(item?.querySelector('time')).toHaveAttribute('dateTime', AT);
     });
