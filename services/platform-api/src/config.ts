@@ -149,6 +149,11 @@ export const configSchema = z
     // License key (#977), checked offline by GET /v1/me; empty or unset means no key. A bad key is
     // never a startup error: the state is `invalid` and nothing is blocked.
     MAGNET_LICENSE_KEY: optionalString,
+    // Daily usage report (#977 F2b): the HTTPS URL to post three account counts to. No default, so
+    // reporting is OFF unless a deploy sets it (and only with NODE_ENV=production). It is never set in
+    // a repository deploy file: the privacy notice and the lawyer's confirmation come first. No proxy
+    // key exists, so a network that needs a proxy cannot report.
+    MAGNET_LICENSE_HEARTBEAT_URL: optionalString,
     // The deployment default budget GET /v1/agents/:id/budget reports for an agent with no budget
     // row and no saved user default; the same keys and parser as agent-worker, which enforces it.
     // Empty or unset = 10 USD / 100 USD (unset parses as undefined; deploymentBudgetOf applies the

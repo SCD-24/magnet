@@ -3,6 +3,16 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Daily usage report scheduler, off by default; migration `0248` (#977 slice F2b)
+
+**Who:** every install runs migration `0248`. **Helm without `dbBootstrap` and other-named logins need a grant.** Nothing is sent unless an owner sets `MAGNET_LICENSE_HEARTBEAT_URL`.
+
+- **Migration `0248_usage_report_log`.** Creates the `NOLOGIN` role `platform_api_usage_report` (it may run `registry.count_accounts()` and use `runtime.usage_report_log`, and nothing else) and the table `runtime.usage_report_log` (one row per UTC day: outcome, reason, HTTP status, receiver host and the three counts; never the URL, body, key, key id or instance id). Additive, no existing table is touched, no down step. `platform-api` does `SET LOCAL ROLE platform_api_usage_report` in short transactions, so **its login role must be allowed to `SET ROLE` to it**. The migration grants it to the dev login `magnet_platform_api` when that login exists. On Helm without `dbBootstrap` and on any login with another name, grant it once: `GRANT platform_api_usage_report TO <platform-api login> WITH INHERIT FALSE, SET TRUE;`. Without the grant, the report logs `count_error` or a claim error (Postgres code only) and sends nothing; nothing else breaks.
+- **Off unless set.** The scheduler starts only when `MAGNET_LICENSE_HEARTBEAT_URL` is an `https://` URL without credentials **and** `NODE_ENV=production`. A set but unusable URL logs one warning (`url_not_https`) and stays off. No default, no proxy setting: a network that needs a proxy cannot report.
+- **Owner gate: privacy notice first.** No deploy file in this repository sets the URL, and `infra/usage-report-url.test.ts` fails if one does. That is all the code can enforce. **No environment may set the URL until the privacy notice is published and the lawyer has confirmed the legal basis.** This is a decision for the owner, and no check covers it.
+- **What it does.** One attempt per UTC day, started between 30 and 90 minutes after boot at the earliest, never at startup, spread over the day by a fixed per-instance offset. The database claims the day (unique `day`), so a second replica or a restart sends nothing more. A failed day is not retried. The key status is read again on every attempt, so an expired or revoked key stops the report.
+- **Check.** `select day, outcome, reason, http_status, host from runtime.usage_report_log order by day desc` (as a superuser or `runtime_owner`). A `pending` row that never finished still counts as that day's attempt.
+
 ## Optional light Compose override: no object store, no computer feature (#1017 Part C)
 
 **Who:** nobody has to act. The default stack is unchanged. This is for a small single-team install that does not need shared folders or agent computers.

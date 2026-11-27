@@ -170,6 +170,38 @@ async function currentStatus(
 }
 
 /**
+ * The key status and the instance row for the usage report loop, read again on every attempt (a key
+ * can expire or be revoked during the day). It never throws: a failed read answers undefined and
+ * logs only the Postgres error code.
+ * @param deps - pool, environment key and clock.
+ */
+export async function readLicenseForReport(
+  deps: LicenseDeps,
+): Promise<
+  { status: LicenseStatus; instance: { instanceId: string; firstStartedAt: Date } } | undefined
+> {
+  try {
+    const { rows } = await deps.pool.query<{ instance_id: string; first_started_at: Date }>(
+      SELECT_INSTANCE_SQL,
+    );
+    const row = rows[0];
+    if (row === undefined) throw new Error('runtime.instance has no row');
+    const { status } = await currentStatus(deps, row.first_started_at);
+    return {
+      status,
+      instance: { instanceId: row.instance_id, firstStartedAt: row.first_started_at },
+    };
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    deps.logger?.warn(
+      { event: 'usage_report.status_unreadable', ...(typeof code === 'string' ? { code } : {}) },
+      'usage report skipped: license status unavailable',
+    );
+    return undefined;
+  }
+}
+
+/**
  * The license for GET /v1/me: the key checked offline, the clock and the first start stored in
  * `runtime.instance` (migration 0245). The key is MAGNET_LICENSE_KEY when that is set, otherwise
  * the one an administrator saved in Settings (`runtime.instance_license`, migration 0246); it is

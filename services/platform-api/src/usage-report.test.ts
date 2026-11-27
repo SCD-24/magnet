@@ -174,10 +174,26 @@ describe('sendUsageReport: failures never throw', () => {
     expect(await sendUsageReport(b.all)).toEqual({ attempted: true, outcome: 'network_error' });
   });
 
-  it('does not throw when the counts reader fails', async () => {
+  it('answers count_error, not a network error, when the counts reader fails (#1087 L1)', async () => {
     const { all, post } = deps({ countAccounts: () => Promise.reject(new Error('db down')) });
-    expect(await sendUsageReport(all)).toEqual({ attempted: true, outcome: 'network_error' });
+    expect(await sendUsageReport(all)).toEqual({ attempted: false, reason: 'count_error' });
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('logs only the Postgres error code for a failed counts read, never its message', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const err = Object.assign(new Error('permission denied for function count_accounts'), {
+      code: '42501',
+    });
+    const { all } = deps({
+      countAccounts: () => Promise.reject(err),
+      logger: logger as unknown as UsageReportDeps['logger'],
+    });
+    await sendUsageReport(all);
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('42501');
+    expect(logged).not.toContain('permission denied');
+    expect(logged).not.toContain('count_accounts');
   });
 
   it('logs the host and the outcome, never the URL, the body or the key', async () => {

@@ -1,7 +1,7 @@
 /**
- * Usage report sender (#977 phase 2, slice F2, first part). One attempt, one fixed body, one HTTPS
- * POST. This module is NOT called by anything yet: no scheduler, no config key and no database
- * access are wired, so merging it sends nothing. Decisions are on #977 (comment 7210282215):
+ * Usage report sender (#977 phase 2, slice F2). One attempt, one fixed body, one HTTPS POST. Only
+ * `usage-report-loop.ts` calls it, and only when MAGNET_LICENSE_HEARTBEAT_URL is set. Decisions
+ * are on #977 (comment 7210282215):
  *
  * - There is no admin switch. A report is sent only when ALL of these hold, checked in this order
  *   and before anything is read or built: a heartbeat URL is set (deploy config only, never from
@@ -15,9 +15,9 @@
  * - The response body is never read, parsed or acted on. Redirects are not followed. A failure is
  *   an outcome for the caller to log; it is never retried here and never throws.
  *
- * Not in this part (slice F2b): reading `registry.count_accounts()` from platform-api (the
- * function is granted to `registry_service` only), the send log table, the once-a-day schedule
- * with jitter, the advisory lock for several replicas, and the egress proxy.
+ * The schedule, the day claim and the counts reader live in `usage-report-loop.ts` and
+ * `usage-report-store.ts` (slice F2b). There is no egress proxy support: a network that needs a
+ * proxy cannot report.
  */
 import type http from 'node:http';
 import https from 'node:https';
@@ -73,7 +73,9 @@ export type UsageReportSkip =
   | 'key_state'
   | 'offline_key'
   | 'bad_counts'
-  | 'bad_instance';
+  | 'count_error'
+  | 'already_sent'
+  | 'claim_error';
 
 /** Result of {@link sendUsageReport}. `attempted` is true only when a request was made. */
 export type UsageReportResult =
@@ -107,6 +109,12 @@ export interface UsageReportDeps {
   version: string | undefined;
   /** Reads the three counts. Called only after every gate has passed. */
   countAccounts: () => Promise<AccountCounts>;
+  /**
+   * Claims the day, after the gate and before the counts are read. False means another attempt
+   * owns the day (nothing is sent); a rejection means the claim could not be made (nothing is
+   * sent). Without it every call sends, as the sender alone did before the scheduler.
+   */
+  claim?: (() => Promise<boolean>) | undefined;
   /** HTTP client; {@link postJsonOverHttps} in production. */
   post: PostJson;
   /** Clock in epoch milliseconds; defaults to `Date.now`. */
@@ -119,7 +127,7 @@ export interface UsageReportDeps {
  * `undefined`, so a typo never turns into a plaintext send.
  * @param raw - MAGNET_LICENSE_HEARTBEAT_URL.
  */
-function httpsUrlOf(raw: string): URL | undefined {
+export function httpsUrlOf(raw: string): URL | undefined {
   try {
     const url = new URL(raw.trim());
     const ok = url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password;
@@ -179,6 +187,26 @@ function gate(deps: UsageReportDeps): { url: URL; keyId: string } | UsageReportS
 }
 
 /**
+ * Take the day's claim when the caller asked for one. A failure is logged with the Postgres error
+ * code only and never counts as a network problem: nothing was sent.
+ */
+async function claimDay(
+  deps: UsageReportDeps,
+): Promise<'claimed' | 'already_sent' | 'claim_error'> {
+  if (deps.claim === undefined) return 'claimed';
+  try {
+    return (await deps.claim()) ? 'claimed' : 'already_sent';
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    deps.logger?.warn(
+      { outcome: 'claim_error', ...(typeof code === 'string' ? { code } : {}) },
+      'usage report day not claimed; nothing sent',
+    );
+    return 'claim_error';
+  }
+}
+
+/**
  * Build and post the body once the gate has passed.
  * @returns the result, or the skip reason when the counts are unusable.
  */
@@ -186,12 +214,14 @@ async function attempt(
   deps: UsageReportDeps,
   opened: { url: URL; keyId: string },
 ): Promise<UsageReportResult> {
+  const counts = await readCounts(deps);
+  if (counts === undefined) return { attempted: false, reason: 'count_error' };
   const report = buildUsageReport({
     keyId: opened.keyId,
     instanceId: deps.instance.instanceId,
     firstStartedAt: deps.instance.firstStartedAt,
     version: deps.version,
-    counts: await deps.countAccounts(),
+    counts,
     nowMs: (deps.now ?? Date.now)(),
   });
   if (report === undefined) return { attempted: false, reason: 'bad_counts' };
@@ -205,6 +235,24 @@ async function attempt(
 }
 
 /**
+ * Read the counts. A failure (a missing grant, the database down) is not a network problem and
+ * nothing was sent, so it is logged as such and answered with undefined (#1087 L1). Only the
+ * Postgres error code is logged, never the message.
+ */
+async function readCounts(deps: UsageReportDeps): Promise<AccountCounts | undefined> {
+  try {
+    return await deps.countAccounts();
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    deps.logger?.warn(
+      { outcome: 'count_error', ...(typeof code === 'string' ? { code } : {}) },
+      'usage report counts not read; nothing sent',
+    );
+    return undefined;
+  }
+}
+
+/**
  * Make one attempt. It never throws. Nothing is logged but the outcome, the HTTP status and the
  * receiver's host: not the URL (its query could carry a token), not the body, not the key.
  * @param deps - configuration, key status, instance, counts reader and HTTP client.
@@ -212,6 +260,8 @@ async function attempt(
 export async function sendUsageReport(deps: UsageReportDeps): Promise<UsageReportResult> {
   const opened = gate(deps);
   if (typeof opened === 'string') return { attempted: false, reason: opened };
+  const claimed = await claimDay(deps);
+  if (claimed !== 'claimed') return { attempted: false, reason: claimed };
   try {
     return await attempt(deps, opened);
   } catch (err) {

@@ -30,6 +30,7 @@ import type { SharedFilesSettings } from './shared-files-service.js';
 import { createStream } from './stream.js';
 import type { Stream } from './stream.js';
 import { createUserCache, invalidatingAgentAdmin } from './user-cache.js';
+import { startUsageReportLoop } from './usage-report-loop.js';
 
 const SERVICE_NAME = 'platform-api';
 const HTTP_NOT_FOUND = 404;
@@ -67,6 +68,7 @@ type FullDeps = ClientDeps & {
   server?: ServerBuild | undefined;
   deploymentBudget?: BudgetLimits;
   licenseKey?: string;
+  usageReportUrl?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -120,10 +122,21 @@ function buildFull(logger: Logger, deps: FullDeps) {
     ...withUserCache(clients),
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
+  const usageReport = usageReportOf(pool, deps, logger);
   const closePools = async (): Promise<void> => {
+    await usageReport.stop();
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
   return { closePools, handler, stream, pool };
+}
+
+/** The daily usage report loop: off unless MAGNET_LICENSE_HEARTBEAT_URL is set in production. */
+function usageReportOf(pool: ReturnType<typeof createPool>, deps: FullDeps, logger: Logger) {
+  return startUsageReportLoop({
+    ...{ pool, url: deps.usageReportUrl, nodeEnv: process.env.NODE_ENV, logger },
+    version: deps.server?.version,
+    license: { licenseKey: deps.licenseKey },
+  });
 }
 
 /** The upgrade hub: `/v1/stream` events plus the `/v1/computer/stream` desktop gateway. */
@@ -357,9 +370,11 @@ export function start(config: Config): Promise<HttpServer> {
   assertGuardWired(config, logger);
   checkGrpcPeers(config, logger);
   const licenseKey = config.MAGNET_LICENSE_KEY;
+  const usageReportUrl = config.MAGNET_LICENSE_HEARTBEAT_URL;
   const full = {
     ...{ db, issuer, audience, registry, origin, server: serverBuild(config) },
     ...(licenseKey ? { licenseKey } : {}),
+    ...(usageReportUrl ? { usageReportUrl } : {}),
   };
   const deploymentBudget = deploymentBudgetOf(config);
   return startFull(config, logger, { ...full, deploymentBudget, ...optionalDeps(config) });

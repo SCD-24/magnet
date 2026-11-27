@@ -11,11 +11,14 @@ const tables = [...all.matchAll(/CREATE TABLE IF NOT EXISTS ([\w."]+)/g)].map((m
 // registry_service can reach it, and codes are stored hashed (0017).
 // instance is the one-row server identity (#977, 0245): no user_id, read-only for platform_api_reader.
 // instance_license is the one-row license key (#977, 0246): no user_id, only platform_api_license.
+// usage_report_log is one row per UTC day of the usage report (#977, 0248): no user_id, only
+// platform_api_usage_report.
 const NO_RLS_TABLES = [
   'runtime.subscription_cursor',
   'registry.channel_link_code',
   'runtime.instance',
   'runtime.instance_license',
+  'runtime.usage_report_log',
 ];
 /** Tables with RLS but no tenant policy: only their owner role reads or writes them. */
 // account_status is reached only through registry_owner SECURITY DEFINER functions (0136).

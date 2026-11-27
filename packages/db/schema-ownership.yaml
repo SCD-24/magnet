@@ -41,6 +41,7 @@ logins:
       - platform_api_setups
       - platform_api_skills
       - platform_api_tool_defaults
+      - platform_api_usage_report
     reason: "Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063); platform_api_plans reads the plan store and executes the user's plan actions (0184)."
   magnet_policy_guard:
     memberOf: [policy_owner]
@@ -384,8 +385,8 @@ schemas:
     securityDefiner:
       'registry.count_accounts()':
         owner: registry_owner
-        execute: [registry_owner, registry_service]
-        reason: 'Three integers for usage reporting (#977 phase 2): total, approved and active-in-30-days accounts; registry.user is FORCE RLS, and the function returns counts, never rows (0247).'
+        execute: [platform_api_usage_report, registry_owner, registry_service]
+        reason: 'Three integers for usage reporting (#977 phase 2): total, approved and active-in-30-days accounts; registry.user is FORCE RLS, and the function returns counts, never rows (0247). platform_api_usage_report may execute it for the daily report job (0248).'
       'registry.decide_account(ulid,ulid,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
@@ -501,6 +502,20 @@ schemas:
         reason: 'Platform API writes and reads the per-user first-party tool defaults (0079).'
         tables:
           user_tool_defaults: [INSERT, UPDATE, DELETE]
+      platform_api_usage_report:
+        reason: 'Platform API claims one usage report per UTC day (unique day), then records its outcome and the three counts; no DELETE, and no column of day or started_at can be updated (0248).'
+        tables:
+          usage_report_log: [INSERT]
+        columns:
+          usage_report_log:
+            accounts_active_30d: [UPDATE]
+            accounts_approved: [UPDATE]
+            accounts_total: [UPDATE]
+            finished_at: [UPDATE]
+            host: [UPDATE]
+            http_status: [UPDATE]
+            outcome: [UPDATE]
+            reason: [UPDATE]
       runtime_service:
         reason: 'Agent runtime: tasks, its subscriber cursor, immutable agent messages, sub-agents and releasing desktop holds (0012, 0013, 0020, 0147).'
         tables:
