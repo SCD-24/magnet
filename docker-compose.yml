@@ -21,6 +21,8 @@
 # deploy/compose/services.generated.yml. The opt-in service (channel-gateway)
 # needs the `apps` profile:
 #   docker compose --profile apps up -d --build
+# temporal-ui (the Temporal web UI on 8233) is opt-in too, under the `temporal-ui` profile (#1017):
+#   docker compose --profile temporal-ui up -d
 # agent-runtime reaches policy-guard over mTLS (GUARD_URL and RUNTIME_TLS_* are set for it), so
 # agents can use send_agent_message in the default stack.
 # A user's first agent (an Assistant) is created automatically on their first GET /v1/me, so
@@ -201,7 +203,11 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  # Opt-in (#1017): the Temporal web UI is a debugging aid and nothing depends on it, so the default
+  # stack does not start it. Add it with `docker compose --profile temporal-ui up -d`; it is then
+  # published on ${MAGNET_BIND_ADDR:-127.0.0.1}:8233 as before.
   temporal-ui:
+    profiles: ['temporal-ui']
     image: temporalio/ui:v2.38.3
     depends_on:
       bind-guard:

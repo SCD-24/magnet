@@ -100,6 +100,19 @@ describe('docker-compose.yml', () => {
     }
   });
 
+  it('keeps temporal-ui out of the default stack, behind its own profile (#1017)', () => {
+    const ui = services['temporal-ui'] as Service & { profiles?: string[]; ports?: string[] };
+    expect(ui.profiles).toEqual(['temporal-ui']);
+    // Still published on the bind address, so the bind-guard check applies when it is started.
+    expect(ui.ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:8233:8080']);
+    expect(ui.depends_on?.['bind-guard']).toEqual({ condition: 'service_completed_successfully' });
+    // Nothing may wait for it, or the default stack would not start without it.
+    for (const [name, svc] of Object.entries(allServices)) {
+      expect(Object.keys(svc.depends_on ?? {}), name).not.toContain('temporal-ui');
+    }
+    expect(composeText).toContain('docker compose --profile temporal-ui up -d');
+  });
+
   it('wires agent-runtime to policy-guard over mTLS, with the dev TLS material generated first (#309)', () => {
     const env = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
     expect(env.GUARD_URL).toBe('https://policy-guard:4201');
