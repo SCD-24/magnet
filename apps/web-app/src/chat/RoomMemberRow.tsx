@@ -70,7 +70,7 @@ function RowButton(props: RoomMemberRowProps) {
       onKeyDown={onKeyDown}
       onFocus={onFocus}
     >
-      <AgentAvatar agent={view.agent} />
+      <AgentAvatar agent={view.agent} state={view.working ? 'working' : undefined} />
       <RowText view={view} />
       {view.unread && (
         <span className="room-member-unread">
