@@ -224,6 +224,16 @@ synced by its own ExternalSecret, `<release>-platform-api-env-optional`, so a mi
 the other secrets. To add a key: write it to Vault, then wait up to `secrets.refreshInterval` and restart platform-api (a
 `secretKeyRef` is read at pod start). Compose reads `MAGNET_LICENSE_KEY` from `.env`.
 
+**Database role for the key saved in Settings (migration 0246).** platform-api reads and writes that key (the Settings
+page, `PUT /v1/admin/license`) as the `NOLOGIN` role `platform_api_license`, through `SET LOCAL ROLE`. Migration 0246
+grants it to the login `magnet_platform_api` when that login exists when `migrate` runs. With `dbBootstrap.enabled`, the
+`db-bootstrap` Job (weight -10) creates that login before `migrate` (weight 0), so nothing more is needed. If you
+provision the login yourself under another name, grant it once (as a superuser or the role's admin):
+`GRANT platform_api_license TO <platform-api login> WITH INHERIT FALSE, SET TRUE;`. Check with
+`select pg_has_role('<platform-api login>', 'platform_api_license', 'SET')`. Without it only the Settings path breaks:
+`GET /v1/me` leaves `license` out and the save answers 500; a key from Vault (above) still works. See
+`docs/release-notes.md` (#977 slice E).
+
 ## Hook order
 
 1. Hook ExternalSecrets (weight -20)
