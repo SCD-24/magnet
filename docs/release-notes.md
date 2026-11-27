@@ -10,6 +10,15 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `deploy/status.sh [--wait SECONDS]` lists every service with `OK` or `FAIL` and exits 0 only when each long-running service is running (and healthy, where it has a healthcheck) and each one-shot (`migrate`, `vault-init`, `signup-guard`, ...) exited 0. Exit 1 is not healthy, 2 is "cannot tell" (no `.env`, Docker or Compose unreadable). It prints no logs or secrets. See `deploy/proxy/README.md`, "Stack health".
 - Tested with a fake `docker` (`node --test scripts/status.test.mjs`). **Not run:** a real Docker host; the exact `docker compose ps --format` output of your Compose version is assumed, not observed.
 
+## Compose: `vault-init` revokes a per-service Vault token that `.env` no longer names (#819)
+
+**Who:** Compose installs. Nothing to do on upgrade; it acts the next time you rotate one of the `VAULT_*_TOKEN` values.
+
+- Until now, editing `VAULT_MODEL_GATEWAY_TOKEN`, `VAULT_OAUTH_BROKER_TOKEN`, `VAULT_EGRESS_PROXY_TOKEN` (or the deprecated `VAULT_DEV_ROOT_TOKEN`) and running `docker compose up` created a token under the new value and left the old one valid for its whole TTL (87600h by default). Now `vault-init` writes the accessor (never the token value) of each live token to `token-accessors/<service>` on the `vault-init-data` volume (mode 600, one per line) and, on a later run, revokes the recorded accessors that are no longer the current token of that service.
+- It revokes only a token that is an orphan with exactly the policies `default` and `magnet-<service>` and the display name `token-magnet-<service>` (the same checks as `helm-issue-tokens.sh revoke-previous`; a revoke by accessor also revokes child tokens). Any other token is reported with its accessor on stderr, left alone and dropped from the record. An accessor Vault calls invalid is already gone. A lookup or revoke that fails for another reason keeps the accessor and prints a WARNING; `vault-init` still succeeds and tries again on the next `up`. It never revokes a token that any service currently uses.
+- **Tokens made before this change are not recorded**, so rotating one of them for the first time does not revoke the old token: revoke it by hand from the `vault` container, `vault token revoke <old value>`. From the next rotation on it is automatic. The record is in `vault-init-data`, so `backup.sh` and `restore.sh` carry it.
+- Tested with a stand-in `vault` CLI (`pnpm --filter @magnet/infra test`). **Not run against a real Vault or Docker:** the JSON shape of `vault token lookup -format=json` (`accessor`) and `vault write -format=json auth/token/lookup-accessor` (`orphan`, `display_name`, `policies`), the exact text of Vault's "invalid accessor" error, and that the root token of `vault-init` may call `lookup-accessor` and `revoke-accessor`.
+
 ## oauth-broker and egress-proxy renew their own Vault token (#819)
 
 **Who:** every install. Nothing to do; model-gateway already did this.

@@ -30,6 +30,9 @@
 #      revoke-and-recreate rule. The four token ids must all differ and none may be the root token.
 #   Also hands the unseal key file to $VAULT_UNSEAL_FILE_OWNER (compose: the non-root `vault` user
 #   that runs the server and must read it) with mode 0400.
+#   6. Accessor ledger (#819): record the accessor (never the value) of each live token in
+#      $VAULT_INIT_DIR/token-accessors/<svc> and revoke, by accessor, a token that an earlier run recorded and
+#      that .env no longer names (a rotated VAULT_*_TOKEN). See the comment above `ledger_dir` for the checks.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
 # The services token's lifetime is VAULT_SERVICES_TOKEN_TTL (default 87600h, the previous fixed value;
 # digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
@@ -315,6 +318,129 @@ if [ "$retire_shared" -eq 1 ]; then
     : >"$revoked_marker"
     echo "vault-init: the shared token is retired; it will not be created again"
   fi
+fi
+
+# Accessor ledger (#819, infosec-mag comment 7223970459, item 3). Editing a VAULT_*_TOKEN in .env makes
+# ensure_token create a token under the new id, and the old one stayed valid for its whole TTL. So each run
+# records the accessor (never the token value) of every live service token in $dir/token-accessors/<svc>, one per
+# line, and revokes the ones it recorded earlier that are no longer the current token of that service. It uses the
+# same checks as infra/vault/helm-issue-tokens.sh before it revokes by accessor (which also revokes child tokens):
+# the token must be an orphan, with exactly the policies default and magnet-<svc> and the display name
+# token-magnet-<svc>. Vault's own "invalid accessor" answer means the token is already gone. A token that fails the
+# checks is reported with its accessor and dropped from the ledger, never revoked. Any other failure leaves the
+# accessor in the ledger (it is tried again on the next `up`) and prints a WARNING; it does not stop vault-init.
+# A token created before this ledger existed is not in it: revoke that one by hand (docs/release-notes.md).
+ledger_dir="$dir/token-accessors"
+
+# accessor_of <id>: the accessor of the live token with this id; empty and failing when it cannot be read.
+accessor_of() {
+  ao_out="$(vault token lookup -format=json "$1" 2>/dev/null)" || return 1
+  ao_acc="$(printf '%s' "$ao_out" | tr -d ' \t\r\n' | sed -n 's/.*"accessor":"\([^"]*\)".*/\1/p')"
+  [ -n "$ao_acc" ] || return 1
+  printf '%s\n' "$ao_acc"
+}
+
+# Why a looked-up token may not be revoked by accessor; prints nothing and returns 0 when it may.
+# $1 flattened lookup-accessor JSON, $2 svc.
+unsafe_reason() {
+  ur_orphan="$(printf '%s' "$1" | sed -n 's/.*"orphan":\([a-z]*\).*/\1/p')"
+  ur_pols="$(printf '%s' "$1" | sed -n 's/.*"policies":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' '\n' | sort | tr '\n' ' ')"
+  ur_name="$(printf '%s' "$1" | sed -n 's/.*"display_name":"\([^"]*\)".*/\1/p')"
+  if [ "$ur_orphan" != true ]; then
+    echo "it is not an orphan, so revoking it would also revoke its child tokens"
+    return 1
+  fi
+  if [ "$ur_pols|$ur_name" != "default magnet-$2 |token-magnet-$2" ]; then
+    echo "its policies are not exactly default and magnet-$2, or its display name is not token-magnet-$2"
+    return 1
+  fi
+  return 0
+}
+
+# revoke_old <svc> <accessor>: succeeds when the token is gone or must not be revoked (reported), fails when a
+# revoke may still be needed.
+revoke_old() {
+  ro_info="$(vault write -format=json auth/token/lookup-accessor accessor="$2" 2>&1)" || {
+    if printf '%s' "$ro_info" | grep -Eqi 'invalid accessor' && ! printf '%s' "$ro_info" | grep -Eqi 'permission denied'; then
+      echo "vault-init: a previous $1 token (accessor $2) is already gone"
+      return 0
+    fi
+    echo "vault-init: WARNING: could not look up the previous $1 token with accessor $2; it may still be valid. It stays in $ledger_dir/$1 and is tried again on the next run." >&2
+    return 1
+  }
+  ro_flat="$(printf '%s' "$ro_info" | tr -d ' \t\r\n')"
+  if ! ro_why="$(unsafe_reason "$ro_flat" "$1")"; then
+    echo "vault-init: WARNING: the previous $1 token with accessor $2 was NOT revoked: $ro_why. Check it yourself: vault token lookup -accessor $2" >&2
+    return 0
+  fi
+  if vault write auth/token/revoke-accessor accessor="$2" >/dev/null 2>&1; then
+    echo "vault-init: revoked the previous $1 token (accessor $2)"
+    return 0
+  fi
+  echo "vault-init: WARNING: could not revoke the previous $1 token with accessor $2; it may still be valid. It stays in $ledger_dir/$1 and is tried again on the next run." >&2
+  return 1
+}
+
+# reconcile_accessors <svc> <current accessor>: revoke what the ledger of <svc> names except the current token and
+# the current token of any service, then write the ledger again (the current accessor and any that failed).
+reconcile_accessors() {
+  ra_svc="$1"
+  ra_cur="$2"
+  ra_file="$ledger_dir/$ra_svc"
+  ra_keep="$ra_cur"
+  ra_old=""
+  [ ! -s "$ra_file" ] || ra_old="$(cat "$ra_file")"
+  for ra_acc in $ra_old; do
+    [ "$ra_acc" != "$ra_cur" ] || continue
+    case "$ra_acc" in
+      *[!A-Za-z0-9._-]*)
+        echo "vault-init: WARNING: ignoring a malformed line in $ra_file" >&2
+        continue
+        ;;
+    esac
+    case "
+$all_current
+" in *"
+$ra_acc
+"*) continue ;; esac
+    if ! revoke_old "$ra_svc" "$ra_acc"; then
+      ra_keep="$ra_keep
+$ra_acc"
+    fi
+  done
+  (
+    umask 077
+    mkdir -p "$ledger_dir"
+    printf '%s\n' "$ra_keep" >"$ra_file.tmp"
+    mv "$ra_file.tmp" "$ra_file"
+  ) || {
+    echo "vault-init: WARNING: could not write $ra_file: a later rotation of the $ra_svc token will not be revoked automatically" >&2
+    return 0
+  }
+}
+
+# Every live token first, so that nothing current is ever revoked; an unreadable one skips the whole step.
+all_current=""
+ledger_ok=1
+for pair in model-gateway:"$VAULT_MODEL_GATEWAY_TOKEN" oauth-broker:"$VAULT_OAUTH_BROKER_TOKEN" \
+  egress-proxy:"$VAULT_EGRESS_PROXY_TOKEN" services:"$VAULT_DEV_ROOT_TOKEN"; do
+  svc="${pair%%:*}"
+  [ "$svc" != services ] || [ "$retire_shared" -eq 0 ] || continue
+  if acc="$(accessor_of "${pair#*:}")"; then
+    all_current="$all_current
+$acc"
+  else
+    ledger_ok=0
+    echo "vault-init: WARNING: could not read the accessor of the $svc token, so previous tokens are not revoked in this run" >&2
+  fi
+done
+if [ "$ledger_ok" -eq 1 ]; then
+  for pair in model-gateway:"$VAULT_MODEL_GATEWAY_TOKEN" oauth-broker:"$VAULT_OAUTH_BROKER_TOKEN" \
+    egress-proxy:"$VAULT_EGRESS_PROXY_TOKEN" services:"$VAULT_DEV_ROOT_TOKEN"; do
+    svc="${pair%%:*}"
+    [ "$svc" != services ] || [ "$retire_shared" -eq 0 ] || continue
+    reconcile_accessors "$svc" "$(accessor_of "${pair#*:}")"
+  done
 fi
 
 echo "vault-init: vault is initialised, unsealed and ready"
