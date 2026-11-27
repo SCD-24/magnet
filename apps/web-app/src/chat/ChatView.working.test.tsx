@@ -74,7 +74,7 @@ describe('ChatView working-for status', () => {
     expect(row.querySelector('.model-badge')).toBeNull();
     emit(completed);
     expect(screen.queryByText('Working for @atlas')).toBeNull();
-    expect(screen.getByRole('button', { name: '@bolt' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^@bolt ?, done$/ })).toBeInTheDocument();
   });
 
   it('shows a status region in the header and View message opens the message', async () => {

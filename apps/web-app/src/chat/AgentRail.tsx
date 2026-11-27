@@ -1,7 +1,7 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
-import type { AgentMarkState } from './AgentMark';
+import { markStateText, type AgentMarkState } from './AgentMark';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { HiddenGroup } from './RailHiddenGroup';
@@ -17,7 +17,7 @@ import {
   type RailTipHandlers,
   type RailTooltipControl,
 } from './RailTooltip';
-import { withAnnouncements } from './railAnnounce';
+import { useActivityAnnouncements, withAnnouncements } from './railAnnounce';
 import { RailSectionList, type RailSectionView } from './RailSectionGroup';
 import {
   useSectionMenu,
@@ -120,6 +120,24 @@ function describedBy(agent: Agent, working?: WorkingStatus): string | undefined 
   return working || agent.status === 'archived' ? undefined : `rail-model-${agent.id}`;
 }
 
+/** The state in words for screen readers, part of the row's name: ', waiting for you'. */
+function StateText({ state }: { state?: AgentMarkState }) {
+  const text = markStateText(state);
+  return text ? <span className="visually-hidden">{', ' + text}</span> : null;
+}
+
+/** The row's text: the handle, the state in words for screen readers, then the second line. */
+function RailItemText(props: { agent: Agent; working?: WorkingStatus; state?: AgentMarkState }) {
+  const { agent, working, state } = props;
+  return (
+    <span className="rail-item-text">
+      <span className="rail-item-name">{formatHandle(agent.handle)}</span>
+      <StateText state={state} />
+      <RailSecondLine agent={agent} working={working} />
+    </span>
+  );
+}
+
 function RailItem(props: ItemProps) {
   const { agent, selected, unread, working, state, onSelect, menuProps, tipProps } = props;
   return (
@@ -138,10 +156,7 @@ function RailItem(props: ItemProps) {
       {...menuProps}
     >
       <AgentAvatar agent={agent} state={state} />
-      <span className="rail-item-text">
-        <span className="rail-item-name">{formatHandle(agent.handle)}</span>
-        <RailSecondLine agent={agent} working={working} />
-      </span>
+      <RailItemText agent={agent} working={working} state={state} />
     </button>
   );
 }
@@ -351,6 +366,7 @@ function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
 export function AgentRail(rail: AgentRailProps) {
   const [message, setMessage] = useState('');
   const wired = withAnnouncements(rail, setMessage);
+  useActivityAnnouncements(rail, setMessage);
   const { nav, target, rowProps, close, restoreFocus, enabled } = useRailMenuState(wired);
   const sectionMenu = useSectionMenu(wired, nav, wired.sections);
   const tooltip = useRailTooltip();

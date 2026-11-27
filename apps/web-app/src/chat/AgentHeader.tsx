@@ -1,6 +1,7 @@
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
-import type { AgentMarkState } from './AgentMark';
+import { markStateText, type AgentMarkState } from './AgentMark';
+import { activityAnnouncement } from './railAnnounce';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { modelLabel } from './modelLabel';
@@ -127,6 +128,21 @@ function MenuButton({ agent, open, onMenu, state }: MenuButtonProps) {
   );
 }
 
+/** The state in words for screen readers, right after the name: 'Status: working'. Not live. */
+function StateText({ state }: { state?: AgentMarkState }) {
+  const text = markStateText(state);
+  return text ? <span className="visually-hidden">{'Status: ' + text}</span> : null;
+}
+
+/** Polite live region, always present, with text only while the agent waits for the user or failed. */
+function StateLive({ handle, state }: { handle: string; state?: AgentMarkState }) {
+  return (
+    <span className="visually-hidden" role="status">
+      {activityAnnouncement(handle, state)}
+    </span>
+  );
+}
+
 /**
  * The chat header: the agent name, a model badge button that opens the agent panel on its Model
  * section, and a ghost icon button on the right that toggles the panel. In the mobile layout a
@@ -142,6 +158,8 @@ export function AgentHeader(props: AgentHeaderProps) {
     <header className="chat-header">
       {onMenu && <MenuButton agent={agent} open={menuOpen} onMenu={onMenu} state={state} />}
       <h2 className="chat-header-name">{formatHandle(agent.handle)}</h2>
+      <StateText state={state} />
+      <StateLive handle={formatHandle(agent.handle)} state={state} />
       <ModelButton agent={agent} open={open} onToggle={onToggle} />
       {onNewChat && <NewChatButton onClick={onNewChat} />}
       <button

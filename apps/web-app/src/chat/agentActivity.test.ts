@@ -117,12 +117,36 @@ describe('agentActivityReducer', () => {
     );
   });
 
-  it('settle drops done and blocked only, and reset drops everything', () => {
+  it('settle drops done only, and reset drops everything that was running', () => {
     const state = run(created('T1'), created('T2', 'b'), ev('task.completed', { taskId: 'T1' }));
     const settled = agentActivityReducer(state, ACTIVITY_SETTLE);
     expect(activityStates(settled)).toEqual({ b: 'thinking' });
     expect(agentActivityReducer(settled, ACTIVITY_SETTLE)).toBe(settled);
     expect(agentActivityReducer(state, ACTIVITY_RESET)).toBe(initialAgentActivity);
+  });
+
+  it('keeps blocked through settle and reset until the next task or an ack', () => {
+    const failed = run(created('T1'), ev('task.failed', { taskId: 'T1' }));
+    expect(activityStates(failed)).toEqual({ a: 'blocked' });
+    const settled = agentActivityReducer(failed, ACTIVITY_SETTLE);
+    expect(settled).toBe(failed);
+    expect(activityStates(agentActivityReducer(failed, ACTIVITY_RESET))).toEqual({ a: 'blocked' });
+    expect(activityStates(agentActivityReducer(failed, created('T2')))).toEqual({ a: 'thinking' });
+    const acked = agentActivityReducer(failed, { ack: 'a' });
+    expect(activityStates(acked)).toEqual({});
+    expect(agentActivityReducer(acked, { ack: 'a' })).toBe(acked);
+  });
+
+  it('an ack leaves done and other agents alone', () => {
+    const state = run(
+      created('T1'),
+      ev('task.completed', { taskId: 'T1' }),
+      created('T2', 'b'),
+      ev('task.failed', { taskId: 'T2' }),
+    );
+    expect(agentActivityReducer(state, { ack: 'a' })).toBe(state);
+    expect(activityStates(agentActivityReducer(state, { ack: 'b' }))).toEqual({ a: 'done' });
+    expect(activityStates(agentActivityReducer(state, ACTIVITY_SETTLE))).toEqual({ b: 'blocked' });
   });
 
   it('remembers only the latest finished tasks', () => {

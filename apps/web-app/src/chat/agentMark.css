@@ -3,6 +3,9 @@
  * 192-unit box, so one number reads the same at 24 and 56 px.
  * Every animation sits inside the no-preference query: with reduced motion the
  * mark is the still image, whatever its state. A test enforces that.
+ * Waiting and blocked also draw a badge dot (AgentMark.tsx), which is not motion.
+ * The one-shot states (blocked, done) play only when the state changes while the
+ * mark is on screen (data-changed), never when a row mounts already in that state.
  * Only the face (horseshoe, tips, eyes) moves; the tile stays put. The svg
  * root clips at its edge, and no keyframe moves the face more than 10 units.
  */
@@ -28,13 +31,13 @@
     animation: agent-mark-pulse 2.4s ease-in-out infinite;
   }
 
-  /* blocked: one short shake, then still. */
-  .agent-mark[data-state='blocked'] .agent-mark-face {
+  /* blocked: one short shake, then still (the badge dot stays). */
+  .agent-mark[data-state='blocked'][data-changed] .agent-mark-face {
     animation: agent-mark-shake 0.45s ease-in-out 1;
   }
 
   /* done: one hop, then still. */
-  .agent-mark[data-state='done'] .agent-mark-face {
+  .agent-mark[data-state='done'][data-changed] .agent-mark-face {
     animation: agent-mark-hop 0.7s ease-out 1;
   }
 

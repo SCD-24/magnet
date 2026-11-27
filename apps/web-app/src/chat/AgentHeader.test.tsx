@@ -105,4 +105,23 @@ describe('AgentHeader', () => {
     );
     expect(container.querySelector('svg.agent-avatar')).toHaveAttribute('data-state', 'working');
   });
+
+  it('exposes the state as hidden text, and announces only waiting and failed', () => {
+    const props = { agent: BOLT, open: false, onToggle: jest.fn() };
+    const { rerender } = render(<AgentHeader {...props} />);
+    const live = screen.getByRole('status');
+    expect(live).toBeEmptyDOMElement();
+    expect(screen.queryByText(/^Status:/)).toBeNull();
+    rerender(<AgentHeader {...props} state="working" />);
+    expect(screen.getByText('Status: working')).toHaveClass('visually-hidden');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    rerender(<AgentHeader {...props} state="waiting" />);
+    expect(screen.getByText('Status: waiting for you')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('@bolt is waiting for you.');
+    rerender(<AgentHeader {...props} state="blocked" />);
+    expect(screen.getByRole('status')).toHaveTextContent('@bolt failed.');
+    rerender(<AgentHeader {...props} state="done" />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByRole('heading', { name: '@bolt' })).toBeInTheDocument();
+  });
 });

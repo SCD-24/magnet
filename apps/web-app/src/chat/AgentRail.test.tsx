@@ -198,9 +198,36 @@ describe('AgentRail avatar state', () => {
         activity={{ '2': 'waiting' }}
       />,
     );
-    const mark = (name: string) =>
+    const mark = (name: string | RegExp) =>
       screen.getByRole('button', { name }).querySelector('svg.agent-avatar');
-    expect(mark('@atlas')).toHaveAttribute('data-state', 'waiting');
+    expect(mark(/^@atlas ?, waiting for you$/)).toHaveAttribute('data-state', 'waiting');
     expect(mark('@bolt')).not.toHaveAttribute('data-state');
+  });
+
+  it.each([
+    ['thinking', ', thinking'],
+    ['working', ', working'],
+    ['waiting', ', waiting for you'],
+    ['blocked', ', failed'],
+    ['done', ', done'],
+  ] as const)('puts %s in the row name as hidden text, not on the svg', (state, text) => {
+    render(
+      <AgentRail
+        agents={[PINNED]}
+        selectedId="1"
+        onSelect={() => undefined}
+        activity={{ '1': state }}
+      />,
+    );
+    const row = screen.getByRole('button', { name: new RegExp('^@bolt ?' + text + '$') });
+    expect(row.querySelector('.visually-hidden')).toHaveTextContent(text);
+    expect(row.querySelector('svg.agent-avatar')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('adds no text for an idle row', () => {
+    render(<AgentRail agents={[PINNED]} selectedId="1" onSelect={() => undefined} activity={{}} />);
+    expect(
+      screen.getByRole('button', { name: '@bolt' }).querySelector('.visually-hidden'),
+    ).toBeNull();
   });
 });

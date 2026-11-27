@@ -16,9 +16,11 @@ import {
   ACTIVITY_SETTLE,
   SETTLE_MS,
   activityStates,
+  hasDone,
   agentActivityReducer,
   initialAgentActivity,
   type ActivityAction,
+  type AgentActivityState,
 } from './agentActivity';
 import type { AgentMarkState } from './AgentMark';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
@@ -47,7 +49,7 @@ export interface RailState {
   unreadIds: ReadonlySet<string>;
   /** Agents working for another agent right now, by agent id. */
   workingFor: Readonly<Record<string, WorkingFor>>;
-  /** What each busy agent is doing, by agent id: thinking, working, waiting, then done or blocked for a few seconds. Idle agents are absent. */
+  /** What each busy agent is doing, by agent id: thinking, working, waiting, then done for a few seconds or blocked until its next task or until its chat has been open a few seconds. Idle agents are absent. */
   activity: Readonly<Record<string, AgentMarkState>>;
   hide: (id: string) => void;
   /** Shows a hidden agent in the rail again. */
@@ -91,20 +93,34 @@ function usePersistedIds(kind: RailIdKind, scope: string): [IdSet, SetIds] {
   return [ids, setIds];
 }
 
-/** Drops `done` and `blocked` a few seconds after the latest one, so those rows go still. */
-function useSettle(ended: object, feed: Dispatch<ActivityAction>): void {
+/** Drops `done` a few seconds after the latest one, so that row goes still. */
+function useSettle(state: AgentActivityState, feed: Dispatch<ActivityAction>): void {
+  const pending = hasDone(state);
   useEffect(() => {
-    if (Object.keys(ended).length === 0) return undefined;
+    if (!pending) return undefined;
     const timer = window.setTimeout(() => feed(ACTIVITY_SETTLE), SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [ended, feed]);
+  }, [pending, state.ended, feed]);
+}
+
+/**
+ * Clears `blocked` of the open chat's agent a few seconds after it shows there: the user has
+ * opened that chat, so the failure was seen. Another agent's `blocked` stays on its row.
+ */
+function useAcknowledge(blocked: boolean, agentId: string, feed: Dispatch<ActivityAction>): void {
+  useEffect(() => {
+    if (!blocked) return undefined;
+    const timer = window.setTimeout(() => feed({ ack: agentId }), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [blocked, agentId, feed]);
 }
 
 /** The working-for and per-agent activity trackers, fed by one function. */
-function useTracking() {
+function useTracking(selectedId: string) {
   const [work, feedWork] = useReducer(workReducer, initialWorkingFor);
   const [activity, feedActivity] = useReducer(agentActivityReducer, initialAgentActivity);
-  useSettle(activity.ended, feedActivity);
+  useSettle(activity, feedActivity);
+  useAcknowledge(activity.ended[selectedId] === 'blocked', selectedId, feedActivity);
   const feed = useCallback(
     (action: WorkAction) => {
       feedWork(action);
@@ -157,7 +173,7 @@ export function useRailState(opts: RailStateOptions): RailState {
   const { scope, selectedId } = opts;
   const [hiddenIds, setHidden] = usePersistedIds('hidden', scope);
   const [unreadIds, setUnread] = usePersistedIds('unread', scope);
-  const tracking = useTracking();
+  const tracking = useTracking(selectedId);
   useRailStream(opts, setUnread, tracking.feed);
   useEffect(() => setUnread((prev) => withoutId(prev, selectedId)), [selectedId, setUnread]);
   const hide = useCallback((id: string) => setHidden((prev) => withId(prev, id)), [setHidden]);

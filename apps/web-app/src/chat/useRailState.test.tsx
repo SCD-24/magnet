@@ -207,6 +207,31 @@ describe('useRailState activity', () => {
     expect(result.current.activity).toEqual({});
   });
 
+  it('keeps blocked on another agent past the settle time, and clears it on its next task', () => {
+    jest.useFakeTimers();
+    const { result, emit } = setup('a');
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    emit({ id: 'F', type: 'task.failed', payload: { taskId: 'T1' } });
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS * 5);
+    });
+    expect(result.current.activity).toEqual({ b: 'blocked' });
+    emit({ type: 'task.created', payload: { taskId: 'T2', ownerAgentId: 'b', threadId: 'th' } });
+    expect(result.current.activity).toEqual({ b: 'thinking' });
+  });
+
+  it('clears blocked of the open chat a few seconds after it shows there', () => {
+    jest.useFakeTimers();
+    const { result, emit } = setup('b');
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    emit({ id: 'F', type: 'task.failed', payload: { taskId: 'T1' } });
+    expect(result.current.activity).toEqual({ b: 'blocked' });
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS);
+    });
+    expect(result.current.activity).toEqual({});
+  });
+
   it('forgets what agents were doing when the stream reconnects', () => {
     const { result, emit, reconnect } = setup('a');
     emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
