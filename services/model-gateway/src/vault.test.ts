@@ -312,12 +312,13 @@ describe('credential store', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('passes a VAULT_TIMEOUT_MS abort signal to fetch', async () => {
+  it('passes a VAULT_TIMEOUT_MS abort signal to fetch and never follows a redirect (#819)', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     const { store, fetchMock } = setup();
     await store.get(UID, 'anthropic');
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.redirect).toBe('error');
     expect(timeout).toHaveBeenCalledWith(VAULT_TIMEOUT_MS);
     timeout.mockRestore();
   });

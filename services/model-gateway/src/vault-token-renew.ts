@@ -63,6 +63,8 @@ async function callRenewSelf(opts: TokenRenewalOptions): Promise<Response | unde
       method: 'POST',
       headers: { 'X-Vault-Token': opts.token },
       signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
+      // The token goes in a header: never follow a redirect to another host (#819, infosec I2).
+      redirect: 'error',
     });
   } catch {
     return undefined;

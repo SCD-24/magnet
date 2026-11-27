@@ -76,6 +76,7 @@ describe('startTokenRenewal', () => {
     expect(url).toBe('https://vault:8210/v1/auth/token/renew-self');
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ 'X-Vault-Token': TOKEN });
+    expect(init.redirect).toBe('error');
     expect(t.delays).toEqual([3_600_000]);
   });
 

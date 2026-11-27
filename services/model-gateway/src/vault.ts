@@ -157,6 +157,8 @@ function makeCall(opts: CredentialStoreOptions): Call {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(VAULT_TIMEOUT_MS),
+      // The token goes in a header: never follow a redirect to another host (#819, infosec I2).
+      redirect: 'error',
     });
 }
 

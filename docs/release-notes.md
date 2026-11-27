@@ -3,6 +3,13 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## model-gateway does not follow a Vault redirect (#819)
+
+**Who:** every install. Nothing to do.
+
+- model-gateway's calls to Vault (credential reads and writes, and `renew-self`) now set `redirect: 'error'`, so a redirect answer from the address in `VAULT_ADDR` fails the call instead of sending the `X-Vault-Token` header to the redirect target. oauth-broker, egress-proxy and the shared renewal code already refused redirects. A single Vault does not redirect. A standby node of an HA Vault redirects (307) only when it cannot forward the request to the active node (from the Vault docs, not checked here); if you run HA and see `redirect` errors, point `VAULT_ADDR` at the active node or at a load balancer.
+- Unit-tested with a mocked `fetch`; **not run against a live Vault.**
+
 ## Compose `spire-agent` keeps the Docker socket: accepted risk, with its conditions (#819)
 
 **Who:** every Compose install. Nothing changes and there is nothing to do on upgrade; this entry records a decision. Helm installs are not affected (`spire.enabled: false`, no Docker socket).
