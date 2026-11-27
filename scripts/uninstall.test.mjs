@@ -623,11 +623,28 @@ suite('deploy/uninstall.sh', () => {
       assert.equal(calls(inst).length, 0);
     });
 
+    test('a symbolic link written with trailing slashes is still refused (infosec I1 on #1106)', () => {
+      const inst = envOnlyInstall('tls-link//');
+      const real = join(inst.dir, 'real-tls');
+      mkdirSync(join(real, 'ca'), { recursive: true });
+      writeFileSync(join(real, 'ca/ca.key'), 'CA-KEY');
+      symlinkSync(real, join(inst.repo, 'tls-link'));
+      const r = run(inst, args);
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /is a symbolic link/);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.ok(existsSync(join(real, 'ca/ca.key')));
+      assert.ok(lstatSync(join(inst.repo, 'tls-link')).isSymbolicLink());
+      assertIntact(inst);
+      assert.equal(calls(inst).length, 0);
+    });
+
     test('a missing TLS directory is refused with nothing deleted, not reported as purged (infosec L1)', () => {
       const inst = envOnlyInstall('tls-gone');
       const r = run(inst, args);
       assert.notEqual(r.status, 0, r.stdout + r.stderr);
       assert.match(r.stderr, /does not exist or is not a directory/);
+      assert.match(r.stderr, /mkdir the path and rerun/);
       assert.match(r.stderr, /Nothing was changed/);
       assert.doesNotMatch(r.stdout + r.stderr, /uninstall: purged/);
       assertIntact(inst);
