@@ -57,12 +57,12 @@ services="model-gateway oauth-broker egress-proxy"
 ledger_prefix="magnet-ops/vault-accessors"
 
 # Everything is checked before the first Vault call, so a typo changes nothing.
-if ! printf '%s' "$ttl" | grep -Eq '^[0-9]+[smhd]$'; then
-  echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_TTL='$ttl' must be digits and one unit s, m, h or d; nothing was changed." >&2
+if ! printf '%s' "$ttl" | grep -Eq '^[0-9]+[smhd]$' || printf '%s' "$ttl" | grep -Eq '^0+[smhd]$'; then
+  echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_TTL='$ttl' must be a positive number and one unit s, m, h or d; nothing was changed." >&2
   exit 1
 fi
-if ! printf '%s' "$max_ttl" | grep -Eq '^[0-9]+[smhd]$'; then
-  echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_MAX_TTL='$max_ttl' must be digits and one unit s, m, h or d; nothing was changed." >&2
+if ! printf '%s' "$max_ttl" | grep -Eq '^[0-9]+[smhd]$' || printf '%s' "$max_ttl" | grep -Eq '^0+[smhd]$'; then
+  echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_MAX_TTL='$max_ttl' must be a positive number and one unit s, m, h or d; nothing was changed." >&2
   exit 1
 fi
 if [ -n "$old_shared" ] && [ "$mode" != revoke-previous ]; then
@@ -123,7 +123,7 @@ ledger_remove() {
     _try=$((_try + 1))
     ledger_read "$1" || return 1
     ledger_has "$1" "$2" || return 0
-    ledger_put "$1" "$(printf '%s\n' "$ledger_list" | grep -vx -e "$2" -e '' || true)" && return 0
+    ledger_put "$1" "$(printf '%s\n' "$ledger_list" | grep -vxF -e "$2" -e '' || true)" && return 0
   done
   return 1
 }

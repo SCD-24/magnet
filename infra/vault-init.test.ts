@@ -998,6 +998,29 @@ describe('infra/vault/init.sh', () => {
       expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
     });
 
+    it('still revokes, by its recorded accessor, a shared token that was rotated before it was retired', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(ledger('services')).toEqual([`acc-${DEV_TOKEN}`]);
+      const res = run(INIT, {
+        VAULT_DEV_ROOT_TOKEN: 'another-token',
+        VAULT_REVOKE_SHARED_TOKEN: '1',
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual([`revoke-accessor acc-${DEV_TOKEN}`]);
+      expect(tokens()).not.toContain(DEV_TOKEN);
+      expect(ledger('services')).toEqual([]);
+      // the per-service tokens are untouched
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
+      expect(tokens()).toEqual(expect.arrayContaining(['mg-token', 'ob-token', 'ep-token']));
+    });
+
+    it('writes no blank line into a ledger when there is no current accessor', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' }).status).toBe(0);
+      const file = join(initDir, 'token-accessors', 'services');
+      expect(readFileSync(file, 'utf8')).toBe('');
+    });
+
     it('replaces the shared token the same way when its id changes', () => {
       expect(run(INIT).status).toBe(0);
       const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: 'another-token' });

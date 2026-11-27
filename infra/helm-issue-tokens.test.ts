@@ -223,7 +223,7 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     }
   });
 
-  it.each(['', '0', '24', 'h', '1.5h', '1w', '24h;x'])(
+  it.each(['', '0', '0h', '00s', '24', 'h', '1.5h', '1w', '24h;x'])(
     'refuses VAULT_SERVICES_TOKEN_MAX_TTL=%j before any Vault call',
     (ttl) => {
       const res = run('issue', { VAULT_SERVICES_TOKEN_MAX_TTL: ttl });
@@ -300,7 +300,7 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expectNoTokenValues(res);
   });
 
-  it.each(['24', 'h', '1w', '-1h', '24h;rm', '2 h'])(
+  it.each(['24', '0h', '000d', 'h', '1w', '-1h', '24h;rm', '2 h'])(
     'refuses VAULT_SERVICES_TOKEN_TTL=%j before any Vault call',
     (ttl) => {
       const res = run('issue', { VAULT_SERVICES_TOKEN_TTL: ttl });
@@ -681,6 +681,8 @@ describe('static wiring', () => {
 
   it('reads the accessor and the JSON from vault in the variables only', () => {
     expect(sh).toMatch(/vault token create [^\n]*-format=json/);
+    // A ledger line is removed as a fixed string: an accessor may hold a '.', which a regex would read as any character.
+    expect(sh).toMatch(/grep -vxF -e "\$2"/);
     expect(sh).toMatch(/vault write -format=json auth\/token\/lookup token=-/);
     expect(sh).toMatch(/vault write -format=json auth\/token\/lookup-accessor accessor=/);
   });

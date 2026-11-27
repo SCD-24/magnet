@@ -411,7 +411,7 @@ $ra_acc"
   (
     umask 077
     mkdir -p "$ledger_dir"
-    printf '%s\n' "$ra_keep" >"$ra_file.tmp"
+    printf '%s\n' "$ra_keep" | grep -v '^$' >"$ra_file.tmp" || true
     mv "$ra_file.tmp" "$ra_file"
   ) || {
     echo "vault-init: WARNING: could not write $ra_file: a later rotation of the $ra_svc token will not be revoked automatically" >&2
@@ -438,7 +438,13 @@ if [ "$ledger_ok" -eq 1 ]; then
   for pair in model-gateway:"$VAULT_MODEL_GATEWAY_TOKEN" oauth-broker:"$VAULT_OAUTH_BROKER_TOKEN" \
     egress-proxy:"$VAULT_EGRESS_PROXY_TOKEN" services:"$VAULT_DEV_ROOT_TOKEN"; do
     svc="${pair%%:*}"
-    [ "$svc" != services ] || [ "$retire_shared" -eq 0 ] || continue
+    if [ "$svc" = services ] && [ "$retire_shared" -eq 1 ]; then
+      # The shared token is retired (revoked by value above): there is no current accessor, but a shared token
+      # that was rotated before it was retired may still be valid under an accessor an earlier run recorded.
+      [ -s "$ledger_dir/services" ] || continue
+      reconcile_accessors services ""
+      continue
+    fi
     reconcile_accessors "$svc" "$(accessor_of "${pair#*:}")"
   done
 fi

@@ -619,7 +619,8 @@ tokens and **revoking the old ones is your job**, and `infra/vault/helm-issue-to
 workstation. It needs `vault` and a Vault token (`VAULT_ADDR` and `VAULT_TOKEN` set; never one of the service
 tokens) with these capabilities:
 
-- `sys/policies/acl/magnet-*` and `auth/token/create`: write the policies, create the tokens;
+- `sys/policies/acl/magnet-*`: write the policies; `auth/token/create` with `update` **and `sudo`**: create the tokens
+  (`issue` runs `vault token create -orphan`, and Vault refuses an orphan token without `sudo`);
 - `update` on `auth/token/lookup`, `auth/token/lookup-accessor` and `auth/token/revoke-accessor`: find and revoke
   an old token by its accessor (no `sudo` needed); `read` on `auth/token/lookup-self` (the `default` policy has it);
 - `create`, `read` and `update` on `<mount>/data/magnet/*/vault` and `read` on `<mount>/metadata/magnet/*/vault`:
