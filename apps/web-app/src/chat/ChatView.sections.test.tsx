@@ -49,6 +49,11 @@ const label = () => rail().getByText('TEAMMATES');
 const header = (name: RegExp) => rail().getByRole('button', { name });
 const item = (name: string) => screen.getByRole('menuitem', { name });
 const field = () => screen.getByLabelText('Section name') as HTMLInputElement;
+const said = () =>
+  screen
+    .getAllByRole('status')
+    .map((el) => el.textContent)
+    .join(' ');
 const stored = () => JSON.parse(window.localStorage.getItem(KEY) ?? '{}').sections ?? [];
 
 function seed(names: string[]): void {
@@ -98,6 +103,7 @@ describe('create a section', () => {
     });
     expect(header(/^Work/)).toHaveFocus();
     expect(header(/^Work/)).toHaveTextContent('Work (0)');
+    expect(said()).toContain('Section "Work" created.');
   });
 
   it('opens the menu from the keyboard with Shift+F10 and a click on the label', async () => {
@@ -193,6 +199,7 @@ describe('rename a section', () => {
     expect(header(/^Projects/)).toHaveTextContent('Projects (2)');
     expect(header(/^Projects/)).toHaveFocus();
     expect(stored()[0].name).toBe('Projects');
+    expect(said()).toContain('Section renamed to "Projects".');
   });
 
   it('keeps the section and allows its own name in another case', async () => {
@@ -249,5 +256,51 @@ describe('delete a section', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(header(/^Work/)).toHaveFocus();
     expect(stored()).toHaveLength(1);
+  });
+});
+
+describe('sections that cannot be stored', () => {
+  const failWrites = () =>
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+  const NOTICE =
+    "Your sections can't be saved in this browser. They will be gone after you reload.";
+
+  /** The visible notice, not the live region that says the same text. */
+  const notice = () => document.querySelector('.section-notice');
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('shows a notice and announces it once after a section is created', async () => {
+    failWrites();
+    await renderChat();
+    expect(notice()).toBeNull();
+    await createSection('Work');
+    expect(notice()).toHaveTextContent(NOTICE);
+    expect(header(/^Work/)).toBeInTheDocument();
+    expect(said().split(NOTICE)).toHaveLength(2);
+    expect(said()).toContain('Section "Work" created.');
+  });
+
+  it('keeps quiet when storage fails but there are no sections', async () => {
+    failWrites();
+    await renderChat();
+    expect(notice()).toBeNull();
+    expect(said().trim()).toBe('');
+  });
+
+  it('Dismiss hides the notice; it comes back when a later save fails after one worked', async () => {
+    const set = failWrites();
+    await renderChat();
+    await createSection('Work');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(notice()).toBeNull();
+    set.mockRestore();
+    await createSection('Ops');
+    expect(notice()).toBeNull();
+    failWrites();
+    await createSection('Play');
+    expect(notice()).toHaveTextContent(NOTICE);
   });
 });

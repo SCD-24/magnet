@@ -76,15 +76,17 @@ export function loadSections(scope: string): RailSectionsState {
 }
 
 /**
- * Stores the sections; storage failures (quota, private mode) are ignored.
+ * Stores the sections; a storage failure (quota, private mode) does not throw.
  * @param scope - who the sections belong to.
  * @param state - the state to persist.
+ * @returns false when the write failed; the sections then stay in memory for this session.
  */
-export function saveSections(scope: string, state: RailSectionsState): void {
+export function saveSections(scope: string, state: RailSectionsState): boolean {
   try {
     window.localStorage.setItem(sectionsKey(scope), JSON.stringify(state));
+    return true;
   } catch {
-    // The sections stay in memory for this session.
+    return false;
   }
 }
 

@@ -198,7 +198,7 @@ describe('move an agent to a section', () => {
     });
     await flush();
     expect(stored()).toMatchObject([{ name: 'Ops', agentIds: ['A3'] }]);
-    expect(said()).toContain('Moved @cobalt to Ops.');
+    expect(said()).toContain('Section "Ops" created. Moved @cobalt to Ops.');
   });
 
   it('disables New section… at ten sections and says why', async () => {

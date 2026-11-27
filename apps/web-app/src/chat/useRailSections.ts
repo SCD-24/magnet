@@ -34,6 +34,8 @@ export interface RailSections {
   setOpen: (id: string, open: boolean) => void;
   /** Puts an agent in a section, or in none when `sectionId` is null. */
   assign: (agentId: string, sectionId: string | null) => void;
+  /** True while the browser refuses to store the sections: they last for this session only. */
+  saveFailed: boolean;
 }
 
 /**
@@ -50,13 +52,14 @@ export function useRailSections(
   archivedIds: ReadonlySet<string>,
 ): RailSections {
   const [state, setState] = useState<RailSectionsState>(() => loadSections(scope));
-  useEffect(() => saveSections(scope, state), [scope, state]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  useEffect(() => setSaveFailed(!saveSections(scope, state)), [scope, state]);
   useEffect(() => {
     if (agentIds.size + archivedIds.size > 0)
       setState((prev) => pruneUnknown(prev, agentIds, archivedIds));
   }, [agentIds, archivedIds]);
 
-  return useSectionActions(state, setState);
+  return { ...useSectionActions(state, setState), saveFailed };
 }
 
 type SetState = Dispatch<SetStateAction<RailSectionsState>>;
@@ -76,7 +79,10 @@ function useEdits(setState: SetState): Edits {
   );
 }
 
-function useSectionActions(state: RailSectionsState, setState: SetState): RailSections {
+function useSectionActions(
+  state: RailSectionsState,
+  setState: SetState,
+): Omit<RailSections, 'saveFailed'> {
   const edits = useEdits(setState);
   const check = useCallback(
     (name: string, ignoreId?: string) => validateName(name, state, ignoreId),

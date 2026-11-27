@@ -83,9 +83,16 @@ describe('loadSections / saveSections', () => {
       throw new Error('quota');
     });
     expect(loadSections('ann')).toEqual(EMPTY_SECTIONS);
-    expect(() => saveSections('ann', state(['a', 'Work']))).not.toThrow();
+    expect(saveSections('ann', state(['a', 'Work']))).toBe(false);
     get.mockRestore();
     set.mockRestore();
+  });
+});
+
+describe('saveSections result', () => {
+  it('is true when the write worked', () => {
+    window.localStorage.clear();
+    expect(saveSections('ann', state(['a', 'Work']))).toBe(true);
   });
 });
 
