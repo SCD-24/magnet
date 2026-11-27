@@ -52,7 +52,7 @@
 # TLS (#919, #933): with an https KC_URL, kcadm checks the server certificate against Java's default truststore.
 # A certificate from a private CA (the chart's keycloakTls, the Compose dev CA) needs KC_CA_FILE: the PEM file of
 # the CA (or the self-signed certificate). The script imports it into a throw-away PKCS12 truststore with keytool
-# (in the Keycloak image) and hands that to kcadm (`config credentials --truststore`, password in KC_CLI_TRUSTSTORE_PASSWORD) when it logs in, so the admin
+# (in the Keycloak image) and hands that to every kcadm call (`--truststore`, password in KC_CLI_TRUSTSTORE_PASSWORD), so the admin
 # password is never sent to a server that cannot prove its name under that CA. A missing or unusable KC_CA_FILE
 # exits 2 (final, not retried). There is no switch to skip verification.
 #
@@ -129,8 +129,9 @@ trap 'rm -f "$CONFIG"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# The CA goes into a PKCS12 truststore next to the config file (removed with it); `config credentials` below stores it
-# in the config file, so the later get/update calls use it too. A truststore holds public
+# The CA goes into a PKCS12 truststore next to the config file (removed with it). kcadm does NOT keep --truststore in
+# its config file after `config credentials`, so every kcadm call below passes --truststore itself (without it a later
+# call would fall back to the JVM default cacerts and fail the TLS handshake). A truststore holds public
 # certificates only: its password protects integrity, not a secret, and kcadm needs one to open it.
 TRUSTSTORE=""
 if [ -n "${KC_CA_FILE:-}" ]; then
@@ -140,8 +141,8 @@ if [ -n "${KC_CA_FILE:-}" ]; then
   fi
   TRUSTSTORE="$CONFIG.truststore.p12"
   trap 'rm -f "$CONFIG" "$TRUSTSTORE"' EXIT
-  # kcadm stores the truststore PATH in its config file but not the password: every later get/update reads the
-  # password from KC_CLI_TRUSTSTORE_PASSWORD (else it would prompt on the console), so export it for the whole run.
+  # The password is never an argument: every kcadm call reads it from KC_CLI_TRUSTSTORE_PASSWORD (else it would
+  # prompt on the console), so export it for the whole run.
   KC_CLI_TRUSTSTORE_PASSWORD="kc-ca-trust"
   export KC_CLI_TRUSTSTORE_PASSWORD
   if ! "$KEYTOOL" -importcert -noprompt -alias keycloak-ca -file "$KC_CA_FILE" -keystore "$TRUSTSTORE" \
@@ -151,11 +152,21 @@ if [ -n "${KC_CA_FILE:-}" ]; then
   fi
 fi
 
+# The one way this script runs kcadm: every call, in every mode, gets the token file and the truststore (kcadm keeps
+# no truststore between calls, and the gates below run over https too). Do not call "$KCADM" directly.
+kc() {
+  "$KCADM" "$@" --config "$CONFIG" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}
+}
+
 # The password goes in through KC_CLI_PASSWORD (kcadm reads it when --user is set and no password option is given),
 # not as a command-line argument: an argument is world-readable in /proc/<pid>/cmdline and `ps`, an environment
 # variable is only readable by the same user and root. It is set for this one command only.
-KC_CLI_PASSWORD="$USER_PASS" "$KCADM" config credentials --config "$CONFIG" --server "$URL" --realm master \
-  --user "$USER_NAME" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}
+# The subshell keeps KC_CLI_PASSWORD out of every later kcadm call (a variable set before a shell function call may stay set).
+(
+  KC_CLI_PASSWORD="$USER_PASS"
+  export KC_CLI_PASSWORD
+  kc config credentials --server "$URL" --realm master --user "$USER_NAME"
+)
 
 is_number() {
   case "$1" in
@@ -252,7 +263,7 @@ if [ -n "$CHECK_SIGNUP_ONLY" ] || [ -n "$CHECK_REDIRECTS" ]; then
     for REALM in $REALMS; do
       case " $SEEN " in *" $REALM "*) continue ;; esac
       SEEN="${SEEN:+$SEEN }$REALM"
-      CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields registrationAllowed)"
+      CURRENT="$(kc get "realms/$REALM" --fields registrationAllowed)"
       case "$(current_value registrationAllowed)" in
         false) ;;
         true) OPEN="${OPEN:+$OPEN }$REALM" ;;
@@ -290,7 +301,7 @@ if [ -n "$CHECK_SIGNUP_ONLY" ] || [ -n "$CHECK_REDIRECTS" ]; then
     # builtins: the Keycloak image is minimal (no grep, wc or tr is assumed).
     # kcadm runs on its own (not as the head of a pipe) so that its exit 1 ("not ready / not logged in")
     # stops the script under `set -e` and the retry wrapper retries it, instead of becoming a final exit 4.
-    RAW="$("$KCADM" get clients -r "$APP_REALM" --config "$CONFIG" -q clientId=magnet-web \
+    RAW="$(kc get clients -r "$APP_REALM" -q clientId=magnet-web \
       --fields redirectUris,webOrigins,attributes)"
     FLAT="$(printf '%s\n' "$RAW" |
       sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
@@ -337,7 +348,7 @@ This happens when the database comes from an older backup or install (an older t
       ALLOWED_CLIENTS="$ALLOWED_CLIENTS $_c"
     done
     # max=1000: Keycloak lists 100 clients by default, and a client past the first 100 must not hide.
-    RAW="$("$KCADM" get clients -r "$APP_REALM" --config "$CONFIG" -q max=1000 --fields clientId)"
+    RAW="$(kc get clients -r "$APP_REALM" -q max=1000 --fields clientId)"
     FLAT="$(printf '%s\n' "$RAW" |
       sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
     case "$FLAT" in
@@ -387,7 +398,7 @@ This happens when the database comes from an older backup or install (an older t
     # and a verified email in MAGNET_ADMIN_EMAILS makes the account an admin. The realm file has no provider; one
     # only appears in a realm someone edited.
     # max=1000 like the client list: a provider past the first page must not hide.
-    RAW="$("$KCADM" get identity-provider/instances -r "$APP_REALM" --config "$CONFIG" -q max=1000 --fields alias,trustEmail)"
+    RAW="$(kc get identity-provider/instances -r "$APP_REALM" -q max=1000 --fields alias,trustEmail)"
     FLAT="$(printf '%s\n' "$RAW" |
       sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
     case "$FLAT" in
@@ -429,7 +440,7 @@ SEEN=""
 for REALM in $REALMS; do
   case " $SEEN " in *" $REALM "*) continue ;; esac
   SEEN="${SEEN:+$SEEN }$REALM"
-  CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields "$FIELDS")"
+  CURRENT="$(kc get "realms/$REALM" --fields "$FIELDS")"
   LOCKOUT_ON="$(current_value bruteForceProtected)"
   # Fail closed: if the output is not the pretty JSON we parse (empty, one line, 'HTTP 403 Forbidden', ...),
   # we cannot tell whether the realm is stricter, so do not overwrite it.
@@ -462,8 +473,8 @@ if [ -n "$WEAKER" ]; then
 fi
 
 for REALM in $SEEN; do
-  "$KCADM" update "realms/$REALM" --config "$CONFIG" "$@"
+  kc update "realms/$REALM" "$@"
   echo "applied to realm \"$REALM\"; current values:"
-  "$KCADM" get "realms/$REALM" --config "$CONFIG" \
+  kc get "realms/$REALM" \
     --fields bruteForceProtected,permanentLockout,failureFactor,maxFailureWaitSeconds,passwordPolicy
 done

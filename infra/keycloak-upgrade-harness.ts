@@ -29,7 +29,7 @@ writeFileSync(
     'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS_FAIL+x}" ]; then exit 1; fi',
     // FAKE_CLIENT_IDS answers the client-id list (`get clients ... --fields clientId`; runUpgrade defaults it to the
     // built-ins and magnet-web), FAKE_IDPS answers `get identity-provider/instances ...` (default: none).
-    'if [ "$1" = get ] && [ "$2" = clients ]; then case "$*" in *"--fields clientId") printf "%s\\n" "$FAKE_CLIENT_IDS"; exit 0;; esac; fi',
+    'if [ "$1" = get ] && [ "$2" = clients ]; then case "$*" in *"--fields clientId"*) printf "%s\\n" "$FAKE_CLIENT_IDS"; exit 0;; esac; fi',
     'if [ "$1" = get ] && [ "$2" = identity-provider/instances ]; then printf "%s\\n" "${FAKE_IDPS-[ ]}"; exit 0; fi',
     'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS+x}" ]; then printf "%s\\n" "$FAKE_CLIENTS"; exit 0; fi',
     'if [ "$1" = get ]; then',

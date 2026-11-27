@@ -218,7 +218,13 @@ describe('magnet realm import', () => {
     expect(script).toContain('update "realms/$REALM"');
     // #823: the admin password must not be a kcadm argument (visible in /proc/<pid>/cmdline and `ps`).
     expect(script).not.toMatch(/--password|--secret/);
-    expect(script).toMatch(/^KC_CLI_PASSWORD="\$USER_PASS" "\$KCADM" config credentials /m);
+    expect(script).toMatch(/^ {2}KC_CLI_PASSWORD="\$USER_PASS"$/m);
+    expect(script).toMatch(/^ {2}kc config credentials /m);
+    // #933: every kcadm call goes through kc(), which adds --config and --truststore; only kc() runs "$KCADM"
+    expect(script.match(/"\$KCADM"/g)).toHaveLength(2); // the default in KCADM="${KCADM:-...}" and kc()
+    expect(script).toContain(
+      '"$KCADM" "$@" --config "$CONFIG" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}',
+    );
     // dash skips the EXIT trap on a fatal signal, which would leave the 0600 token file behind.
     for (const [sig, code] of [
       ['HUP', 129],

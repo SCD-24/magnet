@@ -273,14 +273,14 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
   );
   chmodSync(kcadm, 0o755);
 
-  function run(n: string, env: Record<string, string>) {
+  function run(n: string, env: Record<string, string>, args: string[] = []) {
     const log = join(dir, `${n}.log`);
     const klog = join(dir, `${n}.keytool.log`);
     writeFileSync(log, '');
     writeFileSync(klog, '');
     const tplog = join(dir, `.tp.log`);
     writeFileSync(tplog, '');
-    const res = spawnSync('sh', [upgradeScript], {
+    const res = spawnSync('sh', [upgradeScript, ...args], {
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -322,6 +322,54 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
     // The admin password is still not an argument.
     expect(login).toContain('[pw=s3cret]');
     expect(login?.split(' [pw=')[0]).not.toContain('s3cret');
+  });
+
+  it('passes the truststore to every kcadm call, not only the login (kcadm keeps none between calls)', () => {
+    const r = run('every', { KC_CA_FILE: ca });
+    expect(r.status).toBe(0);
+    const kc = r.calls.filter((c) => /^(config credentials|get|update) /.test(c));
+    expect(kc.length).toBeGreaterThanOrEqual(4);
+    expect(kc.some((c) => c.startsWith('update '))).toBe(true);
+    for (const c of kc) expect(c).toMatch(/--truststore \S+\.truststore\.p12/);
+    expect(r.calls.some((c) => c.startsWith('config truststore'))).toBe(false);
+  });
+
+  it('passes the truststore to the read-only gates too (--check-signup-only, --check-redirects: signup-guard runs them over https)', () => {
+    const domain = 'magnet.example.com';
+    const client = [
+      '[ {',
+      '  "redirectUris" : [ "https://' + domain + '/callback" ],',
+      '  "webOrigins" : [ "https://' + domain + '" ],',
+      '  "attributes" : {',
+      `    "pkce.code.challenge.method" : "S256",`,
+      '    "post.logout.redirect.uris" : "https://' + domain + '"',
+      '  }',
+      '} ]',
+    ].join('\n');
+    const r = run(
+      'gates',
+      {
+        KC_CA_FILE: ca,
+        MAGNET_DOMAIN: domain,
+        FAKE_CLIENTS: client,
+        FAKE_CLIENT_IDS: '[ { "clientId" : "magnet-web" } ]',
+        FAKE_REALM: realmJson({ registrationAllowed: false }),
+      },
+      ['--check-signup-only', '--check-redirects'],
+    );
+    expect(r.status, r.stderr).toBe(0);
+    const gets = r.calls.filter((c) => c.startsWith('get '));
+    // the realm sign-up read, the magnet-web client, the client list and the identity providers
+    expect(gets.some((c) => c.startsWith('get realms/'))).toBe(true);
+    expect(gets.some((c) => c.includes('clientId=magnet-web'))).toBe(true);
+    expect(gets.some((c) => c.startsWith('get identity-provider/instances'))).toBe(true);
+    expect(gets.length).toBeGreaterThanOrEqual(5);
+    // every kcadm call, whatever the mode, carries the truststore and the token file, and none updates
+    for (const c of r.calls) {
+      expect(c).toMatch(/--truststore \S+\.truststore\.p12/);
+      expect(c).toMatch(/--config \S+/);
+    }
+    expect(r.calls.some((c) => c.startsWith('update '))).toBe(false);
   });
 
   it('removes the truststore and the token file when it ends', () => {
