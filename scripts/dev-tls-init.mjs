@@ -235,7 +235,12 @@ export function writeVaultCert(tlsDir) {
  * @returns {void}
  */
 export function writeKeycloakCert(tlsDir) {
-  const spec = { dir: KEYCLOAK_TLS_DIR, cn: 'keycloak', san: KEYCLOAK_TLS_SAN, days: VAULT_CERT_DAYS };
+  const spec = {
+    dir: KEYCLOAK_TLS_DIR,
+    cn: 'keycloak',
+    san: KEYCLOAK_TLS_SAN,
+    days: VAULT_CERT_DAYS,
+  };
   const dir = writeServerCert(tlsDir, spec);
   if (process.getuid?.() === 0) chownTree(dir, KEYCLOAK_UID);
 }

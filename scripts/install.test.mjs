@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -129,7 +137,9 @@ describe('install.sh --render-only', () => {
 
   test('generates distinct, non-empty secrets and never a blank required one', () => {
     const e = envMap(dir);
-    const secrets = Object.entries(e).filter(([k]) => /(PASSWORD|TOKEN|SECRET|KEY)$/.test(k) && k !== 'VAULT_REVOKE_SHARED_TOKEN');
+    const secrets = Object.entries(e).filter(
+      ([k]) => /(PASSWORD|TOKEN|SECRET|KEY)$/.test(k) && k !== 'VAULT_REVOKE_SHARED_TOKEN',
+    );
     assert.ok(secrets.length >= 25, `only ${secrets.length} secrets`);
     for (const [k, v] of secrets) assert.ok(v.length >= 32, `${k} is short or empty`);
     const values = secrets.map(([, v]) => v);
@@ -159,7 +169,8 @@ describe('install.sh --render-only', () => {
       read('deploy/compose/services.generated.yml'),
       read('deploy/compose/proxy.yml'),
     ].join('\n');
-    for (const k of Object.keys(envMap(dir))) assert.ok(known.includes(k), `${k} is not used anywhere`);
+    for (const k of Object.keys(envMap(dir)))
+      assert.ok(known.includes(k), `${k} is not used anywhere`);
   });
 
   test('renders the realm: sign-up off, exact redirect URI, post-logout URI, web origin', () => {
@@ -314,11 +325,27 @@ describe('install.sh --verify (the gate)', () => {
 
   for (const [name, from, to] of [
     ['a wildcard redirect URI', `"https://${DOMAIN}/callback"`, `"https://${DOMAIN}/*"`],
-    ['a subdomain wildcard redirect URI', `"https://${DOMAIN}/callback"`, `"https://*.${DOMAIN}/callback"`],
+    [
+      'a subdomain wildcard redirect URI',
+      `"https://${DOMAIN}/callback"`,
+      `"https://*.${DOMAIN}/callback"`,
+    ],
     ['a localhost redirect URI', `"https://${DOMAIN}/callback"`, '"http://localhost:5173/*"'],
-    ['an extra redirect URI', `["https://${DOMAIN}/callback"]`, `["https://${DOMAIN}/callback","https://${DOMAIN}/x"]`],
-    ['a wrong web origin', `"webOrigins": ["https://${DOMAIN}"]`, `"webOrigins": ["https://evil.example"]`],
-    ['a wildcard post-logout URI', `"post.logout.redirect.uris": "https://${DOMAIN}"`, `"post.logout.redirect.uris": "https://${DOMAIN}/*"`],
+    [
+      'an extra redirect URI',
+      `["https://${DOMAIN}/callback"]`,
+      `["https://${DOMAIN}/callback","https://${DOMAIN}/x"]`,
+    ],
+    [
+      'a wrong web origin',
+      `"webOrigins": ["https://${DOMAIN}"]`,
+      `"webOrigins": ["https://evil.example"]`,
+    ],
+    [
+      'a wildcard post-logout URI',
+      `"post.logout.redirect.uris": "https://${DOMAIN}"`,
+      `"post.logout.redirect.uris": "https://${DOMAIN}/*"`,
+    ],
   ])
     test(`refuses ${name}`, () => {
       const d = fresh();
@@ -383,7 +410,9 @@ describe('install.sh --verify (the gate)', () => {
       const d = fresh();
       const p = join(d, '.env');
       const t = readFileSync(p, 'utf8');
-      writeFileSync(p, `${t.replace(new RegExp(`^${k}=.*\n`, 'm'), '')}${k}=${v}\n`, { mode: 0o600 });
+      writeFileSync(p, `${t.replace(new RegExp(`^${k}=.*\n`, 'm'), '')}${k}=${v}\n`, {
+        mode: 0o600,
+      });
       const r = install(d, '--verify');
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, msg);
@@ -502,7 +531,10 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
         `"post.logout.redirect.uris": "https://${DOMAIN}"`,
         `"post.logout.redirect.uris": "https://${DOMAIN}/x"`,
       ],
-      ['"registrationAllowed": false,', '"registrationAllowed": false,\n  "registrationAllowed":true,'],
+      [
+        '"registrationAllowed": false,',
+        '"registrationAllowed": false,\n  "registrationAllowed":true,',
+      ],
       [
         '"registrationAllowed": false,',
         '"registrationAllowed": false,\n  "registrationAllowed" :  true,',
@@ -542,7 +574,9 @@ describe('deploy/compose/proxy.yml wiring (static)', () => {
 
   test('the guard mounts the same realm directory and its script', () => {
     const g = overlay.services['proxy-guard'];
-    assert.ok(g.volumes.some((v) => v.startsWith('${MAGNET_REALM_DIR:?') && v.endsWith(':/realm:ro')));
+    assert.ok(
+      g.volumes.some((v) => v.startsWith('${MAGNET_REALM_DIR:?') && v.endsWith(':/realm:ro')),
+    );
     assert.ok(g.volumes.includes('./deploy/proxy/proxy-guard.sh:/proxy-guard/check.sh:ro'));
     assert.equal(g.restart, 'no');
     assert.match(g.image, /^alpine:/);
@@ -571,9 +605,16 @@ function fakeKeycloak(domain, { openSignup }) {
       res.end(body);
     };
     if (url.pathname === '/realms/magnet/.well-known/openid-configuration')
-      return send(200, JSON.stringify({ issuer: `http://auth.${domain}/realms/magnet` }), 'application/json');
+      return send(
+        200,
+        JSON.stringify({ issuer: `http://auth.${domain}/realms/magnet` }),
+        'application/json',
+      );
     if (url.pathname.endsWith('/registrations'))
-      return send(200, openSignup ? '<input name="password-confirm">' : '<p>Registration not allowed</p>');
+      return send(
+        200,
+        openSignup ? '<input name="password-confirm">' : '<p>Registration not allowed</p>',
+      );
     if (url.pathname.endsWith('/protocol/openid-connect/auth')) {
       const ru = url.searchParams.get('redirect_uri');
       return ru === `http://${domain}/callback`
@@ -595,7 +636,12 @@ suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
   let caddyLog = '';
 
   const startCaddy = async (openSignup) => {
-    const env = { PATH: process.env.PATH, HOME: process.env.HOME, MAGNET_DOMAIN: DOM, MAGNET_SITE_SCHEME: 'http://' };
+    const env = {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      MAGNET_DOMAIN: DOM,
+      MAGNET_SITE_SCHEME: 'http://',
+    };
     for (const n of ['web', 'api', 'events']) {
       const s = await fakeUpstream(n);
       servers.push(s);
@@ -607,10 +653,14 @@ suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
     env.MAGNET_KEYCLOAK_UPSTREAM = `127.0.0.1:${kcPort}`;
     port = await freePort();
     env.MAGNET_HTTP_PORT = String(port);
-    caddy = spawn(caddyBin, ['run', '--config', join(root, 'deploy/proxy/Caddyfile'), '--adapter', 'caddyfile'], {
-      env,
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
+    caddy = spawn(
+      caddyBin,
+      ['run', '--config', join(root, 'deploy/proxy/Caddyfile'), '--adapter', 'caddyfile'],
+      {
+        env,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      },
+    );
     caddy.stderr.on('data', (c) => (caddyLog += c));
     for (let i = 0; i < 100; i++) {
       try {
@@ -657,7 +707,10 @@ suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
       assert.match(r.stdout, /all checks passed/);
       assert.match(r.stdout, /PASS {2}api WebSocket upgrade/);
       assert.match(r.stdout, /PASS {2}auth \/realms\/magnet%2F\.\.%2Fmaster\/ -> 400/);
-      assert.match(r.stdout, /PASS {2}discovery issuer is http:\/\/auth\.magnet\.test\/realms\/magnet/);
+      assert.match(
+        r.stdout,
+        /PASS {2}discovery issuer is http:\/\/auth\.magnet\.test\/realms\/magnet/,
+      );
     });
     test('rejects a malformed --domain', async () => {
       assert.equal((await accept('https://x')).status, 2);

@@ -37,7 +37,10 @@ type Doc = {
   metadata?: { name?: string };
   data?: Record<string, string>;
   spec?: {
-    ingress?: { from?: { podSelector?: { matchLabels?: Record<string, string> } }[]; ports?: { port: number }[] }[];
+    ingress?: {
+      from?: { podSelector?: { matchLabels?: Record<string, string> } }[];
+      ports?: { port: number }[];
+    }[];
     template?: {
       spec?: {
         containers?: { env?: Env; volumeMounts?: { name: string; mountPath: string }[] }[];
@@ -117,7 +120,9 @@ describe('static wiring (no helm needed)', () => {
     expect(kc?.environment?.['KC_HTTPS_CERTIFICATE_FILE']).toBe('/opt/keycloak/tls/tls.crt');
     expect(kc?.environment?.['KC_HTTPS_CERTIFICATE_KEY_FILE']).toBe('/opt/keycloak/tls/tls.key');
     expect(kc?.environment?.['KC_HTTP_MANAGEMENT_SCHEME']).toBe('http');
-    expect(kc?.volumes).toContain('${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak:/opt/keycloak/tls:ro');
+    expect(kc?.volumes).toContain(
+      '${MAGNET_TLS_DIR:-./infra/tls/dev}/keycloak:/opt/keycloak/tls:ro',
+    );
     const hook = compose.services['keycloak-realm-security'];
     expect(hook?.environment?.['KC_URL']).toBe('https://keycloak:8443');
     // Only the CA certificate is mounted into the hook, never Keycloak's key.
@@ -172,12 +177,20 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     const rule = hookRule(docs);
     expect(rule?.ports?.map((p) => p.port)).toEqual([8443]);
     // The shared HTTP-port rule no longer lists the hook.
-    const http = kcPolicy(docs)?.spec?.ingress?.filter((r) => r.ports?.some((p) => p.port === 8080));
+    const http = kcPolicy(docs)?.spec?.ingress?.filter((r) =>
+      r.ports?.some((p) => p.port === 8080),
+    );
     expect(JSON.stringify(http)).not.toContain('keycloak-realm-security');
   });
 
   it('without the hook there is no hook rule, with or without TLS', () => {
-    const docs = render([...SELFHOST, '--set', 'keycloakTls.enabled=true', '--set', 'realmSecurity.enabled=false']);
+    const docs = render([
+      ...SELFHOST,
+      '--set',
+      'keycloakTls.enabled=true',
+      '--set',
+      'realmSecurity.enabled=false',
+    ]);
     expect(hookRule(docs)).toBeUndefined();
     expect(hookJob(docs)).toBeUndefined();
   });
@@ -312,7 +325,9 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
 
   it('removes the truststore and the token file when it ends', () => {
     const r = run('cleanup', { KC_CA_FILE: ca });
-    const store = /--truststore (\S+)/.exec(r.calls.find((c) => c.startsWith('config credentials')) ?? '')?.[1];
+    const store = /--truststore (\S+)/.exec(
+      r.calls.find((c) => c.startsWith('config credentials')) ?? '',
+    )?.[1];
     expect(store).toBeDefined();
     expect(existsSync(store ?? '')).toBe(false);
   });
@@ -378,7 +393,9 @@ describe('tls-init issues Keycloak’s server certificate from the dev CA (#919,
     expect(ext).toContain('TLS Web Server Authentication');
     expect(ext).not.toContain('TLS Web Client Authentication');
     expect(ext).toContain('CA:FALSE');
-    expect(readFileSync(join(kc, 'ca.crt'), 'utf8')).toBe(readFileSync(join(dir, 'ca.crt'), 'utf8'));
+    expect(readFileSync(join(kc, 'ca.crt'), 'utf8')).toBe(
+      readFileSync(join(dir, 'ca.crt'), 'utf8'),
+    );
     expect(statMode(join(kc, 'tls.key'))).toBe(0o600);
     expect(statMode(join(kc, 'tls.crt'))).toBe(0o644);
     expect(statMode(join(kc, 'ca.crt'))).toBe(0o644);
@@ -393,7 +410,5 @@ describe('tls-init issues Keycloak’s server certificate from the dev CA (#919,
 });
 
 function statMode(path: string): number {
-  return Number(
-    '0o' + execFileSync('stat', ['-c', '%a', path], { encoding: 'utf8' }).trim(),
-  );
+  return Number('0o' + execFileSync('stat', ['-c', '%a', path], { encoding: 'utf8' }).trim());
 }
