@@ -102,7 +102,8 @@ case "$1" in
   write)
     # "vault write sys/unseal key=@file" or "key=-" (stdin): the same API call as operator unseal, with no token and
     # no terminal needed. Like the real CLI, a value that is not @file or - is taken literally (an argument).
-    [ "$2" = sys/unseal ] || { echo "unexpected: $*" >&2; exit 3; }
+    # Other writes (auth/token/*-accessor) fall through to the token-gated part below.
+    if [ "$2" = sys/unseal ]; then
     case "$3" in
       key=@*) k="$(cat "\${3#key=@}")" ;;
       key=-) k="$(cat)" ;;
@@ -111,7 +112,8 @@ case "$1" in
     esac
     k="$(printf '%s' "$k" | tr -d '\\r\\n')"
     [ "$k" = "${KEY}" ] || { echo "bad key" >&2; exit 2; }
-    touch "$d/unsealed"; exit 0 ;;
+    touch "$d/unsealed"; exit 0
+    fi ;;
 esac
 # Everything below needs a valid root token and an unsealed Vault.
 grep -qx "$VAULT_TOKEN" "$d/roots" 2>/dev/null || { echo "permission denied" >&2; exit 2; }
@@ -131,8 +133,27 @@ case "$1 $2" in
       [ -f "$d/garbage" ] && { echo 'not json'; exit 0; }
       pols="$(cat "$d/pol.$id" | sed 's/,/,\\n      /g')"
       ids="$(cat "$d/idpol.$id" 2>/dev/null || true)"
-      printf '{\\n  "data": {\\n    "id": "%s",\\n    "identity_policies": [%s],\\n    "policies": [\\n      %s\\n    ]\\n  }\\n}\\n' "$id" "$ids" "$pols" ;;
+      orph="$(cat "$d/orphan.$id" 2>/dev/null || echo true)"
+      dn="$(cat "$d/dn.$id" 2>/dev/null || echo "")"
+      printf '{\\n  "data": {\\n    "accessor": "acc-%s",\\n    "display_name": "%s",\\n    "id": "%s",\\n    "identity_policies": [%s],\\n    "orphan": %s,\\n    "policies": [\\n      %s\\n    ]\\n  }\\n}\\n' "$id" "$dn" "$id" "$ids" "$orph" "$pols" ;;
     esac ;;
+  "write -format=json")
+    # vault write -format=json auth/token/lookup-accessor accessor=acc-<id>
+    [ "$3" = auth/token/lookup-accessor ] || { echo "unexpected: $*" >&2; exit 3; }
+    set -- write auth/token/lookup-accessor "$4"
+    # Accessors are "acc-<id>" in this double. FAKE_VAULT_ACCESSOR_FAIL=<text> makes the lookup fail with that text.
+    acc="\${3#accessor=}"; id="\${acc#acc-}"
+    [ -z "\${FAKE_VAULT_ACCESSOR_FAIL:-}" ] || { echo "$FAKE_VAULT_ACCESSOR_FAIL" >&2; exit 2; }
+    grep -qx "$id" "$d/tokens" 2>/dev/null || { echo "invalid accessor" >&2; exit 2; }
+    orph="$(cat "$d/orphan.$id" 2>/dev/null || echo true)"
+    dn="$(cat "$d/dn.$id" 2>/dev/null || echo "")"
+    printf '{"data":{"accessor":"%s","display_name":"%s","orphan":%s,"policies":[%s]}}\\n' "$acc" "$dn" "$orph" "$(cat "$d/pol.$id")" ;;
+  "write auth/token/revoke-accessor")
+    acc="\${3#accessor=}"; id="\${acc#acc-}"
+    [ ! -f "$d/revoke-fails" ] || { echo "revoke failed" >&2; exit 2; }
+    grep -qx "$id" "$d/tokens" 2>/dev/null || { echo "invalid accessor" >&2; exit 2; }
+    echo "revoke-accessor $acc" >> "$d/revoked-accessors"
+    grep -vx "$id" "$d/tokens" > "$d/tokens.new" || true; mv "$d/tokens.new" "$d/tokens"; rm -f "$d/pol.$id" ;;
   "token revoke")
     if [ "$3" = "-self" ]; then
       [ -f "$d/self-revoke-fails" ] && { echo "revoke failed" >&2; exit 2; }
@@ -146,9 +167,11 @@ case "$1 $2" in
     for a in "$@"; do case "$a" in
       -id=*) id="\${a#-id=}" ;;
       -policy=*) [ "\${a#-policy=}" = default ] || pols="$pols,$q\${a#-policy=}$q" ;;
+      -display-name=*) dn="token-\${a#-display-name=}" ;;
     esac; done
     echo "$id" >> "$d/tokens"
-    echo "$pols" > "$d/pol.$id" ;;
+    echo "$pols" > "$d/pol.$id"
+    echo "\${dn:-}" > "$d/dn.$id" ;;
   *) echo "unexpected: $*" >&2; exit 3 ;;
 esac
 `;
@@ -262,12 +285,12 @@ describe('infra/vault/init.sh', () => {
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual(ALL_TOKENS);
   });
 
-  it('recreates the dev token if it is missing (e.g. .env token changed)', () => {
+  it('recreates the dev token if it is missing (e.g. .env token changed), and revokes the replaced one (#819)', () => {
     expect(run(INIT).status).toBe(0);
     const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: 'another-token' });
     expect(res.status, res.stderr).toBe(0);
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n')).toEqual([
-      ...ALL_TOKENS,
+      ...ALL_TOKENS.filter((t) => t !== DEV_TOKEN),
       'another-token',
     ]);
   });
@@ -318,7 +341,9 @@ describe('infra/vault/init.sh', () => {
   });
 
   it('honours VAULT_SERVICES_TOKEN_MAX_TTL, and treats an empty one as the default', () => {
-    expect(run(INIT, { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status).toBe(0);
+    expect(
+      run(INIT, { VAULT_SERVICES_TOKEN_TTL: '24h', VAULT_SERVICES_TOKEN_MAX_TTL: '90d' }).status,
+    ).toBe(0);
     for (const create of calls().filter((c) => c.startsWith('token create'))) {
       expect(create).toContain(' -ttl=24h ');
       expect(create).toContain(' -explicit-max-ttl=90d ');
@@ -772,6 +797,214 @@ describe('infra/vault/init.sh', () => {
         expect(calls()).toEqual([]);
       },
     );
+  });
+
+  // Compose accessor ledger (#819, infosec-mag comment 7223970459, item 3): a token replaced in .env is revoked
+  // by the accessor that an earlier run recorded, after the same safety checks as helm-issue-tokens.sh.
+  describe('revoking a replaced per-service token by accessor (#819)', () => {
+    const ledger = (svc: string): string[] =>
+      existsSync(join(initDir, 'token-accessors', svc))
+        ? readFileSync(join(initDir, 'token-accessors', svc), 'utf8')
+            .split('\n')
+            .filter(Boolean)
+        : [];
+    const tokens = (): string[] =>
+      readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n').filter(Boolean);
+    const revokedAccessors = (): string[] =>
+      existsSync(join(state, 'revoked-accessors'))
+        ? readFileSync(join(state, 'revoked-accessors'), 'utf8').split('\n').filter(Boolean)
+        : [];
+    const ROTATED = { VAULT_MODEL_GATEWAY_TOKEN: 'mg-token-2' };
+
+    it('records the accessor of every live token, never a token value, with mode 600', () => {
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
+      expect(ledger('oauth-broker')).toEqual(['acc-ob-token']);
+      expect(ledger('egress-proxy')).toEqual(['acc-ep-token']);
+      expect(ledger('services')).toEqual([`acc-${DEV_TOKEN}`]);
+      const file = join(initDir, 'token-accessors', 'model-gateway');
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(statSync(join(initDir, 'token-accessors')).mode & 0o777).toBe(0o700);
+      for (const svc of ['model-gateway', 'oauth-broker', 'egress-proxy', 'services']) {
+        for (const line of ledger(svc)) expect(ALL_TOKENS).not.toContain(line);
+      }
+      expect(revokedAccessors()).toEqual([]);
+    });
+
+    it('a re-run with the same tokens revokes nothing and keeps one line per service', () => {
+      expect(run(INIT).status).toBe(0);
+      const before = calls().length;
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      expect(
+        calls()
+          .slice(before)
+          .some((c) => c.includes('revoke-accessor')),
+      ).toBe(false);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
+    });
+
+    it('revokes the replaced token by accessor and keeps only the new one in the ledger', () => {
+      expect(run(INIT).status).toBe(0);
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual(['revoke-accessor acc-mg-token']);
+      expect(tokens()).toEqual(expect.arrayContaining(['mg-token-2', 'ob-token', 'ep-token']));
+      expect(tokens()).not.toContain('mg-token');
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-2']);
+      expect(res.stdout).toContain(
+        'revoked the previous model-gateway token (accessor acc-mg-token)',
+      );
+      expect(res.stdout + res.stderr).not.toMatch(/(?<![-\w])mg-token/);
+    });
+
+    it('revokes several rotations in turn, one accessor each', () => {
+      expect(run(INIT).status).toBe(0);
+      expect(run(INIT, ROTATED).status).toBe(0);
+      expect(run(INIT, { VAULT_MODEL_GATEWAY_TOKEN: 'mg-token-3' }).status).toBe(0);
+      expect(revokedAccessors()).toEqual([
+        'revoke-accessor acc-mg-token',
+        'revoke-accessor acc-mg-token-2',
+      ]);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-3']);
+    });
+
+    it('does not revoke an old token that is not an orphan, and reports it', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(join(state, 'orphan.mg-token'), 'false\n');
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual([]);
+      expect(tokens()).toContain('mg-token');
+      expect(res.stderr).toContain('NOT revoked');
+      expect(res.stderr).toContain('not an orphan');
+      expect(res.stderr).toContain('acc-mg-token');
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-2']);
+    });
+
+    it.each([
+      [
+        'extra policy',
+        () =>
+          writeFileSync(join(state, 'pol.mg-token'), '"default","magnet-model-gateway","admin"\n'),
+      ],
+      [
+        'another service policy',
+        () => writeFileSync(join(state, 'pol.mg-token'), '"default","magnet-oauth-broker"\n'),
+      ],
+      [
+        'another display name',
+        () => writeFileSync(join(state, 'dn.mg-token'), 'token-something-else\n'),
+      ],
+    ])('does not revoke an old token with %s', (_name, change) => {
+      expect(run(INIT).status).toBe(0);
+      change();
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual([]);
+      expect(tokens()).toContain('mg-token');
+      expect(res.stderr).toContain('NOT revoked');
+    });
+
+    it('treats an accessor that Vault calls invalid as gone, and drops it', () => {
+      expect(run(INIT).status).toBe(0);
+      // The old token was revoked by hand in the meantime.
+      writeFileSync(join(state, 'tokens'), ['ob-token', 'ep-token', DEV_TOKEN].join('\n') + '\n');
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toContain('already gone');
+      expect(revokedAccessors()).toEqual([]);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-2']);
+    });
+
+    it('keeps the accessor and warns, without failing, when the lookup is refused or fails', () => {
+      expect(run(INIT).status).toBe(0);
+      for (const text of ['permission denied', 'connection refused']) {
+        const res = run(INIT, { ...ROTATED, FAKE_VAULT_ACCESSOR_FAIL: text });
+        expect(res.status, res.stderr).toBe(0);
+        expect(res.stderr).toContain('could not look up the previous model-gateway token');
+        expect(ledger('model-gateway')).toEqual(['acc-mg-token-2', 'acc-mg-token']);
+        expect(revokedAccessors()).toEqual([]);
+      }
+      // Once Vault answers again, the next run revokes it.
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual(['revoke-accessor acc-mg-token']);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-2']);
+    });
+
+    it('"invalid accessor" together with "permission denied" is not treated as gone', () => {
+      expect(run(INIT).status).toBe(0);
+      const res = run(INIT, {
+        ...ROTATED,
+        FAKE_VAULT_ACCESSOR_FAIL: 'permission denied: invalid accessor',
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).not.toContain('already gone');
+      expect(ledger('model-gateway')).toContain('acc-mg-token');
+    });
+
+    it('keeps the accessor and warns, without failing, when the revoke itself fails', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(join(state, 'revoke-fails'), '');
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stderr).toContain('could not revoke the previous model-gateway token');
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token-2', 'acc-mg-token']);
+    });
+
+    it('never revokes the current token of another service named in a ledger', () => {
+      expect(run(INIT).status).toBe(0);
+      // A forged or stale ledger line that names the oauth-broker token in the model-gateway ledger.
+      writeFileSync(
+        join(initDir, 'token-accessors', 'model-gateway'),
+        'acc-mg-token\nacc-ob-token\n',
+      );
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual([]);
+      expect(tokens()).toEqual(expect.arrayContaining(ALL_TOKENS));
+    });
+
+    it('ignores a malformed ledger line instead of passing it to Vault', () => {
+      expect(run(INIT).status).toBe(0);
+      writeFileSync(
+        join(initDir, 'token-accessors', 'model-gateway'),
+        'acc-mg-token\nbad line; rm -rf /\n$(touch x)\n',
+      );
+      const res = run(INIT);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stderr).toContain('malformed');
+      expect(calls().some((c) => c.includes('rm -rf') || c.includes('touch'))).toBe(false);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
+    });
+
+    it('skips the whole step, and changes nothing, when a current accessor cannot be read', () => {
+      expect(run(INIT).status).toBe(0);
+      const before = readFileSync(join(initDir, 'token-accessors', 'model-gateway'), 'utf8');
+      writeFileSync(join(state, 'garbage'), '');
+      const res = run(INIT, ROTATED);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stderr).toContain('could not read the accessor');
+      expect(revokedAccessors()).toEqual([]);
+      expect(readFileSync(join(initDir, 'token-accessors', 'model-gateway'), 'utf8')).toBe(before);
+    });
+
+    it('does not record or reconcile the shared token once it is retired', () => {
+      const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
+      expect(res.status, res.stderr).toBe(0);
+      expect(ledger('services')).toEqual([]);
+      expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
+    });
+
+    it('replaces the shared token the same way when its id changes', () => {
+      expect(run(INIT).status).toBe(0);
+      const res = run(INIT, { VAULT_DEV_ROOT_TOKEN: 'another-token' });
+      expect(res.status, res.stderr).toBe(0);
+      expect(revokedAccessors()).toEqual([`revoke-accessor acc-${DEV_TOKEN}`]);
+      expect(ledger('services')).toEqual(['acc-another-token']);
+    });
   });
 });
 
