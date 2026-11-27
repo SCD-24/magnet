@@ -52,6 +52,37 @@ export const CONNECTOR_TEMPLATES: readonly ConnectorTemplate[] = [
       'Use a fine-grained personal access token with the Execute permission on the MCP tool. GitLab refuses legacy, project and group tokens. On your own GitLab, replace gitlab.com in the address.',
     docsUrl: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/',
   },
+  {
+    id: 'notion',
+    label: 'Notion',
+    name: 'Notion',
+    url: 'https://mcp.notion.com/mcp',
+    tokenLabel: 'MCP token',
+    tokenHelp:
+      'A workspace owner creates an MCP token in the Notion developer portal. Only Business and Enterprise plans have them.',
+    docsUrl: 'https://developers.notion.com/guides/mcp/get-started-with-mcp',
+  },
+  {
+    id: 'atlassian',
+    label: 'Atlassian (Jira, Confluence)',
+    name: 'Atlassian',
+    url: 'https://mcp.atlassian.com/v2/mcp',
+    tokenLabel: 'Service account API key',
+    tokenHelp:
+      'Use a service account API key, and ask your Atlassian admin to allow API token sign-in. A personal API token does not work here.',
+    docsUrl:
+      'https://support.atlassian.com/atlassian-ai-gateway/docs/configure-authentication-via-api-token/',
+  },
+  {
+    id: 'slack',
+    label: 'Slack (your own Slack app)',
+    name: 'Slack',
+    url: 'https://mcp.slack.com/mcp',
+    tokenLabel: 'User token',
+    tokenHelp:
+      "Slack's guide signs in with OAuth through your own Slack app. A user token from an internal app that your admin approved for MCP may also work. This is untested.",
+    docsUrl: 'https://docs.slack.dev/ai/slack-mcp-server/',
+  },
 ];
 
 /**

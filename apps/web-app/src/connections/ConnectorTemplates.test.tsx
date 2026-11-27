@@ -139,6 +139,69 @@ describe('vendor templates in the custom connector dialog', () => {
     );
   });
 
+  describe.each([
+    ['notion', 'Notion', 'https://mcp.notion.com/mcp', 'MCP token', /Business and Enterprise/],
+    [
+      'atlassian',
+      'Atlassian',
+      'https://mcp.atlassian.com/v2/mcp',
+      'Service account API key',
+      /personal API token does not work/,
+    ],
+    ['slack', 'Slack', 'https://mcp.slack.com/mcp', 'User token', /untested/],
+  ])('the %s template', (id, name, url, tokenLabel, help) => {
+    it('fills the address and name, requires the token and links the guide', async () => {
+      const api = open();
+      fill('Start from', id);
+      expect(screen.getByLabelText('Server address')).toHaveValue(url);
+      expect(screen.getByLabelText('Name')).toHaveValue(name);
+      expect(screen.getByLabelText(tokenLabel)).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByText(help)).toBeVisible();
+      const guide = screen.getByRole('link', { name: `${name} setup guide (opens in a new tab)` });
+      expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+      fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+      expect(await screen.findByText(/Paste the key to continue/)).toBeVisible();
+      expect(api.previewConnector).not.toHaveBeenCalled();
+      fill(tokenLabel, KEY);
+      fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+      await screen.findByRole('heading', { name: 'Review the tools' });
+      expect(api.previewConnector).toHaveBeenCalledWith({ url, api_key: KEY, name });
+    });
+
+    it('is emptied by Any server and drops a key typed for it', () => {
+      open();
+      fill('Start from', id);
+      fill(tokenLabel, KEY);
+      fill('Start from', '');
+      expect(screen.getByLabelText('Server address')).toHaveValue('');
+      expect(screen.getByLabelText('Name')).toHaveValue('');
+      expect(screen.getByLabelText('API key (optional)')).toHaveValue('');
+      expect(screen.getByLabelText('API key (optional)')).toHaveAttribute('aria-required', 'false');
+    });
+
+    it('keeps a typed address and name when the template changes', () => {
+      open();
+      fill('Start from', id);
+      fill('Server address', 'https://mcp.example.com/mcp');
+      fill('Name', 'Ours');
+      fill('Start from', 'gitlab');
+      expect(screen.getByLabelText('Server address')).toHaveValue('https://mcp.example.com/mcp');
+      expect(screen.getByLabelText('Name')).toHaveValue('Ours');
+      fill('Start from', '');
+      expect(screen.getByLabelText('Server address')).toHaveValue('https://mcp.example.com/mcp');
+    });
+
+    it('is replaced by the next template when nothing was typed', () => {
+      open();
+      fill('Start from', 'linear-read');
+      fill('Start from', id);
+      expect(screen.getByLabelText('Server address')).toHaveValue(url);
+      fill('Start from', 'gitlab');
+      expect(screen.getByLabelText('Server address')).toHaveValue('https://gitlab.com/api/v4/mcp');
+      expect(screen.getByLabelText('Name')).toHaveValue('GitLab');
+    });
+  });
+
   it('lists only https addresses with distinct ids', () => {
     const ids = CONNECTOR_TEMPLATES.map((template) => template.id);
     expect(new Set(ids).size).toBe(ids.length);
