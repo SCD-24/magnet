@@ -610,16 +610,31 @@ With `vaultPolicies.enabled=true` (default `false`, which renders nothing) the c
 The chart cannot see which policy a token in Vault really carries, and it creates and revokes no Vault
 token (a hook Job would need a Vault admin token inside the cluster). Loading the policies, issuing the
 tokens and **revoking the old ones is your job**, and `infra/vault/helm-issue-tokens.sh` does it from a
-workstation. It needs `vault` and a Vault token that may write policies, create tokens, revoke tokens and write
-`magnet/*/vault` (`VAULT_ADDR` and `VAULT_TOKEN` set; never one of the service tokens). Revoking uses
-`auth/token/revoke-orphan`, which needs the `sudo` capability on that path, so the operator policy needs
-`path "auth/token/revoke-orphan" { capabilities = ["update", "sudo"] }` (and `update` on `auth/token/lookup`,
-`auth/token/create`, `sys/policies/acl/magnet-*`, plus `create`/`update`/`read` on `<mount>/data/magnet/*/vault` and `read` on
-`<mount>/metadata/magnet/*/vault`):
+workstation. It needs `vault` and a Vault token (`VAULT_ADDR` and `VAULT_TOKEN` set; never one of the service
+tokens) with these capabilities:
+
+- `sys/policies/acl/magnet-*` and `auth/token/create`: write the policies, create the tokens;
+- `update` on `auth/token/lookup`, `auth/token/lookup-accessor` and `auth/token/revoke-accessor`: find and revoke
+  an old token by its accessor (no `sudo` needed); `read` on `auth/token/lookup-self` (the `default` policy has it);
+- `create`, `read` and `update` on `<mount>/data/magnet/*/vault` and `read` on `<mount>/metadata/magnet/*/vault`:
+  the token entries;
+- `create`, `read` and `update` on `<mount>/data/magnet-ops/vault-accessors/*` and `read` on
+  `<mount>/metadata/magnet-ops/vault-accessors/*`: the accessor ledger (below).
+
+`auth/token/revoke-orphan` with `sudo` is used in one case only: `issue` got a token back from Vault without an
+accessor and has to take it back.
+
+**Accessors.** `issue` stores each token's accessor in the same write as the token (`magnet/<svc>/vault`, keys
+`token` and `accessor`; External Secrets maps only `token`, so pods never see it) and appends it to a ledger,
+`magnet-ops/vault-accessors/<svc>` (key `pending`, one accessor per line). The ledger is outside `magnet/*`, so
+the `magnet-read` policy of External Secrets cannot read it, and it still names a token whose KV version was
+deleted, destroyed or pruned. An accessor can look up or revoke a token but cannot be used to sign in.
+`revoke-previous` removes an accessor from the ledger when it revokes the token (or finds it already gone).
 
 ```sh
 # 1. Write the three policies, create one orphan token per service (only its own policy, TTL 2160h by default,
-#    VAULT_SERVICES_TOKEN_TTL to change it) and store each at magnet/<svc>/vault, key token. Revokes nothing.
+#    VAULT_SERVICES_TOKEN_TTL to change it) and store each at magnet/<svc>/vault (keys token and accessor) and its accessor in the
+#    ledger magnet-ops/vault-accessors/<svc>. Revokes nothing.
 infra/vault/helm-issue-tokens.sh issue
 # 2. Let External Secrets sync (refreshInterval, or force it), then restart model-gateway, oauth-broker and
 #    egress-proxy and check that they work (save an LLM key, connect an OAuth app, make one credentialed
@@ -635,16 +650,32 @@ infra/vault/helm-issue-tokens.sh revoke-previous
 If `issue` stops on the second or third service, the earlier services already hold new tokens and every old token is still valid; fix the cause and run `issue` again (it rotates again, and `revoke-previous` retires every older version).
 
 Why two steps: running pods keep the old token until they restart. Revoking first makes their Vault calls
-fail with 403. `revoke-previous` revokes the tokens in the older KV versions of the three entries, never a
-token the entries hold now and never `VAULT_TOKEN`, skips a token that Vault reports as gone ("bad token") and can
-be run again after a failure. A lookup that fails for any other reason (a 403 because `VAULT_TOKEN` may not `update`
-`auth/token/lookup`, a network error) is not "gone": the token is not revoked, a warning is printed and the run exits 1.
-If `issue` could not store a new token and could not revoke it either, the message names its accessor. It prints no token and passes none to `vault` as an argument (stdin only). It revokes each
-token alone (`revoke-orphan`): a child token created from an old token, such as the operator's own or one another
-application made, is not revoked with it and becomes an orphan that lives until its own TTL. If an older KV
-version was deleted or destroyed, the token in it may still be valid and the script cannot name it: it prints a
-warning with the version. For a deleted version run `vault kv undelete -versions=<n> <mount>/magnet/<svc>/vault`
-and `revoke-previous` again; for a destroyed one use the accessor search below. Policies you load by hand from the ConfigMap above work as well; the
+fail with 403. `revoke-previous` works by accessor and can be run again after a failure:
+
+1. The keep set is the accessors of the three current tokens and of `VAULT_TOKEN`. None of them is ever revoked.
+2. The candidates are the accessors in every older KV version of the three entries, in the three ledgers, and the
+   accessor of `VAULT_OLD_SHARED_TOKEN` when set. A token stored before accessors were recorded (an older
+   version with no `accessor` key, or the old shared token) is turned into an accessor with one lookup; its value
+   goes to `vault` on stdin only.
+3. Each candidate outside the keep set is looked up by accessor and revoked **only if** it is an orphan whose
+   policies are exactly `default` and `magnet-<svc>` (`magnet-services` for the old shared token) and whose display
+   name is `token-magnet-<svc>` (`token-magnet-services`). Revoking by accessor also revokes child tokens, and such
+   a token cannot have any: its policy grants no `auth/token/create`. Any other token is printed with its accessor
+   and a reason, is left alone and is counted in a warning (exit 0): look at it with
+   `vault token lookup -accessor <accessor>` and revoke it by hand if it is yours.
+4. An accessor Vault calls `invalid accessor` is already gone and is dropped from the ledger. Any other lookup or
+   revoke failure (a 403 because `VAULT_TOKEN` may not `update` `auth/token/lookup-accessor` or
+   `auth/token/revoke-accessor`, a network error) leaves the token and its ledger entry in place, prints a warning
+   and makes the run exit 1.
+
+If `issue` could not store a new token and could not revoke it either, the message names its accessor and the
+command to revoke it. If it stored the token but could not write the ledger, it says so, keeps the token (it may
+already be in use) and exits 1: add the accessor to the ledger by hand. No script output or `vault` argument
+contains a token value or the JSON of `token create` or `lookup`; accessors are printed, because manual recovery
+needs them. If an older KV version was deleted or destroyed, a warning names the version; the ledger usually still
+names its token and `revoke-previous` revokes it anyway. Without a ledger entry (a token issued before the ledger
+existed) run `vault kv undelete -versions=<n> <mount>/magnet/<svc>/vault` for a deleted version and
+`revoke-previous` again, or use the accessor search below. Policies you load by hand from the ConfigMap above work as well; the
 script uses the same files (`infra/vault/policies/*.hcl`). Rollback: a revoked token cannot be brought back;
 issue a new one with `issue` (or `vault token create` by hand) and restart the services.
 

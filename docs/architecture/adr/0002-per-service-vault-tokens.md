@@ -1,6 +1,6 @@
 # 0002: Per-service Vault tokens and policies
 
-Status: Proposed (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`). Slice 3 is not.
+Status: Proposed (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
 
 ## Context
 

@@ -1070,15 +1070,24 @@ part of `helm install` or `helm upgrade`; the chart renders and behaves as befor
 1. `infra/vault/helm-issue-tokens.sh issue` writes the three policies, creates three new tokens (one per service,
    only its own policy) and stores them in the three entries. It revokes nothing.
 2. Let External Secrets sync, restart the three services, check that they work.
-3. `infra/vault/helm-issue-tokens.sh revoke-previous` revokes the tokens the entries held before (all older KV
-   versions), each one alone (`revoke-orphan`, so its child tokens stay valid), and warns about a deleted or
-   destroyed version it cannot read. A previous token whose lookup fails for a
-   reason other than Vault's "bad token" (a 403 because the operator token may not `update` `auth/token/lookup`, a
-   network error) is no longer skipped as "already gone": it is reported, nothing is revoked for it, and the run
-   exits 1. Fix the cause and run it again. When `issue` cannot store or revoke a new token, its message now
-   contains the accessor and the exact `vault token revoke -accessor <accessor>` command (it revokes the token's whole tree, which is safe for these orphan tokens; the Vault CLI rejects `-mode=orphan` with `-accessor`). The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
-   `VAULT_OLD_SHARED_TOKEN` as well (read it with `read -r -s`, never in the command line) when the old shared token
-   was never stored in those entries.
+3. `infra/vault/helm-issue-tokens.sh revoke-previous` revokes the earlier tokens by accessor. It keeps the three
+   current tokens and the operator token, takes the other accessors from the older KV versions, the ledger and
+   `VAULT_OLD_SHARED_TOKEN`, and revokes one only if it is an orphan with exactly the policies `default` and
+   `magnet-<svc>` and the display name `token-magnet-<svc>` (a revoke by accessor also revokes child tokens; such a
+   token has none). Any other token is reported with its accessor and left alone. An accessor Vault calls invalid
+   is already gone. A lookup or revoke that fails for another reason (a 403, a network error) leaves the token
+   where it is and the run exits 1: fix the cause and run it again. Export `VAULT_OLD_SHARED_TOKEN` as well (read it
+   with `read -r -s`, never in the command line) when the old shared token was never stored in those entries.
+
+**Operator token capabilities (changed):** `update` on `auth/token/lookup-accessor` and `auth/token/revoke-accessor`
+(no `sudo`), and `create`, `read`, `update` on `<mount>/data/magnet-ops/vault-accessors/*` with `read` on its
+`metadata`. `revoke-orphan` with `sudo` is now needed only when a new token has no accessor to revoke it by.
+**New data:** `issue` writes the key `accessor` next to `token` in `magnet/<svc>/vault` (External Secrets maps
+only `token`) and keeps a ledger at `magnet-ops/vault-accessors/<svc>`, outside what External Secrets can read.
+Tokens issued before this change have no accessor in the entry; `revoke-previous` looks them up once.
+The manual revoke command for an accessor you found yourself is `vault token revoke -accessor <accessor>` (the Vault
+CLI rejects `-mode=orphan` with `-accessor`; it revokes the token's whole tree, safe for the orphan tokens `issue`
+creates). Not run against a real Vault yet (#819 close-out check 4).
 
 **If something breaks after step 3:** a service still running with the old token gets 403 from Vault. Restart it
 so it reads the new token. A revoked token cannot be restored; run `issue` again for a fresh one.
