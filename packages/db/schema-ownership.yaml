@@ -269,10 +269,13 @@ schemas:
           policy_rule: [DELETE]
           run_grant: [DELETE]
       registry_service:
-        reason: "The registry writes an agent's first-party grants and its default files.delete rule when its allowlist changes (0056)."
+        reason: "The registry writes an agent's first-party grants and its default files.delete rule when its allowlist changes (0056), and keeps grant.actions equal to that allowlist (0222)."
         tables:
           grant: [INSERT, DELETE]
           policy_rule: [INSERT, DELETE]
+        columns:
+          grant:
+            actions: [UPDATE]
     securityDefiner:
       'policy.agent_open_run(text)':
         owner: runtime_owner
