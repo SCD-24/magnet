@@ -375,6 +375,40 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
     assert.match(r.stderr, /post-logout/);
   });
 
+  // A line-by-line check passes these: the second value sits on the same line as the good one.
+  for (const [name, key, from, to, msg] of [
+    [
+      'a second post-logout URI on the same line',
+      'post.logout.redirect.uris',
+      `"post.logout.redirect.uris": "https://${DOMAIN}"`,
+      `"post.logout.redirect.uris": "https://${DOMAIN}", "post.logout.redirect.uris": "https://evil.example"`,
+      /post-logout/,
+    ],
+    [
+      'a second redirectUris on the same line',
+      'redirectUris',
+      `"redirectUris": ["https://${DOMAIN}/callback"],`,
+      `"redirectUris": ["https://${DOMAIN}/callback"], "redirectUris": ["https://evil.example/cb"],`,
+      /redirectUris/,
+    ],
+    [
+      'a second webOrigins on the same line',
+      'webOrigins',
+      `"webOrigins": ["https://${DOMAIN}"],`,
+      `"webOrigins": ["https://${DOMAIN}"], "webOrigins": ["https://evil.example"],`,
+      /webOrigins/,
+    ],
+  ])
+    test(`refuses ${name} (#1020)`, () => {
+      const p = rendered();
+      const t = readFileSync(p, 'utf8');
+      assert.ok(t.includes(from), `rendered realm has ${key}`);
+      writeFileSync(p, t.replace(from, to));
+      const r = guard(p);
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, msg);
+    });
+
   test('refuses a missing file, sign-up, a wildcard and another domain', () => {
     assert.equal(guard(join(tmpdir(), 'no-such-realm.json')).status, 1);
     for (const [from, to] of [

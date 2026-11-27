@@ -10,11 +10,15 @@ fail() { echo "proxy-guard: $*" >&2; exit 1; }
 grep -q '"registrationAllowed": false,' "$f" || fail "the realm does not set registrationAllowed false"
 # Any spacing: Jackson keeps the last duplicate key, so a later `"registrationAllowed":true` must fail too.
 grep -Eq '"registrationAllowed"[[:space:]]*:[[:space:]]*"?true' "$f" && fail "the realm allows sign-up"
+# Each key must occur exactly once in the file, counted per occurrence (grep -o), not per line: a hand-edited realm
+# with a second value on the same line, or in a second client, would pass a line check (#1020, infosec 7209161701).
+once() { [ "$(grep -o "$1" "$f" | wc -l)" -eq 1 ] || fail "$2 must be set exactly once"; }
+once '"redirectUris"' redirectUris
+once '"webOrigins"' webOrigins
+once 'post\.logout\.redirect\.uris' post-logout-URI
 grep -qF "\"redirectUris\": [\"https://$d/callback\"]," "$f" || fail "redirectUris are not exactly https://$d/callback"
 grep -qF "\"webOrigins\": [\"https://$d\"]," "$f" || fail "webOrigins are not exactly https://$d"
 grep -qF "\"post.logout.redirect.uris\": \"https://$d\"" "$f" || fail "post-logout URI is not exactly https://$d"
-# No other post-logout value anywhere (a second client or a duplicate key could redirect elsewhere).
-grep 'post.logout.redirect.uris' "$f" | grep -qvF "\"post.logout.redirect.uris\": \"https://$d\"" && fail "another post-logout URI is set"
 grep -qi localhost "$f" && fail "the realm still names localhost"
 grep -E '"(redirectUris|webOrigins)"|post.logout.redirect.uris' "$f" | grep -q '\*' && fail "wildcard in redirect URIs or web origins"
 echo "proxy-guard: realm ok for $d"
