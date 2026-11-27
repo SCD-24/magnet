@@ -318,7 +318,7 @@ describe('AgentMark ring', () => {
     expect(CSS).not.toMatch(/@media|animation|@keyframes|transition|color-mix/);
     expect(CSS).toContain('light-dark(var(--agent-mark-strong), var(--agent-mark-light))');
     expect(CSS).toMatch(/'base'\] \{\s*color: light-dark\(var\(--agent-mark-strong-side\), var\(/);
-    expect(sideShade(MARK_PALETTES.architect.strong)).toBe('#2c2284');
+    expect(sideShade(MARK_PALETTES.architect.strong)).toBe('#1e1384');
     for (const r of ['waiting', 'blocked'])
       expect(CSS).toContain(`.agent-mark-ring[data-ring='${r}']`);
   });
@@ -366,11 +366,11 @@ describe('AgentMark ring contrast', () => {
     VARIANTS.flatMap((variant) => pages.map((bg) => [theme, variant, bg] as const)),
   );
 
-  // On a light page the white shows against its outline, on a dark page against the page.
-  it.each(colourRows)('%s %s role colour and its white are at least 3:1 on %s', (theme, v, bg) => {
+  // The role colour keeps 5:1. The white shows against its outline (light) or the page (dark).
+  it.each(colourRows)('%s %s role colour is 5:1 and its white 3:1 on %s', (theme, v, bg) => {
     const page = themes[theme][bg] ?? '';
     const role = MARK_PALETTES[v][theme === 'light' ? 'strong' : 'light'];
-    expect(contrast(role, page)).toBeGreaterThanOrEqual(3);
+    expect(contrast(role, page)).toBeGreaterThanOrEqual(5);
     expect(contrast(MARK_WHITE, theme === 'light' ? role : page)).toBeGreaterThanOrEqual(3);
   });
 });

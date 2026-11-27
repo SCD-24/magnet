@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" color="#34808f">
-  <style>[data-copy="base"] { color: #255c67; } @media (prefers-color-scheme: dark) { svg { color: #c4eef6; } [data-copy="base"] { color: #8dabb1; } }</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" color="#0c5e6e">
+  <style>[data-copy="base"] { color: #09444f; } @media (prefers-color-scheme: dark) { svg { color: #17b4d3; } [data-copy="base"] { color: #118298; } }</style>
   <g data-layer="root" transform="matrix(1.5 0 0 1.5 -48 -35.25)">
   <g data-layer="raised" data-copy="base" transform="matrix(0.955 -0.059 0 0.98 1.924 6.031)">
   <path d="M52 132V84a44 44 0 0 1 88 0v48" fill="none" stroke="currentColor" stroke-width="22" stroke-linecap="butt">

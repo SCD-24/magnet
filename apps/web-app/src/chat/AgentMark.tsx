@@ -49,14 +49,14 @@ interface MarkPalette {
  * public/brand, which stay the source for the new-agent picker and the brand kit.
  */
 export const MARK_PALETTES: Readonly<Record<AgentLogoVariant, MarkPalette>> = {
-  architect: { strong: '#3d2fb8', light: '#b8b0ff' },
-  design: { strong: '#6b2a8a', light: '#e0a8ff' },
-  dev: { strong: '#0a5c52', light: '#7eded2' },
-  qa: { strong: '#8a3a12', light: '#ffb088' },
-  pm: { strong: '#1e4a9a', light: '#9cbcff' },
-  'neutral-a': { strong: '#716d9e', light: '#e4e2f4' },
-  'neutral-b': { strong: '#7d7234', light: '#f8f0c8' },
-  'neutral-c': { strong: '#34808f', light: '#c4eef6' },
+  architect: { strong: '#2a1ab7', light: '#a897fc' },
+  design: { strong: '#651d87', light: '#db81f8' },
+  dev: { strong: '#075a50', light: '#14b8a2' },
+  qa: { strong: '#89350b', light: '#fa8642' },
+  pm: { strong: '#114097', light: '#74a6fb' },
+  'neutral-a': { strong: '#5444c1', light: '#a49cde' },
+  'neutral-b': { strong: '#65560b', light: '#b3a614' },
+  'neutral-c': { strong: '#0c5e6e', light: '#17b4d3' },
 };
 
 /** How much of the role colour the side shade keeps, the rest black. */
