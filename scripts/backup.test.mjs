@@ -14,6 +14,7 @@ import {
   linkSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1111,5 +1112,125 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(existsSync(join(dst.repo, 'docker-compose.yml')), false);
     assert.equal(good, sha256(file));
+  });
+
+  describe('--keep N rotation (#1020, S7 items 17-20)', () => {
+    const OLD = (n) => `magnet-backup-2020010${n}T000000Z.tar.age`;
+    const STAMPED = /^magnet-backup-\d{8}T\d{6}Z\.tar\.age$/;
+    /** An install with a seeded volume set and an out dir holding old backups OLD(1)..OLD(count). */
+    const withOld = (name, count) => {
+      const inst = makeInstall(base, name);
+      seed(inst);
+      const out = join(inst.dir, 'out');
+      mkdirSync(out, { recursive: true });
+      for (let n = 1; n <= count; n++) {
+        writeFileSync(join(out, OLD(n)), `old ${n}`);
+        writeFileSync(join(out, `${OLD(n)}.sha256`), `sum  ${OLD(n)}\n`);
+      }
+      return { inst, out };
+    };
+    const run = (inst, out, ...more) =>
+      sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, ...more]);
+    const names = (out) => readdirSync(out).sort();
+    const archives = (out) => names(out).filter((n) => n.endsWith('.tar.age'));
+
+    test('keeps the newest N, deletes older backups with their .sha256 and touches nothing else', () => {
+      const { inst, out } = withOld('rot-basic', 5);
+      writeFileSync(join(out, 'notes.txt'), 'mine');
+      writeFileSync(join(out, 'magnet-backup-2020.tar.age'), 'not a stamp');
+      writeFileSync(join(out, 'magnet-backup-20200101T000000Z.tar.age.bak'), 'copy');
+      mkdirSync(join(out, 'magnet-backup-20190101T000000Z.tar.age'));
+      writeFileSync(join(dirname(out), 'target'), 'outside');
+      symlinkSync(join(dirname(out), 'target'), join(out, 'magnet-backup-20180101T000000Z.tar.age'));
+      const r = run(inst, out, '--keep', '3');
+      assert.equal(r.status, 0, r.stderr);
+      const left = names(out);
+      assert.equal(left.filter((n) => STAMPED.test(n)).length, 5, `3 kept + a symlink + a directory: ${left}`);
+      assert.ok(left.includes(OLD(5)) && left.includes(OLD(4)), 'the two newest old ones stay');
+      for (const n of [1, 2, 3]) {
+        assert.equal(left.includes(OLD(n)), false, `${OLD(n)} rotated out`);
+        assert.equal(left.includes(`${OLD(n)}.sha256`), false, `${OLD(n)}.sha256 rotated out`);
+      }
+      for (const other of [
+        'notes.txt',
+        'magnet-backup-2020.tar.age',
+        'magnet-backup-20200101T000000Z.tar.age.bak',
+        'magnet-backup-20190101T000000Z.tar.age',
+        'magnet-backup-20180101T000000Z.tar.age',
+      ]) {
+        assert.ok(left.includes(other), `${other} is not a backup of ours and stays`);
+      }
+      assert.equal(readFileSync(join(dirname(out), 'target'), 'utf8'), 'outside');
+    });
+
+    test('never deletes the newest backup or the rollback target of update.log, and never goes below N', () => {
+      const { inst, out } = withOld('rot-target', 5);
+      writeFileSync(
+        join(out, 'update.log'),
+        `20200101T000000Z pre-update file=${OLD(1)} sha256=aa commit=abc to=def\n`,
+      );
+      const r = run(inst, out, '--keep', '2');
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, new RegExp(`keeping ${OLD(1)}: the pre-update backup`));
+      const left = archives(out);
+      assert.equal(left.length, 3, `2 newest + the rollback target: ${left}`);
+      assert.ok(left.includes(OLD(1)) && left.includes(OLD(5)));
+      assert.ok(existsSync(join(out, `${OLD(1)}.sha256`)), 'the target keeps its checksum');
+
+      const few = withOld('rot-few', 1);
+      assert.equal(run(few.inst, few.out, '--keep', '5').status, 0);
+      assert.equal(archives(few.out).length, 2, 'nothing deleted');
+    });
+
+    test('an update.log record that names no backup file stops the rotation without deleting anything', () => {
+      const { inst, out } = withOld('rot-badlog', 4);
+      writeFileSync(join(out, 'update.log'), '20200101T000000Z pre-update file=../../etc/passwd sha256=aa\n');
+      const r = run(inst, out, '--keep', '2');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /names no backup file; nothing was rotated/);
+      for (let n = 1; n <= 4; n++) assert.ok(existsSync(join(out, OLD(n))), OLD(n));
+    });
+
+    test('a backup that fails deletes nothing', () => {
+      const { inst, out } = withOld('rot-fail', 4);
+      rmSync(join(inst.state, 'volumes/p_vault-data'), { recursive: true });
+      const r = run(inst, out, '--keep', '2');
+      assert.notEqual(r.status, 0);
+      for (let n = 1; n <= 4; n++) assert.ok(existsSync(join(out, OLD(n))), OLD(n));
+    });
+
+    test('--keep needs a whole number of at least 2, checked before anything is touched', () => {
+      const { inst, out } = withOld('rot-arg', 3);
+      for (const bad of ['1', '0', '-3', 'x', '', '2.5']) {
+        const r = run(inst, out, '--keep', bad);
+        assert.notEqual(r.status, 0, bad);
+        assert.match(r.stderr, /--keep needs/, bad);
+      }
+      assert.notEqual(run(inst, out, '--keep').status, 0);
+      assert.equal(names(out).length, 6);
+    });
+
+    test('without --keep nothing is rotated', () => {
+      const { inst, out } = withOld('rot-none', 4);
+      assert.equal(run(inst, out).status, 0);
+      assert.equal(archives(out).length, 5);
+    });
+
+    test('leftover .partial files of earlier runs and old restore working copies are removed', () => {
+      const { inst, out } = withOld('rot-left', 2);
+      writeFileSync(join(out, `${OLD(1)}.partial`), 'half');
+      writeFileSync(join(out, 'magnet-backup-29990101T000000Z.tar.age.partial'), 'a later stamp');
+      mkdirSync(join(out, '.magnet-restore.OLD123'));
+      mkdirSync(join(out, '.magnet-restore.NEW123'));
+      const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+      utimesSync(join(out, '.magnet-restore.OLD123'), old, old);
+      const r = run(inst, out, '--keep', '2');
+      assert.equal(r.status, 0, r.stderr);
+      const left = names(out);
+      assert.equal(left.includes(`${OLD(1)}.partial`), false);
+      assert.ok(left.includes('magnet-backup-29990101T000000Z.tar.age.partial'), 'a later stamp is not ours');
+      assert.equal(left.includes('.magnet-restore.OLD123'), false);
+      assert.ok(left.includes('.magnet-restore.NEW123'), 'a recent working copy may be in use');
+    });
   });
 });

@@ -59,6 +59,16 @@ computer volumes as unused volumes; delete them yourself if you do not want the 
 host that still has those three volumes from a full stack stops, like any non-empty volume, until you add `--force`,
 which then empties them, so the restored database is not paired with an old object store.
 
+**Rotation (`--keep N`, #1020).** `backup.sh --keep 7 ...` deletes older backups in `--out` after the new one is complete
+(moved into place, non-empty, `.sha256` written); a failed backup deletes nothing. `N` is at least 2. Only files named
+exactly `magnet-backup-YYYYMMDDTHHMMSSZ.tar.age` (regular files, no links followed, no subdirectories) and their
+`.sha256` are deleted, oldest by the time in the name first. Never deleted: the backup just made, the pre-update backup
+that `update.sh --rollback` would restore (the last `pre-update` line of `OUT/update.log`), and anything that would leave
+fewer than `N`. A `pre-update` line that names no backup file stops the rotation (exit 1, the new backup is kept).
+`.partial` files of earlier runs and `.magnet-restore.*` directories older than a day are removed too. **Deleting is not
+scrubbing** (see Uninstall), and every backup holds every secret: expiring the copies you moved off this server is your
+job, `--keep` does not reach them.
+
 ## Restore
 
 On a clean host with the repository checked out, `age` and Docker installed, and the private key copied there for
@@ -240,7 +250,7 @@ output, `docker volume rm` of volumes in use, root-owned files in the TLS direct
   (list the ids of clients you added in `MAGNET_ALLOW_CLIENTS` in `.env`, space-separated) and on an identity provider with
   `trustEmail` on. It does not check users added by someone else, or other self-registration paths.
   `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
-- Not covered here (later slices of #1020): backup rotation, install-time key
+- Not covered here (later slices of #1020): install-time key
   setup, and a restore test on a real Docker host. `scripts/backup.test.mjs` has a clean-host restore test (no volumes,
   no `.env`, no rendered realm; restore, `install.sh --render-realm`, `install.sh --verify`) with Docker replaced by the
   fake; it does not start a stack, so Keycloak, `signup-guard` and the proxy are not exercised by it.

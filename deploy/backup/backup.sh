@@ -22,6 +22,12 @@
 #                           two computer-runtime volumes may be missing; they are backed up when they exist.
 #                           Without this option a missing volume stops the backup. Also set COMPOSE_FILE to
 #                           docker-compose.yml:deploy/compose/light.yml, as for every Compose command.
+#   --keep N                after this backup is complete, delete the older backups in --out and keep the newest N
+#                           (N is at least 2). Never deleted: the newest, the pre-update backup that deploy/update.sh
+#                           --rollback would restore (OUT/update.log), and anything that would leave fewer than N. Only
+#                           files named exactly magnet-backup-YYYYMMDDTHHMMSSZ.tar.age and their .sha256 are touched.
+#                           Stale .partial files and .magnet-restore.* directories older than a day are removed too.
+#                           Deleting is not scrubbing, and copies off this server are yours to expire (README).
 #   --keep-running          do not stop the stack. The copy may be inconsistent: only for a stack
 #                           that is already stopped, or a test.
 #
@@ -60,6 +66,7 @@ out=
 skip_vm=0
 keep_running=0
 light=0
+keep=
 
 if [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ]; then recipients+=("$MAGNET_BACKUP_RECIPIENT"); fi
 while [ $# -gt 0 ]; do
@@ -69,6 +76,10 @@ while [ $# -gt 0 ]; do
     --out) [ $# -ge 2 ] || die "--out needs a value"; out=$2; shift 2 ;;
     --skip-vm-image) skip_vm=1; shift ;;
     --light) light=1; shift ;;
+    --keep)
+      [ $# -ge 2 ] || die "--keep needs a value"
+      [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
+      keep=$((10#$2)); shift 2 ;;
     --keep-running) keep_running=1; shift ;;
     -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -197,3 +208,43 @@ echo "backup: version marker: format $FORMAT, commit $commit, newest migration $
 echo "backup: sha256 $sum"
 echo "backup: record this sha256 somewhere that is NOT this server; restore.sh needs it (--sha256) to refuse a swapped file."
 echo "backup: copy it off this server. Restoring needs the age PRIVATE key; do not keep that key here."
+
+# Rotation (#1020, S7 items 17-20). Only here: the new backup is complete (moved from .partial, non-empty, .sha256
+# written). Any failure above exits before this point and deletes nothing.
+BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
+rotate() {
+  local f name target="" rec keepers=0 failed=0
+  # The backup deploy/update.sh --rollback restores: the last pre-update record of OUT/update.log.
+  if [ -e "$out/update.log" ]; then
+    rec=$(grep -E '^[0-9]{8}T[0-9]{6}Z pre-update ' "$out/update.log" | tail -n 1 || true)
+    if [ -n "$rec" ]; then
+      target=$(printf '%s\n' "$rec" | sed -n 's/.* file=\([^ ]*\) .*/\1/p')
+      if ! [[ "$target" =~ $BACKUP_RE ]]; then
+        echo "backup: WARNING: $out/update.log has a pre-update record that names no backup file; nothing was rotated" >&2
+        return 1
+      fi
+    fi
+  fi
+  while IFS= read -r name; do
+    [[ "$name" =~ $BACKUP_RE ]] || continue
+    keepers=$((keepers + 1))
+    [ "$keepers" -gt "$keep" ] || continue
+    [ "$name" != "$(basename "$final")" ] || continue # never the backup just made, even if the clock went back
+    [ "$name" != "$target" ] || { echo "backup: keeping $name: the pre-update backup of the last update (rollback target)"; continue; }
+    if rm -f -- "$out/$name" "$out/$name.sha256"; then echo "backup: rotated out $name"; else echo "backup: WARNING: could not delete $name" >&2; failed=1; fi
+  done < <(cd "$out" && find . -maxdepth 1 -type f -name 'magnet-backup-*.tar.age' -printf '%f\n' | sort -r)
+  # Leftovers of runs that died: a .partial from an earlier stamp than this run, an old restore working copy.
+  while IFS= read -r name; do
+    [[ "$name" =~ ^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age\.partial$ ]] || continue
+    [ "${name#magnet-backup-}" \< "$stamp" ] || continue
+    rm -f -- "$out/$name" && echo "backup: removed leftover $name" || failed=1
+  done < <(cd "$out" && find . -maxdepth 1 -type f -name 'magnet-backup-*.partial' -printf '%f\n')
+  while IFS= read -r name; do
+    [[ "$name" =~ ^\.magnet-restore\.[A-Za-z0-9]+$ ]] || continue
+    rm -rf -- "$out/$name" && echo "backup: removed leftover $name" || failed=1
+  done < <(cd "$out" && find . -maxdepth 1 -type d -name '.magnet-restore.*' -mmin +1440 -printf '%f\n')
+  return "$failed"
+}
+if [ -n "$keep" ]; then
+  rotate || { echo "backup: this backup is complete, but the rotation did not finish (see above)" >&2; exit 1; }
+fi
