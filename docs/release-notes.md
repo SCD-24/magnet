@@ -3,6 +3,196 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Upgrade from 5976c877 (#939) to main 1d85e26a (#1038): checklist, backup, proxy, Vault unseal, migration 0244
+
+**Who:** everyone who runs `5976c877` (the build deployed when this was written) and moves to `main` at `1d85e26a`
+(#1038) or newer. **Read this entry first, then the [full runbook for `b2466177`](#upgrade-from-5976c877-939-to-b2466177-1028-full-runbook-temporal-authorizer-keycloak-tls-vault-root-token)
+below it.** That entry holds the detail for everything up to `b2466177` (Temporal authorizer, Keycloak https listener,
+Vault root token, per-service Vault tokens, migrations `0233`-`0243`); this entry adds the nine commits that merged
+after it (`b2466177..1d85e26a`: #1027, #1030, #1031, #1032, #1034, #1035, #1036, #1037, #1038) and says what to do in
+what order. It is written from the merged commits, files and READMEs; **nothing here was run on a real Compose host,
+cluster, Vault or Keycloak.**
+
+### What you must do, in one table (from `5976c877`)
+
+| What | Affects | Action |
+| --- | --- | --- |
+| **Stop running tasks first** | all | Let tasks finish or cancel them; check that none is `running` or waiting. Deploy, then start tasks. Why: the task workflow changed (#971, #973), Temporal restarts, and payloads are encrypted from the first new write. A task that is mid-flight while services roll can meet old and new code. Replay of old histories was not verified. |
+| **`TEMPORAL_PAYLOAD_KEY`** (#947) | `agent-runtime`, `agent-worker`, `task-scheduler` | **Generate it once and never change it.** Format `k1:<base64 of 32 bytes>`: `k1:$(openssl rand -base64 32)`. Compose: host `.env`. Helm: Vault `magnet/temporal/payload-codec`, key `key`. One value for all three services. This version holds one key and has no rotation: a changed or lost key makes the encrypted Temporal history unreadable. Keep a copy outside the server and outside the Temporal backup. The services refuse to start without it. |
+| **Per-service Vault tokens** (#970, #976) | Compose | **Set `VAULT_MODEL_GATEWAY_TOKEN`, `VAULT_OAUTH_BROKER_TOKEN`, `VAULT_EGRESS_PROXY_TOKEN`** in `.env` (three different random values, all different from `VAULT_DEV_ROOT_TOKEN`) or `up` stops with `set in .env`. Keep `VAULT_DEV_ROOT_TOKEN`; leave `VAULT_REVOKE_SHARED_TOKEN` empty until nothing uses the shared token. [Order of steps](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819). Helm: optional `infra/vault/helm-issue-tokens.sh`. |
+| Migrations `0233`-`0244` | every install | None to prepare. **14 files** run in the deploy (`0239` and `0241` each exist twice; that is not an error). A second run applies none. Details: [list to `0243`](#migrations-in-this-range) and the table below for `0244`. Back up first. |
+| **Vault changes** (#1028, #1038) | Compose | The root token is no longer stored; `vault-init` now unseals with `vault write sys/unseal` and `infra/vault/config.hcl` gained one line. **Recreate the `vault` container after the update** (see [below](#vault-unseal-and-generate-root-1038)). |
+| **Keycloak** (#1021, #1034) | Compose and Helm | One Keycloak restart. Compose: automatic https listener on 8443 (own `MAGNET_TLS_DIR` needs `keycloak/{tls.crt,tls.key,ca.crt}`). Helm: opt-in `keycloakTls.enabled`. Realm `magnet` now pins `verifyEmail: false`; a running realm is not touched. |
+| **Bundled Caddy proxy** (#1035) | Compose, **only if you use `deploy/compose/proxy.yml`** | Optional. **Turn off open sign-up before the proxy is public**, set the `.env` names, rebuild the web-app. See [below](#bundled-caddy-proxy-1035-before-you-make-it-public). |
+| Encrypted backup and restore (#1027) | Compose | Optional, nothing is deployed. Use it for the backup in step 1: [limits below](#encrypted-backup-and-restore-1027-what-to-know-before-you-rely-on-it). |
+| Temporal authorizer, `internal-frontend`, SAN check (#1011, #1024, #1026) | Helm with `temporalTls.enabled` | Breaking. Provide the Magnet Temporal server image, check the four client certificates and the internode CA. See the full runbook below. |
+| **EKS** network policy (#962), GKE (#1001) | `tofu apply` of `infra/tofu/providers/aws` or `gcp` | **Staging first.** Enforces every NetworkPolicy in the cluster. [Section](#eks-and-gke-network-policy-962-1001-refs-961-staging-first). If you have no staging cluster, leave the apply for later: nothing else in this entry depends on it. |
+| `ask_user` asks only where the user can see the question (#1032), migration `0244` | agents with the tool, `agent-worker` | Deploy `agent-worker` together with the migration (below). |
+| Room member ids in the prompt, agent link without waking (#1037); connector templates (#1030); rail section tooltip (#1036) | `agent-runtime`, `agent-worker`, `web-app` | None. All additive; deploy all services together. |
+
+### Steps in order (from `5976c877`)
+
+1. **Back up** Postgres (including the Temporal and Keycloak databases) and, on Compose, the volumes and `.env`.
+   Compose can use `deploy/backup/backup.sh` (it stops the stack; read the limits below first). Record the running
+   commit and image tags.
+2. **Stop running tasks** (first row of the table). Check that none is `running` or waiting.
+3. **Generate `TEMPORAL_PAYLOAD_KEY`** once and store it (table). Compose: set the three Vault tokens in `.env`.
+   Helm: write the key to Vault, render your overlays with `helm template` and fix what the checks refuse
+   (see the full runbook below, steps 4 and 5).
+4. **Compose with the proxy:** make the sign-up and `.env` changes in the proxy section first.
+5. **EKS / GKE:** staging first, separately from the application deploy.
+6. **Deploy `1d85e26a` (or newer):** `helm upgrade ...` with your overlays, or
+   `docker compose --env-file .env --env-file deploy/compose/production.env up -d --build`
+   (add `-f docker-compose.yml -f deploy/compose/proxy.yml` for the proxy).
+7. **Compose: recreate `vault`** so it reads the new `config.hcl`. Use the same flags as step 6, so `bind-guard`
+   sees `MAGNET_NODE_ENV=production`: `docker compose --env-file .env --env-file deploy/compose/production.env
+   [-f docker-compose.yml -f deploy/compose/proxy.yml] up -d --force-recreate vault`, then the same command **without**
+   `--force-recreate vault` (the full `up -d`). On a host that already ran `b2466177`, step 6 can leave `vault-init`
+   failed with 403, and Compose then leaves `model-gateway`, `egress-proxy` and `oauth-broker` down; `up -d vault-init`
+   alone does not start them, the full `up -d` does. Check the `vault-init` log. Do not stop at `b2466177`: go straight to `1d85e26a`.
+8. Check that `migrate` exited 0 and applied **14 files** from `5976c877` (a second run applies none; the "13 files"
+   in the full runbook below counts to `b2466177` only). Check `vault-init` (Compose) and `temporal-san-check` (Helm).
+9. After the services run with their own tokens: Helm `helm-issue-tokens.sh revoke-previous`; Compose set
+   `VAULT_REVOKE_SHARED_TOKEN=1` and `up -d vault-init` once nothing else uses the shared token.
+10. Run the smoke checklist at the end of this entry and the one of the full runbook, then start tasks again.
+
+### Migrations after `b2466177`: one file
+
+| Change | Affects | Action |
+| --- | --- | --- |
+| Migration `0244_agent_worker_reads_task_origin` (#1032) | every install | None to prepare. One `GRANT SELECT (requested_by, parent_task_id) ON runtime.task TO agent_worker_writer`: additive, idempotent, no table rewrite (catalog lock only), no down step. `agent-worker` needs it: deploy it together with the migration. |
+| `ask_user` asks only where the user can see the question (#1032) | agents that have the tool | Behaviour change, no setup. In a chat thread, a task that an agent message woke, or that another task delegated, now gets the tool error `not_available: no question can be asked in this task` instead of a question card nobody sees. A task the user started in the thread (no parent task) and any room the agent is a member of work as before. |
+
+### Vault unseal and generate-root (#1038)
+
+**Who:** Compose (`vault-init`, `vault`). Helm has no `vault-init`.
+
+- `vault-init` now unseals a sealed Vault with `vault write sys/unseal key=@<file>`: the key is read from the file and
+  is not in the process list. The earlier `vault operator unseal "$(cat file)"` put it in the process list of the
+  `vault-init` container. **`infra/vault/entrypoint.sh`, the auto-unseal loop inside the `vault` container, still passes
+  the key as an argument** (not changed by #1038).
+- `infra/vault/config.hcl` has a new top-level line `enable_unauthenticated_access = ["generate-root"]`. Vault 2.x
+  answers 403 on `sys/generate-root` for a caller without a token, and `vault-init` has none when it makes its
+  short-lived root token from the unseal key on every run after the first (#1028). Only `generate-root` is listed; the
+  endpoint is useless without the unseal key, and `rekey` stays closed.
+- **Do not stop at `b2466177`.** A Compose host that ran `b2466177` once has deleted `root-token` (#1028), so its next
+  `vault-init` run uses `generate-root` and gets 403 ("could not generate a root token") without the new config line.
+  `model-gateway`, `egress-proxy` and `oauth-broker` wait for `vault-init` (`service_completed_successfully`), so they
+  stay down while it fails. Go straight to `1d85e26a`.
+- **Operator action:** `config.hcl` is a bind mount, so `docker compose up -d` does not recreate the `vault` container
+  for a changed file, and Vault reads its config only at start. **Recreate `vault` after the update**
+  (`docker compose up -d --force-recreate vault` with the same `--env-file` and `-f` flags as the deploy, then the full
+  `up -d` so the services that waited for `vault-init` start; `docker compose restart vault` also restarts the process, but whether
+  it sees a replaced file is not tested). Then let `vault-init` run; `entrypoint.sh` unseals again on its own. The
+  first run on an install that still has the old `root-token` file uses that token and does not hit the endpoint.
+  Reasoned from the files and the commit message, not run here. The commit message says it was checked on a Vault
+  2.2.2 binary.
+- Anyone who can reach Vault's API can now start or cancel a `generate-root` attempt without a token. They cannot
+  finish one without the unseal key, but they can disturb `vault-init`. **Never publish Vault `8200`**; keep
+  `MAGNET_BIND_ADDR` on loopback.
+- A Vault image other than `hashicorp/vault:2.2.2` was not considered.
+
+### Bundled Caddy proxy (#1035), before you make it public
+
+**Who:** Compose installs that add the overlay `deploy/compose/proxy.yml`. Nothing changes without it. Read
+[`deploy/proxy/README.md`](../deploy/proxy/README.md) in full first.
+
+1. **Open sign-up must be off before the proxy is reachable from the internet.** Both realm files
+   (`infra/keycloak/magnet-realm.json`, `deploy/helm/magnet/files/keycloak/magnet-realm.json`) still have
+   `"registrationAllowed": true`, and nothing in the install refuses to start the `proxy` service with it on (the
+   install script for that is not merged; #1020 stays open). Once `auth.<domain>` is public, anyone can create an
+   account. `verifyEmail: false` (#1034) is not a substitute: it is the reason an unverified address can be claimed.
+   - **New install:** set `"registrationAllowed": false` in `infra/keycloak/magnet-realm.json` **before the first `up`**.
+     Keycloak `--import-realm` skips a realm that already exists, so a later edit of the file changes nothing.
+   - **Running install (this upgrade):** the realm is in the Keycloak database. Turn "User registration" off in the
+     Keycloak admin console (realm `magnet`, Realm settings, Login). The proxy does not publish `/admin`: use an SSH
+     tunnel to `127.0.0.1:8080` (`KC_HOSTNAME_ADMIN`).
+   - **Check:** `https://auth.<domain>/realms/magnet/protocol/openid-connect/registrations?client_id=magnet-web&response_type=code`
+     shows no registration form. Create users in the admin console afterwards; they still wait for Magnet admin
+     approval. Not run here.
+2. **Set the names in the host `.env`** (list in the proxy README): `MAGNET_DOMAIN`, `KC_HOSTNAME=https://auth.<domain>`,
+   `OIDC_ISSUER`, `VITE_OIDC_ISSUER`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`,
+   `WEB_ORIGIN`, `OAUTH_REDIRECT_URI`. The `VITE_*` values are build arguments: **the web-app image must be rebuilt**.
+   The realm's redirect URIs and web origins in the file say `http://localhost:5173`; a running realm needs the
+   client `magnet-web` changed to `https://<domain>` in the console (new install: edit the file before the first `up`).
+3. Four DNS names point at the server (`<domain>`, `api.`, `events.`, `auth.`), and ports 80 and 443 are reachable
+   for the certificates. Caddy 2.11.9 is pinned by digest.
+4. **No HSTS.** The Caddyfile sets no `Strict-Transport-Security` header and nothing else in the repo does. Port 80
+   redirects to https, but a browser is not told to remember it. Do not add HSTS before you know the certificates
+   renew and every name works; a browser cannot undo it.
+5. Keycloak runs with `KC_PROXY_HEADERS=xforwarded` (set by the overlay), so **Keycloak restarts** when you add the
+   overlay. Its loopback port 8080 trusts those headers from any local process: fine on a single-tenant server, never
+   publish 8080. **Never add `trusted_proxies` to the Caddyfile.**
+6. Helm installs do not use this proxy; the Ingress is a separate path (#930).
+
+Not verified: no `docker compose` run with the overlay, no real ACME issuance or redirect, no Keycloak behind the
+proxy, no browser check of the Keycloak login assets, and `scripts/proxy.test.mjs` ran on the same Caddy release from
+PyPI, not on the Docker image (the proxy README lists the rest).
+
+### Encrypted backup and restore (#1027), what to know before you rely on it
+
+This replaces "the repo has no tested backup tool" in step 1 of the full runbook below, with the limits listed here.
+
+- `backup.sh --recipient age1... --out <dir>` writes one age-encrypted file with the eight named volumes (including
+  `vault-data`, `vault-init-data` and `postgres18-data`), `.env`, the TLS directory and `.agent-vm-image`. There is no
+  unencrypted mode. Create the key pair on your own machine and keep the private key off the server. It needs `age` on
+  the host (`apt install age`) and an age **public** key; it refuses to run without one.
+- It **stops the stack** for a consistent copy and starts it again, also when the copy fails. Plan a short outage.
+  `--keep-running` skips the stop and can produce an inconsistent copy.
+- The file holds the Vault unseal key, every password in `.env` and `TEMPORAL_PAYLOAD_KEY`. Treat each backup as
+  sensitive even though it is encrypted, copy it off the server and delete old ones yourself (no rotation).
+- Restore needs the sha256 printed at backup time, stored **somewhere that is not the server** (`--sha256`; a `.sha256`
+  file next to the backup catches corruption, not a swap). age gives confidentiality, not authenticity: a backup you
+  did not make can plant its own secrets, so do not restore one without the checksum.
+- Restore refuses to run while the project's containers are up, and refuses to write into data that already exists
+  unless you pass `--force` (which empties the targets first). It needs room for one extra copy of the file. Delete the
+  private key from the host afterwards.
+- It does not cover a Helm install. **Not covered yet** (later slices of #1020): `update.sh` taking a backup first,
+  rotation, install-time key setup, and a restore test on a real Docker host. The scripts are tested with a fake
+  `docker` (`node --test scripts/backup.test.mjs`). Do a trial restore on a spare host before you depend on it.
+
+### Keycloak `verifyEmail` (#1034), what it means for admins
+
+The realm has no SMTP server, so `verifyEmail: true` would leave every new user stuck at the login. Email
+verification therefore stays off. A self-registered user can claim any address, and `MAGNET_ADMIN_EMAILS` only matches
+a token with `email_verified: true`, so **no self-registered address becomes an admin** until you configure SMTP and
+turn `verifyEmail` on. To make someone an admin, use an account whose address Keycloak marks as verified (for example
+one an admin created in the console: switch **Email verified** on for that account, as far as is known a console-created
+user does not have it on by default; not confirmed on Keycloak 26). New accounts also wait for admin approval. With the proxy, also see the sign-up section above.
+
+### Rollback (what is new in this entry)
+
+- Everything in the full runbook's rollback section still applies. Keep `TEMPORAL_PAYLOAD_KEY` and never change it.
+- **Migration `0244`:** additive, no down step. An older `agent-worker` ignores the extra column grant.
+- **`config.hcl`:** removing the `enable_unauthenticated_access` line and recreating `vault` closes the endpoint again;
+  `vault-init` from `1d85e26a` then fails on every run after the first (the root token is made through that endpoint).
+  Roll `vault-init` back together with it (and see the root-token rollback trap in the full runbook).
+- **Proxy:** `docker compose up -d` without the overlay file removes it from the command; remove the `proxy` container
+  by hand (`docker compose rm -sf proxy`) if it stays. Sign-up stays whatever you set in Keycloak.
+- Not tried.
+
+### Smoke checks for this entry
+
+- [ ] `migrate` exited 0 and applied 14 files from `5976c877` (the last is `0244_agent_worker_reads_task_origin`);
+      a second run applies none.
+- [ ] Compose: after `up -d --force-recreate vault` and the full `up -d` (same flags as the deploy), `vault-init` exited 0 (no "could not generate a
+      root token"), `docker compose run --rm --no-deps --entrypoint ls vault-init /vault/init` shows `unseal-key`
+      and no `root-token`.
+- [ ] `TEMPORAL_PAYLOAD_KEY` is set and stored off the server; `agent-runtime`, `agent-worker` and `task-scheduler`
+      run with 0 restarts and the key is not in any log.
+- [ ] An agent that has `ask_user`, started by you in a chat thread, can still ask and the card shows. The same ask
+      from a delegated task returns `not_available` and the task does not wait.
+- [ ] Proxy, if used: the sign-up URL above shows no registration form; `https://auth.<domain>/admin` and
+      `/realms/master` answer 404; the response headers carry no `Strict-Transport-Security` (expected).
+- [ ] Compose, if you use backup: a backup of a test install produced a `*.tar.age` and a sha256, and a restore on a
+      spare host with `--identity` and `--sha256` brought the stack up.
+- [ ] EKS / GKE: the staging checklist passed before prod.
+
+Not verified for this entry: no step was run on a real Compose host, cluster, Vault, Keycloak, Caddy or Temporal.
+The recreate of `vault` after the `config.hcl` change (that a plain `restart` is not enough is inferred), the Keycloak console steps for sign-up and the client URLs, the
+14-file migration count on a real `5976c877` database, the proxy with real certificates, the backup and restore on
+Docker, and the replay of old workflow histories are reasoned from the files and commit messages, not measured.
+
 ## Upgrade from 5976c877 (#939) to b2466177 (#1028): full runbook, Temporal authorizer, Keycloak TLS, Vault root token
 
 **Who:** everyone who runs a build from `5976c877` (the deployed commit this note was written for) and moves to
@@ -27,7 +217,7 @@ platform-api and agent code that needs a normal full deploy (#1010, #1013, #1014
 | Temporal authorizer, enforce mode, internal frontend (#1011, #1024) and the SAN pre-upgrade check (#1026) | Helm with `temporalTls.enabled` (`values-saas.yaml`, `values-selfhost.yaml`, kind) | **Provide the Magnet Temporal server image, check the four client certificates, check the internode CA.** See [below](#temporal-authorizer-in-enforce-mode-1011-1024-1026-new-since-87c169fc). Breaking. |
 | Keycloak https listener (#1021) | Compose: automatic. Helm: opt-in `keycloakTls.enabled` | Helm opt-in: write Vault `magnet/keycloak/tls` first. Both: expect one Keycloak restart. See [below](#keycloak-https-listener-1021-new-since-87c169fc). |
 | NetworkPolicy enforcement on EKS (#962) and GKE (#1001) | `tofu apply` of `infra/tofu/providers/aws` or `gcp` | Staging first; GKE recreates the nodes once. [Section](#eks-and-gke-network-policy-962-1001-refs-961-staging-first). |
-| Encrypted backup and restore (#1027) | Compose | **Not in this range.** The PR is open, not merged at `b2466177`. Nothing to deploy or configure; take your own backups (step 1 below). |
+| Encrypted backup and restore (#1027) | Compose | **Not in this range** (merged after `b2466177`, see the [entry above](#encrypted-backup-and-restore-1027-what-to-know-before-you-rely-on-it)). Nothing to deploy or configure. |
 | `ask_user` tool, `0241_ask_user_tool` (#996, #1009, #1012) | agents | Nobody has it until you grant it per agent. It is refused in unattended runs, now also inside `agent-worker` (#1012). |
 | Step-up for risky settings (#945), routines (#951), Keycloak `master` realm (#940) | all | Behaviour changes, no setup. [Earlier entry](#upgrade-from-5976c877-939-to-0a9c2169-956-temporal-payload-key-keycloak-master-realm-helm-checks). |
 | Agent link pill, rail sections, task status "waits for your answer" (#1010, #1013, #1014, #1016, #1019, #1029) | web-app, platform-api, agent-runtime | None. Deploy all services together: web-app reads the new optional `question` field of the task status (#1010), and the roster in the prompt context gets an optional `id` (#1029). Both are additive. |
