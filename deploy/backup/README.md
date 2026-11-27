@@ -181,6 +181,32 @@ Tests: `node --test scripts/update.test.mjs` (real git, `age`, `tar` and `instal
 Not verified on a real Docker host: Compose `ps`/`inspect` exit codes, `pull --ignore-buildable`, Vault recreate,
 a real migration.
 
+## Uninstall and purge
+
+`deploy/uninstall.sh --uninstall` runs `docker compose down` with the installer's flags and **without `-v`**. It keeps
+every volume, `.env`, the TLS directory, `deploy/rendered` and `.agent-vm-image`, and prints that list.
+
+`deploy/uninstall.sh --purge --out DIR` deletes the data, behind three gates (nothing is deleted before all pass):
+you type the `MAGNET_DOMAIN` from `.env` (with no terminal, `--confirm-domain NAME` must match); `DIR` holds a complete
+backup younger than `--max-backup-hours` (default 24; judged by the timestamp in the file name, with a non-empty file and
+a matching `.sha256`) or you give `--no-backup`, which prints that `vault-init-data` holds the Vault unseal key and that
+every provider key stored in Vault is then gone; and `docker compose down` succeeds. It then removes exactly the volumes
+that `docker compose config --volumes` lists for this project (`<project>_<name>`, 12 on a proxy install), matched by
+exact name against `docker volume ls -q` (no pattern, no prune), then `.env`, the TLS directory, `deploy/rendered`,
+`.agent-vm-image`, and leftover `.env.restore.*` and `.magnet-restore.*`. The TLS directory is the `MAGNET_TLS_DIR` of
+`.env`, as Compose reads it (default `infra/tls/dev`); a different `MAGNET_TLS_DIR` in the shell, or a `.env` value that
+is not one plain path, stops `--purge` before anything is deleted. It does not touch the backups in `DIR`
+(each holds every secret) and does not look for the age private key; `--identity FILE` removes only that path after a
+second confirmation (`DELETE KEY`, or `--confirm-delete-identity`). The checkout and Docker images stay.
+
+**Deleting is not scrubbing.** `rm` and `docker volume rm` leave the data on ext4, SSD and overlay storage; a host that is
+returned or was compromised needs disk-level wiping or encryption. Rotate where issued: provider API keys that were in
+Vault, OAuth client secrets, the Let's Encrypt account key (in `proxy-data`). Delete old backups on every off-server copy
+yourself.
+
+Tests: `node --test scripts/uninstall.test.mjs`. Not verified on a real Docker host: `docker compose config --volumes`
+output, `docker volume rm` of volumes in use, root-owned files in the TLS directory (the helper image empties them).
+
 ## Limits
 
 - The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
@@ -192,7 +218,7 @@ a real migration.
   (list the ids of clients you added in `MAGNET_ALLOW_CLIENTS` in `.env`, space-separated) and on an identity provider with
   `trustEmail` on. It does not check users added by someone else, or other self-registration paths.
   `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
-- Not covered here (later slices of #1020): backup rotation, uninstall and `--purge`, install-time key
+- Not covered here (later slices of #1020): backup rotation, install-time key
   setup, and a restore test on a real Docker host. `scripts/backup.test.mjs` has a clean-host restore test (no volumes,
   no `.env`, no rendered realm; restore, `install.sh --render-realm`, `install.sh --verify`) with Docker replaced by the
   fake; it does not start a stack, so Keycloak, `signup-guard` and the proxy are not exercised by it.

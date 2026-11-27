@@ -18,7 +18,8 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 
 - `deploy/update.sh --ref <tag|commit> --out DIR --recipient age1...` takes an encrypted backup first (it stops if that fails), then fast-forwards the checkout, recreates `vault` first when its config changed, and starts the stack with the installer's flags. It never rewrites `.env`, never touches a volume and never unseals Vault. `--rollback --identity FILE` restores the pre-update backup at the pre-update commit and loses what was written after the update. See `deploy/backup/README.md`, "Update and roll back".
 - Needs a pinned `MAGNET_IMAGE_TAG`, or `--build-from-checkout` (the Magnet images are built from the checkout; there is no image signature check yet).
-- Tested with a fake `docker` (`node --test scripts/update.test.mjs`). **Not run:** a real Docker host, a real migration, a real Vault recreate.
+- `deploy/uninstall.sh --uninstall` stops the stack and keeps all data; `--purge` deletes the 12 named volumes, `.env`, the TLS directory and the rendered files after a typed domain and a recent backup (or `--no-backup`). Deleting does not scrub the disk; see README "Uninstall and purge".
+- Tested with a fake `docker` (`node --test scripts/update.test.mjs scripts/uninstall.test.mjs`). **Not run:** a real Docker host, a real migration, a real Vault recreate.
 
 ## policy-guard encrypts its Temporal signal; Temporal payload keys can rotate (#946)
 
