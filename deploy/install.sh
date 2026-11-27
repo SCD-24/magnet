@@ -9,8 +9,9 @@
 # What it does, in this order, and stops at the first failure:
 #   1. Validates --domain as a plain lowercase DNS name (it is written into .env, the Caddyfile
 #      environment and image build arguments).
-#   2. Preflight: Docker and Compose, /dev/kvm, disk, memory, ports 80 and 443 free, no earlier Magnet
-#      volumes on this host, DNS for the four names.
+#   2. Preflight: supported system (Debian 12 or 13, Ubuntu 22.04 or 24.04, x86-64), Docker and Compose,
+#      /dev/kvm, disk, memory, ports 80 and 443 free, no earlier Magnet volumes on this host, DNS for the
+#      four names.
 #   3. Writes .env (mode 600) with every secret generated, and derives the issuer, the public URLs and
 #      the OAuth redirect from --domain in ONE place (render_env).
 #   4. Renders the Keycloak realm into deploy/rendered/realm/: sign-up off, redirect URI, post-logout URI
@@ -33,6 +34,12 @@ REALM_DIR="$ROOT/deploy/rendered/realm"
 REALM_OUT="$REALM_DIR/magnet-realm.json"
 MIN_DISK_GIB="${MAGNET_MIN_DISK_GIB:-40}" # not measured yet (open item of #1020); a conservative guess
 MIN_MEM_MIB="${MAGNET_MIN_MEM_MIB:-7000}" # not measured yet; about 8 GiB of RAM
+
+# The systems this installer is meant for (decision 4 of #1020): ID and VERSION_ID of /etc/os-release, x86-64
+# only. Add a release here only after the install has run on it. --render-only skips the preflight, so it
+# also skips this check.
+SUPPORTED_OS=" debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 "
+OS_RELEASE_FILE="${MAGNET_OS_RELEASE_FILE:-/etc/os-release}" # a test hook; leave it unset on a real host
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "install: $*"; }
@@ -231,8 +238,24 @@ check_ports() {
   done
 }
 
+# One value of /etc/os-release, read as plain text (the file is never sourced, so nothing in it runs).
+os_value() { { grep -E "^$1=" "$OS_RELEASE_FILE" 2>/dev/null || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'"; }
+
+check_os() {
+  local id ver arch
+  [ -r "$OS_RELEASE_FILE" ] || die "cannot read $OS_RELEASE_FILE, so the operating system is unknown. Supported: Debian 12 or 13 and Ubuntu 22.04 or 24.04, on x86-64 (deploy/proxy/README.md, 'Supported systems')."
+  id="$(os_value ID)"
+  ver="$(os_value VERSION_ID)"
+  arch="$(uname -m)"
+  case "$SUPPORTED_OS" in *" $id:$ver "*) ;; *)
+    die "this system is '${id:-unknown} ${ver:-unknown}', which is not supported. Supported: Debian 12 or 13 and Ubuntu 22.04 or 24.04, on x86-64 (deploy/proxy/README.md, 'Supported systems')." ;;
+  esac
+  [ "$arch" = x86_64 ] || die "this machine is '$arch'; only x86-64 (x86_64) is supported (deploy/proxy/README.md, 'Supported systems')."
+}
+
 check_prereqs() {
   local kvm="$1"
+  check_os
   command -v docker >/dev/null || die "docker is not installed"
   docker info >/dev/null 2>&1 || die "docker is installed but this user cannot use it (is the daemon running? is the user in the docker group?)"
   docker compose version >/dev/null 2>&1 || die "the Docker Compose v2 plugin is missing (docker compose version fails)"

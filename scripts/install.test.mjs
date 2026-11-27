@@ -101,6 +101,91 @@ describe('install.sh --domain validation', () => {
   });
 });
 
+describe('install.sh supported-system check (#1020)', () => {
+  /** Runs the real install (not --render-only) with a fake os-release and, when given, a fake `uname -m`. */
+  function preflight(osRelease, arch) {
+    const dir = makeRepo();
+    const file = join(dir, 'os-release');
+    if (osRelease !== null) writeFileSync(file, osRelease);
+    const env = { ...process.env, MAGNET_OS_RELEASE_FILE: file };
+    if (arch) {
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(join(dir, 'bin/uname'), `#!/bin/sh\necho ${arch}\n`, { mode: 0o755 });
+      env.PATH = `${join(dir, 'bin')}:${process.env.PATH}`;
+    }
+    const r = spawnSync('bash', [join(dir, 'deploy/install.sh'), '--domain', DOMAIN], {
+      encoding: 'utf8',
+      env,
+    });
+    return { dir, r };
+  }
+  const NOT_SUPPORTED = /not supported/;
+
+  for (const [id, ver] of [
+    ['debian', '12'],
+    ['debian', '13'],
+    ['ubuntu', '22.04'],
+    ['ubuntu', '24.04'],
+  ])
+    test(`${id} ${ver} on x86-64 passes the system check (the run goes on to the Docker check)`, () => {
+      const { r } = preflight(`ID=${id}\nVERSION_ID="${ver}"\n`, 'x86_64');
+      assert.notEqual(r.status, 0);
+      assert.doesNotMatch(r.stderr, NOT_SUPPORTED);
+      assert.doesNotMatch(r.stderr, /only x86-64/);
+      assert.match(r.stderr, /docker is not installed|cannot use it/);
+    });
+
+  for (const [id, ver] of [
+    ['debian', '11'],
+    ['ubuntu', '20.04'],
+    ['ubuntu', '25.10'],
+    ['fedora', '40'],
+    ['alpine', '3.20'],
+  ])
+    test(`${id} ${ver} is refused before Docker is looked at, and nothing is written`, () => {
+      const { dir, r } = preflight(`ID=${id}\nVERSION_ID="${ver}"\n`, 'x86_64');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, NOT_SUPPORTED);
+      assert.match(r.stderr, new RegExp(`'${id} ${ver.replace('.', '\\.')}'`));
+      assert.doesNotMatch(r.stderr, /docker is not installed|cannot use it/);
+      assert.throws(() => statSync(join(dir, '.env')));
+    });
+
+  test('a non-x86-64 machine is refused with its architecture', () => {
+    const { r } = preflight('ID=ubuntu\nVERSION_ID="24.04"\n', 'aarch64');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /'aarch64'; only x86-64/);
+  });
+
+  test('a missing os-release is refused, not treated as supported', () => {
+    const { r } = preflight(null, 'x86_64');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /cannot read .*os-release/);
+  });
+
+  test('an os-release with no ID is refused as unknown', () => {
+    const { r } = preflight('NAME="Mystery"\n', 'x86_64');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /'unknown unknown'/);
+  });
+
+  test('os-release is read as text and never run', () => {
+    const { dir, r } = preflight('ID=ubuntu\nVERSION_ID="24.04"\n$(touch PWNED)\nID=`touch PWNED2`\n', 'x86_64');
+    assert.notEqual(r.status, 0);
+    assert.throws(() => statSync(join(dir, 'PWNED')));
+    assert.throws(() => statSync(join(dir, 'PWNED2')));
+  });
+
+  test('--render-only skips the system check (it only writes files)', () => {
+    const dir = makeRepo();
+    const r = spawnSync('bash', [join(dir, 'deploy/install.sh'), '--render-only', '--domain', DOMAIN], {
+      encoding: 'utf8',
+      env: { ...process.env, MAGNET_OS_RELEASE_FILE: join(dir, 'missing') },
+    });
+    assert.equal(r.status, 0, r.stderr);
+  });
+});
+
 describe('install.sh --render-only', () => {
   let dir;
   let res;

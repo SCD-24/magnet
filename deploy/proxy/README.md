@@ -43,7 +43,7 @@ Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT 
 
 1. `--domain` must be a plain lowercase DNS name (no scheme, port, path, wildcard, trailing dot, IP). It is
    written into `.env`, the Caddyfile environment and image build arguments.
-2. Preflight: Docker, Compose v2, `/dev/kvm`, disk, memory, ports 80 and 443 free, no earlier Magnet volumes,
+2. Preflight: supported system (see "Supported systems" below), Docker, Compose v2, `/dev/kvm`, disk, memory, ports 80 and 443 free, no earlier Magnet volumes,
    all four names resolve to this host (a failed certificate request is retried and hits Let's Encrypt rate
    limits).
 3. `.env` (mode 600, never overwritten) with every secret generated. Everything that depends on the domain is
@@ -71,6 +71,25 @@ The installer is for a new server. It refuses a host that has Magnet volumes, an
 exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database; `signup-guard` checks
 the database for sign-up and for the redirect settings of the `magnet-web` client, and the proxy stays down until they are
 right (admin console through the SSH tunnel). It does not look at users.
+
+### Supported systems
+
+`deploy/install.sh` is meant for one kind of server (decision 4 of #1020): **Debian 12 or 13, or Ubuntu 22.04
+or 24.04, on x86-64, with KVM** (`--no-kvm` runs without agent computers). Nothing else is supported in this
+first version: not another Linux, not macOS or Windows, not Arm (`aarch64`), not a Debian or Ubuntu release
+that is not in the list.
+
+- The preflight reads `ID` and `VERSION_ID` from `/etc/os-release` as plain text and `uname -m`. A system
+  outside the list, an unreadable `/etc/os-release` and a machine that is not `x86_64` all stop the install
+  before Docker is looked at, with a message that names what was found. Nothing is written.
+- `--render-only`, `--verify` and `--render-realm` only read and write files, so they do not check the system.
+- The list is `SUPPORTED_OS` at the top of `deploy/install.sh`. The releases are the ones that the research
+  agent proposed for decision 4; **the install has not run on any of them yet** (see "Not verified").
+  Add a release only after the install, update and rollback have run on it.
+- Docker Engine with the Compose v2 plugin, `age` (for backups, `apt install age`), `getent`, `ss` and
+  `/dev/kvm` are installed by the operator; the script does not install them.
+- Minimum memory, CPU and disk are not measured yet. The script's disk (40 GiB) and memory (about 7000 MiB)
+  checks are guesses.
 
 ### Changing the domain later
 
@@ -176,7 +195,8 @@ The static checks always run. The routing tests need Caddy and are skipped with 
 
 - `deploy/install.sh`, `deploy/acceptance.sh` and `deploy/proxy/proxy-guard.sh` are tested for their file
   output and logic only (`scripts/install.test.mjs`). The preflight (Docker, KVM, disk, memory, ports, DNS)
-  and the real `up` have never run. The disk and memory minimums are guesses, not measured.
+  and the real `up` have never run. The system check is tested only against a fake `os-release` and a fake
+  `uname`, so no real Debian or Ubuntu release is known to work. The disk and memory minimums are guesses, not measured.
 - Whether platform-api, event-ingestion and policy-guard start when `https://auth.<domain>` is not yet
   reachable (first boot, before the certificate), and whether Node and the Rust services accept the Let's
   Encrypt chain, are not checked. The network alias is the answer to #905 on paper only.

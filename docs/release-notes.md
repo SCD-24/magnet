@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## `deploy/install.sh` refuses an unsupported system (#1020)
+
+**Who:** someone about to run `deploy/install.sh` for a new install. An install that already exists is not touched, and `--render-only`, `--verify` and `--render-realm` are unchanged.
+
+- The preflight now stops, before it looks at Docker, on anything other than Debian 12 or 13 or Ubuntu 22.04 or 24.04 on x86-64, and says what it found. Supported systems are written in `deploy/proxy/README.md` ("Supported systems").
+- If you ran the installer on another system before, it may have worked; it is now refused. There is no flag to skip the check yet. Say so on #1020 if you need one.
+- Tested only against a fake `/etc/os-release` and `uname`; **not run on a real Debian or Ubuntu host.**
+
 ## model-gateway does not follow a Vault redirect (#819)
 
 **Who:** every install. Nothing to do.
