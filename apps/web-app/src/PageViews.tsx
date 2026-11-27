@@ -1,6 +1,7 @@
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
+import type { License } from './apiTypes';
 import type { AuthClient, StepUpState } from './auth';
 import type { BrainApi } from './brain/brainApi';
 import type { DevelopmentApi } from './development/developmentApi';
@@ -28,6 +29,8 @@ export interface PageViewsProps {
     archivedAgents: Agent[];
     defaultAgentId: string | null;
     isAdmin: boolean;
+    /** License status; absent or null when the server does not report it. */
+    license?: License | null;
   };
   api: Api;
   auth: Pick<AuthClient, 'stepUp'>;

@@ -1,0 +1,112 @@
+/* The License settings page: a text badge, a details list and a copyable example. */
+.license-status,
+.license-sentence {
+  margin: 0;
+}
+
+.license-sentence {
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.license-badge {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+}
+
+.license-badge-trial,
+.license-badge-unregistered,
+.license-badge-grace,
+.license-badge-expired,
+.license-badge-invalid {
+  border-color: var(--color-approval-border);
+  background: var(--color-approval-bg);
+}
+
+.license-details {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.license-details-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.license-details dt {
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.license-details dd {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
+}
+
+.license-details code,
+.license-snippet {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.license-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.license-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.license-copied {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.license-snippet {
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  white-space: pre-wrap;
+}
+
+.license-steps li + li {
+  margin-top: var(--space-2);
+}
+
+.license-hint {
+  font-weight: var(--weight-regular);
+}
+
+.license-snippet:focus-visible,
+.license-details a:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+@media (max-width: 639px) {
+  .license-details-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}

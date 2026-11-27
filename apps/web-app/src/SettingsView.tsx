@@ -4,6 +4,7 @@ import { AgentsPage } from './agentsPage/AgentsPage';
 import { BrainPage } from './brain/BrainPage';
 import { ConnectionsPage } from './connections/ConnectionsPage';
 import { DevelopmentPage } from './development/DevelopmentPage';
+import { LicensePage } from './license/LicensePage';
 import type { PageViewsProps } from './PageViews';
 import {
   AboutSettings,
@@ -27,7 +28,7 @@ const ALWAYS: ReadonlyArray<SettingsPageId> = ['account', 'appearance', 'about']
 
 /**
  * The settings pages the viewer may open: the personal pages, each page whose client is given,
- * and People for admins.
+ * and People and License for admins.
  * @param props - the app's clients and session.
  * @returns the page ids, for the sidebar.
  */
@@ -43,6 +44,7 @@ export function availableSettingsPages(props: Props): SettingsPageId[] {
     ['shared-computer', props.computer?.shared],
     ['agent-guidance', props.system],
     ['people', props.session.isAdmin ? props.admin : undefined],
+    ['license', props.session.isAdmin ? true : undefined],
   ];
   const given = offered.filter(([, client]) => client !== undefined).map(([id]) => id);
   return [...ALWAYS, ...given];
@@ -193,6 +195,7 @@ const PAGES: Record<SettingsPageId, Render> = {
         onUnauthorized={props.onUnauthorized}
       />
     ),
+  license: (props) => <LicensePage license={props.session.license ?? null} />,
 };
 
 /** The row the address names (`#row`), if any. */

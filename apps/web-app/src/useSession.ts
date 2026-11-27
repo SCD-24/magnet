@@ -8,7 +8,9 @@ import {
   type SetStateAction,
 } from 'react';
 import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type Api } from './api';
+import type { License } from './apiTypes';
 import type { AuthClient } from './auth';
+import { parseLicense } from './license/licenseModel';
 import { applyServerBuild, resetSkew } from './version/skewState';
 
 /** Lifecycle of the signed-in session. */
@@ -38,6 +40,8 @@ export interface Session {
   firstAgentId: string | null;
   /** True when GET /v1/me says the user is an admin. */
   isAdmin: boolean;
+  /** License status from GET /v1/me; null when the server does not report it. */
+  license: License | null;
 }
 
 /** Cause of the signed-out phase. */
@@ -55,6 +59,7 @@ const LOADING: Session = {
   agentBootstrap: null,
   firstAgentId: null,
   isAdmin: false,
+  license: null,
 };
 const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'ended' };
 const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'noSession' };
@@ -100,6 +105,7 @@ export async function loadSession(api: Api): Promise<Session> {
     agentBootstrap: me.agentBootstrap ?? null,
     firstAgentId: me.agentBootstrap === 'created' ? me.defaultAgentId : null,
     isAdmin: me.isAdmin === true,
+    license: parseLicense(me.license),
   };
 }
 

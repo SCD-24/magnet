@@ -17,6 +17,31 @@ export interface Me {
   isAdmin?: boolean;
   /** The server's build; absent when the server has no version. */
   server?: { version: string; builtAt?: string };
+  /**
+   * License status; absent from older servers and when the server could not read it. Everyone
+   * gets `state`; administrators also get the rest.
+   */
+  license?: unknown;
+}
+
+/** Where the server's license stands. */
+export type LicenseState = 'trial' | 'unregistered' | 'valid' | 'grace' | 'expired' | 'invalid';
+
+/** The license of this server, as the License page reads it; every field but `state` may be missing. */
+export interface License {
+  state: LicenseState;
+  holder?: string | undefined;
+  tier?: 'free' | 'evaluation' | 'paid' | undefined;
+  /** Account band of the key; not enforced. */
+  maxAccounts?: number | undefined;
+  keyId?: string | undefined;
+  /** ISO 8601 UTC. */
+  expiresAt?: string | undefined;
+  trialEndsAt?: string | undefined;
+  graceEndsAt?: string | undefined;
+  /** Random ID of this server, for the registration email. */
+  instanceId?: string | undefined;
+  keySource?: string | undefined;
 }
 
 /** Outcome of the first-agent bootstrap. */

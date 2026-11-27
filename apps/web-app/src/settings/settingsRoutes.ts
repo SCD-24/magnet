@@ -15,6 +15,7 @@ export type SettingsPageId =
   | 'shared-computer'
   | 'agent-guidance'
   | 'people'
+  | 'license'
   | 'about';
 
 /** Identifier of a personal settings page that used to be a Settings modal tab. */
@@ -73,6 +74,7 @@ export const SETTINGS_PAGES: ReadonlyArray<SettingsRoute> = [
   route('shared-computer', 'Shared computer', 'workspace'),
   route('agent-guidance', 'Agent guidance', 'workspace'),
   route('people', 'People', 'admin'),
+  route('license', 'License', 'admin'),
 ];
 
 const LEGACY_PATHS: Record<string, SettingsPageId> = {

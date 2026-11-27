@@ -34,6 +34,7 @@ import './development.css';
 import './plans.css';
 import './knowledge/pins.css';
 import './version/version.css';
+import './license/license.css';
 import { App } from './App';
 import {
   CALLBACK_PATH,

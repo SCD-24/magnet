@@ -44,7 +44,7 @@ describe('SettingsShell', () => {
   });
 
   it('hides groups with no available page', () => {
-    setup(ALL.filter((id) => id !== 'people'));
+    setup(ALL.filter((id) => id !== 'people' && id !== 'license'));
     expect(screen.queryByText('Admin')).toBeNull();
     expect(screen.queryByRole('link', { name: 'People' })).toBeNull();
   });
