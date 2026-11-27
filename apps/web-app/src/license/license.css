@@ -110,3 +110,20 @@
     gap: var(--space-1);
   }
 }
+
+/* The license notice reuses .version-banner; on narrow screens the text gets its own line. */
+@media (max-width: 480px) {
+  .license-notice {
+    flex-wrap: wrap;
+  }
+
+  .license-notice p {
+    flex-basis: 100%;
+  }
+
+  .license-notice .version-banner-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+  }
+}

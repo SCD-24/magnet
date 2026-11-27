@@ -14,7 +14,8 @@ function Steps() {
       </li>
       <li>
         Docker Compose: add it to <code>.env</code>, then run <code>docker compose up -d</code>.
-        Kubernetes: add it to the secret that sets <code>{KEY_VARIABLE}</code>, then redeploy.
+        Kubernetes: set <code>services.platform-api.env.{KEY_VARIABLE}</code> in your Helm values,
+        then upgrade the release.
       </li>
     </ol>
   );

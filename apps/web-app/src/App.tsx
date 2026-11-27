@@ -37,6 +37,7 @@ import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
 import { ThemeProvider } from './theme/ThemeProvider';
 import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
+import { LicenseNotice } from './license/LicenseNotice';
 import { VersionBanner } from './version/VersionBanner';
 
 /** Injected dependencies of the app. */
@@ -245,6 +246,20 @@ function agentOpenerFor(props: BodyProps): AgentOpener {
   return { agents, archivedAgents, open: openAgentFor(props) };
 }
 
+/** The notices above every view: the version skew and the license state, version first. */
+function Banners({ session, settingsRoute }: BodyProps) {
+  return (
+    <>
+      <VersionBanner />
+      <LicenseNotice
+        license={session.license}
+        isAdmin={session.isAdmin}
+        onLicensePage={settingsRoute.page === 'license'}
+      />
+    </>
+  );
+}
+
 function Ready(props: BodyProps) {
   const { sharedFiles, sharedRoute } = props;
   // Chat replies show the user's /shared/ images inline through this.
@@ -259,7 +274,7 @@ function Ready(props: BodyProps) {
         <SharedImageProvider value={sharedImages}>
           <SubAgentsProvider value={props.api.listSubAgents}>
             <GateProvider gate={props.api.gate}>
-              <VersionBanner />
+              <Banners {...props} />
               <div className="view" hidden={pageShown(props)}>
                 <Chat {...props} />
               </div>

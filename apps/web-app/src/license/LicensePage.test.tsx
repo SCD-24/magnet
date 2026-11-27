@@ -154,6 +154,9 @@ describe('the License page content', () => {
       screen.getByText('MAGNET_LICENSE_KEY=<paste the key here>', { selector: 'pre' }),
     ).toHaveTextContent('MAGNET_LICENSE_KEY=<paste the key here>');
     expect(screen.getByText(/Docker Compose: add it to/)).toBeVisible();
+    const steps = screen.getByText(/Kubernetes: set/);
+    expect(steps).toHaveTextContent('services.platform-api.env.MAGNET_LICENSE_KEY');
+    expect(steps).not.toHaveTextContent(/secret/i);
     expect(screen.getByRole('heading', { name: 'Usage reporting' })).toBeVisible();
     expect(screen.getByText(/Not active in this version/)).toBeVisible();
   });
