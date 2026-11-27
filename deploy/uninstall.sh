@@ -212,6 +212,10 @@ do_purge() {
   [[ "$domain" =~ $DOMAIN_RE ]] || die "MAGNET_DOMAIN in .env is empty or not a plain domain; nothing was changed"
   resolve_tls_dir || die "$tls_err. Nothing was changed."
   safe_to_delete_dir "$tls_dir" || die "MAGNET_TLS_DIR ($tls_dir) is the root, the home directory or the checkout (or contains it): refusing to delete it. Nothing was changed."
+  # A symlink would lose only the link (rm does not follow it) and keep the CA and signing keys it points to; a
+  # missing directory means the path is not where this install keeps them. Neither may end in "purged" (infosec L1).
+  [ ! -L "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) is a symbolic link: deleting it would leave the CA and signing keys it points to on disk. Point MAGNET_TLS_DIR in .env at the real directory, or remove the keys yourself. Nothing was changed."
+  [ -d "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) does not exist or is not a directory, so this script cannot tell where the CA and signing keys are. Fix MAGNET_TLS_DIR in .env, or remove the keys yourself. Nothing was changed."
   if [ -n "$identity" ]; then
     [ -f "$identity" ] && [ ! -L "$identity" ] || die "--identity $identity is not a regular file. Nothing was changed."
   fi

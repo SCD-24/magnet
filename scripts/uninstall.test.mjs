@@ -5,11 +5,13 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -604,6 +606,34 @@ suite('deploy/uninstall.sh', () => {
       }
     });
 
+    test('a symbolic link as the TLS directory is refused, and the keys it points to stay (infosec L1)', () => {
+      const inst = envOnlyInstall('tls-link');
+      const real = join(inst.dir, 'real-tls');
+      mkdirSync(join(real, 'ca'), { recursive: true });
+      writeFileSync(join(real, 'ca/ca.key'), 'CA-KEY');
+      symlinkSync(real, join(inst.repo, 'tls-link'));
+      const r = run(inst, args);
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /is a symbolic link/);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.doesNotMatch(r.stdout + r.stderr, /uninstall: purged/);
+      assert.ok(existsSync(join(real, 'ca/ca.key')));
+      assert.ok(lstatSync(join(inst.repo, 'tls-link')).isSymbolicLink());
+      assertIntact(inst);
+      assert.equal(calls(inst).length, 0);
+    });
+
+    test('a missing TLS directory is refused with nothing deleted, not reported as purged (infosec L1)', () => {
+      const inst = envOnlyInstall('tls-gone');
+      const r = run(inst, args);
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /does not exist or is not a directory/);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.doesNotMatch(r.stdout + r.stderr, /uninstall: purged/);
+      assertIntact(inst);
+      assert.equal(calls(inst).length, 0);
+    });
+
     test('a TLS directory that cannot be deleted makes --purge exit non-zero and not say purged', (t) => {
       if (process.getuid?.() === 0) return t.skip('root can delete a read-only directory');
       const inst = envOnlyInstall('tls-stuck');
@@ -626,6 +656,7 @@ suite('deploy/uninstall.sh', () => {
     test('"removed .env" is printed only when the delete worked (infosec I2)', (t) => {
       if (process.getuid?.() === 0) return t.skip('root can delete in a read-only directory');
       const inst = envOnlyInstall('tls-i2');
+      mkdirSync(join(inst.repo, 'tls-i2'));
       chmodSync(inst.repo, 0o500); // .env cannot be unlinked from a directory without write permission
       try {
         const r = run(inst, args);

@@ -343,6 +343,24 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(join(dst.repo, 'infra/tls/dev')), false, 'not the default directory');
     });
 
+    test('reads the Compose spellings of the key: spaces around it, a colon, export (infosec L1)', () => {
+      const forms = [
+        'MAGNET_TLS_DIR = ./certs/prod',
+        'MAGNET_TLS_DIR: ./certs/prod',
+        '  export MAGNET_TLS_DIR =  ./certs/prod',
+      ];
+      for (const [i, form] of forms.entries()) {
+        const tag = `tlsform${'abc'[i]}`;
+        const file = backupWithTlsDirInEnv(tag, form);
+        const dst = makeInstall(base, `${tag}-dst`);
+        delete dst.env.MAGNET_TLS_DIR;
+        const r = sh(dst, 'restore.sh', restoreArgs(file));
+        assert.equal(r.status, 0, form + r.stderr);
+        assert.equal(readFileSync(join(dst.repo, 'certs/prod/ca/ca.key'), 'utf8'), CA_KEY, form);
+        assert.equal(existsSync(join(dst.repo, 'infra/tls/dev')), false, `${form}: not the default directory`);
+      }
+    });
+
     test('accepts a shell value that names the same directory', () => {
       const file = backupWithTlsDirInEnv('tlssame', 'MAGNET_TLS_DIR="./certs/prod/"');
       const dst = makeInstall(base, 'tlssame-dst');

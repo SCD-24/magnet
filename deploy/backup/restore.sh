@@ -186,7 +186,10 @@ tls_norm() {
   while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d=${d%/}; done
   printf '%s' "$d"
 }
-env_tls=$(grep -E '^MAGNET_TLS_DIR=' "$envtmp" | tail -n 1 | cut -d= -f2- || true)
+# Compose also accepts spaces around the key and a ':' for '=' (MAGNET_TLS_DIR = /x, MAGNET_TLS_DIR: /x, export ...),
+# and uninstall.sh reads them the same way; reading only 'KEY=value' would restore the keys to the default directory.
+env_tls=$(grep -E '^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:]' "$envtmp" | tail -n 1 |
+  sed -E 's/^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:][[:space:]]*//' || true)
 cr=$(printf '\r')
 env_tls=${env_tls%"$cr"}
 case "$env_tls" in
