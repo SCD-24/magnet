@@ -101,6 +101,17 @@ function bangParts(time: number, still: boolean): string[] {
 }
 
 /**
+ * How long the bang's clock rests: from the end of one alarm to the start of the next, nothing on
+ * the mark moves, so a caller can stop drawing it.
+ * @param time - the animation clock, seconds, with the avatar's own offset.
+ * @returns seconds until the next alarm starts; 0 while an alarm is playing.
+ */
+export function alarmRestS(time: number): number {
+  const p = phase(time, ALARM.period);
+  return p < ALARM.share ? 0 : (1 - p) * ALARM.period;
+}
+
+/**
  * Both marks of one frame.
  * @param marks - the pose's weights, 0..1.
  * @param time - the animation clock, seconds, with the avatar's own offset.

@@ -7,8 +7,9 @@
  */
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { AgentMarkState } from '../AgentMark';
-import { changeMotion, motionPose, startMotion, type AvatarMotion } from './animator';
+import { MOOD_MS, changeMotion, motionPose, startMotion, type AvatarMotion } from './animator';
 import { subscribeFrames, type FrameHandle } from './frameClock';
+import { alarmRestS } from './marks';
 import { collectOverlays, writeOverlays, type MarkClock, type OverlayNodes } from './overlayNodes';
 import { basePose, type Pose } from './pose';
 import { noise } from './poseStates';
@@ -24,6 +25,8 @@ const VIEW_MARGIN = 100;
 const MS_PER_S = 1000;
 /** Per-avatar offset of the state marks' clock (Open Bot Avatar, effects.ts): sample and spread, s. */
 const MARK_PHASE = { sample: 9, spreadS: 10 };
+/** A rest between two alarms shorter than this (s) is not worth a timer: keep drawing. */
+const MIN_NAP_S = 0.1;
 /** The clock of a frame written as a mark goes still. */
 const RESTING: MarkClock = { time: 0, still: true };
 
@@ -114,6 +117,19 @@ interface Loop {
   size: number;
   /** An input changed since the last draw: draw once even offscreen or under reduced motion. */
   dirty: boolean;
+  /** Set by a draw that found nothing to move for a while: seconds until the next frame is due. */
+  napS: number;
+}
+
+/**
+ * Seconds a blocked mark has nothing to move: once its change has eased in, the pose is fixed and
+ * the bang only moves during its alarm, once per period.
+ * @returns 0 when the mark must keep drawing.
+ */
+function napFor(state: AgentMarkState, motion: AvatarMotion, now: number, clock: MarkClock) {
+  if (state !== 'blocked' || clock.still || now - motion.changed < MOOD_MS) return 0;
+  const rest = alarmRestS(clock.time);
+  return rest >= MIN_NAP_S ? rest : 0;
 }
 
 function drawFrame(
@@ -123,6 +139,7 @@ function drawFrame(
   seed: number,
   time: number,
 ) {
+  loop.napS = 0;
   if (!loop.visible && !loop.dirty) return false;
   loop.dirty = false;
   const now = time * MS_PER_S;
@@ -136,6 +153,8 @@ function drawFrame(
   writePose(nodes, pose, clock, RING_STATES.has(state));
   // Reduced motion: the pose is the state's still pose at once, so it has settled.
   if (!loop.visible || loop.reduced) return false;
+  loop.napS = napFor(state, loop.motion, now, clock);
+  if (loop.napS > 0) return false;
   return loop.size > 0 && loop.size < SMALL_SIZE ? 1 / SMALL_FPS : true;
 }
 
@@ -168,16 +187,48 @@ const freshLoop = (): Loop => ({
   visible: true,
   size: 0,
   dirty: true,
+  napS: 0,
 });
+
+/** A timer that wakes a parked mark for its next alarm: set after a draw, cleared on any input. */
+function napTimer(wake: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const set = (seconds: number) => {
+    clear();
+    timer = setTimeout(wake, seconds * MS_PER_S);
+  };
+  return { set, clear };
+}
+
+/** Joins the shared clock; a mark that rests between alarms sleeps on a timer meanwhile. */
+function joinClock(
+  loop: Loop,
+  nodes: MarkNodes,
+  state: RefObject<AgentMarkState | undefined>,
+  seed: number,
+) {
+  const nap = napTimer(() => frames.request());
+  const frames: FrameHandle = subscribeFrames({
+    draw: (time) => {
+      const next = state.current ? drawFrame(loop, nodes, state.current, seed, time) : false;
+      if (next === false && loop.napS > 0) nap.set(loop.napS);
+      return next;
+    },
+  });
+  return { frames, nap };
+}
 
 function startLoop(svg: SVGSVGElement, state: RefObject<AgentMarkState | undefined>, seed: number) {
   const nodes = collectNodes(svg);
   if (!nodes) return null;
   const loop = freshLoop();
-  const frames = subscribeFrames({
-    draw: (time) => (state.current ? drawFrame(loop, nodes, state.current, seed, time) : false),
-  });
+  const { frames, nap } = joinClock(loop, nodes, state, seed);
   const poke = () => {
+    nap.clear();
     loop.dirty = true;
     frames.request();
   };
@@ -187,6 +238,7 @@ function startLoop(svg: SVGSVGElement, state: RefObject<AgentMarkState | undefin
     poke();
   });
   const stop = () => {
+    nap.clear();
     frames.unsubscribe();
     observer?.disconnect();
     unwatch();
