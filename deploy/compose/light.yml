@@ -1,0 +1,85 @@
+# EXPERIMENTAL, opt-in, NOT run against Docker (#1017 Part C, first slice): a lighter single-team
+# stack with no object store and no computer feature. The default stack is unchanged.
+#
+#   docker compose -f docker-compose.yml -f deploy/compose/light.yml up -d
+#
+# What this removes:
+#   minio, minio-init                    the S3 store behind shared folders and checkpoint storage
+#   computer-runtime,                    the Firecracker VMs. They keep their cold tier in MinIO
+#   computer-cold-tier-init              (FIRECRACKER_OBJECT_STORE_ADDR), so they go together
+#
+# What the services do without them (read from each service's config, not run):
+#   platform-api   SHARED_FILES_S3_* unset: /v1/shared-files answers 503. COMPUTER_URL unset: the
+#                  computer routes answer 503.
+#   memory-engine  SHARED_FILES_S3_* unset: no shared-files store, so shared files are not indexed.
+#   agent-worker   SHARED_FILES_S3_* unset: a tool result over 16 KiB is not checkpointed (the save
+#                  fails, is logged as step.checkpoint_failed, and the step goes on; a retried step
+#                  re-runs from the last saved round). COMPUTER_* unset: no computer actions.
+#   agent-runtime  COMPUTER_URL unset: agents get no computer or files tools.
+#   policy-guard   COMPUTER_KEYS_URL unset: it logs that and pushes no keys.
+#
+# What this does NOT remove: SPIRE (spire-server, spire-agent). agent-worker needs one per-agent
+# certificate source; without SPIRE the only option left is one shared certificate for every agent.
+#
+# Needs Compose 2.24 or later: `!reset` (a tag the older versions ignore or reject) drops a key
+# from the base file. Check with `docker compose version`.
+#
+# Still needed in .env: the MINIO_* and COMPUTER_* variables the removed services read. Compose
+# resolves ${VAR:?set in .env} in each file before it merges them, so leaving them out fails
+# even though nothing uses them. deploy/install.sh writes them.
+#
+# Keep in step with deploy/services.yaml: infra/light.test.ts fails when a service still names a
+# removed one, or when a removed service's S3 or computer key comes back.
+services:
+  minio: !reset null
+  minio-init: !reset null
+  computer-runtime: !reset null
+  computer-cold-tier-init: !reset null
+
+  platform-api:
+    depends_on:
+      minio-init: !reset null
+    environment:
+      SHARED_FILES_S3_ACCESS_KEY: !reset null
+      SHARED_FILES_S3_BUCKET: !reset null
+      SHARED_FILES_S3_ENDPOINT: !reset null
+      SHARED_FILES_S3_SECRET_KEY: !reset null
+      COMPUTER_URL: !reset null
+      COMPUTER_TICKET_SECRET: !reset null
+      COMPUTER_VMS_AVAILABLE: !reset null
+
+  agent-worker:
+    depends_on:
+      minio-init: !reset null
+    environment:
+      SHARED_FILES_S3_ACCESS_KEY: !reset null
+      SHARED_FILES_S3_BUCKET: !reset null
+      SHARED_FILES_S3_ENDPOINT: !reset null
+      SHARED_FILES_S3_SECRET_KEY: !reset null
+      COMPUTER_URL: !reset null
+      COMPUTER_TLS_CERT: !reset null
+      COMPUTER_TLS_KEY: !reset null
+      COMPUTER_TLS_CA: !reset null
+
+  memory-engine:
+    depends_on:
+      minio-init: !reset null
+    environment:
+      SHARED_FILES_S3_ACCESS_KEY: !reset null
+      SHARED_FILES_S3_BUCKET: !reset null
+      SHARED_FILES_S3_ENDPOINT: !reset null
+      SHARED_FILES_S3_SECRET_KEY: !reset null
+
+  agent-runtime:
+    environment:
+      COMPUTER_URL: !reset null
+      COMPUTER_VMS_AVAILABLE: !reset null
+
+  policy-guard:
+    environment:
+      COMPUTER_KEYS_URL: !reset null
+
+volumes:
+  minio-data: !reset null
+  computer-runtime-cold-tier: !reset null
+  computer-runtime-state: !reset null

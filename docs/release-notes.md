@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Optional light Compose override: no object store, no computer feature (#1017 Part C)
+
+**Who:** nobody has to act. The default stack is unchanged. This is for a small single-team install that does not need shared folders or agent computers.
+
+- Start it with `docker compose -f docker-compose.yml -f deploy/compose/light.yml up -d`. It needs Compose 2.24 or later (the file uses `!reset`).
+- It removes `minio`, `minio-init`, `computer-runtime` and `computer-cold-tier-init`. Shared folders answer 503, agents get no `computer@*` tools, and a tool result over 16 KiB is not checkpointed. SPIRE stays, on purpose: without it every agent would share one Guard certificate.
+- Keep the `MINIO_*` and `COMPUTER_*` values in `.env`: Compose still reads them. `deploy/backup/backup.sh` and `restore.sh` name the removed volumes and stop at the first missing one; they are not adapted yet.
+- Read from each service's config and merged with a Compose parser library; **not run on Docker**, idle memory not measured.
+
 ## policy-guard encrypts its Temporal signal; Temporal payload keys can rotate (#946)
 
 **Who:** every install that sets `TEMPORAL_PAYLOAD_KEY` (Helm: Vault `magnet/temporal/payload-codec`). Nothing to do if the key is already set for the other three services.
