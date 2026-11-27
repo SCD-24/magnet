@@ -35,7 +35,9 @@
 # digits and one unit s, m, h or d). It applies when the token is created: an existing, still valid
 # token keeps its old lifetime, and the services do not renew it, so a short value means a token that
 # expires and is only recreated on the next `up` (the services must then be restarted).
-# Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE,
+# Talks to Vault over its TLS listener (#819): VAULT_ADDR defaults to https://vault:8210 and VAULT_CACERT to the
+# dev CA copy at /vault/tls/ca.crt (Compose sets both).
+# Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_CACERT, VAULT_INIT_DIR, VAULT_POLICY_FILE,
 # VAULT_POLICY_DIR, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
 set -eu
 
@@ -43,7 +45,8 @@ set -eu
 : "${VAULT_MODEL_GATEWAY_TOKEN:?VAULT_MODEL_GATEWAY_TOKEN is required}"
 : "${VAULT_OAUTH_BROKER_TOKEN:?VAULT_OAUTH_BROKER_TOKEN is required}"
 : "${VAULT_EGRESS_PROXY_TOKEN:?VAULT_EGRESS_PROXY_TOKEN is required}"
-export VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
+export VAULT_ADDR="${VAULT_ADDR:-https://vault:8210}"
+export VAULT_CACERT="${VAULT_CACERT:-/vault/tls/ca.crt}"
 dir="${VAULT_INIT_DIR:-/vault/init}"
 tries="${VAULT_INIT_TRIES:-60}"
 pause="${VAULT_INIT_SLEEP:-2}"

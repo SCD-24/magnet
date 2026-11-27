@@ -4,8 +4,8 @@
 # `docker compose down`/`up` and host restarts. Only `down -v` wipes them.
 # The server runs as the non-root `vault` user; /vault/file is chowned to it by `vault-volume-init`.
 # Two listeners (#819): 8210 serves TLS with a cert from the dev CA (issued by tls-init, mounted at
-# /vault/tls) and is what every Compose service and one-shot uses. 8200 stays plain HTTP only for the
-# host-published port (`pnpm dev:all`, the tofu smoke) and goes away with them.
+# /vault/tls) and is what every Compose service and one-shot uses, and what `pnpm dev:all` uses on the
+# host-published port. 8200 stays plain HTTP only for the tofu smoke and goes away with it.
 # (8210, not 8201: 8201 is Vault's default cluster port for the 8200 listener.)
 ui = true
 disable_mlock = true

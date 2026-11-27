@@ -293,8 +293,9 @@ services:
     # the unseal key file to this user. TLS (#819): config.hcl adds a TLS listener on 8210 with a
     # dev-CA cert from tls-init (vault-volume-init hands it to this user); the healthcheck,
     # vault-init and the three Vault clients (model-gateway, oauth-broker, egress-proxy) use it.
-    # The in-container auto-unseal (entrypoint.sh) uses 8210 too. Plain 8200 stays only for the
-    # host-published port (`pnpm dev:all`) until the follow-up slices of #819 move that to TLS.
+    # The in-container auto-unseal (entrypoint.sh) uses 8210 too. 8210 is also published, so
+    # `pnpm dev:all` reaches Vault over TLS (it trusts the dev CA in the TLS dir). Plain 8200 stays
+    # published only until the last slice of #819 removes that listener.
     user: 'vault:vault'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     depends_on:
@@ -307,6 +308,7 @@ services:
       VAULT_CACERT: /vault/tls/ca.crt
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:8200:8200'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:8210:8210'
     volumes:
       - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
       - ./infra/vault/entrypoint.sh:/vault/entrypoint.sh:ro

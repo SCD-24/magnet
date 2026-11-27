@@ -31,3 +31,4 @@ export function infraServices(
 export function composeUpArgs(services: string[]): string[];
 export function parseServiceLines(text: string): string[];
 export function createLinePrefixer(label: string, write: (line: string) => void): LinePrefixer;
+export function composeVaultCaPath(composeDir: string, dotenv: Record<string, string>): string;

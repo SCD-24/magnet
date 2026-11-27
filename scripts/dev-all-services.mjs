@@ -21,11 +21,27 @@ const VITE_PREFIX = 'VITE_';
 /** Keys that only work alongside a dropped key (agent-worker rejects Guard keys without a SVID source). */
 const COUPLED_KEYS = { SPIRE_AGENT_ADMIN_SOCKET: ['GUARD_URL', 'GUARD_TLS_CA'] };
 /**
- * Compose-only Vault TLS settings (#819): Compose services reach Vault on its TLS listener and trust
- * the Compose dev CA, but `dev:all` runs its own CA and talks to the published plain listener
- * (`VAULT_ADDR` from the manifest `env`, localized), so these never apply to host processes.
+ * Compose env keys that name a CA file for Vault's TLS listener (#819). Compose points them at the
+ * mTLS bundle in the container; a host process trusts the Compose dev CA (the one that signed
+ * Vault's certificate) instead, not the separate CA `dev:all` makes for its own mTLS.
  */
-const COMPOSE_VAULT_TLS_KEYS = new Set(['VAULT_ADDR', 'VAULT_CACERT', 'NODE_EXTRA_CA_CERTS']);
+const VAULT_CA_KEYS = new Set(['VAULT_CACERT', 'NODE_EXTRA_CA_CERTS']);
+/** Where Compose's tls-init writes its dev CA when `MAGNET_TLS_DIR` is empty, relative to deploy/compose. */
+const COMPOSE_TLS_DIR_DEFAULT = '../../infra/tls/dev';
+
+/**
+ * Host path of the Compose dev CA certificate (`<MAGNET_TLS_DIR>/ca.crt`, 0644, written by the
+ * `tls-init` one-shot). It signed Vault's TLS certificate, so host processes trust it for Vault
+ * (#819). The vault/ca.crt copy is not used: `vault-volume-init` makes that directory private to
+ * the Vault user.
+ * @param {string} composeDir - absolute deploy/compose directory.
+ * @param {Record<string, string>} dotenv - parsed .env.
+ * @returns {string} absolute path of the CA certificate.
+ */
+export function composeVaultCaPath(composeDir, dotenv) {
+  const dir = dotenv.MAGNET_TLS_DIR || COMPOSE_TLS_DIR_DEFAULT;
+  return path.resolve(composeDir, dir, 'ca.crt');
+}
 
 /**
  * Escape a string for use inside a RegExp.
@@ -161,9 +177,12 @@ function composeOverrides(svc, dotenv, ctx) {
   const env = {};
   const dropped = [];
   for (const [key, raw] of Object.entries(svc.compose?.env ?? {})) {
-    if (COMPOSE_VAULT_TLS_KEYS.has(key)) continue;
     const value = interpolateFor(raw, dotenv, svc.name);
     if (value === '') continue;
+    if (VAULT_CA_KEYS.has(key)) {
+      env[key] = ctx.vaultCa;
+      continue;
+    }
     if (inNamedVolume(value, svc)) dropped.push(key);
     else env[key] = localize(value, svc, ctx);
   }
@@ -249,6 +268,7 @@ export function buildServiceList(manifest, rawDotenv, options) {
     tlsBase: options.tlsDir ?? resolveTlsDir(options.composeDir),
     pgPort: dotenv.POSTGRES_PORT || DEFAULT_PG_PORT,
     composeDir: options.composeDir,
+    vaultCa: composeVaultCaPath(options.composeDir, dotenv),
     dotenv,
   };
   return stampVmGate(manifest).map((svc) => buildSpec(svc, dotenv, ctx));

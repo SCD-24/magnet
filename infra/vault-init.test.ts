@@ -204,6 +204,31 @@ afterEach(() => {
 });
 
 describe('infra/vault/init.sh', () => {
+  it('talks to the TLS listener 8210 with the dev CA by default, not plain 8200 (#819)', () => {
+    const log = join(work, 'env.log');
+    const res = run(INIT, { FAKE_VAULT_ENV_LOG: log });
+    expect(res.status, res.stderr).toBe(0);
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) {
+      expect(l.split(' ').slice(1)).toEqual(['https://vault:8210', '/vault/tls/ca.crt']);
+    }
+    expect(read('./vault/init.sh')).not.toMatch(/:8200|http:\/\/vault/);
+  });
+
+  it('keeps a VAULT_ADDR and VAULT_CACERT that the caller sets', () => {
+    const log = join(work, 'env.log');
+    const res = run(INIT, {
+      FAKE_VAULT_ENV_LOG: log,
+      VAULT_ADDR: 'https://vault.test:9',
+      VAULT_CACERT: '/x/ca.pem',
+    });
+    expect(res.status, res.stderr).toBe(0);
+    for (const l of readFileSync(log, 'utf8').trim().split('\n')) {
+      expect(l.split(' ').slice(1)).toEqual(['https://vault.test:9', '/x/ca.pem']);
+    }
+  });
+
   it('initialises a fresh Vault, stores the keys, enables kv at secret/ and creates the dev token', () => {
     const res = run(INIT);
     expect(res.status, res.stderr).toBe(0);

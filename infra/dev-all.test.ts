@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the dev:all service-env tests share one fixture (manifest, .env builders) */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -261,7 +262,31 @@ describe('buildServiceList over the real manifest', () => {
     const url = api?.compose?.env?.REGISTRY_URL?.replace('agent-registry', 'localhost');
     expect(forService('platform-api').env.REGISTRY_URL).toBe(url);
     expect(forService('agent-runtime').env.TEMPORAL_ADDRESS).toBe('localhost:7233');
-    expect(forService('model-gateway').env.VAULT_ADDR).toBe('http://localhost:8200');
+  });
+
+  it('reaches Vault over its TLS listener 8210 and trusts the Compose dev CA, never plain 8200 (#819)', () => {
+    const composeCa = resolve(composeDir, '../../infra/tls/dev/ca.crt');
+    for (const name of ['model-gateway', 'oauth-broker', 'egress-proxy']) {
+      const { env } = forService(name);
+      expect(env.VAULT_ADDR, name).toBe('https://localhost:8210');
+      // The CA that signed Vault's cert (tls-init), not the separate dev:all CA or the container bundle.
+      if (name === 'model-gateway') expect(env.NODE_EXTRA_CA_CERTS, name).toBe(composeCa);
+      else expect(env.VAULT_CACERT, name).toBe(composeCa);
+      expect(JSON.stringify(env), name).not.toContain('8200');
+      expect(JSON.stringify(env), name).not.toContain('/var/run/magnet/tls');
+    }
+  });
+
+  it('follows MAGNET_TLS_DIR for the Vault CA, relative to deploy/compose (#819)', () => {
+    const rel = forService('oauth-broker', localDotenv({ MAGNET_TLS_DIR: '../../certs' })).env;
+    expect(rel.VAULT_CACERT).toBe(resolve(composeDir, '../../certs/ca.crt'));
+    const abs = forService('egress-proxy', localDotenv({ MAGNET_TLS_DIR: '/srv/tls' })).env;
+    expect(abs.VAULT_CACERT).toBe('/srv/tls/ca.crt');
+  });
+
+  it('lets a .env VAULT_ADDR win over the localized TLS address (#819)', () => {
+    const dotenv = localDotenv({ VAULT_ADDR: 'https://vault.example:8210' });
+    expect(forService('model-gateway', dotenv).env.VAULT_ADDR).toBe('https://vault.example:8210');
   });
 
   it('gives each Vault client its own token from .env (#819)', () => {

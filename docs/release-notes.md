@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## `pnpm dev:all` reaches Vault over TLS on 8210 (#819, slice 2)
+
+**Who:** developers who run `pnpm dev:all` against the Compose infrastructure. Compose-only installs are not affected.
+
+- Compose now also publishes Vault's TLS listener, `${MAGNET_BIND_ADDR:-127.0.0.1}:8210`. Run `docker compose up -d vault` (or `pnpm infra:up`) once so the container is recreated with the new port.
+- `pnpm dev:all` sets `VAULT_ADDR=https://localhost:8210` for model-gateway, oauth-broker and egress-proxy and trusts the Compose dev CA, `<MAGNET_TLS_DIR>/ca.crt` (default `infra/tls/dev/ca.crt`, written by `tls-init` during `pnpm infra:up`). A `VAULT_ADDR` in `.env` still wins.
+- Plain `8200` is still published; the last slice of #819 removes it. `infra/vault/init.sh` now defaults to `https://vault:8210` with `/vault/tls/ca.crt` (Compose sets both anyway).
+- Reasoned from the files and unit tests; **not run against a real Vault or Docker.**
+
 ## Upgrade from 5976c877 (#939) to main 1d85e26a (#1038): checklist, backup, proxy, Vault unseal, migration 0244
 
 **Who:** everyone who runs `5976c877` (the build deployed when this was written) and moves to `main` at `1d85e26a`
