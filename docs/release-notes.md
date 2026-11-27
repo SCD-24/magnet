@@ -12,6 +12,14 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - Keep the `MINIO_*` and `COMPUTER_*` values in `.env`: Compose still reads them. `deploy/backup/backup.sh` and `restore.sh` name the removed volumes and stop at the first missing one; they are not adapted yet.
 - Read from each service's config and merged with a Compose parser library; **not run on Docker**, idle memory not measured.
 
+## `deploy/update.sh` updates and rolls back a Compose install (#1020)
+
+**Who:** Compose installs made with `deploy/install.sh`. Optional; the manual runbook still works.
+
+- `deploy/update.sh --ref <tag|commit> --out DIR --recipient age1...` takes an encrypted backup first (it stops if that fails), then fast-forwards the checkout, recreates `vault` first when its config changed, and starts the stack with the installer's flags. It never rewrites `.env`, never touches a volume and never unseals Vault. `--rollback --identity FILE` restores the pre-update backup at the pre-update commit and loses what was written after the update. See `deploy/backup/README.md`, "Update and roll back".
+- Needs a pinned `MAGNET_IMAGE_TAG`, or `--build-from-checkout` (the Magnet images are built from the checkout; there is no image signature check yet).
+- Tested with a fake `docker` (`node --test scripts/update.test.mjs`). **Not run:** a real Docker host, a real migration, a real Vault recreate.
+
 ## policy-guard encrypts its Temporal signal; Temporal payload keys can rotate (#946)
 
 **Who:** every install that sets `TEMPORAL_PAYLOAD_KEY` (Helm: Vault `magnet/temporal/payload-codec`). Nothing to do if the key is already set for the other three services.

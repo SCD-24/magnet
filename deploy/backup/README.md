@@ -147,6 +147,40 @@ it says which checkout made the backup and is not a signature.
 An older `restore.sh` refuses a new archive as a whole ("unexpected member 'files/VERSION'", nothing is changed), the
 same way it refuses `proxy-data`: restore with the `restore.sh` of the release that made the backup or a newer one.
 
+## Update and roll back
+
+`deploy/update.sh` updates a Compose install made with `deploy/install.sh` (#1020):
+
+```sh
+deploy/update.sh --ref v1.2.3 --out /srv/magnet-backups --recipient age1...
+```
+
+It checks that the git tree is clean, that `install.sh --verify` passes, that `MAGNET_IMAGE_TAG` is a pinned tag (or
+`--build-from-checkout` is given) and that `--ref` is a tag or commit that fast-forwards `HEAD`. Then it **takes an
+encrypted backup first and stops if that fails** (there is no way to skip it), prints the backup path and sha256 and
+records both, and the commit before the update, in `OUT/update.log` (mode 600; it holds no secret). Only then does it
+`git merge --ff-only`, recreate `vault` first when `infra/vault/config.hcl` or `entrypoint.sh` changed, pull and build,
+and `up -d --build` with the installer's flags. It reports the exit codes of `migrate`, `vault-init` and `signup-guard`:
+exit 0 is an update, exit 5 means the proxy is held back because live sign-up is open (close it as described above;
+not retried), exit 1 is a failure with the rollback command printed.
+
+It never writes `.env`, never re-renders the realm, never touches a volume, never unseals Vault and never runs
+migrations itself (the `migrate` service does; migrations only go forward, so the backup is the way back).
+
+```sh
+deploy/update.sh --rollback --out /srv/magnet-backups --identity magnet-backup-key.txt [--sha256 <hash>]
+```
+
+Rollback stops the stack, checks out the commit recorded before the update, restores that backup with `restore.sh
+--force`, renders the realm and starts the stack. **Everything written after the update is lost**; it asks you to type
+`ROLLBACK` (`--yes` without a terminal). The age private key is asked for every time and never stored or deleted by the
+script: take it off the server afterwards. Prefer a `--sha256` you recorded off the server; the one in `update.log`
+only protects against corruption, which is enough for a backup made minutes earlier on the same host.
+
+Tests: `node --test scripts/update.test.mjs` (real git, `age`, `tar` and `install.sh`; Docker replaced by the fake).
+Not verified on a real Docker host: Compose `ps`/`inspect` exit codes, `pull --ignore-buildable`, Vault recreate,
+a real migration.
+
 ## Limits
 
 - The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
@@ -158,7 +192,7 @@ same way it refuses `proxy-data`: restore with the `restore.sh` of the release t
   (list the ids of clients you added in `MAGNET_ALLOW_CLIENTS` in `.env`, space-separated) and on an identity provider with
   `trustEmail` on. It does not check users added by someone else, or other self-registration paths.
   `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
-- Not covered here (later slices of #1020): `update.sh` taking a backup first, backup rotation, install-time key
+- Not covered here (later slices of #1020): backup rotation, uninstall and `--purge`, install-time key
   setup, and a restore test on a real Docker host. `scripts/backup.test.mjs` has a clean-host restore test (no volumes,
   no `.env`, no rendered realm; restore, `install.sh --render-realm`, `install.sh --verify`) with Docker replaced by the
   fake; it does not start a stack, so Keycloak, `signup-guard` and the proxy are not exercised by it.

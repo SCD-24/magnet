@@ -25,6 +25,43 @@ if (args[0] === 'volume') {
   }
 }
 
+// Update and rollback (deploy/update.sh). Behaviour comes from the environment:
+// FAKE_DOCKER_EXIT_<SERVICE> (dashes as underscores, upper case) is the exit code of a one-shot (default 0),
+// FAKE_DOCKER_PULL_RC, FAKE_DOCKER_UP_RC, FAKE_DOCKER_CONFIG_RC (a failing `config` prints a secret on stderr),
+// FAKE_DOCKER_VAULT_HEALTH (default healthy). `up` records the git HEAD of its working directory in up-heads.log.
+if (args[0] === 'inspect') {
+  const svc = args[args.length - 1].replace(/^id-/, '');
+  if (args.join(' ').includes('Health.Status')) {
+    console.log(process.env.FAKE_DOCKER_VAULT_HEALTH ?? 'healthy');
+  } else {
+    const code = process.env[`FAKE_DOCKER_EXIT_${svc.toUpperCase().replace(/-/g, '_')}`] ?? '0';
+    console.log(`exited ${code}`);
+  }
+  process.exit(0);
+}
+if (args[0] === 'compose' && args[1] === 'pull') process.exit(Number(process.env.FAKE_DOCKER_PULL_RC ?? 0));
+if (args[0] === 'compose' && args[1] === 'up') {
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  appendFileSync(join(state, 'up-heads.log'), `${head}\n`);
+  process.exit(Number(process.env.FAKE_DOCKER_UP_RC ?? 0));
+}
+if (args[0] === 'compose' && args[1] === 'config') {
+  const rc = Number(process.env.FAKE_DOCKER_CONFIG_RC ?? 0);
+  if (rc !== 0) {
+    console.error('error while interpolating: required variable NEW_THING is missing a value: set in .env');
+    console.error('TEMPORAL_PAYLOAD_KEY=CONFIG-ERROR-SECRET-MARKER-3c1d');
+  }
+  process.exit(rc);
+}
+if (args[0] === 'compose' && args[1] === 'ps' && args.includes('-q') && args.includes('-a')) {
+  console.log(`id-${args[args.length - 1]}`);
+  process.exit(0);
+}
+if (args[0] === 'compose' && args[1] === 'ps' && args.includes('-q') && args[args.length - 1] === 'vault') {
+  console.log('id-vault');
+  process.exit(0);
+}
+
 if (args[0] === 'compose') {
   if (args[1] === 'ps') {
     if (process.env.FAKE_DOCKER_RUNNING === '1' && !existsSync(join(state, 'stopped')))
