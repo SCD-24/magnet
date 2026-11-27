@@ -17,6 +17,7 @@ const NAME_ID = 'connector-name';
 const KEY_ID = 'connector-key';
 const TEMPLATE_ID = 'connector-template';
 const KEY_HELP_ID = 'connector-key-help';
+const KEY_ERROR_ID = 'connector-key-error';
 const REVIEW_TITLE_ID = 'connector-review-title';
 const KEY_HELP = 'Sent only to this server, in the Authorization header. It is never shown again.';
 
@@ -32,9 +33,9 @@ function onSubmit(action: () => void) {
   };
 }
 
-function FormError({ text }: { text: string }) {
+function FormError({ text, id }: { text: string; id?: string }) {
   return (
-    <p role="alert" className="field-error">
+    <p role="alert" className="field-error" id={id}>
       {text}
     </p>
   );
@@ -81,12 +82,24 @@ function KeyHelp({ template }: { template: ConnectorTemplate | undefined }) {
   );
 }
 
+/** Moves focus to the key when it was refused, so the person lands where the problem is. */
+function useFocusRefusedKey(refusals: number) {
+  useEffect(() => {
+    if (refusals > 0) document.getElementById(KEY_ID)?.focus();
+  }, [refusals]);
+}
+
+const keyLabel = (template: ConnectorTemplate | undefined): string =>
+  template ? `${template.tokenLabel} (required)` : 'API key (optional)';
+
 function KeyField({ form }: { form: ConnectorForm }) {
-  const { fields, set, request } = form;
+  const { fields, set, request, keyRefusals } = form;
   const template = findTemplate(fields.template);
+  const refused = keyRefusals > 0;
+  useFocusRefusedKey(keyRefusals);
   return (
     <div className="field">
-      <label htmlFor={KEY_ID}>{template ? template.tokenLabel : 'API key (optional)'}</label>
+      <label htmlFor={KEY_ID}>{keyLabel(template)}</label>
       <input
         id={KEY_ID}
         type="password"
@@ -95,7 +108,8 @@ function KeyField({ form }: { form: ConnectorForm }) {
         spellCheck={false}
         disabled={request.busy}
         aria-required={template !== undefined}
-        aria-describedby={KEY_HELP_ID}
+        aria-invalid={refused}
+        aria-describedby={refused ? `${KEY_ERROR_ID} ${KEY_HELP_ID}` : KEY_HELP_ID}
         onChange={(event) => set('key')(event.target.value)}
       />
       <KeyHelp template={template} />
@@ -191,7 +205,7 @@ function DetailsForm({ form, refocus, onClose }: DetailsFormProps) {
       <TemplateField form={form} />
       <AddressFields form={form} />
       <KeyField form={form} />
-      <FormError text={request.error} />
+      <FormError text={request.error} id={form.keyRefusals > 0 ? KEY_ERROR_ID : undefined} />
       <Actions
         busy={request.busy}
         secondary="Cancel"

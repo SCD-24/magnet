@@ -59,14 +59,14 @@ describe('vendor templates in the custom connector dialog', () => {
       'https://mcp.linear.app/mcp/readonly',
     );
     expect(screen.getByLabelText('Name')).toHaveValue('Linear');
-    expect(screen.getByLabelText('API key')).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByLabelText('API key (required)')).toHaveAttribute('aria-required', 'true');
     const guide = screen.getByRole('link', { name: 'Linear setup guide (opens in a new tab)' });
     expect(guide).toHaveAttribute('href', 'https://linear.app/docs/mcp');
     expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
     fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
     expect(await screen.findByText(/Paste the key to continue/)).toBeVisible();
     expect(api.previewConnector).not.toHaveBeenCalled();
-    fill('API key', KEY);
+    fill('API key (required)', KEY);
     fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
     await screen.findByRole('heading', { name: 'Review the tools' });
     expect(api.previewConnector).toHaveBeenCalledWith({
@@ -77,13 +77,39 @@ describe('vendor templates in the custom connector dialog', () => {
     expect(document.body.innerHTML).not.toContain(KEY);
   });
 
+  it('marks the key invalid and moves focus to it when it is missing, then clears the mark on typing', async () => {
+    open();
+    fill('Start from', 'linear-read');
+    const key = screen.getByLabelText('API key (required)');
+    expect(key).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+    const error = await screen.findByText(/Paste the key to continue/);
+    expect(key).toHaveAttribute('aria-invalid', 'true');
+    expect(key).toHaveFocus();
+    expect(key.getAttribute('aria-describedby')).toMatch(/^connector-key-error /);
+    expect(document.getElementById('connector-key-error')).toBe(error);
+    fill('API key (required)', 'x');
+    expect(key).toHaveAttribute('aria-invalid', 'false');
+    expect(key.getAttribute('aria-describedby')).toBe('connector-key-help');
+  });
+
+  it('does not mark the key invalid for an address problem', async () => {
+    open();
+    fill('Start from', 'linear-read');
+    fill('Server address', 'http://mcp.example.com/mcp');
+    fill('API key (required)', KEY);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
+    await screen.findByText('Enter an https:// address.');
+    expect(screen.getByLabelText('API key (required)')).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('clears a typed key when the template changes and keeps the blank form optional', () => {
     open();
     fill('Start from', 'gitlab');
-    expect(screen.getByLabelText('Access token')).toBeVisible();
-    fill('Access token', KEY);
+    expect(screen.getByLabelText('Access token (required)')).toBeVisible();
+    fill('Access token (required)', KEY);
     fill('Start from', 'linear-write');
-    expect(screen.getByLabelText('API key')).toHaveValue('');
+    expect(screen.getByLabelText('API key (required)')).toHaveValue('');
     fill('Start from', '');
     expect(screen.getByLabelText('API key (optional)')).toHaveAttribute('aria-required', 'false');
   });
@@ -155,14 +181,17 @@ describe('vendor templates in the custom connector dialog', () => {
       fill('Start from', id);
       expect(screen.getByLabelText('Server address')).toHaveValue(url);
       expect(screen.getByLabelText('Name')).toHaveValue(name);
-      expect(screen.getByLabelText(tokenLabel)).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByLabelText(`${tokenLabel} (required)`)).toHaveAttribute(
+        'aria-required',
+        'true',
+      );
       expect(screen.getByText(help)).toBeVisible();
       const guide = screen.getByRole('link', { name: `${name} setup guide (opens in a new tab)` });
       expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
       fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
       expect(await screen.findByText(/Paste the key to continue/)).toBeVisible();
       expect(api.previewConnector).not.toHaveBeenCalled();
-      fill(tokenLabel, KEY);
+      fill(`${tokenLabel} (required)`, KEY);
       fireEvent.click(screen.getByRole('button', { name: 'Preview tools' }));
       await screen.findByRole('heading', { name: 'Review the tools' });
       expect(api.previewConnector).toHaveBeenCalledWith({ url, api_key: KEY, name });
@@ -171,7 +200,7 @@ describe('vendor templates in the custom connector dialog', () => {
     it('is emptied by Any server and drops a key typed for it', () => {
       open();
       fill('Start from', id);
-      fill(tokenLabel, KEY);
+      fill(`${tokenLabel} (required)`, KEY);
       fill('Start from', '');
       expect(screen.getByLabelText('Server address')).toHaveValue('');
       expect(screen.getByLabelText('Name')).toHaveValue('');

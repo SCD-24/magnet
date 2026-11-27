@@ -152,15 +152,21 @@ interface SubmitParts {
   connection: ReturnType<typeof useCreatedConnection>;
   props: ConnectorFormProps;
   done: (result: PreviewConnectorResponse) => void;
+  /** Called each time the key is refused before anything is sent. */
+  keyRefused: () => void;
 }
 
 /** The details submit: clears the key input, then previews with the key when one was pasted. */
-function useSubmitDetails({ fields, setFields, request, connection, props, done }: SubmitParts) {
+function useSubmitDetails(parts: SubmitParts) {
+  const { fields, setFields, request, connection, props, done, keyRefused } = parts;
   return (): void => {
     const { key } = fields;
     // The key never stays in the input once the form is submitted.
     setFields((all) => ({ ...all, key: '' }));
-    const problem = keyProblem(key, fields.template) || detailsProblem(fields);
+    const keyIssue = keyProblem(key, fields.template);
+    // A refused key marks the key field invalid and moves focus to it (see CustomConnectorDialog).
+    if (keyIssue) keyRefused();
+    const problem = keyIssue || detailsProblem(fields);
     if (problem) return request.setError(problem);
     const url = fields.url.trim();
     const body = key ? { url, api_key: key, name: fields.name.trim() } : { url };
@@ -186,10 +192,13 @@ function afterTemplate(current: string, previous: string | undefined, next: stri
  * The field setters: `set` changes one field; `startFrom` picks a vendor template, which fills its
  * address and name unless the user typed their own, and clears a key typed for another server.
  */
-function useSetters(setFields: Dispatch<SetStateAction<Fields>>) {
-  const set = (field: keyof Fields) => (value: string) =>
+function useSetters(setFields: Dispatch<SetStateAction<Fields>>, clearKeyRefusal: () => void) {
+  const set = (field: keyof Fields) => (value: string) => {
+    if (field === 'key') clearKeyRefusal();
     setFields((all) => ({ ...all, [field]: value }));
+  };
   const startFrom = (id: string): void => {
+    clearKeyRefusal();
     const picked = findTemplate(id);
     setFields((all) => {
       const before = findTemplate(all.template);
@@ -205,6 +214,23 @@ function useSetters(setFields: Dispatch<SetStateAction<Fields>>) {
   return { set, startFrom };
 }
 
+/** The tool preview and the risk class chosen for each tool; `done` fills both from a preview. */
+function usePreview() {
+  const [preview, setPreview] = useState<PreviewConnectorResponse | null>(null);
+  const [classes, setClasses] = useState<Record<string, ToolRisk>>({});
+  const done = (result: PreviewConnectorResponse): void => {
+    setClasses(strictestClasses(result.tools));
+    setPreview(result);
+  };
+  return { preview, setPreview, classes, setClasses, done };
+}
+
+/** How many times the key was refused since it was last edited; above zero marks the field invalid. */
+function useKeyRefusals() {
+  const [count, setCount] = useState(0);
+  return { count, add: () => setCount((n) => n + 1), clear: () => setCount(0) };
+}
+
 /**
  * State of the connector form: the fields, the preview, the chosen risk classes and the details
  * submit, which clears the key input and previews the server. A pasted key goes in the preview
@@ -214,16 +240,15 @@ function useSetters(setFields: Dispatch<SetStateAction<Fields>>) {
  */
 export function useConnectorForm(props: ConnectorFormProps) {
   const [fields, setFields] = useState<Fields>({ template: '', url: '', name: '', key: '' });
-  const [preview, setPreview] = useState<PreviewConnectorResponse | null>(null);
-  const [classes, setClasses] = useState<Record<string, ToolRisk>>({});
+  const { preview, setPreview, classes, setClasses, done } = usePreview();
   const request = useRequest(props.onUnauthorized);
   const connection = useCreatedConnection(props.api);
-  const done = (result: PreviewConnectorResponse): void => {
-    setClasses(strictestClasses(result.tools));
-    setPreview(result);
-  };
-  const { set, startFrom } = useSetters(setFields);
-  const submitDetails = useSubmitDetails({ fields, setFields, request, connection, props, done });
+  const refusal = useKeyRefusals();
+  const { set, startFrom } = useSetters(setFields, refusal.clear);
+  const submitDetails = useSubmitDetails({
+    ...{ fields, setFields, request, connection, props, done },
+    keyRefused: refusal.add,
+  });
   return {
     fields,
     set,
@@ -235,6 +260,7 @@ export function useConnectorForm(props: ConnectorFormProps) {
     request,
     connection,
     submitDetails,
+    keyRefusals: refusal.count,
   };
 }
 

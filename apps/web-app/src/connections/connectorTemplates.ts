@@ -49,7 +49,7 @@ export const CONNECTOR_TEMPLATES: readonly ConnectorTemplate[] = [
     url: 'https://gitlab.com/api/v4/mcp',
     tokenLabel: 'Access token',
     tokenHelp:
-      'Use a fine-grained personal access token with the Execute permission on the MCP tool. GitLab refuses legacy, project and group tokens. On your own GitLab, replace gitlab.com in the address.',
+      'A fine-grained personal access token with the Execute permission on the MCP tool; other token types are refused. For your own GitLab, replace gitlab.com in the address.',
     docsUrl: 'https://docs.gitlab.com/user/model_context_protocol/mcp_server/',
   },
   {

@@ -48,14 +48,14 @@ On the **Connected** tab choose **Remove** on its row. Agents lose its tools and
 
 Choose the entry in **Start from**. The address and the token type are what the dialog fills in. The setup guide is the vendor's own page, so follow it for the current menu names.
 
-| Start from | Address | Token field | What to create | Vendor guide |
-| --- | --- | --- | --- | --- |
-| Linear (read only) | `https://mcp.linear.app/mcp/readonly` | API key | A Linear API key with only the Read permission. This address only offers read tools. | [Linear MCP](https://linear.app/docs/mcp) |
-| Linear (read and write) | `https://mcp.linear.app/mcp` | API key | A Linear API key. Agents can create and change issues, so check each tool's class on the review step. | [Linear MCP](https://linear.app/docs/mcp) |
-| GitLab.com | `https://gitlab.com/api/v4/mcp` | Access token | A fine-grained personal access token with the Execute permission on the MCP tool. GitLab refuses legacy, project and group tokens. For your own GitLab, replace `gitlab.com` in the address. | [GitLab MCP server](https://docs.gitlab.com/user/model_context_protocol/mcp_server/) |
-| Notion | `https://mcp.notion.com/mcp` | MCP token | A workspace owner creates an MCP token in the Notion developer portal. Only Business and Enterprise plans have them. | [Notion MCP](https://developers.notion.com/guides/mcp/get-started-with-mcp) |
-| Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp` | Service account API key | A service account API key. Your Atlassian admin must allow API token sign-in. A personal API token does not work here. | [Atlassian API token sign-in](https://support.atlassian.com/atlassian-ai-gateway/docs/configure-authentication-via-api-token/) |
-| Slack (your own Slack app) | `https://mcp.slack.com/mcp` | User token | Slack's guide signs in with OAuth through your own Slack app. A user token from an internal app that your admin approved for MCP may also work. **This is a guess.** | [Slack MCP server](https://docs.slack.dev/ai/slack-mcp-server/) |
+| Start from                   | Address                               | Token field             | What to create                                                                                                                                                             | Vendor guide                                                                                                                   |
+| ---------------------------- | ------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Linear (read only)           | `https://mcp.linear.app/mcp/readonly` | API key                 | A Linear API key with only the Read permission. This address only offers read tools.                                                                                       | [Linear MCP](https://linear.app/docs/mcp)                                                                                      |
+| Linear (read and write)      | `https://mcp.linear.app/mcp`          | API key                 | A Linear API key. Agents can create and change issues, so check each tool's class on the review step.                                                                      | [Linear MCP](https://linear.app/docs/mcp)                                                                                      |
+| GitLab.com                   | `https://gitlab.com/api/v4/mcp`       | Access token            | A fine-grained personal access token with the Execute permission on the MCP tool; other token types are refused. For your own GitLab, replace `gitlab.com` in the address. | [GitLab MCP server](https://docs.gitlab.com/user/model_context_protocol/mcp_server/)                                           |
+| Notion                       | `https://mcp.notion.com/mcp`          | MCP token               | A workspace owner creates an MCP token in the Notion developer portal. Only Business and Enterprise plans have them.                                                       | [Notion MCP](https://developers.notion.com/guides/mcp/get-started-with-mcp)                                                    |
+| Atlassian (Jira, Confluence) | `https://mcp.atlassian.com/v2/mcp`    | Service account API key | A service account API key. Your Atlassian admin must allow API token sign-in. A personal API token does not work here.                                                     | [Atlassian API token sign-in](https://support.atlassian.com/atlassian-ai-gateway/docs/configure-authentication-via-api-token/) |
+| Slack (your own Slack app)   | `https://mcp.slack.com/mcp`           | User token              | Slack's guide signs in with OAuth through your own Slack app. A user token from an internal app that your admin approved for MCP may also work. **This is a guess.**       | [Slack MCP server](https://docs.slack.dev/ai/slack-mcp-server/)                                                                |
 
 Why two Linear entries: the read-only address cannot offer write tools, so a mistake in the review step cannot give an agent write access. Prefer it until you need to write.
 
@@ -67,15 +67,15 @@ Why two Linear entries: the read-only address cannot offer write tools, so a mis
 
 ## If it fails
 
-| What you see | Meaning | What to do |
-| --- | --- | --- |
-| Enter an https:// address. | The address does not start with `https://` or has a space. | Fix the address. |
-| Paste the key to continue. This server does not work without one. | A vendor entry needs a token and the field was empty. | Paste the token and choose **Preview tools** again. |
-| The key can only use printable characters without spaces. | The token has a space, a line break or a non-ASCII character. | Copy it again without surrounding spaces. |
-| Could not read the tools of that server. Check the address and try again. | The server did not answer as an MCP server, or it refused the token. | Check the address and that the token has the permission in the table. |
-| Connecting stopped: could not …, followed by a step | One step failed: store the key, read the server tools or register the server. | Try again. If it says **Cleanup also failed**, remove the connection to finish. |
-| The server's tools changed since you reviewed them. Go back and preview again. | The server changed its tools between **Preview tools** and **Register**. | Choose **Back**, paste the token and preview again. |
-| No tool can be registered: every tool has lint findings. | Nothing on the server passes Magnet's check. | Nothing to fix on your side. Tell the vendor or use another server. |
+| What you see                                                                   | Meaning                                                                       | What to do                                                                      |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Enter an https:// address.                                                     | The address does not start with `https://` or has a space.                    | Fix the address.                                                                |
+| Paste the key to continue. This server does not work without one.              | A vendor entry needs a token and the field was empty.                         | Paste the token and choose **Preview tools** again.                             |
+| The key can only use printable characters without spaces.                      | The token has a space, a line break or a non-ASCII character.                 | Copy it again without surrounding spaces.                                       |
+| Could not read the tools of that server. Check the address and try again.      | The server did not answer as an MCP server, or it refused the token.          | Check the address and that the token has the permission in the table.           |
+| Connecting stopped: could not …, followed by a step                            | One step failed: store the key, read the server tools or register the server. | Try again. If it says **Cleanup also failed**, remove the connection to finish. |
+| The server's tools changed since you reviewed them. Go back and preview again. | The server changed its tools between **Preview tools** and **Register**.      | Choose **Back**, paste the token and preview again.                             |
+| No tool can be registered: every tool has lint findings.                       | Nothing on the server passes Magnet's check.                                  | Nothing to fix on your side. Tell the vendor or use another server.             |
 
 ## Not covered here
 
