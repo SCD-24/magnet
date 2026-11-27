@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { markStateText, type AgentMarkState } from './AgentMark';
@@ -134,11 +135,19 @@ function StateText({ state }: { state?: AgentMarkState }) {
   return text ? <span className="visually-hidden">{'Status: ' + text}</span> : null;
 }
 
-/** Polite live region, always present, with text only while the agent waits for the user or failed. */
+/**
+ * Polite live region, always present, with text only while the agent waits for the user or failed.
+ * The one exception is a `blocked` the agent already has when the header mounts or switches to it:
+ * selecting the agent clears it, so saying it would speak a stale state.
+ */
 function StateLive({ handle, state }: { handle: string; state?: AgentMarkState }) {
+  const [seen, setSeen] = useState({ handle, state, changed: false });
+  if (seen.handle !== handle) setSeen({ handle, state, changed: false });
+  else if (seen.state !== state) setSeen({ handle, state, changed: true });
+  const stale = state === 'blocked' && !seen.changed;
   return (
     <span className="visually-hidden" role="status">
-      {activityAnnouncement(handle, state)}
+      {stale ? undefined : activityAnnouncement(handle, state)}
     </span>
   );
 }

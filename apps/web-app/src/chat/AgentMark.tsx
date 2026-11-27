@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import type { AgentLogoVariant } from './agentLogo';
+import { EyeShapes, StateMarks } from './avatar/OverlayShapes';
+import { basePose } from './avatar/pose';
+import { RING_STATES, ringPath } from './avatar/ring';
+import { MARK_SIZE, TILE_RX, sideTint, slabFrame } from './avatar/slab';
+import { useMarkPose } from './avatar/useMarkPose';
 
 /**
  * What an avatar is doing. `idle` and "no state" draw the still mark.
- * The motion for each state lives in agentMark.css and only runs when the
- * user has not asked for reduced motion.
+ * The motion for each state comes from avatar/poseStates.ts, run by avatar/useMarkPose.ts;
+ * under reduced motion each state holds its still pose.
  */
 export type AgentMarkState = 'idle' | 'thinking' | 'working' | 'waiting' | 'blocked' | 'done';
 
@@ -37,10 +42,6 @@ interface MarkPalette {
 }
 
 const EYE_FILL = '#f6f5ff';
-/** Badge colours: the same on every tile and in both themes, ringed in white so the dot reads on any tile. */
-const WAITING_FILL = '#ffc53d';
-const BLOCKED_FILL = '#e5484d';
-const BADGE_RING = '#ffffff';
 
 /**
  * Colours per logo variant. A test compares these with the SVG files under
@@ -62,94 +63,155 @@ export interface AgentMarkProps {
   variant: AgentLogoVariant;
   /** Optional activity. Leave out for the still mark. */
   state?: AgentMarkState;
+  /** Stable identity (the agent id) that seeds the motion; without it, one per mounted mark. */
+  seedKey?: string;
 }
 
+/** The resting frame: what a still mark shows, and what a live one shows before its first frame. */
+const REST = slabFrame(basePose());
+/** The ring before a live mark's first frame; useMarkPose moves it with the slab from then on. */
+const REST_RING = ringPath(basePose());
+const ARCH = { d: 'M52 132V84a44 44 0 0 1 88 0v48', width: 22 };
+const TIPS = { y: 122, width: 22, height: 20, rx: 2, left: 41, right: 129 };
+const EYES = { left: 73, right: 105, width: 14, rx: 7 };
+
 /**
- * The magnet mark drawn inline, so CSS can move its parts. Geometry is the
- * 192-unit mark from public/brand: a tile, a horseshoe, two pole tips, two eyes.
- * Decorative: the agent handle and the status text carry the meaning.
- * @param props - colour variant and optional state.
+ * The magnet mark drawn inline as a thick, turned slab. Geometry is the 192-unit mark from
+ * public/brand: a tile, a horseshoe, two pole tips, two eyes. Without a state, or idle, it is a
+ * plain static SVG; with one, useMarkPose moves it, morphs its eyes and shows the thinking dots
+ * or the blocked bang. Waiting and blocked also get a ring round the slab, a cue that does not
+ * depend on motion. Decorative: the agent handle and the status text carry the meaning.
+ * @param props - colour variant, optional state and seed key.
  * @returns the SVG element, class `agent-avatar`.
  */
-export function AgentMark({ variant, state }: AgentMarkProps) {
+export function AgentMark({ variant, state, seedKey }: AgentMarkProps) {
   const palette = MARK_PALETTES[variant];
-  const [seen, setSeen] = useState({ state, changed: false });
-  // A state that arrives with the mount (a row opened while the agent is already blocked) must not
-  // play its one-shot motion; only a change while the mark is on screen does.
-  if (seen.state !== state) setSeen({ state, changed: true });
+  const shown = state === undefined || state === 'idle' ? undefined : state;
+  const ref = useRef<SVGSVGElement>(null);
+  const instance = useId();
+  useMarkPose(ref, shown, seedKey ?? instance);
   return (
     <svg
+      ref={ref}
       className="agent-avatar agent-mark"
-      viewBox="0 0 192 192"
+      viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`}
       aria-hidden="true"
       focusable="false"
       data-variant={variant}
-      data-state={state === undefined || state === 'idle' ? undefined : state}
-      data-changed={seen.changed ? '' : undefined}
+      data-state={shown}
     >
-      <rect width="192" height="192" rx="44" fill={palette.tile} />
-      <MarkFace palette={palette} />
-      <MarkBadge state={state} />
+      <MarkBody palette={palette} live={shown !== undefined}>
+        {shown && RING_STATES.has(shown) && <MarkRing state={shown} />}
+      </MarkBody>
+      {shown && <StateMarks fill={EYE_FILL} />}
     </svg>
   );
 }
 
-/**
- * A badge in the top-right corner for the two states that ask something of the user, so they show
- * at 24 to 32 px and with reduced motion. Waiting is an amber dot; blocked is a red diamond with
- * an exclamation mark, so the two differ by shape as well as colour. Both have a white ring.
- */
-function MarkBadge({ state }: { state?: AgentMarkState }) {
-  if (state === 'waiting') return <WaitingBadge />;
-  return state === 'blocked' ? <BlockedBadge /> : null;
-}
-
-function WaitingBadge() {
+/** The moving body: the tile, then the face (raised layer and eyes) on top, then the ring. */
+function MarkBody(props: { palette: MarkPalette; live: boolean; children: ReactNode }) {
   return (
-    <circle
-      className="agent-mark-badge"
-      cx="156"
-      cy="36"
-      r="27"
-      fill={WAITING_FILL}
-      stroke={BADGE_RING}
-      strokeWidth="7"
-    />
-  );
-}
-
-function BlockedBadge() {
-  return (
-    <g className="agent-mark-badge">
-      <path
-        d="M156 6L186 36L156 66L126 36Z"
-        fill={BLOCKED_FILL}
-        stroke={BADGE_RING}
-        strokeWidth="7"
-        strokeLinejoin="round"
-      />
-      <rect x="152" y="24" width="8" height="19" rx="4" fill={BADGE_RING} />
-      <circle cx="156" cy="52" r="4.5" fill={BADGE_RING} />
+    <g data-layer="root" transform={REST.root}>
+      <Tile palette={props.palette} />
+      <g data-layer="face">
+        <RaisedStack palette={props.palette} />
+        <MarkEyes live={props.live} />
+      </g>
+      {props.children}
     </g>
   );
 }
 
-function MarkFace({ palette }: { palette: MarkPalette }) {
+/** The tile: its silhouette as one solid side in the side tint, the nearer face over it. */
+function Tile({ palette }: { palette: MarkPalette }) {
   return (
-    <g className="agent-mark-face">
+    <>
+      <path data-layer="side" d={REST.side} fill={sideTint(palette.tile)} />
+      <rect
+        data-layer="tile"
+        data-front="true"
+        width={MARK_SIZE}
+        height={MARK_SIZE}
+        rx={TILE_RX}
+        fill={palette.tile}
+        transform={REST.tile}
+      />
+    </>
+  );
+}
+
+function RaisedStack({ palette }: { palette: MarkPalette }) {
+  const last = REST.raised.length - 1;
+  return REST.raised.map((transform, i) => (
+    <g key={i} data-layer="raised" transform={transform}>
+      <RaisedCopy palette={palette} front={i === last} />
+    </g>
+  ));
+}
+
+/** One copy of the horseshoe and tips: the front one in the palette, the base in side tints. */
+function RaisedCopy({ palette, front }: { palette: MarkPalette; front: boolean }) {
+  const tag = front ? 'true' : undefined;
+  const tips = front ? palette.tips : sideTint(palette.tips);
+  return (
+    <>
       <path
-        d="M52 132V84a44 44 0 0 1 88 0v48"
+        data-front={tag}
+        d={ARCH.d}
         fill="none"
-        stroke={palette.arch}
-        strokeWidth="22"
+        stroke={front ? palette.arch : sideTint(palette.arch)}
+        strokeWidth={ARCH.width}
         strokeLinecap="butt"
       />
-      <rect x="41" y="122" width="22" height="20" rx="2" fill={palette.tips} />
-      <rect x="129" y="122" width="22" height="20" rx="2" fill={palette.tips} />
-      <g className="agent-mark-eyes">
-        <rect x="73" y="67" width="14" height="31" rx="7" fill={EYE_FILL} />
-        <rect x="105" y="67" width="14" height="31" rx="7" fill={EYE_FILL} />
+      <Tips fill={tips} front={tag} />
+    </>
+  );
+}
+
+function Tips({ fill, front }: { fill: string; front: 'true' | undefined }) {
+  return [TIPS.left, TIPS.right].map((x) => (
+    <rect
+      key={x}
+      data-front={front}
+      x={x}
+      y={TIPS.y}
+      width={TIPS.width}
+      height={TIPS.height}
+      rx={TIPS.rx}
+      fill={fill}
+    />
+  ));
+}
+
+/** The eyes: the pill, and on a live mark the other shapes it can morph into. */
+function MarkEyes({ live }: { live: boolean }) {
+  return [EYES.left, EYES.right].map((x, i) => {
+    const rect = REST.eyeRects[i];
+    return (
+      <g key={x} data-layer="eye" transform={REST.eyes[i]}>
+        <rect
+          data-front="true"
+          x={x}
+          y={rect?.y}
+          width={EYES.width}
+          height={rect?.height}
+          rx={EYES.rx}
+          fill={EYE_FILL}
+        />
+        {live && <EyeShapes left={x} fill={EYE_FILL} />}
       </g>
-    </g>
+    );
+  });
+}
+
+function MarkRing({ state }: { state: AgentMarkState }) {
+  return (
+    <path
+      className="agent-mark-ring"
+      data-ring={state}
+      d={REST_RING}
+      fill="none"
+      vectorEffect="non-scaling-stroke"
+    />
   );
 }

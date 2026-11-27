@@ -25,9 +25,9 @@ function fakeStream() {
 function setup(selectedId = 'a', scope = 'ann') {
   const fake = fakeStream();
   const view = renderHook(
-    (props: { selectedId: string }) =>
-      useRailState({ agents: [A, B], selectedId: props.selectedId, stream: fake.stream, scope }),
-    { initialProps: { selectedId } },
+    (props: { selectedId: string; inRoom?: boolean }) =>
+      useRailState({ agents: [A, B], ...props, stream: fake.stream, scope }),
+    { initialProps: { selectedId } as { selectedId: string; inRoom?: boolean } },
   );
   return { ...fake, ...view };
 }
@@ -207,6 +207,19 @@ describe('useRailState activity', () => {
     expect(result.current.activity).toEqual({});
   });
 
+  it('keeps blocked past the settle delay until that agent is selected', () => {
+    jest.useFakeTimers();
+    const { result, emit, rerender } = setup('a');
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    emit({ id: 'F', type: 'task.failed', payload: { taskId: 'T1' } });
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS);
+    });
+    expect(result.current.activity).toEqual({ b: 'blocked' });
+    rerender({ selectedId: 'b' });
+    expect(result.current.activity).toEqual({});
+  });
+
   it('keeps blocked on another agent past the settle time, and clears it on its next task', () => {
     jest.useFakeTimers();
     const { result, emit } = setup('a');
@@ -220,22 +233,43 @@ describe('useRailState activity', () => {
     expect(result.current.activity).toEqual({ b: 'thinking' });
   });
 
-  it('clears blocked of the open chat a few seconds after it shows there', () => {
+  it('keeps blocked on the already selected agent, with no timer, until it is selected again', () => {
     jest.useFakeTimers();
-    const { result, emit } = setup('b');
-    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    const { result, emit, rerender } = setup('a');
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'a', threadId: 'th' } });
     emit({ id: 'F', type: 'task.failed', payload: { taskId: 'T1' } });
-    expect(result.current.activity).toEqual({ b: 'blocked' });
     act(() => {
-      jest.advanceTimersByTime(SETTLE_MS);
+      jest.advanceTimersByTime(SETTLE_MS * 5);
     });
+    expect(result.current.activity).toEqual({ a: 'blocked' });
+    rerender({ selectedId: 'b' });
+    expect(result.current.activity).toEqual({ a: 'blocked' });
+    rerender({ selectedId: 'a' });
     expect(result.current.activity).toEqual({});
   });
 
-  it('forgets what agents were doing when the stream reconnects', () => {
+  it('drops blocked on dismissBlocked, and on returning from a room to the selected agent', () => {
+    const { result, emit, rerender } = setup('a');
+    const fail = (taskId: string): void => {
+      emit({ type: 'task.created', payload: { taskId, ownerAgentId: 'a', threadId: 'th' } });
+      emit({ id: `F${taskId}`, type: 'task.failed', payload: { taskId } });
+    };
+    fail('T1');
+    act(() => result.current.dismissBlocked('a'));
+    expect(result.current.activity).toEqual({});
+    rerender({ selectedId: 'a', inRoom: true });
+    fail('T2');
+    expect(result.current.activity).toEqual({ a: 'blocked' });
+    rerender({ selectedId: 'a', inRoom: false });
+    expect(result.current.activity).toEqual({});
+  });
+
+  it('forgets what agents were doing when the stream reconnects, but keeps blocked', () => {
     const { result, emit, reconnect } = setup('a');
     emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    emit({ type: 'task.created', payload: { taskId: 'T2', ownerAgentId: 'a', threadId: 'th' } });
+    emit({ id: 'F', type: 'task.failed', payload: { taskId: 'T2' } });
     reconnect();
-    expect(result.current.activity).toEqual({});
+    expect(result.current.activity).toEqual({ a: 'blocked' });
   });
 });

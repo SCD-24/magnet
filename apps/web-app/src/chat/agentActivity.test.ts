@@ -125,27 +125,31 @@ describe('agentActivityReducer', () => {
     expect(agentActivityReducer(state, ACTIVITY_RESET)).toBe(initialAgentActivity);
   });
 
-  it('keeps blocked through settle and reset until the next task or an ack', () => {
+  it('keeps blocked through settle and reset until the next task or its selection', () => {
     const failed = run(created('T1'), ev('task.failed', { taskId: 'T1' }));
     expect(activityStates(failed)).toEqual({ a: 'blocked' });
     const settled = agentActivityReducer(failed, ACTIVITY_SETTLE);
     expect(settled).toBe(failed);
     expect(activityStates(agentActivityReducer(failed, ACTIVITY_RESET))).toEqual({ a: 'blocked' });
     expect(activityStates(agentActivityReducer(failed, created('T2')))).toEqual({ a: 'thinking' });
-    const acked = agentActivityReducer(failed, { ack: 'a' });
-    expect(activityStates(acked)).toEqual({});
-    expect(agentActivityReducer(acked, { ack: 'a' })).toBe(acked);
+    expect(agentActivityReducer(failed, { selectedAgentId: 'b' })).toBe(failed);
+    const selected = agentActivityReducer(failed, { selectedAgentId: 'a' });
+    expect(activityStates(selected)).toEqual({});
+    expect(agentActivityReducer(selected, { selectedAgentId: 'a' })).toBe(selected);
+    expect(agentActivityReducer(selected, ACTIVITY_RESET)).toBe(initialAgentActivity);
   });
 
-  it('an ack leaves done and other agents alone', () => {
+  it('a selection leaves done and other agents alone', () => {
     const state = run(
       created('T1'),
       ev('task.completed', { taskId: 'T1' }),
       created('T2', 'b'),
       ev('task.failed', { taskId: 'T2' }),
     );
-    expect(agentActivityReducer(state, { ack: 'a' })).toBe(state);
-    expect(activityStates(agentActivityReducer(state, { ack: 'b' }))).toEqual({ a: 'done' });
+    expect(agentActivityReducer(state, { selectedAgentId: 'a' })).toBe(state);
+    expect(activityStates(agentActivityReducer(state, { selectedAgentId: 'b' }))).toEqual({
+      a: 'done',
+    });
     expect(activityStates(agentActivityReducer(state, ACTIVITY_SETTLE))).toEqual({ b: 'blocked' });
   });
 

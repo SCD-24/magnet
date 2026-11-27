@@ -6,6 +6,14 @@ import { ChatView } from './ChatView';
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
 
+const ROOM = {
+  id: 'R1',
+  title: 'Launch room',
+  lead_agent_id: null,
+  archived_at: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+};
+
 const MESSAGE: ThreadItem = {
   type: 'agent_message',
   id: 'M1',
@@ -37,6 +45,7 @@ function setup() {
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     postMessage: jest.fn(),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+    listRooms: jest.fn().mockResolvedValue({ rooms: [ROOM], nextPageToken: '' }),
   } as unknown as Api;
   const view = render(
     <ChatView
@@ -100,5 +109,55 @@ describe('ChatView working-for status', () => {
     setup();
     await act(async () => undefined);
     expect(screen.queryByText('View message')).toBeNull();
+  });
+});
+
+describe('ChatView blocked state', () => {
+  const failed = { id: 'E3', type: 'task.failed', payload: { taskId: 'T1' } } as ApiEvent;
+  const click = async (role: string, name: RegExp): Promise<void> => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole(role, { name }));
+    });
+  };
+  const boltMark = () =>
+    screen.getByRole('button', { name: /@bolt/ }).querySelector('svg.agent-avatar');
+
+  /** Opens @bolt's chat; `fail` then ends a task of theirs as failed. */
+  async function openBolt() {
+    const { emit } = setup();
+    await act(async () => undefined);
+    await click('button', /@bolt/);
+    return () => {
+      emit(created);
+      emit(failed);
+    };
+  }
+
+  it('stays on the open agent until its row is clicked again', async () => {
+    const fail = await openBolt();
+    fail();
+    expect(boltMark()).toHaveAttribute('data-state', 'blocked');
+    await click('button', /@bolt/);
+    expect(boltMark()).not.toHaveAttribute('data-state');
+  });
+
+  it('clears when the user returns from a room to that agent by its row', async () => {
+    const fail = await openBolt();
+    await click('button', /Launch room/);
+    fail();
+    expect(boltMark()).toHaveAttribute('data-state', 'blocked');
+    await click('button', /@bolt/);
+    expect(boltMark()).not.toHaveAttribute('data-state');
+  });
+
+  it('clears when the open agent is chosen in the quick switcher', async () => {
+    const fail = await openBolt();
+    fail();
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    });
+    expect(boltMark()).toHaveAttribute('data-state', 'blocked');
+    await click('option', /@\s*bolt/);
+    expect(boltMark()).not.toHaveAttribute('data-state');
   });
 });

@@ -18,6 +18,23 @@ export interface RailMenuArgs {
   lifecycle?: AgentLifecycle;
 }
 
+/**
+ * The selection as the rail and the quick switcher use it: picking an agent drops its `blocked`.
+ * @param selection - the selected agent and the select callback.
+ * @param dismiss - drops an agent's `blocked`.
+ * @returns the selection with the wrapped select.
+ */
+export function pickingSelection<T extends { select: (id: string) => void }>(
+  selection: T,
+  dismiss: (id: string) => void,
+): T {
+  const select = (id: string): void => {
+    dismiss(id);
+    selection.select(id);
+  };
+  return { ...selection, select };
+}
+
 /** Archive, Unarchive, Rename and Delete of the rail menu; the dialogs first close the phone drawer. */
 export function lifecycleHandlers(lifecycle: AgentLifecycle | undefined, drawer: RailDrawerState) {
   if (!lifecycle) return {};

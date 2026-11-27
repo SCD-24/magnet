@@ -120,19 +120,16 @@ function describedBy(agent: Agent, working?: WorkingStatus): string | undefined 
   return working || agent.status === 'archived' ? undefined : `rail-model-${agent.id}`;
 }
 
-/** The state in words for screen readers, part of the row's name: ', waiting for you'. */
-function StateText({ state }: { state?: AgentMarkState }) {
+/**
+ * The handle, the state in words for screen readers (', waiting for you'), so states otherwise
+ * shown by motion are readable without it, and the second line of a row.
+ */
+function RailItemText({ agent, working, state }: Pick<ItemProps, 'agent' | 'working' | 'state'>) {
   const text = markStateText(state);
-  return text ? <span className="visually-hidden">{', ' + text}</span> : null;
-}
-
-/** The row's text: the handle, the state in words for screen readers, then the second line. */
-function RailItemText(props: { agent: Agent; working?: WorkingStatus; state?: AgentMarkState }) {
-  const { agent, working, state } = props;
   return (
     <span className="rail-item-text">
       <span className="rail-item-name">{formatHandle(agent.handle)}</span>
-      <StateText state={state} />
+      {text && <span className="visually-hidden">{', ' + text}</span>}
       <RailSecondLine agent={agent} working={working} />
     </span>
   );

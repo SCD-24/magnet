@@ -16,11 +16,9 @@ import {
   ACTIVITY_SETTLE,
   SETTLE_MS,
   activityStates,
-  hasDone,
   agentActivityReducer,
   initialAgentActivity,
   type ActivityAction,
-  type AgentActivityState,
 } from './agentActivity';
 import type { AgentMarkState } from './AgentMark';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
@@ -38,6 +36,8 @@ export const AGENT_REPLY_EVENT = 'agent.reply';
 export interface RailStateOptions {
   agents: Agent[];
   selectedId: string;
+  /** True while a room is shown instead of the selected agent's chat. */
+  inRoom?: boolean;
   stream: StreamFactory;
   /** Whose preferences these are (the username); keys the localStorage entries. */
   scope: string;
@@ -49,12 +49,14 @@ export interface RailState {
   unreadIds: ReadonlySet<string>;
   /** Agents working for another agent right now, by agent id. */
   workingFor: Readonly<Record<string, WorkingFor>>;
-  /** What each busy agent is doing, by agent id: thinking, working, waiting, then done for a few seconds or blocked until its next task or until its chat has been open a few seconds. Idle agents are absent. */
+  /** What each busy agent is doing, by agent id: thinking, working, waiting, then done for a few seconds or blocked until selected or its next task. Idle agents are absent. */
   activity: Readonly<Record<string, AgentMarkState>>;
   hide: (id: string) => void;
   /** Shows a hidden agent in the rail again. */
   unhide: (id: string) => void;
   markRead: (id: string) => void;
+  /** Drops the agent's `blocked`, because the user selected it. */
+  dismissBlocked: (id: string) => void;
 }
 
 type IdSet = ReadonlySet<string>;
@@ -93,34 +95,26 @@ function usePersistedIds(kind: RailIdKind, scope: string): [IdSet, SetIds] {
   return [ids, setIds];
 }
 
-/** Drops `done` a few seconds after the latest one, so that row goes still. */
-function useSettle(state: AgentActivityState, feed: Dispatch<ActivityAction>): void {
-  const pending = hasDone(state);
+/** Drops `done` a few seconds after the latest task end, so those rows go still. */
+function useSettle(ended: object, feed: Dispatch<ActivityAction>): void {
   useEffect(() => {
-    if (!pending) return undefined;
+    if (!Object.values(ended).includes('done')) return undefined;
     const timer = window.setTimeout(() => feed(ACTIVITY_SETTLE), SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [pending, state.ended, feed]);
+  }, [ended, feed]);
 }
 
 /**
- * Clears `blocked` of the open chat's agent a few seconds after it shows there: the user has
- * opened that chat, so the failure was seen. Another agent's `blocked` stays on its row.
+ * The working-for and per-agent activity trackers, fed by one function. A change of the shown
+ * agent (empty while none is shown) drops that agent's `blocked`, as does `dismissBlocked`; one
+ * that fails while already shown keeps it.
  */
-function useAcknowledge(blocked: boolean, agentId: string, feed: Dispatch<ActivityAction>): void {
-  useEffect(() => {
-    if (!blocked) return undefined;
-    const timer = window.setTimeout(() => feed({ ack: agentId }), SETTLE_MS);
-    return () => window.clearTimeout(timer);
-  }, [blocked, agentId, feed]);
-}
-
-/** The working-for and per-agent activity trackers, fed by one function. */
-function useTracking(selectedId: string) {
+function useTracking(shownId: string) {
   const [work, feedWork] = useReducer(workReducer, initialWorkingFor);
   const [activity, feedActivity] = useReducer(agentActivityReducer, initialAgentActivity);
-  useSettle(activity, feedActivity);
-  useAcknowledge(activity.ended[selectedId] === 'blocked', selectedId, feedActivity);
+  useSettle(activity.ended, feedActivity);
+  const dismissBlocked = useCallback((id: string) => feedActivity({ selectedAgentId: id }), []);
+  useEffect(() => dismissBlocked(shownId), [shownId, dismissBlocked]);
   const feed = useCallback(
     (action: WorkAction) => {
       feedWork(action);
@@ -129,7 +123,7 @@ function useTracking(selectedId: string) {
     [feedWork, feedActivity],
   );
   const states = useMemo(() => activityStates(activity), [activity]);
-  return { feed, workingFor: work.active, activity: states };
+  return { feed, workingFor: work.active, activity: states, dismissBlocked };
 }
 
 function useRailStream(
@@ -167,14 +161,14 @@ function useRailStream(
  * from the same stream subscription; that
  * tracking is reset when the stream reports that events may have been missed.
  * @param opts - agents, selected id, stream factory and the storage scope.
- * @returns the hidden and unread id sets, the working-for map and the hide / unhide / mark-read actions.
+ * @returns the hidden and unread id sets, the working-for and activity maps and the rail actions.
  */
 export function useRailState(opts: RailStateOptions): RailState {
   const { scope, selectedId } = opts;
   const [hiddenIds, setHidden] = usePersistedIds('hidden', scope);
   const [unreadIds, setUnread] = usePersistedIds('unread', scope);
-  const tracking = useTracking(selectedId);
-  useRailStream(opts, setUnread, tracking.feed);
+  const { feed, ...tracked } = useTracking(opts.inRoom ? '' : selectedId);
+  useRailStream(opts, setUnread, feed);
   useEffect(() => setUnread((prev) => withoutId(prev, selectedId)), [selectedId, setUnread]);
   const hide = useCallback((id: string) => setHidden((prev) => withId(prev, id)), [setHidden]);
   const unhide = useCallback((id: string) => setHidden((prev) => withoutId(prev, id)), [setHidden]);
@@ -185,8 +179,7 @@ export function useRailState(opts: RailStateOptions): RailState {
   return {
     hiddenIds,
     unreadIds,
-    workingFor: tracking.workingFor,
-    activity: tracking.activity,
+    ...tracked,
     hide,
     unhide,
     markRead,

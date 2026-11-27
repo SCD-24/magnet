@@ -1,105 +1,26 @@
 /*
- * Motion for the inline agent mark (AgentMark.tsx). Units are the mark's own
- * 192-unit box, so one number reads the same at 24 and 56 px.
- * Every animation sits inside the no-preference query: with reduced motion the
- * mark is the still image, whatever its state. A test enforces that.
- * Waiting and blocked also draw a badge dot (AgentMark.tsx), which is not motion.
- * The one-shot states (blocked, done) play only when the state changes while the
- * mark is on screen (data-changed), never when a row mounts already in that state.
- * Only the face (horseshoe, tips, eyes) moves; the tile stays put. The svg
- * root clips at its edge, and no keyframe moves the face more than 10 units.
+ * The ring of a waiting or blocked mark (AgentMark.tsx): the cue that does not depend on motion,
+ * so it sits outside any reduced-motion query. The stroke does not scale with the mark, so it is
+ * 2px at 24 and at 72 px. The ring follows the slab at a fixed gap (avatar/ring.ts), so it reaches
+ * a few px past the svg (avatar/slab.test.ts bounds it).
+ * Both colours are at least 3:1 against the rail surface in light and dark (AgentMark.test.tsx).
+ * The mark's motion is not CSS: avatar/useMarkPose.ts writes it.
+ * A still mark stays inside its box; a moving one may spill a few px past it (avatar/slab.ts),
+ * so the svg does not clip.
  */
-.agent-mark-face,
-.agent-mark-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
+.agent-mark {
+  overflow: visible;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  /* thinking: the eyes blink, with a long pause between blinks. */
-  .agent-mark[data-state='thinking'] .agent-mark-eyes {
-    animation: agent-mark-blink 3.6s ease-in-out infinite;
-  }
+.agent-mark-ring {
+  fill: none;
+  stroke-width: 2px;
+}
 
-  /* working: the face bobs a few units. */
-  .agent-mark[data-state='working'] .agent-mark-face {
-    animation: agent-mark-bob 0.9s ease-in-out infinite;
-  }
+.agent-mark-ring[data-ring='waiting'] {
+  stroke: var(--color-warning);
+}
 
-  /* waiting: the eyes fade slowly down and back. Opacity never goes below 0.4. */
-  .agent-mark[data-state='waiting'] .agent-mark-eyes {
-    animation: agent-mark-pulse 2.4s ease-in-out infinite;
-  }
-
-  /* blocked: one short shake, then still (the badge dot stays). */
-  .agent-mark[data-state='blocked'][data-changed] .agent-mark-face {
-    animation: agent-mark-shake 0.45s ease-in-out 1;
-  }
-
-  /* done: one hop, then still. */
-  .agent-mark[data-state='done'][data-changed] .agent-mark-face {
-    animation: agent-mark-hop 0.7s ease-out 1;
-  }
-
-  @keyframes agent-mark-blink {
-    0%,
-    90%,
-    100% {
-      transform: scaleY(1);
-    }
-    95% {
-      transform: scaleY(0.1);
-    }
-  }
-
-  @keyframes agent-mark-bob {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-5px);
-    }
-  }
-
-  @keyframes agent-mark-pulse {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.4;
-    }
-  }
-
-  @keyframes agent-mark-shake {
-    0%,
-    100% {
-      transform: translateX(0);
-    }
-    20%,
-    60% {
-      transform: translateX(-6px);
-    }
-    40%,
-    80% {
-      transform: translateX(6px);
-    }
-  }
-
-  @keyframes agent-mark-hop {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    40% {
-      transform: translateY(-10px);
-    }
-    70% {
-      transform: translateY(0);
-    }
-    85% {
-      transform: translateY(-3px);
-    }
-  }
+.agent-mark-ring[data-ring='blocked'] {
+  stroke: var(--color-destructive);
 }

@@ -17,7 +17,7 @@ const TYPE_QUESTION_EXPIRED = 'question.expired';
 const QUESTION_KEY = 'question:';
 /** Finished tasks remembered so a task.created that arrives after its own end adds nothing. */
 const MAX_ENDED = 100;
-/** How long `done` stays on a rail row before it goes still. `blocked` stays until the agent's next activity or the user opens its chat. */
+/** How long `done` stays on a rail row before it goes still. `blocked` stays until the agent's next task or the user selects it. */
 export const SETTLE_MS = 4000;
 
 /** What one running task is doing. */
@@ -29,7 +29,10 @@ export interface AgentActivityState {
   running: Record<string, { agentId: string; phase: TaskPhase }>;
   /** Owner agent of each task seen, by task id, for events that do not name the agent. */
   owners: Record<string, string>;
-  /** Agents whose latest task ended: `done` until `settle`, `blocked` until their next task or an ack. */
+  /**
+   * Agents whose latest task just ended, until the next task of theirs; `done` also drops on
+   * `settle`, `blocked` when the agent is selected (and survives a reset).
+   */
   ended: Record<string, 'done' | 'blocked'>;
   /** Recently ended task ids. */
   closed: string[];
@@ -43,16 +46,16 @@ export const initialAgentActivity: AgentActivityState = {
   closed: [],
 };
 
-/** Action that forgets everything, because stream events may have been missed. */
+/** Action that forgets what was running, because stream events may have been missed; `blocked` stays. */
 export const ACTIVITY_RESET = 'reset' as const;
 /** Action that drops `done`, so those rows go still. `blocked` stays. */
 export const ACTIVITY_SETTLE = 'settle';
-/** Action that drops one agent's `blocked`, because the user opened its chat. */
-export interface ActivityAck {
-  ack: string;
+/** Action saying the user selected an agent, which drops its `blocked`. */
+export interface ActivitySelect {
+  selectedAgentId: string;
 }
 export type ActivityAction =
-  ThreadItem | ActivityAck | typeof ACTIVITY_RESET | typeof ACTIVITY_SETTLE;
+  ThreadItem | ActivitySelect | typeof ACTIVITY_RESET | typeof ACTIVITY_SETTLE;
 
 type Payload = Record<string, unknown>;
 
@@ -156,19 +159,14 @@ function onlyBlocked(ended: AgentActivityState['ended']): AgentActivityState['en
 }
 
 function settle(state: AgentActivityState): AgentActivityState {
-  const hasDone = Object.values(state.ended).includes('done');
-  return hasDone ? { ...state, ended: onlyBlocked(state.ended) } : state;
-}
-
-function acknowledge(state: AgentActivityState, agentId: string): AgentActivityState {
-  return state.ended[agentId] === 'blocked'
-    ? { ...state, ended: without(state.ended, agentId) }
+  return Object.values(state.ended).includes('done')
+    ? { ...state, ended: onlyBlocked(state.ended) }
     : state;
 }
 
-/** Whether a settle would change anything, so the hook only arms a timer for `done`. */
-export function hasDone(state: AgentActivityState): boolean {
-  return Object.values(state.ended).includes('done');
+function dismissBlocked(state: AgentActivityState, agentId: string): AgentActivityState {
+  if (state.ended[agentId] !== 'blocked') return state;
+  return { ...state, ended: without(state.ended, agentId) };
 }
 
 const OUTCOMES = new Map<string, 'done' | 'blocked' | undefined>([
@@ -206,12 +204,13 @@ function onEvent(state: AgentActivityState, event: ApiEvent) {
 /**
  * Folds one stream item into the per-agent activity tracker. A task starts as `thinking`, is
  * `working` while a tool runs, `waiting` while an approval or question is open, and ends as
- * `done` (task.completed, fades after SETTLE_MS) or `blocked` (task.failed, stays until the
- * agent's next activity or an ack); a cancel ends it quietly. Agent messages
+ * `done` (task.completed, fades after SETTLE_MS) or `blocked` (task.failed); a cancel ends it
+ * quietly. `blocked` stays, also through a reset, until the agent is selected or starts another
+ * task. Agent messages
  * change nothing. A task seen only through a later event (the page opened mid-task) is tracked
  * from that event on.
  * @param state - current tracker state.
- * @param action - a stream item, ACTIVITY_RESET, ACTIVITY_SETTLE or an ack of one agent.
+ * @param action - a stream item, an ActivitySelect, or ACTIVITY_RESET / ACTIVITY_SETTLE.
  * @returns the next state (the same object when nothing changed).
  */
 export function agentActivityReducer(
@@ -226,7 +225,7 @@ export function agentActivityReducer(
       : { ...initialAgentActivity, ended: blocked };
   }
   if (action === ACTIVITY_SETTLE) return settle(state);
-  if (typeof action === 'object' && 'ack' in action) return acknowledge(state, action.ack);
+  if ('selectedAgentId' in action) return dismissBlocked(state, action.selectedAgentId);
   if (isAgentMessageItem(action) || action.type === 'agent_message') return state;
   return onEvent(state, action);
 }
@@ -236,7 +235,7 @@ const PRIORITY: readonly TaskPhase[] = ['thinking', 'working', 'waiting'];
 /**
  * The mark state of every agent that is doing something, by agent id; idle agents are absent.
  * Waiting beats working beats thinking when an agent runs several tasks; an agent that just
- * finished shows `done` until the tracker settles, or `blocked` until acknowledged or its next task.
+ * finished shows `done` until the tracker settles, or `blocked` until it is selected or its next task.
  * @param state - tracker state.
  * @returns state per agent id.
  */

@@ -124,4 +124,50 @@ describe('AgentHeader', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(screen.getByRole('heading', { name: '@bolt' })).toBeInTheDocument();
   });
+
+  it('announces a waiting agent the header switches to, but not a blocked one', () => {
+    const atlas: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+    const props = { open: false, onToggle: jest.fn() };
+    const { rerender } = render(<AgentHeader {...props} agent={BOLT} />);
+    rerender(<AgentHeader {...props} agent={atlas} state="waiting" />);
+    expect(screen.getByRole('status')).toHaveTextContent('@atlas is waiting for you.');
+    rerender(<AgentHeader {...props} agent={BOLT} state="blocked" />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    rerender(<AgentHeader {...props} agent={BOLT} />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('stays silent when returning to an agent that failed while open', () => {
+    const atlas: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+    const props = { open: false, onToggle: jest.fn() };
+    const { rerender } = render(<AgentHeader {...props} agent={BOLT} state="working" />);
+    rerender(<AgentHeader {...props} agent={BOLT} state="blocked" />);
+    expect(screen.getByRole('status')).toHaveTextContent('@bolt failed.');
+    rerender(<AgentHeader {...props} agent={atlas} />);
+    rerender(<AgentHeader {...props} agent={BOLT} state="blocked" />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('announces nothing for an idle agent the header switches to', () => {
+    const atlas: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+    const props = { open: false, onToggle: jest.fn() };
+    const { rerender } = render(<AgentHeader {...props} agent={BOLT} state="waiting" />);
+    expect(screen.getByRole('status')).toHaveTextContent('@bolt is waiting for you.');
+    rerender(<AgentHeader {...props} agent={atlas} state="idle" />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('says one sentence when the agent and the state change in the same render', () => {
+    const atlas: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
+    const props = { open: false, onToggle: jest.fn() };
+    const { rerender } = render(<AgentHeader {...props} agent={BOLT} state="working" />);
+    rerender(<AgentHeader {...props} agent={atlas} state="waiting" />);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('@atlas is waiting for you.');
+  });
+
+  it('does not announce a blocked state the header mounts with', () => {
+    render(<AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} state="blocked" />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
 });

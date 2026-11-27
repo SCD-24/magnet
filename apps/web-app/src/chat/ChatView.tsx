@@ -22,7 +22,7 @@ import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDraw
 import { loadIds } from './railPrefs';
 import { useRailState } from './useRailState';
 import { useRailSectionWiring } from './railSectionViews';
-import { railActions } from './railActions';
+import { pickingSelection, railActions } from './railActions';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
@@ -86,6 +86,7 @@ export interface ChatViewProps extends PanelConnections {
 
 interface SelectionControl {
   agent: Agent;
+  roomId?: string;
   select: (id: string) => void;
 }
 
@@ -94,13 +95,15 @@ interface RailControls {
   drawer: RailDrawerState;
 }
 
-/** Hidden and unread state of the rail, with the rules that unhide an opened agent. */
-function useRailPrefs(props: ChatViewProps, selectedId: string) {
-  const { agents, stream, storageScope = DEFAULT_SCOPE } = props;
-  const rail = useRailState({ agents, selectedId, stream, scope: storageScope });
+/** Hidden and unread state of the rail, with its unhide rules and the selection it picks with. */
+function useRailPrefs(props: ChatViewProps, selection: SelectionControl) {
+  const { agents, stream, storageScope: scope = DEFAULT_SCOPE } = props;
+  const selectedId = selection.agent.id;
+  const inRoom = selection.roomId !== undefined;
+  const rail = useRailState({ agents, selectedId, inRoom, stream, scope });
   useUnhideOpened(props.openAgent, rail.unhide);
   usePruneArchivedHidden(props.archivedAgents, rail.hiddenIds, rail.unhide);
-  return rail;
+  return { ...rail, picking: pickingSelection(selection, rail.dismissBlocked) };
 }
 
 /** Visible rail agents plus the context-menu props for the rail. */
@@ -111,7 +114,7 @@ function useRailMenu(
   lifecycle?: AgentLifecycle,
 ) {
   const { agents, storageScope = DEFAULT_SCOPE } = props;
-  const rail = useRailPrefs(props, selection.agent.id);
+  const rail = useRailPrefs(props, selection);
   const { visible, ...grouping } = useRailSectionWiring(
     storageScope,
     props,
@@ -126,7 +129,7 @@ function useRailMenu(
     working: workingStatuses(rail.workingFor, agents),
     activity: rail.activity,
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),
-    ...railActions({ ...selection, visible, rail, lifecycle }, controls),
+    ...railActions({ ...rail.picking, visible, rail, lifecycle }, controls),
   };
 }
 
@@ -191,14 +194,15 @@ function useRailLayout(
     ...menu
   } = useRailMenu(props, selection, controls, lifecycle);
   const { working, activity } = menu;
-  const jump = useQuickSwitcherControl({ props, selection, rooms, rail, working, drawer });
+  const { picking } = rail;
+  const jump = useQuickSwitcherControl({ props, selection: picking, rooms, rail, working, drawer });
   return {
     working,
     activity,
     sectionDialog,
     unreadIds: menu.unreadIds,
     switcher: jump.node,
-    rail: railNode({ props, selection, rooms, drawer, menu, jump }),
+    rail: railNode({ props, selection: picking, rooms, drawer, menu, jump }),
   };
 }
 

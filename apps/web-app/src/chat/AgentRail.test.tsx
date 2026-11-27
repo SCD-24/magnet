@@ -224,10 +224,20 @@ describe('AgentRail avatar state', () => {
     expect(row.querySelector('svg.agent-avatar')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('adds no text for an idle row', () => {
-    render(<AgentRail agents={[PINNED]} selectedId="1" onSelect={() => undefined} activity={{}} />);
-    expect(
-      screen.getByRole('button', { name: '@bolt' }).querySelector('.visually-hidden'),
-    ).toBeNull();
-  });
+  it.each<Record<string, 'idle'>>([{}, { '1': 'idle' }])(
+    'adds no text for an idle row (%o)',
+    (activity) => {
+      render(
+        <AgentRail
+          agents={[PINNED]}
+          selectedId="1"
+          onSelect={() => undefined}
+          activity={activity}
+        />,
+      );
+      const row = screen.getByRole('button', { name: '@bolt' });
+      expect(row).toHaveAccessibleName('@bolt');
+      expect(row.querySelector('.visually-hidden')).toBeNull();
+    },
+  );
 });
