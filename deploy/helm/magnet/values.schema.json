@@ -208,7 +208,19 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "externalAddress": { "type": "string" }
+        "externalAddress": { "type": "string" },
+        "server": {
+          "type": "object",
+          "properties": {
+            "tls": {
+              "type": "object",
+              "properties": {
+                "internode": { "$ref": "#/definitions/temporalServerTls" },
+                "frontend": { "$ref": "#/definitions/temporalServerTls" }
+              }
+            }
+          }
+        }
       }
     },
     "keycloak": {
@@ -242,6 +254,16 @@
         "tag": { "type": "string" },
         "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
         "pullPolicy": { "enum": ["", "Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "temporalServerTls": {
+      "description": "One block of temporal.server.tls.* (Temporal subchart 1.8.0). Other subchart keys stay allowed; the ones the chart reads are typed (#946).",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "secretName": { "type": "string", "minLength": 1 },
+        "serverName": { "type": "string", "minLength": 1 },
+        "requireClientAuth": { "type": "boolean" }
       }
     },
     "secretRef": {
