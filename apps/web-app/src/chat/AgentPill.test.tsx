@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { AgentOpenerProvider, parseAgentHref, type AgentOpener } from '../agentOpener';
+import {
+  AgentOpenerProvider,
+  CurrentAgentProvider,
+  parseAgentHref,
+  type AgentOpener,
+} from '../agentOpener';
 import { Markdown } from './Markdown';
 
 const DEV = '01XXXXXXXXXXXXXXXXXXXXXX12';
@@ -91,6 +96,36 @@ describe('AgentPill in a reply', () => {
     const { container } = renderWith('![pic](magnet://agent/' + DEV + ')');
     expect(screen.queryByRole('button')).toBeNull();
     expect(container.querySelector('img')).toBeNull();
+  });
+});
+
+describe('AgentPill in its own agent’s chat', () => {
+  function inChatOf(currentId: string, text: string) {
+    const opener: AgentOpener = {
+      agents: [{ id: DEV, handle: '@dev-mag' }],
+      archivedAgents: [{ id: OLD, handle: 'retired' }],
+      open: jest.fn(),
+    };
+    return render(
+      <AgentOpenerProvider value={opener}>
+        <CurrentAgentProvider value={currentId}>
+          <Markdown text={text} />
+        </CurrentAgentProvider>
+      </AgentOpenerProvider>,
+    );
+  }
+
+  it('marks only the pill of the open chat as current, and keeps it a button', () => {
+    inChatOf(DEV, 'See ' + link(DEV) + ' and ' + link(OLD));
+    const own = screen.getByRole('button', { name: 'Open chat with @dev-mag' });
+    expect(own).toHaveAttribute('aria-current', 'true');
+    const other = screen.getByRole('button', { name: 'Open chat with @retired (archived)' });
+    expect(other).not.toHaveAttribute('aria-current');
+  });
+
+  it('marks nothing outside an agent chat', () => {
+    renderWith('See ' + link(DEV));
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-current');
   });
 });
 

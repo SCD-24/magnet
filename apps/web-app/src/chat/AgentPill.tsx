@@ -1,4 +1,4 @@
-import { useAgentOpener } from '../agentOpener';
+import { useAgentOpener, useCurrentAgentId } from '../agentOpener';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 
@@ -7,17 +7,17 @@ const UNKNOWN_AGENT = 'an agent';
 
 /**
  * A link to another agent inside a reply: avatar and current handle, opening that agent's chat.
- * The link text the agent wrote is never shown. An id that is not one of the user's agents, or an
+ * A pill to the agent whose chat is open is marked aria-current, as in the rail. The link text the
+ * agent wrote is never shown. An id that is not one of the user's agents, or an
  * agent list that has not loaded, renders as plain text and reveals nothing.
  * @param props - the agent id from the link.
  * @returns the pill, or plain text.
  */
 export function AgentPill({ agentId }: { agentId: string }) {
   const opener = useAgentOpener();
+  const currentId = useCurrentAgentId();
   const active = opener?.agents.find((agent) => agent.id === agentId);
-  const archived = active
-    ? undefined
-    : opener?.archivedAgents.find((agent) => agent.id === agentId);
+  const archived = active ? undefined : opener?.archivedAgents.find((a) => a.id === agentId);
   const agent = active ?? archived;
   if (!opener || !agent) return <>{UNKNOWN_AGENT}</>;
   const handle = formatHandle(agent.handle);
@@ -28,6 +28,7 @@ export function AgentPill({ agentId }: { agentId: string }) {
       className="agent-pill"
       title={handle}
       aria-label={name}
+      aria-current={agentId === currentId ? 'true' : undefined}
       onClick={() => opener.open(agent.id)}
     >
       <AgentAvatar agent={agent} />

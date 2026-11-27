@@ -1,6 +1,7 @@
 import type { Room } from '@magnet/api-contract';
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
+import { CurrentAgentProvider } from '../agentOpener';
 import type { StepUpState } from '../auth';
 import type { ModelSectionProps } from '../settings/ModelSection';
 import type { StreamFactory } from '../stream';
@@ -277,13 +278,15 @@ function AgentSlot(props: MainSlotProps) {
       onOpenAgentChat={openAgentChat}
       onNewChat={hasMessages ? selection.newChat : undefined}
     >
-      <Conversation
-        key={key}
-        {...props}
-        {...selected}
-        onOpenAgentChat={openAgentChat}
-        onHasMessages={setHasMessages}
-      />
+      <CurrentAgentProvider value={agent.id}>
+        <Conversation
+          key={key}
+          {...props}
+          {...selected}
+          onOpenAgentChat={openAgentChat}
+          onHasMessages={setHasMessages}
+        />
+      </CurrentAgentProvider>
     </ChatMain>
   );
 }
