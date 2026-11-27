@@ -662,7 +662,7 @@ for one release. The overlays in the repo set all three; **your own overlay or v
    <sha>@<digest>` into `images-values.yaml`; the overlays default to `repository: ghcr.io/scd-24/magnet-temporal-server`,
    `tag: 0.0.0-dev`. If you do not deploy through `deploy.yml`, build it
    (`docker build -f deploy/docker/temporal-server.Dockerfile .` from the repository root), push it, and set
-   `temporal.server.image.repository` and `tag`. Whether `0.0.0-dev` matches how self-host images are published is still open (#1025): set a tag you pushed.
+   `temporal.server.image.repository` and `tag`. `0.0.0-dev` is only a placeholder: `deploy.yml` pushes `<repository>:<sha>` and no workflow publishes a `0.0.0-dev` tag, so a self-host install must set the tag it pushed. The render now refuses an empty tag and a repository without a registry (the subchart ignores `global.imageTag` and `global.imageRegistry`), but it cannot tell whether the tag exists in your registry (#1025).
 2. **Each of the four clients' `tls.crt` needs exactly one URI SAN `spiffe://<trust domain>/<svc>`**: `agent-runtime`,
    `agent-worker`, `task-scheduler`, `policy-guard` in Vault `magnet/<svc>/tls`. A client without it is denied, its
    workflows stall, and no pod crash-loops, so a rollout check does not notice. #1026 checks it for you: a

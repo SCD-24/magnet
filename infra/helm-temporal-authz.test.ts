@@ -184,6 +184,21 @@ describe('Temporal authorizer values (#946)', () => {
           /got "temporalio\/server" for history/,
         ],
         [
+          'a Magnet image repository without a registry (the subchart ignores global.imageRegistry)',
+          ['--set', 'temporal.server.image.repository=magnet-temporal-server'],
+          /registry-qualified[^]*got "magnet-temporal-server" for frontend/,
+        ],
+        [
+          'an owner/name repository whose registry host was dropped (a Docker Hub name)',
+          ['--set', 'temporal.server.image.repository=scd-24/magnet-temporal-server'],
+          /registry-qualified[^]*got "scd-24\/magnet-temporal-server" for frontend/,
+        ],
+        [
+          'an empty tag (the subchart ignores global.imageTag)',
+          ['--set', 'temporal.server.image.tag='],
+          /needs temporal\.server\.image\.tag[^]*invalid image reference/,
+        ],
+        [
           'internal-frontend off',
           ['--set', 'temporal.server.internal-frontend.enabled=false'],
           /internal-frontend\.enabled=true/,

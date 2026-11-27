@@ -24,7 +24,7 @@ temporal:
   server:
     replicaCount: 2
     # Magnet Temporal server (#946): SPIFFE claim mapper and per-identity allow-list on the public frontend.
-    # deploy.yml sets the tag to the commit sha (images-values.yaml); 0.0.0-dev is the chart's dev appVersion.
+    # deploy.yml pushes only <repository>:<sha> and sets the tag through images-values.yaml; 0.0.0-dev is a placeholder that no workflow publishes, so self-host must set the tag it pushed (#1025).
     image:
       repository: 'ghcr.io/scd-24/magnet-temporal-server'
       tag: '0.0.0-dev'

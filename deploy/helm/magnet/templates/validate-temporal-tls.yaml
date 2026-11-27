@@ -38,6 +38,14 @@ magnet.env; this file checks the in-cluster Temporal server side against it.
 {{- if ne (base (toString (default "" $img.repository))) "magnet-temporal-server" }}
 {{- fail (printf "temporalTls.enabled=true needs the Magnet Temporal server image on every Temporal service (temporal.server.image.repository, or temporal.server.%s.image.repository, ending in magnet-temporal-server, built from infra/temporal-server), got %q for %s: the stock image has no claim mapper or authorizer, so every certificate that chains to the frontend CA is a full Temporal client (#946)." $component (toString (default "" $img.repository)) $component) }}
 {{- end }}
+{{- /* The subchart renders <repository>:<tag> and ignores global.imageTag and global.imageRegistry: an empty tag renders "image: <repo>:" and a bare name pulls from Docker Hub (#1025). */ -}}
+{{- /* As Docker does: the first path part is a registry only if it has a "." or ":" or is "localhost"; "scd-24/magnet-temporal-server" is a Docker Hub name. */ -}}
+{{- if not (regexMatch "^([^/]*[.:][^/]*|localhost)/" (toString (default "" $img.repository))) }}
+{{- fail (printf "temporalTls.enabled=true needs a registry-qualified Magnet Temporal server image repository, starting with a registry host (a name containing a dot or a colon, or localhost), for example ghcr.io/<owner>/magnet-temporal-server, got %q for %s: the subchart ignores global.imageRegistry, so a bare name would be pulled from Docker Hub (#1025)." (toString (default "" $img.repository)) $component) }}
+{{- end }}
+{{- if eq (trim (toString (default "" $img.tag))) "" }}
+{{- fail (printf "temporalTls.enabled=true needs temporal.server.image.tag (or temporal.server.%s.image.tag) for the Magnet Temporal server image on %s: the subchart ignores global.imageTag, so an empty tag renders an invalid image reference (#1025)." $component $component) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if not (dig "server" "internal-frontend" "enabled" false .Values.temporal) }}
