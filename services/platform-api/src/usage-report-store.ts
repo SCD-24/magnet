@@ -13,10 +13,22 @@ const REPORT_ROLE_SQL = 'SET LOCAL ROLE platform_api_usage_report';
 const TIMEOUT_SQL = "SET LOCAL statement_timeout = '5s'";
 
 /**
- * One row for today's UTC day, unless any row started in the last 20 hours (two sends an hour
- * apart across midnight). The unique `day` makes the claim atomic across replicas and restarts.
+ * Serialises every claim, across replicas, for the length of the claim transaction. Under READ
+ * COMMITTED the unique `day` alone cannot stop two claims that straddle UTC midnight: they insert
+ * different days, so neither conflicts, and neither sees the other's uncommitted row in the
+ * 20-hour check. With this lock first, the INSERT below takes its snapshot only after the earlier
+ * claim has committed, so it sees that row. Released at COMMIT or ROLLBACK; it never spans the POST.
  */
-const CLAIM_SQL = `INSERT INTO runtime.usage_report_log (day, outcome)
+export const CLAIM_LOCK_SQL =
+  "SELECT pg_advisory_xact_lock(hashtextextended('magnet.usage_report.claim', 0))";
+
+/**
+ * One row for the UTC day (today, in production), unless any row started in the last 20 hours (two
+ * sends an hour apart across midnight). The unique `day` makes the claim atomic across replicas and
+ * restarts; {@link CLAIM_LOCK_SQL} makes the 20-hour check see a claim that is committing at the
+ * same time.
+ */
+export const CLAIM_SQL = `INSERT INTO runtime.usage_report_log (day, outcome)
   SELECT (now() AT TIME ZONE 'UTC')::date, 'pending'
   WHERE NOT EXISTS (
     SELECT 1 FROM runtime.usage_report_log WHERE started_at > now() - interval '20 hours')
@@ -72,7 +84,10 @@ async function asReportRole<T>(
  * @returns the id of the new row, or undefined when the day is already claimed.
  */
 export async function claimUsageReportDay(pool: pg.Pool): Promise<number | undefined> {
-  const { rows } = await asReportRole(pool, (c) => c.query<{ id: string }>(CLAIM_SQL));
+  const { rows } = await asReportRole(pool, async (c) => {
+    await c.query(CLAIM_LOCK_SQL);
+    return c.query<{ id: string }>(CLAIM_SQL);
+  });
   const id = rows[0]?.id;
   return id === undefined ? undefined : Number(id);
 }

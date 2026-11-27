@@ -232,6 +232,17 @@ describe('usageReportTick', () => {
     expect(update?.params).toEqual([7, 'ok', null, 204, 'heartbeat.example.test', 12, 10, 7]);
   });
 
+  it('takes the claim advisory lock first in the claim transaction, before the claim INSERT', async () => {
+    const f = fakePool();
+    await usageReportTick(options(f.pool));
+    const sqls = f.log.map((l) => l.sql);
+    const lock = sqls.findIndex((s) => s.includes('pg_advisory_xact_lock'));
+    const claim = sqls.findIndex((s) => s.includes('INSERT INTO runtime.usage_report_log'));
+    expect(lock).toBeGreaterThan(sqls.indexOf('BEGIN'));
+    expect(lock).toBeLessThan(claim);
+    expect(sqls.filter((s) => s.includes('pg_advisory_xact_lock'))).toHaveLength(1);
+  });
+
   it('claims after the gate and before the counts, and sends nothing for a day another pod owns', async () => {
     const f = fakePool({ claim: 'none' });
     const o = options(f.pool);
