@@ -96,6 +96,12 @@ dbBootstrap:
 
 secrets:
   vaultAddr: https://vault:8210
+  # Optional CA for a Vault whose certificate is signed by a private CA (#819). Name of an existing ConfigMap in the
+  # release namespace holding a PEM file of CA certificates (never a key) under vaultCaKey; '' = off (public roots).
+  # The chart mounts it read-only in model-gateway, oauth-broker and egress-proxy and points them at it
+  # (VAULT_CACERT, and NODE_EXTRA_CA_CERTS for Node's model-gateway).
+  vaultCaConfigMap: ''
+  vaultCaKey: ca.crt
   clusterSecretStore: vault-backend
   refreshInterval: 1h
 

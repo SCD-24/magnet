@@ -44,6 +44,8 @@ dbBootstrap:
   rolesPath: 'magnet/postgres/roles'
 secrets:
   vaultAddr: 'https://vault:8210'
+  vaultCaConfigMap: ''
+  vaultCaKey: 'ca.crt'
   clusterSecretStore: 'vault-backend'
   refreshInterval: '1h'
 vaultPolicies:

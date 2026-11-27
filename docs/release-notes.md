@@ -3,13 +3,21 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Helm refuses an http:// Vault in production and can trust a private-CA Vault (#819)
+
+**Who:** Helm installs with `NODE_ENV=production` services (the SaaS and self-host overlays). If `secrets.vaultAddr` is already `https://` and your Vault certificate chains to a CA the pods trust, nothing changes. The SaaS deploy workflow's `--set secrets.vaultAddr=...` keeps working.
+
+- The render now fails when `secrets.vaultAddr`, or the `VAULT_ADDR` of model-gateway, oauth-broker or egress-proxy, is not `https://` while any enabled service has `NODE_ENV=production`. Set an `https://` address. Without `NODE_ENV=production` (the kind smoke overlay) `http://` still renders.
+- New optional `secrets.vaultCaConfigMap` (an existing ConfigMap with a PEM CA) and `secrets.vaultCaKey` (default `ca.crt`): mounted at `/var/run/magnet/vault-ca/ca.pem` in those three services, with `VAULT_CACERT` (egress-proxy, oauth-broker) and `NODE_EXTRA_CA_CERTS` (model-gateway; this CA is then trusted for all of that process's outbound calls). Off by default. See the chart README, "Vault address and CA".
+- Verified with `helm template` (Helm 3.16.4) on a copy of the chart without its subcharts; **not applied to a cluster and not run against a real Vault.**
+
 ## Helm defaults for Vault point at the TLS port 8210, not plain 8200 (#819)
 
 **Who:** Helm installs that rely on the chart's default Vault address. If you already set `secrets.vaultAddr` (the SaaS deploy workflow does, with `--set secrets.vaultAddr=...`), nothing changes for you.
 
 - `secrets.vaultAddr` and the `VAULT_ADDR` of model-gateway, egress-proxy and oauth-broker now default to `https://vault:8210` (were `http://vault:8200`). The chart substitutes `secrets.vaultAddr` for that default `VAULT_ADDR`, as before. `deploy/services.yaml` is the source; `values.yaml` is regenerated from it.
-- The default host `vault` is a placeholder, not a Vault the chart installs: set `secrets.vaultAddr` to your real, TLS-serving Vault. Nothing in the chart sets a CA for Vault yet; a Vault whose certificate your pods do not already trust needs that added separately.
-- Not changed: the tofu smoke and `deploy/ci/seed-vault.sh` keep `8200` (a dev-mode Vault in kind, reached through `kubectl port-forward`). The chart does not yet refuse an `http://` `secrets.vaultAddr` in production.
+- The default host `vault` is a placeholder, not a Vault the chart installs: set `secrets.vaultAddr` to your real, TLS-serving Vault. The chart has no Vault CA setting in this entry; see the newer entry above (`secrets.vaultCaConfigMap`).
+- Not changed: the tofu smoke and `deploy/ci/seed-vault.sh` keep `8200` (a dev-mode Vault in kind, reached through `kubectl port-forward`). The chart did not yet refuse an `http://` `secrets.vaultAddr` in production at that point; see the newer entry above.
 - Reasoned from the files and unit tests; **not rendered with `helm template` and not run against a cluster or Vault.**
 
 ## Compose Vault has no plain-HTTP listener any more; 8200 is gone (#819, slice 3)

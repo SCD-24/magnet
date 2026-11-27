@@ -1,0 +1,29 @@
+{{- /*
+Renders nothing; refuses a plaintext Vault address in production (#819). The Vault clients (every enabled service
+that reads VAULT_TOKEN from secretEnv: model-gateway, oauth-broker, egress-proxy) send their token and every
+credential they read or write to VAULT_ADDR, so with http:// they cross the network in clear text.
+"Production" is the chart's own marker: at least one enabled service runs with NODE_ENV=production (the SaaS and
+self-host overlays do; the kind smoke overlay does not). The check runs on the VAULT_ADDR each client really gets
+(secrets.vaultAddr substituted for the default, or a per-service env override), and on secrets.vaultAddr itself.
+The deploy workflow's --set secrets.vaultAddr=<https URL> passes.
+*/ -}}
+{{- $production := false }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (eq (toString (default "" (get (default dict $svc.env) "NODE_ENV"))) "production") }}
+{{- $production = true }}
+{{- end }}
+{{- end }}
+{{- if $production }}
+{{- $configured := toString (default "" (default dict .Values.secrets).vaultAddr) }}
+{{- if and $configured (not (hasPrefix "https://" (lower (trim $configured)))) }}
+{{- fail (printf "secrets.vaultAddr is %q: with NODE_ENV=production the Vault address must be https:// or the Vault token and every secret cross the network in plaintext (#819). Set secrets.vaultAddr to the https URL of Vault (for a private CA also set secrets.vaultCaConfigMap)." $configured) }}
+{{- end }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (hasKey (default dict $svc.secretEnv) "VAULT_TOKEN") }}
+{{- $addr := include "magnet.envValue" (dict "root" $ "key" "VAULT_ADDR" "value" (toString (default "" (get (default dict $svc.env) "VAULT_ADDR")))) }}
+{{- if and $addr (not (hasPrefix "https://" (lower (trim $addr)))) }}
+{{- fail (printf "VAULT_ADDR of service %s renders as %q: with NODE_ENV=production in the release it must be https:// or the service's Vault token crosses the network in plaintext (#819). Set secrets.vaultAddr (or services.%s.env.VAULT_ADDR) to the https URL of Vault." $name $addr $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

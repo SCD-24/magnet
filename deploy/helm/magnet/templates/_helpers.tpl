@@ -145,9 +145,46 @@ Context: service map. Empty output means: keep the image's USER.
 {{- end -}}
 
 {{/*
+Where the Vault CA file (secrets.vaultCaConfigMap, key secrets.vaultCaKey) is mounted in the Vault clients (#819).
+*/}}
+{{- define "magnet.vaultCaMountPath" -}}
+/var/run/magnet/vault-ca/ca.pem
+{{- end -}}
+
+{{/*
+"true" when the service is a Vault client (holds VAULT_TOKEN in secretEnv) and secrets.vaultCaConfigMap is set:
+it then gets the CA ConfigMap mounted at magnet.vaultCaMountPath (#819). Empty otherwise.
+Context: dict "root" $ "name" <service> "svc" <service map>.
+*/}}
+{{- define "magnet.vaultCaClient" -}}
+{{- if and (default dict .root.Values.secrets).vaultCaConfigMap (hasKey (default dict .svc.secretEnv) "VAULT_TOKEN") -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Name of the env var that points a Vault client at the CA file from secrets.vaultCaConfigMap (#819), or ""
+when no CA is configured or the service holds no VAULT_TOKEN (is not a Vault client), or its env already
+sets that variable to a non-empty value (an explicit value wins). model-gateway is Node: fetch has no per-call CA, so it gets
+NODE_EXTRA_CA_CERTS (trusted for every outbound call of the process); egress-proxy and oauth-broker are
+Rust and get VAULT_CACERT (the Vault client then trusts only that file).
+Context: dict "root" $ "name" <service> "svc" <service map>.
+*/}}
+{{- define "magnet.vaultCaEnv" -}}
+{{- $env := default dict .svc.env -}}
+{{- if include "magnet.vaultCaClient" . -}}
+{{- $var := ternary "NODE_EXTRA_CA_CERTS" "VAULT_CACERT" (eq .name "model-gateway") -}}
+{{- if eq (toString (default "" (get $env $var))) "" -}}
+{{- $var -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
 Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
 optionalCaFile.env is set to its mountPath only while optionalCaFile.configMap is non-empty.
+Sets the Vault CA env (magnet.vaultCaEnv) to magnet.vaultCaMountPath while secrets.vaultCaConfigMap is set.
 Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
 Fails the render when a service with NODE_ENV=production gets an OIDC_ISSUER, OIDC_DISCOVERY_URL or
 OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECURE_HTTP to "1".
@@ -236,6 +273,11 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 - name: {{ .env }}
   value: {{ .mountPath | quote }}
 {{- end }}
+{{- end }}
+{{- $vaultCaEnv := include "magnet.vaultCaEnv" (dict "root" $root "name" $name "svc" $svc) }}
+{{- if $vaultCaEnv }}
+- name: {{ $vaultCaEnv }}
+  value: {{ include "magnet.vaultCaMountPath" . | quote }}
 {{- end }}
 {{- range $key, $ref := $svc.secretEnv }}
 - name: {{ $key }}

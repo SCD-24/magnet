@@ -140,6 +140,12 @@ spec:
               readOnly: true
             {{- end }}
             {{- end }}
+            {{- if include "magnet.vaultCaClient" $ctx }}
+            - name: vault-ca
+              mountPath: {{ include "magnet.vaultCaMountPath" . }}
+              subPath: ca.pem
+              readOnly: true
+            {{- end }}
             {{- if eq $name "oauth-broker" }}
             - name: listed-connectors
               mountPath: /var/run/magnet/connectors
@@ -171,6 +177,14 @@ spec:
               - key: {{ .key | quote }}
                 path: {{ .key | quote }}
         {{- end }}
+        {{- end }}
+        {{- if include "magnet.vaultCaClient" $ctx }}
+        - name: vault-ca
+          configMap:
+            name: {{ $.Values.secrets.vaultCaConfigMap | quote }}
+            items:
+              - key: {{ default "ca.crt" $.Values.secrets.vaultCaKey | quote }}
+                path: ca.pem
         {{- end }}
         {{- if eq $name "oauth-broker" }}
         - name: listed-connectors

@@ -64,6 +64,13 @@
       "required": ["clusterSecretStore"],
       "properties": {
         "vaultAddr": { "type": "string" },
+        "vaultCaConfigMap": {
+          "description": "ConfigMap holding the PEM CA of a private-CA Vault (key vaultCaKey); empty = off.",
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+          "maxLength": 253
+        },
+        "vaultCaKey": { "type": "string", "pattern": "^[-._a-zA-Z0-9]+$", "maxLength": 253 },
         "clusterSecretStore": { "type": "string", "minLength": 1 },
         "refreshInterval": { "type": "string" }
       }

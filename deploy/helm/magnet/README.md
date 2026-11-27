@@ -526,6 +526,32 @@ services:
       key: rootCA.pem
 ```
 
+## Vault address and CA (#819)
+
+Three services call Vault: model-gateway, oauth-broker and egress-proxy. They send their token and every
+credential over `VAULT_ADDR`, which the chart takes from `secrets.vaultAddr` (default `https://vault:8210`,
+a placeholder: set your real Vault).
+
+- **https is required in production.** When any enabled service runs with `NODE_ENV=production` (the SaaS
+  and self-host overlays do), the render fails if `secrets.vaultAddr`, or the `VAULT_ADDR` a Vault client
+  really gets (for example a per-service `services.<svc>.env.VAULT_ADDR`), is not `https://`. Without
+  `NODE_ENV=production` (the kind smoke overlay) `http://` still renders. The deploy workflow's
+  `--set secrets.vaultAddr=<https URL>` is accepted.
+- **Private-CA Vault.** Set `secrets.vaultCaConfigMap` to an existing ConfigMap (same namespace) holding a PEM
+  file of CA certificates, and `secrets.vaultCaKey` to its key (default `ca.crt`). The chart mounts it
+  read-only at `/var/run/magnet/vault-ca/ca.pem` in the three Vault clients only and sets `VAULT_CACERT` for
+  egress-proxy and oauth-broker (their Vault client then trusts only that file) and `NODE_EXTRA_CA_CERTS`
+  for model-gateway (Node's `fetch` has no per-call CA, so that CA is also trusted for the provider APIs it
+  calls). An env value you set yourself for that variable wins. Empty (the default) means off. The
+  ConfigMap holds certificates only, never a private key.
+
+```yaml
+secrets:
+  vaultAddr: https://vault.example.com:8200
+  vaultCaConfigMap: vault-ca
+  vaultCaKey: ca.crt
+```
+
 ## Per-service Vault tokens (#819)
 
 Three services call Vault directly with a token: model-gateway, oauth-broker and egress-proxy. Each reads
