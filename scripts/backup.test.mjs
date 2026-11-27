@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   linkSync,
   statSync,
@@ -318,6 +319,148 @@ suite('backup.sh and restore.sh', () => {
     const realm = readFileSync(join(dst.repo, 'deploy/rendered/realm/magnet-realm.json'), 'utf8');
     assert.match(realm, /"registrationAllowed": false,/);
     assert.match(realm, new RegExp('"redirectUris": \\["https://' + DOMAIN + '/callback"\\]'));
+  });
+
+  describe('MAGNET_TLS_DIR comes from the restored .env, not only from the shell (#1020 R2)', () => {
+    /** A backup of an install whose .env sets MAGNET_TLS_DIR (a relative path, as Compose reads it). */
+    const backupWithTlsDirInEnv = (name, envLine) => {
+      const src = makeInstall(base, `${name}-src`);
+      seed(src);
+      writeFileSync(join(src.repo, '.env'), `${ENV_SECRET}\n${envLine}\n`);
+      const out = join(src.dir, 'out');
+      assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+      return backupIn(out);
+    };
+    const restoreArgs = (file) => ['--identity', identity, '--sha256', sha256(file), file];
+
+    test('restores the TLS files where the .env points when the shell sets nothing', () => {
+      const file = backupWithTlsDirInEnv('tlsenv', 'MAGNET_TLS_DIR=./certs/prod');
+      const dst = makeInstall(base, 'tlsenv-dst');
+      delete dst.env.MAGNET_TLS_DIR;
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(readFileSync(join(dst.repo, 'certs/prod/ca/ca.key'), 'utf8'), CA_KEY);
+      assert.equal(existsSync(join(dst.repo, 'infra/tls/dev')), false, 'not the default directory');
+    });
+
+    test('accepts a shell value that names the same directory', () => {
+      const file = backupWithTlsDirInEnv('tlssame', 'MAGNET_TLS_DIR="./certs/prod/"');
+      const dst = makeInstall(base, 'tlssame-dst');
+      dst.env.MAGNET_TLS_DIR = join(dst.repo, 'certs/prod');
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(readFileSync(join(dst.repo, 'certs/prod/ca/ca.key'), 'utf8'), CA_KEY);
+    });
+
+    test('refuses a shell value that differs from the .env and changes nothing', () => {
+      const file = backupWithTlsDirInEnv('tlsdiff', 'MAGNET_TLS_DIR=./certs/prod');
+      const dst = makeInstall(base, 'tlsdiff-dst');
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.notEqual(r.status, 0);
+      assert.match(
+        r.stderr,
+        /MAGNET_TLS_DIR is '.*' in this shell but '\.\/certs\/prod' in the \.env/,
+      );
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.deepEqual(readdirSync(dst.tls), []);
+      assert.equal(existsSync(join(dst.repo, 'certs')), false);
+      assert.equal(existsSync(join(dst.repo, '.env')), false);
+      assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume was created');
+    });
+
+    /** Restore a backup whose .env names tlsValue into an install with a populated TLS dir; nothing may change. */
+    const refused = (name, tlsValue, reason, { shell, args = [] } = {}) => {
+      const file = backupWithTlsDirInEnv(name, `MAGNET_TLS_DIR=${tlsValue}`);
+      const dst = makeInstall(base, `${name}-dst`);
+      seed(dst);
+      writeFileSync(join(dst.state, 'volumes/p_minio-data/marker'), 'keep');
+      if (shell === undefined) delete dst.env.MAGNET_TLS_DIR;
+      else dst.env.MAGNET_TLS_DIR = shell;
+      const r = sh(dst, 'restore.sh', [...restoreArgs(file), ...args]);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /is refused/);
+      assert.match(r.stderr, reason);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY, 'TLS dir untouched');
+      assert.equal(
+        existsSync(join(dst.state, 'volumes/p_minio-data/marker')),
+        true,
+        'a --force wipe did not run',
+      );
+      return dst;
+    };
+
+    test('refuses "/" from the .env, also with --force and with the same value exported', () => {
+      refused('tlsroot', '/', /filesystem root/, { args: ['--force'] });
+      refused('tlsroot2', '/', /filesystem root/, { shell: '/', args: ['--force'] });
+      refused('tlsroot3', '/./', /filesystem root/, { args: ['--force'] });
+      refused('tlsroot4', '"//"', /filesystem root/, { args: ['--force'] });
+    });
+
+    test('refuses a ".." component from the .env', () => {
+      refused('tlsdots', './certs/../../escape', /'\.\.' component/, { args: ['--force'] });
+      refused('tlsdots2', '..', /'\.\.' component/, { args: ['--force'] });
+    });
+
+    test('refuses a directory outside the checkout from the .env, and says how to allow it', () => {
+      const outside = join(base, 'tlsout-elsewhere');
+      const dst = refused('tlsout', outside, /not inside the checkout/, { args: ['--force'] });
+      assert.equal(existsSync(outside), false);
+      assert.ok(dst);
+    });
+
+    test('refuses the checkout itself and a symlink inside it that leads outside', () => {
+      refused('tlsself', '.', /not inside the checkout/, { args: ['--force'] });
+      const file = backupWithTlsDirInEnv('tlslink', 'MAGNET_TLS_DIR=./link');
+      const dst = makeInstall(base, 'tlslink-dst');
+      delete dst.env.MAGNET_TLS_DIR;
+      const victim = join(dst.dir, 'victim');
+      mkdirSync(victim);
+      writeFileSync(join(victim, 'keep'), 'keep');
+      symlinkSync(victim, join(dst.repo, 'link'));
+      const r = sh(dst, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /is refused.*not inside the checkout/);
+      assert.equal(readFileSync(join(victim, 'keep'), 'utf8'), 'keep');
+    });
+
+    test('accepts a directory outside the checkout when the shell exports the same value', () => {
+      const outside = join(base, 'tlsok-elsewhere');
+      const file = backupWithTlsDirInEnv('tlsok', `MAGNET_TLS_DIR=${outside}`);
+      const dst = makeInstall(base, 'tlsok-dst');
+      dst.env.MAGNET_TLS_DIR = outside;
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(readFileSync(join(outside, 'ca/ca.key'), 'utf8'), CA_KEY);
+    });
+
+    test('prints the resolved directory, and says --force empties it, before it wipes', () => {
+      const file = backupWithTlsDirInEnv('tlsprint', 'MAGNET_TLS_DIR=./certs/./prod/');
+      const dst = makeInstall(base, 'tlsprint-dst');
+      delete dst.env.MAGNET_TLS_DIR;
+      const plain = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(plain.status, 0, plain.stderr);
+      const resolved = join(realpathSync(dst.repo), 'certs/prod');
+      assert.ok(plain.stderr.includes(`restore: TLS directory: ${resolved}\n`), plain.stderr);
+      const forced = sh(dst, 'restore.sh', [...restoreArgs(file), '--force']);
+      assert.equal(forced.status, 0, forced.stderr);
+      assert.ok(
+        forced.stderr.includes(`restore: TLS directory: ${resolved} (--force empties it`),
+        forced.stderr,
+      );
+    });
+
+    test('a .env without MAGNET_TLS_DIR still uses the shell value', () => {
+      const src = makeInstall(base, 'tlsnone-src');
+      seed(src);
+      const out = join(src.dir, 'out');
+      assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+      const file = backupIn(out);
+      const dst = makeInstall(base, 'tlsnone-dst');
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
+    });
   });
 
   test('proxy-data (ACME account and certificates) is backed up and restored when it exists (#1020)', () => {

@@ -619,8 +619,10 @@ If `issue` stops on the second or third service, the earlier services already ho
 
 Why two steps: running pods keep the old token until they restart. Revoking first makes their Vault calls
 fail with 403. `revoke-previous` revokes the tokens in the older KV versions of the three entries, never a
-token the entries hold now and never `VAULT_TOKEN`, skips a token that is already gone and can be run again
-after a failure. It prints no token and passes none to `vault` as an argument (stdin only). It revokes each
+token the entries hold now and never `VAULT_TOKEN`, skips a token that Vault reports as gone ("bad token") and can
+be run again after a failure. A lookup that fails for any other reason (a 403 because `VAULT_TOKEN` may not `update`
+`auth/token/lookup`, a network error) is not "gone": the token is not revoked, a warning is printed and the run exits 1.
+If `issue` could not store a new token and could not revoke it either, the message names its accessor. It prints no token and passes none to `vault` as an argument (stdin only). It revokes each
 token alone (`revoke-orphan`): a child token created from an old token, such as the operator's own or one another
 application made, is not revoked with it and becomes an orphan that lives until its own TTL. If an older KV
 version was deleted or destroyed, the token in it may still be valid and the script cannot name it: it prints a

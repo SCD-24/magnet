@@ -59,10 +59,28 @@ of the guards below. `deploy/install.sh --render-realm` is needed because a back
 (the realm file the overlay mounts); it re-renders it from the `MAGNET_DOMAIN` of the restored `.env` and changes
 nothing else. A Compose install that never used the bundled proxy starts with its own command instead.
 
-A backup whose `.env` is from before #1042 has no `MAGNET_REALM_DIR` line, and `install.sh --render-realm` then stops with
-"expected ...". Add it before that step: `grep -q '^MAGNET_REALM_DIR=' .env || printf '\n%s\n' 'MAGNET_REALM_DIR=./deploy/rendered/realm' >> .env`.
-If the original install set `MAGNET_TLS_DIR` in `.env`, `export` the same value before `restore.sh` too: the script reads it
-from the shell, not from `.env`, and would write the TLS files to `infra/tls/dev`.
+**A backup made before the install script (#1042).** Its `.env` has no `MAGNET_REALM_DIR` line, and
+`deploy/install.sh --render-realm` (which runs the same checks as `--verify`) stops with
+`verify: .env MAGNET_REALM_DIR is '', expected './deploy/rendered/realm'`. That is safe: nothing was changed. Add the
+line to the restored `.env` (it holds no secret and keeps mode 600), then run the step again:
+
+```sh
+echo 'MAGNET_REALM_DIR=./deploy/rendered/realm' >> .env
+deploy/install.sh --render-realm
+```
+
+If other values are refused too (`KC_HOSTNAME`, `OIDC_ISSUER`, `WEB_ORIGIN` and so on), the install predates the
+script: it is not an install the script can verify, and the message names each value it expects.
+
+**`MAGNET_TLS_DIR`.** Compose reads it from `.env`, and so does `restore.sh`: the TLS files are restored into the
+directory the restored `.env` names (default `infra/tls/dev`). Do not rely on an exported `MAGNET_TLS_DIR` for a
+restore: if your shell exports a different directory than the restored `.env` names, `restore.sh` stops before it
+changes anything. Unset the variable, or export the same value. The backup is not trusted to aim `--force` at
+another directory: a `.env` value that is `/`, has a `..` component, or is not inside the checkout (symlinks resolved)
+is refused. A directory outside the checkout is used only when you export the same value yourself. `restore.sh` prints
+the resolved directory before it restores, and says when `--force` will empty it. `backup.sh` still takes it from the shell (or the
+default), because the `.env` is not read there: export the value your `.env` has when you make a backup, or the wrong
+directory is saved (or the script stops with "TLS directory not found").
 
 **Sign-up after a restore.** Keycloak imports the realm file only once, so a restored Postgres volume keeps whatever
 the backup had. A backup from before sign-up was closed (or from an install where someone opened it) would reopen
@@ -133,7 +151,7 @@ same way it refuses `proxy-data`: restore with the `restore.sh` of the release t
 
 - The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
   another one. A missing volume stops the backup before anything is stopped.
-- A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it.
+- A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it. Set the path in the restored `.env`; an exported value that differs from it is refused (see Restore).
 - `signup-guard` checks the live `magnet` and `master` realms for open sign-up, and the `magnet-web` client of the `magnet`
   realm for exactly the redirect URI, web origin and post-logout URI of `https://<MAGNET_DOMAIN>` (`--check-redirects`).
   The same check (`--check-redirects`) fails on a client of the `magnet` realm other than Keycloak's built-ins and `magnet-web`

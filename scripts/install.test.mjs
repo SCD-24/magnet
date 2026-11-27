@@ -250,6 +250,24 @@ describe('install.sh --render-realm (after a restore, #1020 S5)', () => {
     assert.notEqual(install(d, '--render-realm', '--render-only').status, 0);
   });
 
+  test('a pre-#1042 .env without MAGNET_REALM_DIR is refused with the value it expects, then passes once the line is added', () => {
+    const d = makeRepo();
+    assert.equal(install(d, '--render-only', '--domain', DOMAIN).status, 0);
+    const p = join(d, '.env');
+    const without = readFileSync(p, 'utf8')
+      .split('\n')
+      .filter((l) => !l.startsWith('MAGNET_REALM_DIR='))
+      .join('\n');
+    writeFileSync(p, without, { mode: 0o600 });
+    const r = install(d, '--render-realm');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /MAGNET_REALM_DIR is '', expected '\.\/deploy\/rendered\/realm'/);
+    // The documented fix: one appended line.
+    writeFileSync(p, without + 'MAGNET_REALM_DIR=./deploy/rendered/realm\n', { mode: 0o600 });
+    const fixed = install(d, '--render-realm');
+    assert.equal(fixed.status, 0, fixed.stderr);
+  });
+
   test('refuses a restored .env with a bad domain', () => {
     const d = makeRepo();
     install(d, '--render-only', '--domain', DOMAIN);

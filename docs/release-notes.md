@@ -237,6 +237,14 @@ This replaces "the repo has no tested backup tool" in step 1 of the full runbook
   not override it: check out that release or a newer one) and a backup with a newer format number. A backup without the
   marker restores with a warning. **A `restore.sh` older than this change refuses a new backup as a whole** ("unexpected
   member 'files/VERSION'"): restore with the `restore.sh` of the same or a newer release.
+- **A backup of an install from before the install script (#1042)** has no `MAGNET_REALM_DIR` in its `.env`, so
+  `deploy/install.sh --render-realm` stops and now says so: append `MAGNET_REALM_DIR=./deploy/rendered/realm` to the
+  restored `.env` and run it again (nothing was changed by the refusal). **`restore.sh` takes the TLS directory from the
+  restored `.env`** (`MAGNET_TLS_DIR`, default `infra/tls/dev`), as Compose does. An exported `MAGNET_TLS_DIR` that
+  names a different directory makes it stop before it changes anything: unset it or export the same value. Before this,
+  the shell value alone decided, so TLS files could land where Compose did not look. `backup.sh` still reads the shell
+  value (export the one in your `.env` when you back up). Both items are in the
+  [backup README](../deploy/backup/README.md#restore).
 - It does not cover a Helm install. **Not covered yet** (later slices of #1020): `update.sh` taking a backup first,
   rotation, install-time key setup, and a restore test on a real Docker host. The scripts are tested with a fake
   `docker` (`node --test scripts/backup.test.mjs`). Do a trial restore on a spare host before you depend on it.
@@ -789,6 +797,9 @@ services' `OIDC_ISSUER` still use it; moving them to https is not done (#905, #9
   run the old image**; revoking it makes the next `up` fail with 403 and the three Vault clients stay down. This
   brings the standing root credential back. On roll-forward the new `vault-init` uses it once, revokes it and
   deletes the file. Not tried. For the shared services token and `VAULT_REVOKE_SHARED_TOKEN`, see the Compose entry.
+  To undo a revoke of the shared token: `docker compose run --rm --no-deps --entrypoint rm vault-init -f
+  /vault/init/shared-token-revoked`, then `docker compose up -d vault-init` with `VAULT_REVOKE_SHARED_TOKEN` empty
+  (full steps in [the Compose entry](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819)).
 - **Vault, Helm:** a revoked old token is gone; run `helm-issue-tokens.sh issue` again and restart the services.
 - **Network policy:** `tofu` alone does not revert enforcement; see the rollback in its section.
 
@@ -960,7 +971,8 @@ EKS VPC CNI ignored every `NetworkPolicy`, so the chart's Keycloak and Temporal 
 - `0239_routine_paused_by` marks routines that were off as paused by the user. A rollback does not undo that.
 - Keep `TEMPORAL_PAYLOAD_KEY` and drain tasks before a rollback (previous entry).
 - Compose Vault tokens: a rollback to an image from before #970 reads only `VAULT_DEV_ROOT_TOKEN`; this works only
-  while `VAULT_REVOKE_SHARED_TOKEN` was never set to `1`. After a revoke, see the Compose entry.
+  while `VAULT_REVOKE_SHARED_TOKEN` was never set to `1`. After a revoke, delete the marker and run `vault-init` again
+  (commands in [the Compose entry](#compose-per-service-vault-tokens-970-and-retiring-the-shared-token-819)).
 - Network policy: see its rollback above. `tofu` alone does not revert enforcement.
 
 ### Post-deploy smoke checklist
@@ -1015,7 +1027,23 @@ delete on every user's secrets. No service in this repo uses it, but it stays va
 **If something breaks after step 4:** whatever still used the old token gets 403 from Vault. Point it at its own
 token. To bring the shared token back (not recommended), delete the marker from the `vault-init-data` volume and
 run `up` with `VAULT_REVOKE_SHARED_TOKEN` empty. `docker compose down -v` also resets it, together with every
-stored secret.
+stored secret. The concrete steps (use the same `--env-file` and `-f` flags as your deploy; the first command needs
+only Docker and the `.env`, and `--no-deps` keeps Vault from being started for it):
+
+```sh
+# 1. Delete the marker. vault-init runs as root and mounts the volume at /vault/init.
+docker compose run --rm --no-deps --entrypoint rm vault-init -f /vault/init/shared-token-revoked
+# 2. Check it is gone (prints nothing when it is).
+docker compose run --rm --no-deps --entrypoint ls vault-init /vault/init | grep shared-token-revoked
+# 3. VAULT_REVOKE_SHARED_TOKEN must be empty or unset in .env (1 revokes it again), then:
+docker compose up -d vault-init
+```
+
+   `vault-init` then creates the shared token again with the id `VAULT_DEV_ROOT_TOKEN` and the `magnet-services`
+   policy, so `VAULT_DEV_ROOT_TOKEN` must still be set in `.env`. Not tried on a real Docker host: the commands are
+   reasoned from `docker-compose.yml` and `infra/vault/init.sh`. Without Compose the same file can be removed with
+   `docker run --rm -v <project>_vault-init-data:/vault/init alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf rm -f /vault/init/shared-token-revoked`
+   (`<project>` is `COMPOSE_PROJECT_NAME`, by default the lower-cased directory name of the checkout).
 
 **dev:all smoke (CI):** the generated throw-away `.env` sets `VAULT_REVOKE_SHARED_TOKEN=1` and no longer maps
 `VAULT_TOKEN` to the shared token.
@@ -1036,7 +1064,11 @@ part of `helm install` or `helm upgrade`; the chart renders and behaves as befor
 2. Let External Secrets sync, restart the three services, check that they work.
 3. `infra/vault/helm-issue-tokens.sh revoke-previous` revokes the tokens the entries held before (all older KV
    versions), each one alone (`revoke-orphan`, so its child tokens stay valid), and warns about a deleted or
-   destroyed version it cannot read. The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
+   destroyed version it cannot read. A previous token whose lookup fails for a
+   reason other than Vault's "bad token" (a 403 because the operator token may not `update` `auth/token/lookup`, a
+   network error) is no longer skipped as "already gone": it is reported, nothing is revoked for it, and the run
+   exits 1. Fix the cause and run it again. When `issue` cannot store or revoke a new token, its message now
+   contains the accessor and the exact `vault token revoke -mode=orphan -accessor <accessor>` command. The operator token needs `sudo` on `auth/token/revoke-orphan`. Export
    `VAULT_OLD_SHARED_TOKEN` as well (read it with `read -r -s`, never in the command line) when the old shared token
    was never stored in those entries.
 

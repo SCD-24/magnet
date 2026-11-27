@@ -32,7 +32,13 @@
 #                       can write the backup: keep your own copy of the hash elsewhere and use --sha256.
 #   --skip-checksum     restore without checking the hash. Only for a file you made and kept yourself.
 #   --force             replace data in volumes, .env, .agent-vm-image and the TLS directory that are not empty.
-#   COMPOSE_PROJECT_NAME, MAGNET_TLS_DIR, MAGNET_BACKUP_IMAGE: as in backup.sh.
+#   COMPOSE_PROJECT_NAME, MAGNET_BACKUP_IMAGE: as in backup.sh.
+#   MAGNET_TLS_DIR     the TLS directory is the one the restored .env names (Compose reads it from there; default
+#                      infra/tls/dev). If you export MAGNET_TLS_DIR too, it must name the same directory, or
+#                      restore refuses before it changes anything. Unset it to use the .env value. A value from the
+#                      .env is refused when it is '/', has a '..' component or is not inside the checkout (the
+#                      backup is not trusted to point --force at another directory); to use a directory outside
+#                      the checkout, export MAGNET_TLS_DIR with that same value. The resolved directory is printed.
 #   MAGNET_RESTORE_TMPDIR   where the private (still encrypted) copy of the backup goes; default is the
 #                           directory of the backup file. It needs room for one more copy of the file.
 set -euo pipefail
@@ -84,8 +90,6 @@ command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt inst
 command -v docker > /dev/null || die "docker is not installed"
 
 project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
-tls_dir=${MAGNET_TLS_DIR:-infra/tls/dev}
-case "$tls_dir" in /*) ;; *) tls_dir=$root/$tls_dir ;; esac
 
 # Refuse while any container of the project runs.
 running=$(cd "$root" && docker compose ps --status running -q)
@@ -163,6 +167,72 @@ if printf '%s\n' "$names" | grep -Eq '^files/repo/\.agent-vm-image(/|$)'; then
   members+=(files/repo/.agent-vm-image)
 fi
 
+# .env is the one file that lands in the repository. The container has no mount for it: tar writes it to
+# stdout (-O) and this script saves it to a temporary file next to .env, moved into place at the end.
+envtmp=$(mktemp "$root/.env.restore.XXXXXX")
+age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
+[ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
+
+# The TLS directory (#1020, R2). Compose reads MAGNET_TLS_DIR from .env, so the TLS files must land where the
+# restored .env points, not where this shell happens to point. An exported MAGNET_TLS_DIR is accepted only when
+# it names the same directory as the restored .env (or the .env sets none); a different one is refused, because
+# the files would be restored where Compose does not look. No .env value and no export: infra/tls/dev.
+tls_norm() {
+  local d=$1
+  case "$d" in /*) ;; *) d=$root/$d ;; esac
+  d=$(printf '%s' "$d" | sed -e 's#/\./#/#g' -e 's#//*#/#g')
+  while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d=${d%/}; done
+  printf '%s' "$d"
+}
+env_tls=$(grep -E '^MAGNET_TLS_DIR=' "$envtmp" | tail -n 1 | cut -d= -f2- || true)
+cr=$(printf '\r')
+env_tls=${env_tls%"$cr"}
+case "$env_tls" in
+  \"*\") env_tls=${env_tls#\"}; env_tls=${env_tls%\"} ;;
+  \'*\') env_tls=${env_tls#\'}; env_tls=${env_tls%\'} ;;
+esac
+shell_tls=${MAGNET_TLS_DIR:-}
+if [ -n "$env_tls" ]; then
+  if [ -n "$shell_tls" ] && [ "$(tls_norm "$shell_tls")" != "$(tls_norm "$env_tls")" ]; then
+    die "MAGNET_TLS_DIR is '$shell_tls' in this shell but '$env_tls' in the .env of the backup; Compose reads the .env, so the TLS files would land where it does not look. Unset MAGNET_TLS_DIR (the .env value is used) or export the same value. Nothing was changed."
+  fi
+  tls_dir=$env_tls
+else
+  tls_dir=${shell_tls:-infra/tls/dev}
+fi
+tls_dir=$(tls_norm "$tls_dir")
+# Resolve symlinks and '.' of a directory that exists, so '/' cannot hide behind a link or '/.'.
+# The directory may not exist yet (mkdir -p creates it below), so the nearest existing parent is resolved.
+tls_resolve() {
+  local d=$1 rest=
+  while [ ! -d "$d" ] && [ "$d" != / ]; do rest=/$(basename "$d")$rest; d=$(dirname "$d"); done
+  printf '%s' "$(cd "$d" && pwd -P)$rest" | sed -e 's#^//*#/#'
+}
+tls_dir=$(tls_resolve "$tls_dir")
+while [ "${#tls_dir}" -gt 1 ] && [ "${tls_dir%/}" != "$tls_dir" ]; do tls_dir=${tls_dir%/}; done
+root_real=$(cd "$root" && pwd -P)
+
+# The .env comes from the backup, which anyone with the public key can make (see above), and --force empties
+# the TLS directory. So a value from the .env is refused when it is the filesystem root, has a '..' component
+# or does not resolve to a directory inside the checkout (the checkout itself is refused too). A directory
+# outside the checkout is accepted only when this shell exports the same value: that is the operator saying
+# so, not the backup. A shell value alone is the operator's own and is only checked for '/'.
+tls_refuse() {
+  die "MAGNET_TLS_DIR '$1' (resolved to '$tls_dir') is refused: $2. Nothing was changed."
+}
+[ "$tls_dir" != / ] || tls_refuse "${env_tls:-$shell_tls}" "it is the filesystem root"
+if [ -n "$env_tls" ]; then
+  [[ "$env_tls" =~ (^|/)\.\.(/|$) ]] && tls_refuse "$env_tls" "it has a '..' component"
+  case "$tls_dir" in
+    "$root_real"/*) ;;
+    *)
+      [ -n "$shell_tls" ] ||
+        tls_refuse "$env_tls" "it is not inside the checkout $root_real; if it is right, export MAGNET_TLS_DIR=$env_tls and run again"
+      ;;
+  esac
+fi
+echo "restore: TLS directory: $tls_dir$([ "$force" -eq 0 ] || printf ' (--force empties it before the restore)')" >&2
+
 # Mounts: the volumes, the TLS directory and (when the archive has it) .agent-vm-image. Never the repository.
 mounts=()
 for v in "${VOLUMES[@]}"; do
@@ -195,12 +265,6 @@ if [ "$force" -eq 0 ]; then
   [ -z "$nonempty" ] || die "not empty, nothing changed (use --force to replace it):
 $nonempty"
 fi
-
-# .env is the one file that lands in the repository. The container has no mount for it: tar writes it to
-# stdout (-O) and this script saves it to a temporary file next to .env, moved into place at the end.
-envtmp=$(mktemp "$root/.env.restore.XXXXXX")
-age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
-[ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
 
 if [ "$force" -eq 1 ]; then
   # --force replaces, it does not merge: empty the targets first so no stale file survives.

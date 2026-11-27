@@ -145,7 +145,8 @@ render_realm() {
   chmod 644 "$REALM_OUT"
 }
 
-env_value() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2-; }
+# A missing key is an empty value, not a failure: under set -e a bare grep miss would end the script with no message.
+env_value() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1 | cut -d= -f2-; }
 
 # The gate. Everything S4 requires of the files, checked on disk. Exit non-zero on the first problem.
 verify_install() {
@@ -166,7 +167,13 @@ verify_install() {
     "VITE_PLATFORM_API_URL=https://api.$d" "VITE_PLATFORM_WS_URL=wss://api.$d" \
     "VITE_EVENT_INGESTION_URL=https://events.$d" "MAGNET_REALM_DIR=./deploy/rendered/realm"; do
     v="$(env_value "${k%%=*}")"
-    [ "$v" = "${k#*=}" ] || die "verify: .env ${k%%=*} is '$v', expected '${k#*=}' (everything derives from MAGNET_DOMAIN)"
+    if [ "$v" != "${k#*=}" ]; then
+      if [ "${k%%=*}" = MAGNET_REALM_DIR ] && [ -z "$v" ]; then
+        # A .env from before #1042 (a restored backup of an older install) has no such line.
+        die "verify: .env MAGNET_REALM_DIR is '', expected './deploy/rendered/realm'. An .env written before the install script lacks it: add the line (echo 'MAGNET_REALM_DIR=./deploy/rendered/realm' >> .env) and run this again (deploy/backup/README.md, Restore)."
+      fi
+      die "verify: .env ${k%%=*} is '$v', expected '${k#*=}' (everything derives from MAGNET_DOMAIN)"
+    fi
   done
   [ -z "$(env_value OIDC_ALLOW_INSECURE_HTTP)" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
   [ -z "$(env_value MAGNET_BIND_ADDR)" ] || die "verify: MAGNET_BIND_ADDR must be empty (loopback)"

@@ -16,7 +16,9 @@
 #       their older KV versions, and VAULT_OLD_SHARED_TOKEN when set (a shared token that was never stored in
 #       those entries). Each is revoked alone (revoke-orphan): its child tokens, which may be the operator's
 #       or another application's, stay valid and become orphans. A token that equals a current token or
-#       VAULT_TOKEN is never revoked, and one that is already gone is skipped. A KV version that cannot be read
+#       VAULT_TOKEN is never revoked, and one that Vault reports as gone ("bad token", not "permission denied") is skipped. A token whose
+#       lookup fails for any other reason (permission, network) is not skipped: it is counted, reported and the
+#       run exits 1. A KV version that cannot be read
 #       (deleted, destroyed) may hold a token that is still valid: it is reported, see below. Run it again after
 #       a failed or partial run: it is safe to repeat.
 #
@@ -64,7 +66,10 @@ if [ "$mode" = issue ]; then
     vault policy write "magnet-$svc" "$policy_dir/$svc.hcl" >/dev/null
   done
   for svc in $services; do
-    token="$(vault token create -orphan -policy="magnet-$svc" -ttl="$ttl" -display-name="magnet-$svc" -field=token)"
+    created="$(vault token create -orphan -policy="magnet-$svc" -ttl="$ttl" -display-name="magnet-$svc" -format=json | tr -d ' \t\r\n')"
+    token="$(printf '%s' "$created" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')"
+    accessor="$(printf '%s' "$created" | sed -n 's/.*"accessor":"\([^"]*\)".*/\1/p')"
+    created=""
     if [ -z "$token" ]; then
       echo "helm-issue-tokens: Vault returned no token for $svc" >&2
       exit 1
@@ -74,7 +79,7 @@ if [ "$mode" = issue ]; then
       if printf '%s' "$token" | vault write auth/token/revoke-orphan token=- >/dev/null 2>&1; then
         echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault; it was revoked again." >&2
       else
-        echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault and could not revoke it either: it is still valid. Find it with vault list auth/token/accessors (display name magnet-$svc) and revoke it with vault token revoke -mode=orphan -accessor <accessor>." >&2
+        echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault and could not revoke it either: it is still valid. Revoke it with: vault token revoke -mode=orphan -accessor ${accessor:-<accessor: find the one with display name token-magnet-$svc in vault list auth/token/accessors>}" >&2
       fi
       exit 1
     fi
@@ -123,6 +128,7 @@ done
 $old_shared"
 
 revoked=0
+lookup_failed=0
 seen=""
 for candidate in $candidates; do
   case "
@@ -141,8 +147,19 @@ $candidate
     continue
     ;;
   esac
-  if ! printf '%s' "$candidate" | vault write auth/token/lookup token=- >/dev/null 2>&1; then
+  # Only Vault's own "bad token" answer means the token is gone. Any other failure (a 403 because the operator
+  # lacks update on auth/token/lookup, a network error) says nothing about the token: it may still be valid, so
+  # it is counted and reported, never skipped as gone. "permission denied" (with or without "invalid token") is
+  # the answer for an expired or revoked OPERATOR token, so it is never read as "gone" either; the operator
+  # token is also checked after the loop. Vault's text is not echoed (it could carry the token).
+  if lookup_err="$(printf '%s' "$candidate" | vault write auth/token/lookup token=- 2>&1 >/dev/null)"; then
+    :
+  elif printf '%s' "$lookup_err" | grep -Eqi 'bad token' && ! printf '%s' "$lookup_err" | grep -Eqi 'permission denied'; then
     echo "helm-issue-tokens: a previous token is already gone; skipped"
+    continue
+  else
+    lookup_failed=$((lookup_failed + 1))
+    echo "helm-issue-tokens: WARNING: could not look up a previous token (a permission or network error, which does not mean the token is gone); it may still be valid and was not revoked." >&2
     continue
   fi
   # revoke-orphan: only this token. A plain revoke would also revoke its child tokens.
@@ -150,6 +167,16 @@ $candidate
   revoked=$((revoked + 1))
 done
 echo "helm-issue-tokens: revoked $revoked previous token(s)"
+# An operator token that expired or was revoked during the run makes every later lookup fail like a dead
+# previous token. Check it, so such a run never ends as a success.
+if ! vault token lookup -self >/dev/null 2>&1; then
+  echo "helm-issue-tokens: VAULT_TOKEN (the operator token) is no longer valid, so the lookups above prove nothing. Log in again and run revoke-previous again." >&2
+  exit 1
+fi
 if [ "$unreadable" -gt 0 ]; then
   echo "helm-issue-tokens: WARNING: $unreadable older KV version(s) could not be read; any token in them may still be valid (see above)." >&2
+fi
+if [ "$lookup_failed" -gt 0 ]; then
+  echo "helm-issue-tokens: $lookup_failed previous token(s) could not be looked up and were not revoked. Check that VAULT_TOKEN may update auth/token/lookup and that Vault is reachable, then run revoke-previous again." >&2
+  exit 1
 fi

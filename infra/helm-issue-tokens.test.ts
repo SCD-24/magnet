@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fakeVault } from './helm-issue-tokens-harness.js';
 
 /**
  * #819 (ADR 0002), Helm: infra/vault/helm-issue-tokens.sh issues the three per-service tokens and revokes
@@ -24,54 +25,6 @@ const POLICY_DIR = path('./vault/policies');
 const SERVICES = ['model-gateway', 'oauth-broker', 'egress-proxy'] as const;
 const OPERATOR = 'op-token';
 const OLD_SHARED = 'old-shared-token';
-
-// State: tokens (one valid token per line), kv/<svc>/<version> (token values), kv/<svc>/current,
-// pol.<token> (policy of a created token), calls.log (arguments only, never stdin), revoked.log (the token each revoke read from stdin), seq (token counter).
-const FAKE_VAULT = `#!/bin/sh
-d="$FAKE_VAULT_DIR"
-echo "$*" >> "$d/calls.log"
-[ "$VAULT_TOKEN" = "${OPERATOR}" ] || { echo "permission denied" >&2; exit 2; }
-for a in "$@"; do case "$a" in -version=*) ver="\${a#-version=}" ;; -policy=*) pol="\${a#-policy=}" ;; esac; done
-last=""; for a in "$@"; do case "$a" in -*|token=*) ;; *) last="$a" ;; esac; done
-case "$1 $2" in
-  "policy write") [ -s "$4" ] || exit 2; cp "$4" "$d/policy.$3" ;;
-  "token create")
-    n=$(cat "$d/seq" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$d/seq"
-    t="tok-$n-$pol"
-    echo "$t" >> "$d/tokens"; echo "$pol" > "$d/pol.$t"
-    printf '%s\\n' "$t" ;;
-  "write auth/token/lookup")
-    [ "$3" = "token=-" ] || exit 3
-    t="$(cat)"; grep -qx "$t" "$d/tokens" 2>/dev/null || exit 2 ;;
-  "write auth/token/revoke-orphan")
-    [ "$3" = "token=-" ] || exit 3
-    [ -f "$d/revoke-fails" ] && { echo "revoke failed" >&2; exit 2; }
-    t="$(cat)"; echo "$t" >> "$d/revoked.log"
-    grep -vx "$t" "$d/tokens" > "$d/tokens.new" || true; mv "$d/tokens.new" "$d/tokens" ;;
-  "write auth/token/revoke")
-    # The default revoke takes the whole tree: the children listed in children.<token> go too.
-    [ "$3" = "token=-" ] || exit 3
-    t="$(cat)"; echo "$t" >> "$d/revoked.log"
-    grep -vx "$t" "$d/tokens" > "$d/tokens.new" || true; mv "$d/tokens.new" "$d/tokens"
-    for c in $(cat "$d/children.$t" 2>/dev/null); do
-      grep -vx "$c" "$d/tokens" > "$d/tokens.new" || true; mv "$d/tokens.new" "$d/tokens"
-    done ;;
-  "kv put")
-    [ -f "$d/kv-put-fails" ] && { echo "write failed" >&2; exit 2; }
-    mkdir -p "$d/kv/$last"
-    n=$(cat "$d/kv/$last/current" 2>/dev/null || echo 0); n=$((n + 1))
-    cat > "$d/kv/$last/$n"; echo "$n" > "$d/kv/$last/current" ;;
-  "kv get")
-    [ -f "$d/kv/$last/current" ] || { echo "no value found" >&2; exit 2; }
-    v="\${ver:-$(cat "$d/kv/$last/current")}"
-    [ -f "$d/kv/$last/$v" ] || { echo "no version" >&2; exit 2; }
-    cat "$d/kv/$last/$v"; echo ;;
-  "kv metadata")
-    [ -f "$d/kv/$last/current" ] || { echo "no metadata" >&2; exit 2; }
-    printf '{\\n  "data": {\\n    "current_version": %s,\\n    "oldest_version": 0\\n  }\\n}\\n' "$(cat "$d/kv/$last/current")" ;;
-  *) echo "unexpected: $*" >&2; exit 3 ;;
-esac
-`;
 
 let work: string;
 let state: string;
@@ -114,7 +67,7 @@ beforeEach(() => {
   state = join(work, 'state');
   mkdirSync(state);
   mkdirSync(join(work, 'bin'));
-  writeFileSync(join(work, 'bin', 'vault'), FAKE_VAULT);
+  writeFileSync(join(work, 'bin', 'vault'), fakeVault(OPERATOR));
   chmodSync(join(work, 'bin', 'vault'), 0o755);
   env = {
     PATH: `${join(work, 'bin')}:${process.env['PATH'] ?? ''}`,
@@ -195,6 +148,8 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expect(res.stderr).toContain('could not store');
     expect(res.stderr).toContain('still valid');
     expect(res.stderr).not.toContain('it was revoked again');
+    // The accessor is printed, so the operator can paste the revoke command (the token value never is).
+    expect(res.stderr).toContain('vault token revoke -mode=orphan -accessor acc-1');
     expect(lines('tokens')).toHaveLength(2);
     expect(`${res.stdout}${res.stderr}`).not.toContain(lines('tokens')[1]);
   });
@@ -338,6 +293,65 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
     expect(lines('revoked.log')).toHaveLength(1);
   });
 
+  it.each([
+    ['a permission error', 'Code: 403. Errors: * 1 error occurred: * permission denied'],
+    [
+      'an expired or revoked operator token',
+      'Code: 403. Errors: * 2 errors occurred: * permission denied * invalid token',
+    ],
+    [
+      'a network error',
+      'Error writing data to auth/token/lookup: dial tcp 127.0.0.1:1: connection refused',
+    ],
+  ])(
+    'does not report a failed lookup (%s) as "already gone", and revokes nothing',
+    (_name, err) => {
+      for (const svc of SERVICES) seed(svc, OLD_SHARED);
+      expect(run('issue').status).toBe(0);
+      writeFileSync(join(state, 'lookup-fails'), `${err}\n`);
+      const res = run('revoke-previous');
+      expect(res.status).toBe(1);
+      expect(res.stdout).not.toContain('already gone');
+      expect(res.stderr).not.toContain('already gone');
+      expect(res.stderr).toContain('could not look up a previous token');
+      expect(res.stderr).toContain(
+        '1 previous token(s) could not be looked up and were not revoked',
+      );
+      expect(res.stdout).toContain('revoked 0 previous token(s)');
+      expect(lines('revoked.log')).toEqual([]);
+      expect(lines('tokens')).toContain(OLD_SHARED);
+      expect(`${res.stdout}${res.stderr}`).not.toContain(OLD_SHARED);
+      // Once the lookup works again, the same run revokes it: nothing was lost by failing.
+      rmSync(join(state, 'lookup-fails'));
+      const again = run('revoke-previous');
+      expect(again.status, again.stderr).toBe(0);
+      expect(lines('revoked.log')).toEqual([OLD_SHARED]);
+    },
+  );
+
+  it('exits 1 when the operator token died during the run, even if every lookup said "bad token"', () => {
+    for (const svc of SERVICES) seed(svc, OLD_SHARED);
+    expect(run('issue').status).toBe(0);
+    rmSync(join(state, 'calls.log'));
+    // The stand-in kills the operator token at the first lookup but still answers "bad token" for it.
+    writeFileSync(join(state, 'kill-operator-on-lookup'), '');
+    const res = run('revoke-previous');
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('the operator token) is no longer valid');
+    expect(calls()).toContain('token lookup -self');
+    // The failure output carries no token value: neither the old shared token nor the operator token.
+    expect(res.stdout + res.stderr).not.toContain(OLD_SHARED);
+    expect(res.stdout + res.stderr).not.toContain(OPERATOR);
+  });
+
+  it('checks the operator token with lookup -self and exits 0 when it is valid', () => {
+    for (const svc of SERVICES) seed(svc, OLD_SHARED);
+    expect(run('issue').status).toBe(0);
+    const res = run('revoke-previous');
+    expect(res.status, res.stderr).toBe(0);
+    expect(calls()).toContain('token lookup -self');
+  });
+
   it('revokes nothing and fails when an entry is missing (issue was not run)', () => {
     seed('model-gateway', OLD_SHARED);
     const res = run('revoke-previous', { VAULT_OLD_SHARED_TOKEN: OLD_SHARED });
@@ -366,7 +380,7 @@ describe('static wiring', () => {
   });
 
   it('never passes a token as an argument to vault (it would show in ps)', () => {
-    expect(sh).not.toMatch(/vault token (revoke|lookup)(?! -mode=orphan -accessor)/);
+    expect(sh).not.toMatch(/vault token (revoke|lookup)(?! -mode=orphan -accessor| -self)/);
     expect(sh).not.toMatch(/auth\/token\/revoke token=/);
     expect(sh).toContain('auth/token/revoke-orphan');
     expect(sh).not.toMatch(/vault [^\n|&)]*"\$(token|now|prev|candidate|old_shared)"/);
