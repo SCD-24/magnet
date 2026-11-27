@@ -54,7 +54,8 @@ Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT 
    a realm once, so this happens before the first `up`.
 5. `verify_install` checks `.env` and the rendered realm. The overlay has a second, independent gate: the
    one-shot `proxy-guard` service re-checks the realm file the proxy's Keycloak will import, and the proxy
-   `depends_on` it, so the proxy does not start with sign-up open or a wildcard redirect.
+   `depends_on` it, so the proxy does not start with sign-up open, a wildcard redirect or another post-logout
+   URI. Keycloak `depends_on` it too, so a bad realm file is never imported (the import happens only once).
 6. `docker compose ... up -d --build`.
 
 The installer is for a new server. It refuses a host that has Magnet volumes, and refuses to run when `.env`

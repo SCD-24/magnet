@@ -8,9 +8,13 @@ d="${MAGNET_DOMAIN:?MAGNET_DOMAIN is not set}"
 fail() { echo "proxy-guard: $*" >&2; exit 1; }
 [ -f "$f" ] || fail "no $f: run deploy/install.sh --domain <name> to render the realm"
 grep -q '"registrationAllowed": false,' "$f" || fail "the realm does not set registrationAllowed false"
-grep -q '"registrationAllowed": true' "$f" && fail "the realm allows sign-up"
+# Any spacing: Jackson keeps the last duplicate key, so a later `"registrationAllowed":true` must fail too.
+grep -Eq '"registrationAllowed"[[:space:]]*:[[:space:]]*"?true' "$f" && fail "the realm allows sign-up"
 grep -qF "\"redirectUris\": [\"https://$d/callback\"]," "$f" || fail "redirectUris are not exactly https://$d/callback"
 grep -qF "\"webOrigins\": [\"https://$d\"]," "$f" || fail "webOrigins are not exactly https://$d"
+grep -qF "\"post.logout.redirect.uris\": \"https://$d\"" "$f" || fail "post-logout URI is not exactly https://$d"
+# No other post-logout value anywhere (a second client or a duplicate key could redirect elsewhere).
+grep 'post.logout.redirect.uris' "$f" | grep -qvF "\"post.logout.redirect.uris\": \"https://$d\"" && fail "another post-logout URI is set"
 grep -qi localhost "$f" && fail "the realm still names localhost"
 grep -E '"(redirectUris|webOrigins)"|post.logout.redirect.uris' "$f" | grep -q '\*' && fail "wildcard in redirect URIs or web origins"
 echo "proxy-guard: realm ok for $d"

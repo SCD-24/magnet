@@ -327,6 +327,17 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
     assert.match(r.stderr, /proxy-guard/);
   });
 
+  test('refuses a second post-logout URI on another client (#1042 L2)', () => {
+    const p = rendered();
+    const evil =
+      '{ "clientId": "x", "attributes": { "post.logout.redirect.uris": "https://evil.example" } },';
+    writeFileSync(p, readFileSync(p, 'utf8').replace('"clients": [', `"clients": [${evil}`));
+    assert.match(readFileSync(p, 'utf8'), /evil\.example/);
+    const r = guard(p);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /post-logout/);
+  });
+
   test('refuses a missing file, sign-up, a wildcard and another domain', () => {
     assert.equal(guard(join(tmpdir(), 'no-such-realm.json')).status, 1);
     for (const [from, to] of [
@@ -334,6 +345,20 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
       [`"https://${DOMAIN}/callback"`, `"https://${DOMAIN}/*"`],
       [`"webOrigins": ["https://${DOMAIN}"]`, '"webOrigins": ["*"]'],
       [`"https://${DOMAIN}/callback"`, '"https://other.example/callback"'],
+      // #1042 L2: another post-logout URI, and a duplicate sign-up key written without a space.
+      [
+        `"post.logout.redirect.uris": "https://${DOMAIN}"`,
+        '"post.logout.redirect.uris": "https://evil.example"',
+      ],
+      [
+        `"post.logout.redirect.uris": "https://${DOMAIN}"`,
+        `"post.logout.redirect.uris": "https://${DOMAIN}/x"`,
+      ],
+      ['"registrationAllowed": false,', '"registrationAllowed": false,\n  "registrationAllowed":true,'],
+      [
+        '"registrationAllowed": false,',
+        '"registrationAllowed": false,\n  "registrationAllowed" :  true,',
+      ],
     ]) {
       const p = rendered();
       writeFileSync(p, readFileSync(p, 'utf8').replace(from, to));
@@ -352,6 +377,13 @@ describe('deploy/compose/proxy.yml wiring (static)', () => {
       'service_completed_successfully',
     );
     assert.deepEqual(overlay.services.proxy.networks.default.aliases, ['auth.${MAGNET_DOMAIN}']);
+  });
+
+  test('Keycloak waits for the guard, so a bad realm is never imported (#1042 L1)', () => {
+    assert.equal(
+      overlay.services.keycloak.depends_on['proxy-guard'].condition,
+      'service_completed_successfully',
+    );
   });
 
   test('Keycloak imports the rendered realm at the path the base file mounts the template', () => {

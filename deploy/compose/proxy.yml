@@ -62,6 +62,11 @@ services:
   keycloak:
     environment:
       KC_PROXY_HEADERS: xforwarded
+    # Keycloak imports a realm only once, so it must not start (and import) before the guard has passed the
+    # file: otherwise a bad hand-made realm lands in the database, and fixing the file later changes nothing.
+    depends_on:
+      proxy-guard:
+        condition: service_completed_successfully
     # Import the realm rendered for this domain, not the localhost template in infra/keycloak. Same
     # container path as docker-compose.yml, so this replaces that mount.
     volumes:
