@@ -215,8 +215,15 @@ BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 rotate() {
   local f name target="" rec keepers=0 failed=0
   # The backup deploy/update.sh --rollback restores: the last pre-update record of OUT/update.log.
-  if [ -e "$out/update.log" ]; then
-    rec=$(grep -E '^[0-9]{8}T[0-9]{6}Z pre-update ' "$out/update.log" | tail -n 1 || true)
+  # A log that exists but cannot be read (mode 000, root-owned, a directory, a dangling link) leaves the target
+  # unknown: rotate nothing rather than delete the backup --rollback needs.
+  if [ -e "$out/update.log" ] || [ -L "$out/update.log" ]; then
+    local log
+    if ! log=$(cat -- "$out/update.log" 2>/dev/null); then
+      echo "backup: WARNING: $out/update.log cannot be read; nothing was rotated (the rollback target is unknown)" >&2
+      return 1
+    fi
+    rec=$(printf '%s\n' "$log" | grep -E '^[0-9]{8}T[0-9]{6}Z pre-update ' | tail -n 1 || true)
     if [ -n "$rec" ]; then
       target=$(printf '%s\n' "$rec" | sed -n 's/.* file=\([^ ]*\) .*/\1/p')
       if ! [[ "$target" =~ $BACKUP_RE ]]; then

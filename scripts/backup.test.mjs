@@ -1191,6 +1191,39 @@ suite('backup.sh and restore.sh', () => {
       for (let n = 1; n <= 4; n++) assert.ok(existsSync(join(out, OLD(n))), OLD(n));
     });
 
+    /** update.log that exists but cannot be read: the rollback target is unknown, so nothing may be rotated. */
+    const unreadableLog = (label, makeLog) => {
+      const { inst, out } = withOld(`rot-${label}`, 4);
+      writeFileSync(join(out, 'notes.txt'), 'mine');
+      mkdirSync(join(out, '.magnet-restore.OLD123'));
+      const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+      utimesSync(join(out, '.magnet-restore.OLD123'), old, old);
+      makeLog(join(out, 'update.log'), out);
+      const r = run(inst, out, '--keep', '2');
+      assert.notEqual(r.status, 0, 'the run does not report a clean rotation');
+      assert.match(r.stderr, /update\.log cannot be read; nothing was rotated/);
+      for (let n = 1; n <= 4; n++) {
+        assert.ok(existsSync(join(out, OLD(n))), `${OLD(n)} kept`);
+        assert.ok(existsSync(join(out, `${OLD(n)}.sha256`)), `${OLD(n)}.sha256 kept`);
+      }
+      assert.ok(existsSync(join(out, '.magnet-restore.OLD123')), 'no cleanup either');
+      assert.equal(archives(out).length, 5, 'the new backup itself is complete and stays');
+    };
+
+    test('an update.log that exists but cannot be read (mode 000) stops the rotation without deleting anything', (t) => {
+      // root reads a mode 000 file, so the case cannot be built there
+      if (process.getuid?.() === 0) return t.skip('root can read a mode 000 file');
+      unreadableLog('mode000', (p) => {
+        writeFileSync(p, `20200101T000000Z pre-update file=${OLD(1)} sha256=aa commit=abc to=def\n`);
+        chmodSync(p, 0o000);
+      });
+    });
+
+    test('an update.log that is a directory or a dangling symlink stops the rotation without deleting anything', () => {
+      unreadableLog('logdir', (p) => mkdirSync(p));
+      unreadableLog('logdangling', (p) => symlinkSync(join(dirname(p), 'no-such-log'), p));
+    });
+
     test('a backup that fails deletes nothing', () => {
       const { inst, out } = withOld('rot-fail', 4);
       rmSync(join(inst.state, 'volumes/p_vault-data'), { recursive: true });

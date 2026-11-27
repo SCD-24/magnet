@@ -64,7 +64,8 @@ which then empties them, so the restored database is not paired with an old obje
 exactly `magnet-backup-YYYYMMDDTHHMMSSZ.tar.age` (regular files, no links followed, no subdirectories) and their
 `.sha256` are deleted, oldest by the time in the name first. Never deleted: the backup just made, the pre-update backup
 that `update.sh --rollback` would restore (the last `pre-update` line of `OUT/update.log`), and anything that would leave
-fewer than `N`. A `pre-update` line that names no backup file stops the rotation (exit 1, the new backup is kept).
+fewer than `N`. A `pre-update` line that names no backup file, or an `update.log` that exists but cannot be read
+(for example root-owned after `sudo update.sh`), stops the rotation (exit 1, the new backup is kept, nothing is deleted).
 `.partial` files of earlier runs and `.magnet-restore.*` directories older than a day are removed too. **Deleting is not
 scrubbing** (see Uninstall), and every backup holds every secret: expiring the copies you moved off this server is your
 job, `--keep` does not reach them.
