@@ -3,6 +3,13 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## `deploy/status.sh` reports whether the Compose stack is healthy (#1020)
+
+**Who:** Compose installs made with `deploy/install.sh`. Optional; nothing changes if you do not run it.
+
+- `deploy/status.sh [--wait SECONDS]` lists every service with `OK` or `FAIL` and exits 0 only when each long-running service is running (and healthy, where it has a healthcheck) and each one-shot (`migrate`, `vault-init`, `signup-guard`, ...) exited 0. Exit 1 is not healthy, 2 is "cannot tell" (no `.env`, Docker or Compose unreadable). It prints no logs or secrets. See `deploy/proxy/README.md`, "Stack health".
+- Tested with a fake `docker` (`node --test scripts/status.test.mjs`). **Not run:** a real Docker host; the exact `docker compose ps --format` output of your Compose version is assumed, not observed.
+
 ## oauth-broker and egress-proxy renew their own Vault token (#819)
 
 **Who:** every install. Nothing to do; model-gateway already did this.
