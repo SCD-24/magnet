@@ -62,13 +62,15 @@ Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT 
    read. See "After a restore" in `deploy/backup/README.md`. It runs the same script as `keycloak-realm-security`
    with `--check-signup-only --check-redirects` and changes nothing: the second flag compares the `magnet-web` client of
    the live `magnet` realm with `https://<domain>/callback` (redirect URI), `https://<domain>` (web origin) and
-   `https://<domain>` (post-logout URI), exit 5 on any difference.
+   `https://<domain>` (post-logout URI), exit 5 on any difference. The same flag also exits 5 when that realm has a client other
+   than Keycloak's built-ins and `magnet-web` (ids you added yourself go in `MAGNET_ALLOW_CLIENTS` in `.env`, space-separated)
+   or an identity provider with `trustEmail` on (#1020, G2 and G3).
 6. `docker compose ... up -d --build`.
 
 The installer is for a new server. It refuses a host that has Magnet volumes, and refuses to run when `.env`
 exists. The proxy-guard checks the file, not a realm that is already in Keycloak's database; `signup-guard` checks
 the database for sign-up and for the redirect settings of the `magnet-web` client, and the proxy stays down until they are
-right (admin console through the SSH tunnel). It does not look at other clients or users.
+right (admin console through the SSH tunnel). It does not look at users.
 
 ### Changing the domain later
 

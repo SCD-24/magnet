@@ -27,6 +27,10 @@ writeFileSync(
     // FAKE_CLIENTS (when set) answers `get clients ...` (the magnet-web client read of --check-redirects).
     // FAKE_CLIENTS_FAIL (when set) makes `get clients` fail with exit 1 and no output (Keycloak not ready).
     'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS_FAIL+x}" ]; then exit 1; fi',
+    // FAKE_CLIENT_IDS answers the client-id list (`get clients ... --fields clientId`; runUpgrade defaults it to the
+    // built-ins and magnet-web), FAKE_IDPS answers `get identity-provider/instances ...` (default: none).
+    'if [ "$1" = get ] && [ "$2" = clients ]; then case "$*" in *"--fields clientId") printf "%s\\n" "$FAKE_CLIENT_IDS"; exit 0;; esac; fi',
+    'if [ "$1" = get ] && [ "$2" = identity-provider/instances ]; then printf "%s\\n" "${FAKE_IDPS-[ ]}"; exit 0; fi',
     'if [ "$1" = get ] && [ "$2" = clients ] && [ -n "${FAKE_CLIENTS+x}" ]; then printf "%s\\n" "$FAKE_CLIENTS"; exit 0; fi',
     'if [ "$1" = get ]; then',
     '  if [ "$2" = realms/master ] && [ -n "${FAKE_REALM_MASTER+x}" ]; then printf "%s\\n" "$FAKE_REALM_MASTER"; else printf "%s\\n" "$FAKE_REALM"; fi',
@@ -42,6 +46,21 @@ export function realmJson(values: Record<string, string | number | boolean>): st
     ([k, v]) => `  "${k}" : ${typeof v === 'string' ? `"${v}"` : String(v)}`,
   );
   return `{\n${lines.join(',\n')}\n}`;
+}
+
+// Same shape as `kcadm get clients --fields clientId`: the ids Keycloak creates, magnet-web, and `extra`.
+export function clientIdsJson(extra: string[] = []): string {
+  const ids = [
+    'account',
+    'account-console',
+    'admin-cli',
+    'broker',
+    'magnet-web',
+    'realm-management',
+    'security-admin-console',
+    ...extra,
+  ];
+  return `[ ${ids.map((id) => `{\n  "clientId" : "${id}"\n}`).join(', ')} ]`;
 }
 
 export const OURS = {
@@ -72,6 +91,7 @@ export function runUpgrade(
       KC_ADMIN_PASSWORD: 's3cret',
       FAKE_LOG: log,
       FAKE_REALM: realmJson(current),
+      FAKE_CLIENT_IDS: clientIdsJson(),
       ...opts.env,
     },
   });

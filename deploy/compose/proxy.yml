@@ -65,7 +65,8 @@ services:
   # deploy/proxy/README.md, "After a restore"). Same script, wrapper and CA as keycloak-realm-security.
   # --check-redirects (#1020, infosec I1) also holds the proxy back while the magnet-web client of the live
   # realm does not have exactly the redirect URI, web origin and post-logout URI of https://MAGNET_DOMAIN
-  # (exit 5, the same recovery as open sign-up).
+  # (exit 5, the same recovery as open sign-up). It also fails (exit 5) on a client of that realm other than
+  # Keycloak's built-ins, magnet-web and MAGNET_ALLOW_CLIENTS, and on an identity provider with trustEmail true.
   signup-guard:
     image: quay.io/keycloak/keycloak:26.8.2
     entrypoint:
@@ -89,6 +90,8 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?set in .env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
       MAGNET_DOMAIN: ${MAGNET_DOMAIN:?set in .env}
+      # Optional: client ids (space-separated) the operator accepts besides Keycloak's built-ins and magnet-web.
+      MAGNET_ALLOW_CLIENTS: ${MAGNET_ALLOW_CLIENTS:-}
     restart: 'no'
 
   # Keycloak sits behind the proxy (D3): read X-Forwarded-For, -Proto and -Host. Without it every client

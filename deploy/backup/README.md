@@ -59,6 +59,11 @@ of the guards below. `deploy/install.sh --render-realm` is needed because a back
 (the realm file the overlay mounts); it re-renders it from the `MAGNET_DOMAIN` of the restored `.env` and changes
 nothing else. A Compose install that never used the bundled proxy starts with its own command instead.
 
+A backup whose `.env` is from before #1042 has no `MAGNET_REALM_DIR` line, and `install.sh --render-realm` then stops with
+"expected ...". Add it before that step: `grep -q '^MAGNET_REALM_DIR=' .env || printf '\n%s\n' 'MAGNET_REALM_DIR=./deploy/rendered/realm' >> .env`.
+If the original install set `MAGNET_TLS_DIR` in `.env`, `export` the same value before `restore.sh` too: the script reads it
+from the shell, not from `.env`, and would write the TLS files to `infra/tls/dev`.
+
 **Sign-up after a restore.** Keycloak imports the realm file only once, so a restored Postgres volume keeps whatever
 the backup had. A backup from before sign-up was closed (or from an install where someone opened it) would reopen
 sign-up behind the proxy. The overlay's one-shot `signup-guard` asks the running Keycloak (the live `magnet` and `master`
@@ -112,7 +117,9 @@ backup, so a crafted one can plant its own secrets and data. The checksum is wha
 - A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it.
 - `signup-guard` checks the live `magnet` and `master` realms for open sign-up, and the `magnet-web` client of the `magnet`
   realm for exactly the redirect URI, web origin and post-logout URI of `https://<MAGNET_DOMAIN>` (`--check-redirects`).
-  It does not check other clients, users added by someone else, or other self-registration paths.
+  The same check (`--check-redirects`) fails on a client of the `magnet` realm other than Keycloak's built-ins and `magnet-web`
+  (list the ids of clients you added in `MAGNET_ALLOW_CLIENTS` in `.env`, space-separated) and on an identity provider with
+  `trustEmail` on. It does not check users added by someone else, or other self-registration paths.
   `deploy/install.sh --verify` and `proxy-guard` check the rendered file, not the restored database.
 - Not covered here (later slices of #1020): `update.sh` taking a backup first, backup rotation, install-time key
   setup, and a restore test on a real Docker host. `scripts/backup.test.mjs` has a clean-host restore test (no volumes,

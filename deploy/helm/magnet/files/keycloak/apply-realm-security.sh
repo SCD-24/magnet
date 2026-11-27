@@ -41,8 +41,13 @@
 # ["https://$MAGNET_DOMAIN/callback"], webOrigins exactly ["https://$MAGNET_DOMAIN"] and the
 # post.logout.redirect.uris attribute exactly "https://$MAGNET_DOMAIN". Anything else (a localhost value from an
 # older template, a wildcard, an added host) exits 5; an answer it cannot read exits 4. MAGNET_DOMAIN is
-# required (exit 2 without it). It combines with --check-signup-only (both run, one exit code). Only that one
-# client is read: other clients and users are not checked.
+# required (exit 2 without it). It combines with --check-signup-only (both run, one exit code). Users are not checked.
+# --check-redirects also reads two more things of the application realm (infosec 7211697789, G3 and G2):
+#   - the client ids: any client other than Keycloak's built-ins (account, account-console, admin-cli, broker,
+#     realm-management, security-admin-console) and magnet-web exits 5, unless its id is listed in
+#     MAGNET_ALLOW_CLIENTS (space-separated). Only ids are compared; a built-in changed in place is not looked at.
+#   - the identity providers: any with trustEmail true exits 5 (a provider that is not trusted is fine).
+# An answer that is not the list it parses exits 4. MAGNET_ALLOW_CLIENTS holds plain client-id characters only (exit 2).
 #
 # TLS (#919, #933): with an https KC_URL, kcadm checks the server certificate against Java's default truststore.
 # A certificate from a private CA (the chart's keycloakTls, the Compose dev CA) needs KC_CA_FILE: the PEM file of
@@ -315,6 +320,96 @@ This happens when the database comes from an older backup or install (an older t
       BAD=1
     else
       echo "redirect settings of client magnet-web in realm \"$APP_REALM\" are exactly those of https://$DOMAIN"
+    fi
+
+    # G3 (#1020, infosec 7211697789): no client in the application realm besides Keycloak's built-ins, magnet-web and
+    # the ones the operator names in MAGNET_ALLOW_CLIENTS (space-separated client ids). Any other client with a
+    # standard flow and a wide redirect would give the same account takeover as a wide magnet-web redirect, through
+    # another client_id. Only the ids are compared: a built-in changed in place is not looked at.
+    ALLOWED_CLIENTS="account account-console admin-cli broker magnet-web realm-management security-admin-console"
+    for _c in ${MAGNET_ALLOW_CLIENTS:-}; do
+      case "$_c" in
+        '' | *[!A-Za-z0-9._-]*)
+          echo "invalid client id in MAGNET_ALLOW_CLIENTS: '$_c'" >&2
+          exit 2
+          ;;
+      esac
+      ALLOWED_CLIENTS="$ALLOWED_CLIENTS $_c"
+    done
+    # max=1000: Keycloak lists 100 clients by default, and a client past the first 100 must not hide.
+    RAW="$("$KCADM" get clients -r "$APP_REALM" --config "$CONFIG" -q max=1000 --fields clientId)"
+    FLAT="$(printf '%s\n' "$RAW" |
+      sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
+    case "$FLAT" in
+      '['*']') ;;
+      *)
+        echo "cannot read the client list of realm \"$APP_REALM\"; nothing changed" >&2
+        exit 4
+        ;;
+    esac
+    _rest="$FLAT"
+    _seen=0
+    EXTRA=""
+    while :; do
+      case "$_rest" in
+        *'"clientId":"'*) ;;
+        *) break ;;
+      esac
+      _rest="${_rest#*'"clientId":"'}"
+      _id="${_rest%%\"*}"
+      _seen=$((_seen + 1))
+      # An id with a character outside the plain set (a space, so "admin-cli broker" would match two allowed ids) is
+      # always an extra client; it can never be listed in MAGNET_ALLOW_CLIENTS, which takes plain characters only.
+      case "$_id" in
+        '' | *[!A-Za-z0-9._-]*) EXTRA="${EXTRA:+$EXTRA, }'$_id'" ;;
+        *)
+          case " $ALLOWED_CLIENTS " in
+            *" $_id "*) ;;
+            *) EXTRA="${EXTRA:+$EXTRA, }'$_id'" ;;
+          esac
+          ;;
+      esac
+    done
+    # Every client must have shown up as one `"clientId":"..."` pair (else the list is not the shape parsed here).
+    if [ "$_seen" -eq 0 ] || [ "$_seen" -ne "$(count_of "$FLAT" '"clientId":')" ]; then
+      echo "cannot read the client list of realm \"$APP_REALM\"; nothing changed" >&2
+      exit 4
+    fi
+    if [ -n "$EXTRA" ]; then
+      echo "realm \"$APP_REALM\" has client(s) other than Keycloak's built-ins and magnet-web: $EXTRA. A client with a wide redirect URI lets an attacker take over a signed-in user's account. This happens when the database comes from a backup or install whose realm someone edited. Delete the client in the admin console through an SSH tunnel (Clients), or, if it is yours and its redirect URIs are exact, list its id in MAGNET_ALLOW_CLIENTS (space-separated), then run the start command again. Nothing was changed." >&2
+      BAD=1
+    else
+      echo "realm \"$APP_REALM\" has no client besides Keycloak's built-ins and magnet-web (and MAGNET_ALLOW_CLIENTS)"
+    fi
+
+    # G2 (#1020, infosec 7211697789): no identity provider of the application realm may trust the email it gets.
+    # With trustEmail true a user who controls the email claim at that provider is signed in with a VERIFIED email,
+    # and a verified email in MAGNET_ADMIN_EMAILS makes the account an admin. The realm file has no provider; one
+    # only appears in a realm someone edited.
+    # max=1000 like the client list: a provider past the first page must not hide.
+    RAW="$("$KCADM" get identity-provider/instances -r "$APP_REALM" --config "$CONFIG" -q max=1000 --fields alias,trustEmail)"
+    FLAT="$(printf '%s\n' "$RAW" |
+      sed -n 'H;${x;s/\n/ /g;:a;s/^\(\("\([^"\\]\|\\.\)*"\|[^"[:space:]]\)*\)[[:space:]]/\1/;ta;p;}')"
+    case "$FLAT" in
+      '['*']') ;;
+      *)
+        echo "cannot read the identity providers of realm \"$APP_REALM\"; nothing changed" >&2
+        exit 4
+        ;;
+    esac
+    _n_alias="$(count_of "$FLAT" '"alias":')"
+    _n_true="$(count_of "$FLAT" '"trustEmail":true')"
+    _n_false="$(count_of "$FLAT" '"trustEmail":false')"
+    # Every provider must carry exactly one readable trustEmail value; anything else is unreadable, not fine.
+    if [ "$_n_alias" -ne "$((_n_true + _n_false))" ]; then
+      echo "cannot read trustEmail of every identity provider of realm \"$APP_REALM\"; nothing changed" >&2
+      exit 4
+    fi
+    if [ "$_n_true" -gt 0 ]; then
+      echo "realm \"$APP_REALM\" has $_n_true identity provider(s) with trustEmail true. Anyone who controls the email claim at such a provider is signed in with a verified email, which makes an account listed in MAGNET_ADMIN_EMAILS an admin. This happens when the database comes from a backup or install whose realm someone edited. Turn Trust email off or delete the provider in the admin console through an SSH tunnel (Identity providers), then run the start command again. Nothing was changed." >&2
+      BAD=1
+    else
+      echo "realm \"$APP_REALM\" has no identity provider with trustEmail true ($_n_alias provider(s))"
     fi
   fi
   exit "$((BAD * 5))"

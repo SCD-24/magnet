@@ -391,7 +391,13 @@ now behave alike. Not run against a real Vault.
   `magnet` realm has `redirectUris` exactly `https://<domain>/callback`, `webOrigins` exactly `https://<domain>` and
   the post-logout URI `https://<domain>`. An install made with `deploy/install.sh` has these; an install whose realm came
   from the localhost template, or whose client was edited, must fix them in the admin console (Clients, `magnet-web`) before
-  the proxy starts. Other clients and users are still not checked. Not run against a real Keycloak.
+  the proxy starts. Users are still not checked. Not run against a real Keycloak.
+- **Later change (#1020, infosec 7211697789): the same check fails on extra clients and on a trusted identity provider.** The
+  proxy stays down (exit 5) when the live `magnet` realm has a client other than Keycloak's built-ins (`account`,
+  `account-console`, `admin-cli`, `broker`, `realm-management`, `security-admin-console`) and `magnet-web`, or an identity
+  provider with `trustEmail` on. A realm made from the tracked template has neither. If you added a client on purpose, check
+  that its redirect URIs are exact and set `MAGNET_ALLOW_CLIENTS="<id> <id>"` in `.env`; otherwise delete it (or turn Trust
+  email off) in the admin console. Not run against a real Keycloak: the field names and list layout are those of the fake.
 
 **4. Restore starts with the installer's command (#1056).**
 

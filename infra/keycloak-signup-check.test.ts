@@ -10,7 +10,7 @@ type Svc = {
   environment?: Record<string, string>;
   depends_on?: Record<string, { condition?: string }>;
 };
-import { realmJson, runUpgrade } from './keycloak-upgrade-harness';
+import { clientIdsJson, realmJson, runUpgrade } from './keycloak-upgrade-harness';
 
 // --check-signup-only (#1020, S5): a read-only gate on the LIVE realms, used by the proxy overlay's
 // `signup-guard`. The fake kcadm answers `get realms/<name>` with FAKE_REALM (and FAKE_REALM_MASTER for master).
@@ -264,6 +264,162 @@ describe('apply-realm-security.sh --check-redirects', () => {
   });
 });
 
+// G3 and G2 of infosec 7211697789, part of --check-redirects: no client besides the built-ins and magnet-web, and
+// no identity provider with trustEmail true. The fake kcadm answers the id list with FAKE_CLIENT_IDS and
+// `get identity-provider/instances` with FAKE_IDPS.
+const idp = (alias: string, trust: string) =>
+  `{\n  "alias" : "${alias}",\n  "trustEmail" : ${trust}\n}`;
+
+describe('apply-realm-security.sh --check-redirects: other clients (G3) and identity providers (G2)', () => {
+  it('exits 0 with only the built-ins and magnet-web, and no identity provider; reads the ids with max=1000', () => {
+    const r = redirects('g-ok', clientJson());
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.updated).toBe(false);
+    expect(r.stdout).toContain('no client besides');
+    expect(r.stdout).toContain('no identity provider with trustEmail true (0 provider(s))');
+    expect(
+      r.calls.some((c) => c.startsWith('get clients -r magnet ') && c.includes('max=1000')),
+    ).toBe(true);
+    expect(r.calls.some((c) => c.startsWith('get identity-provider/instances -r magnet '))).toBe(
+      true,
+    );
+    // Both lists are read with max=1000 (Keycloak lists 100 by default; a provider past the first page must not hide).
+    expect(
+      r.calls.some(
+        (c) =>
+          c.startsWith('get identity-provider/instances -r magnet ') && c.includes('-q max=1000'),
+      ),
+    ).toBe(true);
+  });
+
+  it('exits 5 for an extra client, naming it, and changes nothing', () => {
+    const r = redirects('g3-extra', clientJson(), { FAKE_CLIENT_IDS: clientIdsJson(['evil-app']) });
+    expect(r.status).toBe(5);
+    expect(r.updated).toBe(false);
+    expect(r.stderr).toContain("'evil-app'");
+    expect(r.stderr).toContain('MAGNET_ALLOW_CLIENTS');
+    // The redirect check above it still passed and printed.
+    expect(r.stdout).toContain('are exactly those of');
+  });
+
+  it('exits 5 for a client whose id only looks like a built-in', () => {
+    for (const id of ['account2', 'Magnet-web', 'magnet-web-2', 'broker ']) {
+      const r = redirects('g3-look-' + id.replace(/\W/g, '_'), clientJson(), {
+        FAKE_CLIENT_IDS: clientIdsJson([id]),
+      });
+      expect(r.status, id).toBe(5);
+    }
+  });
+
+  it('exits 5 for one client id made of two allowed ids ("admin-cli broker"), and no allow-list entry can cover it', () => {
+    const id = 'admin-cli broker';
+    const r = redirects('g3-two-in-one', clientJson(), { FAKE_CLIENT_IDS: clientIdsJson([id]) });
+    expect(r.status).toBe(5);
+    expect(r.stderr).toContain("'admin-cli broker'");
+    // Every character outside [A-Za-z0-9._-] counts, whatever the id otherwise looks like.
+    for (const odd of ['magnet-web x', 'a/b', 'caf\u00e9', 'x$y']) {
+      const o = redirects('g3-odd-' + odd.replace(/\W/g, '_'), clientJson(), {
+        FAKE_CLIENT_IDS: clientIdsJson([odd]),
+      });
+      expect(o.status, odd).toBe(5);
+    }
+    // The allow-list takes plain characters only, so it cannot be used to wave such an id through.
+    const w = redirects('g3-two-in-one-allow', clientJson(), {
+      FAKE_CLIENT_IDS: clientIdsJson([id]),
+      MAGNET_ALLOW_CLIENTS: 'admin-cli broker',
+    });
+    expect(w.status).toBe(5);
+  });
+
+  it('accepts an extra client the operator names in MAGNET_ALLOW_CLIENTS, and only that one', () => {
+    const env = {
+      FAKE_CLIENT_IDS: clientIdsJson(['my-app', 'other']),
+      MAGNET_ALLOW_CLIENTS: 'my-app  other',
+    };
+    expect(redirects('g3-allow', clientJson(), env).status).toBe(0);
+    const r = redirects('g3-allow-partial', clientJson(), {
+      ...env,
+      MAGNET_ALLOW_CLIENTS: 'my-app',
+    });
+    expect(r.status).toBe(5);
+    expect(r.stderr).toContain("'other'");
+    expect(r.stderr).not.toContain("'my-app'");
+  });
+
+  it('exits 2 for a MAGNET_ALLOW_CLIENTS entry with odd characters, before reading the clients', () => {
+    const r = redirects('g3-allow-bad', clientJson(), { MAGNET_ALLOW_CLIENTS: 'a;b' });
+    expect(r.status).toBe(2);
+    expect(r.calls.some((c) => c.includes('--fields clientId'))).toBe(false);
+  });
+
+  it('exits 4 when the client list cannot be read', () => {
+    for (const [name, answer] of Object.entries({
+      empty: '',
+      error: 'HTTP 403 Forbidden',
+      none: '[ ]',
+      object: '{ "clientId" : "magnet-web" }',
+      noids: '[ { "id" : "x" } ]',
+    })) {
+      const r = redirects('g3-unread-' + name, clientJson(), { FAKE_CLIENT_IDS: answer });
+      expect(r.status, name).toBe(4);
+      expect(r.updated).toBe(false);
+    }
+  });
+
+  it('exits 5 for an identity provider with trustEmail true, however it is laid out', () => {
+    for (const [name, answer] of Object.entries({
+      one: `[ ${idp('google', 'true')} ]`,
+      second: `[ ${idp('a', 'false')}, ${idp('b', 'true')} ]`,
+      compact: '[{"alias":"x","trustEmail":true}]',
+    })) {
+      const r = redirects('g2-' + name, clientJson(), { FAKE_IDPS: answer });
+      expect(r.status, name).toBe(5);
+      expect(r.updated).toBe(false);
+      expect(r.stderr, name).toContain('trustEmail true');
+    }
+  });
+
+  it('exits 0 for identity providers that all have trustEmail false', () => {
+    const r = redirects('g2-false', clientJson(), {
+      FAKE_IDPS: `[ ${idp('a', 'false')}, ${idp('b', 'false')} ]`,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain('(2 provider(s))');
+  });
+
+  it('exits 4 when the identity providers cannot be read, or one has no readable trustEmail', () => {
+    for (const [name, answer] of Object.entries({
+      empty: '',
+      error: 'HTTP 403 Forbidden',
+      missing: '[ { "alias" : "a" } ]',
+      quoted: '[ { "alias" : "a", "trustEmail" : "true" } ]',
+      mixed: `[ ${idp('a', 'false')}, { "alias" : "b" } ]`,
+    })) {
+      const r = redirects('g2-unread-' + name, clientJson(), { FAKE_IDPS: answer });
+      expect(r.status, name).toBe(4);
+      expect(r.updated).toBe(false);
+    }
+  });
+
+  it('G2, G3 and a bad redirect each give 5 on their own; the exit is 5 (not 15) when all fail', () => {
+    const all = redirects('g-all', clientJson({ origins: '[ "http://localhost:5173" ]' }), {
+      FAKE_CLIENT_IDS: clientIdsJson(['x']),
+      FAKE_IDPS: `[ ${idp('g', 'true')} ]`,
+    });
+    expect(all.status).toBe(5);
+    expect(all.stderr).toContain('redirect settings');
+    expect(all.stderr).toContain("'x'");
+    expect(all.stderr).toContain('trustEmail true');
+  });
+
+  it('is not run by --check-signup-only alone, and never updates in any mode', () => {
+    const r = check('g-signup-only', { registrationAllowed: false });
+    expect(
+      r.calls.some((c) => c.includes('identity-provider') || c.includes('--fields clientId')),
+    ).toBe(false);
+  });
+});
+
 describe('proxy overlay wires signup-guard (static)', () => {
   const overlay = parse(readFileSync(join(root, 'deploy/compose/proxy.yml'), 'utf8')) as {
     services: Record<string, Svc>;
@@ -284,6 +440,7 @@ describe('proxy overlay wires signup-guard (static)', () => {
       '--check-redirects',
     ]);
     expect(g.environment?.MAGNET_DOMAIN).toBe('${MAGNET_DOMAIN:?set in .env}');
+    expect(g.environment?.MAGNET_ALLOW_CLIENTS).toBe('${MAGNET_ALLOW_CLIENTS:-}');
     expect(g.restart).toBe('no');
     expect(g.environment?.KC_URL).toBe('https://keycloak:8443');
     expect(g.environment?.KC_CA_FILE).toBe('/keycloak-ca/ca.crt');
