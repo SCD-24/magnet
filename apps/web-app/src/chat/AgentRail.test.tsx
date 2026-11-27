@@ -187,3 +187,20 @@ describe('AgentRail model badge', () => {
     expect(document.getElementById('rail-model-2')).toHaveTextContent('claude-sonnet-4');
   });
 });
+
+describe('AgentRail avatar state', () => {
+  it('moves only the avatars of agents that are doing something', () => {
+    render(
+      <AgentRail
+        agents={[PINNED, UNPINNED]}
+        selectedId="1"
+        onSelect={() => undefined}
+        activity={{ '2': 'waiting' }}
+      />,
+    );
+    const mark = (name: string) =>
+      screen.getByRole('button', { name }).querySelector('svg.agent-avatar');
+    expect(mark('@atlas')).toHaveAttribute('data-state', 'waiting');
+    expect(mark('@bolt')).not.toHaveAttribute('data-state');
+  });
+});

@@ -1,6 +1,7 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
+import type { AgentMarkState } from './AgentMark';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { HiddenGroup } from './RailHiddenGroup';
@@ -52,6 +53,8 @@ export interface AgentRailProps extends RailMenuHandlers, SectionMenuHandlers {
   unreadIds?: ReadonlySet<string>;
   /** Agents working for another agent, by id; their rows show a dot and the status text. */
   working?: Readonly<Record<string, WorkingStatus>>;
+  /** What each busy agent is doing, by id; their avatars move. Idle agents are absent. */
+  activity?: Readonly<Record<string, AgentMarkState>>;
   /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
   /** Shows the '+ New agent' button at the top of the rail. */
@@ -88,6 +91,7 @@ interface ItemProps {
   selected: boolean;
   unread: boolean;
   working?: WorkingStatus;
+  state?: AgentMarkState;
   onSelect: (id: string) => void;
   menuProps?: RowMenuProps;
   tipProps: RailTipHandlers;
@@ -116,7 +120,8 @@ function describedBy(agent: Agent, working?: WorkingStatus): string | undefined 
   return working || agent.status === 'archived' ? undefined : `rail-model-${agent.id}`;
 }
 
-function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipProps }: ItemProps) {
+function RailItem(props: ItemProps) {
+  const { agent, selected, unread, working, state, onSelect, menuProps, tipProps } = props;
   return (
     <button
       type="button"
@@ -132,7 +137,7 @@ function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipPr
       {...tipProps}
       {...menuProps}
     >
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} state={state} />
       <span className="rail-item-text">
         <span className="rail-item-name">{formatHandle(agent.handle)}</span>
         <RailSecondLine agent={agent} working={working} />
@@ -142,7 +147,7 @@ function RailItem({ agent, selected, unread, working, onSelect, menuProps, tipPr
 }
 
 function RailList(props: ListProps) {
-  const { selectedId, onSelect, unreadIds, working, rowProps, tooltip } = props;
+  const { selectedId, onSelect, unreadIds, working, activity, rowProps, tooltip } = props;
   const rows = props.rows ?? props.agents;
   return (
     <ul className={props.listClass ?? 'rail-list'} aria-label={props.listLabel}>
@@ -153,6 +158,7 @@ function RailList(props: ListProps) {
             selected={agent.id === selectedId}
             unread={unreadIds?.has(agent.id) ?? false}
             working={working?.[agent.id]}
+            state={activity?.[agent.id]}
             onSelect={onSelect}
             menuProps={rowProps?.(agent.id)}
             tipProps={tooltip.handlers(agent)}
@@ -260,6 +266,7 @@ function RailHidden(props: ListProps & { restoreFocus: RestoreFocus }) {
       selected={agent.id === props.selectedId}
       unread={unreadOf(props, agent.id)}
       working={props.working?.[agent.id]}
+      state={props.activity?.[agent.id]}
       onSelect={props.onSelect}
       menuProps={props.rowProps?.(agent.id)}
       tipProps={tooltip.handlers(agent)}

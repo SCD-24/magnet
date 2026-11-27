@@ -26,6 +26,7 @@ import { railActions } from './railActions';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
 import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
 import { useSelection } from './useSelection';
+import type { AgentMarkState } from './AgentMark';
 import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
 
 const DEFAULT_SCOPE = 'default';
@@ -109,9 +110,8 @@ function useRailMenu(
   controls: RailControls,
   lifecycle?: AgentLifecycle,
 ) {
-  const { agent, select } = selection;
   const { agents, storageScope = DEFAULT_SCOPE } = props;
-  const rail = useRailPrefs(props, agent.id);
+  const rail = useRailPrefs(props, selection.agent.id);
   const { visible, ...grouping } = useRailSectionWiring(
     storageScope,
     props,
@@ -124,8 +124,9 @@ function useRailMenu(
     hiddenIds: rail.hiddenIds,
     unreadIds: rail.unreadIds,
     working: workingStatuses(rail.workingFor, agents),
+    activity: rail.activity,
     canHide: (id: string): boolean => visible.some((a) => a.id !== id),
-    ...railActions({ agent, select, visible, rail, lifecycle }, controls),
+    ...railActions({ ...selection, visible, rail, lifecycle }, controls),
   };
 }
 
@@ -189,10 +190,11 @@ function useRailLayout(
     sectionDialog,
     ...menu
   } = useRailMenu(props, selection, controls, lifecycle);
-  const { working } = menu;
+  const { working, activity } = menu;
   const jump = useQuickSwitcherControl({ props, selection, rooms, rail, working, drawer });
   return {
     working,
+    activity,
     sectionDialog,
     unreadIds: menu.unreadIds,
     switcher: jump.node,
@@ -217,6 +219,8 @@ interface ChatMainProps {
   mobile: boolean;
   /** Set while the agent works for another agent. */
   working?: WorkingStatus;
+  /** What the agent is doing; moves the avatar in the phone header. */
+  markState?: AgentMarkState;
   /** Opens a message in the working agent's chat. */
   onOpenAgentChat: (link: AgentChatLink) => void;
   /** Starts a fresh thread; given once the open thread has messages. */
@@ -226,7 +230,8 @@ interface ChatMainProps {
 
 /** The header of the selected agent above its conversation; on phones the header opens the drawer. */
 function ChatMain(props: ChatMainProps) {
-  const { agent, panel, drawer, mobile, working, onOpenAgentChat, onNewChat, children } = props;
+  const { agent, panel, drawer, mobile, working, markState, onOpenAgentChat, onNewChat } = props;
+  const { children } = props;
   const onView = (status: WorkingStatus): void =>
     onOpenAgentChat({ agentId: agent.id, threadId: status.threadId, messageId: status.messageId });
   return (
@@ -238,6 +243,7 @@ function ChatMain(props: ChatMainProps) {
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
         onNewChat={onNewChat}
+        state={markState}
       />
       <WorkingLine status={working} onView={onView} />
       {children}
@@ -258,31 +264,38 @@ interface MainSlotProps extends ChatViewProps {
   layout: ReturnType<typeof useChatLayout>;
   selection: ReturnType<typeof useSelection>;
   working?: WorkingStatus;
+  /** What the selected agent is doing. */
+  markState?: AgentMarkState;
   /** Agents with unread replies; their member rows in a room show a dot. */
   unreadIds?: ReadonlySet<string>;
   /** A room the Platform returned after a lead change. */
   onRoomChange?: (room: Room) => void;
 }
 
+/** Remounts the conversation when the agent changes or the user reopens or starts a fresh thread. */
+function conversationKey({ agent, selected, freshNonce }: ReturnType<typeof useSelection>) {
+  return `${agent.id}:${String(selected.reopen?.nonce ?? 0)}:${String(freshNonce)}`;
+}
+
 /** The selected agent's header and conversation. */
 function AgentSlot(props: MainSlotProps) {
   const { layout, selection, working } = props;
-  const { agent, selected, openAgentChat } = selection;
+  const { agent, openAgentChat } = selection;
   const [hasMessages, setHasMessages] = useState(false);
-  const key = `${agent.id}:${String(selected.reopen?.nonce ?? 0)}:${String(selection.freshNonce)}`;
   return (
     <ChatMain
       {...layout}
       agent={agent}
       working={working}
+      markState={props.markState}
       onOpenAgentChat={openAgentChat}
       onNewChat={hasMessages ? selection.newChat : undefined}
     >
       <CurrentAgentProvider value={agent.id}>
         <Conversation
-          key={key}
+          key={conversationKey(selection)}
           {...props}
-          {...selected}
+          {...selection.selected}
           onOpenAgentChat={openAgentChat}
           onHasMessages={setHasMessages}
         />
@@ -344,8 +357,8 @@ function PanelSlot({ props, selection, lifecycle, panel }: PanelSlotArgs) {
  */
 export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
-  const { selection, layout, rooms, rail, working, switcher, unreadIds, lifecycle } = parts;
-  const { sectionDialog } = parts;
+  const { selection, layout, rooms, rail, working, switcher, unreadIds } = parts;
+  const { lifecycle, sectionDialog } = parts;
   const panelOpen = layout.panel.open && !rooms.room;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
@@ -355,6 +368,7 @@ export function ChatView(props: ChatViewProps) {
         room={rooms.room}
         {...{ layout, selection, unreadIds }}
         working={working[selection.agent.id]}
+        markState={parts.activity[selection.agent.id]}
         onRoomChange={rooms.control.list.replace}
       />
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>

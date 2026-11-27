@@ -4,6 +4,7 @@ import type { Agent } from '../api';
 import { SETTINGS_BASE } from '../settings/settingsRoutes';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { AgentAvatar } from './AgentAvatar';
+import { pendingMarkState } from './pendingMark';
 import type { PendingView } from './chatState';
 import {
   STILL_FAILING_AFTER,
@@ -387,7 +388,7 @@ export function PendingRow(props: PendingRowProps) {
   const { agent, pending } = props;
   return (
     <li className="turn turn-agent turn-streaming">
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} state={pendingMarkState(pending)} />
       <div className="turn-main">
         <PendingStatus {...props} />
         <PendingAsk {...props} />

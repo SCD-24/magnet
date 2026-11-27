@@ -87,4 +87,22 @@ describe('AgentHeader', () => {
     fireEvent.click(menu);
     expect(onMenu).toHaveBeenCalledWith(menu);
   });
+
+  it('passes the state to the avatar in the phone header', () => {
+    const onMenu = jest.fn();
+    const { container, rerender } = render(
+      <AgentHeader agent={BOLT} open={false} onToggle={jest.fn()} onMenu={onMenu} />,
+    );
+    expect(container.querySelector('svg.agent-avatar')).not.toHaveAttribute('data-state');
+    rerender(
+      <AgentHeader
+        agent={BOLT}
+        open={false}
+        onToggle={jest.fn()}
+        onMenu={onMenu}
+        state="working"
+      />,
+    );
+    expect(container.querySelector('svg.agent-avatar')).toHaveAttribute('data-state', 'working');
+  });
 });

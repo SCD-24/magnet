@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -11,6 +12,15 @@ import {
 import type { Agent, ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { StreamFactory } from '../stream';
+import {
+  ACTIVITY_SETTLE,
+  SETTLE_MS,
+  activityStates,
+  agentActivityReducer,
+  initialAgentActivity,
+  type ActivityAction,
+} from './agentActivity';
+import type { AgentMarkState } from './AgentMark';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
 import {
   initialWorkingFor,
@@ -37,6 +47,8 @@ export interface RailState {
   unreadIds: ReadonlySet<string>;
   /** Agents working for another agent right now, by agent id. */
   workingFor: Readonly<Record<string, WorkingFor>>;
+  /** What each busy agent is doing, by agent id: thinking, working, waiting, then done or blocked for a few seconds. Idle agents are absent. */
+  activity: Readonly<Record<string, AgentMarkState>>;
   hide: (id: string) => void;
   /** Shows a hidden agent in the rail again. */
   unhide: (id: string) => void;
@@ -79,10 +91,35 @@ function usePersistedIds(kind: RailIdKind, scope: string): [IdSet, SetIds] {
   return [ids, setIds];
 }
 
+/** Drops `done` and `blocked` a few seconds after the latest one, so those rows go still. */
+function useSettle(ended: object, feed: Dispatch<ActivityAction>): void {
+  useEffect(() => {
+    if (Object.keys(ended).length === 0) return undefined;
+    const timer = window.setTimeout(() => feed(ACTIVITY_SETTLE), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [ended, feed]);
+}
+
+/** The working-for and per-agent activity trackers, fed by one function. */
+function useTracking() {
+  const [work, feedWork] = useReducer(workReducer, initialWorkingFor);
+  const [activity, feedActivity] = useReducer(agentActivityReducer, initialAgentActivity);
+  useSettle(activity.ended, feedActivity);
+  const feed = useCallback(
+    (action: WorkAction) => {
+      feedWork(action);
+      feedActivity(action);
+    },
+    [feedWork, feedActivity],
+  );
+  const states = useMemo(() => activityStates(activity), [activity]);
+  return { feed, workingFor: work.active, activity: states };
+}
+
 function useRailStream(
   opts: RailStateOptions,
   setUnread: SetIds,
-  feedWork: Dispatch<WorkAction>,
+  feed: Dispatch<WorkAction>,
 ): void {
   const { agents, selectedId, stream } = opts;
   const latest = useRef({ agents, selectedId });
@@ -93,7 +130,7 @@ function useRailStream(
   // chat stays the most recent handler registered with the stream factory.
   useLayoutEffect(() => {
     const onEvent = (event: ThreadItem): void => {
-      feedWork(event);
+      feed(event);
       if (isAgentMessageItem(event) || event.type === 'agent_message') return;
       const id = replyAgentId(event);
       const { agents: known, selectedId: current } = latest.current;
@@ -102,15 +139,16 @@ function useRailStream(
     };
     // Events missed across a gap (resync, or a reconnect that could not resume) would leave
     // stale statuses behind, so the working-for state is dropped and rebuilt from new events.
-    const onReconnect = (): void => feedWork(RESET);
+    const onReconnect = (): void => feed(RESET);
     return stream({ onEvent, onAuthError: noop, onReconnect });
-  }, [stream, setUnread, feedWork]);
+  }, [stream, setUnread, feed]);
 }
 
 /**
  * Client-only hidden and unread flags per agent, persisted per user in localStorage. An agent
  * becomes unread when it replies while another agent is selected, and read when selected. Also
- * tracks which agents are working for another agent, from the same stream subscription; that
+ * tracks which agents are working for another agent and what each agent is doing (`activity`),
+ * from the same stream subscription; that
  * tracking is reset when the stream reports that events may have been missed.
  * @param opts - agents, selected id, stream factory and the storage scope.
  * @returns the hidden and unread id sets, the working-for map and the hide / unhide / mark-read actions.
@@ -119,8 +157,8 @@ export function useRailState(opts: RailStateOptions): RailState {
   const { scope, selectedId } = opts;
   const [hiddenIds, setHidden] = usePersistedIds('hidden', scope);
   const [unreadIds, setUnread] = usePersistedIds('unread', scope);
-  const [work, feedWork] = useReducer(workReducer, initialWorkingFor);
-  useRailStream(opts, setUnread, feedWork);
+  const tracking = useTracking();
+  useRailStream(opts, setUnread, tracking.feed);
   useEffect(() => setUnread((prev) => withoutId(prev, selectedId)), [selectedId, setUnread]);
   const hide = useCallback((id: string) => setHidden((prev) => withId(prev, id)), [setHidden]);
   const unhide = useCallback((id: string) => setHidden((prev) => withoutId(prev, id)), [setHidden]);
@@ -128,5 +166,13 @@ export function useRailState(opts: RailStateOptions): RailState {
     (id: string) => setUnread((prev) => withoutId(prev, id)),
     [setUnread],
   );
-  return { hiddenIds, unreadIds, workingFor: work.active, hide, unhide, markRead };
+  return {
+    hiddenIds,
+    unreadIds,
+    workingFor: tracking.workingFor,
+    activity: tracking.activity,
+    hide,
+    unhide,
+    markRead,
+  };
 }

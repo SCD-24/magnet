@@ -1,5 +1,6 @@
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
+import type { AgentMarkState } from './AgentMark';
 import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { modelLabel } from './modelLabel';
@@ -25,6 +26,8 @@ export interface AgentHeaderProps {
   menuOpen?: boolean;
   /** Starts a fresh thread with the agent. Given only when the open thread has messages. */
   onNewChat?: () => void;
+  /** What the agent is doing; moves the avatar the mobile header shows. Absent: still. */
+  state?: AgentMarkState;
 }
 
 /** Attributes shared by the header buttons that toggle the agent panel. */
@@ -101,9 +104,10 @@ interface MenuButtonProps {
   agent: Agent;
   open: boolean;
   onMenu: (opener: HTMLElement) => void;
+  state?: AgentMarkState;
 }
 
-function MenuButton({ agent, open, onMenu }: MenuButtonProps) {
+function MenuButton({ agent, open, onMenu, state }: MenuButtonProps) {
   return (
     <>
       <button
@@ -118,7 +122,7 @@ function MenuButton({ agent, open, onMenu }: MenuButtonProps) {
       >
         <MenuIcon />
       </button>
-      <AgentAvatar agent={agent} />
+      <AgentAvatar agent={agent} state={state} />
     </>
   );
 }
@@ -133,10 +137,10 @@ function MenuButton({ agent, open, onMenu }: MenuButtonProps) {
  * @returns the header.
  */
 export function AgentHeader(props: AgentHeaderProps) {
-  const { agent, open, onToggle, onMenu, menuOpen = false, onNewChat } = props;
+  const { agent, open, onToggle, onMenu, menuOpen = false, onNewChat, state } = props;
   return (
     <header className="chat-header">
-      {onMenu && <MenuButton agent={agent} open={menuOpen} onMenu={onMenu} />}
+      {onMenu && <MenuButton agent={agent} open={menuOpen} onMenu={onMenu} state={state} />}
       <h2 className="chat-header-name">{formatHandle(agent.handle)}</h2>
       <ModelButton agent={agent} open={open} onToggle={onToggle} />
       {onNewChat && <NewChatButton onClick={onNewChat} />}

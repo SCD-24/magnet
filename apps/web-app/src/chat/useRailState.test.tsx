@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { Agent, ApiEvent, ThreadItem } from '../api';
 import type { StreamFactory, StreamHandlers } from '../stream';
 import { loadIds, saveIds } from './railPrefs';
+import { SETTLE_MS } from './agentActivity';
 import { useRailState } from './useRailState';
 
 const A = { id: 'a', handle: 'alpha' } as Agent;
@@ -186,5 +187,30 @@ describe('useRailState working-for', () => {
     emit({ payload: { agentId: 'b' } });
     reconnect();
     expect([...result.current.unreadIds]).toEqual(['b']);
+  });
+});
+
+describe('useRailState activity', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('tracks each agent from the same stream and drops done after a few seconds', () => {
+    jest.useFakeTimers();
+    const { result, emit } = setup('a');
+    expect(result.current.activity).toEqual({});
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    expect(result.current.activity).toEqual({ b: 'thinking' });
+    emit({ id: 'D', type: 'task.completed', payload: { taskId: 'T1' } });
+    expect(result.current.activity).toEqual({ b: 'done' });
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS);
+    });
+    expect(result.current.activity).toEqual({});
+  });
+
+  it('forgets what agents were doing when the stream reconnects', () => {
+    const { result, emit, reconnect } = setup('a');
+    emit({ type: 'task.created', payload: { taskId: 'T1', ownerAgentId: 'b', threadId: 'th' } });
+    reconnect();
+    expect(result.current.activity).toEqual({});
   });
 });
