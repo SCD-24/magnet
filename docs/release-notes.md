@@ -3,6 +3,21 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Compose `spire-agent` keeps the Docker socket: accepted risk, with its conditions (#819)
+
+**Who:** every Compose install. Nothing changes and there is nothing to do on upgrade; this entry records a decision. Helm installs are not affected (`spire.enabled: false`, no Docker socket).
+
+- **The risk.** `spire-agent` is the one Compose service that mounts `/var/run/docker.sock`, and it also runs with `pid: host` and `label=disable`. Whoever controls that container can control the Docker daemon, which is root on the host. Compose stays dev-grade and single-user, loopback-only (see the README and `deploy/compose/production.env`).
+- **Why the socket stays.** The SPIRE unix workload attestor selects on uid, gid, path or sha256 of the caller. `agent-worker` (the SPIFFE delegate) and its sibling `agent-runtime` both run as uid 10001 with the same node binary (`deploy/docker/node-service.Dockerfile`), so a unix selector cannot tell them apart; only the docker attestor's Compose service label can. `pid: host` is needed for any selector, because the agent resolves the caller's PID from the admin socket. So switching `infra/spire/agent.conf` to the unix attestor alone is not feasible without first giving `agent-worker` its own identity.
+- **What a socket-free Compose would need** (not built; needs a live Docker host to test): (1) a distinct uid for `agent-worker` and a `unix:uid:<n>` selector in `infra/spire/bootstrap.sh`. `pid: host` stays, and the selector then matches any host process with that uid, which is weaker than a Compose label; or (2) a read-only Docker API proxy (only `GET /containers/{id}/json`) mounted instead of the socket, which keeps the label selector and drops the socket but not `pid: host`. Both are unverified designs. Nothing was run.
+- **Conditions of the acceptance** (infosec-mag, comment on #819: https://github.com/SCD-24/magnet/issues/819#issuecomment-7217235053):
+  - the image is pinned by tag and digest (done in #1095), bumped together with the `spire-server` build stages and the chart's SPIRE version;
+  - `spire-agent` stays the only service with the Docker socket or `pid: host` (pinned by `infra/compose.test.ts`);
+  - the risk stays named in the comment above `spire-agent` in `docker-compose.yml`, in the README and in `deploy/compose/production.env`;
+  - Helm never uses the Docker socket;
+  - a socket-free design is a separate follow-up, not part of this acceptance.
+- Documentation only, plus a test that these statements stay true. Reasoned from the files and the #819 comment; **not run against Docker or a live SPIRE.**
+
 ## `deploy/status.sh` reports whether the Compose stack is healthy (#1020)
 
 **Who:** Compose installs made with `deploy/install.sh`. Optional; nothing changes if you do not run it.

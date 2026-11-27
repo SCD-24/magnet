@@ -920,6 +920,13 @@ describe('docker-compose.yml', () => {
     // The accepted-risk note sits directly above the service, so the next edit sees it.
     expect(composeText).toMatch(/ACCEPTED RISK \(#819\)[^]*?\n {2}spire-agent:\n/);
     expect(read('../infra/spire/agent.conf')).toContain('docker_socket_path');
+    // The image that holds the socket is pinned by digest, and the decision is in the release notes.
+    expect(all['spire-agent']?.image).toMatch(
+      /^ghcr\.io\/spiffe\/spire-agent:[\w.]+@sha256:[0-9a-f]{64}$/,
+    );
+    const notes = read('../docs/release-notes.md');
+    expect(notes).toContain('Compose `spire-agent` keeps the Docker socket: accepted risk');
+    expect(notes).toContain('issuecomment-7217235053');
   });
 
   it('gives spire-server an exec-form healthcheck', () => {
