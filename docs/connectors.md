@@ -81,7 +81,7 @@ Why two Linear entries: the read-only address cannot offer write tools, so a mis
 
 - **Composio** (one project key for many apps) is proposed in [#1017](https://github.com/SCD-24/magnet/issues/1017) and not built.
 - **Slack as a listed connector** is also proposed in #1017 and not built, so there is nothing to document for it yet.
-- **A smaller Compose stack** is only started in #1017. The Temporal web UI (port 8233) no longer runs by default; add it with `docker compose --profile temporal-ui up -d`. The channel gateway was already opt-in (`--profile apps`). SPIRE, MinIO and the computer services still run, and no `single-team` profile exists yet.
+- **A smaller Compose stack** is only started in #1017. The Temporal web UI (port 8233) no longer runs by default; add it with `docker compose --profile temporal-ui up -d`. The channel gateway was already opt-in (`--profile apps`). An opt-in light override, `deploy/compose/light.yml`, also removes MinIO and the computer services; SPIRE still runs. It is not run on Docker yet. See the light override section in `docs/release-notes.md`.
 
 ## Where this is in the code
 
