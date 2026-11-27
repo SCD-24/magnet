@@ -382,6 +382,10 @@ schemas:
           handle: [INSERT, UPDATE, DELETE]
           user: [INSERT, UPDATE]
     securityDefiner:
+      'registry.count_accounts()':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Three integers for usage reporting (#977 phase 2): total, approved and active-in-30-days accounts; registry.user is FORCE RLS, and the function returns counts, never rows (0247).'
       'registry.decide_account(ulid,ulid,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
