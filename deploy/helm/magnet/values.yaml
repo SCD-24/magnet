@@ -43,7 +43,7 @@ dbBootstrap:
   adminPath: 'magnet/postgres/admin'
   rolesPath: 'magnet/postgres/roles'
 secrets:
-  vaultAddr: 'http://vault:8200'
+  vaultAddr: 'https://vault:8210'
   clusterSecretStore: 'vault-backend'
   refreshInterval: '1h'
 vaultPolicies:
@@ -537,7 +537,7 @@ services:
       ROUTE_DECISION_TIMEOUT_MS: '3000'
       ROUTE_MAX_CONCURRENCY: '8'
       TYPESAFE_BASE_URL: 'https://api.typesafe.ai'
-      VAULT_ADDR: 'http://vault:8200'
+      VAULT_ADDR: 'https://vault:8210'
     secretEnv:
       VAULT_TOKEN:
         path: 'magnet/model-gateway/vault'
@@ -656,7 +656,7 @@ services:
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org,deb.nodesource.com'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
-      VAULT_ADDR: 'http://vault:8200'
+      VAULT_ADDR: 'https://vault:8210'
     secretEnv:
       VAULT_TOKEN:
         path: 'magnet/egress-proxy/vault'
@@ -699,7 +699,7 @@ services:
       OAUTH_TLS_KEY: '/var/run/magnet/tls/tls.key'
       RUST_LOG: ''
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
-      VAULT_ADDR: 'http://vault:8200'
+      VAULT_ADDR: 'https://vault:8210'
     secretEnv:
       OAUTH_CLIENT_SECRET_GITHUB:
         path: 'magnet/oauth-broker/github'

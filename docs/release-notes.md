@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Helm defaults for Vault point at the TLS port 8210, not plain 8200 (#819)
+
+**Who:** Helm installs that rely on the chart's default Vault address. If you already set `secrets.vaultAddr` (the SaaS deploy workflow does, with `--set secrets.vaultAddr=...`), nothing changes for you.
+
+- `secrets.vaultAddr` and the `VAULT_ADDR` of model-gateway, egress-proxy and oauth-broker now default to `https://vault:8210` (were `http://vault:8200`). The chart substitutes `secrets.vaultAddr` for that default `VAULT_ADDR`, as before. `deploy/services.yaml` is the source; `values.yaml` is regenerated from it.
+- The default host `vault` is a placeholder, not a Vault the chart installs: set `secrets.vaultAddr` to your real, TLS-serving Vault. Nothing in the chart sets a CA for Vault yet; a Vault whose certificate your pods do not already trust needs that added separately.
+- Not changed: the tofu smoke and `deploy/ci/seed-vault.sh` keep `8200` (a dev-mode Vault in kind, reached through `kubectl port-forward`). The chart does not yet refuse an `http://` `secrets.vaultAddr` in production.
+- Reasoned from the files and unit tests; **not rendered with `helm template` and not run against a cluster or Vault.**
+
 ## Compose Vault has no plain-HTTP listener any more; 8200 is gone (#819, slice 3)
 
 **Who:** anyone who reached the Compose Vault on `http://localhost:8200` (scripts, `vault` CLI, the tofu smoke against Compose). Nothing in the repo does. Helm installs are not affected.
@@ -10,7 +19,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `infra/vault/config.hcl` now has one listener, TLS on 8210; `api_addr` is `https://vault:8210`. Compose no longer publishes 8200. Recreate the container once: `docker compose up -d vault` (or `pnpm infra:up`).
 - Use `https://localhost:8210` with `VAULT_CACERT=<MAGNET_TLS_DIR>/ca.crt` (default `infra/tls/dev/ca.crt`) instead. Never set `VAULT_SKIP_VERIFY`.
 - `infra/vault/init.sh` defaults to `https://vault:8210` with `/vault/tls/ca.crt` (already so since slice 2; no `8200` is left in `infra/vault/*.sh`).
-- Reasoned from the files and unit tests; **not run against a real Vault or Docker.** The Helm chart and the tofu smoke keep their own `http://vault:8200` (a separate Vault in the cluster, not this config).
+- Reasoned from the files and unit tests; **not run against a real Vault or Docker.** The tofu smoke keeps its own `http://vault:8200` (a separate dev-mode Vault in the cluster, not this config). The Helm chart's default `VAULT_ADDR` was `http://vault:8200` at that time; it is `https://vault:8210` now (#819, Helm defaults entry above).
 
 ## `pnpm dev:all` reaches Vault over TLS on 8210 (#819, slice 2)
 
@@ -309,7 +318,7 @@ Source: the merged diffs of `b3dc8355..4adaf460` (13 commits: #1051-#1063). Docs
 - `config.hcl` and `entrypoint.sh` are bind mounts, so **recreate `vault`** (step 7, same `--env-file` and `-f` flags as the
   deploy). The compose file's port change recreates the container on `up -d` by itself, but a changed bind-mounted file does not, so
   force it to be sure the new `config.hcl` and `entrypoint.sh` are read.
-- Helm is not affected: the chart and the tofu smoke keep their own `http://vault:8200` (a separate Vault in the cluster).
+- Helm: at `4adaf460` the chart still defaulted `VAULT_ADDR` to `http://vault:8200`; since #819 (Helm defaults entry at the top) it defaults to `https://vault:8210`. The tofu smoke keeps its own `http://vault:8200` (a separate dev-mode Vault in the cluster).
 - Vault's published port is `8210` now: keep `MAGNET_BIND_ADDR` on loopback.
 
 **2. Vault auto-unseal reads the key from the file (#1059). Compose.**

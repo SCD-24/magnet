@@ -125,7 +125,7 @@ temporal-frontend:7233
 http://keycloak-http/auth/realms/magnet
 {{- else if and $onLocalOrigin $ingress.enabled $ingress.host -}}
 {{- printf "%s://%s%s" $scheme $ingress.host (trimPrefix $localOrigin $v) -}}
-{{- else if and (eq .key "VAULT_ADDR") (eq $v "http://vault:8200") .root.Values.secrets.vaultAddr -}}
+{{- else if and (eq .key "VAULT_ADDR") (eq $v "https://vault:8210") .root.Values.secrets.vaultAddr -}}
 {{- .root.Values.secrets.vaultAddr -}}
 {{- else -}}
 {{- $v -}}

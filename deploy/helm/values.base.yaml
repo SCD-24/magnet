@@ -95,7 +95,7 @@ dbBootstrap:
   rolesPath: magnet/postgres/roles
 
 secrets:
-  vaultAddr: http://vault:8200
+  vaultAddr: https://vault:8210
   clusterSecretStore: vault-backend
   refreshInterval: 1h
 
