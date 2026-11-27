@@ -35,6 +35,7 @@ const VOLUMES = [
   'computer-runtime-state',
   'computer-runtime-cold-tier',
 ];
+const MIGRATIONS = ['0001_foundation.sql', '0002_registry.sql', '0010_newer_thing.sql'];
 const UNSEAL = 'UNSEAL-KEY-PLAINTEXT-MARKER-7f3a';
 const ENV_SECRET = 'TEMPORAL_PAYLOAD_KEY=PAYLOAD-KEY-PLAINTEXT-MARKER-91bc';
 const CA_KEY = 'CA-KEY-PLAINTEXT-MARKER-55de';
@@ -57,6 +58,9 @@ function makeInstall(base, name) {
   const tls = join(dir, 'tls');
   for (const d of [join(repo, 'deploy'), state, bin, tls]) mkdirSync(d, { recursive: true });
   cpSync(join(repoRoot, 'deploy/backup'), join(repo, 'deploy/backup'), { recursive: true });
+  // backup.sh and restore.sh read the migration file names of the checkout (the version marker, #1020)
+  mkdirSync(join(repo, 'db/migrations'), { recursive: true });
+  for (const m of MIGRATIONS) writeFileSync(join(repo, 'db/migrations', m), '-- test\n');
   writeFileSync(
     join(bin, 'docker'),
     `#!/bin/sh\nexec node "${join(repo, 'deploy/backup/test/fake-docker.mjs')}" "$@"\n`,
@@ -365,6 +369,205 @@ suite('backup.sh and restore.sh', () => {
     assert.match(r.stdout, /-f docker-compose\.yml -f deploy\/compose\/proxy\.yml up -d --build/);
     assert.match(r.stdout, /signup-guard/);
     assert.doesNotMatch(r.stdout, /Start the stack with: docker compose up -d\n/);
+  });
+
+  /** The members of a backup, as `age -d | tar -tf -` lists them. */
+  const membersOf = (file) =>
+    spawnSync('sh', ['-c', 'age -d -i "$1" "$2" | tar -tf -', 'sh', identity, file], {
+      encoding: 'utf8',
+    }).stdout.split('\n');
+  /** The text of one member of a backup. */
+  const memberText = (file, name) =>
+    spawnSync('sh', ['-c', 'age -d -i "$1" "$2" | tar -xOf - "$3"', 'sh', identity, file, name], {
+      encoding: 'utf8',
+    }).stdout;
+
+  test('backup.sh writes files/VERSION: format, commit and the newest migration by file name (#1020 R3)', () => {
+    const src = makeInstall(base, 'ver-src');
+    seed(src);
+    // a real git checkout, so the commit is real; the newest migration is by name, not by creation order
+    const git = (...a) => spawnSync('git', ['-C', src.repo, ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    git('add', '-A');
+    assert.equal(
+      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x').status,
+      0,
+    );
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    const out = join(src.dir, 'out');
+    const r = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    const file = backupIn(out);
+    assert.ok(membersOf(file).includes('files/VERSION'));
+    assert.equal(
+      memberText(file, 'files/VERSION'),
+      'magnet-backup-format=1\ncommit=' + head + '\nnewest-migration=0010_newer_thing.sql\n',
+    );
+    assert.match(r.stdout, /version marker: format 1, .* newest migration 0010_newer_thing\.sql/);
+    // the temporary marker file is gone from the output directory
+    assert.deepEqual(
+      readdirSync(out).filter((n) => !n.startsWith('magnet-backup-')),
+      [],
+    );
+  });
+
+  test('backup.sh without a git checkout records commit=unknown; without migrations it refuses before stopping the stack', () => {
+    const src = makeInstall(base, 'ver-nogit');
+    seed(src);
+    src.env.GIT_DIR = join(src.dir, 'no-such-git-dir'); // keeps a git of the test host out of it
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    assert.match(memberText(backupIn(out), 'files/VERSION'), /\ncommit=unknown\n/);
+
+    const bare = makeInstall(base, 'ver-nomig');
+    seed(bare);
+    bare.env.FAKE_DOCKER_RUNNING = '1';
+    rmSync(join(bare.repo, 'db'), { recursive: true });
+    const r = sh(bare, 'backup.sh', ['--out', join(bare.dir, 'out'), '--recipient', pub]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /no migration found/);
+    assert.equal(existsSync(join(bare.dir, 'out')), false);
+    assert.equal(calls(bare).includes('compose stop'), false, 'the stack must not be stopped');
+  });
+
+  test('restore reads files/VERSION but never writes it: a backup of this checkout restores', () => {
+    const src = makeInstall(base, 'ver-rt-src');
+    seed(src);
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    const file = backupIn(out);
+    const dst = makeInstall(base, 'ver-rt-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /no files\/VERSION/);
+    // no VERSION and no files/ directory anywhere in the repository, the TLS directory or the volumes
+    assert.equal(existsSync(join(dst.repo, 'VERSION')), false);
+    assert.equal(existsSync(join(dst.repo, 'files')), false);
+    assert.equal(existsSync(join(dst.tls, 'VERSION')), false);
+    assert.equal(
+      [...filesUnder(join(dst.state, 'volumes'))].some((f) => f.endsWith('/VERSION')),
+      false,
+    );
+    assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), ENV_SECRET + '\n');
+  });
+
+  /** A restore the version marker refuses: nothing may change, with or without --force. */
+  function assertVersionRefused(name, marker, message) {
+    const file = craft(name, { ...GOOD, 'files/VERSION': marker });
+    for (const extra of [[], ['--force']]) {
+      const dst = makeInstall(base, `vref-`);
+      writeFileSync(join(dst.repo, '.env'), 'OLD=1\n');
+      const r = sh(dst, 'restore.sh', [
+        '--identity',
+        identity,
+        '--sha256',
+        sha256(file),
+        ...extra,
+        file,
+      ]);
+      assert.notEqual(r.status, 0, ` : must be refused`);
+      assert.match(r.stderr, message);
+      assert.match(r.stderr, /Nothing was changed/);
+      assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), 'OLD=1\n');
+      assert.deepEqual(readdirSync(dst.tls), []);
+      assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+      // the one `docker run` allowed reads the marker out of the archive: it has no mount
+      const runs = calls(dst).filter((c) => c.startsWith('run '));
+      assert.equal(
+        runs.every((c) => !c.includes(' -v ')),
+        true,
+        runs.join(' | '),
+      );
+      assert.equal(readdirSync(dst.repo).filter((n) => n.startsWith('.env.restore')).length, 0);
+    }
+  }
+
+  test('restore refuses a backup whose newest migration is not in the checkout, also with --force (#1020 R3)', () => {
+    assertVersionRefused(
+      'newer-mig',
+      'magnet-backup-format=1\ncommit=unknown\nnewest-migration=0011_from_the_future.sql\n',
+      /newer release than this checkout.*0011_from_the_future\.sql is not in .*--force does not override/,
+    );
+  });
+
+  test('restore compares by file name, not by number: an unknown name is refused even when it sorts lower', () => {
+    assertVersionRefused(
+      'unknown-name',
+      'magnet-backup-format=1\ncommit=unknown\nnewest-migration=0003_not_here.sql\n',
+      /0003_not_here\.sql is not in/,
+    );
+  });
+
+  test('restore refuses a backup format newer than the script knows, also with --force', () => {
+    assertVersionRefused(
+      'newer-format',
+      'magnet-backup-format=2\ncommit=unknown\nnewest-migration=0001_foundation.sql\n',
+      /format 2, this restore\.sh knows format 1/,
+    );
+    assertVersionRefused(
+      'newer-format-zeros',
+      'magnet-backup-format=0000099\ncommit=unknown\nnewest-migration=0001_foundation.sql\n',
+      /valid backup format number/,
+    );
+  });
+
+  test('restore refuses a malformed or hostile files/VERSION', () => {
+    assertVersionRefused('empty', '', /valid backup format number/);
+    assertVersionRefused(
+      'no-migration',
+      'magnet-backup-format=1\ncommit=unknown\n',
+      /valid newest migration name/,
+    );
+    assertVersionRefused(
+      'traversal',
+      'magnet-backup-format=1\ncommit=x\nnewest-migration=../../../etc/passwd\n',
+      /valid newest migration name/,
+    );
+    assertVersionRefused(
+      'not-sql',
+      'magnet-backup-format=1\ncommit=x\nnewest-migration=0001_foundation.sql/../x\n',
+      /valid newest migration name/,
+    );
+  });
+
+  test('restore restores a backup of an older release (its newest migration is in the checkout)', () => {
+    const file = craft('older', {
+      ...GOOD,
+      'files/VERSION':
+        'magnet-backup-format=1\ncommit=0123456789abcdef0123456789abcdef01234567\nnewest-migration=0002_registry.sql\n',
+    });
+    const dst = makeInstall(base, 'older-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), 'A=1\n');
+    assert.equal(existsSync(join(dst.repo, 'files')), false);
+  });
+
+  test('restore restores a backup without files/VERSION, with a warning (#1020 R3)', () => {
+    const file = craft('nomarker', GOOD);
+    const dst = makeInstall(base, 'nomarker-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /WARNING: this backup has no files\/VERSION/);
+    assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), 'A=1\n');
+  });
+
+  test('an old restore.sh (without the allow-list entry) refuses a new archive as an unexpected member', () => {
+    const src = makeInstall(base, 'oldrestore-src');
+    seed(src);
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    const file = backupIn(out);
+    const dst = makeInstall(base, 'oldrestore-dst');
+    const script = join(dst.repo, 'deploy/backup/restore.sh');
+    // the allow-list of the previous release: this script minus the files/VERSION entry
+    const old = readFileSync(script, 'utf8').replace('|files/VERSION', '');
+    assert.notEqual(old, readFileSync(script, 'utf8'));
+    writeFileSync(script, old);
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /unexpected member 'files\/VERSION'/);
+    assert.equal(existsSync(join(dst.state, 'volumes')), false);
   });
 
   test('restore fails with the wrong key and leaves the target untouched', () => {

@@ -11,9 +11,16 @@
 # backup. So restore (1) checks the sha256 of the file against a value you recorded when the backup was
 # made and kept OFF this server, (2) reads the archive from a private copy, so it cannot change after the
 # check, (3) refuses the whole archive unless every member is a regular file or directory under
-# volumes/<known volume>, files/tls, files/repo/.env or files/repo/.agent-vm-image (no links, no absolute
+# volumes/<known volume>, files/tls, files/VERSION, files/repo/.env or files/repo/.agent-vm-image (no links, no absolute
 # or '..' paths, nothing else), and (4) only ever mounts the volumes, the TLS directory and
 # .agent-vm-image into the container, never the repository checkout. .env is written by this script.
+# files/VERSION (the backup's commit, newest migration and format number) is only read, never written.
+#
+# Direction: migrations only go forward, so restoring a database newer than the code is refused. The
+# restore stops, with nothing changed, if the newest migration named in files/VERSION is not a file in
+# this checkout's db/migrations, or the backup format is newer than this script knows. --force does not
+# override it: check out the release the backup was made on (or a newer one) and run restore again. A
+# backup made before the marker existed has no files/VERSION: it is restored, with a warning.
 #
 # Options:
 #   --identity FILE     age private key (or ssh private key) that matches the backup recipient. Required.
@@ -37,6 +44,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
 # on the volumes. Update tag and digest together; MAGNET_BACKUP_IMAGE overrides it.
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
+# Backup layout this script understands (FORMAT in backup.sh). A higher number is refused.
+FORMAT=1
 VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
   computer-runtime-state computer-runtime-cold-tier)
 # In the archive only when the backed-up install used the bundled proxy; mounted only then.
@@ -113,18 +122,41 @@ if printf '%s\n' "$types" | grep -q -e '^[^-d]' -e ' -> ' -e ' link to '; then
   die "refusing the archive: it holds links, devices or other special members. Nothing was changed."
 fi
 vol_alt=$(IFS='|'; printf '%s' "${VOLUMES[*]} ${OPTIONAL_VOLUMES[*]}" | tr ' ' '|')
-allowed="^(volumes|volumes/($vol_alt)(/.*)?|files/tls(/.*)?|files/repo/\\.env|files/repo/\\.agent-vm-image(/.*)?)\$"
+allowed="^(volumes|volumes/($vol_alt)(/.*)?|files/tls(/.*)?|files/VERSION|files/repo/\\.env|files/repo/\\.agent-vm-image(/.*)?)\$"
 dotdot='(^|/)\.\.(/|$)'
 while IFS= read -r name; do
   name=${name%/}
   if [[ "$name" == /* ]] || [[ "$name" =~ $dotdot ]] || ! [[ "$name" =~ $allowed ]]; then
-    die "refusing the archive: unexpected member '$name' (only volumes/<volume>, files/tls, files/repo/.env and files/repo/.agent-vm-image are restored). Nothing was changed."
+    die "refusing the archive: unexpected member '$name' (only volumes/<volume>, files/tls, files/VERSION, files/repo/.env and files/repo/.agent-vm-image are restored). Nothing was changed."
   fi
 done <<< "$names"
 [ "$(printf '%s\n' "$names" | grep -cx 'files/repo/\.env')" -eq 1 ] || die "the archive must hold exactly one .env; it was not made by backup.sh. Nothing was changed."
 printf '%s\n' "$names" | grep -Eq '^volumes/' || die "the archive has no volumes; it was not made by backup.sh. Nothing was changed."
 printf '%s\n' "$names" | grep -Eq '^files/tls(/|$)' || die "the archive has no TLS directory; it was not made by backup.sh. Nothing was changed."
 members=(volumes files/tls)
+
+# files/VERSION: refuse a backup that is newer than this checkout, before anything is touched. It is read
+# from the archive like .env (tar -O to stdout, capped at 4 KiB) and never written to disk or the repo.
+[ "$(printf '%s\n' "$names" | grep -cx 'files/VERSION')" -le 1 ] || die "the archive holds more than one files/VERSION. Nothing was changed."
+if printf '%s\n' "$names" | grep -qx 'files/VERSION'; then
+  marker=$(age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/VERSION | head -c 4096) || die "cannot read files/VERSION from the archive. Nothing was changed."
+  marker_get() { printf '%s\n' "$marker" | sed -n "s/^$1=//p" | head -n 1; }
+  b_format=$(marker_get magnet-backup-format)
+  b_migration=$(marker_get newest-migration)
+  b_commit=$(marker_get commit)
+  [[ "$b_format" =~ ^[0-9]{1,6}$ ]] || die "files/VERSION has no valid backup format number. Nothing was changed."
+  [[ "$b_migration" =~ ^[0-9]{4}_[A-Za-z0-9_.-]+\.sql$ ]] || die "files/VERSION has no valid newest migration name. Nothing was changed."
+  [[ "$b_commit" =~ ^([0-9a-f]{40}|unknown)$ ]] || b_commit='(not a commit id)'
+  # 10# keeps a leading zero from being read as octal.
+  if [ $((10#$b_format)) -gt "$FORMAT" ]; then
+    die "this backup has format $b_format, this restore.sh knows format $FORMAT: use the restore.sh of the release that made it, or a newer one. Nothing was changed."
+  fi
+  if [ ! -f "$root/db/migrations/$b_migration" ]; then
+    die "this backup was made by a newer release than this checkout (commit $b_commit): its newest migration $b_migration is not in $root/db/migrations. Migrations only go forward, so the old code would run on a database it does not know. Check out that release (or a newer one) and restore again; --force does not override this. Nothing was changed."
+  fi
+else
+  echo "restore: WARNING: this backup has no files/VERSION (made before the version marker). It cannot be checked against this checkout: make sure this checkout is the release that made the backup, or a newer one. Migrations only go forward." >&2
+fi
 has_vm=0
 if printf '%s\n' "$names" | grep -Eq '^files/repo/\.agent-vm-image(/|$)'; then
   has_vm=1

@@ -222,6 +222,12 @@ This replaces "the repo has no tested backup tool" in step 1 of the full runbook
   secret in the file. **A `restore.sh` of `4adaf460` or older refuses such an archive as a whole** (its member list has no
   `proxy-data`; nothing is changed): **restore a backup with the `restore.sh` of the same or a newer release.** A backup made
   before `ab7f50c7` restores with the new script, and `restore.sh` creates the `proxy-data` volume only when it is in the archive.
+- **From the version-marker change (#1020) the backup also holds `files/VERSION`** (format number, git commit, newest
+  migration file name; not secret). `restore.sh` **refuses a backup whose newest migration is not in the checkout's
+  `db/migrations`** (a backup from a newer release than the code you are restoring into; nothing is changed; `--force` does
+  not override it: check out that release or a newer one) and a backup with a newer format number. A backup without the
+  marker restores with a warning. **A `restore.sh` older than this change refuses a new backup as a whole** ("unexpected
+  member 'files/VERSION'"): restore with the `restore.sh` of the same or a newer release.
 - It does not cover a Helm install. **Not covered yet** (later slices of #1020): `update.sh` taking a backup first,
   rotation, install-time key setup, and a restore test on a real Docker host. The scripts are tested with a fake
   `docker` (`node --test scripts/backup.test.mjs`). Do a trial restore on a spare host before you depend on it.

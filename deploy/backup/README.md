@@ -99,7 +99,7 @@ backup. So:
   and kept yourself. Signing the backup (for example `ssh-keygen -Y sign`) with a key kept off the server is stronger
   than a hash if you can do it.
 - Restore accepts only the members `backup.sh` writes: regular files and directories under `volumes/<the eight
-volumes or proxy-data>`, `files/tls`, `files/repo/.env` and `files/repo/.agent-vm-image`. It refuses the whole archive, before
+volumes or proxy-data>`, `files/tls`, `files/VERSION`, `files/repo/.env` and `files/repo/.agent-vm-image`. It refuses the whole archive, before
   anything is changed, if it holds anything else: another path (for example `docker-compose.yml` or a script in the
   checkout), a `..` or absolute path, a symbolic or hard link, a device. The container never gets the repository
   checkout: `.env` is streamed out of the archive and written by the script, and only the volumes, the TLS directory
@@ -109,6 +109,25 @@ volumes or proxy-data>`, `files/tls`, `files/repo/.env` and `files/repo/.agent-v
 
 Restoring a backup you did not make is still dangerous: the volumes (Vault data, Postgres) and `.env` come from the
 backup, so a crafted one can plant its own secrets and data. The checksum is what stops that.
+
+### A backup is not restored into an older checkout
+
+Migrations only go forward (there are no down steps), so code that is older than the database it runs on is unsafe.
+`backup.sh` therefore writes `files/VERSION` into the archive: the backup format number (`1`), the git commit of the
+checkout and the name of the newest file in `db/migrations`. It is inside the encrypted archive, so the sha256 covers it;
+it says which checkout made the backup and is not a signature.
+
+`restore.sh` reads it (it is never written to disk or to the repository) and, before anything is changed:
+
+- refuses when the newest migration named in it is not a file in this checkout's `db/migrations`. The comparison is by
+  file name, not by number. The message names the migration. Check out the release the backup was made on, or a newer
+  one, and restore again. **`--force` does not override this**: it only replaces data that exists.
+- refuses when the backup format is higher than the one the script knows (use the `restore.sh` of a newer release);
+- restores a backup made before the marker existed (no `files/VERSION`) with a warning: it cannot be checked, so make
+  sure the checkout is the release that made it or a newer one.
+
+An older `restore.sh` refuses a new archive as a whole ("unexpected member 'files/VERSION'", nothing is changed), the
+same way it refuses `proxy-data`: restore with the `restore.sh` of the release that made the backup or a newer one.
 
 ## Limits
 

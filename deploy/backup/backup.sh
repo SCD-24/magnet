@@ -20,6 +20,11 @@
 #   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
 #   --keep-running          do not stop the stack. The copy may be inconsistent: only for a stack
 #                           that is already stopped, or a test.
+#
+# The archive also holds files/VERSION: the git commit of this checkout, the newest file name in
+# db/migrations and the backup format number. restore.sh uses it to refuse a restore into a checkout
+# that is older than the database in the backup (migrations only go forward). Not secret.
+#
 #   COMPOSE_PROJECT_NAME    Compose project; default is the repository directory name, as Compose does.
 #   MAGNET_TLS_DIR          TLS directory; default infra/tls/dev under the repository.
 #   MAGNET_BACKUP_IMAGE     image that runs tar (default alpine:3.24, pinned by digest).
@@ -36,6 +41,10 @@ OPTIONAL_VOLUMES=(proxy-data)
 # Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
 # on the volumes. Update tag and digest together in backup.sh and restore.sh.
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
+
+# Layout of the archive. Raise it when the members change in a way an older restore.sh must refuse;
+# restore.sh refuses a backup whose format is higher than the one it knows.
+FORMAT=1
 
 die() { echo "backup: $*" >&2; exit 1; }
 
@@ -111,6 +120,14 @@ if [ "$skip_vm" -eq 0 ] && [ -d "$root/.agent-vm-image" ]; then
   mounts+=(-v "$root/.agent-vm-image:/backup/files/repo/.agent-vm-image:ro")
 fi
 
+# files/VERSION: what restore.sh checks the checkout against. Worked out before anything is stopped or
+# written. The newest migration is by file name, the order packages/db/src/migrate.ts applies them in.
+newest_migration=$(cd "$root/db/migrations" 2> /dev/null && LC_ALL=C ls -1 | grep -E '^[0-9]{4}_[A-Za-z0-9_.-]+\.sql$' | LC_ALL=C sort | tail -n 1) || true
+[ -n "$newest_migration" ] || die "no migration found in $root/db/migrations; this does not look like a Magnet checkout"
+commit=$(git -C "$root" rev-parse HEAD 2> /dev/null) || commit=
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] || commit=unknown
+version_file=
+
 mkdir -p "$out"
 chmod 700 "$out"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -130,6 +147,7 @@ fi
 
 cleanup() {
   rm -f "$partial"
+  if [ -n "$version_file" ]; then rm -f "$version_file"; fi
   if [ -n "$was_running" ]; then
     echo "backup: starting the stack again"
     compose start || echo "backup: WARNING: could not start the stack; run 'docker compose start'" >&2
@@ -137,11 +155,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The marker is in the encrypted archive, so the sha256 of the backup covers it. It says which checkout made
+# the backup, no more: it is not a signature.
+version_file=$(mktemp "$out/.version.XXXXXX")
+printf 'magnet-backup-format=%s\ncommit=%s\nnewest-migration=%s\n' "$FORMAT" "$commit" "$newest_migration" > "$version_file"
+members+=(files/VERSION)
+mounts+=(-v "$version_file:/backup/files/VERSION:ro")
+
 # tar writes to the pipe, age encrypts it into the .partial file. pipefail fails the run if either fails.
 docker run --rm "${mounts[@]}" "$IMAGE" tar -C /backup -cf - "${members[@]}" | age "${age_args[@]}" -o "$partial"
 [ -s "$partial" ] || die "empty backup"
 mv "$partial" "$final"
 trap - EXIT
+rm -f "$version_file"
 if [ -n "$was_running" ]; then
   echo "backup: starting the stack again"
   compose start || echo "backup: WARNING: could not start the stack; run 'docker compose start'" >&2
@@ -150,6 +176,7 @@ fi
 if command -v sha256sum > /dev/null; then sum=$(sha256sum "$final" | cut -d' ' -f1); else sum=$(shasum -a 256 "$final" | cut -d' ' -f1); fi
 printf '%s  %s\n' "$sum" "$(basename "$final")" > "$final.sha256"
 echo "backup: wrote $final (mode $(stat -c %a "$final"), $(stat -c %s "$final") bytes, encrypted with age)"
+echo "backup: version marker: format $FORMAT, commit $commit, newest migration $newest_migration"
 echo "backup: sha256 $sum"
 echo "backup: record this sha256 somewhere that is NOT this server; restore.sh needs it (--sha256) to refuse a swapped file."
 echo "backup: copy it off this server. Restoring needs the age PRIVATE key; do not keep that key here."
