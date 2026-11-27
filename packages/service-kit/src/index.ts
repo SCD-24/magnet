@@ -55,3 +55,21 @@ export type {
 /** Typed gRPC client over HTTP/2 with optional mTLS. */
 export { createGrpcClient } from './grpc-client.js';
 export type { GrpcClientOptions } from './grpc-client.js';
+/** Offline license key verifier (#977): Ed25519 compact JWS, pinned algorithm, embedded keys by `kid`. */
+export {
+  verifyLicenseKey,
+  computeLicenseStatus,
+  normalizeLicenseKey,
+  LICENSE_KEY_TYP,
+  LICENSE_KEY_MAX_CHARS,
+  LICENSE_GRACE_DAYS,
+  LICENSE_TRIAL_DAYS,
+} from './license.js';
+export type {
+  LicenseClaims,
+  LicenseKeyFailure,
+  LicenseKeyResult,
+  LicenseState,
+  LicenseStatus,
+  VerifyLicenseKeyOptions,
+} from './license.js';
