@@ -66,6 +66,7 @@ type FullDeps = ClientDeps & {
   webSearchProvider?: string;
   server?: ServerBuild | undefined;
   deploymentBudget?: BudgetLimits;
+  licenseKey?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -100,6 +101,7 @@ const routeSettings = (deps: FullDeps) => ({
   webSearchProvider: deps.webSearchProvider,
   server: deps.server,
   deploymentBudget: deps.deploymentBudget,
+  licenseKey: deps.licenseKey,
 });
 
 function buildFull(logger: Logger, deps: FullDeps) {
@@ -354,7 +356,11 @@ export function start(config: Config): Promise<HttpServer> {
   }
   assertGuardWired(config, logger);
   checkGrpcPeers(config, logger);
-  const full = { db, issuer, audience, registry, origin, server: serverBuild(config) };
+  const licenseKey = config.MAGNET_LICENSE_KEY;
+  const full = {
+    ...{ db, issuer, audience, registry, origin, server: serverBuild(config) },
+    ...(licenseKey ? { licenseKey } : {}),
+  };
   const deploymentBudget = deploymentBudgetOf(config);
   return startFull(config, logger, { ...full, deploymentBudget, ...optionalDeps(config) });
 }

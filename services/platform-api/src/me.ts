@@ -5,6 +5,7 @@ import type { ServerResponse } from 'node:http';
 import { ensureFirstAgent } from './agent-bootstrap.js';
 import type { BootstrapDeps } from './agent-bootstrap.js';
 import type { ServerBuild } from './config.js';
+import { readLicense } from './license-status.js';
 import { MODEL_PROVIDER_NAMES } from './model-providers.js';
 
 /** Dependencies of GET /v1/me. */
@@ -15,6 +16,10 @@ export interface MeDeps extends BootstrapDeps {
   providersTimeoutMs?: number | undefined;
   /** Server build; absent when MAGNET_VERSION has no value, the body then has no `server`. */
   server?: ServerBuild | undefined;
+  /** MAGNET_LICENSE_KEY; unset means no key (the state is then `trial` or `unregistered`). */
+  licenseKey?: string | undefined;
+  /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
+  now?: (() => number) | undefined;
 }
 
 /** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */
@@ -62,9 +67,10 @@ export async function sendMe(
   res: ServerResponse,
 ): Promise<void> {
   const { userId, username, defaultAgentId } = c;
-  const [modelProvidersReady, boot] = await Promise.all([
+  const [modelProvidersReady, boot, license] = await Promise.all([
     providersReady(deps, userId),
     ensureFirstAgent(deps, c),
+    readLicense(deps, c.isAdmin === true),
   ]);
   const dflt = boot.agentId ?? (defaultAgentId || null);
   sendJson(res, HTTP_OK, {
@@ -72,5 +78,6 @@ export async function sendMe(
     agentBootstrap: boot.status,
     isAdmin: c.isAdmin === true,
     ...(deps.server ? { server: deps.server } : {}),
+    ...(license ? { license } : {}),
   });
 }

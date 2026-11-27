@@ -9,7 +9,12 @@ const tables = [...all.matchAll(/CREATE TABLE IF NOT EXISTS ([\w."]+)/g)].map((m
 /** Tables that hold no tenant data and intentionally have no RLS. */
 // channel_link_code rows exist before any user is known (unlinked sender); only
 // registry_service can reach it, and codes are stored hashed (0017).
-const NO_RLS_TABLES = ['runtime.subscription_cursor', 'registry.channel_link_code'];
+// instance is the one-row server identity (#977, 0245): no user_id, read-only for platform_api_reader.
+const NO_RLS_TABLES = [
+  'runtime.subscription_cursor',
+  'registry.channel_link_code',
+  'runtime.instance',
+];
 /** Tables with RLS but no tenant policy: only their owner role reads or writes them. */
 // account_status is reached only through registry_owner SECURITY DEFINER functions (0136).
 const OWNER_ONLY_TABLES = ['registry.account_status'];

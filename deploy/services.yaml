@@ -109,6 +109,10 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
       MAGNET_ADMIN_EMAILS: ''
+      # Optional: license key (#977), a signed token checked offline; shown by GET /v1/me. Empty =
+      # no key (trial for 30 days from the first start, then unregistered). A bad key is never a
+      # startup error. Not in secretEnv: that would need a Vault entry for the stack to start.
+      MAGNET_LICENSE_KEY: ''
       # Fail-safe spend limits (micro-dollars, UTC day / month) for an agent with no saved budget row
       # and no user default; same values as agent-worker. 0 = no default for that period.
       AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
@@ -189,6 +193,7 @@ services:
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
+        MAGNET_LICENSE_KEY: '${MAGNET_LICENSE_KEY:-}'
         # Shared folder: platform-api's own MinIO user (not root); the minio-init one-shot creates
         # the magnet-shared bucket and the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api

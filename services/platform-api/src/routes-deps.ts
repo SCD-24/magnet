@@ -71,6 +71,8 @@ export interface RoutesDeps extends SecretsDeps {
   deploymentBudget?: BudgetLimits | undefined;
   /** Server build (MAGNET_VERSION / MAGNET_BUILT_AT); absent means /v1/me has no `server` field. */
   server?: { version: string; builtAt?: string } | undefined;
+  /** MAGNET_LICENSE_KEY; unset means no key. Checked offline for GET /v1/me, never logged. */
+  licenseKey?: string | undefined;
   /** Receives warnings the routes cannot answer with. */
   logger?: Logger | undefined;
 }

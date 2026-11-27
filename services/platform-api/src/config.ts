@@ -146,6 +146,9 @@ export const configSchema = z
     // Server build reported by GET /v1/me; without MAGNET_VERSION the `server` field is omitted.
     MAGNET_VERSION: buildValue,
     MAGNET_BUILT_AT: buildTimestamp,
+    // License key (#977), checked offline by GET /v1/me; empty or unset means no key. A bad key is
+    // never a startup error: the state is `invalid` and nothing is blocked.
+    MAGNET_LICENSE_KEY: optionalString,
     // The deployment default budget GET /v1/agents/:id/budget reports for an agent with no budget
     // row and no saved user default; the same keys and parser as agent-worker, which enforces it.
     // Empty or unset = 10 USD / 100 USD (unset parses as undefined; deploymentBudgetOf applies the

@@ -191,6 +191,7 @@ services:
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: ''
+      MAGNET_LICENSE_KEY: ''
       NATIVE_DEVELOPMENT: 'true'
       OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: 'magnet-api'

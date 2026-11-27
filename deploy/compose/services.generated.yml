@@ -68,6 +68,7 @@ services:
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
+      MAGNET_LICENSE_KEY: '${MAGNET_LICENSE_KEY:-}'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
       NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
