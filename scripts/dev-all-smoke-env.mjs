@@ -58,6 +58,7 @@ const FIXED_VALUES = Object.freeze({
   MODEL_GATEWAY_URL: 'https://localhost:4102',
   MEMORY_ENGINE_URL: 'https://localhost:4103',
   TEMPORAL_ADDRESS: 'localhost:7233',
+  TEMPORAL_PAYLOAD_STRICT: 'false',
   VAULT_ADDR: 'https://localhost:8210',
   // A throw-away install: retire the deprecated shared token at once (#819), so the smoke also
   // proves nothing still needs it.

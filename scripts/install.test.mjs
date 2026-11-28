@@ -102,8 +102,12 @@ describe('install.sh --domain validation', () => {
 });
 
 describe('install.sh supported-system check (#1020)', () => {
-  /** Runs the real install (not --render-only) with a fake os-release and, when given, a fake `uname -m`. */
-  function preflight(osRelease, arch) {
+  /**
+   * Runs the real install (not --render-only) with a fake os-release and, when given, a fake `uname -m`.
+   * With `failingDocker`, a fake `docker` that always fails is first on PATH, so the run does not depend on
+   * whether the host has a working Docker.
+   */
+  function preflight(osRelease, arch, failingDocker = false) {
     const dir = makeRepo();
     const file = join(dir, 'os-release');
     if (osRelease !== null) writeFileSync(file, osRelease);
@@ -111,6 +115,8 @@ describe('install.sh supported-system check (#1020)', () => {
     if (arch) {
       mkdirSync(join(dir, 'bin'));
       writeFileSync(join(dir, 'bin/uname'), `#!/bin/sh\necho ${arch}\n`, { mode: 0o755 });
+      if (failingDocker)
+        writeFileSync(join(dir, 'bin/docker'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
       env.PATH = `${join(dir, 'bin')}:${process.env.PATH}`;
     }
     const r = spawnSync('bash', [join(dir, 'deploy/install.sh'), '--domain', DOMAIN], {
@@ -128,7 +134,7 @@ describe('install.sh supported-system check (#1020)', () => {
     ['ubuntu', '24.04'],
   ])
     test(`${id} ${ver} on x86-64 passes the system check (the run goes on to the Docker check)`, () => {
-      const { r } = preflight(`ID=${id}\nVERSION_ID="${ver}"\n`, 'x86_64');
+      const { r } = preflight(`ID=${id}\nVERSION_ID="${ver}"\n`, 'x86_64', true);
       assert.notEqual(r.status, 0);
       assert.doesNotMatch(r.stderr, NOT_SUPPORTED);
       assert.doesNotMatch(r.stderr, /only x86-64/);
