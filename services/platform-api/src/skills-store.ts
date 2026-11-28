@@ -46,7 +46,8 @@ const UPDATE_CUSTOM_SQL = `UPDATE runtime.user_skills
 const COUNT_CUSTOM_SQL = `SELECT count(*)::int AS n FROM runtime.user_skills
   WHERE user_id = $1 AND NOT builtin`;
 const DELETE_SQL = 'DELETE FROM runtime.user_skills WHERE user_id = $1 AND key = $2';
-const RESET_SQL = 'DELETE FROM runtime.user_skills WHERE user_id = $1 AND builtin RETURNING key';
+const RESET_SQL = `DELETE FROM runtime.user_skills
+  WHERE user_id = $1 AND builtin AND NOT (key = ANY($2::text[])) RETURNING key`;
 const WIDEN_SQL = `UPDATE runtime.user_skills SET scope_agent_id = NULL
   WHERE user_id = $1 AND key = $2`;
 const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
@@ -176,14 +177,19 @@ export async function deleteSkill(
 }
 
 /**
- * Delete every override of a built-in skill (each appends a 'reset' version); custom skills and
- * skill settings stay.
+ * Delete every override of a built-in skill except those of the kept keys (each deleted one
+ * appends a 'reset' version); custom skills and skill settings stay.
  * @param client - a client running under the user's RLS context.
  * @param userId - tenant ULID.
+ * @param keep - built-in keys whose override stays, with no version appended.
  */
-export async function resetBuiltins(client: pg.PoolClient, userId: string): Promise<void> {
+export async function resetBuiltins(
+  client: pg.PoolClient,
+  userId: string,
+  keep: readonly string[] = [],
+): Promise<void> {
   await lockSkills(client, userId);
-  const gone = await client.query<{ key: string }>(RESET_SQL, [userId]);
+  const gone = await client.query<{ key: string }>(RESET_SQL, [userId, keep]);
   for (const { key } of gone.rows) {
     const def = builtinSkill(key);
     if (def !== undefined) await recordVersion(client, key, def, 'reset');

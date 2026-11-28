@@ -538,10 +538,10 @@ schemas:
           subscription_cursor: [INSERT, UPDATE]
           task: [INSERT]
     securityDefiner:
-      'runtime.file_skill_proposal(ulid,ulid,text,text,text,text,text,text,boolean)':
+      'runtime.file_skill_proposal(ulid,ulid,text,text,text,text,text,text,boolean,text[])':
         owner: runtime_owner
         execute: [agent_worker_skills, runtime_owner]
-        reason: 'The agent worker has no INSERT on skill_proposal; it files a pending proposal only here, capped at 3 pending per agent and 16000 instruction characters (0127).'
+        reason: 'The agent worker has no INSERT on skill_proposal; it files a pending proposal only here, capped at 3 pending per agent, without pending proposals of the uncounted keys it passes for another key, and 16000 instruction characters (0127, 0256).'
       'runtime.purge_room(ulid,ulid)':
         owner: runtime_owner
         execute: [platform_api_rooms, runtime_owner]

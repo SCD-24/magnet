@@ -58,7 +58,7 @@ describe.skipIf(!dbUrl)('runtime.user_setup (0176, integration)', () => {
     });
   });
 
-  it('refuses a bad key, title, tools value, 21 tools and 33 skills', async () => {
+  it('refuses a bad key, title, tools value, 21 tools and 49 skills', async () => {
     await inTx(async (c) => {
       await asTenant(c, A);
       await asRole(c, WRITER);
@@ -70,12 +70,12 @@ describe.skipIf(!dbUrl)('runtime.user_setup (0176, integration)', () => {
         [A, setupKey(), 'x'.repeat(81), TOOLS, []],
         [A, setupKey(), 'T', JSON.stringify(GRANT), []],
         [A, setupKey(), 'T', tools(21), []],
-        [A, setupKey(), 'T', TOOLS, skills(33)],
+        [A, setupKey(), 'T', TOOLS, skills(49)],
       ];
       for (const params of denied) {
         await expectDenied(c, SETUP_SQL, params, PG_CHECK_VIOLATION);
       }
-      await c.query(SETUP_SQL, [A, setupKey(), 'x'.repeat(80), tools(20), skills(32)]);
+      await c.query(SETUP_SQL, [A, setupKey(), 'x'.repeat(80), tools(20), skills(48)]);
       expect(await setups(c)).toHaveLength(1);
     });
   });

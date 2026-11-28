@@ -14,6 +14,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { specTools } from './agent-tools.js';
 import { resolveSetup } from './setups-store.js';
+import { hiddenSkillKeys, visibleSkillKeys } from './skill-defaults.js';
 
 /** Dependencies of the setup routes. */
 export interface SetupDeps {
@@ -24,7 +25,10 @@ export interface SetupDeps {
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
   /** Tool registry client; absent when TOOL_REGISTRY_URL is unset (applying a setup answers 503). */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
-  /** NATIVE_DEVELOPMENT; while off, setups listed 'flag' are hidden. */
+  /**
+   * NATIVE_DEVELOPMENT; while off, setups listed 'flag' and the gated skill keys are hidden, and
+   * the skill rows of those keys are left as they are.
+   */
   nativeDevelopment?: boolean | undefined;
   /** The built-in setups; defaults to BUILTIN_SETUPS (tests inject their own). */
   builtinSetups?: readonly BuiltinSetup[] | undefined;
@@ -77,16 +81,17 @@ export async function readActiveSetup(
 /**
  * Make an agent's setup skill rows follow its active definition. In one user transaction: take
  * the agent's setup lock, read the active definition's `spec.setup.key` from the registry, and
- * replace the agent's 'setup' rows with that setup's skills (no setup, General or an unknown key:
- * the 'setup' rows are removed). Rows the user wrote are never changed.
- * @param deps - pool and registry AgentAdmin client.
+ * replace the agent's 'setup' rows with that setup's skills that are not hidden (no setup,
+ * General, an unknown key or only hidden skills: the 'setup' rows are removed). Rows the user
+ * wrote and rows of hidden skill keys are never changed.
+ * @param deps - pool, registry AgentAdmin client and the NATIVE_DEVELOPMENT flag.
  * @param userId - authenticated caller.
  * @param agentId - the agent's ULID.
  * @param builtins - the built-in setups to resolve the key against.
  * @throws when the registry read or a row write fails; the transaction is then rolled back.
  */
 export function writeSetupSkillRows(
-  deps: { pool: pg.Pool; agentAdmin: Client<typeof AgentAdmin> },
+  deps: Pick<SetupDeps, 'pool' | 'nativeDevelopment'> & { agentAdmin: Client<typeof AgentAdmin> },
   userId: string,
   agentId: string,
   builtins: readonly BuiltinSetup[] = BUILTIN_SETUPS,
@@ -95,9 +100,11 @@ export function writeSetupSkillRows(
     await client.query(LOCK_SQL, [agentId]);
     const key = (await readActiveSetup(deps.agentAdmin, userId, agentId)).setup?.key;
     const general = key === undefined || key === GENERAL_SETUP_KEY;
-    const skills = general ? [] : ((await resolveSetup(client, key, builtins))?.skills ?? []);
-    if (skills.length === 0) return clearSetupSkills(client, userId, agentId);
-    await replaceSetupSkills(client, userId, agentId, skills);
+    const listed = general ? [] : ((await resolveSetup(client, key, builtins))?.skills ?? []);
+    const skills = visibleSkillKeys(deps, listed);
+    const hidden = hiddenSkillKeys(deps);
+    if (skills.length === 0) return clearSetupSkills(client, userId, agentId, hidden);
+    await replaceSetupSkills(client, userId, agentId, skills, hidden);
   });
 }
 
@@ -124,7 +131,8 @@ export async function pendingSetupSkills(
 
 /**
  * The agent's skill rows a setup wrote (source 'setup') that the active setup does not list: rows
- * a setup that is no longer the agent's left behind. Removing the setup clears them.
+ * a setup that is no longer the agent's left behind. Removing the setup clears them, except rows
+ * of hidden skill keys, which this list still includes (the caller filters them).
  * @param client - a client running under the user's RLS context.
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.

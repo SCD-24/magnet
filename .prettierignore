@@ -15,3 +15,5 @@ CLAUDE.md
 deploy/helm/**/templates
 # Recorded upstream responses: kept byte-for-byte as captured
 services/connector-runner/src/connectors/fixtures/linkedin-jobs
+# The engineering pattern skills as supplied: kept byte-for-byte
+packages/api-contract/src/builtin-skills/sources

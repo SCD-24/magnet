@@ -1,4 +1,5 @@
 import { SkillVersionList } from '@magnet/api-contract';
+import { ENGINEERING_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -62,7 +63,10 @@ function skillQuery(db: FakeDb, sql: string, p: unknown[]) {
   }
   if (sql.startsWith('UPDATE')) return done(db.live.get(key) === false ? 1 : 0);
   if (sql.includes('key = $2')) return done(db.live.delete(key) ? 1 : 0);
-  const gone = [...db.live].filter(([, builtin]) => builtin).map(([k]) => ({ key: k }));
+  const keep = (p[1] ?? []) as string[];
+  const gone = [...db.live]
+    .filter(([k, builtin]) => builtin && !keep.includes(k))
+    .map(([k]) => ({ key: k }));
   for (const { key: k } of gone) db.live.delete(k);
   return rowsOf(gone);
 }
@@ -78,10 +82,11 @@ function fakePool(db: FakeDb): pg.Pool {
 
 const db: FakeDb = { live: new Map(), versions: [] };
 let server: HttpServer;
+let flagOnServer: HttpServer;
 let base: string;
 
-const call = (method: string, path: string, body?: unknown): Promise<Response> =>
-  fetch(`${base}${path}`, {
+const call = (method: string, path: string, body?: unknown, origin = base): Promise<Response> =>
+  fetch(`${origin}${path}`, {
     method,
     headers: { authorization: 'Bearer good-a', 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -92,8 +97,8 @@ const versions = async (key = 'code-review') =>
 const rollback = (version: unknown, key = 'code-review') =>
   call('POST', `/v1/me/skills/${key}/rollback`, { version });
 
-beforeAll(async () => {
-  server = await startHttpServer({
+const start = (nativeDevelopment: boolean): Promise<HttpServer> =>
+  startHttpServer({
     service: 'platform-api',
     port: 0,
     host: '127.0.0.1',
@@ -105,11 +110,15 @@ beforeAll(async () => {
       agentAdmin: admin,
       pool: fakePool(db),
       webOrigin: 'https://app.example',
+      nativeDevelopment,
     }),
   });
+
+beforeAll(async () => {
+  [server, flagOnServer] = await Promise.all([start(false), start(true)]);
   base = `http://127.0.0.1:${server.port}`;
 });
-afterAll(() => server.close());
+afterAll(() => Promise.all([server.close(), flagOnServer.close()]));
 beforeEach(() => {
   db.live.clear();
   db.versions = [];
@@ -167,5 +176,51 @@ describe('skill version routes', () => {
 
   it.each([0, -1, 1.5, '1', null])('answers 400 for the malformed version %j', async (bad) => {
     expect((await rollback(bad)).status).toBe(HTTP_BAD_REQUEST);
+  });
+});
+
+describe.each(['dev-workflow', ENGINEERING_SKILL_KEYS[0]])('hidden skill key %s', (key) => {
+  const answer = async (res: Response) => ({ status: res.status, body: await res.json() });
+  const seed = () =>
+    db.versions.push({ key, version: 1, origin: 'user', createdAt: new Date(0), ...V1 });
+
+  it('lists versions exactly as for an unknown key while the flag is off', async () => {
+    seed();
+    const unknown = await answer(await call('GET', '/v1/me/skills/ghost/versions'));
+    expect(unknown.status).toBe(HTTP_NOT_FOUND);
+    expect(await answer(await call('GET', `/v1/me/skills/${key}/versions`))).toEqual(unknown);
+  });
+
+  it.each([1, 99, 'bad', 'x'.repeat(300)])(
+    'answers a rollback to %j exactly as for an unknown key and writes nothing',
+    async (version) => {
+      seed();
+      const unknown = await answer(await rollback(version, 'ghost'));
+      expect(await answer(await rollback(version, key))).toEqual(unknown);
+      expect(db.versions).toHaveLength(1);
+      expect(db.live.size).toBe(0);
+    },
+  );
+
+  it('keeps its override on :reset while the flag is off, and resets it while on', async () => {
+    const on = `http://127.0.0.1:${flagOnServer.port}`;
+    await call('PUT', `/v1/me/skills/${key}`, V1, on);
+    await call('PUT', '/v1/me/skills/web-research', V1);
+    expect((await call('POST', '/v1/me/skills:reset')).status).toBe(HTTP_NO_CONTENT);
+    expect([...db.live.keys()]).toEqual([key]);
+    const origins = () => db.versions.filter((v) => v.key === key).map((v) => v.origin);
+    expect(origins()).toEqual(['user']);
+    await call('POST', '/v1/me/skills:reset', undefined, on);
+    expect(db.live.size).toBe(0);
+    expect(origins()).toEqual(['user', 'reset']);
+  });
+
+  it('lists and rolls back while the flag is on', async () => {
+    seed();
+    const on = `http://127.0.0.1:${flagOnServer.port}`;
+    const path = `/v1/me/skills/${key}`;
+    expect((await call('GET', `${path}/versions`, undefined, on)).status).toBe(HTTP_OK);
+    expect((await call('POST', `${path}/rollback`, { version: 1 }, on)).status).toBe(HTTP_OK);
+    expect(db.versions.map((v) => v.origin)).toEqual(['user', 'rollback']);
   });
 });

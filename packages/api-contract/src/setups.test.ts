@@ -16,7 +16,13 @@ import {
   SaveSetupBody,
   builtinSetup,
 } from './setups.js';
-import { BUILTIN_SKILLS, DEV_SKILL_KEYS, builtinSkill, skillRequirementKey } from './skills.js';
+import {
+  BUILTIN_SKILLS,
+  DEV_SKILL_KEYS,
+  ENGINEERING_SKILL_KEYS,
+  builtinSkill,
+  skillRequirementKey,
+} from './skills.js';
 
 const ULID = '01HZY3V6Q8M2N4P5R7S9T0VWXY';
 const SAVE: SaveSetupBody = { title: 'Mine', description: '', fromAgent: ULID };
@@ -89,10 +95,10 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
 });
 
 describe('the skills of the dev setups', () => {
-  it('give Developer all twelve dev skills and QA the five that need no ship or plan update', () => {
-    expect([...(builtinSetup('developer')?.skills ?? [])].sort()).toEqual(
-      [...DEV_SKILL_KEYS].sort(),
-    );
+  it('give Developer twelve dev and nineteen engineering skills, QA five without ship or plan update', () => {
+    const developer = [...DEV_SKILL_KEYS, ...ENGINEERING_SKILL_KEYS];
+    expect([...(builtinSetup('developer')?.skills ?? [])].sort()).toEqual([...developer].sort());
+    expect(builtinSetup('developer')?.skills).toEqual(developer);
     expect(builtinSetup('qa')?.skills).toEqual([
       'dev-setup',
       'dev-map',

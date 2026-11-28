@@ -1,224 +1,35 @@
 import { createHash } from 'node:crypto';
-import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
-import { ReviewSummary, SkillProposal, SkillProposalList } from '@magnet/api-contract';
+import { ReviewSummary, SkillProposal } from '@magnet/api-contract';
 import { SKILL_INSTRUCTIONS_MAX, builtinSkill } from '@magnet/api-contract/skills';
-import type { Agents } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { admin } from './agent-create-harness.js';
-import { createRoutes } from './routes.js';
-import { stubDirectory, stubVerifier } from './test-helpers.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  AGENT,
+  OTHER,
+  accept,
+  call,
+  custom,
+  db,
+  file,
+  list,
+  pendingCount,
+  reject,
+  resetStore,
+  seenSql,
+  skill,
+  startSkillServer,
+  stopSkillServer,
+} from './skill-proposals-harness.js';
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const USER = ulid();
-const OTHER = ulid();
-const AGENT = ulid();
-const TASK = ulid();
-const NONE = { rows: [], rowCount: 0 };
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 
-interface Proposal {
-  id: string;
-  userId: string;
-  agentId: string;
-  taskId: string;
-  key: string;
-  kind: 'new' | 'update';
-  name: string;
-  description: string;
-  instructions: string;
-  baseHash: string | null;
-  fromOutsideContent: boolean;
-  status: string;
-  createdAt: Date;
-  decidedAt: Date | null;
-}
-interface SkillRow {
-  userId: string;
-  key: string;
-  builtin: boolean;
-  name: string;
-  description: string;
-  instructions: string;
-  scope: string | null;
-}
-interface Version {
-  userId: string;
-  key: string;
-  instructions: string;
-  origin: string;
-  proposalId: string | null;
-}
-
-/** In-memory runtime.skill_proposal, user_skills and skill_version of every user. */
-const db = { proposals: [] as Proposal[], skills: [] as SkillRow[], versions: [] as Version[] };
-/** Every SQL text the fake pool has been asked to run. */
-const seenSql: string[] = [];
-const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
-const done = (rowCount: number) => Promise.resolve({ rows: [], rowCount });
-
-function proposalQuery(tenant: string, sql: string, p: unknown[]) {
-  const mine = db.proposals.filter((r) => r.userId === tenant);
-  if (sql.startsWith('UPDATE')) {
-    const row = mine.find((r) => r.id === p[0] && r.status === 'pending');
-    if (row === undefined) return rowsOf([]);
-    Object.assign(row, { status: p[1], decidedAt: new Date() });
-    return rowsOf([{ ...row }]);
-  }
-  if (sql.includes('count(*)')) {
-    const n = mine.filter((r) => r.status === p[0]).length;
-    return rowsOf([{ count: String(n) }]);
-  }
-  if (sql.includes('WHERE id = $1')) return rowsOf(mine.filter((r) => r.id === p[0]));
-  const status = p[0] as string | null;
-  return rowsOf(mine.filter((r) => status === null || r.status === status));
-}
-
-function skillQuery(sql: string, p: unknown[]) {
-  const [userId, key] = p as string[];
-  const mine = db.skills.filter((r) => r.userId === userId);
-  const row = mine.find((r) => r.key === key);
-  const texts = { name: p[2] as string, description: p[3] as string, instructions: p[4] as string };
-  if (sql.startsWith('SELECT key')) {
-    return rowsOf(mine.filter((r) => p[1] === null || r.scope === null || r.scope === p[1]));
-  }
-  if (sql.includes('count(*)')) return rowsOf([{ n: mine.filter((r) => !r.builtin).length }]);
-  if (sql.startsWith('INSERT')) {
-    const builtin = sql.includes('DO UPDATE');
-    if (row !== undefined && !builtin) return done(0);
-    if (row !== undefined) Object.assign(row, texts);
-    else db.skills.push({ userId, key, builtin, ...texts, scope: (p[5] as string) ?? null });
-    return done(1);
-  }
-  if (sql.includes('scope_agent_id = NULL')) {
-    if (row !== undefined) row.scope = null;
-    return done(row === undefined ? 0 : 1);
-  }
-  if (row === undefined || row.builtin) return done(0);
-  Object.assign(row, texts);
-  return done(1);
-}
-
-function versionQuery(tenant: string, p: unknown[]) {
-  const [, key, , , instructions, origin, proposalId] = p as (string | null)[];
-  const v = {
-    userId: tenant,
-    key: key ?? '',
-    instructions: instructions ?? '',
-    origin: origin ?? '',
-  };
-  db.versions.push({ ...v, proposalId: proposalId ?? null });
-  return rowsOf([v]);
-}
-
-/** A pool whose clients act for the tenant their transaction set in `app.user_id`. */
-function fakePool(): pg.Pool {
-  const connect = () => {
-    let tenant = '';
-    const query = vi.fn((sql: string, p: unknown[] = []) => {
-      seenSql.push(sql);
-      if (sql.includes("set_config('app.user_id'")) tenant = p[0] as string;
-      if (sql.includes('runtime.skill_proposal')) return proposalQuery(tenant, sql, p);
-      if (sql.includes('runtime.skill_version')) return versionQuery(tenant, p);
-      if (sql.includes('runtime.user_skills')) return skillQuery(sql, p);
-      return Promise.resolve(NONE);
-    });
-    return Promise.resolve({ query, release: vi.fn() });
-  };
-  return { connect } as unknown as pg.Pool;
-}
-
-const getAgent = vi.fn((req: { agentId: string }) =>
-  req.agentId === AGENT
-    ? Promise.resolve({ name: 'Alice' })
-    : Promise.reject(new ConnectError('x', Code.NotFound)),
-);
-const agents = { getAgent } as unknown as Client<typeof Agents>;
-let server: HttpServer;
-let base: string;
-let clock = 0;
-
-const call = (method: string, path: string, body?: unknown, who = 'a'): Promise<Response> =>
-  fetch(`${base}${path}`, {
-    method,
-    headers: { authorization: `Bearer good-${who}`, 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-const accept = (id: string, edits?: object) =>
-  call('POST', `/v1/me/skill-proposals/${id}/accept`, edits);
-const reject = (id: string) => call('POST', `/v1/me/skill-proposals/${id}/reject`);
-const list = async (query = '') =>
-  SkillProposalList.parse(await (await call('GET', `/v1/me/skill-proposals${query}`)).json())
-    .proposals;
-const pendingCount = async () =>
-  ReviewSummary.parse(await (await call('GET', '/v1/me/review/summary')).json()).pending_count;
-
-/** Files a pending proposal of USER's agent, as the agent worker would. */
-function file(over: Partial<Proposal> = {}): Proposal {
-  const row: Proposal = {
-    id: ulid(),
-    userId: USER,
-    agentId: AGENT,
-    taskId: TASK,
-    key: 'triage-inbox',
-    kind: 'new',
-    name: 'Triage inbox',
-    description: 'Sort new mail.',
-    instructions: 'Label each message.',
-    baseHash: null,
-    fromOutsideContent: false,
-    status: 'pending',
-    createdAt: new Date((clock += 1000)),
-    decidedAt: null,
-    ...over,
-  };
-  db.proposals.push(row);
-  return row;
-}
-const custom = (key: string, instructions: string, scope: string | null = null) =>
-  db.skills.push({
-    userId: USER,
-    key,
-    builtin: false,
-    name: key,
-    description: 'd',
-    instructions,
-    scope,
-  });
-const skill = (key: string) => db.skills.find((r) => r.userId === USER && r.key === key);
-
-beforeAll(async () => {
-  server = await startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'silent'),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
-      agents,
-      agentAdmin: admin,
-      pool: fakePool(),
-      webOrigin: 'https://app.example',
-    }),
-  });
-  base = `http://127.0.0.1:${server.port}`;
-});
-afterAll(() => server.close());
-beforeEach(() => {
-  db.proposals = [];
-  db.skills = [];
-  db.versions = [];
-  seenSql.length = 0;
-});
+beforeAll(startSkillServer);
+afterAll(stopSkillServer);
+beforeEach(resetStore);
 
 describe('skill proposal review routes', () => {
   it('counts pending proposals in SQL for zero, one and several, as a number', async () => {
@@ -307,7 +118,7 @@ describe('skill proposal review routes', () => {
   });
 
   it('answers 409 key_taken for a new skill whose key is reserved, writing nothing', async () => {
-    const p = file({ key: 'dev-plan' });
+    const p = file({ key: 'web-research' });
     const res = await accept(p.id);
     expect(res.status).toBe(HTTP_CONFLICT);
     expect(await res.json()).toMatchObject({ code: 'key_taken' });

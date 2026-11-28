@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { DEV_SKILL_KEYS, PutSkillDefault } from '@magnet/api-contract/skills';
+import { NATIVE_DEVELOPMENT_SKILL_KEYS, PutSkillDefault } from '@magnet/api-contract/skills';
 import type { Skill } from '@magnet/api-contract/skills';
 import {
   clearUserSkillDefault,
@@ -32,13 +32,24 @@ interface Ctx {
 }
 
 /**
- * Whether a skill key is hidden: a development-workflow key while NATIVE_DEVELOPMENT is off. A
- * hidden key is left out of every skill list and answers 404 on every skill route.
+ * Whether a skill key is hidden: a development-workflow or engineering pattern key while
+ * NATIVE_DEVELOPMENT is off. A hidden key is left out of every skill list and answers 404 on every
+ * skill route.
  * @param deps - route dependencies (only the flag is read).
  * @param key - any skill key.
  */
 export function isHiddenSkill(deps: Pick<SkillsDeps, 'nativeDevelopment'>, key: string): boolean {
-  return deps.nativeDevelopment !== true && (DEV_SKILL_KEYS as readonly string[]).includes(key);
+  const gated: readonly string[] = NATIVE_DEVELOPMENT_SKILL_KEYS;
+  return deps.nativeDevelopment !== true && gated.includes(key);
+}
+
+/**
+ * Every skill key that is hidden now (see {@link isHiddenSkill}): all the gated keys while
+ * NATIVE_DEVELOPMENT is off, none while it is on.
+ * @param deps - route dependencies (only the flag is read).
+ */
+export function hiddenSkillKeys(deps: Pick<SkillsDeps, 'nativeDevelopment'>): string[] {
+  return NATIVE_DEVELOPMENT_SKILL_KEYS.filter((key) => isHiddenSkill(deps, key));
 }
 
 /**
@@ -51,6 +62,18 @@ export function visibleSkills<T extends { key: string }>(
   skills: T[],
 ): T[] {
   return skills.filter((s) => !isHiddenSkill(deps, s.key));
+}
+
+/**
+ * The skill keys that are not hidden (see {@link isHiddenSkill}), in their order.
+ * @param deps - route dependencies (only the flag is read).
+ * @param keys - any skill keys.
+ */
+export function visibleSkillKeys(
+  deps: Pick<SkillsDeps, 'nativeDevelopment'>,
+  keys: readonly string[],
+): string[] {
+  return keys.filter((key) => !isHiddenSkill(deps, key));
 }
 
 /**

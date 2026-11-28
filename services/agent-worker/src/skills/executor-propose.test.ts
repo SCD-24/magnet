@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NATIVE_DEVELOPMENT_SKILL_KEYS } from '@magnet/api-contract/skills';
 import type { RunContext } from '@magnet/runtime-contracts';
 
 /**
@@ -92,8 +93,14 @@ describe('skills propose', () => {
     expect(db.queries[0]?.sql).toBe(SKILLS_ROLE_SQL);
     expect(fileCalls()[0]?.params).toEqual([
       ...[AGENT, 't1', 'my-skill', 'new', 'Mine', 'When to use it.', 'Do the new thing.'],
-      ...[null, false],
+      ...[null, false, [...NATIVE_DEVELOPMENT_SKILL_KEYS]],
     ]);
+  });
+
+  it('leaves the hidden development keys out of the pending cap only while the flag is off', async () => {
+    await propose(draft, { nativeDevelopment: false });
+    await propose(draft, { nativeDevelopment: true });
+    expect(fileCalls().map((q) => q.params[9])).toEqual([[...NATIVE_DEVELOPMENT_SKILL_KEYS], []]);
   });
 
   it('marks a proposal filed in a round with taint as from outside content', async () => {

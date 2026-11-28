@@ -1,4 +1,4 @@
-import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
+import { BUILTIN_SKILL_KEYS, ENGINEERING_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import { skillInstructions, skillsForAgent } from '@magnet/db';
 import type pg from 'pg';
@@ -217,6 +217,21 @@ describe('environmentFacts preloaded skill texts', () => {
   it('preloads only the prefix that fits: the first text that does not fit ends it', async () => {
     const { out } = preload({ a: 'x'.repeat(40_000), b: 'y'.repeat(9_000), c: 'do c' });
     expect((await out).skills).toEqual([{ ...A, instructions: 'x'.repeat(40_000) }, B, C]);
+  });
+
+  it('preloads the engineering skills last and keeps the list order', async () => {
+    const listed = [...ENGINEERING_SKILL_KEYS.map((key) => ({ ...A, key })), C];
+    vi.mocked(skillsForAgent).mockResolvedValueOnce(listed);
+    vi.mocked(skillInstructions)
+      .mockReset()
+      .mockImplementation((_c, _u, _a, key) =>
+        Promise.resolve(key === C.key ? 'do c' : 'x'.repeat(3_400)),
+      );
+    const out = await facts(setup().deps, { skillsGranted: true, preloadSkills: true });
+    expect(out.skills?.map((s) => s.key)).toEqual(listed.map((s) => s.key));
+    expect(out.skills?.at(-1)).toEqual({ ...C, instructions: 'do c' });
+    expect(out.skills?.[0]).toHaveProperty('instructions');
+    expect(out.skills?.at(-2)).not.toHaveProperty('instructions');
   });
 
   it('returns the plain list and logs once when a text read fails', async () => {

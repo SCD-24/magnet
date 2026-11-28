@@ -86,6 +86,20 @@ describe.skipIf(databaseUrl === undefined)('skill versions (requires DATABASE_UR
     ]);
   });
 
+  it('reset leaves a kept built-in override and appends it no version', async () => {
+    const [kept, dropped] = ['dev-workflow', 'web-research'].map((key) => builtinSkill(key));
+    if (kept === undefined || dropped === undefined) throw new Error('missing built-in');
+    await as(userB, (c) => saveOverride(c, userB, kept, OVERRIDE));
+    await as(userB, (c) => saveOverride(c, userB, dropped, OVERRIDE));
+    await as(userB, (c) => resetBuiltins(c, userB, [kept.key]));
+    const left = await admin.query('SELECT key FROM runtime.user_skills WHERE user_id = $1', [
+      userB,
+    ]);
+    expect(left.rows).toEqual([{ key: kept.key }]);
+    expect(await history(userB, kept.key)).toEqual([[1, 'user', OVERRIDE.instructions]]);
+    expect(await history(userB, dropped.key)).toHaveLength(2);
+  });
+
   it('keeps history readable after delete, and hides it from another user', async () => {
     expect(await as(userA, (c) => deleteSkill(c, userA, 'versioned'))).toBe(true);
     expect(await history(userA, 'versioned')).toHaveLength(3);

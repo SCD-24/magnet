@@ -1,4 +1,9 @@
-import { AgentSkillList, DEV_SKILL_KEYS, Skill, SkillList } from '@magnet/api-contract/skills';
+import {
+  AgentSkillList,
+  NATIVE_DEVELOPMENT_SKILL_KEYS,
+  Skill,
+  SkillList,
+} from '@magnet/api-contract/skills';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -185,10 +190,19 @@ describe('development-workflow skills while NATIVE_DEVELOPMENT is off', () => {
   it('shows a dev key once the flag is on', () => {
     expect(isHiddenSkill({}, 'dev-workflow')).toBe(true);
     expect(isHiddenSkill({ nativeDevelopment: true }, 'dev-workflow')).toBe(false);
+    expect(isHiddenSkill({}, 'strategy')).toBe(true);
+    expect(isHiddenSkill({ nativeDevelopment: true }, 'strategy')).toBe(false);
     expect(isHiddenSkill({}, 'web-research')).toBe(false);
   });
 
-  it.each([...DEV_SKILL_KEYS])(
+  it('answers 404 unknown_skill for an engineering pattern key, writing nothing', async () => {
+    const res = await call('PUT', byDefault('strategy'), { enabled: true });
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(await res.json()).toMatchObject({ code: 'unknown_skill' });
+    expect(db.settings).toEqual([]);
+  });
+
+  it.each([...NATIVE_DEVELOPMENT_SKILL_KEYS])(
     'hides %s with the flag off and shows it with the flag on',
     (key) => {
       expect(isHiddenSkill({}, key)).toBe(true);

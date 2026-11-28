@@ -5,7 +5,7 @@
  * instruction, so it is not tainted; a filing only answers a fixed text.
  */
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
-import { skillRequirementKey } from '@magnet/api-contract/skills';
+import { NATIVE_DEVELOPMENT_SKILL_KEYS, skillRequirementKey } from '@magnet/api-contract/skills';
 import { fileProposal, skillBaseHash, skillInstructions, withUserContext } from '@magnet/db';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
@@ -28,7 +28,10 @@ export const SKILLS_ROLE_SQL = 'SET LOCAL ROLE agent_worker_skills';
 /** Tool result of a filed proposal: the agent does not wait for the user's review. */
 export const PROPOSAL_FILED_TEXT =
   'Filed for the user to review. Do not wait for an answer; continue the task.';
-/** Pending proposals one agent may have; enforced by runtime.file_skill_proposal. */
+/**
+ * Pending proposals one agent may have; enforced by runtime.file_skill_proposal. While
+ * NATIVE_DEVELOPMENT is off, pending proposals of its hidden keys do not count for other keys.
+ */
 const PROPOSAL_CAP = 3;
 /** Longest proposed instructions; enforced by runtime.file_skill_proposal and the schema. */
 const PROPOSAL_MAX_CHARS = 16000;
@@ -75,6 +78,8 @@ export interface SkillsCall extends SkillsScope {
   unattended?: boolean | undefined;
   /** Taint labels of the current round; any marks a proposal as from outside content. */
   taint?: readonly string[] | undefined;
+  /** The NATIVE_DEVELOPMENT flag; off, proposals of its hidden skill keys leave the cap. */
+  nativeDevelopment?: boolean | undefined;
   action: string;
   /** Model input, already validated against the action schema. */
   input: Record<string, unknown>;
@@ -141,6 +146,7 @@ function fileDraft(call: SkillsCall, taskId: string, draft: ProposeInput) {
       taskId,
       baseHash,
       fromOutsideContent,
+      uncountedKeys: call.nativeDevelopment === true ? [] : NATIVE_DEVELOPMENT_SKILL_KEYS,
     });
     if (!res.ok) return { ok: false, text: REFUSAL_TEXT[res.reason] };
     return { ok: true, result: { message: PROPOSAL_FILED_TEXT, id: res.id } };
@@ -204,6 +210,7 @@ export interface SkillsStep extends SkillsScope {
   taskId?: string | undefined;
   unattended?: boolean | undefined;
   taint?: readonly string[] | undefined;
+  nativeDevelopment?: boolean | undefined;
   logger?: { warn(obj: object, msg: string): void } | undefined;
 }
 
@@ -211,7 +218,8 @@ export interface SkillsStep extends SkillsScope {
  * Run an ALLOWed skills tool use and shape its tool result. The instructions are the user's own
  * text, so they come back as written: neither wrapped as untrusted output nor tainted. A filed
  * proposal answers a fixed text, also untainted.
- * @param step - pool, user, agent, task, unattended flag, taint and logger of the step.
+ * @param step - pool, user, agent, task, unattended flag, taint, the NATIVE_DEVELOPMENT flag and
+ *   logger of the step.
  * @param use - the tool use id, its validated input and the tool's action.
  * @returns a tool_result block: the instructions or the filed text, or an error for an unknown
  *   skill, a refused proposal or a failure.

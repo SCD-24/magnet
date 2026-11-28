@@ -1,4 +1,4 @@
-import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
+import { BUILTIN_SKILL_KEYS, ENGINEERING_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import {
   alwaysOnSkillKeys,
@@ -210,10 +210,19 @@ function onlyKeys(skills: RunContext['skills'], keys: string[] | undefined) {
     : skills.filter((s) => keys.includes(s.key));
 }
 
+const ENGINEERING_KEYS: ReadonlySet<string> = new Set(ENGINEERING_SKILL_KEYS);
+
+/** The list's entries with their indexes: engineering skills last, each group in list order. */
+function preloadOrder(listed: SkillList) {
+  const rank = (key: string) => Number(ENGINEERING_KEYS.has(key));
+  return [...listed.entries()].sort(([, a], [, b]) => rank(a.key) - rank(b.key));
+}
+
 /**
- * The list with each skill's text added in list order while the running total of characters stays
- * within {@link PRELOAD_SKILLS_MAX_CHARS}. The first text that does not fit ends preloading, so the
- * preloaded skills are always a prefix; a null text leaves that skill list-only and goes on.
+ * The list, in its own order, with skill texts added in {@link preloadOrder} while the running
+ * total of characters stays within {@link PRELOAD_SKILLS_MAX_CHARS}. The first text that does not
+ * fit ends preloading, so the preloaded skills are a prefix of that order; a null text leaves that
+ * skill list-only and goes on.
  */
 async function preloadedTexts(
   c: pg.PoolClient,
@@ -223,7 +232,7 @@ async function preloadedTexts(
 ): Promise<SkillList> {
   const out = [...listed];
   let total = 0;
-  for (const [i, skill] of listed.entries()) {
+  for (const [i, skill] of preloadOrder(listed)) {
     const text = await skillInstructions(c, ids.userId, ids.agentId, skill.key, granted);
     if (text === null) continue;
     total += text.length;

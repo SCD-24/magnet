@@ -20,6 +20,7 @@ import {
 import type { ProposalRow } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
+import { hiddenSkillKeys, isHiddenSkill, visibleSkills } from './skill-defaults.js';
 import {
   createCustom,
   lockSkills,
@@ -159,12 +160,13 @@ async function listRoute(c: Ctx): Promise<void> {
   const [rows, skills] = await inUser(c, async (client) => {
     return [await listProposals(client, filter), await userSkills(client, c.userId)] as const;
   });
+  const shown = visibleSkills(c.deps, rows);
   const names = await agentNames(
     c,
-    rows.map((r) => r.agentId),
+    shown.map((r) => r.agentId),
   );
   const body: SkillProposalList = {
-    proposals: [...rows].reverse().map((r) => toWire(r, skills, names.get(r.agentId))),
+    proposals: [...shown].reverse().map((r) => toWire(r, skills, names.get(r.agentId))),
   };
   sendJson(c.res, HTTP_OK, body);
 }
@@ -180,7 +182,7 @@ async function getRoute(c: Ctx, id: string): Promise<void> {
   const [row, skills] = await inUser(c, async (client) => {
     return [await getProposal(client, id), await userSkills(client, c.userId)] as const;
   });
-  if (row === null) return sendRefusal(c.res, 'not_found');
+  if (row === null || isHiddenSkill(c.deps, row.key)) return sendRefusal(c.res, 'not_found');
   await sendProposal(c, row, skills);
 }
 
@@ -232,6 +234,7 @@ async function applyNew(
  * @param userId - tenant ULID.
  * @param id - proposal ULID.
  * @param edits - the user's edited texts.
+ * @param deps - the flag that hides skill keys; a proposal for a hidden key is `not_found`.
  * @returns the accepted proposal.
  */
 export async function acceptProposal(
@@ -239,10 +242,11 @@ export async function acceptProposal(
   userId: string,
   id: string,
   edits: SkillProposalAccept,
+  deps: Pick<SkillsDeps, 'nativeDevelopment'> = {},
 ): Promise<ProposalRow> {
   await lockSkills(client, userId);
   const p = await getProposal(client, id);
-  if (p === null) throw new AcceptRefused('not_found');
+  if (p === null || isHiddenSkill(deps, p.key)) throw new AcceptRefused('not_found');
   if (p.status !== 'pending') throw new AcceptRefused('already_decided');
   const body: SkillBody = {
     name: edits.name ?? p.name,
@@ -283,7 +287,7 @@ async function acceptRoute(c: Ctx, id: string): Promise<void> {
   if (edits === undefined) return;
   try {
     const [row, skills] = await inUser(c, async (client) => {
-      const accepted = await acceptProposal(client, c.userId, id, edits);
+      const accepted = await acceptProposal(client, c.userId, id, edits, c.deps);
       return [accepted, await userSkills(client, c.userId)] as const;
     });
     await sendProposal(c, row, skills);
@@ -293,29 +297,43 @@ async function acceptRoute(c: Ctx, id: string): Promise<void> {
   }
 }
 
+/** Reject a pending proposal under the per-user skills lock, or say why it was not. */
+async function rejectProposal(
+  c: Ctx,
+  client: pg.PoolClient,
+  id: string,
+): Promise<ProposalRow | 'not_found' | 'already_decided'> {
+  await lockSkills(client, c.userId);
+  const p = await getProposal(client, id);
+  if (p === null || isHiddenSkill(c.deps, p.key)) return 'not_found';
+  return (await decideProposal(client, id, 'rejected')) ?? 'already_decided';
+}
+
 async function rejectRoute(c: Ctx, id: string): Promise<void> {
   if (!ULID.test(id)) return sendRefusal(c.res, 'not_found');
-  const [row, existing, skills] = await inUser(c, async (client) => {
-    await lockSkills(client, c.userId);
-    const decided = await decideProposal(client, id, 'rejected');
-    const found = decided ?? (await getProposal(client, id));
-    return [decided, found, await userSkills(client, c.userId)] as const;
+  const [outcome, skills] = await inUser(c, async (client) => {
+    const rejected = await rejectProposal(c, client, id);
+    return [rejected, await userSkills(client, c.userId)] as const;
   });
-  if (row !== null) return sendProposal(c, row, skills);
-  sendRefusal(c.res, existing === null ? 'not_found' : 'already_decided');
+  if (typeof outcome === 'string') return sendRefusal(c.res, outcome);
+  await sendProposal(c, outcome, skills);
+}
+
+function unknownSkill(res: ServerResponse): void {
+  sendError(res, HTTP_NOT_FOUND, 'unknown_skill', 'unknown skill');
 }
 
 async function widenRoute(c: Ctx, key: string): Promise<void> {
+  if (isHiddenSkill(c.deps, key)) return unknownSkill(c.res);
   const widened = await inUser(c, (client) => widenSkill(client, c.userId, key));
   // A built-in without an override has no row and already reaches every agent.
-  if (!widened && builtinSkill(key) === undefined) {
-    return sendError(c.res, HTTP_NOT_FOUND, 'unknown_skill', 'unknown skill');
-  }
+  if (!widened && builtinSkill(key) === undefined) return unknownSkill(c.res);
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
 async function summaryRoute(c: Ctx): Promise<void> {
-  const pending = await inUser(c, (client) => countProposals(client, 'pending'));
+  const hidden = hiddenSkillKeys(c.deps);
+  const pending = await inUser(c, (client) => countProposals(client, 'pending', hidden));
   const body: ReviewSummary = { pending_count: pending };
   sendJson(c.res, HTTP_OK, body);
 }
@@ -326,6 +344,7 @@ async function summaryRoute(c: Ctx): Promise<void> {
  * /v1/me/skill-proposals/:id`, `POST /v1/me/skill-proposals/:id/accept` (optional edited
  * `{name, description, instructions}`), `POST /v1/me/skill-proposals/:id/reject`, `POST
  * /v1/me/skills/:key/widen` (the skill reaches every agent) and `GET /v1/me/review/summary`.
+ * A hidden skill key, or a proposal for one, is answered as an unknown one and is not counted.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.

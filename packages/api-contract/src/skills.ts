@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 import { DEV_BUILTIN_SKILLS } from './builtin-skills/index.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
+import { ENGINEERING_SKILL_KEYS } from './builtin-skills/engineering-skill.js';
+import { ENGINEERING_BUILTIN_SKILLS } from './builtin-skills/engineering/index.js';
+
+export { ENGINEERING_SKILL_KEYS };
 
 /** Shortest skill name. */
 export const SKILL_NAME_MIN = 1;
@@ -31,7 +35,11 @@ const GENERAL_SKILL_KEYS = [
 ] as const;
 
 /** Keys of the built-in skills, in list order. */
-export const BUILTIN_SKILL_KEYS = [...GENERAL_SKILL_KEYS, ...DEV_TEXT_KEYS] as const;
+export const BUILTIN_SKILL_KEYS = [
+  ...GENERAL_SKILL_KEYS,
+  ...DEV_TEXT_KEYS,
+  ...ENGINEERING_SKILL_KEYS,
+] as const;
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
 /**
@@ -53,11 +61,24 @@ export const DEV_SKILL_KEYS = [
 ] as const;
 
 /**
- * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK of
- * migration 0175, in its order. A custom skill can never take one of them.
+ * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK, last
+ * replaced by migration 0254. A custom skill can never take one of them.
  */
-export const RESERVED_SKILL_KEYS = [...GENERAL_SKILL_KEYS, ...DEV_SKILL_KEYS] as const;
+export const RESERVED_SKILL_KEYS = [
+  ...GENERAL_SKILL_KEYS,
+  ...DEV_SKILL_KEYS,
+  ...ENGINEERING_SKILL_KEYS,
+] as const;
 export type ReservedSkillKey = (typeof RESERVED_SKILL_KEYS)[number];
+
+/**
+ * Every built-in skill key that is hidden while NATIVE_DEVELOPMENT is off: the development-workflow
+ * keys and the engineering pattern keys.
+ */
+export const NATIVE_DEVELOPMENT_SKILL_KEYS = [
+  ...DEV_SKILL_KEYS,
+  ...ENGINEERING_SKILL_KEYS,
+] as const;
 
 /**
  * Whether a key is reserved for a built-in skill.
@@ -207,6 +228,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     requires: [],
   },
   ...DEV_BUILTIN_SKILLS,
+  ...ENGINEERING_BUILTIN_SKILLS,
 ];
 
 /**

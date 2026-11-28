@@ -15,6 +15,7 @@ import { agentSkills, skillInstructions, skillsForAgent, userSkills } from './sk
 const WRITER = 'platform_api_skills';
 const BUILTIN = 'web-research';
 const CUSTOM = 'triage-inbox';
+const HIDDEN = 'dev-setup';
 
 /**
  * Runs `fn` as the skills writer for user A in a transaction that is always rolled back. It holds
@@ -42,6 +43,16 @@ async function addCustom(db: pg.PoolClient, key: string): Promise<void> {
 async function viewOf(db: pg.PoolClient, agent: string, key: string): Promise<unknown[]> {
   const skill = (await agentSkills(db, A, agent)).find((s) => s.key === key);
   return [skill?.enabled, skill?.source];
+}
+
+/** One stored row with its physical position, which any write of the row would change. */
+async function storedRow(db: pg.PoolClient, agent: string, key: string): Promise<unknown[]> {
+  const res = await db.query(
+    `SELECT ctid::text AS position, * FROM runtime.skill_setting
+     WHERE user_id = $1 AND agent_id = $2 AND skill_key = $3`,
+    [A, agent, key],
+  );
+  return res.rows;
 }
 
 /** The agent's own rows as [key, enabled, source]. */
@@ -100,6 +111,24 @@ describe.skipIf(!dbUrl)('skill settings (integration)', () => {
       ]);
       await clearSetupSkills(db, A, agent);
       expect(await ownRows(db, agent)).toEqual([[BUILTIN, false, 'user']]);
+    });
+  });
+
+  it('leaves a kept setup row as it was on a replace and on a clear', async () => {
+    await asWriter(async (db) => {
+      const agent = randomUlid();
+      await replaceSetupSkills(db, A, agent, [HIDDEN, 'report-from-files']);
+      const before = await storedRow(db, agent, HIDDEN);
+      expect(before).toHaveLength(1);
+      await replaceSetupSkills(db, A, agent, [HIDDEN, 'check-before-done'], [HIDDEN]);
+      expect(await ownRows(db, agent)).toEqual([
+        ['check-before-done', true, 'setup'],
+        [HIDDEN, true, 'setup'],
+      ]);
+      expect(await storedRow(db, agent, HIDDEN)).toEqual(before);
+      await clearSetupSkills(db, A, agent, [HIDDEN]);
+      expect(await ownRows(db, agent)).toEqual([[HIDDEN, true, 'setup']]);
+      expect(await storedRow(db, agent, HIDDEN)).toEqual(before);
     });
   });
 

@@ -85,7 +85,7 @@ After a Guard ALLOW the worker runs the `memory` tool's `search` action (`src/me
 
 ## Skills tool
 
-`skills@1` (destination `internal:skills`) is worker-executed like `routines@1`: the Guard only decides, and after an ALLOW the worker runs the action as `agent_worker_skills` inside `withUserContext` (`src/skills/executor.ts`), scoped to the calling agent and its user. Actions: `read` returns `{ instructions }` of a skill by `name`, or `{ error: 'unknown_skill' }`; `propose` files a pending skill proposal (`kind` `new` or `update`) for the user to review. `propose` is refused with `skills_unattended` in an unattended (routine) run, and by a pending-proposal cap and an instructions size cap.
+`skills@1` (destination `internal:skills`) is worker-executed like `routines@1`: the Guard only decides, and after an ALLOW the worker runs the action as `agent_worker_skills` inside `withUserContext` (`src/skills/executor.ts`), scoped to the calling agent and its user. Actions: `read` returns `{ instructions }` of a skill by `name`, or `{ error: 'unknown_skill' }`; `propose` files a pending skill proposal (`kind` `new` or `update`) for the user to review. `propose` is refused with `skills_unattended` in an unattended (routine) run, and by a pending-proposal cap and an instructions size cap. The cap is 3 pending proposals per agent, enforced by `runtime.file_skill_proposal` (migration 0256). While `NATIVE_DEVELOPMENT` is off, pending proposals of its hidden keys take no slot for a visible key's filing. A filing for a hidden key counts every pending proposal, so an agent holds at most 3 for hidden keys and at most 6 pending in all. Those proposals stay pending and count again when the flag is on.
 
 ## Routines tool
 

@@ -18,7 +18,11 @@ const TASK = fixture('TS1');
 const MAX_INSTRUCTIONS = 16000;
 const PENDING_CAP = 3;
 
+/** The 9-argument call of 0127; the uncounted keys default to none. */
 const FILE_SQL = `SELECT runtime.file_skill_proposal($1, $2, $3, $4, $5, $6, $7, $8, $9) AS id`;
+const FILE_UNCOUNTED_SQL = `SELECT runtime.file_skill_proposal($1, $2, $3, $4, $5, $6, $7, $8, $9,
+  $10::text[]) AS id`;
+const HIDDEN = ['hidden-a', 'hidden-b', 'hidden-c'];
 
 describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
   let c: pg.Client;
@@ -48,9 +52,10 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
   /** Files one proposal through the function and returns its id. */
   async function file(
     agent = AGENT,
-    opts: { key?: string; instructions?: string } = {},
+    opts: { key?: string; instructions?: string; uncounted?: string[] } = {},
   ): Promise<string> {
-    const res = await c.query<{ id: string }>(FILE_SQL, [
+    const sql = opts.uncounted === undefined ? FILE_SQL : FILE_UNCOUNTED_SQL;
+    const res = await c.query<{ id: string }>(sql, [
       agent,
       TASK,
       opts.key ?? 'triage-inbox',
@@ -60,6 +65,7 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
       opts.instructions ?? 'Read each new message and label it.',
       null,
       false,
+      ...(opts.uncounted === undefined ? [] : [opts.uncounted]),
     ]);
     return res.rows[0]!.id;
   }
@@ -98,7 +104,7 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
     });
   });
 
-  it('counts the proposals of a status as a number, for the user only', async () => {
+  it('counts the proposals of a status as a number, without excluded keys, for the user only', async () => {
     await asRole('agent_worker_skills', A, async () => {
       await file();
       await file(AGENT, { key: 'second' });
@@ -107,6 +113,8 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
       const client = c as unknown as pg.PoolClient;
       expect(await countProposals(client, 'pending')).toBe(2);
       expect(await countProposals(client, 'accepted')).toBe(0);
+      expect(await countProposals(client, 'pending', ['second', 'absent'])).toBe(1);
+      expect(await countProposals(client, 'pending', ['second', 'triage-inbox'])).toBe(0);
       await asTenant(c, B);
       expect(await countProposals(client, 'pending')).toBe(0);
     });
@@ -155,6 +163,46 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
       await c.query('SET LOCAL ROLE agent_worker_skills');
       expect(await file(AGENT, { key: 'skill-x' })).toMatch(/^[0-9A-Z]{26}$/);
     });
+  });
+
+  it('leaves pending proposals of uncounted keys out of the cap of a counted key', async () => {
+    await asRole('agent_worker_skills', A, async () => {
+      for (const key of HIDDEN) await file(AGENT, { key, uncounted: HIDDEN });
+      for (let i = 0; i < PENDING_CAP; i += 1) {
+        await file(AGENT, { key: `skill-${i}`, uncounted: HIDDEN });
+      }
+      await expectRaised(() => file(AGENT, { key: 'skill-x', uncounted: HIDDEN }), 'proposal_cap');
+      await expectRaised(() => file(AGENT, { key: 'skill-x' }), 'proposal_cap');
+      const pending = await c.query(
+        "SELECT key FROM runtime.skill_proposal WHERE agent_id = $1 AND status = 'pending'",
+        [AGENT],
+      );
+      expect(pending.rows.map((r) => r.key).sort()).toEqual([
+        ...HIDDEN,
+        'skill-0',
+        'skill-1',
+        'skill-2',
+      ]);
+    });
+  });
+
+  it('counts every pending proposal when an uncounted key is filed', async () => {
+    await asRole('agent_worker_skills', A, async () => {
+      for (let i = 0; i < PENDING_CAP; i += 1) {
+        await file(AGENT, { key: `skill-${i}`, uncounted: HIDDEN });
+      }
+      await expectRaised(() => file(AGENT, { key: 'hidden-a', uncounted: HIDDEN }), 'proposal_cap');
+    });
+  });
+
+  it('keeps one file_skill_proposal, so the 9-argument call resolves to it', async () => {
+    const res = await c.query<{ args: string }>(
+      `SELECT pg_get_function_identity_arguments(p.oid) AS args FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'runtime' AND p.proname = 'file_skill_proposal'`,
+    );
+    expect(res.rows).toHaveLength(1);
+    expect(res.rows[0]!.args).toContain('p_uncounted_keys text[]');
   });
 
   it('refuses instructions over 16000 characters', async () => {

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
-import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
+import { BUILTIN_SKILL_KEYS, NATIVE_DEVELOPMENT_SKILL_KEYS } from '@magnet/api-contract/skills';
 import {
   BUILTIN_SETUPS,
   CustomSetupKey,
@@ -268,6 +268,30 @@ describe('POST /v1/me/setups size limits', () => {
     expect(status).toBe(201);
     const item = SetupItem.parse(body);
     expect([item.tools.length, item.skills.length]).toEqual([SETUP_TOOLS_MAX, SETUP_SKILLS_MAX]);
+  });
+
+  it('leaves hidden skill keys out of the count and the stored list while NATIVE_DEVELOPMENT is off', async () => {
+    const visible = Array.from({ length: 18 }, (_, i) => `visible-${i}`);
+    skillRows = [...NATIVE_DEVELOPMENT_SKILL_KEYS, ...visible].map((key) => {
+      return { agent_id: AGENT, skill_key: key, enabled: true, source: 'setup' };
+    });
+    const [status, body] = await save();
+    expect(status).toBe(201);
+    expect(SetupItem.parse(body).skills).toEqual(visible);
+    expect([...store.values()].map((r) => r.skills)).toEqual([visible]);
+  });
+
+  it('counts hidden skill keys against the limit while NATIVE_DEVELOPMENT is on', async () => {
+    deps = { ...base, nativeDevelopment: true };
+    const visible = Array.from({ length: 18 }, (_, i) => `visible-${i}`);
+    skillRows = [...NATIVE_DEVELOPMENT_SKILL_KEYS, ...visible].map((key) => {
+      return { agent_id: AGENT, skill_key: key, enabled: true, source: 'setup' };
+    });
+    const [status, body] = await save();
+    expect(status).toBe(422);
+    expect(body).toMatchObject({ code: 'setup_too_large' });
+    expect(body.message).toMatch(new RegExp(`at most ${SETUP_SKILLS_MAX} skills`));
+    expect(store.size).toBe(0);
   });
 });
 

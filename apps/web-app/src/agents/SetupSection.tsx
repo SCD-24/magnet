@@ -36,21 +36,33 @@ function Current({ section, state }: { section: SetupSectionState; state: AgentS
   );
 }
 
-/** Skills a former setup left on, offered for removal when no setup is recorded. */
+/** Remove setup's stale skills with no setup recorded; else re-apply the recorded one, if listed. */
+function StaleAction({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
+  const general = state.key === null;
+  if (!general && !section.setups?.some((setup) => setup.key === state.key)) return null;
+  return (
+    <button
+      type="button"
+      className="button button-sm"
+      disabled={section.busy}
+      onClick={general ? section.remove : section.reapply}
+    >
+      {general ? 'Remove them' : 'Re-apply to remove them'}
+    </button>
+  );
+}
+
+/**
+ * Skills a former setup left on. With no setup recorded they are offered for removal; with a
+ * listed setup recorded, re-applying it removes them; otherwise they are only named.
+ */
 function Stale({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
   const skills = state.staleSkills ?? [];
-  if (state.key !== null || skills.length === 0) return null;
+  if (skills.length === 0) return null;
   return (
     <div>
       <p className="settings-help">{`A former setup left these skills on: ${skills.join(', ')}.`}</p>
-      <button
-        type="button"
-        className="button button-sm"
-        disabled={section.busy}
-        onClick={section.remove}
-      >
-        Remove them
-      </button>
+      <StaleAction section={section} state={state} />
     </div>
   );
 }
@@ -242,7 +254,7 @@ function Body({ section, state }: { section: SetupSectionState; state: AgentSetu
 /**
  * Setup of one agent: the current setup and whether it uses sub-agents, a picker whose choice
  * previews what turns on and off before Apply, Remove setup, Re-apply of skills not switched on
- * yet, and Save as setup. Nothing is shown when the agent's setup cannot be read. Keyed by agent
+ * yet, a notice of skills a former setup left on, and Save as setup. Nothing is shown when the agent's setup cannot be read. Keyed by agent
  * where it is mounted, so switching agents starts fresh.
  * @param props - the setups client, the agent and the callbacks.
  * @returns the section, or null.

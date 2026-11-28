@@ -240,7 +240,7 @@ export async function startingPoint(
 /**
  * Write a new agent's setup skill rows, retrying once. A second failure is logged as a warning;
  * GET /v1/agents/:id/setup then reports the skills as pending.
- * @param deps - pool, registry AgentAdmin client and logger.
+ * @param deps - pool, registry AgentAdmin client, NATIVE_DEVELOPMENT flag and logger.
  * @param userId - the caller.
  * @param agentId - the new agent.
  * @returns whether the rows were written.
@@ -249,16 +249,17 @@ export async function setupSkillsWritten(
   deps: {
     pool?: pg.Pool | undefined;
     agentAdmin: Client<typeof AgentAdmin>;
+    nativeDevelopment?: boolean | undefined;
     logger?: Logger | undefined;
   },
   userId: string,
   agentId: string,
 ): Promise<boolean> {
-  const { pool, agentAdmin } = deps;
+  const { pool, agentAdmin, nativeDevelopment } = deps;
   let failure: unknown = 'no pool';
   for (let attempt = 0; pool !== undefined && attempt < SKILL_ROW_ATTEMPTS; attempt++) {
     try {
-      await writeSetupSkillRows({ pool, agentAdmin }, userId, agentId);
+      await writeSetupSkillRows({ pool, agentAdmin, nativeDevelopment }, userId, agentId);
       return true;
     } catch (err) {
       failure = err;

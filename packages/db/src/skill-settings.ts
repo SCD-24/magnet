@@ -26,7 +26,8 @@ const CLEAR_AGENT_SQL = `DELETE FROM runtime.skill_setting
 const CLEAR_DEFAULT_SQL = `DELETE FROM runtime.skill_setting
   WHERE user_id = $1 AND agent_id IS NULL AND skill_key = $2`;
 const CLEAR_SETUP_SQL = `DELETE FROM runtime.skill_setting
-  WHERE user_id = $1 AND agent_id = $2 AND source = 'setup'`;
+  WHERE user_id = $1 AND agent_id = $2 AND source = 'setup'
+    AND NOT (skill_key = ANY($3::text[]))`;
 const INSERT_SETUP_SQL = `INSERT INTO runtime.skill_setting (user_id, agent_id, skill_key, enabled, source)
   SELECT $1, $2, k, true, 'setup' FROM unnest($3::text[]) AS k
   ${CONFLICT} DO NOTHING`;
@@ -106,36 +107,41 @@ export async function clearUserSkillDefault(
 }
 
 /**
- * Replace the skills an agent setup switched on: its 'setup' rows are removed, then each key is
- * switched on as a 'setup' row unless the agent already has a row for it. A row the user wrote
- * (on or off) is never overwritten.
+ * Replace the skills an agent setup switched on: its 'setup' rows are removed except those of the
+ * `keep` keys, then each key is switched on as a 'setup' row unless the agent already has a row
+ * for it. A row the user wrote (on or off) and a kept row are never overwritten.
  * @param client - client scoped to the user (see {@link setAgentSkillSetting}).
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
  * @param keys - the skill keys the setup switches on.
+ * @param keep - skill keys whose 'setup' rows stay as they are.
  */
 export async function replaceSetupSkills(
   client: pg.PoolClient,
   userId: string,
   agentId: string,
   keys: readonly string[],
+  keep: readonly string[] = [],
 ): Promise<void> {
-  await client.query(CLEAR_SETUP_SQL, [userId, agentId]);
+  await client.query(CLEAR_SETUP_SQL, [userId, agentId, [...keep]]);
   if (keys.length > 0) await client.query(INSERT_SETUP_SQL, [userId, agentId, [...keys]]);
 }
 
 /**
- * Remove the rows an agent setup wrote for one agent; the user's rows stay.
+ * Remove the rows an agent setup wrote for one agent, except those of the `keep` keys; the user's
+ * rows stay.
  * @param client - client scoped to the user (see {@link setAgentSkillSetting}).
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
+ * @param keep - skill keys whose 'setup' rows stay as they are.
  */
 export async function clearSetupSkills(
   client: pg.PoolClient,
   userId: string,
   agentId: string,
+  keep: readonly string[] = [],
 ): Promise<void> {
-  await client.query(CLEAR_SETUP_SQL, [userId, agentId]);
+  await client.query(CLEAR_SETUP_SQL, [userId, agentId, [...keep]]);
 }
 
 /**

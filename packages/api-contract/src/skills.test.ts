@@ -3,6 +3,8 @@ import {
   BUILTIN_SKILLS,
   BUILTIN_SKILL_KEYS,
   DEV_SKILL_KEYS,
+  ENGINEERING_SKILL_KEYS,
+  NATIVE_DEVELOPMENT_SKILL_KEYS,
   RESERVED_SKILL_KEYS,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
@@ -12,8 +14,9 @@ import {
 } from './skills.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 
-const BUILTIN_COUNT = 18;
+const BUILTIN_COUNT = 37;
 const GENERAL_COUNT = 6;
+const ENGINEERING_COUNT = 19;
 
 describe('BUILTIN_SKILLS', () => {
   it('lists every built-in skill', () => {
@@ -48,16 +51,25 @@ describe('BUILTIN_SKILLS', () => {
   it('makes every development-workflow built-in opt-in with requirements', () => {
     const devKeys: readonly string[] = DEV_SKILL_KEYS;
     const dev = BUILTIN_SKILLS.filter((s) => devKeys.includes(s.key));
-    expect(dev).toHaveLength(BUILTIN_COUNT - GENERAL_COUNT);
+    expect(dev).toHaveLength(DEV_SKILL_KEYS.length);
     for (const skill of dev) {
       expect(skill.optIn).toBe(true);
       expect(skill.requires.length).toBeGreaterThan(0);
     }
   });
+
+  it('ends with the engineering skills, in key order, opt-in with no requirements', () => {
+    const engineering = BUILTIN_SKILLS.slice(-ENGINEERING_COUNT);
+    expect(engineering.map((s) => s.key)).toEqual([...ENGINEERING_SKILL_KEYS]);
+    for (const skill of engineering) {
+      expect(skill.optIn).toBe(true);
+      expect(skill.requires).toEqual([]);
+    }
+  });
 });
 
 describe('RESERVED_SKILL_KEYS', () => {
-  it('equals the eighteen reserved keys, in order', () => {
+  it('equals the thirty-seven reserved keys, in order', () => {
     expect([...RESERVED_SKILL_KEYS]).toEqual([
       'install-non-debian-app',
       'share-screenshot-or-file',
@@ -77,6 +89,32 @@ describe('RESERVED_SKILL_KEYS', () => {
       'dev-standards',
       'dev-test-health',
       'dev-frontend-design',
+      'test-builders',
+      'adapters-for-unowned-classes',
+      'composite-services',
+      'decorators',
+      'composition-root',
+      'fakes',
+      'strategy',
+      'resilience',
+      'repository-and-unit-of-work',
+      'idempotency-and-outbox',
+      'expand-contract-migrations',
+      'optimistic-concurrency',
+      'caching-strategy',
+      'state-machines',
+      'value-objects',
+      'module-boundaries',
+      'api-compatibility',
+      'observability',
+      'architecture-decision-records',
+    ]);
+  });
+
+  it('hides the dev and engineering keys while native development is off', () => {
+    expect([...NATIVE_DEVELOPMENT_SKILL_KEYS]).toEqual([
+      ...DEV_SKILL_KEYS,
+      ...ENGINEERING_SKILL_KEYS,
     ]);
   });
 
@@ -95,6 +133,8 @@ describe('RESERVED_SKILL_KEYS', () => {
   it('tells reserved keys from custom ones', () => {
     expect(isReservedSkillKey('web-research')).toBe(true);
     expect(isReservedSkillKey('dev-review')).toBe(true);
+    expect(isReservedSkillKey('strategy')).toBe(true);
+    expect(isReservedSkillKey('fakes')).toBe(true);
     expect(isReservedSkillKey('code-review')).toBe(false);
   });
 });

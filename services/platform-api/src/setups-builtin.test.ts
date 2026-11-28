@@ -3,14 +3,14 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { DEFAULT_AGENT_TOOLS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import { PLAN_ACTION_NAMES, PLAN_TOOL_ID } from '@magnet/api-contract/plan';
-import { DEV_SKILL_KEYS } from '@magnet/api-contract/skills';
+import { DEV_SKILL_KEYS, ENGINEERING_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { createLogger, sendError, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupDeps } from './setup-skill-rows.js';
 import { dispatchSetups } from './setups.js';
 
@@ -24,10 +24,10 @@ const SAVED = {
   title: 'Mine',
   description: '',
   tools: [{ tool_id: 'web_fetch', version: 1, actions: ['fetch'] }],
-  skills: [],
+  skills: [] as string[],
   sub_agents: false,
 };
-const DEV_SKILLS = [...DEV_SKILL_KEYS];
+const DEVELOPER_SKILLS = [...DEV_SKILL_KEYS, ...ENGINEERING_SKILL_KEYS];
 /** What Developer adds over the default tools: run_job and the whole plan tool. */
 const DEVELOPER_ADDS = [
   { tool_id: 'computer', actions: ['run_job'] },
@@ -66,7 +66,8 @@ function fakePool(): pg.Pool {
     }
     if (sql.startsWith('SELECT key')) return result([SAVED]);
     if (sql.startsWith('DELETE FROM runtime.skill_setting')) {
-      skillRows = skillRows.filter((r) => r.source !== 'setup');
+      const keep = (p[2] ?? []) as string[];
+      skillRows = skillRows.filter((r) => r.source !== 'setup' || keep.includes(r.skill_key));
     }
     if (sql.startsWith('INSERT INTO runtime.skill_setting')) {
       const held = new Set(skillRows.map((r) => r.skill_key));
@@ -197,7 +198,7 @@ describe('the built-in dev setups while NATIVE_DEVELOPMENT is on', () => {
     expect(SetupPreview.parse(body)).toMatchObject({
       adds: DEVELOPER_ADDS,
       removes: [],
-      skillsOn: DEV_SKILLS,
+      skillsOn: DEVELOPER_SKILLS,
       subAgents: true,
     });
     const qa = SetupPreview.parse((await preview('qa'))[1]);
@@ -225,7 +226,12 @@ describe('the built-in dev setups while NATIVE_DEVELOPMENT is on', () => {
       added: adds.map((a) => ({ toolId: a.tool_id, actions: a.actions })),
     });
     expect(skillRows).toEqual(
-      DEV_SKILLS.map((k) => ({ agent_id: AGENT, skill_key: k, enabled: true, source: 'setup' })),
+      DEVELOPER_SKILLS.map((k) => ({
+        agent_id: AGENT,
+        skill_key: k,
+        enabled: true,
+        source: 'setup',
+      })),
     );
 
     const removed = await call(
@@ -235,5 +241,96 @@ describe('the built-in dev setups while NATIVE_DEVELOPMENT is on', () => {
     expect(removed[0]).toBe(200);
     expect(active.spec).toEqual({ tools: DEFAULTS });
     expect(skillRows).toEqual([]);
+  });
+});
+
+describe('hidden skill keys while NATIVE_DEVELOPMENT is off', () => {
+  const VISIBLE = 'web-research';
+  const HIDDEN = DEVELOPER_SKILLS[0] ?? '';
+  const setupRow = (key: string): SkillRow => {
+    return { agent_id: AGENT, skill_key: key, enabled: true, source: 'setup' };
+  };
+  const state = async () =>
+    AgentSetupState.parse((await call('GET', `/v1/agents/${AGENT}/setup`))[1]);
+  const recordDeveloper = () => {
+    active.spec.setup = { key: 'developer', sub_agents: true, added: [] };
+  };
+  afterEach(() => {
+    SAVED.skills = [];
+  });
+
+  it('reports none as pending for an agent that applied Developer', async () => {
+    recordDeveloper();
+    expect(await state()).toMatchObject({ key: 'developer', pendingSkills: [] });
+    deps = flagOn;
+    expect((await state()).pendingSkills).toEqual(DEVELOPER_SKILLS);
+  });
+
+  it('reports none as stale, with a setup recorded or without', async () => {
+    skillRows = [setupRow(HIDDEN), setupRow(VISIBLE)];
+    expect((await state()).staleSkills).toEqual([VISIBLE]);
+    recordDeveloper();
+    expect((await state()).staleSkills).toEqual([VISIBLE]);
+    deps = flagOn;
+    expect((await state()).staleSkills).toEqual([VISIBLE]);
+  });
+
+  it('leaves them out of what a preview turns on and off', async () => {
+    skillRows = [setupRow(HIDDEN)];
+    SAVED.skills = [DEVELOPER_SKILLS[1] ?? '', VISIBLE];
+    const body = SetupPreview.parse((await preview(SAVED_KEY))[1]);
+    expect(body).toMatchObject({ skillsOn: [VISIBLE], skillsOff: [] });
+    expect(SetupPreview.parse((await preview('general'))[1]).skillsOff).toEqual([]);
+  });
+
+  it('leaves them out of a listed saved setup', async () => {
+    SAVED.skills = [HIDDEN, VISIBLE];
+    expect((await list()).at(-1)?.skills).toEqual([VISIBLE]);
+    deps = flagOn;
+    expect((await list()).at(-1)?.skills).toEqual([HIDDEN, VISIBLE]);
+  });
+
+  it.each([
+    ['off', base, [VISIBLE]],
+    ['on', flagOn, [HIDDEN, VISIBLE]],
+  ])('switches on, with the flag %s, only the listed keys of an applied setup', async (...row) => {
+    [, deps] = row;
+    skillRows = [setupRow('older-skill')];
+    SAVED.skills = [HIDDEN, VISIBLE];
+    expect((await put(SAVED_KEY))[0]).toBe(200);
+    expect(skillRows).toEqual(row[2].map(setupRow));
+  });
+
+  it('clears the older setup rows when every key of the applied setup is hidden', async () => {
+    skillRows = [setupRow('older-skill')];
+    SAVED.skills = [HIDDEN];
+    expect((await put(SAVED_KEY))[0]).toBe(200);
+    expect(skillRows).toEqual([]);
+  });
+
+  it.each([
+    ['re-applying the same setup', SAVED_KEY, () => put(SAVED_KEY), [VISIBLE]],
+    ['applying another setup', 'developer', () => put(SAVED_KEY), [VISIBLE]],
+    ['applying General', SAVED_KEY, () => put('general'), []],
+    [
+      'removing the setup',
+      SAVED_KEY,
+      () => call('DELETE', `/v1/agents/${AGENT}/setup?expected_version=${active.version}`),
+      [],
+    ],
+  ])('keeps their setup rows unchanged when %s', async (_name, current, change, visible) => {
+    active.spec.setup = { key: current, sub_agents: false, added: [] };
+    SAVED.skills = [HIDDEN, VISIBLE];
+    const kept: SkillRow = { ...setupRow(HIDDEN), enabled: false };
+    skillRows = [{ ...kept }, setupRow('older-skill')];
+    expect((await change())[0]).toBe(200);
+    expect(skillRows).toEqual([kept, ...visible.map(setupRow)]);
+  });
+
+  it('leaves them out of the setup a save from an agent answers', async () => {
+    skillRows = [setupRow(HIDDEN), setupRow(VISIBLE)];
+    const body = { title: 'Copy', description: '', fromAgent: AGENT };
+    const [status, item] = await call('POST', '/v1/me/setups', body);
+    expect([status, item['skills']]).toEqual([201, [VISIBLE]]);
   });
 });

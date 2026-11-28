@@ -5,6 +5,7 @@ import { SKILL_KEY_PATTERN, SkillBody, builtinSkill } from '@magnet/api-contract
 import { getVersion, listVersions, withUserContext } from '@magnet/db';
 import type { SkillVersion } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { isHiddenSkill } from './skill-defaults.js';
 import { saveOverride, updateCustom } from './skills-store.js';
 import type { SkillsDeps } from './skills.js';
 
@@ -67,7 +68,8 @@ function validKey(c: Ctx, key: string): boolean {
 async function listSkillVersions(c: Ctx, key: string): Promise<void> {
   if (!validKey(c, key)) return;
   const rows = await withUserContext(c.deps.pool, c.userId, (client) => listVersions(client, key));
-  if (rows.length === 0) return notFound(c.res, 'unknown_skill');
+  // A hidden key does the same read as an unknown one, so even a failing read answers alike.
+  if (rows.length === 0 || isHiddenSkill(c.deps, key)) return notFound(c.res, 'unknown_skill');
   const body: SkillVersionList = { versions: rows.map(toWire) };
   sendJson(c.res, HTTP_OK, body);
 }
@@ -106,7 +108,7 @@ async function rollback(c: Ctx, key: string): Promise<void> {
   const found = await withUserContext(c.deps.pool, c.userId, (client) =>
     getVersion(client, key, body.version),
   );
-  if (found === undefined) return notFound(c.res, 'unknown_version');
+  if (found === undefined || isHiddenSkill(c.deps, key)) return notFound(c.res, 'unknown_version');
   const texts = SkillBody.safeParse({
     name: found.name,
     description: found.description,
@@ -128,7 +130,9 @@ async function rollback(c: Ctx, key: string): Promise<void> {
  * Handle `GET /v1/me/skills/:key/versions` (every saved version, newest first; 404 for a key
  * that never had one) and `POST /v1/me/skills/:key/rollback` (`{version}`: the version's texts
  * become the head through the normal edit path and a new 'rollback' version is appended; 404
- * for an unknown version, 409 when the skill no longer exists).
+ * for an unknown version, 409 when the skill no longer exists). A hidden key (see
+ * {@link isHiddenSkill}) answers as an unknown one: 404 `unknown_skill` on the list, 404
+ * `unknown_version` on a well-formed rollback.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.

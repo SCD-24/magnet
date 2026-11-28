@@ -168,6 +168,8 @@ describe.skipIf(databaseUrl === undefined)('saved setups (requires DATABASE_URL)
 
   it('stores a setup at SETUP_TOOLS_MAX and SETUP_SKILLS_MAX; the CHECKs refuse one more', async () => {
     const inB = <T>(fn: (c: pg.PoolClient) => Promise<T>) => withUserContext(api, userB, fn);
+    // The CHECK holds the same cap as the constant, 48: pin both, so a drift in either shows.
+    expect(SETUP_SKILLS_MAX).toBe(48);
     const full = { ...setup('Full'), tools: manyTools(SETUP_TOOLS_MAX) };
     const fits = await inB((c) =>
       createSetup(c, userB, { ...full, skills: manySkills(SETUP_SKILLS_MAX) }),

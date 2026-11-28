@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { AGENT_TOOLS_MAX_TOOLS, AGENT_TOOLS_MAX_VERSION, AgentToolGrant } from './agent-tools.js';
+import { ENGINEERING_SKILL_KEYS } from './builtin-skills/engineering-skill.js';
 import { Zod3Int } from './errors.js';
 import { PLAN_ACTION_NAMES, PLAN_TOOL_ID, PLAN_TOOL_VERSION } from './plan.js';
 
@@ -20,7 +21,7 @@ export const SETUP_TITLE_MAX = 80;
 /** Longest setup description (may be empty). */
 export const SETUP_DESCRIPTION_MAX = 300;
 /** Most skills one setup may list (the runtime.user_setup CHECK holds the same number). */
-export const SETUP_SKILLS_MAX = 32;
+export const SETUP_SKILLS_MAX = 48;
 /**
  * Most tool grants one setup may hold: as many as one agent can be granted (the runtime.user_setup
  * CHECK holds the same number).
@@ -107,6 +108,7 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
       'dev-standards',
       'dev-test-health',
       'dev-frontend-design',
+      ...ENGINEERING_SKILL_KEYS,
     ],
     settings: { subAgents: true },
     listed: 'flag',
@@ -202,7 +204,8 @@ export type PutAgentSetup = z.infer<typeof PutAgentSetup>;
  * An agent's setup. `key` null means General (no setup recorded). `pendingSkills` lists skills of
  * the active setup that have no agent row yet: the skill-row write after a create or apply did
  * not land, and the agent page offers Re-apply. `staleSkills` lists skills switched on by a setup
- * that is no longer the agent's; removing the setup clears them (optional so older mocks parse).
+ * that is no longer the agent's; with `key` null removing the setup clears them, otherwise
+ * re-applying the recorded setup does (optional so older mocks parse).
  */
 export const AgentSetupState = z.object({
   key: z.string().nullable(),

@@ -3,11 +3,13 @@ import { Code } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import type { AgentToolGrant } from '@magnet/api-contract';
+import { DEV_SKILL_KEYS } from '@magnet/api-contract/skills';
 import type { ToolAdmin } from '@magnet/guard-proto';
 import { createLogger } from '@magnet/service-kit';
+import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupSkillsWritten, startingPoint } from './agent-create-start.js';
 import {
   AGENT,
@@ -29,6 +31,7 @@ const TEMPLATE = `custom-${ulid()}`;
 const MAIL = ulid();
 const CONN = ulid();
 const SKILL = 'mail-triage';
+const HIDDEN = DEV_SKILL_KEYS[0] ?? '';
 const SETUP_TOOLS: AgentToolGrant[] = [
   { tool_id: 'web_search', version: 1, actions: ['search'] },
   { tool_id: MAIL, version: 2, actions: ['read', 'send'] },
@@ -44,6 +47,7 @@ const RISKS: Record<string, Record<string, string>> = {
 let setupKey: string;
 let lockFailures = 0;
 let writtenSkills: string[] = [];
+let savedSkills: string[] = [];
 let writeEnabled = true;
 let setupReadFails = false;
 
@@ -68,7 +72,7 @@ function query(sql: string, p: unknown[] = []) {
   }
   if (sql.includes('FROM runtime.user_setup')) {
     if (setupReadFails) return reject(Code.Unavailable);
-    return rows(p[0] === SAVED ? [{ ...setupRow, skills: [SKILL], sub_agents: false }] : []);
+    return rows(p[0] === SAVED ? [{ ...setupRow, skills: savedSkills, sub_agents: false }] : []);
   }
   if (sql.includes("'agent-setup:'") && lockFailures > 0) {
     lockFailures -= 1;
@@ -108,6 +112,7 @@ beforeEach(() => {
   setupKey = SAVED;
   lockFailures = 0;
   writtenSkills = [];
+  savedSkills = [SKILL];
   writeEnabled = true;
   setupReadFails = false;
   getTool.mockClear();
@@ -144,6 +149,26 @@ describe('POST /v1/agents from a template with a setup', () => {
     expect((sentSpec() as { tools: unknown }).tools).toEqual(DEFAULTS);
     expect(getTool).not.toHaveBeenCalled();
     expect(writtenSkills).toEqual([]);
+  });
+
+  describe('the skill-row write by the nativeDevelopment flag', () => {
+    let flagOn: HttpServer;
+    beforeAll(async () => {
+      flagOn = await start(true, true, { pool, toolAdmin, nativeDevelopment: true, logger });
+    });
+    afterAll(() => flagOn.close());
+
+    it.each([
+      ['off', false, [SKILL]],
+      ['on', true, [HIDDEN, SKILL]],
+    ])('writes, with the flag %s, only the listed skill keys', async (_, flag, written) => {
+      savedSkills = [HIDDEN, SKILL];
+      const origin = flag ? `http://127.0.0.1:${flagOn.port}` : undefined;
+      const body = { handle: 'alice-mail', title: 'Alice', template: TEMPLATE };
+      const res = await post(body, {}, origin);
+      expect(res.status).toBe(201);
+      expect(writtenSkills).toEqual(written);
+    });
   });
 
   it('retries a failed skill-row write once', async () => {
@@ -213,6 +238,12 @@ describe('a create replayed under the same Idempotency-Key with a setup', () => 
     const json = await res.json();
     expect(json).toMatchObject({ id: AGENT });
     expect(json).not.toHaveProperty('warning');
+    expect(writtenSkills).toEqual([SKILL]);
+  });
+
+  it('leaves a hidden skill key of the saved setup off', async () => {
+    savedSkills = [HIDDEN, SKILL];
+    expect((await replay()).status).toBe(200);
     expect(writtenSkills).toEqual([SKILL]);
   });
 

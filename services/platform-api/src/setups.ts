@@ -24,6 +24,7 @@ import { readActiveSetup } from './setup-skill-rows.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 import { createSetup, deleteSetup, readSetups } from './setups-store.js';
 import type { ResolvedSetup } from './setups-store.js';
+import { visibleSkillKeys } from './skill-defaults.js';
 import { clientToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
@@ -64,7 +65,7 @@ export function isSetupsRoute(method: string | undefined, path: string): boolean
 }
 
 /** One setup as the API lists it, given the caller's new-agent tool defaults. */
-function toItem(setup: ResolvedSetup, defaults: AgentToolGrant[]): SetupItem {
+function toItem(deps: SetupDeps, setup: ResolvedSetup, defaults: AgentToolGrant[]): SetupItem {
   const tools = setup.tools === 'user-defaults' ? defaults : [...setup.tools];
   return {
     key: setup.key,
@@ -72,7 +73,7 @@ function toItem(setup: ResolvedSetup, defaults: AgentToolGrant[]): SetupItem {
     title: setup.title,
     description: setup.description,
     tools,
-    skills: [...setup.skills],
+    skills: visibleSkillKeys(deps, setup.skills),
     subAgents: setup.subAgents,
     adds: addSetup(defaults, tools).added,
   };
@@ -85,7 +86,7 @@ async function listSetups(c: Ctx): Promise<void> {
   const body: SetupList = await withUserContext(c.deps.pool, c.userId, async (client) => {
     const defaults = await clientToolGrants(client);
     const saved = (await readSetups(client)).map((s) => ({ ...s, builtin: false }));
-    return { setups: [...builtins, ...saved].map((s) => toItem(s, defaults)) };
+    return { setups: [...builtins, ...saved].map((s) => toItem(c.deps, s, defaults)) };
   });
   sendJson(c.res, HTTP_OK, body);
 }
@@ -128,12 +129,13 @@ async function saveSetup(c: Ctx): Promise<void> {
   if (snapshot === undefined) return;
   const item = await withUserContext(c.deps.pool, c.userId, async (client) => {
     const rows = await skillSettingRows(client, c.userId, fromAgent);
-    const skills = rows.filter((r) => r.agentId !== null && r.enabled).map((r) => r.key);
+    const keys = rows.filter((r) => r.agentId !== null && r.enabled).map((r) => r.key);
+    const skills = visibleSkillKeys(c.deps, keys);
     const tooLarge = oversize(snapshot.tools.length, skills.length);
     if (tooLarge !== undefined) return tooLarge;
     const made = await createSetup(client, c.userId, { title, description, ...snapshot, skills });
     if (made === null) return null;
-    return toItem({ ...made, builtin: false }, await clientToolGrants(client));
+    return toItem(c.deps, { ...made, builtin: false }, await clientToolGrants(client));
   });
   if (item === null) return sendError(c.res, HTTP_CONFLICT, 'setup_limit', 'too many saved setups');
   if (typeof item === 'string') {
@@ -155,11 +157,13 @@ async function removeSetup(c: Ctx, key: string): Promise<void> {
  * Handle the setup routes. `GET /v1/me/setups` lists the built-in setups (one listed 'flag' only
  * while NATIVE_DEVELOPMENT is on) and then the caller's saved setups, oldest first; General's
  * tools are the caller's new-agent defaults and each item's `adds` is what it adds over them.
- * `POST /v1/me/setups` saves a setup from an agent of the caller: its current tools, its enabled
- * agent-level skills and whether it may spawn sub-agents (404 `not_found` for an unknown or
+ * No answer names a hidden skill key. `POST /v1/me/setups` saves a setup from an agent of the
+ * caller: its current tools, its enabled agent-level skills and whether it may spawn sub-agents.
+ * A save omits hidden skill keys from its count and its stored list; a setup keeps the hidden
+ * keys it stored before. The save answers 404 `not_found` for an unknown or
  * another user's agent, 409 `setup_limit` at the limit, 422 `setup_too_large` when the agent has
  * more than SETUP_TOOLS_MAX tools or SETUP_SKILLS_MAX enabled skills, 503 when the registry admin
- * is not configured). `DELETE /v1/me/setups/:key` removes a saved setup (404 `unknown_setup` for a
+ * is not configured. `DELETE /v1/me/setups/:key` removes a saved setup (404 `unknown_setup` for a
  * missing or built-in key); agents that applied it keep their recorded setup. The agent routes
  * are those of {@link dispatchAgentSetup}.
  * @param deps - route dependencies.

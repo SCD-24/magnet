@@ -200,6 +200,23 @@ describe('SetupSection', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('offers Re-apply to remove stale skills while the recorded setup is listed', async () => {
+    const stale = { ...WRITER_STATE, staleSkills: ['old-skill'] };
+    const { api } = await renderSection({ state: stale });
+    expect(section()).toHaveTextContent('A former setup left these skills on: old-skill.');
+    expect(within(section()).queryByRole('button', { name: 'Remove them' })).toBeNull();
+    await click('Re-apply to remove them');
+    expect(api.applySetup).toHaveBeenCalledWith('A1', WRITER, 4);
+    expect(api.removeSetup).not.toHaveBeenCalled();
+  });
+
+  it('shows stale skills without a button when the recorded setup is not listed', async () => {
+    const key = 'custom-01arz3ndektsv4rrffq69g5faw';
+    await renderSection({ state: { ...WRITER_STATE, key, staleSkills: ['old-skill'] } });
+    expect(section()).toHaveTextContent('A former setup left these skills on: old-skill.');
+    expect(within(section()).queryByRole('button', { name: /remove them/i })).toBeNull();
+  });
+
   it('shows no stale-skills line without staleSkills', async () => {
     await renderSection();
     expect(section()).not.toHaveTextContent('A former setup left');

@@ -152,8 +152,8 @@ services:
       GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
       OAUTH_BROKER_URL: https://oauth-broker:4221
       # Native development features: on by default; 'false' hides the Developer and QA setups and
-      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-      # runtime-run checks, and never switches a safeguard off.
+      # the dev skills and the engineering pattern skills, stops new grants of the plan tool, pauses
+      # retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard off.
       NATIVE_DEVELOPMENT: 'true'
     compose:
       env:
@@ -198,8 +198,9 @@ services:
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
-        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-        # runtime-run checks, and never switches a safeguard off.
+        # the dev skills and the engineering pattern skills, stops new grants of the plan tool,
+        # pauses retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard
+        # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
@@ -405,8 +406,8 @@ services:
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
-      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-      # runtime-run checks, and never switches a safeguard off.
+      # the dev skills and the engineering pattern skills, stops new grants of the plan tool, pauses
+      # retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard off.
       NATIVE_DEVELOPMENT: 'true'
     secretEnv:
       DATABASE_URL:
@@ -458,8 +459,9 @@ services:
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
-        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-        # runtime-run checks, and never switches a safeguard off.
+        # the dev skills and the engineering pattern skills, stops new grants of the plan tool,
+        # pauses retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard
+        # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
       tls:
@@ -538,8 +540,8 @@ services:
       AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
       AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
-      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-      # runtime-run checks, and never switches a safeguard off.
+      # the dev skills and the engineering pattern skills, stops new grants of the plan tool, pauses
+      # retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard off.
       NATIVE_DEVELOPMENT: 'true'
     secretEnv:
       DATABASE_URL:
@@ -591,8 +593,9 @@ services:
         AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS:-10000000}'
         AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS:-100000000}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
-        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-        # runtime-run checks, and never switches a safeguard off.
+        # the dev skills and the engineering pattern skills, stops new grants of the plan tool,
+        # pauses retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard
+        # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
@@ -803,8 +806,9 @@ services:
       # and visits only users who opted in (a non-off brain.setting); new users stay 'off'.
       BRAIN_JOB_INTERVAL_MS: '3600000'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
-      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-      # runtime-run checks, and never switches a safeguard off. The indexer pauses
+      # the dev skills and the engineering pattern skills, stops new grants of the plan tool, pauses
+      # retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard off. The
+      # indexer pauses
       # RETRIEVAL_INDEX_INTERVAL_MS between runs ('0' keeps the loop off).
       NATIVE_DEVELOPMENT: 'true'
       RETRIEVAL_INDEX_INTERVAL_MS: '5000'
@@ -841,8 +845,9 @@ services:
         # and visits only users who opted in (a non-off brain.setting); new users stay 'off'.
         BRAIN_JOB_INTERVAL_MS: '${BRAIN_JOB_INTERVAL_MS:-3600000}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
-        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
-        # runtime-run checks, and never switches a safeguard off.
+        # the dev skills and the engineering pattern skills, stops new grants of the plan tool,
+        # pauses retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard
+        # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         # Empty values are left out of the Compose file, so the .env value is passed through here.
         RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'

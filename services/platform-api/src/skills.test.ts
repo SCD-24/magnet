@@ -4,7 +4,9 @@ import {
   BUILTIN_SKILLS,
   BUILTIN_SKILL_KEYS,
   DEV_SKILL_KEYS,
+  ENGINEERING_SKILL_KEYS,
   MAX_CUSTOM_SKILLS,
+  NATIVE_DEVELOPMENT_SKILL_KEYS,
   Skill,
   SkillList,
   skillKeyFromName,
@@ -29,9 +31,9 @@ const USER = ulid();
 const TEXTS = { name: 'Code review', description: 'Review a diff.', instructions: 'Review it.' };
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite sources.' };
 const NONE = { rows: [], rowCount: 0 };
-/** The built-in keys listed while NATIVE_DEVELOPMENT is off: no development-workflow key. */
+/** The built-in keys listed while NATIVE_DEVELOPMENT is off: no gated key. */
 const VISIBLE_KEYS = BUILTIN_SKILL_KEYS.filter(
-  (key) => !(DEV_SKILL_KEYS as readonly string[]).includes(key),
+  (key) => !(NATIVE_DEVELOPMENT_SKILL_KEYS as readonly string[]).includes(key),
 );
 
 /** A built-in as the list route returns it, before any override or default of the user. */
@@ -357,6 +359,7 @@ describe('skill list while NATIVE_DEVELOPMENT is on', () => {
       });
       const skills = SkillList.parse(await res.json()).skills;
       expect(skills.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
+      expect(skills.map((s) => s.key)).toEqual(expect.arrayContaining([...ENGINEERING_SKILL_KEYS]));
       for (const skill of BUILTIN_SKILLS) {
         expect(skills.find((s) => s.key === skill.key)?.defaultEnabled, skill.key).toBe(
           !skill.optIn,

@@ -19,6 +19,7 @@ import type { z } from 'zod';
 import { dispatchMe, isMeRoute } from './agent-templates.js';
 import {
   dispatchSkillDefaults,
+  hiddenSkillKeys,
   isHiddenSkill,
   isSkillDefaultsRoute,
   visibleSkills,
@@ -49,7 +50,7 @@ export interface SkillsDeps {
   pool: pg.Pool;
   /** Registry Agents client, used to confirm the caller owns the agent. */
   agents: Client<typeof Agents>;
-  /** NATIVE_DEVELOPMENT; while off, the development-workflow skill keys are hidden. */
+  /** NATIVE_DEVELOPMENT; while off, the dev and engineering pattern skill keys are hidden. */
   nativeDevelopment?: boolean | undefined;
 }
 
@@ -221,7 +222,7 @@ async function removeSkill(c: Ctx, key: string): Promise<void> {
 }
 
 async function resetAll(c: Ctx): Promise<void> {
-  await inUser(c, (client) => resetBuiltins(client, c.userId));
+  await inUser(c, (client) => resetBuiltins(client, c.userId, hiddenSkillKeys(c.deps)));
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
@@ -296,7 +297,8 @@ function dispatchAgent(c: Ctx, path: string): Promise<void> {
  * agent; a value equal to the user's default removes the agent's setting (`source` 'default'),
  * any other is stored as the user's (`source` 'user'); the answer carries no `missing`, only
  * `GET /v1/agents/:id/skills` does). Only the agent's owner is served. While NATIVE_DEVELOPMENT is
- * off, a development-workflow key is left out of every list and answers 404 `unknown_skill`.
+ * off, a development-workflow or engineering pattern key is left out of every list and answers 404
+ * `unknown_skill`, and `:reset` leaves its override in place.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.

@@ -1,7 +1,7 @@
 import {
   BUILTIN_SKILLS,
-  DEV_SKILL_KEYS,
   MAX_CUSTOM_SKILLS,
+  NATIVE_DEVELOPMENT_SKILL_KEYS,
   PutAgentSkill,
   PutSkillDefault,
   SkillBody,
@@ -33,14 +33,17 @@ const WIDEN_PATH = /^\/v1\/me\/skills\/([^/:]+)\/widen$/;
 const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/:]+)\/skills$/;
 const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
 
-/** Whether a key is a development-workflow key, hidden while NATIVE_DEVELOPMENT is off. */
-function isDevKey(key: string): boolean {
-  return (DEV_SKILL_KEYS as readonly string[]).includes(key);
+/** Whether a key is a development-workflow or engineering pattern key, hidden while NATIVE_DEVELOPMENT is off. */
+function isFlaggedKey(key: string): boolean {
+  return (NATIVE_DEVELOPMENT_SKILL_KEYS as readonly string[]).includes(key);
 }
 
-/** The built-in skill with a key, or undefined for a development-workflow key or any other. */
+/**
+ * The built-in skill with a key, or undefined for a development-workflow or engineering pattern
+ * key, or any other.
+ */
 function visibleBuiltin(key: string): ReturnType<typeof builtinSkill> {
-  return isDevKey(key) ? undefined : builtinSkill(key);
+  return isFlaggedKey(key) ? undefined : builtinSkill(key);
 }
 
 /** The user's overrides of built-in skills, by key. */
@@ -86,10 +89,11 @@ function withDefault(skill: Skill): Skill {
 
 /**
  * Every skill as GET lists it: built-ins with overrides applied, then custom ones.
- * The mock stands for a deployment with NATIVE_DEVELOPMENT off, so no development-workflow key.
+ * The mock stands for a deployment with NATIVE_DEVELOPMENT off, so no development-workflow or
+ * engineering pattern key.
  */
 function listed(): Skill[] {
-  const builtins = BUILTIN_SKILLS.filter((s) => !isDevKey(s.key)).map((s) => {
+  const builtins = BUILTIN_SKILLS.filter((s) => !isFlaggedKey(s.key)).map((s) => {
     const override = overrides.get(s.key);
     return { ...s, ...override, builtin: true, customized: override !== undefined };
   });

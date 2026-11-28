@@ -65,11 +65,11 @@ The shipped deploy files switch native development on. Four services read `NATIV
 
 Turning the flag off again has these effects:
 
-- platform-api hides the Developer and QA setups and the dev skills. It refuses a new grant of the plan tool with 422 `tool_not_available`, and answers 404 on the development settings routes.
-- An agent that already holds the plan tool or a switched-on dev skill keeps working. Its plans stay readable and answerable.
+- platform-api hides the Developer and QA setups, the dev skills and the engineering pattern skills. It refuses a new grant of the plan tool with 422 `tool_not_available`, and answers 404 on the development settings routes. A setup save leaves hidden skill keys out of its count and its stored list, and saved setups keep the hidden keys they store. `POST /v1/me/skills:reset` leaves a hidden key's override in place, with no delete and no version.
+- An agent that already holds the plan tool or a switched-on dev or engineering pattern skill keeps working. Its plans stay readable and answerable.
 - memory-engine indexes nothing and answers every search `unavailable`. agent-runtime withholds the memory tool.
 - agent-runtime gives a sub-agent no folder of its own and wires no plan-run client.
-- agent-worker answers `checks` unavailable and records only the lead's own results for `verify`. A runtime-run verify fails closed, and a gated plan cannot pass its gate.
+- agent-worker answers `checks` unavailable and records only the lead's own results for `verify`. A runtime-run verify fails closed, and a gated plan cannot pass its gate. A filing for a visible key does not count pending proposals of hidden keys. A filing for a hidden key counts every pending proposal, so an agent holds at most 6 pending proposals in all.
 
 Two safeguards have no flag: the pull-request roles in the tool registry and the dev rules in the egress proxy. The proxy's gate mode `off` is the one deployment setting that turns the dev rules off. Under `NODE_ENV=production` the proxy refuses to start with it beside a Guard URL. A proxy with no Guard client observes no push, so the Guard refuses every gated pull request (`gate_push_missing`). Direct pushes from such a deployment are not checked.
 

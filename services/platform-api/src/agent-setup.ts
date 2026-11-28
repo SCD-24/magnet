@@ -33,6 +33,7 @@ import {
 import type { ActiveSetup, SetupDeps } from './setup-skill-rows.js';
 import { resolveSetup } from './setups-store.js';
 import type { ResolvedSetup } from './setups-store.js';
+import { visibleSkillKeys, visibleSkills } from './skill-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
@@ -155,7 +156,7 @@ async function ownedActive(c: Ctx): Promise<ActiveSetup | undefined> {
 
 /**
  * The agent's setup: its recorded key and additions, the setup's title, its pending skills and
- * the stale skill rows an earlier setup left.
+ * the stale skill rows an earlier setup left. Hidden skill keys are in neither list.
  */
 async function stateOf(c: Ctx, active: ActiveSetup): Promise<AgentSetupState> {
   const { setup, version: definitionVersion } = active;
@@ -164,14 +165,16 @@ async function stateOf(c: Ctx, active: ActiveSetup): Promise<AgentSetupState> {
   return withUserContext(c.deps.pool, userId, async (client) => {
     const known = setup && (await resolveSetup(client, setup.key, builtins));
     const skills = known?.skills ?? [];
-    const staleSkills = await staleSetupSkills(client, userId, agentId, skills);
+    const stale = await staleSetupSkills(client, userId, agentId, skills);
+    const staleSkills = visibleSkillKeys(c.deps, stale);
     if (setup === undefined) {
       const title = builtins.find((s) => s.key === GENERAL_SETUP_KEY)?.title ?? GENERAL_TITLE;
       const general = { key: null, title, subAgents: true, added: [], pendingSkills: [] };
       return { ...general, staleSkills, definitionVersion };
     }
     const { key, sub_agents: subAgents, added } = setup;
-    const pendingSkills = await pendingSetupSkills(client, userId, agentId, skills);
+    const shown = visibleSkillKeys(c.deps, skills);
+    const pendingSkills = await pendingSetupSkills(client, userId, agentId, shown);
     const title = known?.title ?? key;
     return { key, title, subAgents, added, pendingSkills, staleSkills, definitionVersion };
   });
@@ -226,7 +229,7 @@ async function previewSetup(c: Ctx): Promise<void> {
     key,
     adds: next.added,
     removes: next.removed,
-    ...skillChanges(rows, target.skills),
+    ...skillChanges(visibleSkills(c.deps, rows), visibleSkillKeys(c.deps, target.skills)),
     subAgents: target.subAgents,
     definitionVersion: active.version,
   };
@@ -257,7 +260,7 @@ function setupInit(target: ResolvedSetup | undefined, added: readonly SetupAddit
 async function skillRowsWritten(c: Ctx): Promise<boolean> {
   const { deps, agentAdmin, userId, agentId } = c;
   try {
-    await writeSetupSkillRows({ pool: deps.pool, agentAdmin }, userId, agentId, allSetups(deps));
+    await writeSetupSkillRows({ ...deps, agentAdmin }, userId, agentId, allSetups(deps));
     return true;
   } catch (err) {
     deps.logger?.warn({ agentId, err: String(err) }, 'setup skill rows not written');
