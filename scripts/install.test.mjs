@@ -170,18 +170,64 @@ describe('install.sh supported-system check (#1020)', () => {
   });
 
   test('os-release is read as text and never run', () => {
-    const { dir, r } = preflight('ID=ubuntu\nVERSION_ID="24.04"\n$(touch PWNED)\nID=`touch PWNED2`\n', 'x86_64');
+    const { dir, r } = preflight(
+      'ID=ubuntu\nVERSION_ID="24.04"\n$(touch PWNED)\nID=`touch PWNED2`\n',
+      'x86_64',
+    );
     assert.notEqual(r.status, 0);
     assert.throws(() => statSync(join(dir, 'PWNED')));
     assert.throws(() => statSync(join(dir, 'PWNED2')));
   });
 
+  // The list is compared one whole entry at a time: a value that only contains supported entries as text is
+  // refused (a substring match would let these through).
+  for (const [id, ver] of [
+    ['debian:12 debian', '13'],
+    ['debian:13 ubuntu', '22.04'],
+    ['debian', '12 ubuntu:22.04'],
+    ['debian', '1'],
+    ['debian', '12.'],
+    ['ubuntu', '22'],
+    ['ebian', '12'],
+    ['debian', '12 debian:13'],
+  ])
+    test(`'${id}' '${ver}' is not a supported system (exact match, not substring)`, () => {
+      const { r } = preflight(`ID="${id}"\nVERSION_ID="${ver}"\n`, 'x86_64');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /not supported/);
+      assert.doesNotMatch(r.stderr, /docker is not installed|cannot use it/);
+    });
+
+  // --verify and --render-realm only read and write files, like --render-only: neither looks at the system.
+  for (const [name, osRelease] of [
+    ['an unsupported system', 'ID=fedora\nVERSION_ID="40"\n'],
+    ['a missing os-release', null],
+  ])
+    test(`--verify and --render-realm skip the system check on ${name}`, () => {
+      const dir = makeRepo();
+      assert.equal(install(dir, '--render-only', '--domain', DOMAIN).status, 0);
+      const file = join(dir, 'os-release');
+      if (osRelease !== null) writeFileSync(file, osRelease);
+      const env = { ...process.env, MAGNET_OS_RELEASE_FILE: file };
+      const run = (...args) =>
+        spawnSync('bash', [join(dir, 'deploy/install.sh'), ...args], { encoding: 'utf8', env });
+      for (const args of [['--verify', '--domain', DOMAIN], ['--verify'], ['--render-realm']]) {
+        const r = run(...args);
+        assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
+        assert.doesNotMatch(r.stderr, /not supported|cannot read/);
+      }
+    });
+
   test('--render-only skips the system check (it only writes files)', () => {
     const dir = makeRepo();
-    const r = spawnSync('bash', [join(dir, 'deploy/install.sh'), '--render-only', '--domain', DOMAIN], {
-      encoding: 'utf8',
-      env: { ...process.env, MAGNET_OS_RELEASE_FILE: join(dir, 'missing') },
-    });
+    const r = spawnSync(
+      'bash',
+      [join(dir, 'deploy/install.sh'), '--render-only', '--domain', DOMAIN],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, MAGNET_OS_RELEASE_FILE: join(dir, 'missing') },
+      },
+    );
     assert.equal(r.status, 0, r.stderr);
   });
 });

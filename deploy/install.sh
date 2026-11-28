@@ -38,7 +38,7 @@ MIN_MEM_MIB="${MAGNET_MIN_MEM_MIB:-7000}" # not measured yet; about 8 GiB of RAM
 # The systems this installer is meant for (decision 4 of #1020): ID and VERSION_ID of /etc/os-release, x86-64
 # only. Add a release here only after the install has run on it. --render-only skips the preflight, so it
 # also skips this check.
-SUPPORTED_OS=" debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 "
+SUPPORTED_OS="debian:12 debian:13 ubuntu:22.04 ubuntu:24.04" # compared one entry at a time, whole string against whole string
 OS_RELEASE_FILE="${MAGNET_OS_RELEASE_FILE:-/etc/os-release}" # a test hook; leave it unset on a real host
 
 die() { echo "install: $*" >&2; exit 1; }
@@ -247,9 +247,9 @@ check_os() {
   id="$(os_value ID)"
   ver="$(os_value VERSION_ID)"
   arch="$(uname -m)"
-  case "$SUPPORTED_OS" in *" $id:$ver "*) ;; *)
-    die "this system is '${id:-unknown} ${ver:-unknown}', which is not supported. Supported: Debian 12 or 13 and Ubuntu 22.04 or 24.04, on x86-64 (deploy/proxy/README.md, 'Supported systems')." ;;
-  esac
+  local entry ok=0
+  for entry in $SUPPORTED_OS; do [ "$entry" = "$id:$ver" ] && ok=1; done # exact match: a value with spaces never matches a part of the list
+  [ "$ok" = 1 ] || die "this system is '${id:-unknown} ${ver:-unknown}', which is not supported. Supported: Debian 12 or 13 and Ubuntu 22.04 or 24.04, on x86-64 (deploy/proxy/README.md, 'Supported systems')."
   [ "$arch" = x86_64 ] || die "this machine is '$arch'; only x86-64 (x86_64) is supported (deploy/proxy/README.md, 'Supported systems')."
 }
 
