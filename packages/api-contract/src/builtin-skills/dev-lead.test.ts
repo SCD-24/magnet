@@ -161,8 +161,30 @@ describe('settings wording', () => {
   });
   it('dev-workflow says what is not covered', () => {
     expect(text).toContain('Not covered:');
-    expect(text).toContain('UI and accessibility design');
+    expect(text).not.toContain('UI and accessibility design');
+    expect(text).not.toMatch(/Not covered:[^.]*observability/);
     expect(text).toContain('one plan across several repositories');
+  });
+  it('dev-workflow passes the named pattern and testing skills to sub-agents', () => {
+    expect(text).toContain(
+      'the skill dev-implement plus the pattern and testing skills the task brief names',
+    );
+    expect(text).toContain('the pattern and testing skills the brief names');
+    expect(text).not.toContain('Never merge in an unattended run.');
+    expect(text).not.toContain('No force push unless the ship result says');
+  });
+  it('dev-plan points to the pattern skills it may hold and names them in briefs', () => {
+    const plan = DEV_PLAN.instructions;
+    for (const word of [
+      'api-compatibility',
+      'expand-contract-migrations',
+      'architecture-decision-records',
+      'each brief names the skills its builder needs by key',
+      'one release at a time',
+    ]) {
+      expect(plan).toContain(word);
+    }
+    expect(plan).not.toContain('The tasks of one wave must name different files');
   });
   it('dev-workflow keeps the five after-pull-request lines', () => {
     for (const word of ['plan__ship', 'reopen', 'merge the base branch', 'force', 'unattended']) {

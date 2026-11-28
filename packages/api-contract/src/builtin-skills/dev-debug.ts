@@ -45,7 +45,10 @@ const FIX: readonly string[] = [
   '   - a catch that swallows the error;',
   '   - a check that skips the bad input without saying why;',
   '   - a test changed or removed to pass.',
-  '   If the only change you can find is one of these, you have not found the cause.',
+  '   If the only change you can find is one of these, you have not found the cause. A ' +
+    'bounded retry or a timeout on a call that leaves the process is a design choice (the ' +
+    'skill resilience has it when you hold it): it belongs in a planned task, never in the ' +
+    'fix for a failure you cannot explain.',
   '7. Write the failing test before the fix. Use files__write for a new test file and ' +
     'files__edit to change a file that exists. Run the test and read the failure: it must ' +
     'fail for the cause you named, not for another reason. Then make the fix with ' +

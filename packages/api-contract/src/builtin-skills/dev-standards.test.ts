@@ -54,6 +54,12 @@ describe('wording', () => {
     expect(text).toContain('when the user set none');
     expect(text).not.toContain('only when it is stricter');
   });
+  it('ranks pattern and testing skills below the header and the user, never as a value', () => {
+    const text = skill.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain('Do not invent a standards value or limit.');
+    expect(text).toContain('it ranks below the task header and below the standards of the user');
+    expect(text).not.toContain('Do not invent a rule.');
+  });
   it('never tells the lead to put standards into a brief', () => {
     expect(skill.instructions).toContain('Do not copy standards into a task brief.');
     const telling = /(?<!not )(copy|put|paste|add|include) standards (in|into)\b/i;

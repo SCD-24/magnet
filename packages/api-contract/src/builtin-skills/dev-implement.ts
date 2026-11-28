@@ -64,6 +64,8 @@ const BUILD: readonly string[] = [
     'to edit.',
   '   - Never widen the task: no refactor, rename, clean-up or formatting outside the lines ' +
     'you change, and nothing the brief does not ask for.',
+  '   - A pattern skill you hold says how to shape the code, never which files you may ' +
+    'change. When it calls for a file the task does not declare, block (step 13).',
   '8. Test first when behaviour changes. Write or extend the test that owns the behaviour, ' +
     'run it and see it fail for the reason the task exists. A bug fix gets a test that fails ' +
     'before the fix. Then make it pass. A change with no behaviour (a rename, a comment, a ' +

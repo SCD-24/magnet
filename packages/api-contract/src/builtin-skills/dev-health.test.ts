@@ -62,4 +62,11 @@ describe('wording', () => {
     expect(DEV_TEST_HEALTH.instructions).toContain('Never fix a flaky test by retrying it');
     expect(DEV_TEST_HEALTH.instructions).toContain('Never raise a timeout to hide a slow test');
   });
+  it('dev-test-health never speeds a suite up by quarantining tests', () => {
+    expect(DEV_TEST_HEALTH.instructions).toContain('deleting, skipping or quarantining tests');
+  });
+  it('dev-test-health points choosing a test level to test-levels and stays within 300 chars', () => {
+    expect(DEV_TEST_HEALTH.description).toContain('test-levels');
+    expect(DEV_TEST_HEALTH.description.length).toBeLessThanOrEqual(300);
+  });
 });

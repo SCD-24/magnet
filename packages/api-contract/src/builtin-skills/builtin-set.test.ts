@@ -8,8 +8,8 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { PLAN_LEAD_ONLY_ACTIONS } from '../plan.js';
-import { skillRequirementKey } from '../skills.js';
-import { missingSkillTexts, skillFacts, skillProblems } from './consistency.js';
+import { builtinSkill, skillRequirementKey } from '../skills.js';
+import { missingSkillTexts, namedSkillKeys, skillFacts, skillProblems } from './consistency.js';
 import { DEV_IMPLEMENT } from './dev-implement.js';
 import { DEV_MAP } from './dev-map.js';
 import { DEV_PLAN } from './dev-plan.js';
@@ -24,6 +24,29 @@ function splitRequirement(key: string): [string, string] {
   const colon = key.indexOf(':');
   return [key.slice(0, colon), key.slice(colon + 1)];
 }
+
+/** The skills a test-heavy implementer sub-agent preloads. */
+const TEST_HEAVY_KEYS = [
+  'dev-implement',
+  'dev-tests',
+  'test-selection',
+  'test-levels',
+  'tests-when-behaviour-changes',
+  'fakes',
+  'test-builders',
+];
+
+/** The built-in skills outside the dev set that the dev texts name. */
+const NAMED_OUTSIDE_DEV_KEYS = [
+  'test-selection',
+  'test-levels',
+  'tests-when-behaviour-changes',
+  'fakes',
+  'resilience',
+  'api-compatibility',
+  'expand-contract-migrations',
+  'architecture-decision-records',
+];
 
 /** Whether a skill requires a plan action only the lead may call. */
 function holdsLeadOnlyPlanAction(skill: DevSkill): boolean {
@@ -76,5 +99,26 @@ describe('DEV_BUILTIN_SKILLS', () => {
       0,
     );
     expect(total).toBeLessThan(PRELOAD_SKILLS_MAX_CHARS);
+  });
+
+  it('keeps a test-heavy implementer set within the preload limit', () => {
+    let total = 0;
+    for (const key of TEST_HEAVY_KEYS) {
+      const skill = builtinSkill(key);
+      expect(skill, key).toBeDefined();
+      total += skill?.instructions.length ?? 0;
+    }
+    expect(total).toBeLessThan(PRELOAD_SKILLS_MAX_CHARS);
+  });
+
+  it('names only built-in skills outside the dev set', () => {
+    const texts = DEV_BUILTIN_SKILLS.map((s) => `${s.description}\n${s.instructions}`);
+    for (const key of NAMED_OUTSIDE_DEV_KEYS) {
+      expect(builtinSkill(key), key).toBeDefined();
+      expect(
+        texts.some((text) => namedSkillKeys(text, [key]).length > 0),
+        key,
+      ).toBe(true);
+    }
   });
 });

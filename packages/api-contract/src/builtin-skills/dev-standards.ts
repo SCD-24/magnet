@@ -15,7 +15,9 @@ const SOURCES: readonly string[] = [
   '   Call plan__show with the summary or the brief view. It returns the merged set as ' +
     '`standards`. Every value and every note in it carries its source: user, agent or repo.',
   '   When the answer holds no `standards`, none are set. Follow the existing style of the ' +
-    'repository and nothing else. Do not invent a rule.',
+    'repository. Do not invent a standards value or limit. A pattern or testing skill you ' +
+    'hold is guidance for how to shape code and tests: it ranks below the task header and ' +
+    'below the standards of the user, and it is never a standards value.',
 ];
 
 /** How the repository file is read and handed over. */

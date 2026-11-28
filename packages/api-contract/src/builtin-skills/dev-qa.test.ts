@@ -92,4 +92,30 @@ describe('wording', () => {
     );
     expect(DEV_TESTS.instructions).not.toContain('cover nothing');
   });
+  it('dev-tests description names the testing skills within 300 characters', () => {
+    expect(DEV_TESTS.description).toContain('test-selection');
+    expect(DEV_TESTS.description).toContain('test-levels');
+    expect(DEV_TESTS.description).toContain('tests-when-behaviour-changes');
+    expect(DEV_TESTS.description.length).toBeLessThanOrEqual(300);
+  });
+  it('dev-tests routes to the testing skills and replaces mocks with fakes', () => {
+    const text = DEV_TESTS.instructions.replace(/\s+/g, ' ');
+    for (const phrase of [
+      'When you hold the skill test-levels',
+      'a fake of an interface the project owns',
+      'cannot be an approved check',
+      'A quarantine is a skip marker',
+      'A test may be deleted only after that decision',
+      'standards.groups.testing.min_coverage_percent',
+      'name the one to keep and the one to remove',
+    ]) {
+      expect(text).toContain(phrase);
+    }
+    expect(text).not.toContain('Mock the boundary');
+    expect(text).not.toContain('a stub at the boundary');
+  });
+  it('dev-debug calls a retry or a timeout a design choice', () => {
+    const text = DEV_DEBUG.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain('the skill resilience has it when you hold it');
+  });
 });

@@ -54,8 +54,8 @@ const REPORT: readonly string[] = [
   '- Never fix a flaky test by retrying it, by a rerun count or by a longer wait. Find ' +
     'the cause: shared state, the clock, the order of tests, a real network call, a race. ' +
     'Say what it is.',
-  '- Never speed a suite up by deleting or skipping tests. A deleted test is a loss of ' +
-    'proof. If a test is a true duplicate, name the one to keep and the one to remove, ' +
+  '- Never speed a suite up by deleting, skipping or quarantining tests. A deleted test is a ' +
+    'loss of proof. If a test is a true duplicate, name the one to keep and the one to remove, ' +
     'and let the user decide.',
   '- Never raise a timeout to hide a slow test. Say what is slow and why.',
   '- Never change a pipeline file that the task does not name. Pipeline files and test ' +
@@ -75,7 +75,8 @@ export const DEV_TEST_HEALTH: DevSkill = {
   name: 'dev-test-health',
   description:
     'Use when asked to make tests or the pipeline faster or more reliable, or when a ' +
-    'check is flaky or over its time budget: find, cost and propose, never rewrite unasked.',
+    'check is flaky or over its time budget: find, cost and propose, never rewrite unasked. ' +
+    'Not for choosing the level of a test: that is test-levels.',
   instructions: [...START, ...LOOK, ...REPORT].join('\n'),
   optIn: true,
   requires: ['computer:exec', 'plan:show', 'plan:note'],

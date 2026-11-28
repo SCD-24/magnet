@@ -61,6 +61,12 @@ describe('dev-implement', () => {
     expect(text).toContain('long job on the computer');
     expect(text).not.toContain('run_job');
   });
+  it('keeps a pattern skill inside the files the task declares', () => {
+    const text = DEV_IMPLEMENT.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'A pattern skill you hold says how to shape the code, never which files you may change.',
+    );
+  });
 });
 
 describe('dev-review', () => {
@@ -82,6 +88,11 @@ describe('dev-review', () => {
     expect(text).toContain('security hole is blocking');
     expect(text).toContain('Never raise a limit to pass.');
     expect(text).not.toMatch(/\b(critical|high|medium|low|severe|nit|trivial|warning)\b/i);
+  });
+  it('accepts a deleted or skipped test only when it is named with its reason', () => {
+    const text = DEV_REVIEW.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain('A deleted or skipped test is a finding unless');
+    expect(text).toContain('no test is skipped or deleted only to make the suite pass');
   });
   it('takes the --rules json only from standards.rules, never from rule files or the map', () => {
     const text = DEV_REVIEW.instructions.replace(/\s+/g, ' ');

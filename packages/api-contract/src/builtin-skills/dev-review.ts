@@ -51,9 +51,11 @@ const JUDGE: readonly string[] = [
   "   - each task's done_when against the code at the commit: is the fact it names true? " +
     'When it names a command you can run safely, run it and read the exit code;',
   '   - the tests against the behaviour: new behaviour has a test, a fix has a test that ' +
-    'fails without the fix, and no test is skipped or deleted to make the suite pass. A test ' +
-    'that cannot fail (it asserts nothing, asserts on its own input, or stubs the code it ' +
-    'tests) is a finding;',
+    'fails without the fix, and no test is skipped or deleted only to make the suite pass. ' +
+    'A deleted or skipped test is a finding unless the plan, a task brief or the ' +
+    "lead's context names it with its reason: the behaviour was removed, it repeats another " +
+    'test, or it was tied to how the code works. A test that cannot fail (it asserts ' +
+    'nothing, asserts on its own input, or stubs the code it tests) is a finding;',
   '   - the declared files against the files changed: `devflow git -- diff --name-only ' +
     "<base>..<commit>` against each task's files and shared files. A file no task declares " +
     'is a finding;',

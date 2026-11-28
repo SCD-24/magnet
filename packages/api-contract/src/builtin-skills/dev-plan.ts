@@ -52,12 +52,15 @@ const SIZE: readonly string[] = [
     'parse-empty) and a title that says what changes.',
   '   - Its brief is complete for someone who has nothing else: what to change, in which ' +
     'files, how, what not to touch, and how to check it.',
+  '   - When a pattern or testing skill you hold fits the change (its description matches), ' +
+    'read it before you size the work. The files it calls for (an interface, a wiring file, a ' +
+    'migration, a test helper) go into the files of the tasks, and each brief names the ' +
+    'skills its builder needs by key, so that the lead can give them to the sub-agent. A file ' +
+    'no task declares cannot be changed later.',
   '   - Tasks of one wave share no file. A file several tasks need (a lockfile, a generated ' +
-    'file, a registry) is a shared file: list it in shared_files, and one task of the wave ' +
-    'owns it and is the only one that changes it.',
-  '   - The tasks of one wave must name different files. A file many tasks need goes into ' +
-    'shared_files of ONE task of the wave; the others go to a later wave or hand their ' +
-    'change to that task. A folder claim ends in /.',
+    'file, a registry) is a shared file: list it in shared_files of ONE task of the wave, ' +
+    'which owns it and is the only one that changes it; the others go to a later wave or ' +
+    'hand their change to that task. A folder claim ends in /.',
   "   - Write each path plainly, from the repository's root, without `.` or `..` segments: " +
     'a path with `..` clashes with every task of its wave. The refusal plan_files_overlap ' +
     'means two tasks of a wave clash: move one to another wave or re-cut them.',
@@ -81,6 +84,11 @@ const SIZE: readonly string[] = [
     'settings.plan_approval always every plan ' +
     "waits, also when the task count is above the user's limit; with never none does. Say " +
     'so when you present the plan.',
+  '   When you hold them, read api-compatibility for a change of a public contract and ' +
+    'expand-contract-migrations for a change of a stored format. A change that those skills ' +
+    'spread over several releases is planned one release at a time: this plan holds the ' +
+    'steps of this release, and the later steps go into out_of_scope with what must be true ' +
+    'before they start.',
   '   Plan against `standards` from the plan__show summary when present: size and split the ' +
     'tasks so that they can be met. Do not copy them into a task brief: implementers and ' +
     'the reviewer read them with plan__show (view: brief). A value or note with source ' +
@@ -115,7 +123,10 @@ const RECORD: readonly string[] = [
     'the plan.',
   '12. Record every choice between alternatives with plan__decision: kind (scope, design, ' +
     'dependency, test, risk or other) and text saying what you chose, what you passed over ' +
-    'and why. A decision is written to an existing plan, so call it after plan__create.',
+    'and why. A decision is written to an existing plan, so call it after plan__create. A ' +
+    'design choice with lasting consequences for the repository, not only for this plan, ' +
+    'also gets a decision record file as a task of its own when you hold the skill ' +
+    'architecture-decision-records; plan__decision stays the record of the plan.',
   'Never paste, print or store a secret: not in the plan, a brief, a decision or a reply.',
   'The plan is your record across tasks: whoever works on it next reads only what you wrote ' +
     'there.',

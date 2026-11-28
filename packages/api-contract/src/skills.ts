@@ -133,12 +133,12 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '2. Unpack it into ~/apps/<name>: a .deb with `dpkg-deb -x <file>.deb ~/apps/<name>`, an ' +
         'AppImage with `<file>.AppImage --appimage-extract` (then move squashfs-root to ' +
         '~/apps/<name>), a tarball with `tar -xf <file> -C ~/apps/<name>`.',
-      '3. Start a GUI app with start_program and desktop:true, so its windows stay on your real ' +
-        'desktop. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>); Electron ' +
-        'apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage. Then take a ' +
-        'screenshot and report what is on screen; do not declare success without it.',
+      '3. Start a GUI app with computer__start_program and desktop:true, so its windows stay on ' +
+        'your real desktop. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>); ' +
+        'Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage. ' +
+        'Then take a screenshot and report what is on screen; do not declare success without it.',
       '4. If it fails because a Debian library is missing, request that package with ' +
-        'install_packages; the user must approve it.',
+        'computer__install_packages; the user must approve it.',
       'Never run apt-get or dpkg -i yourself.',
     ].join('\n'),
     optIn: false,
@@ -164,7 +164,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     description: 'Research a question on the web and answer with cited sources.',
     instructions: [
       'Use this when a question needs current or external information.',
-      '1. Search with web_search, then read the best sources with web_fetch.',
+      '1. Search with web__search, then read the best sources with web__fetch.',
       '2. Cross-check the important facts across more than one source.',
       '3. Answer with the URLs you relied on cited next to the claims they support.',
       '4. Say plainly what you could not verify.',
@@ -178,7 +178,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     description: 'Write a report or summary from files without reading them whole.',
     instructions: [
       'Use this when the user wants a summary, report or answer drawn from files.',
-      '1. Find the files with files glob (by name) and files grep (by content); read only the ' +
+      '1. Find the files with files__glob (by name) and files__grep (by content); read only the ' +
         'part you need (use the offset to skip ahead), not whole files.',
       '2. Note the path and line of every fact you take from a file.',
       '3. Write: one line that answers the question, then the findings with their paths, then ' +
@@ -214,14 +214,15 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       'Read a web page, a LinkedIn job, a YouTube video or a public GitHub file with the right tool.',
     instructions: [
       'Use this when a task needs one specific web page or a public item on a known site.',
-      '1. Static page (article, docs, plain HTML): use web_fetch.',
-      '2. JavaScript-heavy page: use computer read_page. Use use_login only in an attended run, ' +
+      '1. Static page (article, docs, plain HTML): use web__fetch.',
+      '2. JavaScript-heavy page: use computer__read_page. Use use_login only in an attended run, ' +
         'for a logged-in LinkedIn page.',
-      '3. Shortlink (such as lnkd.in): use resolve_link to get the real URL first.',
-      '4. Public LinkedIn job search or job read: use linkedin_jobs.',
-      '5. YouTube metadata and subtitles or transcripts: use exec with yt-dlp. Do not download ' +
-        'the video.',
-      '6. Public GitHub reads: use web_fetch on api.github.com or raw.githubusercontent.com.',
+      '3. Shortlink (such as lnkd.in): use resolve_link__resolve to get the real URL first.',
+      '4. Public LinkedIn job search or job read: use linkedin_jobs__search or ' +
+        'linkedin_jobs__read.',
+      '5. YouTube metadata and subtitles or transcripts: use computer__exec with yt-dlp. Do not ' +
+        'download the video.',
+      '6. Public GitHub reads: use web__fetch on api.github.com or raw.githubusercontent.com.',
       'Routines need the web-reach host bundle switched on in gate settings.',
     ].join('\n'),
     optIn: false,
