@@ -133,11 +133,13 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '2. Unpack it into ~/apps/<name>: a .deb with `dpkg-deb -x <file>.deb ~/apps/<name>`, an ' +
         'AppImage with `<file>.AppImage --appimage-extract` (then move squashfs-root to ' +
         '~/apps/<name>), a tarball with `tar -xf <file> -C ~/apps/<name>`.',
-      '3. Start a GUI app with computer__start_program and desktop:true, so its windows stay on ' +
+      '3. Put the command on your PATH: link the executable into ~/.local/bin (for example ' +
+        '`ln -sf ~/apps/<name>/usr/bin/<name> ~/.local/bin/<name>`); ~/.local/bin is on PATH.',
+      '4. Start a GUI app with computer__start_program and desktop:true, so its windows stay on ' +
         'your real desktop. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>); ' +
         'Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage. ' +
         'Then take a screenshot and report what is on screen; do not declare success without it.',
-      '4. If it fails because a Debian library is missing, request that package with ' +
+      '5. If it fails because a Debian library is missing, request that package with ' +
         'computer__install_packages; the user must approve it.',
       'Never run apt-get or dpkg -i yourself.',
     ].join('\n'),
@@ -180,7 +182,9 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       'Use this when the user wants a summary, report or answer drawn from files.',
       '1. Find the files with files__glob (by name) and files__grep (by content); read only the ' +
         'part you need (use the offset to skip ahead), not whole files.',
-      '2. Note the path and line of every fact you take from a file.',
+      '2. Note the path and line of every fact you take from a file. For a file in a ' +
+        'repository, also note the commit SHA you read it at and the time you read it ' +
+        '(`git rev-parse HEAD`, `date -u`).',
       '3. Write: one line that answers the question, then the findings with their paths, then ' +
         'what you did not read or could not find.',
       '4. If the report is longer than a screen, save it under /shared/<name>.md and link it in ' +
@@ -202,7 +206,13 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '3. Report in three parts: done (with the proof), not done (with the reason), not checked ' +
         '(what you could not verify).',
       '4. If a step failed, say so and show the output; never report success you did not see.',
+      '5. Read state from its source in this turn (the API, the file, the process list) and say ' +
+        'when you read it. A summary from an earlier turn is not a check.',
       'A report of how it will be done is not done.',
+      'Before you say that something cannot be done, try the cheapest direct check first; if you ' +
+        'did not try, call the statement a guess. When the cause of a failure is unknown, say ' +
+        '"cause unknown" and list the evidence you saw. Do not say work is continuing because a ' +
+        'change landed; check who made it and whether anything is running.',
     ].join('\n'),
     optIn: false,
     requires: [],
@@ -222,7 +232,18 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'linkedin_jobs__read.',
       '5. YouTube metadata and subtitles or transcripts: use computer__exec with yt-dlp. Do not ' +
         'download the video.',
-      '6. Public GitHub reads: use web__fetch on api.github.com or raw.githubusercontent.com.',
+      '6. Public GitHub reads: use web__fetch on api.github.com or raw.githubusercontent.com for ' +
+        'one item. web__fetch returns at most 8000 characters, so for a list (issues, PRs, ' +
+        'comments) use computer__exec with curl or python, set per_page, and print only the ' +
+        'fields you need; or page through web__fetch with offset.',
+      '7. GitHub writes (create an issue, comment, merge): first run secrets__list and look for a ' +
+        'secret for api.github.com that you may use; the secret is added to the request ' +
+        'automatically, so send the call with computer__exec and never put a token in the URL or ' +
+        'a command. If there is none, ask for one with secrets__request. Do not say a write ' +
+        'cannot be done before you have checked.',
+      '8. After a merge or other write, read the item again from the API and report the state ' +
+        '(for example `merged`) from that read, not from the result of the call. The account ' +
+        'may be shared, so the author of a change does not show which agent wrote it.',
       'Routines need the web-reach host bundle switched on in gate settings.',
     ].join('\n'),
     optIn: false,

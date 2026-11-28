@@ -64,4 +64,28 @@ describe('general built-in skills', () => {
       ]),
     );
   });
+
+  it('sends web-reach to the secrets tool before a GitHub write, and to exec for lists', () => {
+    const text = textOf('web-reach');
+    expect(namedActions(text)).toEqual(
+      expect.arrayContaining(['secrets:list', 'secrets:request', 'computer:exec']),
+    );
+    expect(text).toMatch(/8000 characters/);
+    expect(text).toMatch(/read the item again from the API/);
+  });
+
+  it('tells check-before-done to try a direct check before saying it cannot be done', () => {
+    const text = textOf('check-before-done');
+    expect(text).toMatch(/cheapest direct check/);
+    expect(text).toMatch(/cause unknown/);
+    expect(text).toMatch(/said when you read it|say\s+when you read it/);
+  });
+
+  it('asks report-from-files for the commit SHA and read time of a repository file', () => {
+    expect(textOf('report-from-files')).toMatch(/commit SHA/);
+  });
+
+  it('puts an installed app on PATH through ~/.local/bin', () => {
+    expect(textOf('install-non-debian-app')).toMatch(/~\/\.local\/bin/);
+  });
 });
