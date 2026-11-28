@@ -42,6 +42,18 @@ const unsetWhenEmpty = z.preprocess(
 );
 
 /**
+ * TEMPORAL_PAYLOAD_STRICT (#946): 'true' or '1' refuses plaintext on decode, 'false', '0' or empty leaves
+ * it accepted. Anything else is an error, never a silent "off": a typo must not drop the protection.
+ */
+const strictFlag = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+  z
+    .enum(['', 'true', '1', 'false', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+);
+
+/**
  * Zod shape of the Temporal payload encryption environment (#906): spread it into a service's env
  * object. TEMPORAL_PAYLOAD_KEY is `<keyId>:<base64 of 32 random bytes>` (Vault
  * magnet/temporal/payload-codec), or several of them separated by commas for a rotation (the first
@@ -55,12 +67,15 @@ export const temporalCodecShape = {
     // The message never contains the value: it is a secret.
     if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
   }),
+  /** Refuse plaintext payloads on decode (#946 strict mode). Off unless 'true' or '1'. Needs the key. */
+  TEMPORAL_PAYLOAD_STRICT: strictFlag,
 };
 
 /** The parsed Temporal payload encryption environment. */
 export interface TemporalCodecConfig {
   NODE_ENV?: string | undefined;
   TEMPORAL_PAYLOAD_KEY?: string | undefined;
+  TEMPORAL_PAYLOAD_STRICT?: boolean | undefined;
 }
 
 /** One parsed `<keyId>:<base64>` entry. */
@@ -134,6 +149,14 @@ function parsePayloadKeys(value: string): PayloadKey[] {
  * @param ctx - zod refinement context.
  */
 export function refineTemporalCodec(env: TemporalCodecConfig, ctx: z.RefinementCtx): void {
+  // Strict decode without a key would be a no-op that reads as protection: refuse it.
+  if (env.TEMPORAL_PAYLOAD_STRICT === true && env.TEMPORAL_PAYLOAD_KEY === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['TEMPORAL_PAYLOAD_STRICT'],
+      message: 'TEMPORAL_PAYLOAD_STRICT needs TEMPORAL_PAYLOAD_KEY',
+    });
+  }
   if (env.NODE_ENV === 'production' && env.TEMPORAL_PAYLOAD_KEY === undefined) {
     ctx.addIssue({
       code: 'custom',
@@ -149,7 +172,8 @@ export function refineTemporalCodec(env: TemporalCodecConfig, ctx: z.RefinementC
  * `encoding: binary/encrypted` plus `encryption-key-id`. Encoding uses the first key of the list;
  * decoding picks the key by that id, so a rotation lists the new key next to the old one.
  * Decoding passes payloads without that encoding through unchanged (plaintext written before the
- * key existed); an encrypted payload with an unknown key id or a failed GCM tag throws.
+ * key existed) unless `strict` is set (#946), which refuses them; an encrypted payload with an
+ * unknown key id or a failed GCM tag always throws.
  * policy-guard encrypts its `approvalResolved` signal in the same format (Rust).
  * This gives confidentiality only, not sender authentication.
  */
@@ -157,13 +181,16 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
   private readonly key: Buffer;
   private readonly keyId: string;
   private readonly keysById: ReadonlyMap<string, Buffer>;
+  private readonly strict: boolean;
 
   /**
    * @param keyValue - `<keyId>:<base64 of 32 bytes>`, or a comma-separated list of them: the
    *   first key encrypts, every key decrypts.
+   * @param options - `strict`: refuse payloads that are not encrypted (default: pass them through).
    * @throws Error when the value is malformed (the message never contains the value).
    */
-  constructor(keyValue: string) {
+  constructor(keyValue: string, options: { strict?: boolean } = {}) {
+    this.strict = options.strict === true;
     const keys = parsePayloadKeys(keyValue);
     const [first] = keys;
     if (first === undefined) throw new Error('TEMPORAL_PAYLOAD_KEY lists no key');
@@ -198,8 +225,14 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
 
   private decrypt(payload: CodecPayload): CodecPayload {
     const encoding = payload.metadata?.[ENCODING_METADATA];
-    if (encoding === undefined || encoding === null) return payload;
-    if (Buffer.from(encoding).toString() !== ENCRYPTED_ENCODING) return payload;
+    if (
+      encoding === undefined ||
+      encoding === null ||
+      Buffer.from(encoding).toString() !== ENCRYPTED_ENCODING
+    ) {
+      if (this.strict) throw new Error('payload is not encrypted (TEMPORAL_PAYLOAD_STRICT)');
+      return payload;
+    }
     const id = payload.metadata?.[KEY_ID_METADATA];
     const key =
       id === undefined || id === null ? undefined : this.keysById.get(Buffer.from(id).toString());
@@ -250,7 +283,8 @@ export function temporalClientDataConverter(
   config: TemporalCodecConfig,
 ): TemporalClientDataConverter | undefined {
   if (config.TEMPORAL_PAYLOAD_KEY === undefined) return undefined;
-  return { payloadCodecs: [new AesGcmPayloadCodec(config.TEMPORAL_PAYLOAD_KEY)] };
+  const strict = config.TEMPORAL_PAYLOAD_STRICT === true;
+  return { payloadCodecs: [new AesGcmPayloadCodec(config.TEMPORAL_PAYLOAD_KEY, { strict })] };
 }
 
 /**

@@ -366,6 +366,8 @@ services:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
+      # Refuse unencrypted Temporal payloads on decode (#946). Leave 'false' until every writer encrypts and old plaintext histories have aged out; needs TEMPORAL_PAYLOAD_KEY.
+      TEMPORAL_PAYLOAD_STRICT: 'false'
       REGISTRY_URL: http://agent-registry:4101
       MEMORY_ENGINE_URL: http://memory-engine:4103
       # Production-required keys, empty here (empty = unset; dropped from compose).
@@ -429,6 +431,7 @@ services:
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+        TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
         # Agent messaging: policy-guard over mTLS as the agent-runtime workload (dev CA from
         # `tls-init`; its leaf cert carries SPIFFE id spiffe://magnet.local/agent-runtime).
         GUARD_URL: https://policy-guard:4201
@@ -486,6 +489,8 @@ services:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
+      # Refuse unencrypted Temporal payloads on decode (#946). Leave 'false' until every writer encrypts and old plaintext histories have aged out; needs TEMPORAL_PAYLOAD_KEY.
+      TEMPORAL_PAYLOAD_STRICT: 'false'
       MODEL_GATEWAY_URL: http://model-gateway:4102
       # Client cert presented to model-gateway, which authorizes Generate callers by mTLS
       # SPIFFE id. All three or none; set with an https:// MODEL_GATEWAY_URL (Helm and
@@ -572,6 +577,7 @@ services:
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+        TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
         # agent-worker's own MinIO user, limited to the step-checkpoints/ prefix (not root); the
         # minio-init one-shot creates the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
@@ -641,6 +647,8 @@ services:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
+      # Refuse unencrypted Temporal payloads on decode (#946). Leave 'false' until every writer encrypts and old plaintext histories have aged out; needs TEMPORAL_PAYLOAD_KEY.
+      TEMPORAL_PAYLOAD_STRICT: 'false'
       REGISTRY_URL: http://agent-registry:4101
     secretEnv:
       DATABASE_URL:
@@ -664,6 +672,7 @@ services:
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+        TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
         # mTLS client to agent-registry (mTLS-only in Compose).
         REGISTRY_URL: https://agent-registry:4101
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt

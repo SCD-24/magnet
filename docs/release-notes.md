@@ -3,6 +3,16 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## `TEMPORAL_PAYLOAD_STRICT`: refuse unencrypted Temporal payloads (opt-in, #946)
+
+**Who:** every install that runs Temporal with `TEMPORAL_PAYLOAD_KEY`. **Off by default; nothing to do on upgrade.**
+
+- With `TEMPORAL_PAYLOAD_STRICT=true` (or `1`), `agent-runtime`, `agent-worker` and `task-scheduler` throw when they decode a Temporal payload that is not `binary/encrypted`. Without it, plaintext is still passed through, so anything that can write to Temporal can still plant a plaintext input or signal. Strict mode rejects plaintext. It does **not** authenticate the sender or bind a payload to its workflow: all services share one key, so someone who can write to Temporal could copy an encrypted payload from one workflow into another. Each approval signal carries its approval id inside the encryption and a workflow only accepts its own ids, so no way to exploit this is known today. Binding payloads to workflows, or a separate key for `policy-guard`, is design work tracked on #946.
+- **Do not turn it on until every writer encrypts and old plaintext has finished.** Writers: the three services above and `policy-guard` (its `approvalResolved` signal is sealed since #1079 **only when it holds the key**, which production requires; a policy-guard without the key sends a plain signal that strict mode rejects, so the approval never resumes the task. `policy-guard` has no flag of its own and does not decode). Workflows started before `TEMPORAL_PAYLOAD_KEY` existed hold plaintext in their history: under strict mode a task that is still running then fails on its next decode. Let tasks finish, or cancel them, first. Payloads that our code did not write (signals sent from the Temporal CLI or UI, failure details the server creates, data from older versions) have **not** been checked against strict mode and would fail the task too.
+- A value other than `true`, `1`, `false`, `0` or empty is a startup error (a typo never silently leaves it off). Strict without `TEMPORAL_PAYLOAD_KEY` is a startup error too.
+- Compose: set `TEMPORAL_PAYLOAD_STRICT` in `.env`. Helm: the services take it from `env` (`TEMPORAL_PAYLOAD_STRICT: 'false'` in the chart values); override it in your overlay.
+- Unit-tested only (parsing, decode refusal). **Not run against a live Temporal** (the test server cannot start in this sandbox), and no rolling upgrade with mixed old and new pods was checked.
+
 ## model-gateway stays not ready after a restart with a dead Vault token (#819)
 
 **Who:** Helm installs. Nothing to do.

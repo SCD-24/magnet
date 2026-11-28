@@ -248,6 +248,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+      TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
@@ -326,6 +327,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+      TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:4040:4040'
     volumes:
@@ -374,6 +376,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
+      TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:4050:4050'
     volumes:

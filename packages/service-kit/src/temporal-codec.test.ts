@@ -221,3 +221,73 @@ describe('TEMPORAL_PAYLOAD_KEY config (#906)', () => {
     expect(worker?.failureConverterPath).toMatch(/temporal-failure-converter\.(ts|js)$/);
   });
 });
+
+describe('TEMPORAL_PAYLOAD_STRICT: refuse plaintext on decode (#946)', () => {
+  const parse = (env: Record<string, unknown>) => schema.safeParse(env);
+
+  it('is off by default and for false, 0 and empty', () => {
+    const key = keyValue();
+    for (const v of [undefined, '', 'false', '0', ' FALSE ']) {
+      const r = parse({ TEMPORAL_PAYLOAD_KEY: key, TEMPORAL_PAYLOAD_STRICT: v });
+      expect(r.success).toBe(true);
+      expect(r.data?.TEMPORAL_PAYLOAD_STRICT).toBe(false);
+    }
+  });
+
+  it('is on for true and 1', () => {
+    const key = keyValue();
+    for (const v of ['true', '1', ' True ']) {
+      const r = parse({ TEMPORAL_PAYLOAD_KEY: key, TEMPORAL_PAYLOAD_STRICT: v });
+      expect(r.data?.TEMPORAL_PAYLOAD_STRICT).toBe(true);
+    }
+  });
+
+  it('refuses a typo instead of silently turning protection off', () => {
+    const key = keyValue();
+    for (const v of ['ture', 'yes', 'on', 'enabled']) {
+      expect(parse({ TEMPORAL_PAYLOAD_KEY: key, TEMPORAL_PAYLOAD_STRICT: v }).success).toBe(false);
+    }
+  });
+
+  it('refuses strict without a key (it would protect nothing)', () => {
+    expect(parse({ TEMPORAL_PAYLOAD_STRICT: 'true' }).success).toBe(false);
+    expect(parse({ TEMPORAL_PAYLOAD_KEY: '', TEMPORAL_PAYLOAD_STRICT: '1' }).success).toBe(false);
+    expect(parse({ TEMPORAL_PAYLOAD_STRICT: 'false' }).success).toBe(true);
+  });
+
+  it('refuses plaintext payloads, with and without metadata, and still decrypts encrypted ones', async () => {
+    const key = keyValue();
+    const strict = new AesGcmPayloadCodec(key, { strict: true });
+    const lax = new AesGcmPayloadCodec(key);
+    const [enc] = await lax.encode([jsonPayload('{"a":1}')]);
+    expect(await strict.decode([enc ?? {}])).toEqual(await lax.decode([enc ?? {}]));
+    await expect(strict.decode([jsonPayload('{"approved":true}')])).rejects.toThrow(
+      /not encrypted/,
+    );
+    await expect(strict.decode([{ data: Buffer.from('x') }])).rejects.toThrow(/not encrypted/);
+    await expect(
+      strict.decode([
+        { metadata: { encoding: Buffer.from('binary/plain') }, data: Buffer.from('x') },
+      ]),
+    ).rejects.toThrow(/not encrypted/);
+    // One plaintext payload in a batch fails the whole batch, never a partial pass.
+    await expect(strict.decode([enc ?? {}, jsonPayload('x')])).rejects.toThrow(/not encrypted/);
+  });
+
+  it('the error does not echo the payload', async () => {
+    const strict = new AesGcmPayloadCodec(keyValue(), { strict: true });
+    await expect(strict.decode([jsonPayload('secret plan')])).rejects.not.toThrow(/secret plan/);
+  });
+
+  it('builds a strict codec only when the config says so', async () => {
+    const key = keyValue();
+    const strictCfg = schema.parse({ TEMPORAL_PAYLOAD_KEY: key, TEMPORAL_PAYLOAD_STRICT: 'true' });
+    const laxCfg = schema.parse({ TEMPORAL_PAYLOAD_KEY: key });
+    for (const build of [temporalClientDataConverter, temporalWorkerDataConverter]) {
+      const [strictCodec] = build(strictCfg)?.payloadCodecs ?? [];
+      const [laxCodec] = build(laxCfg)?.payloadCodecs ?? [];
+      await expect(strictCodec?.decode([jsonPayload('x')])).rejects.toThrow(/not encrypted/);
+      expect(await laxCodec?.decode([jsonPayload('x')])).toEqual([jsonPayload('x')]);
+    }
+  });
+});

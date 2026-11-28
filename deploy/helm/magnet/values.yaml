@@ -315,6 +315,7 @@ services:
       RUNTIME_TLS_KEY: '/var/run/magnet/tls/tls.key'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_STRICT: 'false'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: 'brave'
@@ -367,6 +368,7 @@ services:
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_STRICT: 'false'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/agent-worker/db'
@@ -404,6 +406,7 @@ services:
       REGISTRY_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
+      TEMPORAL_PAYLOAD_STRICT: 'false'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/task-scheduler/db'

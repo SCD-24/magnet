@@ -126,7 +126,7 @@ plaintext in Temporal's database, its backups or the Temporal UI.
 - **Rolling update:** a new pod writes ciphertext that a pod without the codec cannot read, so activities and
   workflow tasks fail until all three services run the new version. Deploy with a brief drain (no running tasks).
 - **Reads accept plaintext:** payloads written before the key existed, and policy-guard's `approvalResolved` signal
-  (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. A strict mode that refuses plaintext is not built: workflows started before the key existed still hold plaintext payloads. So the codec adds confidentiality, not sender authentication:
+  (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. An opt-in strict mode (`TEMPORAL_PAYLOAD_STRICT: 'true'`, #946) refuses plaintext on decode in the three TypeScript services; it is off by default because workflows started before the key existed still hold plaintext payloads, and policy-guard must hold the key too (a policy-guard without it sends a plain signal that strict mode rejects). Without strict mode the codec adds confidentiality, not sender authentication:
   a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
   is no associated data either: a ciphertext copied from one workflow decrypts in another.
 - Not encrypted: workflow ids (`task-<taskId>`), workflow and activity type names, task queues, and the
