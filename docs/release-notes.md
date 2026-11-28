@@ -3,6 +3,13 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## model-gateway stays not ready after a restart with a dead Vault token (#819)
+
+**Who:** Helm installs. Nothing to do.
+
+- If the first `renew-self` call of a starting model-gateway is refused (400 or 403), it now asks `auth/token/lookup-self` once (the `default` policy allows it). A token Vault refuses there too makes `/healthz` answer 503 at once, so a pod restarted by the liveness probe no longer comes back green with a dead token. A token Vault still accepts is ready until its own TTL is over. Nothing else about the probes changed, so a pod with a dead token is now restarted and shown not ready until the token is replaced (`helm-issue-tokens.sh`).
+- Unit-tested with a mocked `fetch`; **not run against a live Vault or a cluster.**
+
 ## `deploy/install.sh` refuses an unsupported system (#1020)
 
 **Who:** someone about to run `deploy/install.sh` for a new install. An install that already exists is not touched, and `--render-only`, `--verify` and `--render-realm` are unchanged.

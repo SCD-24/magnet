@@ -118,7 +118,9 @@ describe('startTokenRenewal', () => {
   });
 
   it.each([400, 403])('stops with an error on a %i: retrying cannot help', async (status) => {
-    const t = setup([() => new Response('{"errors":["permission denied"]}', { status })]);
+    const denied = (): Response => new Response('{"errors":["permission denied"]}', { status });
+    // The first call is followed by one lookup-self (#1141); a later refusal is not.
+    const t = setup([denied, denied]);
     await t.settle();
     expect(t.schedule).not.toHaveBeenCalled();
     expect(t.logger.error).toHaveBeenCalledTimes(1);
@@ -199,11 +201,81 @@ describe('notReady (health after the loop stops, infosec I1 on #1112)', () => {
     expect(t.renewal.notReady()).toContain('not renewable');
   });
 
-  it('a 403 on the very first call never turns health red: the token may still work', async () => {
-    const t = setup([() => new Response('{}', { status: 403 })]);
-    await t.settle();
-    t.clock.ms += 1_000 * 3_600_000;
-    expect(t.renewal.notReady()).toBeUndefined();
+  describe('a refused first renew-self (a restarted pod, #1141)', () => {
+    const refused =
+      (status = 403): (() => Response) =>
+      () =>
+        new Response('{}', { status });
+    const looked =
+      (ttl: unknown): (() => Response) =>
+      () =>
+        new Response(JSON.stringify({ data: { ttl } }), { status: 200 });
+    const urls = (t: ReturnType<typeof setup>): string[] =>
+      t.fetchMock.mock.calls.map((c) => `${c[1].method ?? ''} ${c[0]}`);
+
+    it.each([400, 403])(
+      'a dead token (lookup-self %i too) is not ready at once',
+      async (status) => {
+        const t = setup([refused(), refused(status)]);
+        await t.settle();
+        expect(urls(t)).toEqual([
+          'POST https://vault:8210/v1/auth/token/renew-self',
+          'GET https://vault:8210/v1/auth/token/lookup-self',
+        ]);
+        const reason = t.renewal.notReady();
+        expect(reason).toContain('expired');
+        expect(reason).toContain('lookup-self');
+        expect(reason).not.toContain(TOKEN);
+        expect(t.schedule).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a token lookup-self still accepts is ready until its own TTL is over', async () => {
+      const t = setup([refused(), looked(3_600)]);
+      await t.settle();
+      expect(t.renewal.notReady()).toBeUndefined();
+      t.clock.ms += 3_600_000 - 1;
+      expect(t.renewal.notReady()).toBeUndefined();
+      t.clock.ms += 1;
+      expect(t.renewal.notReady()).toContain('expired');
+      expect(t.schedule).not.toHaveBeenCalled();
+    });
+
+    it.each([0, undefined, 'soon'])(
+      'a TTL of %s (no expiry or unknown) stays ready',
+      async (ttl) => {
+        const t = setup([refused(), looked(ttl)]);
+        await t.settle();
+        t.clock.ms += 1_000 * 3_600_000;
+        expect(t.renewal.notReady()).toBeUndefined();
+      },
+    );
+
+    it('retries when lookup-self cannot be reached or answers 5xx, then decides', async () => {
+      const t = setup([refused(), () => new Response('{}', { status: 503 }), refused(), refused()]);
+      await t.settle();
+      expect(t.renewal.notReady()).toBeUndefined();
+      expect(t.delays).toEqual([RETRY_INTERVAL_MS]);
+      await t.fire();
+      await t.settle();
+      expect(t.fetchMock).toHaveBeenCalledTimes(4);
+      expect(t.renewal.notReady()).toContain('expired');
+    });
+
+    it('lookup-self is asked only on the first call: a later 403 keeps the lease rule', async () => {
+      const t = setup([() => lease(7_200), refused()]);
+      await t.settle();
+      await t.fire();
+      await t.settle();
+      expect(urls(t).filter((u) => u.includes('lookup-self'))).toEqual([]);
+    });
+
+    it('a 5xx on the first renew-self does not call lookup-self', async () => {
+      const t = setup([() => new Response('{}', { status: 503 })]);
+      await t.settle();
+      expect(urls(t)).toHaveLength(1);
+      expect(t.renewal.notReady()).toBeUndefined();
+    });
   });
 
   it('stop() on a running loop does not turn health red', async () => {

@@ -36,8 +36,10 @@ export interface TokenRenewal {
    * Why the service's Vault token can no longer be relied on, or undefined. Only a loop that ended by itself
    * (400/403 or a token that is not renewable) can answer: once the lease of the last successful renewal is
    * over, the token is expired and every Vault call fails, so /healthz must say so (#819, infosec I1 on #1112).
-   * Before that, and when no renewal ever succeeded, it stays undefined: a 403 on the first call may only mean
-   * that `auth/token/renew-self` is not allowed while the token itself still works.
+   * Before that it stays undefined. When no renewal ever succeeded and the first call is refused (400/403), the
+   * loop asks `auth/token/lookup-self` once: a token it still accepts is ready until its own TTL is over
+   * (`renew-self` may just not be allowed); a token it refuses is not ready at once. So a pod restarted by the
+   * liveness probe with a dead token stays red instead of going green again (#819, #1141).
    */
   notReady: () => string | undefined;
 }
@@ -66,12 +68,16 @@ function readAuth(body: unknown): { lease: number; renewable: boolean } | undefi
 /** `leaseMs` is the lease Vault reported on a successful call. */
 type Outcome = { next: number; leaseMs?: number } | { stop: string; leaseMs?: number };
 
-/** Calls `auth/token/renew-self`; undefined when Vault cannot be reached (the token is never logged). */
-async function callRenewSelf(opts: TokenRenewalOptions): Promise<Response | undefined> {
+/** Calls an `auth/token/*-self` path; undefined when Vault cannot be reached (the token is never logged). */
+async function callSelf(
+  opts: TokenRenewalOptions,
+  path: 'renew-self' | 'lookup-self',
+  method: 'GET' | 'POST',
+): Promise<Response | undefined> {
   const doFetch = opts.fetch ?? fetch;
   try {
-    return await doFetch(`${opts.addr.replace(/\/+$/, '')}/v1/auth/token/renew-self`, {
-      method: 'POST',
+    return await doFetch(`${opts.addr.replace(/\/+$/, '')}/v1/auth/token/${path}`, {
+      method,
       headers: { 'X-Vault-Token': opts.token },
       signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
       // The token goes in a header: never follow a redirect to another host (#819, infosec I2).
@@ -82,21 +88,50 @@ async function callRenewSelf(opts: TokenRenewalOptions): Promise<Response | unde
   }
 }
 
+const isRefusal = (res: Response): boolean =>
+  res.status === HTTP_BAD_REQUEST || res.status === HTTP_FORBIDDEN;
+
+function retryOutcome(opts: TokenRenewalOptions, why: string): Outcome {
+  opts.logger.warn(`vault token renewal failed: ${why}; retrying`);
+  return { next: RETRY_INTERVAL_MS };
+}
+
+/** Reads `data.ttl` (seconds) from a lookup-self reply; undefined when it has none. */
+function readTtl(body: unknown): number | undefined {
+  const ttl = (body as { data?: { ttl?: unknown } } | null)?.data?.ttl;
+  return typeof ttl === 'number' ? ttl : undefined;
+}
+
+/**
+ * The first renew-self call was refused, so no lease is known. Ask `lookup-self` how long the token still lives:
+ * a refusal there too means the token is dead (the loop ends with a lease of 0, so it is not ready now); a TTL
+ * is the lease; no answer is retried. A TTL of 0 is a token that never expires, and a reply without a TTL tells
+ * nothing: both stay ready, as before.
+ */
+async function lookupAfterRefusal(opts: TokenRenewalOptions, why: string): Promise<Outcome> {
+  const res = await callSelf(opts, 'lookup-self', 'GET');
+  if (res === undefined) return retryOutcome(opts, 'Vault unreachable on lookup-self');
+  if (isRefusal(res)) {
+    return { stop: `${why}; lookup-self answered ${res.status} too`, leaseMs: 0 };
+  }
+  if (!res.ok) return retryOutcome(opts, `Vault answered ${res.status} on lookup-self`);
+  const ttl = readTtl(await res.json().catch(() => undefined));
+  if (ttl === undefined || ttl <= 0) return { stop: why };
+  return { stop: why, leaseMs: ttl * MS_PER_SECOND };
+}
+
 /**
  * One renewal. A transient failure asks for a retry; a 400 or 403 (the token is revoked, expired or may not renew)
- * or a token that is not renewable ends the loop, because trying again cannot help.
+ * or a token that is not renewable ends the loop, because trying again cannot help. `leaseKnown` is true once a
+ * renewal has succeeded: only before that is a refusal followed by a `lookup-self`.
  */
-async function renewOnce(opts: TokenRenewalOptions): Promise<Outcome> {
-  const res = await callRenewSelf(opts);
-  const retry = (why: string): Outcome => {
-    opts.logger.warn(`vault token renewal failed: ${why}; retrying`);
-    return { next: RETRY_INTERVAL_MS };
-  };
+async function renewOnce(opts: TokenRenewalOptions, leaseKnown: boolean): Promise<Outcome> {
+  const res = await callSelf(opts, 'renew-self', 'POST');
+  const retry = (why: string): Outcome => retryOutcome(opts, why);
   if (res === undefined) return retry('Vault unreachable');
-  if (res.status === HTTP_BAD_REQUEST || res.status === HTTP_FORBIDDEN) {
-    return {
-      stop: `Vault answered ${res.status}: the token is revoked, expired or may not renew itself`,
-    };
+  if (isRefusal(res)) {
+    const why = `Vault answered ${res.status}: the token is revoked, expired or may not renew itself`;
+    return leaseKnown ? { stop: why } : lookupAfterRefusal(opts, why);
   }
   if (!res.ok) return retry(`Vault answered ${res.status}`);
   const auth = readAuth(await res.json().catch(() => undefined));
@@ -127,7 +162,7 @@ export function startTokenRenewal(opts: TokenRenewalOptions): TokenRenewal {
   const now = opts.now ?? Date.now;
   const state: RenewalState = { stopped: false };
   const run = async (): Promise<void> => {
-    const outcome = await renewOnce(opts);
+    const outcome = await renewOnce(opts, state.validUntil !== undefined);
     if (state.stopped) return;
     if (outcome.leaseMs !== undefined) state.validUntil = now() + outcome.leaseMs;
     if ('stop' in outcome) {
