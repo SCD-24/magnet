@@ -21,6 +21,9 @@ export const ENGINEERING_SKILL_KEYS = [
   'api-compatibility',
   'observability',
   'architecture-decision-records',
+  'test-selection',
+  'test-levels',
+  'tests-when-behaviour-changes',
 ] as const;
 
 /** One of the engineering pattern skill keys. */

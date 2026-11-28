@@ -20,6 +20,8 @@ const MIGRATION_SQL = readFileSync(
   'utf8',
 );
 const KEY = 'strategy';
+/** The nineteen keys 0254 reserved. The three testing keys are covered in builtin-skills-testing.db.test.ts. */
+const RESERVED_BY_0254 = ENGINEERING_SKILL_KEYS.slice(0, 19);
 const VERSION_SQL = `INSERT INTO runtime.skill_version (id, user_id, key, version, instructions, origin)
   VALUES ($1, $2, $3, 1, 'i', 'user')`;
 const SETTING_SQL = `INSERT INTO runtime.skill_setting (user_id, agent_id, skill_key, enabled)
@@ -106,7 +108,7 @@ async function subAgentSkills(c: pg.Client, user: string, id: string): Promise<u
 }
 
 describe.skipIf(!dbUrl)('reserved engineering skill keys (0254, integration)', () => {
-  it.each(ENGINEERING_SKILL_KEYS)('accepts %s as built-in only', async (key) => {
+  it.each(RESERVED_BY_0254)('accepts %s as built-in only', async (key) => {
     await inTx(async (c) => {
       await lockMigrationDdl(c);
       await asTenant(c, A);

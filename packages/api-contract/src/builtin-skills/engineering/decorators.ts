@@ -5,7 +5,7 @@ export const DECORATORS: EngineeringSkill = {
   key: 'decorators',
   name: 'decorators',
   description:
-    'Use when adding feature flags, caching, logging, metrics, retries, auditing, rate limiting or authorization to behaviour a class already provides - "add logging to", "cache this", "put it behind a flag", "only admins may". For a choice by domain fact see strategy; for first-match composite-services',
+    'Use when adding feature flags, caching, logging, metrics, retries, auditing, rate limiting or authorization rules to behaviour an existing class already provides - "add logging to", "cache this", "put it behind a flag", "only admins may" - or when infrastructure code is piling up inside a business class. For choosing between implementations by a domain fact see strategy; for first-match over several implementations see composite-services',
   instructions: [
     '# Decorators',
     '',

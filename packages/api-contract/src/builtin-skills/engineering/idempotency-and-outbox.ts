@@ -5,7 +5,7 @@ export const IDEMPOTENCY_AND_OUTBOX: EngineeringSkill = {
   key: 'idempotency-and-outbox',
   name: 'idempotency-and-outbox',
   description:
-    'Use when an operation may run more than once - retries, duplicate webhooks, at-least-once queues, a double-clicked submit, "handle duplicates", "exactly once" - or when code saves to the database and then publishes an event or calls another service, "it saved but the message never went out"',
+    'Use when an operation may run more than once - retries, duplicate webhooks, at-least-once queues, a double-clicked submit, "handle duplicates", "exactly once" - or when code saves to the database and then publishes an event or calls another service, "send an event after saving", "it saved but the message never went out"',
   instructions: [
     '# Idempotency and the Outbox',
     '',

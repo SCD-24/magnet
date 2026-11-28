@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs';
 export const ENGINEERING_SOURCE_SHA256 =
   'a8bfda1975eaaedcc60b4d5bdc393a6ad0f159a53f092349a7d8021df21ed69e';
 
-/** One skill parsed from the engineering source document. Test-only. */
+/** SHA-256 of `sources/testing-skills.md` as supplied; pins the fixture bytes. */
+export const TESTING_SOURCE_SHA256 =
+  '65f027c38ca673f4adc2ae037ab905b3ef4708633c37025f519d2cfbd4674a3e';
+
+/** One skill parsed from a source document. Test-only. */
 export interface SourceSkill {
   /** Name from the `<!-- skill: <name> -->` marker. */
   name: string;
@@ -54,6 +58,17 @@ function skillAt(lines: string[], index: number, name: string): SourceSkill {
   };
 }
 
+/** Every skill marked in a source document's text, in document order. Text outside the markers is not a skill. */
+function parseSource(text: string): SourceSkill[] {
+  const lines = text.split('\n');
+  const skills: SourceSkill[] = [];
+  lines.forEach((line, index) => {
+    const marker = MARKER.exec(line);
+    if (marker) skills.push(skillAt(lines, index, marker[1]));
+  });
+  return skills;
+}
+
 /** The raw text of `sources/engineering-skills.md`, exactly as stored. */
 export function engineeringSourceText(): string {
   return readFileSync(new URL('../sources/engineering-skills.md', import.meta.url), 'utf8');
@@ -61,11 +76,15 @@ export function engineeringSourceText(): string {
 
 /** Every skill in the engineering source document, in document order. The intro and appendix are not skills. */
 export function engineeringSource(): SourceSkill[] {
-  const lines = engineeringSourceText().split('\n');
-  const skills: SourceSkill[] = [];
-  lines.forEach((line, index) => {
-    const marker = MARKER.exec(line);
-    if (marker) skills.push(skillAt(lines, index, marker[1]));
-  });
-  return skills;
+  return parseSource(engineeringSourceText());
+}
+
+/** The raw text of `sources/testing-skills.md`, exactly as stored. */
+export function testingSourceText(): string {
+  return readFileSync(new URL('../sources/testing-skills.md', import.meta.url), 'utf8');
+}
+
+/** Every skill in the testing source document, in document order. The intro, guardrails and appendix are not skills. */
+export function testingSource(): SourceSkill[] {
+  return parseSource(testingSourceText());
 }

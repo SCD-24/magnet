@@ -10,7 +10,7 @@ An agent set up as Developer or QA plans, builds, reviews and ships a change to 
 
 | Part | Service or package | What it holds |
 |---|---|---|
-| Setups, dev skill texts and engineering pattern skill texts | `packages/api-contract` (`setups.ts`, `builtin-skills/`), served by platform-api | The General, Developer and QA setups. Twelve `dev-*` skill texts and nineteen engineering pattern skill texts. Setups the user saved and skill on/off rows. |
+| Setups, dev skill texts and engineering pattern skill texts | `packages/api-contract` (`setups.ts`, `builtin-skills/`), served by platform-api | The General, Developer and QA setups. Twelve `dev-*` skill texts and twenty-two engineering pattern skill texts. Setups the user saved and skill on/off rows. |
 | Plan store and plan tool | Database functions in schema `runtime` (`db/migrations`), run by agent-worker (`src/plan/`) | One plan per agent and repository with tasks, waves, attempts, checks, reviews, findings, notes and the repo map. Fourteen actions: `create`, `show`, `update`, `task`, `verify`, `review`, `record_review`, `finding`, `map`, `checks`, `ship`, `state`, `note`, `decision`. The Policy Guard decides who may call each action. |
 | Sub-agents, their folders and the merge | agent-runtime (`src/sub-agent*.ts`), computer-runtime, vm-daemon | A sub-agent per task, with its own worktree `~/.sub-agents/<id>` on branch `sub/<id>`. The VM merges finished branches into the plan branch. |
 | Approved checks and the verify run | Database (`runtime.repo_check` and related tables), agent-runtime (`src/plan-run*.ts`), computer-runtime, vm-daemon | The commands the user approved, per repository. A verify run builds a clean tree of one commit in the VM and runs them as the user `magnet-verify`. |

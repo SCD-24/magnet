@@ -5,7 +5,7 @@ export const COMPOSITE_SERVICES: EngineeringSkill = {
   key: 'composite-services',
   name: 'composite-services',
   description:
-    'Use when a caller of one service must accept several implementations and the first that can answer wins - bearer tokens, API keys or session cookies, "either one may authorize", resolvers tried in order - or a service grows a branch per method. Not for availability fallbacks (resilience)',
+    'Use when a caller that depends on one service must now accept several implementations and the first that can answer should win - multiple auth methods such as bearer tokens, API keys or session cookies, "either one may authorize", several resolvers tried in order - or when a service is growing conditional branches or one constructor parameter per method. Not for availability fallbacks (see resilience) or for picking by a domain fact (see strategy)',
   instructions: [
     '# Composite Services',
     '',

@@ -49,12 +49,16 @@ describe('e2e mock skill list with NATIVE_DEVELOPMENT off', () => {
     const keys = listedKeys();
     expect(keys).not.toContain('strategy');
     expect(keys).not.toContain('dev-workflow');
+    expect(keys).not.toContain('test-levels');
   });
 
-  it.each(['strategy', 'dev-workflow'])('answers 404 for the hidden skill %s', (key) => {
-    expect(get(`/v1/me/skills/${key}/versions`)).toEqual({
-      status: 404,
-      body: { code: 'unknown_skill' },
-    });
-  });
+  it.each(['strategy', 'dev-workflow', 'test-levels'])(
+    'answers 404 for the hidden skill %s',
+    (key) => {
+      expect(get(`/v1/me/skills/${key}/versions`)).toEqual({
+        status: 404,
+        body: { code: 'unknown_skill' },
+      });
+    },
+  );
 });

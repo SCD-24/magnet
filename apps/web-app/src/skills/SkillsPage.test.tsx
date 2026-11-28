@@ -83,7 +83,7 @@ describe('SkillsPage', () => {
     const name = within(editor).getByLabelText('Name');
     expect(name).toHaveFocus();
     expect(name).toHaveAccessibleDescription(/of 64 characters/);
-    expect(within(editor).getByLabelText('Description')).toHaveAccessibleDescription(/of 300/);
+    expect(within(editor).getByLabelText('Description')).toHaveAccessibleDescription(/of 500/);
     expect(within(editor).getByLabelText('Instructions')).toHaveValue(RESEARCH.instructions);
     fireEvent.change(name, { target: { value: 'deep-research' } });
     await click(within(editor).getByRole('button', { name: 'Save' }));

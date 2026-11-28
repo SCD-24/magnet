@@ -95,17 +95,27 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
 });
 
 describe('the skills of the dev setups', () => {
-  it('give Developer twelve dev and nineteen engineering skills, QA five without ship or plan update', () => {
+  it('give Developer twelve dev and twenty-two engineering skills, QA ten', () => {
     const developer = [...DEV_SKILL_KEYS, ...ENGINEERING_SKILL_KEYS];
     expect([...(builtinSetup('developer')?.skills ?? [])].sort()).toEqual([...developer].sort());
     expect(builtinSetup('developer')?.skills).toEqual(developer);
+    expect(developer).toEqual(
+      expect.arrayContaining(['test-selection', 'test-levels', 'tests-when-behaviour-changes']),
+    );
     expect(builtinSetup('qa')?.skills).toEqual([
       'dev-setup',
       'dev-map',
       'dev-tests',
       'dev-debug',
       'dev-test-health',
+      'test-builders',
+      'fakes',
+      'test-selection',
+      'test-levels',
+      'tests-when-behaviour-changes',
     ]);
+    for (const key of ['developer', 'qa'])
+      expect(builtinSetup(key)?.skills.length).toBeLessThanOrEqual(SETUP_SKILLS_MAX);
   });
 });
 

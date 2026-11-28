@@ -226,6 +226,13 @@ describe('skill routes', () => {
     expect((await call('PUT', me('/code-review'), TEXTS)).status).toBe(HTTP_NOT_FOUND);
   });
 
+  it('answers 201 for a 500-character description', async () => {
+    const texts = { ...TEXTS, description: 'd'.repeat(500) };
+    const res = await call('POST', me(), texts);
+    expect(res.status).toBe(HTTP_CREATED);
+    expect(await res.json()).toMatchObject(texts);
+  });
+
   it('answers 404 for an unknown or malformed key', async () => {
     expect((await call('PUT', me('/nope'), TEXTS)).status).toBe(HTTP_NOT_FOUND);
     expect((await call('DELETE', me('/Not%20A%20Key'))).status).toBe(HTTP_NOT_FOUND);
@@ -261,7 +268,7 @@ describe('skill routes', () => {
     ['empty description', { ...TEXTS, description: '' }],
     ['empty instructions', { ...TEXTS, instructions: '' }],
     ['long name', { ...TEXTS, name: 'n'.repeat(65) }],
-    ['long description', { ...TEXTS, description: 'd'.repeat(301) }],
+    ['long description', { ...TEXTS, description: 'd'.repeat(501) }],
     ['long instructions', { ...TEXTS, instructions: 'i'.repeat(16001) }],
     ['extra key', { ...TEXTS, key: 'x' }],
     ['not JSON', 'x'],

@@ -9,14 +9,16 @@ import {
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_KEY_PATTERN,
+  SkillBody,
   isReservedSkillKey,
   skillRequirementKey,
 } from './skills.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
+import { SkillProposalAccept } from './skill-proposals.js';
 
-const BUILTIN_COUNT = 37;
+const BUILTIN_COUNT = 40;
 const GENERAL_COUNT = 6;
-const ENGINEERING_COUNT = 19;
+const ENGINEERING_COUNT = 22;
 
 describe('BUILTIN_SKILLS', () => {
   it('lists every built-in skill', () => {
@@ -69,7 +71,7 @@ describe('BUILTIN_SKILLS', () => {
 });
 
 describe('RESERVED_SKILL_KEYS', () => {
-  it('equals the thirty-seven reserved keys, in order', () => {
+  it('equals the forty reserved keys, in order', () => {
     expect([...RESERVED_SKILL_KEYS]).toEqual([
       'install-non-debian-app',
       'share-screenshot-or-file',
@@ -108,6 +110,9 @@ describe('RESERVED_SKILL_KEYS', () => {
       'api-compatibility',
       'observability',
       'architecture-decision-records',
+      'test-selection',
+      'test-levels',
+      'tests-when-behaviour-changes',
     ]);
   });
 
@@ -136,6 +141,26 @@ describe('RESERVED_SKILL_KEYS', () => {
     expect(isReservedSkillKey('strategy')).toBe(true);
     expect(isReservedSkillKey('fakes')).toBe(true);
     expect(isReservedSkillKey('code-review')).toBe(false);
+  });
+});
+
+describe('SKILL_DESCRIPTION_MAX', () => {
+  const texts = (length: number) => ({
+    name: 'Code review',
+    description: 'd'.repeat(length),
+    instructions: 'Review it.',
+  });
+
+  it('is 500', () => {
+    expect(SKILL_DESCRIPTION_MAX).toBe(500);
+  });
+
+  it.each([
+    ['SkillBody', SkillBody],
+    ['SkillProposalAccept', SkillProposalAccept],
+  ])('lets %s take a 500-character description and no longer', (_, schema) => {
+    expect(schema.safeParse(texts(500)).success).toBe(true);
+    expect(schema.safeParse(texts(501)).success).toBe(false);
   });
 });
 

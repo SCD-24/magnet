@@ -5,7 +5,7 @@ export const FAKES: EngineeringSkill = {
   key: 'fakes',
   name: 'fakes',
   description:
-    'Use when a test needs a dependency the service reaches through an interface - "mock this", "stub the payment gateway", "test without the database" - when mocks verify call order or argument shapes, tests break on refactors that change no behaviour, or a test double and the real one disagree',
+    'Use when a test needs a dependency the service reaches through an interface - "mock this", "stub the payment gateway", "test without the database" - when mocks verify call order or argument shapes, when tests break on refactors that change no behaviour, or when a test double and the real implementation disagree',
   instructions: [
     '# Fakes',
     '',

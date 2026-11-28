@@ -5,7 +5,7 @@ export const STRATEGY: EngineeringSkill = {
   key: 'strategy',
   name: 'strategy',
   description:
-    'Use when behaviour differs by a fact of the domain - customer tier, country, file type, payment method - and the code is a growing switch or if-chain on that fact, "add another case", "different rules per". For rollout flags see decorators; for first-match see composite-services',
+    'Use when behaviour differs by a fact of the domain - customer tier, country, file type, pricing model, payment method - and the code is a growing switch or if-chain on that fact, "add another case", "different rules per", or the same conditional appears in several places. For rollout flags see decorators; for first-match over several implementations see composite-services',
   instructions: [
     '# Strategy',
     '',

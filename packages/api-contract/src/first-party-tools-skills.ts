@@ -46,7 +46,7 @@ export const SKILLS_SCHEMA: Record<string, unknown> = {
           description: {
             type: 'string',
             minLength: 1,
-            maxLength: 300,
+            maxLength: 500,
             description: 'One sentence on when to use the skill.',
           },
           instructions: {

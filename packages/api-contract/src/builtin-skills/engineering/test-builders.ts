@@ -5,7 +5,7 @@ export const TEST_BUILDERS: EngineeringSkill = {
   key: 'test-builders',
   name: 'test-builders',
   description:
-    'Use when writing or editing tests whose setup is long, repeated or hard to read - several related records or constructed collaborators, copy-pasted arrange blocks, a setup helper collecting option flags - or when asked for a test builder, object mother, scenario builder or reusable test fixtures',
+    'Use when writing or editing tests whose setup is long, repeated, or hard to read - several related records or constructed collaborators, copy-pasted arrange blocks, a shared setup helper collecting option flags - or when asked for a test builder, object mother, scenario builder, or reusable test fixtures',
   instructions: [
     '# Test Builders',
     '',

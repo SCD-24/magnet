@@ -17,6 +17,9 @@ import { RESILIENCE } from './resilience.js';
 import { STATE_MACHINES } from './state-machines.js';
 import { STRATEGY } from './strategy.js';
 import { TEST_BUILDERS } from './test-builders.js';
+import { TEST_LEVELS } from './test-levels.js';
+import { TEST_SELECTION } from './test-selection.js';
+import { TESTS_WHEN_BEHAVIOUR_CHANGES } from './tests-when-behaviour-changes.js';
 import { VALUE_OBJECTS } from './value-objects.js';
 
 /** The engineering pattern built-in skills, in list order. */
@@ -40,4 +43,7 @@ export const ENGINEERING_BUILTIN_SKILLS: readonly EngineeringSkill[] = [
   API_COMPATIBILITY,
   OBSERVABILITY,
   ARCHITECTURE_DECISION_RECORDS,
+  TEST_SELECTION,
+  TEST_LEVELS,
+  TESTS_WHEN_BEHAVIOUR_CHANGES,
 ];

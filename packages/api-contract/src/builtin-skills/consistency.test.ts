@@ -132,8 +132,8 @@ describe('skillProblems', () => {
     ]);
     expect(problems({ instructions: '', requires: [] })).toEqual(['instructions is empty.']);
     expect(problems({ description: '' })).toEqual(['description is empty.']);
-    expect(problems({ description: 'd'.repeat(301) })).toEqual([
-      'description is 301 characters, over 300.',
+    expect(problems({ description: 'd'.repeat(501) })).toEqual([
+      'description is 501 characters, over 500.',
     ]);
   });
   it('reports a blank line at the start or end of the instructions', () => {

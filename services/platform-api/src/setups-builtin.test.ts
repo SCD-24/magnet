@@ -208,6 +208,11 @@ describe('the built-in dev setups while NATIVE_DEVELOPMENT is on', () => {
       'dev-tests',
       'dev-debug',
       'dev-test-health',
+      'test-builders',
+      'fakes',
+      'test-selection',
+      'test-levels',
+      'tests-when-behaviour-changes',
     ]);
     expect(qa.adds).toEqual([
       { tool_id: 'computer', actions: ['run_job'] },

@@ -11,7 +11,7 @@ import {
 } from '../consistency.js';
 import { ENGINEERING_SKILL_KEYS, type EngineeringSkill } from '../engineering-skill.js';
 import { ENGINEERING_BUILTIN_SKILLS } from './index.js';
-import { engineeringSource, type SourceSkill } from './source.fixtures.js';
+import { engineeringSource, testingSource, type SourceSkill } from './source.fixtures.js';
 
 /** The only body edits against the source document. */
 const ADAPTATIONS = [
@@ -20,19 +20,16 @@ const ADAPTATIONS = [
     from: " Create ids with the product's own function and use its real insert path. See `producible-fixtures`.",
     to: " Create ids with the product's own function and use its real insert path.",
   },
+  {
+    key: 'test-levels',
+    from: '(see `test-builders`, `producible-fixtures`)',
+    to: '(see `test-builders`)',
+  },
 ];
 
-/** Skills whose source description is too long and ships shortened. */
-const SHORTENED = [
-  'test-builders',
-  'composite-services',
-  'decorators',
-  'fakes',
-  'strategy',
-  'idempotency-and-outbox',
-];
-
-const SOURCE = new Map(engineeringSource().map((skill) => [skill.name, skill]));
+const SOURCE = new Map(
+  [...engineeringSource(), ...testingSource()].map((skill) => [skill.name, skill]),
+);
 const TOOLS = skillFacts().tools;
 
 /** The source entry of a shipped skill. */
@@ -63,9 +60,9 @@ function textProblems({ description, instructions }: EngineeringSkill): string[]
 }
 
 describe('engineering built-in skills', () => {
-  it('ships the 19 keys in source order', () => {
+  it('ships the 22 keys in source order', () => {
     const keys = ENGINEERING_BUILTIN_SKILLS.map((skill) => skill.key);
-    expect(keys).toHaveLength(19);
+    expect(keys).toHaveLength(22);
     expect(keys).toEqual([...ENGINEERING_SKILL_KEYS]);
     expect(keys).toEqual([...SOURCE.keys()]);
   });
@@ -94,13 +91,7 @@ describe('engineering skill texts against their source', () => {
     expect(instructions).toBe(adaptedBody(key));
   });
 
-  it.each(ENGINEERING_BUILTIN_SKILLS)(
-    '$key ships its source description unless it is too long',
-    ({ key, description }) => {
-      const source = sourceOf(key).description;
-      if (!SHORTENED.includes(key)) return expect(description).toBe(source);
-      expect(source.length).toBeGreaterThan(SKILL_DESCRIPTION_MAX);
-      expect(description).not.toBe(source);
-    },
-  );
+  it.each(ENGINEERING_BUILTIN_SKILLS)('$key ships its source description', (skill) => {
+    expect(skill.description).toBe(sourceOf(skill.key).description);
+  });
 });

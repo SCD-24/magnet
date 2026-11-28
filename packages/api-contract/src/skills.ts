@@ -14,7 +14,7 @@ export const SKILL_NAME_MAX = 64;
 /** Shortest skill description. */
 export const SKILL_DESCRIPTION_MIN = 1;
 /** Longest skill description. */
-export const SKILL_DESCRIPTION_MAX = 300;
+export const SKILL_DESCRIPTION_MAX = 500;
 /** Shortest skill instructions. */
 export const SKILL_INSTRUCTIONS_MIN = 1;
 /** Longest skill instructions. */
@@ -62,7 +62,7 @@ export const DEV_SKILL_KEYS = [
 
 /**
  * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK, last
- * replaced by migration 0254. A custom skill can never take one of them.
+ * replaced by migration 0257. A custom skill can never take one of them.
  */
 export const RESERVED_SKILL_KEYS = [
   ...GENERAL_SKILL_KEYS,
