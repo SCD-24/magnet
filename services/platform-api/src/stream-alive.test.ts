@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ALIVE_CHANNEL, parseAfter, parseAlive, parseNotice, sendAlive } from './stream-alive.js';
 
-const USER_ID = '01XXXXXXXXXXXXXXXXXXXXXX07';
+const USER_ID = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const TASK_ID = '01HZX3Q8V0K6M2N4P5R7S9T1WC';
 
 function payload(fields: Record<string, unknown>): string {
@@ -99,7 +99,7 @@ describe('parseNotice', () => {
 
 describe('parseAfter', () => {
   it('passes a string cursor through', () => {
-    expect(parseAfter('01XXXXXXXXXXXXXXXXXXXXXX07')).toBe('01XXXXXXXXXXXXXXXXXXXXXX07');
+    expect(parseAfter('01HZZZZZZZZZZZZZZZZZZZZZZZ')).toBe('01HZZZZZZZZZZZZZZZZZZZZZZZ');
   });
 
   it('maps undefined and null to undefined', () => {

@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { AliveRelay } from './alive-relay.js';
 
-const USER = '01XXXXXXXXXXXXXXXXXXXXXX07';
+const USER = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const CHILD = '01HZX3Q8V0K6M2N4P5R7S9T1WC';
 const PARENT = '01HZX3Q8V0K6M2N4P5R7S9T1WD';
 const ROOT = '01HZX3Q8V0K6M2N4P5R7S9T1WE';
