@@ -2,8 +2,8 @@
 
 Incident: room chat on magnet.home.arpa, 2026-11-10. Two cards, "No response from @coordinator-mag."
 and "No response from @dev-mag.", reason `stalled`, Time 3:21 PM CET (14:21 UTC). Tasks:
-`01XXXXXXXXXXXXXXXXXXXXXX07` (coordinator-mag, agent `01XXXXXXXXXXXXXXXXXXXXXX02`) and
-`01XXXXXXXXXXXXXXXXXXXXXX11` (dev-mag, agent `01XXXXXXXXXXXXXXXXXXXXXX03`). Both tasks completed
+`<coordinator-task-id>` (coordinator-mag, agent `<coordinator-agent-id>`) and
+`<dev-task-id>` (dev-mag, agent `<dev-agent-id>`). Both tasks completed
 normally (14:25:58.989 and 14:28:19.638).
 
 All times are UTC. Code paths are relative to the repo root. Evidence tags: CODE = read in this
@@ -51,7 +51,7 @@ comes from the impersonation test in section 3 (H3): the same per-type counts as
 "counted" column assumes the frame reached the browser while the room was open (see H3 and H4).
 For whole-second `tool.outcome` rows, the time shown is the ULID time.
 
-### coordinator-mag `01XXXXXXXXXXXXXXXXXXXXXX07`
+### coordinator-mag `<coordinator-task-id>`
 
 | UTC | Rows (type, source) | task id on wire | Visible to stream | Counted by client |
 |---|---|---|---|---|
@@ -71,9 +71,9 @@ For whole-second `tool.outcome` rows, the time shown is the ULID time.
 Totals 14:00-14:40: 1 `task.created`, 23 `policy.decision`, 22 `tool.outcome`, 1
 `step.model_call`, 1 `agent.reply`, 1 `task.completed`.
 
-The same agent had a second task in the same room thread: `01XXXXXXXXXXXXXXXXXXXXXX09`, created
+The same agent had a second task in the same room thread: `<coordinator-task2-id>`, created
 14:19:40.712, completed 14:21:42.192. Its `agent.reply` (14:21:42.099, event
-`01XXXXXXXXXXXXXXXXXXXXXX10`) is the source of the dev-mag delegation. It was not the card's task:
+`<reply-event-id>`) is the source of the dev-mag delegation. It was not the card's task:
 it completed in the same second as the delegation.
 
 Earliest stall moments (last news + 60 s), if this browser had the room open:
@@ -84,7 +84,7 @@ Earliest stall moments (last news + 60 s), if this browser had the room open:
   when R < 14:21:52.4 (so between 14:22:00 and 14:22:52). The next stall is at 14:23:52.5 in every
   case. The card cleared at 14:24:56.688 and did not come back (later gaps are 18 s and 43.8 s).
 
-### dev-mag `01XXXXXXXXXXXXXXXXXXXXXX11`
+### dev-mag `<dev-task-id>`
 
 | UTC | Rows (type, source) | task id on wire | Visible to stream | Counted by client |
 |---|---|---|---|---|
@@ -270,7 +270,7 @@ append-only table.
 - The browser's clock and time zone (Time is browser-local).
 - Browser-side WebSocket frames, connect and close times, and close codes. The platform-api and
   traefik logs cannot show them.
-- That the coordinator card belongs to `01XXXXXXXXXXXXXXXXXXXXXX07`. The task id was given in the
+- That the coordinator card belongs to `<coordinator-task-id>`. The task id was given in the
   brief; I did not see the card's details.
 - Which tool dev-mag ran for 240 s, and why it took 240 s. computer-runtime logged nothing
   identifying it.
