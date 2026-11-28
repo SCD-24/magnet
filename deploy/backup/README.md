@@ -8,6 +8,8 @@ and issued certificates; without it a restore asks Let's Encrypt for new ones, w
 
 ## Why it is always encrypted
 
+(What the unseal key is and where it lives: `deploy/proxy/README.md`, "The Vault unseal key".)
+
 One backup holds the Vault unseal key next to `vault-data`, every password in `.env`, the only copy of
 `TEMPORAL_PAYLOAD_KEY`, and the CA and policy-guard signing keys. Whoever reads one plaintext backup can decrypt
 every user's provider API keys, forge mTLS certificates and policy-guard signatures, and read Temporal history.

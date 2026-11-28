@@ -139,6 +139,54 @@ docker compose --env-file .env --env-file deploy/compose/production.env \
 The `VITE_*` values are build arguments: the web-app image has to be built with them (runtime configuration
 is open decision 1 of #1020). Ports 80 and 443 must be reachable from the internet for the certificates.
 
+## The Vault unseal key
+
+Vault stores the users' provider API keys and OAuth tokens. It starts sealed and cannot be read until it is unsealed.
+Decision 2 of #1020 for this install: it unseals itself from a file on the same server. Nothing is typed by hand.
+
+- **Where.** `vault-init` runs `vault operator init` with one key share and a threshold of one, and writes the key as
+  `unseal-key` on the Docker volume `vault-init-data` (mounted at `/vault/init`). The file is owned by the non-root
+  `vault` user with mode 0400, and the directory has mode 0711. The `vault` container mounts the volume read-only.
+- **How it is used.** `infra/vault/entrypoint.sh` checks `vault status` every 2 seconds. When Vault is sealed and the
+  file is readable it runs `vault write sys/unseal key=@/vault/init/unseal-key`, so Vault is open again after every
+  restart or reboot. `vault-init` makes the same call on every `up`. The key is read from the file: it is never a
+  command-line argument, so it is not in the process list.
+- **The root token is not kept.** `vault-init` makes a short-lived root token from the unseal key for its own run and
+  revokes it when it exits. No root token is on disk after the install.
+- **What it protects against, and what it does not.** The file keeps Vault's data on disk unreadable without it, and a
+  copy of `vault-data` alone is useless. It does **not** protect against anyone who is root on the server or who can
+  run Docker (the `docker` group is root): they can read the volume, or make a root token with
+  `vault operator generate-root`. Whoever has the key and a copy of `vault-data` can read every stored provider key.
+  Keep both off any machine you do not trust.
+- **Backups contain it.** `deploy/backup/backup.sh` backs up `vault-init-data` together with `vault-data`, always
+  encrypted to your age key (see `deploy/backup/README.md`). Both volumes are needed: without the key a Vault cannot
+  be opened, and without `vault-data` the key opens nothing. The key never changes (this version has no rekey), so
+  the key in any backup made since the install opens the current `vault-data`: a leaked old backup is as bad as a new
+  one. A key from a different install opens nothing.
+- **Losing it.** If the file is gone and Vault is already initialised, `vault-init` stops with
+  "vault-init: Vault is initialised but /vault/init/unseal-key is missing." and "vault-init: the vault-init-data volume
+  was lost; run 'docker compose down -v' to reset the dev Vault.", and the services that wait for it stay down.
+  **Do not follow that advice on a production install: `down -v` deletes every volume, including Postgres.**
+  Do this instead:
+  1. Restore `vault-init-data` from a backup with `deploy/backup/restore.sh`. It restores the whole backup, not one
+     volume: it refuses volumes that are not empty, and with `--force` it replaces all of them, the database too, with
+     the state of the backup (see `deploy/backup/README.md`). Any backup made since the install holds the right key.
+  2. With no backup, the stored provider keys cannot be recovered and the only way out is a new Vault, which means
+     every user enters their provider keys again. Take the stack down with `docker compose down` (**without `-v`**; Docker will not
+     remove a volume while any container, even a stopped one, uses it), run
+     `docker volume rm <project>_vault-data <project>_vault-init-data` (`<project>` is the Compose project name, the
+     checkout directory name unless `COMPOSE_PROJECT_NAME` is set), then `docker compose up -d` with the installer's
+     flags. **Untested:** not run on a real install.
+- **Check that it is there** without printing it: `docker compose run --rm --no-deps --entrypoint ls vault-init -l /vault/init`
+  lists `unseal-key` and no `root-token` (use the installer's `--env-file` and `-f` flags, as in the smoke check of `docs/release-notes.md`).
+- **Not offered in this version.** Unsealing by hand at each start, a key held by a key service (KMS, HSM), several
+  key shares, and rotating the key (`rekey` is closed on purpose, see `infra/vault/config.hcl`). There is no tested
+  procedure for any of them. The Helm chart does not use this file.
+
+Not verified: the real file owner and mode on a running install, the restart behaviour with a real Vault, and the
+loss and restore case above were read from `infra/vault/init.sh`, `infra/vault/entrypoint.sh` and
+`docker-compose.yml`, not run.
+
 ## Stack health (`deploy/status.sh`)
 
 ```sh
