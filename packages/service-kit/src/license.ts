@@ -35,10 +35,15 @@ const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 /**
  * Public keys that can verify a lease answer, by `kid` (the RFC 7638 thumbprint of the public
  * JWK). Compiled in; the only key source: a header, the environment, a request or a config file
- * can never add one. Empty until the operator adds the license server's public key; with no
- * entry every answer is refused. Add a new `kid` to rotate, and drop an old one to retire it.
+ * can never add one. Holds the license server's public key; with no entry every answer is refused.
+ * Add a new `kid` to rotate, and drop an old one to retire it.
  */
-export const LICENSE_PUBLIC_KEYS: ReadonlyMap<string, JWK> = new Map();
+export const LICENSE_PUBLIC_KEYS: ReadonlyMap<string, JWK> = new Map([
+  [
+    '2bz_mhuQTYGxQbgIrvAsBCc7pAFbm5wP-yvGdgZNlVg',
+    { kty: 'OKP', crv: 'Ed25519', x: 'hTUGsyTHNYkDL1F_Ak_8Lk-40IQxd049i9jZtP0atSc' },
+  ],
+]);
 
 /** Reasons in a signed revoked answer, per the lease contract. */
 export type LeaseReason = 'revoked' | 'unknown_key' | 'bound_elsewhere';

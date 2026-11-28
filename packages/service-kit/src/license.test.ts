@@ -354,10 +354,16 @@ describe('verifyStoredLease', () => {
 });
 
 describe('embedded defaults', () => {
-  it('ships no private key, and every entry is keyed by its RFC 7638 thumbprint', async () => {
+  // The deployed license server's public key. An empty map must fail this test.
+  const EMBEDDED_KID = '2bz_mhuQTYGxQbgIrvAsBCc7pAFbm5wP-yvGdgZNlVg';
+
+  it('holds exactly the license server key: a public Ed25519 JWK keyed by its RFC 7638 thumbprint', async () => {
+    expect([...LICENSE_PUBLIC_KEYS.keys()]).toEqual([EMBEDDED_KID]);
     for (const [entryKid, jwk] of LICENSE_PUBLIC_KEYS) {
-      expect(jwk).not.toHaveProperty('d');
       expect(await calculateJwkThumbprint(jwk)).toBe(entryKid);
+      expect(jwk.kty).toBe('OKP');
+      expect(jwk.crv).toBe('Ed25519');
+      expect(Object.keys(jwk).sort()).toEqual(['crv', 'kty', 'x']);
     }
   });
 

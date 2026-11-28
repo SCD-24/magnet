@@ -34,7 +34,7 @@ With `MAGNET_LICENSE_SERVER_URL` set, Magnet sends `POST {MAGNET_LICENSE_SERVER_
 The license server signs every answer, and its private key stays in its own environment. Magnet holds only the matching public keys. Magnet accepts an answer only when:
 
 - `alg` is `EdDSA` and `typ` is `magnet-lease+jwt`;
-- `kid` names a key in `LICENSE_PUBLIC_KEYS` (`packages/service-kit/src/license.ts`), the public keys compiled into Magnet. Nothing else can add a key: not an env var, a request, a setting or the token itself. The list is empty until a key is added, so every answer is refused until then;
+- `kid` names a key in `LICENSE_PUBLIC_KEYS` (`packages/service-kit/src/license.ts`), the public keys compiled into Magnet. Nothing else can add a key: not an env var, a request, a setting or the token itself. The list holds the license server's public key, so an answer with any other `kid` is refused;
 - the header names no key and embeds none (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64` are refused);
 - the payload has the shape the license server defines, and its `key_id` and `instance_id` match this server. A mismatch means the answer is ignored.
 

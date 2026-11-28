@@ -3,6 +3,12 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## The license server's public key is built in
+
+**Who:** every install that runs `platform-api`. Nothing to do on upgrade.
+
+- Magnet ships the deployed license server's public key in `LICENSE_PUBLIC_KEYS` (`packages/service-kit/src/license.ts`), with `kid` `2bz_mhuQTYGxQbgIrvAsBCc7pAFbm5wP-yvGdgZNlVg`. Leases from that server verify with no key step. Adding or rotating a key is in the next section.
+
 ## Licensing uses a signed lease; there is no trial; accounts are capped
 
 **Who:** every install that runs `platform-api`, and anyone who runs a license server for Magnet. Set `MAGNET_LICENSE_SERVER_URL` to get more than one account.
@@ -11,7 +17,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - **Unregistered means 1 account.** Without a valid lease the server allows one account.
 - **Registering gives 3 accounts.** An approved user gets a lease with a cap of 3 (`max_accounts`). Set `MAGNET_LICENSE_SERVER_URL` to the license server, then add a key on the License page or in `MAGNET_LICENSE_KEY`.
 - **Upgrading can suspend accounts, administrators too.** A server that was over its cap after the upgrade suspends its extra accounts until it has a valid lease. A suspended account is refused with `account_suspended`, administrators included. Accounts from before account approval have no stored email, so at first no listed administrator can be told apart and the oldest approved account is kept. A listed administrator who then signs in with a verified email is restored on that sign-in (migration `0251` stores the email), within the cap. If no listed administrator has an approved or suspended account, nobody can reach the license page: put the email of the kept account (the oldest approved one) in `MAGNET_ADMIN_EMAILS`, restart platform-api and sign in with it.
-- **Adding a license server's public key.** Magnet accepts a lease only when its `kid` is in `LICENSE_PUBLIC_KEYS` in `packages/service-kit/src/license.ts`. Add the key from `pnpm keygen` as `['<kid>', { kty: 'OKP', crv: 'Ed25519', x: '<x from the public JWK>' }]`, then ship a Magnet release. The map is compiled in; nothing else can add a key. Until a key is added, every lease is refused.
+- **Adding or rotating a license server's public key.** Magnet accepts a lease only when its `kid` is in `LICENSE_PUBLIC_KEYS` in `packages/service-kit/src/license.ts`. Add the key from `pnpm keygen` as `['<kid>', { kty: 'OKP', crv: 'Ed25519', x: '<x from the public JWK>' }]`, then ship a Magnet release. The map is compiled in; nothing else can add a key. A lease whose `kid` is not in the map is refused.
 
 Details are in [docs/license.md](license.md).
 
