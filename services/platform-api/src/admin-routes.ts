@@ -3,6 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { isAdminEmail, sendError, sendJson } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
+import { currentAccountCap } from './account-cap.js';
 import { LICENSE_PATH, saveLicense } from './admin-license.js';
 import type { AdminLicenseDeps } from './admin-license.js';
 
@@ -30,6 +31,8 @@ const DECISIONS_LIMIT = 50;
 const CURSOR = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DECIDE_PATH = /^\/v1\/admin\/users\/([^/]+)\/(approve|reject)$/;
 const BASE = 'http://localhost';
+/** The registry's refusal of an approval beyond the account cap, and the API error code. */
+const CAP_REACHED = 'account_cap_reached';
 /** Capture group of the approve/reject verb in {@link DECIDE_PATH}. */
 const DECISION_GROUP = 2;
 
@@ -59,6 +62,21 @@ function mapRegistryError(err: unknown, res: ServerResponse): boolean {
   } else if (err.code === Code.NotFound) {
     sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
   } else return false;
+  return true;
+}
+
+/**
+ * Answer a failed DecideAccount; false when the error is not one the route maps. The cap refusal
+ * is matched on code and message: the transport also raises ResourceExhausted.
+ */
+function mapDecideError(err: unknown, cap: number, res: ServerResponse): boolean {
+  const atCap =
+    err instanceof ConnectError &&
+    err.code === Code.ResourceExhausted &&
+    err.rawMessage === CAP_REACHED;
+  if (!atCap) return mapRegistryError(err, res);
+  const body = { error: CAP_REACHED, max_accounts: cap };
+  sendError(res, HTTP_CONFLICT, CAP_REACHED, 'account cap reached', body);
   return true;
 }
 
@@ -161,6 +179,7 @@ async function decide(
   approve: boolean,
   res: ServerResponse,
 ): Promise<void> {
+  const cap = await currentAccountCap();
   try {
     await deps.userDirectory.decideAccount({
       actorUserId: c.userId,
@@ -168,9 +187,10 @@ async function decide(
       approve,
       actorEmail: c.email ?? '',
       actorEmailVerified: c.emailVerified,
+      cap,
     });
   } catch (err) {
-    if (mapRegistryError(err, res)) return;
+    if (mapDecideError(err, cap, res)) return;
     throw err;
   }
   sendJson(res, HTTP_OK, { id: targetUserId, status: approve ? 'approved' : 'rejected' });

@@ -30,6 +30,8 @@ const ISSUER = 'https://idp.egress-gate.test';
 const AUDIENCE = 'magnet-egress-gate-e2e';
 const NAMESPACE = 'default';
 const REGISTRY_ROLE = 'registry_service';
+/** Account cap passed to ensure_user when seeding: far above any account count (the default is 1). */
+const SEED_ACCOUNT_CAP = 1_000_000;
 
 /** A gate mode of either binary. */
 export type GateMode = 'off' | 'shadow' | 'enforce';
@@ -284,8 +286,8 @@ async function insertTask(world: World, seeded: SeededAgent, status: string, run
 
 /**
  * A fresh, approved user with an agent in the registry and one task. The user is created through
- * the 8-argument `registry.ensure_user` with a verified admin e-mail, the product's own path to an
- * approved account.
+ * `registry.ensure_user` with a verified admin e-mail, the product's own path to an approved
+ * account, and an explicit account cap far above any account count (no cap means 1, 0250).
  * @param world - the world.
  * @param task - the task's status and whether it belongs to a run.
  * @param task.status - runtime.task status.
@@ -298,8 +300,11 @@ export async function seedAgent(
 ): Promise<SeededAgent> {
   const subject = `egress-gate-${ulid().toLowerCase()}`;
   const found = await world.registryPool.query<{ id: string; status: string }>(
-    'SELECT id, status FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)',
-    [ulid(), ISSUER, subject, subject.slice(-20), `${subject}@egress-gate.test`, true, null, true],
+    'SELECT id, status FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+    [
+      ...[ulid(), ISSUER, subject, subject.slice(-20), `${subject}@egress-gate.test`, true],
+      ...[null, true, SEED_ACCOUNT_CAP],
+    ],
   );
   const userId = found.rows[0]?.id;
   if (userId === undefined) throw new Error('ensure_user returned no row');

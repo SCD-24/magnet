@@ -5,6 +5,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AuthError } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setAccountCapResolver } from './account-cap.js';
 import { fetchEvent, listEventsAfter } from './events.js';
 import { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES } from './stream.js';
 import { closeInfo, closeCode, fakeListener, useStreamServer } from './stream-harness.js';
@@ -120,6 +121,20 @@ describe('stream auth', () => {
       }),
       expect.any(String),
     );
+  });
+
+  it('sends the current account cap with EnsureUser', async () => {
+    setAccountCapResolver(() => Promise.resolve(6));
+    const ensureUser = vi.fn<(req: unknown) => Promise<unknown>>(() =>
+      Promise.resolve({ userId: USER_A, status: 'x' }),
+    );
+    override({ userDirectory: { ensureUser } as unknown as StreamOverrides['userDirectory'] });
+    try {
+      expect((await authClose()).reason).toBe('account_pending');
+      expect(ensureUser).toHaveBeenCalledWith(expect.objectContaining({ subject: 'a', cap: 6 }));
+    } finally {
+      setAccountCapResolver(undefined);
+    }
   });
 
   it.each([

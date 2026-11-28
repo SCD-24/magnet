@@ -55,21 +55,33 @@ export type {
 /** Typed gRPC client over HTTP/2 with optional mTLS. */
 export { createGrpcClient } from './grpc-client.js';
 export type { GrpcClientOptions } from './grpc-client.js';
-/** Offline license key verifier (#977): Ed25519 compact JWS, pinned algorithm, embedded keys by `kid`. */
+/** License lease verifier: key normaliser, key_id, signed lease answers (EdDSA, compiled-in keys by `kid`), state. */
 export {
-  verifyLicenseKey,
+  verifyLeaseToken,
+  verifyStoredLease,
+  checkLeaseTime,
   computeLicenseStatus,
   normalizeLicenseKey,
-  LICENSE_KEY_TYP,
+  computeKeyId,
+  LEASE_JWS_TYP,
+  LICENSE_KEY_PREFIX,
   LICENSE_KEY_MAX_CHARS,
-  LICENSE_GRACE_DAYS,
-  LICENSE_TRIAL_DAYS,
+  LICENSE_KEY_ID_CHARS,
+  CLOCK_ROLLBACK_TOLERANCE_SECONDS,
 } from './license.js';
 export type {
-  LicenseClaims,
-  LicenseKeyFailure,
-  LicenseKeyResult,
+  ExpectedLease,
+  LeaseClaims,
+  LeaseDecision,
+  LeaseReason,
+  LeaseTimeCheck,
+  LeaseTokenFailure,
+  LeaseTokenResult,
+  LicenseInvalidReason,
   LicenseState,
   LicenseStatus,
-  VerifyLicenseKeyOptions,
+  LicenseStatusInput,
+  NormalizedLicenseKey,
+  StoredLeaseCheck,
+  VerifyLeaseOptions,
 } from './license.js';

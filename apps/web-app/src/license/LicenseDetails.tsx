@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { License } from '../apiTypes';
 import { SettingsSection } from '../settings/SettingsPage';
 import { CopyButton } from './CopyButton';
-import { formatDate, planLabel } from './licenseModel';
+import { formatDate } from './licenseModel';
 
 /** One row of the details list. */
 interface Row {
@@ -16,11 +16,9 @@ function dateNode(iso: string | undefined): ReactNode {
   return text === undefined ? undefined : <time dateTime={iso}>{text}</time>;
 }
 
-function dateRow(license: License): Row | undefined {
-  const { state } = license;
-  if (state === 'trial') return { label: 'Register by', value: dateNode(license.trialEndsAt) };
-  const label = state === 'valid' ? 'Valid until' : 'Expired on';
-  return { label, value: dateNode(license.expiresAt) };
+function dateRow({ state, expiresAt }: License): Row {
+  const label = state === 'active' ? 'Lease expires' : 'Expired on';
+  return { label, value: dateNode(expiresAt) };
 }
 
 function sourceLabel(source: string | undefined): string | undefined {
@@ -43,10 +41,9 @@ function idValue(id: string | undefined): ReactNode {
 function detailRows(license: License): Row[] {
   const accounts = license.maxAccounts === undefined ? undefined : `Up to ${license.maxAccounts}`;
   const rows: Array<Row | undefined> = [
-    { label: 'Holder', value: license.holder },
-    { label: 'Plan', value: planLabel(license.tier) },
+    { label: 'Tier', value: license.tier },
     dateRow(license),
-    { label: 'Licensed accounts', value: accounts },
+    { label: 'Account limit', value: accounts },
     { label: 'Key ID', value: license.keyId && <code>{license.keyId}</code> },
     { label: 'Key source', value: sourceLabel(license.keySource) },
     { label: 'Instance ID', value: idValue(license.instanceId) },

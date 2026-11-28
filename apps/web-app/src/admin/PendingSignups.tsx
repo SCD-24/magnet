@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { SettingsTabs } from '../settings/SettingsTabs';
+import { settingsHref } from '../settings/useSettingsRoute';
 import type { AdminApi, ListStatus } from './adminApi';
 import { PeopleList, PendingEmpty } from './PeopleList';
-import { usePeople, type Load } from './usePeople';
+import { usePeople, type Load, type Problem } from './usePeople';
 
 /** Props of PendingSignups. */
 export interface PendingSignupsProps {
@@ -14,6 +15,17 @@ export interface PendingSignupsProps {
 
 function pendingLabel(pending: Load): string {
   return pending.phase === 'ready' ? `Pending (${pending.users.length})` : 'Pending';
+}
+
+/** The alert text for a decision problem; the account limit links to the License page. */
+function problemContent(problem: Problem): ReactNode {
+  if (!('cap' in problem)) return problem.text;
+  return (
+    <>
+      This server is at its limit of {problem.cap} accounts. See the{' '}
+      <a href={settingsHref('license')}>License page</a>.
+    </>
+  );
 }
 
 type People = ReturnType<typeof usePeople>;
@@ -60,7 +72,7 @@ export function PendingSignups({ api, onUnauthorized, onForbidden }: PendingSign
       <p role="status" className="visually-hidden">
         {p.announce}
       </p>
-      {p.problem && <p role="alert">{p.problem}</p>}
+      {p.problem && <p role="alert">{problemContent(p.problem)}</p>}
       <SettingsTabs tabs={tabs} active={tab} onSelect={setTab} panels={peoplePanels(p)} />
     </section>
   );

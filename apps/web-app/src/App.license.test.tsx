@@ -43,8 +43,8 @@ describe('the license notice in the app', () => {
     expect(await screen.findByRole('textbox')).toBeEnabled();
   });
 
-  it('shows nothing for a valid free license or a server that reports none', async () => {
-    renderApp(true, { state: 'valid', tier: 'free' });
+  it('shows nothing for an active license or a server that reports none', async () => {
+    renderApp(true, { state: 'active', tier: 'team' });
     await screen.findByRole('textbox');
     expect(screen.queryByText(/Magnet license|Magnet server/)).toBeNull();
   });

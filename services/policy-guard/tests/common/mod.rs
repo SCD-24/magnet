@@ -430,6 +430,8 @@ impl TokenVerifier for FakeOidc {
 #[derive(Default)]
 pub struct FakeUsers {
     pub users: Mutex<std::collections::HashMap<String, (String, String)>>,
+    /// When set, `account_status` reports the registry unavailable.
+    pub down: AtomicBool,
 }
 
 impl FakeUsers {
@@ -452,6 +454,16 @@ impl UserDirectory for FakeUsers {
         found
             .map(|(user_id, status)| ResolvedUser { user_id, status })
             .ok_or(ClientError::NotFound)
+    }
+
+    /// Like the registry: an unlinked user reads as `pending`.
+    async fn account_status(&self, user_id: &str) -> Result<String, ClientError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(ClientError::Unavailable("registry down".into()));
+        }
+        let users = self.users.lock().unwrap();
+        let found = users.values().find(|(id, _)| id == user_id);
+        Ok(found.map_or_else(|| "pending".into(), |(_, status)| status.clone()))
     }
 }
 

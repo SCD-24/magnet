@@ -2,150 +2,208 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { License } from '../apiTypes';
 import { LicensePage } from './LicensePage';
 
-const NOW = Date.parse('2026-11-20T00:00:00Z');
 const INSTANCE = '3f1c2d4e-0000-4000-8000-000000000001';
+const SERVER = 'https://license.example';
+const EXPIRES = '2026-12-03T00:00:00.000Z';
+const UNREGISTERED: License = {
+  state: 'unregistered',
+  licenseServerUrl: SERVER,
+  instanceId: INSTANCE,
+  keySource: 'none',
+};
+const ACTIVE: License = {
+  state: 'active',
+  tier: 'team',
+  maxAccounts: 50,
+  expiresAt: EXPIRES,
+  lastRenewalOk: true,
+  licenseServerUrl: SERVER,
+  keySource: 'settings',
+};
 
-function show(license: License | null, now = NOW) {
-  return render(<LicensePage license={license} now={now} />);
+function show(license: License | null) {
+  return render(<LicensePage license={license} />);
 }
 
 function status(): HTMLElement {
   return screen.getByRole('region', { name: 'Status' });
 }
 
+const registerLink = (name: RegExp = /Register this server/): HTMLElement =>
+  screen.getByRole('link', { name });
+
 describe('the License page by state', () => {
-  it('trial: not registered, with the date registration is due', () => {
-    show({ state: 'trial', trialEndsAt: '2026-12-12T00:00:00.000Z', instanceId: INSTANCE });
+  it('unregistered: limited to the admin account, with a Register link', () => {
+    show(UNREGISTERED);
     expect(within(status()).getByText('Not registered')).toBeVisible();
-    expect(status()).toHaveTextContent('Registration is due by');
-    expect(status()).toHaveTextContent('2026');
-    expect(status()).toHaveTextContent('Nothing stops working.');
-    expect(screen.getByRole('link', { name: /Register this server/ })).toBeVisible();
+    expect(status()).toHaveTextContent('limited to 1 account (only the admin)');
+    expect(registerLink()).toHaveAttribute('href', `${SERVER}/register`);
   });
 
-  it('unregistered: says nothing is blocked and offers to register', () => {
-    show({ state: 'unregistered', instanceId: INSTANCE });
-    expect(within(status()).getByText('Not registered')).toBeVisible();
-    expect(status()).toHaveTextContent('Nothing is blocked.');
-    expect(screen.getByRole('link', { name: /Register this server/ })).toBeVisible();
+  it('unregistered with no license server: says so, names the variable, no link', () => {
+    show({ ...UNREGISTERED, licenseServerUrl: undefined });
+    expect(screen.getByText(/No license server is set/)).toBeVisible();
+    expect(screen.getByText('MAGNET_LICENSE_SERVER_URL')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Register/ })).toBeNull();
   });
 
-  it('valid free: holder, free license and no account band', () => {
-    show({
-      state: 'valid',
-      tier: 'free',
-      holder: 'Acme Ltd',
-      expiresAt: '2027-12-03T00:00:00.000Z',
-      keyId: 'k1',
-      instanceId: INSTANCE,
-    });
-    expect(within(status()).getByText('Valid')).toBeVisible();
-    expect(status()).toHaveTextContent(/Licensed to Acme Ltd\. Free license, valid until .*2027/);
-    expect(screen.queryByText(/up to/i)).toBeNull();
+  it('never links a license server address that is not http(s)', () => {
+    show({ ...UNREGISTERED, licenseServerUrl: 'javascript:alert(1)' });
+    expect(screen.queryByRole('link', { name: /Register/ })).toBeNull();
+    expect(screen.getByText(/is not a web address/)).toBeVisible();
   });
 
-  it('valid evaluation: names the end date and says a paid license is needed', () => {
-    show({
-      state: 'valid',
-      tier: 'evaluation',
-      holder: 'Acme Ltd',
-      expiresAt: '2026-12-12T00:00:00.000Z',
-    });
-    expect(within(status()).getByText('Valid, evaluation')).toBeVisible();
-    expect(status()).toHaveTextContent('The evaluation ends on');
-    expect(status()).toHaveTextContent('a paid license is needed');
-    expect(screen.getByRole('link', { name: /Renew license/ })).toBeVisible();
-  });
-
-  it('valid paid: shows the account band', () => {
-    show({
-      state: 'valid',
-      tier: 'paid',
-      holder: 'Acme Ltd',
-      maxAccounts: 50,
-      expiresAt: '2027-12-03T00:00:00.000Z',
-    });
-    expect(status()).toHaveTextContent(/Valid until .*2027, up to 50 accounts\./);
+  it('active: tier, account limit and lease expiry, with no key section to renew', () => {
+    show(ACTIVE);
+    expect(within(status()).getByText('Active')).toBeVisible();
+    expect(status()).toHaveTextContent(/Tier team, up to 50 accounts\. .*Dec 3, 2026/);
     expect(screen.getByText('Up to 50')).toBeVisible();
+    expect(screen.getByText('Lease expires')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Get or renew a key' })).toBeNull();
   });
 
-  it('grace: expired, with the renew-by date', () => {
-    show({
-      state: 'grace',
-      holder: 'Acme Ltd',
-      expiresAt: '2026-11-03T00:00:00.000Z',
-      graceEndsAt: '2026-12-03T00:00:00.000Z',
-    });
-    expect(within(status()).getByText('Expired, grace period')).toBeVisible();
-    expect(status()).toHaveTextContent('Everything still works. Renew by');
-    expect(screen.getByRole('link', { name: /Renew license/ })).toBeVisible();
+  it('active: a limit of one is singular, and missing values are never printed', () => {
+    const { container } = show({ state: 'active', maxAccounts: 1, expiresAt: 'not a date' });
+    expect(status()).toHaveTextContent('up to 1 account.');
+    expect(status()).toHaveTextContent('an unknown date');
+    expect(container.textContent).not.toMatch(/null|undefined|NaN/);
   });
 
-  it('expired: says nothing is blocked', () => {
-    show({ state: 'expired', expiresAt: '2026-12-03T00:00:00.000Z' });
+  it('expired: the lease date, the limit and how to renew', () => {
+    show({ ...UNREGISTERED, state: 'expired', expiresAt: EXPIRES });
     expect(within(status()).getByText('Expired')).toBeVisible();
-    expect(status()).toHaveTextContent('Nothing is blocked.');
-    expect(screen.getByRole('link', { name: /Renew license/ })).toBeVisible();
+    expect(status()).toHaveTextContent(/lease expired on Dec 3, 2026/);
+    expect(status()).toHaveTextContent('limited to 1 account');
+    expect(screen.getByText('Expired on')).toBeVisible();
+    expect(registerLink(/Renew license/)).toHaveAttribute('href', `${SERVER}/register`);
   });
 
-  it('invalid: says the key could not be checked and offers to register', () => {
-    show({ state: 'invalid', instanceId: INSTANCE });
+  it('revoked: says to make a new key on the license server', () => {
+    show({ ...UNREGISTERED, state: 'revoked' });
+    expect(within(status()).getByText('Revoked')).toBeVisible();
+    expect(status()).toHaveTextContent('Make a new key on the license server');
+    expect(registerLink(/Make a new key/)).toHaveAttribute('href', `${SERVER}/register`);
+  });
+
+  it.each([
+    ['malformed_key', /not a Magnet license key.*Copy the whole key/],
+    ['unknown_key', /does not know this key.*make a new key/],
+    ['bound_elsewhere', /already in use by another server.*Make a new key/],
+    ['clock_rollback', /clock is behind.*Set the correct time/],
+    [undefined, /could not be checked.*Make a new key/],
+  ] as const)('invalid (%s): the reason and what to do', (reason, sentence) => {
+    show({ ...UNREGISTERED, state: 'invalid', reason });
     expect(within(status()).getByText('Not valid')).toBeVisible();
-    expect(status()).toHaveTextContent('could not be checked');
-    expect(screen.getByRole('link', { name: /Register this server/ })).toBeVisible();
+    expect(status()).toHaveTextContent(sentence);
+    expect(registerLink()).toBeVisible();
+  });
+});
+
+describe('a key the lease was not issued for', () => {
+  const CHANGED: License = { ...ACTIVE, keyId: 'new', leaseKeyId: 'old', lastRenewalOk: false };
+  const reach = (): HTMLElement | null => screen.queryByText(/Can.t reach the license server/);
+
+  it.each<[string, License, RegExp]>([
+    [
+      'unknown_key',
+      { ...CHANGED, reason: 'unknown_key' },
+      /new license key was rejected.*does not know this key/,
+    ],
+    [
+      'bound_elsewhere',
+      { ...CHANGED, reason: 'bound_elsewhere' },
+      /new license key was rejected.*another server/,
+    ],
+    [
+      'malformed_key',
+      { ...CHANGED, keyId: undefined, lastRenewalOk: undefined, reason: 'malformed_key' },
+      /not a Magnet license key/,
+    ],
+    [
+      'a removed key',
+      { ...CHANGED, keyId: undefined, lastRenewalOk: undefined, keySource: 'none' },
+      /No license key is set/,
+    ],
+  ])(
+    '%s: says so, that the previous lease counts only until its expiry, and offers a key',
+    (_n, license, sentence) => {
+      show(license);
+      expect(status()).toHaveTextContent(sentence);
+      expect(status()).toHaveTextContent(/previous lease counts only until Dec 3, 2026/);
+      expect(status()).not.toHaveTextContent('renewed every 24 hours');
+      expect(reach()).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Get or renew a key' })).toBeVisible();
+    },
+  );
+
+  it('a new key whose request failed: not accepted yet, and the server was not reached', () => {
+    show(CHANGED);
+    expect(status()).toHaveTextContent(/has not accepted the new key yet.*counts only until Dec 3/);
+    expect(reach()).toBeVisible();
+  });
+});
+
+describe('the license server cannot be reached', () => {
+  const warning = (): HTMLElement | null => screen.queryByText(/Can.t reach the license server/);
+
+  it('warns with the expiry date while the lease is valid and the last renewal failed', () => {
+    show({ ...ACTIVE, lastRenewalOk: false });
+    expect(warning()?.closest('p')).toHaveTextContent(/Warning: .*still valid until Dec 3, 2026\./);
+  });
+
+  it.each<[string, License]>([
+    ['the last renewal worked', ACTIVE],
+    ['no attempt was made yet', { ...ACTIVE, lastRenewalOk: undefined }],
+    ['the lease expired', { ...ACTIVE, state: 'expired', lastRenewalOk: false }],
+    ['the key was revoked', { ...ACTIVE, state: 'revoked', lastRenewalOk: false }],
+  ])('does not warn about a valid lease when %s', (_name, license) => {
+    show(license);
+    expect(warning()).toBeNull();
+  });
+
+  const NOT_YET = /last request to the license server failed/;
+
+  it('unregistered with a key and a failed request: says the server was not reached', () => {
+    show({ ...UNREGISTERED, keySource: 'settings', lastRenewalOk: false });
+    expect(screen.getByText(NOT_YET)).toBeVisible();
+    expect(screen.queryByText(/still valid until/)).toBeNull();
+  });
+
+  it.each<[string, Partial<License>]>([
+    ['there is no key', { keySource: 'none' }],
+    ['there is no license server', { keySource: 'settings', licenseServerUrl: undefined }],
+  ])('unregistered says nothing of a failed request when %s', (_name, patch) => {
+    show({ ...UNREGISTERED, lastRenewalOk: false, ...patch });
+    expect(screen.queryByText(NOT_YET)).toBeNull();
   });
 });
 
 describe('the License page content', () => {
-  it('hides Get or renew for a valid key with more than 30 days left, but not within 30', () => {
-    const far = { state: 'valid', tier: 'free', expiresAt: '2027-12-03T00:00:00.000Z' } as const;
-    const { unmount } = show(far);
-    expect(screen.queryByRole('heading', { name: 'Get or renew a key' })).toBeNull();
-    unmount();
-    show({ ...far, expiresAt: '2026-12-10T00:00:00.000Z' });
+  it('has no email link, and the register link carries nothing but the address', () => {
+    const { container } = show(UNREGISTERED);
+    expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(registerLink().getAttribute('href')).toBe(`${SERVER}/register`);
+  });
+
+  it('drops rows that have no value', () => {
+    const { container } = show({ state: 'active', tier: 'team', expiresAt: EXPIRES });
+    const labels = Array.from(container.querySelectorAll('dt')).map((dt) => dt.textContent);
+    expect(labels).toEqual(['Tier', 'Lease expires']);
+  });
+
+  it('leaves out Details for a state-only license', () => {
+    show({ state: 'unregistered' });
+    expect(screen.queryByRole('heading', { name: 'Details' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Get or renew a key' })).toBeVisible();
   });
 
-  it('the registration link is an email that carries the instance ID and nothing else', () => {
-    show({ state: 'unregistered', instanceId: INSTANCE });
-    const href = screen.getByRole('link', { name: /Register this server/ }).getAttribute('href');
-    expect(href).toMatch(/^mailto:/);
-    expect(decodeURIComponent(href ?? '')).toContain(`Instance ID: ${INSTANCE}`);
-    expect(screen.getByText(/does not send anything else from this server/)).toBeVisible();
-  });
-
-  it('drops rows that have no value and never writes null or undefined', () => {
-    const { container } = show({ state: 'valid', tier: 'free', expiresAt: '2027-12-03T00:00:00Z' });
-    const labels = Array.from(container.querySelectorAll('dt')).map((dt) => dt.textContent);
-    expect(labels).toEqual(['Plan', 'Valid until']);
-    expect(container.textContent).not.toMatch(/null|undefined|NaN/);
-  });
-
-  it('leaves out Details and the instance ID for a state-only license', () => {
-    show({ state: 'unregistered' });
-    expect(screen.queryByRole('heading', { name: 'Details' })).toBeNull();
-    expect(screen.getByRole('link', { name: /Register this server/ })).toBeVisible();
-  });
-
-  it('shows the key ID and source as text, and never a key', () => {
-    show({
-      state: 'valid',
-      tier: 'free',
-      keyId: 'key-2026-1',
-      keySource: 'environment',
-      instanceId: INSTANCE,
-      expiresAt: '2027-12-03T00:00:00.000Z',
-    });
+  it('shows the key ID and source as text, and a long tier', () => {
+    const tier = 'A'.repeat(300);
+    show({ ...ACTIVE, tier, keyId: 'key-2026-1', keySource: 'environment', instanceId: INSTANCE });
     expect(screen.getByText('key-2026-1')).toBeVisible();
     expect(screen.getByText('Server environment')).toBeVisible();
     expect(screen.getByText(INSTANCE)).toBeVisible();
-  });
-
-  it('lets a long holder wrap and ignores an invalid date', () => {
-    const holder = 'A'.repeat(300);
-    show({ state: 'valid', tier: 'free', holder, expiresAt: 'not a date' });
-    expect(screen.getAllByText(holder).length).toBeGreaterThan(0);
-    expect(status()).toHaveTextContent('an unknown date');
+    expect(screen.getAllByText(tier).length).toBeGreaterThan(0);
   });
 
   it('shows the example, the steps for Compose and Kubernetes (Vault, not Helm values), and static usage text', () => {
@@ -164,7 +222,7 @@ describe('the License page content', () => {
   });
 
   it('uses one h1 and h2 sections', () => {
-    show({ state: 'unregistered', instanceId: INSTANCE });
+    show(UNREGISTERED);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'License' })).toBeVisible();
   });
@@ -192,7 +250,7 @@ describe('copy buttons', () => {
     jest.useFakeTimers();
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    show({ state: 'unregistered', instanceId: INSTANCE });
+    show(UNREGISTERED);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy instance ID' }));
     });

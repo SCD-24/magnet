@@ -1,23 +1,24 @@
 import type pg from 'pg';
-import type { LicenseClaims } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sendOffsetSeconds, startUsageReportLoop, usageReportTick } from './usage-report-loop.js';
 import type { UsageReportLoopOptions } from './usage-report-loop.js';
 import type { PostJson } from './usage-report.js';
+import { KEY, KEY_ID, PUBLIC_KEYS, activePayload, activeRow, signToken } from './lease-harness.js';
 
 const INSTANCE_ID = '00000000-8a52-4b1f-9c57-0d2b7a4e9f10'; // offset 0: any time of day is allowed
 const LATE_INSTANCE_ID = '0001517f-8a52-4b1f-9c57-0d2b7a4e9f10'; // 0x1517f = 86399 seconds
 const URL_OK = 'https://heartbeat.example.test/v1/report?token=secret-token';
 const NOON = Date.parse('2026-12-01T12:00:00Z');
-const claims: LicenseClaims = {
-  keyId: 'key-1',
-  holder: 'Example Org',
-  tier: 'paid',
-  maxAccounts: 50,
-  issuedAt: 1,
-  expiresAt: Math.floor(NOON / 1000) + 86_400 * 100,
-  offline: false,
-};
+/** A stored lease token for `instanceId`, valid for 100 days from NOON. */
+const tokenFor = (instanceId: string): string =>
+  signToken(
+    activePayload({
+      instance_id: instanceId,
+      issued_at: Math.floor(NOON / 1000),
+      server_time: Math.floor(NOON / 1000),
+      expires_at: Math.floor(NOON / 1000) + 86_400 * 100,
+    }),
+  );
 
 interface Script {
   /** What the claim INSERT returns: a row, or none (another pod owns the day), or an error. */
@@ -43,6 +44,11 @@ function fakePool(script: Script = {}) {
       if (sql.includes('count_accounts')) {
         const c = script.counts ?? { total: 12, approved: 10, active_30d: 7 };
         return c instanceof Error ? Promise.reject(c) : Promise.resolve({ rows: [c] });
+      }
+      if (sql.startsWith('SELECT status, response_jws')) {
+        return Promise.resolve({
+          rows: [activeRow(tokenFor(script.instanceId ?? INSTANCE_ID), { last_server_time: null })],
+        });
       }
       if (sql.startsWith('UPDATE runtime.usage_report_log') && script.finish) {
         return Promise.reject(script.finish);
@@ -93,8 +99,9 @@ function options(
     nodeEnv: 'production',
     version: '1.2.3',
     license: {
-      licenseKey: 'any-key',
-      licenseVerifier: () => Promise.resolve({ ok: true, claims }),
+      licenseKey: KEY,
+      licenseServerUrl: 'https://license.example.test',
+      licensePublicKeys: PUBLIC_KEYS,
       now: () => NOON,
     },
     logger: logger as unknown as UsageReportLoopOptions['logger'],
@@ -156,19 +163,25 @@ describe('startUsageReportLoop: schedule (R5, R11)', () => {
     await vi.advanceTimersByTimeAsync(MIN_WAIT_MS - 1);
     expect(f.query).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(o.post).toHaveBeenCalledTimes(1);
+    // The tick verifies the stored lease (WebCrypto), so wait for it to finish before counting.
     await loop.stop();
+    expect(o.post).toHaveBeenCalledTimes(1);
   });
 
   it('waits the random 30 to 90 minutes before every tick', async () => {
     vi.useFakeTimers();
     const f = fakePool({ claim: 'none' });
     const o = options(f.pool, { random: () => 0.5 });
+    // A tick ends with its debug line; the next wait starts only then (the lease check is WebCrypto).
+    const tickDone = new Promise<void>((resolve) =>
+      o.logger.debug.mockImplementation(() => resolve()),
+    );
     const loop = startUsageReportLoop(o);
     await vi.advanceTimersByTimeAsync(60 * 60_000 - 1);
     expect(f.query).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(f.query).toHaveBeenCalledTimes(1);
+    await tickDone;
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(f.query).toHaveBeenCalledTimes(2);
     await loop.stop();
@@ -197,9 +210,15 @@ describe('startUsageReportLoop: schedule (R5, R11)', () => {
     let release: (v: { status: number }) => void = () => undefined;
     const f = fakePool();
     const o = options(f.pool);
-    o.post.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+    let posted: () => void = () => undefined;
+    const postStarted = new Promise<void>((resolve) => (posted = resolve));
+    o.post.mockImplementation(() => {
+      posted();
+      return new Promise((resolve) => (release = resolve));
+    });
     const loop = startUsageReportLoop(o);
     await vi.advanceTimersByTimeAsync(MIN_WAIT_MS);
+    await postStarted;
     expect(o.post).toHaveBeenCalledTimes(1);
     let stopped = false;
     const stopping = loop.stop().then(() => (stopped = true));
@@ -257,7 +276,7 @@ describe('usageReportTick', () => {
     const o = options(f.pool, {
       license: {
         licenseKey: undefined,
-        licenseVerifier: () => Promise.resolve({ ok: false, reason: 'empty' }),
+        licenseServerUrl: 'https://license.example.test',
         now: () => NOON,
       },
     });
@@ -268,13 +287,10 @@ describe('usageReportTick', () => {
 
   it('checks the key again on every tick (R6): a key that expired mid-day stops the send', async () => {
     const f = fakePool({ claim: 'none' });
-    const verifier = vi.fn(() => Promise.resolve({ ok: true as const, claims }));
-    const o = options(f.pool, {
-      license: { licenseKey: 'k', licenseVerifier: verifier, now: () => NOON },
-    });
+    const o = options(f.pool);
     await usageReportTick(o);
     await usageReportTick(o);
-    expect(verifier).toHaveBeenCalledTimes(2);
+    expect(f.log.filter((l) => l.sql.startsWith('SELECT status, response_jws'))).toHaveLength(2);
   });
 
   it('waits for the instance offset, and sends after it', async () => {
@@ -282,7 +298,7 @@ describe('usageReportTick', () => {
     const o = options(f.pool);
     expect(sendOffsetSeconds(LATE_INSTANCE_ID)).toBe(0x1517f % 86_400);
     expect(await usageReportTick(o)).toEqual({ attempted: false, reason: 'too_early' });
-    expect(f.connect).not.toHaveBeenCalled();
+    expect(f.log.some((l) => l.sql.includes('usage_report_log'))).toBe(false);
     const late = options(f.pool, { now: () => Date.parse('2026-12-01T23:59:59Z') });
     expect((await usageReportTick(late)).attempted).toBe(true);
   });
@@ -363,14 +379,7 @@ describe('usageReportTick', () => {
     await usageReportTick(o);
     const text = logged(o);
     expect(text).toContain('heartbeat.example.test');
-    for (const secret of [
-      'secret-token',
-      '/v1/report',
-      'key-1',
-      INSTANCE_ID,
-      'Example Org',
-      'any-key',
-    ]) {
+    for (const secret of ['secret-token', '/v1/report', KEY_ID, INSTANCE_ID, KEY]) {
       expect(text).not.toContain(secret);
     }
   });

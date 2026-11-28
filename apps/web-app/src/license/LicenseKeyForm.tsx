@@ -13,7 +13,7 @@ export interface LicenseKeyFormProps {
   onUnauthorized?: (() => void) | undefined;
 }
 
-/** The key as the server wants it: no whitespace. Emails wrap long lines; the server does it too. */
+/** The key as the server wants it: no whitespace. Pasted text may wrap; the server does this too. */
 function compact(value: string): string {
   return value.replace(/\s+/g, '');
 }
@@ -97,7 +97,8 @@ function FieldNotes(props: { helpId: string; errorId: string; error: string | nu
   return (
     <>
       <p id={props.helpId} className="settings-help">
-        Paste the key from your email. It is checked on this server. Nothing is sent.
+        Paste the key from the license server. To get a lease, the key and this server&apos;s
+        instance ID are sent to the license server; a lease is renewed every 24 hours.
       </p>
       <p id={props.errorId} role="alert" className="license-key-error">
         {props.error}

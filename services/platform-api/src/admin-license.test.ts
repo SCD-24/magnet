@@ -4,67 +4,39 @@ import { Readable, Writable } from 'node:stream';
 import type { Client } from '@connectrpc/connect';
 import type { UserDirectory } from '@magnet/guard-proto';
 import { createLogger } from '@magnet/service-kit';
-import type { LicenseKeyResult } from '@magnet/service-kit';
-import type pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createLeaseCapResolver } from './lease-cap.js';
+import type { BodyResult, PostForBody } from './lease-client.js';
+import { startLeaseLoop } from './lease-loop.js';
+import type { LeaseLoop } from './lease-loop.js';
+import {
+  KEY,
+  KEY_ID,
+  NOW,
+  PUBLIC_KEYS,
+  activePayload,
+  fakeLicensePool,
+  revokedPayload,
+  signToken,
+} from './lease-harness.js';
 import { createRoutes } from './routes.js';
 import type { Verifier } from './routes.js';
 import { stubAgents } from './test-helpers.js';
 
 const ADMIN_ID = '01HZ0000000000000000000009';
-const KEY = 'good.signed.KEYSECRET';
-const NOW = Date.parse('2026-12-01T00:00:00Z');
-const CLAIMS = {
-  keyId: 'key-001',
-  holder: 'Acme Ltd',
-  tier: 'paid' as const,
-  maxAccounts: 50,
-  issuedAt: NOW / 1000 - 86_400,
-  expiresAt: NOW / 1000 + 86_400 * 100,
-  offline: false,
-};
+const URL_OK = 'https://license.example.test';
 const originalEnv = process.env.MAGNET_ADMIN_EMAILS;
+let loop: LeaseLoop | undefined;
 
-/** Accepts KEY, calls EXPIRED a correctly signed key, and refuses the rest with a named reason. */
-const verifier = vi.fn((raw: unknown): Promise<LicenseKeyResult> => {
-  if (raw === KEY) return Promise.resolve({ ok: true, claims: CLAIMS });
-  if (raw === 'revoked.key.x') return Promise.resolve({ ok: false, reason: 'revoked' });
-  const reason = raw === 'sig.key.x' ? 'signature' : 'malformed';
-  return Promise.resolve({ ok: false, reason });
+/** The license server's answer to the next request. */
+const answerOf = (payload: unknown): BodyResult => ({
+  status: 200,
+  body: JSON.stringify({ response: signToken(payload) }),
 });
 
-/** The pool: a fake with one stored row and a log of every statement and its parameters. */
-function fakePool(failWrite = false) {
-  const log: { sql: string; params?: unknown[] | undefined }[] = [];
-  const state: { stored?: string } = {};
-  const client = {
-    query: vi.fn((sql: string, params?: unknown[]) => {
-      log.push({ sql, params });
-      if (sql.startsWith('INSERT INTO runtime.instance_license')) {
-        if (failWrite)
-          return Promise.reject(Object.assign(new Error(`row ${KEY}`), { code: '42501' }));
-        state.stored = params?.[0] as string;
-      }
-      const rows =
-        sql.startsWith('SELECT license_key') && state.stored ? [{ license_key: state.stored }] : [];
-      return Promise.resolve({ rows });
-    }),
-    release: vi.fn(),
-  };
-  const pool = {
-    query: vi.fn(() =>
-      Promise.resolve({
-        rows: [
-          { instance_id: '3f6c1d0e-8a52-4b1f-9c57-0d2b7a4e9f10', first_started_at: new Date(NOW) },
-        ],
-      }),
-    ),
-    connect: vi.fn(() => Promise.resolve(client)),
-  } as unknown as pg.Pool;
-  return { pool, log, state };
-}
-
-afterEach(() => {
+afterEach(async () => {
+  await loop?.stop();
+  loop = undefined;
   vi.clearAllMocks();
   if (originalEnv === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
   else process.env.MAGNET_ADMIN_EMAILS = originalEnv;
@@ -75,6 +47,8 @@ interface Options {
   verified?: boolean;
   envKey?: string;
   failWrite?: boolean;
+  /** The license server's answers, in order; then a network error. */
+  answers?: BodyResult[];
 }
 
 /** What a handler answered. */
@@ -128,10 +102,39 @@ async function call(
   return new Reply(status, raw);
 }
 
+/** A lease loop over the pool with a stubbed license server; PUT triggers it. */
+function leaseLoopOf(pool: ReturnType<typeof fakeLicensePool>['pool'], o: Options, logger: never) {
+  const answers = [...(o.answers ?? [])];
+  const post = vi.fn<PostForBody>(() => {
+    const next = answers.shift();
+    return next
+      ? Promise.resolve(next)
+      : Promise.reject(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }));
+  });
+  const deps = {
+    pool,
+    licenseKey: o.envKey,
+    licenseServerUrl: URL_OK,
+    licensePublicKeys: PUBLIC_KEYS,
+  };
+  const resolver = createLeaseCapResolver(deps);
+  loop = startLeaseLoop({
+    ...deps,
+    logger,
+    resolver,
+    post,
+    clearUserCache: vi.fn(),
+    adminEmails: () => [],
+  });
+  return { post, loop };
+}
+
 async function start(options: Options = {}) {
   const { email = 'boss@example.com', verified = true, envKey, failWrite } = options;
   process.env.MAGNET_ADMIN_EMAILS = 'boss@example.com';
-  const store = fakePool(failWrite);
+  const store = fakeLicensePool({
+    failOn: failWrite ? /^INSERT INTO runtime\.instance_license/ : undefined,
+  });
   const lines: string[] = [];
   const sink = new Writable({
     write(chunk: Buffer, _enc, done) {
@@ -154,6 +157,8 @@ async function start(options: Options = {}) {
     ensureUser: () =>
       Promise.resolve({ userId: ADMIN_ID, username: 'a', defaultAgentId: '', status: 'approved' }),
   } as unknown as Client<typeof UserDirectory>;
+  const lease = leaseLoopOf(store.pool, options, logger as never);
+  await lease.loop.idle();
   const handler = createRoutes({
     verifier: verify,
     userDirectory: directory,
@@ -161,7 +166,9 @@ async function start(options: Options = {}) {
     pool: store.pool,
     webOrigin: 'https://app.example',
     licenseKey: envKey,
-    licenseVerifier: verifier,
+    licenseServerUrl: URL_OK,
+    licensePublicKeys: PUBLIC_KEYS,
+    renewLease: () => lease.loop.runNow(),
     now: () => NOW,
     logger,
   });
@@ -173,57 +180,75 @@ async function start(options: Options = {}) {
       typeof body === 'string' ? body : JSON.stringify(body),
     );
   const me = (): Promise<Reply> => call(handler, 'GET', '/v1/me');
-  return { put, me, store, logs: () => lines.join('') };
+  return { put, me, store: store.state, post: lease.post, logs: () => lines.join('') };
 }
 
-const writes = (store: ReturnType<typeof fakePool>): number =>
-  store.log.filter((l) => l.sql.startsWith('INSERT')).length;
+const writes = (store: ReturnType<typeof fakeLicensePool>['state']): number =>
+  store.log.filter((sql) => sql.startsWith('INSERT INTO runtime.instance_license')).length;
 
 describe('PUT /v1/admin/license: who may write', () => {
   it.each([
     ['a non-admin address', { email: 'other@example.com' }],
     ['an admin address that is not verified', { verified: false }],
-  ])('403 for %s, and nothing is written or checked', async (_label, options) => {
+  ])('403 for %s, and nothing is written or requested', async (_label, options) => {
     const t = await start(options);
+    const before = t.store.log.length;
     const res = await t.put({ key: KEY });
     expect(res.status).toBe(403);
     expect(writes(t.store)).toBe(0);
-    expect(verifier).not.toHaveBeenCalled();
-    expect(t.store.log).toEqual([]);
+    expect(t.post).not.toHaveBeenCalled();
+    expect(t.store.log.length).toBe(before);
   });
 });
 
 describe('PUT /v1/admin/license: the key', () => {
-  it('saves a verified key through platform_api_license and answers the status without the key', async () => {
-    const t = await start();
+  it('saves the key through platform_api_license, requests a lease and answers the new state', async () => {
+    const t = await start({ answers: [answerOf(activePayload({ max_accounts: 3 }))] });
     const res = await t.put({ key: `  ${KEY.slice(0, 5)}\n${KEY.slice(5)}  ` });
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(text).not.toContain('KEYSECRET');
+    expect(text).not.toContain(KEY);
     expect(JSON.parse(text)).toEqual({
       license: expect.objectContaining({
-        state: 'valid',
-        holder: 'Acme Ltd',
-        keyId: 'key-001',
-        keySource: 'settings',
+        ...{ state: 'active', maxAccounts: 3, keyId: KEY_ID, keySource: 'settings' },
+        ...{ lastRenewalOk: true, licenseServerUrl: URL_OK },
       }) as unknown,
     });
-    const insert = t.store.log.find((l) => l.sql.startsWith('INSERT'));
-    // The stored key is the normalised one; key_id comes from the verified claims; set_by is the caller.
-    expect(insert?.params).toEqual([KEY, 'key-001', ADMIN_ID]);
-    const sqls = t.store.log.map((l) => l.sql);
+    expect(t.store.savedKey).toBe(KEY);
+    expect(t.post).toHaveBeenCalledTimes(1);
+    const sqls = t.store.log;
     expect(sqls.indexOf('SET LOCAL ROLE platform_api_license')).toBeLessThan(
-      sqls.findIndex((q) => q.startsWith('INSERT')),
+      sqls.findIndex((q) => q.startsWith('INSERT INTO runtime.instance_license')),
     );
-    expect(sqls).toContain('COMMIT');
+  });
+
+  it('answers revoked when the license server revokes the key', async () => {
+    const t = await start({ answers: [answerOf(revokedPayload('revoked'))] });
+    const res = await t.put({ key: KEY });
+    expect(await res.json()).toMatchObject({ license: { state: 'revoked', maxAccounts: 1 } });
+  });
+
+  it.each(['unknown_key', 'bound_elsewhere'])('answers invalid with reason %s', async (reason) => {
+    const t = await start({ answers: [answerOf(revokedPayload(reason))] });
+    const res = await t.put({ key: KEY });
+    expect(await res.json()).toMatchObject({ license: { state: 'invalid', reason } });
+  });
+
+  it('answers unregistered with lastRenewalOk false when the license server is unreachable', async () => {
+    const t = await start();
+    const res = await t.put({ key: KEY });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      license: { state: 'unregistered', lastRenewalOk: false, keySource: 'settings' },
+    });
   });
 
   it('GET /v1/me then shows the saved key as settings, to an admin, and never contains the key', async () => {
-    const t = await start();
+    const t = await start({ answers: [answerOf(activePayload())] });
     await t.put({ key: KEY });
     const body = await (await t.me()).text();
-    expect(body).not.toContain('KEYSECRET');
-    expect(JSON.parse(body)).toMatchObject({ license: { state: 'valid', keySource: 'settings' } });
+    expect(body).not.toContain(KEY);
+    expect(JSON.parse(body)).toMatchObject({ license: { state: 'active', keySource: 'settings' } });
   });
 
   it('409 key_from_environment when MAGNET_LICENSE_KEY is set, and nothing is written', async () => {
@@ -231,7 +256,7 @@ describe('PUT /v1/admin/license: the key', () => {
     const res = await t.put({ key: KEY });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'key_from_environment' });
-    expect(t.store.log).toEqual([]);
+    expect(writes(t.store)).toBe(0);
   });
 
   it('an environment key of only whitespace does not block the write', async () => {
@@ -241,21 +266,20 @@ describe('PUT /v1/admin/license: the key', () => {
 
   it.each([
     ['empty after trimming', { key: ' \n ' }, 'key_empty'],
-    ['over 4096 characters', { key: 'a'.repeat(4097) }, 'key_too_large'],
-    ['malformed', { key: 'not.a.key' }, 'key_invalid'],
-    ['a bad signature', { key: 'sig.key.x' }, 'key_invalid'],
-    ['withdrawn', { key: 'revoked.key.x' }, 'key_revoked'],
+    ['over 4096 characters', { key: `mlk_${'a'.repeat(4093)}` }, 'key_too_large'],
+    ['without the mlk_ prefix', { key: 'not.a.key' }, 'key_malformed'],
     ['a number', { key: 12345 }, 'invalid_body'],
     ['an object', { key: { a: 1 } }, 'invalid_body'],
     ['missing', {}, 'invalid_body'],
     ['an array body', [KEY], 'invalid_body'],
     ['not JSON', 'not json at all', 'invalid_body'],
-  ])('400 %s, and nothing is written', async (_label, body, code) => {
+  ])('400 %s, and nothing is written or requested', async (_label, body, code) => {
     const t = await start();
     const res = await t.put(body);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code });
     expect(writes(t.store)).toBe(0);
+    expect(t.post).not.toHaveBeenCalled();
   });
 
   it('413 for a body over 8 KB, and nothing is written', async () => {
@@ -270,27 +294,31 @@ describe('PUT /v1/admin/license: the key', () => {
     const t = await start({ failWrite: true });
     const res = await t.put({ key: KEY });
     expect(res.status).toBe(500);
-    expect(await res.text()).not.toContain('KEYSECRET');
-    expect(t.logs()).not.toContain('KEYSECRET');
-    expect(t.store.log.map((l) => l.sql)).toContain('ROLLBACK');
+    expect(await res.text()).not.toContain(KEY);
+    expect(t.logs()).not.toContain(KEY);
+    expect(t.store.log).toContain('ROLLBACK');
+    expect(t.post).not.toHaveBeenCalled();
   });
 
-  it('logs the key id and the state, and nothing of the key, on success', async () => {
-    const t = await start();
+  it('logs the key id and the state, and nothing of the key or the token, on success', async () => {
+    const answer = answerOf(activePayload());
+    const t = await start({ answers: [answer] });
     await t.put({ key: KEY });
     const logs = t.logs();
-    expect(logs).toContain('"keyId":"key-001"');
-    expect(logs).toContain('"state":"valid"');
-    expect(logs).not.toContain('KEYSECRET');
+    expect(logs).toContain(`"keyId":"${KEY_ID}"`);
+    expect(logs).toContain('"state":"active"');
+    expect(logs).not.toContain(KEY);
+    expect(logs).not.toContain(
+      (JSON.parse(answer.body) as { response: string }).response.split('.')[2],
+    );
   });
 });
 
 describe('the production wiring', () => {
-  it('never passes a license verifier or public keys: main.ts leaves the real verifier in place', () => {
+  it('never passes lease public keys: main.ts and the loop wiring leave the compiled-in keys in place', () => {
     const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
-    const routes = readFileSync(new URL('./admin-license.ts', import.meta.url), 'utf8');
-    expect(main).not.toMatch(/licenseVerifier|publicKeys|revokedKeyIds/);
-    expect(routes).toMatch(/\(deps\.licenseVerifier \?\? verifyLicenseKey\)\(key\)/);
-    expect(routes).not.toMatch(/publicKeys|revokedKeyIds/);
+    expect(main).not.toMatch(/licensePublicKeys|publicKeys|PUBLIC_KEYS/);
+    const status = readFileSync(new URL('./license-status.ts', import.meta.url), 'utf8');
+    expect(status).not.toMatch(/process\.env\.[A-Z_]*PUBLIC/);
   });
 });

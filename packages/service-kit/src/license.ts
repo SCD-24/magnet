@@ -1,161 +1,188 @@
+import { createHash } from 'node:crypto';
 import { compactVerify, decodeProtectedHeader, importJWK } from 'jose';
 import type { JWK } from 'jose';
 import { z } from 'zod';
 
-/** `typ` header every license key must carry, so no other Ed25519 token we sign can pass as one. */
-export const LICENSE_KEY_TYP = 'magnet-license+jwt';
+/** `typ` header every lease answer must carry, so no other Ed25519 token can pass as one. */
+export const LEASE_JWS_TYP = 'magnet-lease+jwt';
 
-/** Longest license key accepted, in characters, after whitespace is removed (about 4 KB). */
+/** The only accepted JWS algorithm (Ed25519). */
+const LEASE_JWS_ALG = 'EdDSA';
+
+/** Prefix of every license key: `"mlk_" + base64url(32 random bytes)`. */
+export const LICENSE_KEY_PREFIX = 'mlk_';
+
+/** Longest license key accepted, in characters, after whitespace is removed. */
 export const LICENSE_KEY_MAX_CHARS = 4096;
+
+/** Length of a `key_id`: the first 16 characters of base64url(SHA-256(key)). */
+export const LICENSE_KEY_ID_CHARS = 16;
+
+/** How far, in seconds, local time may sit before the last server time before it counts as rolled back. */
+export const CLOCK_ROLLBACK_TOLERANCE_SECONDS = 300;
 
 /** Longest raw input looked at before whitespace is removed; bounds the work done on junk. */
 const RAW_INPUT_MAX_CHARS = 8192;
 
-/** Header parameters that point at, or embed, a key. A license key never carries one of them. */
+/** Longest lease token looked at. A real answer is well under 1 KB. */
+const LEASE_TOKEN_MAX_CHARS = 8192;
+
+/** Header parameters that point at, or embed, a key. A lease answer never carries one of them. */
 const FORBIDDEN_HEADER_PARAMS = ['jku', 'jwk', 'x5u', 'x5c', 'x5t', 'x5t#S256', 'crit', 'b64'];
 
 const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 /**
- * Public keys that can verify a license key, by `kid`. The map is the only key source: a header
- * can never add one. Empty until the owner publishes the first public key; with no entry every key
- * is refused. Add a new `kid` to rotate, and drop an old one to retire it.
+ * Public keys that can verify a lease answer, by `kid` (the RFC 7638 thumbprint of the public
+ * JWK). Compiled in; the only key source: a header, the environment, a request or a config file
+ * can never add one. Empty until the operator adds the license server's public key; with no
+ * entry every answer is refused. Add a new `kid` to rotate, and drop an old one to retire it.
  */
 export const LICENSE_PUBLIC_KEYS: ReadonlyMap<string, JWK> = new Map();
 
-/** `key_id` values that were withdrawn (refund, key posted in public). Offline revocation, no network. */
-export const LICENSE_REVOKED_KEY_IDS: ReadonlySet<string> = new Set();
+/** Reasons in a signed revoked answer, per the lease contract. */
+export type LeaseReason = 'revoked' | 'unknown_key' | 'bound_elsewhere';
 
-/** Why a key was refused. Callers show every reason except `empty` as `invalid` status. */
-export type LicenseKeyFailure =
-  /** Nothing to check: unset, empty or only whitespace. The caller treats this as no key. */
-  | 'empty'
-  /** Over {@link LICENSE_KEY_MAX_CHARS}. */
-  | 'too_large'
-  /** Not a compact JWS, or the header or payload is not JSON. */
-  | 'malformed'
-  /** Wrong `alg` or `typ`, or a header parameter that points at a key. */
-  | 'header'
-  /** `kid` missing or not in the embedded key map. */
-  | 'unknown_kid'
-  /** The signature does not match. */
-  | 'signature'
-  /** Signed correctly but the claims are missing or wrong. */
-  | 'claims'
-  /** Signed correctly but the `key_id` was withdrawn. */
-  | 'revoked';
-
-/** Verified license claims. Timestamps are epoch seconds (UTC). */
-export interface LicenseClaims {
+/** Verified `lease` claims of an active answer. Timestamps are epoch seconds (UTC). */
+export interface LeaseClaims {
   keyId: string;
-  /** Organisation name shown in the UI. */
-  holder: string;
-  tier: 'free' | 'evaluation' | 'paid';
-  /** Account band; null means none. Not enforced and not used before phase 2. */
-  maxAccounts: number | null;
+  instanceId: string;
+  tier: string;
+  /** The account cap this lease grants. */
+  maxAccounts: number;
   issuedAt: number;
   expiresAt: number;
-  /** True for a key that turns usage reporting off. Not used before phase 2. */
-  offline: boolean;
+  serverTime: number;
 }
 
-/** Result of {@link verifyLicenseKey}. */
-export type LicenseKeyResult =
-  { ok: true; claims: LicenseClaims } | { ok: false; reason: LicenseKeyFailure; keyId?: string };
+/** A signature-verified, id-matched answer from the license server. */
+export type LeaseDecision =
+  | { status: 'active'; lease: LeaseClaims }
+  | {
+      status: 'revoked';
+      reason: LeaseReason;
+      keyId: string;
+      instanceId: string;
+      issuedAt: number;
+      serverTime: number;
+    };
 
-/** Days an expired key stays in `grace`, and days an unregistered server stays in `trial`. */
-export const LICENSE_GRACE_DAYS = 30;
-export const LICENSE_TRIAL_DAYS = 30;
+/**
+ * Why an answer was refused. Every reason means "ignore the answer": the caller treats it like a
+ * network error and never as a revocation. `mismatch`: signed, but for another key_id or instance.
+ */
+export type LeaseTokenFailure =
+  'malformed' | 'header' | 'unknown_kid' | 'signature' | 'payload' | 'mismatch';
 
-const SECONDS_PER_DAY = 86_400;
+/** Result of {@link verifyLeaseToken}. */
+export type LeaseTokenResult =
+  { ok: true; decision: LeaseDecision } | { ok: false; reason: LeaseTokenFailure };
 
-/** What `/v1/me` reports as `license.state`. `trial` is the sixth state (decision D2 on #977). */
-export type LicenseState = 'trial' | 'unregistered' | 'valid' | 'grace' | 'expired' | 'invalid';
-
-/** Status computed from a key check, the clock and the first start. Timestamps are epoch seconds. */
-export interface LicenseStatus {
-  state: LicenseState;
-  /** Present for `valid`, `grace` and `expired`. */
-  claims?: LicenseClaims;
-  /** Present for `trial`: first start plus {@link LICENSE_TRIAL_DAYS}. */
-  trialEndsAt?: number;
-  /** Present for `grace`: expiry plus {@link LICENSE_GRACE_DAYS}. */
-  graceEndsAt?: number;
+/** The key_id and instance_id an answer must be for. */
+export interface ExpectedLease {
+  keyId: string;
+  instanceId: string;
 }
 
 /**
- * Options for {@link verifyLicenseKey}. Production code passes none: the defaults are the embedded
- * {@link LICENSE_PUBLIC_KEYS} and {@link LICENSE_REVOKED_KEY_IDS}. Never fill these from the
- * environment, a request or a config file an admin can edit: whoever controls `publicKeys` can
- * mint a key that verifies.
+ * Options for the verifiers. Production code passes none: the default is the compiled-in
+ * {@link LICENSE_PUBLIC_KEYS}. Never fill this from the environment, a request or a config file an
+ * admin can edit: whoever controls `publicKeys` can mint a lease that verifies.
  */
-export interface VerifyLicenseKeyOptions {
-  /** Test-only override of the embedded public keys. Do not pass it in application code. */
+export interface VerifyLeaseOptions {
+  /** Test-only override of the compiled-in public keys. Do not pass it in application code. */
   publicKeys?: ReadonlyMap<string, JWK>;
-  /** Override of the embedded withdrawn `key_id` list; used by tests. */
-  revokedKeyIds?: ReadonlySet<string>;
 }
 
-const MAX_KEY_ID_CHARS = 128;
-const MAX_HOLDER_CHARS = 200;
+/** Result of {@link normalizeLicenseKey}: the key to send with its key_id, or why there is none. */
+export type NormalizedLicenseKey =
+  { ok: true; key: string; keyId: string } | { ok: false; reason: 'empty' | 'malformed_key' };
 
-const claimsSchema = z.object({
-  key_id: z.string().min(1).max(MAX_KEY_ID_CHARS),
-  holder: z.string().min(1).max(MAX_HOLDER_CHARS),
-  tier: z.enum(['free', 'evaluation', 'paid']),
-  max_accounts: z.number().int().positive().nullable(),
-  issued_at: z.number().int().nonnegative(),
-  expires_at: z.number().int().nonnegative(),
-  offline: z.boolean(),
-});
+const keyIdSchema = z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${LICENSE_KEY_ID_CHARS}}$`));
+const epochSchema = z.number().int().nonnegative();
+
+const activeSchema = z
+  .object({
+    status: z.literal('active'),
+    lease: z
+      .object({
+        key_id: keyIdSchema,
+        instance_id: z.uuid(),
+        tier: z.string().min(1),
+        max_accounts: z.number().int().positive(),
+        issued_at: epochSchema,
+        expires_at: epochSchema,
+        server_time: epochSchema,
+      })
+      .strict(),
+  })
+  .strict();
+
+const revokedSchema = z
+  .object({
+    status: z.literal('revoked'),
+    reason: z.enum(['revoked', 'unknown_key', 'bound_elsewhere']),
+    key_id: keyIdSchema,
+    instance_id: z.uuid(),
+    issued_at: epochSchema,
+    server_time: epochSchema,
+  })
+  .strict();
+
+const payloadSchema = z.discriminatedUnion('status', [activeSchema, revokedSchema]);
 
 /**
- * Remove all whitespace. Emails wrap long lines and env files add a trailing newline; a compact
- * JWS has no whitespace of its own.
+ * The contract's key_id: the first 16 characters of base64url(SHA-256(key)). The license server
+ * computes it the same way over the key it receives, so pass the output of
+ * {@link normalizeLicenseKey}, which is also what gets sent.
+ * @param key - the normalised key, including the `mlk_` prefix.
+ * @returns the 16-character key_id.
+ */
+export function computeKeyId(key: string): string {
+  return createHash('sha256')
+    .update(key, 'utf8')
+    .digest('base64url')
+    .slice(0, LICENSE_KEY_ID_CHARS);
+}
+
+/**
+ * Normalise a license key: remove all whitespace (emails wrap lines, env files add a newline),
+ * then require the `mlk_` prefix and at most {@link LICENSE_KEY_MAX_CHARS} characters. The type is
+ * `unknown` on purpose: a non-string from env, JSON or an untyped caller is refused, never thrown.
  * @param raw - the key as pasted or read from the environment.
- * @returns the key without whitespace.
+ * @returns the key and its key_id; `empty` when unset or blank; `malformed_key` otherwise.
  */
-export function normalizeLicenseKey(raw: string): string {
-  return raw.replace(/\s+/g, '');
+export function normalizeLicenseKey(raw: unknown): NormalizedLicenseKey {
+  if (raw === undefined || raw === null) return { ok: false, reason: 'empty' };
+  if (typeof raw !== 'string' || raw.length > RAW_INPUT_MAX_CHARS) {
+    return { ok: false, reason: 'malformed_key' };
+  }
+  const key = raw.replace(/\s+/g, '');
+  if (key === '') return { ok: false, reason: 'empty' };
+  if (key.length > LICENSE_KEY_MAX_CHARS || !key.startsWith(LICENSE_KEY_PREFIX)) {
+    return { ok: false, reason: 'malformed_key' };
+  }
+  return { ok: true, key, keyId: computeKeyId(key) };
 }
 
-type Failure = { ok: false; reason: LicenseKeyFailure; keyId?: string };
+type Failure = { ok: false; reason: LeaseTokenFailure };
 
-const fail = (reason: LicenseKeyFailure): Failure => ({ ok: false, reason });
-
-/**
- * Size, whitespace and shape checks, before any parsing. The type is `unknown` on purpose: the
- * value can come from an env var, JSON or an untyped caller, and a non-string must be refused, not
- * throw in `normalizeLicenseKey`.
- * @param raw - the key as given.
- * @returns the normalised key, or the failure: unset (`undefined`, `null`) is `empty`, any other
- *   non-string is `malformed`.
- */
-function readKey(raw: unknown): string | Failure {
-  if (raw === undefined || raw === null) return fail('empty');
-  if (typeof raw !== 'string') return fail('malformed');
-  const input = raw;
-  if (input.length > RAW_INPUT_MAX_CHARS) return fail('too_large');
-  const key = normalizeLicenseKey(input);
-  if (key === '') return fail('empty');
-  if (key.length > LICENSE_KEY_MAX_CHARS) return fail('too_large');
-  return COMPACT_JWS.test(key) ? key : fail('malformed');
-}
+const fail = (reason: LeaseTokenFailure): Failure => ({ ok: false, reason });
 
 /**
- * Pin the header: EdDSA, our `typ`, no key-bearing parameter, and a `kid` from the embedded map.
- * @param key - the normalised key.
+ * Pin the header: EdDSA, the lease `typ`, no key-bearing parameter, a `kid` from the key map.
+ * @param token - a compact JWS.
  * @param publicKeys - the key map.
  * @returns the public key to verify with, or the failure.
  */
-function selectPublicKey(key: string, publicKeys: ReadonlyMap<string, JWK>): JWK | Failure {
+function selectPublicKey(token: string, publicKeys: ReadonlyMap<string, JWK>): JWK | Failure {
   let header: ReturnType<typeof decodeProtectedHeader>;
   try {
-    header = decodeProtectedHeader(key);
+    header = decodeProtectedHeader(token);
   } catch {
     return fail('malformed');
   }
-  if (header.alg !== 'EdDSA' || header.typ !== LICENSE_KEY_TYP) return fail('header');
+  if (header.alg !== LEASE_JWS_ALG || header.typ !== LEASE_JWS_TYP) return fail('header');
   if (FORBIDDEN_HEADER_PARAMS.some((name) => name in header)) return fail('header');
   const jwk = typeof header.kid === 'string' ? publicKeys.get(header.kid) : undefined;
   return jwk ?? fail('unknown_kid');
@@ -163,15 +190,15 @@ function selectPublicKey(key: string, publicKeys: ReadonlyMap<string, JWK>): JWK
 
 /**
  * Check the signature and decode the payload.
- * @param key - the normalised key.
+ * @param token - a compact JWS.
  * @param jwk - the public key chosen by `kid`.
  * @returns the decoded JSON, or the failure.
  */
-async function openPayload(key: string, jwk: JWK): Promise<{ json: unknown } | Failure> {
+async function openPayload(token: string, jwk: JWK): Promise<{ json: unknown } | Failure> {
   let payload: Uint8Array;
   try {
-    const publicKey = await importJWK(jwk, 'EdDSA');
-    ({ payload } = await compactVerify(key, publicKey, { algorithms: ['EdDSA'] }));
+    const publicKey = await importJWK(jwk, LEASE_JWS_ALG);
+    ({ payload } = await compactVerify(token, publicKey, { algorithms: [LEASE_JWS_ALG] }));
   } catch {
     return fail('signature');
   }
@@ -183,83 +210,181 @@ async function openPayload(key: string, jwk: JWK): Promise<{ json: unknown } | F
 }
 
 /**
- * Check a license key offline. It never makes a network call, never throws, and never blocks
- * anything: the caller turns a failure into the `invalid` status and carries on.
- *
- * The algorithm is pinned to EdDSA, the key comes only from the embedded map by `kid`, and a
- * header that names or embeds a key (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64`) is refused. Expiry is not
- * judged here: the caller works out `valid`, `grace` and `expired` from `expiresAt`.
- * @param raw - the key as pasted or read from `MAGNET_LICENSE_KEY`.
- * @param options - test or rotation overrides for the key map and the revoked list.
- * @returns the claims, or the reason the key was refused.
+ * Validate the payload shape, map it to camelCase and match it against the expected ids.
+ * @param json - the decoded, signature-checked payload.
+ * @param expected - the key_id and instance_id the answer must be for.
+ * @returns the decision, or the failure.
  */
-export async function verifyLicenseKey(
-  raw: string | undefined,
-  options: VerifyLicenseKeyOptions = {},
-): Promise<LicenseKeyResult> {
-  const key = readKey(raw);
-  if (typeof key !== 'string') return key;
-  const jwk = selectPublicKey(key, options.publicKeys ?? LICENSE_PUBLIC_KEYS);
-  if ('reason' in jwk) return jwk;
-  const opened = await openPayload(key, jwk);
-  if ('reason' in opened) return opened;
-  return readClaims(opened.json, options.revokedKeyIds ?? LICENSE_REVOKED_KEY_IDS);
+function readDecision(json: unknown, expected: ExpectedLease): LeaseTokenResult {
+  const parsed = payloadSchema.safeParse(json);
+  if (!parsed.success) return fail('payload');
+  const p = parsed.data;
+  const ids = p.status === 'active' ? p.lease : p;
+  if (ids.key_id !== expected.keyId || ids.instance_id !== expected.instanceId) {
+    return fail('mismatch');
+  }
+  if (p.status === 'revoked') {
+    const { reason, key_id, instance_id, issued_at, server_time } = p;
+    return {
+      ok: true,
+      decision: {
+        status: 'revoked',
+        reason,
+        keyId: key_id,
+        instanceId: instance_id,
+        issuedAt: issued_at,
+        serverTime: server_time,
+      },
+    };
+  }
+  return { ok: true, decision: { status: 'active', lease: toClaims(p.lease) } };
 }
 
 /**
- * Validate the payload and check the withdrawn list.
- * @param json - the decoded payload.
- * @param revoked - withdrawn `key_id` values.
- * @returns the claims, or the failure.
+ * Map the contract's snake_case lease to {@link LeaseClaims}.
+ * @param l - the validated `lease` object.
+ * @returns the claims.
  */
-function readClaims(json: unknown, revoked: ReadonlySet<string>): LicenseKeyResult {
-  const parsed = claimsSchema.safeParse(json);
-  if (!parsed.success || parsed.data.expires_at <= parsed.data.issued_at) return fail('claims');
-  const c = parsed.data;
-  if (revoked.has(c.key_id)) return { ok: false, reason: 'revoked', keyId: c.key_id };
+function toClaims(l: z.infer<typeof activeSchema>['lease']): LeaseClaims {
   return {
-    ok: true,
-    claims: {
-      keyId: c.key_id,
-      holder: c.holder,
-      tier: c.tier,
-      maxAccounts: c.max_accounts,
-      issuedAt: c.issued_at,
-      expiresAt: c.expires_at,
-      offline: c.offline,
-    },
+    keyId: l.key_id,
+    instanceId: l.instance_id,
+    tier: l.tier,
+    maxAccounts: l.max_accounts,
+    issuedAt: l.issued_at,
+    expiresAt: l.expires_at,
+    serverTime: l.server_time,
   };
 }
 
 /**
- * Work out the license state. Pure: no clock, no I/O. A missing key is `trial` for 30 days after
- * the first start and `unregistered` after that. A key that is present but refused is `invalid`,
- * also during the trial, because the admin set it and it does not work. A valid signature is
- * `valid` until `expiresAt`, `grace` for 30 days after, then `expired`.
- *
- * All times are Unix epoch SECONDS (UTC), the same unit as the key's `issued_at` and `expires_at`.
- * They are not milliseconds: pass `Math.floor(Date.now() / 1000)`, not `Date.now()`. A
- * `firstStartedAtSeconds` later than `nowSeconds` (clock set back, bad row) is clamped to
- * `nowSeconds`, so the trial can never run longer than {@link LICENSE_TRIAL_DAYS} from now.
- * @param result - the outcome of {@link verifyLicenseKey}.
- * @param nowSeconds - the current time, in epoch seconds.
- * @param firstStartedAtSeconds - when this server first started, in epoch seconds.
- * @returns the state and the dates the UI needs.
+ * Verify a lease answer: alg pinned to EdDSA, `typ` magnet-lease+jwt, the key only from the
+ * compiled-in map by `kid`, any header that names or embeds a key refused, the payload shape per
+ * the lease contract, and key_id and instance_id equal to `expected`. Never throws. Used on a
+ * fresh answer from the license server; time is not judged here (see {@link checkLeaseTime}).
+ * A refused answer is ignored by the caller, never taken as a revocation.
+ * @param token - the `response` field of the license server's answer, or a stored copy.
+ * @param expected - the locally computed key_id and this server's instance_id.
+ * @param options - test-only key map override.
+ * @returns the verified decision, or the reason the answer is ignored.
  */
-export function computeLicenseStatus(
-  result: LicenseKeyResult,
-  nowSeconds: number,
-  firstStartedAtSeconds: number,
-): LicenseStatus {
-  if (!result.ok) {
-    if (result.reason !== 'empty') return { state: 'invalid' };
-    const firstStarted = Math.min(firstStartedAtSeconds, nowSeconds);
-    const trialEndsAt = firstStarted + LICENSE_TRIAL_DAYS * SECONDS_PER_DAY;
-    return nowSeconds < trialEndsAt ? { state: 'trial', trialEndsAt } : { state: 'unregistered' };
+export async function verifyLeaseToken(
+  token: unknown,
+  expected: ExpectedLease,
+  options: VerifyLeaseOptions = {},
+): Promise<LeaseTokenResult> {
+  if (
+    typeof token !== 'string' ||
+    token.length > LEASE_TOKEN_MAX_CHARS ||
+    !COMPACT_JWS.test(token)
+  ) {
+    return fail('malformed');
   }
-  const { claims } = result;
-  if (nowSeconds < claims.expiresAt) return { state: 'valid', claims };
-  const graceEndsAt = claims.expiresAt + LICENSE_GRACE_DAYS * SECONDS_PER_DAY;
-  if (nowSeconds < graceEndsAt) return { state: 'grace', claims, graceEndsAt };
-  return { state: 'expired', claims };
+  const jwk = selectPublicKey(token, options.publicKeys ?? LICENSE_PUBLIC_KEYS);
+  if ('reason' in jwk) return jwk;
+  const opened = await openPayload(token, jwk);
+  if ('reason' in opened) return opened;
+  return readDecision(opened.json, expected);
+}
+
+/** Outcome of {@link checkLeaseTime}. */
+export type LeaseTimeCheck = 'valid' | 'expired' | 'clock_rollback';
+
+/**
+ * Judge a verified lease against the clock. All times are epoch SECONDS. The clock counts as rolled
+ * back when now is more than {@link CLOCK_ROLLBACK_TOLERANCE_SECONDS} before the last server time;
+ * the last server time used is the later of the stored value and the lease's own signed
+ * `server_time`, so editing the stored value down cannot hide a rollback.
+ * @param lease - the verified lease.
+ * @param nowSeconds - local time.
+ * @param lastServerTimeSeconds - the stored last_server_time, or null when none is stored.
+ * @returns `clock_rollback`, else `expired` from expires_at on, else `valid`.
+ */
+export function checkLeaseTime(
+  lease: LeaseClaims,
+  nowSeconds: number,
+  lastServerTimeSeconds: number | null,
+): LeaseTimeCheck {
+  const lastServerTime = Math.max(lastServerTimeSeconds ?? 0, lease.serverTime);
+  if (nowSeconds < lastServerTime - CLOCK_ROLLBACK_TOLERANCE_SECONDS) return 'clock_rollback';
+  return nowSeconds < lease.expiresAt ? 'valid' : 'expired';
+}
+
+/** What a stored lease must match, and the clock it is judged by (epoch seconds). */
+export interface StoredLeaseCheck extends ExpectedLease {
+  nowSeconds: number;
+  lastServerTimeSeconds: number | null;
+}
+
+/**
+ * Verify the STORED response_jws for a cap decision: the same checks as {@link verifyLeaseToken}
+ * (signature, kid, typ, headers, shape, key_id and instance_id), plus an active status, not expired
+ * and no clock rollback. Pure and uncached. The only way to get an account cap: the decoded
+ * display columns are never a source.
+ * @param token - the stored raw token; missing or empty means no lease.
+ * @param check - expected ids and the clock.
+ * @param options - test-only key map override.
+ * @returns the verified lease (with `maxAccounts`), or null when there is no valid lease.
+ */
+export async function verifyStoredLease(
+  token: unknown,
+  check: StoredLeaseCheck,
+  options: VerifyLeaseOptions = {},
+): Promise<LeaseClaims | null> {
+  const result = await verifyLeaseToken(token, check, options);
+  if (!result.ok || result.decision.status !== 'active') return null;
+  const { lease } = result.decision;
+  return checkLeaseTime(lease, check.nowSeconds, check.lastServerTimeSeconds) === 'valid'
+    ? lease
+    : null;
+}
+
+/** What `/v1/me` reports as `license.state`. */
+export type LicenseState = 'unregistered' | 'active' | 'expired' | 'revoked' | 'invalid';
+
+/** Why the state is `invalid`. */
+export type LicenseInvalidReason =
+  'clock_rollback' | 'malformed_key' | 'unknown_key' | 'bound_elsewhere';
+
+/** The license state. `lease` is present for `active` and `expired`, `reason` for `invalid`. */
+export interface LicenseStatus {
+  state: LicenseState;
+  reason?: LicenseInvalidReason;
+  lease?: LeaseClaims;
+}
+
+/** Inputs of {@link computeLicenseStatus}. Times are epoch seconds. */
+export interface LicenseStatusInput {
+  /** The configured key, from {@link normalizeLicenseKey}. */
+  key: NormalizedLicenseKey;
+  /** The held lease, verified by {@link verifyLeaseToken} (time not yet judged), or null. */
+  lease: LeaseClaims | null;
+  /** Reason of the latest verified revoked answer for this key, if any. */
+  rejection?: LeaseReason | null;
+  nowSeconds: number;
+  lastServerTimeSeconds: number | null;
+}
+
+/**
+ * Work out the license state. Pure: no clock, no I/O. In order: no key is `unregistered`; a
+ * malformed key is `invalid`; a signed `revoked` answer is `revoked`; a held lease is `invalid`
+ * on clock rollback and `active` while in date; an `unknown_key` or `bound_elsewhere` answer with
+ * no valid lease is `invalid` with that reason; an out-of-date lease is `expired`; else
+ * `unregistered`.
+ * @param input - key, held lease, latest rejection and the clock.
+ * @returns the state, with its reason or lease.
+ */
+export function computeLicenseStatus(input: LicenseStatusInput): LicenseStatus {
+  const { key, lease, rejection } = input;
+  if (!key.ok) {
+    return key.reason === 'empty'
+      ? { state: 'unregistered' }
+      : { state: 'invalid', reason: key.reason };
+  }
+  if (rejection === 'revoked') return { state: 'revoked' };
+  const time = lease ? checkLeaseTime(lease, input.nowSeconds, input.lastServerTimeSeconds) : null;
+  if (time === 'clock_rollback') return { state: 'invalid', reason: 'clock_rollback' };
+  if (lease && time === 'valid') return { state: 'active', lease };
+  if (rejection) return { state: 'invalid', reason: rejection };
+  return lease ? { state: 'expired', lease } : { state: 'unregistered' };
 }

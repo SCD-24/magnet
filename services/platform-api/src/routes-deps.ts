@@ -1,6 +1,6 @@
 import type { Client } from '@connectrpc/connect';
 import { createBearerVerifier } from '@magnet/service-kit';
-import type { LicenseKeyResult, Logger } from '@magnet/service-kit';
+import type { Logger, VerifyLeaseOptions } from '@magnet/service-kit';
 import type {
   AgentAdmin,
   Agents,
@@ -22,9 +22,6 @@ import type { SharedFilesService } from './shared-files.js';
 
 /** Bearer verifier used by routes and the stream. */
 export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
-
-/** The license key verifier signature (`verifyLicenseKey` of service-kit). */
-export type LicenseVerifier = (raw: unknown) => Promise<LicenseKeyResult>;
 
 /** Dependencies of {@link createRoutes}. */
 export interface RoutesDeps extends SecretsDeps {
@@ -74,13 +71,17 @@ export interface RoutesDeps extends SecretsDeps {
   deploymentBudget?: BudgetLimits | undefined;
   /** Server build (MAGNET_VERSION / MAGNET_BUILT_AT); absent means /v1/me has no `server` field. */
   server?: { version: string; builtAt?: string } | undefined;
-  /** MAGNET_LICENSE_KEY; unset means no key. Checked offline for GET /v1/me, never logged. */
+  /** MAGNET_LICENSE_KEY; unset means no key. Sent only to the license server, never logged. */
   licenseKey?: string | undefined;
+  /** MAGNET_LICENSE_SERVER_URL; unset means no lease requests (state `unregistered`, cap 1). */
+  licenseServerUrl?: string | undefined;
+  /** PUT /v1/admin/license: make a lease request now (the lease loop); absent without the loop. */
+  renewLease?: (() => Promise<unknown>) | undefined;
   /**
-   * Test seam of PUT /v1/admin/license and GET /v1/me: replaces the license key verifier. Never set
-   * outside tests; unset, the real verifier with the embedded public keys is used.
+   * Test seam of PUT /v1/admin/license and GET /v1/me: replaces the compiled-in lease public keys.
+   * Never set outside tests.
    */
-  licenseVerifier?: LicenseVerifier | undefined;
+  licensePublicKeys?: VerifyLeaseOptions['publicKeys'];
   /** Receives warnings the routes cannot answer with. */
   logger?: Logger | undefined;
 }

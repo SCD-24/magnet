@@ -2,6 +2,8 @@ import { aliveStatusSchema, type AliveStatus } from '@magnet/runtime-contracts';
 import type { ThreadItem } from './api';
 
 const AUTH_CLOSE_CODE = 4401;
+/** The account is not approved (pending, rejected or suspended): reconnecting cannot help. */
+const ACCOUNT_CLOSE_CODE = 4403;
 const BACKOFF_BASE_MS = 500;
 const BACKOFF_MAX_MS = 15000;
 const BACKOFF_FACTOR = 2;
@@ -148,6 +150,7 @@ function handleAuthClose(
 function handleClose(opts: StreamOptions, state: StreamState, code: number): void {
   if (state.closed) return;
   state.ready = false;
+  if (code === ACCOUNT_CLOSE_CODE) return;
   if (code !== AUTH_CLOSE_CODE) {
     // The post-renewal socket did not fail on auth, so a later 4401 is a new expiry.
     state.authRetried = false;
@@ -186,7 +189,8 @@ function reconnectNow(opts: StreamOptions, state: StreamState): void {
  * exponential backoff, resuming from the last event id it saw. Close code 4401 calls `renew`
  * once and reconnects with the new token on 'renewed'; 'rejected', a second 4401 on the socket
  * opened right after a renewal, or a missing `renew` is reported via onAuthError and not retried,
- * and 'unavailable' falls back to the normal backoff. A token change reconnects at once only when
+ * and 'unavailable' falls back to the normal backoff. Close code 4403 (account not approved) is
+ * not retried. A token change reconnects at once only when
  * the socket is not ready (cutting a pending backoff short); a ready socket stays open.
  * @param opts - url, token getter and handlers.
  * @returns a function that closes the stream for good.

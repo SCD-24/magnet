@@ -1,36 +1,54 @@
-import type { License, LicenseState } from '../apiTypes';
+import type { License, LicenseInvalidReason, LicenseState } from '../apiTypes';
 
-/** Where a registration request goes until the owner publishes a form (COMMERCIAL.md). */
-export const REGISTRATION_EMAIL = 'glenn.chon@gmail.com';
 /** The environment variable that holds the key. */
 export const KEY_VARIABLE = 'MAGNET_LICENSE_KEY';
 /** The example line an operator adds to their deploy config. */
 export const KEY_SNIPPET = `${KEY_VARIABLE}=<paste the key here>`;
+/** The environment variable that holds the license server's address. */
+export const SERVER_VARIABLE = 'MAGNET_LICENSE_SERVER_URL';
 
 const STATES: ReadonlyArray<LicenseState> = [
-  'trial',
   'unregistered',
-  'valid',
-  'grace',
+  'active',
   'expired',
+  'revoked',
   'invalid',
 ];
-const TIERS: ReadonlyArray<string> = ['free', 'evaluation', 'paid'];
-const MS_PER_DAY = 86400000;
-const RENEW_WINDOW_DAYS = 30;
+const REASONS: ReadonlyArray<LicenseInvalidReason> = [
+  'malformed_key',
+  'unknown_key',
+  'bound_elsewhere',
+  'clock_rollback',
+];
 
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-function tierOf(value: unknown): License['tier'] {
-  return typeof value === 'string' && TIERS.includes(value)
-    ? (value as License['tier'])
-    : undefined;
+function flag(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
 }
 
 function accountsOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** The fields besides `state`; one of the wrong type is undefined. */
+function details(item: Record<string, unknown>): Omit<License, 'state'> {
+  return {
+    reason: REASONS.find((known) => known === item.reason),
+    tier: text(item.tier),
+    maxAccounts: accountsOf(item.maxAccounts),
+    keyId: text(item.keyId),
+    leaseKeyId: text(item.leaseKeyId),
+    expiresAt: text(item.expiresAt),
+    lastRenewalOk: flag(item.lastRenewalOk),
+    lastAttemptAt: text(item.lastAttemptAt),
+    lastSuccessAt: text(item.lastSuccessAt),
+    licenseServerUrl: text(item.licenseServerUrl),
+    instanceId: text(item.instanceId),
+    keySource: text(item.keySource),
+  };
 }
 
 /**
@@ -44,19 +62,7 @@ export function parseLicense(raw: unknown): License | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const item = raw as Record<string, unknown>;
   const state = STATES.find((known) => known === item.state);
-  if (state === undefined) return null;
-  return {
-    state,
-    holder: text(item.holder),
-    tier: tierOf(item.tier),
-    maxAccounts: accountsOf(item.maxAccounts),
-    keyId: text(item.keyId),
-    expiresAt: text(item.expiresAt),
-    trialEndsAt: text(item.trialEndsAt),
-    graceEndsAt: text(item.graceEndsAt),
-    instanceId: text(item.instanceId),
-    keySource: text(item.keySource),
-  };
+  return state === undefined ? null : { state, ...details(item) };
 }
 
 /**
@@ -71,61 +77,90 @@ export function formatDate(iso: string | undefined): string | undefined {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-/** Label of a plan (the key's tier). */
-export function planLabel(tier: License['tier']): string | undefined {
-  if (tier === 'free') return 'Free';
-  if (tier === 'evaluation') return 'Evaluation';
-  return tier === 'paid' ? 'Paid' : undefined;
-}
-
 /** The text of the status badge; the words carry the meaning, colour does not. */
-export function badgeLabel(license: License): string {
-  switch (license.state) {
-    case 'trial':
-    case 'unregistered':
-      return 'Not registered';
-    case 'valid':
-      return license.tier === 'evaluation' ? 'Valid, evaluation' : 'Valid';
-    case 'grace':
-      return 'Expired, grace period';
-    case 'expired':
-      return 'Expired';
-    default:
-      return 'Not valid';
-  }
-}
-
-/** True when a key that is valid has more than 30 days left; false when that is not known. */
-function farFromExpiry(license: License, now: number): boolean {
-  if (license.state !== 'valid' || license.expiresAt === undefined) return false;
-  const ends = new Date(license.expiresAt).getTime();
-  return !Number.isNaN(ends) && (ends - now) / MS_PER_DAY > RENEW_WINDOW_DAYS;
+export function badgeLabel(state: LicenseState): string {
+  const labels: Record<LicenseState, string> = {
+    unregistered: 'Not registered',
+    active: 'Active',
+    expired: 'Expired',
+    revoked: 'Revoked',
+    invalid: 'Not valid',
+  };
+  return labels[state];
 }
 
 /**
- * Whether the page offers the Get or renew section: every state except a valid key with more than
- * 30 days left.
+ * Why an `active` lease is not the key in use's own: the server's rejection `reason`, or a key that
+ * differs from the one the lease was issued for (`no_key`: removed; `malformed_key`; `not_accepted`:
+ * a new key the license server has not answered for yet).
+ */
+export type KeyProblem = LicenseInvalidReason | 'no_key' | 'not_accepted';
+
+/**
+ * The problem with the key in use while the lease of an earlier key still counts.
  * @param license - the license.
- * @param now - the time in epoch milliseconds.
+ * @returns the problem, or undefined when the lease is the key in use's own (or not active).
  */
-export function offersKeySection(license: License, now: number): boolean {
-  return !farFromExpiry(license, now);
+export function keyProblem(license: License): KeyProblem | undefined {
+  if (license.state !== 'active') return undefined;
+  if (license.reason !== undefined) return license.reason;
+  if (license.leaseKeyId === undefined || license.keyId === license.leaseKeyId) return undefined;
+  if (license.keyId !== undefined) return 'not_accepted';
+  return license.keySource === 'none' ? 'no_key' : 'malformed_key';
 }
 
-/** What the call to action says: register a server that has no key, renew one that had. */
-export function actionLabel(state: LicenseState): string {
-  const first = state === 'trial' || state === 'unregistered' || state === 'invalid';
-  return first ? 'Register this server' : 'Renew license';
+/** Whether the key in use is a new one, not the one the lease was issued for. */
+export function isNewKey(license: License): boolean {
+  return license.leaseKeyId !== undefined && license.keyId !== license.leaseKeyId;
+}
+
+/** What is wrong with a rejected or unusable key, as the end of "The key …". */
+export const KEY_REASON_PHRASE: Readonly<Record<LicenseInvalidReason, string>> = {
+  malformed_key: "isn't a Magnet license key",
+  unknown_key: "isn't known to the license server",
+  bound_elsewhere: 'is in use by another server',
+  clock_rollback: "can't be checked because this server's clock is behind",
+};
+
+/** "The previous lease counts only until 3 Dec 2026." */
+export function previousLeaseText(expiresAt: string | undefined): string {
+  return `The previous lease counts only until ${formatDate(expiresAt) ?? 'it expires'}.`;
 }
 
 /**
- * The registration link: an email to the owner that carries the instance ID and nothing else.
- * @param instanceId - this server's random ID, if the server gave one.
+ * Whether the page offers the Get or renew section: every state except an `active` lease of the
+ * key in use, which renews by itself.
+ * @param license - the license.
  */
-export function registrationHref(instanceId: string | undefined): string {
-  const subject = encodeURIComponent('Register my Magnet server');
-  const body = encodeURIComponent(instanceId === undefined ? '' : `Instance ID: ${instanceId}\n`);
-  return `mailto:${REGISTRATION_EMAIL}?subject=${subject}&body=${body}`;
+export function offersKeySection(license: License): boolean {
+  return license.state !== 'active' || keyProblem(license) !== undefined;
+}
+
+/** What the register link says for a state. */
+export function actionLabel(state: LicenseState): string {
+  if (state === 'revoked') return 'Make a new key';
+  return state === 'expired' ? 'Renew license' : 'Register this server';
+}
+
+/**
+ * The register page of the license server. The address comes from the server's environment, so
+ * only an http(s) one becomes a link.
+ * @param serverUrl - the license server's base URL, if one is set.
+ * @returns the link, or undefined.
+ */
+export function registerHref(serverUrl: string | undefined): string | undefined {
+  if (serverUrl === undefined || !/^https?:\/\//i.test(serverUrl)) return undefined;
+  return `${serverUrl.replace(/\/+$/, '')}/register`;
+}
+
+/**
+ * Whether the server has a key and a license server but its last lease request failed, so it is
+ * still `unregistered`.
+ * @param license - the license, or null.
+ */
+export function awaitsLease(license: License | null): boolean {
+  if (license?.state !== 'unregistered' || license.lastRenewalOk !== false) return false;
+  return license.keySource !== 'none' && license.licenseServerUrl !== undefined;
 }
 
 /** Where the key in use comes from, as far as the page can act on it. */
@@ -143,15 +178,16 @@ export function keyOrigin(license: License): KeyOrigin {
     : 'unknown';
 }
 
+const KEY_NOT_ONE =
+  'That is not a Magnet license key. Copy the whole key from the license server and paste it again.';
+const KEY_TOO_LONG =
+  'That is too long to be a license key. Paste only the key from the license server.';
 const KEY_ERRORS: Readonly<Record<string, string>> = {
   key_empty: 'Paste your license key first.',
-  key_too_large: 'That is too long to be a license key. Paste only the key from the email.',
-  payload_too_large: 'That is too long to be a license key. Paste only the key from the email.',
-  key_invalid:
-    'This key is not valid. Check that you copied all of it. If it still fails, ask for a new key.',
-  key_revoked: 'This key has been withdrawn. Ask for a new one.',
-  invalid_body:
-    'This key is not valid. Check that you copied all of it. If it still fails, ask for a new key.',
+  key_too_large: KEY_TOO_LONG,
+  payload_too_large: KEY_TOO_LONG,
+  key_malformed: KEY_NOT_ONE,
+  invalid_body: KEY_NOT_ONE,
   key_from_environment: "This server's key is set in its deploy settings. Reload this page.",
 };
 const KEY_FORBIDDEN = 'Only administrators can save a license key.';

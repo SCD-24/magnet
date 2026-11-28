@@ -69,6 +69,7 @@ services:
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
       MAGNET_LICENSE_KEY: '${MAGNET_LICENSE_KEY:-}'
+      MAGNET_LICENSE_SERVER_URL: '${MAGNET_LICENSE_SERVER_URL:-}'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
       NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'

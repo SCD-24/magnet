@@ -39,6 +39,9 @@ message EnsureUserRequest {
   string email = 4;
   bool email_verified = 5;
   string name = 6;
+  // Account cap from the verified signed lease (Platform API, never a stored column); an admin
+  // sign-in is auto-approved only while the approved count is below it. Below 1 counts as 1.
+  int32 cap = 7;
 }
 
 // EnsureUserResponse describes the user.
@@ -170,6 +173,9 @@ message DecideAccountRequest {
   bool approve = 3;
   string actor_email = 4;
   bool actor_email_verified = 5;
+  // Account cap from the verified signed lease (Platform API, never a stored column); approving
+  // at the cap is ResourceExhausted. Below 1 counts as 1.
+  int32 cap = 6;
 }
 
 // DecideAccountResponse is empty.

@@ -335,5 +335,6 @@ A flag on a connection: the user signed in with write scopes. Without it the OAu
 - **Platform API** (`platform-api`) - backend component. Authenticated read/write API for the web and mobile apps (deployment unit: own TypeScript service). It serves the task board, memory (via the Memory & Context Engine, the only memory writer), agent CRUD and deploys (via Agent Registry), tool, MCP and policy-rule registration (via the Agent & Tool Registry and Policy Guard), approval decisions (forwarded to Policy Guard, which alone writes approvals; high-risk decisions need step-up auth), presigned artifact URLs, and the VM take-over stream proxy. It also serves the user's connections to outside apps (pasted-key connections, listed connectors with OAuth sign-in and a write switch, custom MCP connectors with preview and review by hash, per-tool change review, per-agent connection grants), the brain pages (lessons, groups, modes, thresholds, stats; proxied to the Memory & Context Engine), a thumbs up or down on a finished task (task.feedback), skills (version history and rollback, reach, proposals the user accepts, rejects or widens) and secrets, including deleting a revoked secret's record to free its name. Every query is scoped to the caller's user_id.
 <!-- generated:end comp:platform-api -->
 
-
-
+<!-- generated:start comp:license-server -->
+- **License Server** (`license-server`) - custom component.
+<!-- generated:end comp:license-server -->

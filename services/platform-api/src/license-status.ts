@@ -1,6 +1,22 @@
-import { computeLicenseStatus, normalizeLicenseKey, verifyLicenseKey } from '@magnet/service-kit';
-import type { LicenseKeyResult, LicenseStatus, Logger } from '@magnet/service-kit';
+import {
+  checkLeaseTime,
+  computeKeyId,
+  computeLicenseStatus,
+  normalizeLicenseKey,
+} from '@magnet/service-kit';
+import type {
+  LeaseReason,
+  LicenseStatus,
+  LicenseStatusInput,
+  Logger,
+  NormalizedLicenseKey,
+  VerifyLeaseOptions,
+} from '@magnet/service-kit';
 import type pg from 'pg';
+import { heldLeaseClaims } from './held-lease.js';
+import { LEASES_PATH, leaseEndpointOf } from './lease-client.js';
+import { asLicenseRole, readLeaseState } from './lease-store.js';
+import type { LeaseRow } from './lease-store.js';
 
 /**
  * Where the key in use comes from. `environment`: MAGNET_LICENSE_KEY is set (it always wins).
@@ -14,30 +30,47 @@ export interface LicenseDeps {
   pool: pg.Pool;
   /** MAGNET_LICENSE_KEY as configured; unset or empty means no key. Never logged or returned. */
   licenseKey?: string | undefined;
+  /** MAGNET_LICENSE_SERVER_URL as configured; unset means no license server (cap 1). */
+  licenseServerUrl?: string | undefined;
+  /** `NODE_ENV`; defaults to `process.env.NODE_ENV` (https only in production). */
+  nodeEnv?: string | undefined;
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
   now?: (() => number) | undefined;
   logger?: Logger | undefined;
   /**
-   * Test seam: the key verifier. Production never sets it, so `verifyLicenseKey` with the embedded
-   * public keys is the only verifier there (#1046 I1: no public key from a request, env or config).
+   * Test-only override of the compiled-in lease public keys. Production never sets it (#1046 I1:
+   * no public key from a request, env or config).
    */
-  licenseVerifier?: ((raw: unknown) => Promise<LicenseKeyResult>) | undefined;
+  licensePublicKeys?: VerifyLeaseOptions['publicKeys'];
 }
 
 /** `license` in the GET /v1/me body for an administrator. Dates are ISO 8601 UTC. */
 export interface AdminLicense {
   state: LicenseStatus['state'];
-  /** Present for `valid`, `grace` and `expired`. */
-  holder?: string;
-  tier?: 'free' | 'evaluation' | 'paid';
-  /** Account band from the key; null means none. Not enforced. */
-  maxAccounts?: number | null;
+  /**
+   * Present for `invalid`; also for `active` when the key in use was rejected (`unknown_key`,
+   * `bound_elsewhere`) or is `malformed_key` while an earlier lease still counts.
+   */
+  reason?: NonNullable<LicenseStatus['reason']>;
+  /** Tier of the verified lease; present for `active` and `expired`. */
+  tier?: string;
+  /** The effective verified account cap: the lease's max_accounts while `active`, else 1. */
+  maxAccounts: number;
+  /** key_id of the key in use; present when a well-formed key is set. */
   keyId?: string;
+  /** key_id the shown lease was issued for; differs from `keyId` after a key change. */
+  leaseKeyId?: string;
+  /** expires_at of the verified lease; present for `active` and `expired`. */
   expiresAt?: string;
-  /** Present for `trial`. */
-  trialEndsAt?: string;
-  /** Present for `grace`. */
-  graceEndsAt?: string;
+  /**
+   * Whether the last lease request succeeded; null before the first one, and while the key in use
+   * is missing or malformed (no request can be made with it, so no renewal is reported).
+   */
+  lastRenewalOk: boolean | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  /** The license server's base URL as used, or null when none is configured (or it is unusable). */
+  licenseServerUrl: string | null;
   /** Random id of this server, for the registration link. */
   instanceId: string;
   keySource: LicenseKeySource;
@@ -48,78 +81,142 @@ export interface MemberLicense {
   state: LicenseStatus['state'];
 }
 
+/** Everything the license state is computed from, read in one go. */
+export interface LicenseContext {
+  key: NormalizedLicenseKey;
+  keySource: LicenseKeySource;
+  instanceId: string;
+  firstStartedAt: Date;
+  /** The lease row, or undefined before the first request. */
+  row: LeaseRow | undefined;
+  /** The lease endpoint, or undefined when no usable MAGNET_LICENSE_SERVER_URL is set. */
+  endpoint: URL | undefined;
+}
+
 const SELECT_INSTANCE_SQL = 'SELECT instance_id, first_started_at FROM runtime.instance';
-/** Only platform_api_license can read or write runtime.instance_license (migration 0246). */
-const LICENSE_ROLE_SQL = 'SET LOCAL ROLE platform_api_license';
-const SELECT_KEY_SQL = 'SELECT license_key FROM runtime.instance_license';
 const UPSERT_KEY_SQL = `INSERT INTO runtime.instance_license (singleton, license_key, key_id, set_by)
   VALUES (true, $1, $2, $3)
   ON CONFLICT (singleton) DO UPDATE
   SET license_key = EXCLUDED.license_key, key_id = EXCLUDED.key_id,
       set_by = EXCLUDED.set_by, set_at = now()`;
 const MS_PER_SECOND = 1000;
+/** The cap without a valid lease. */
+export const UNLICENSED_ACCOUNT_CAP = 1;
+const REJECTIONS: readonly string[] = ['unknown_key', 'bound_elsewhere'];
 
 /**
- * Whether MAGNET_LICENSE_KEY counts as set: not empty after {@link normalizeLicenseKey}. The one
- * test behind the key `readLicense` uses, `keySource` and the 409 of PUT /v1/admin/license, so the
- * three cannot disagree.
+ * Whether MAGNET_LICENSE_KEY counts as set: not empty after whitespace is removed. The one test
+ * behind the key in use, `keySource` and the 409 of PUT /v1/admin/license, so they cannot disagree.
  * @param licenseKey - MAGNET_LICENSE_KEY as configured.
  */
 export function isEnvironmentKeySet(licenseKey: string | undefined): boolean {
-  return typeof licenseKey === 'string' && normalizeLicenseKey(licenseKey) !== '';
+  const key = normalizeLicenseKey(licenseKey);
+  return key.ok || key.reason !== 'empty';
 }
 
 /**
- * Run `fn` in a transaction as platform_api_license. It never gets the key of a request, only
- * what the verifier returned, and the transaction is rolled back on any error.
- */
-async function asLicenseRole<T>(
-  pool: pg.Pool,
-  fn: (client: pg.PoolClient) => Promise<T>,
-): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query(LICENSE_ROLE_SQL);
-    const result = await fn(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
-}
-
-/** The key an administrator saved in Settings, or undefined when there is none. */
-async function readStoredKey(pool: pg.Pool): Promise<string | undefined> {
-  const { rows } = await asLicenseRole(pool, (client) =>
-    client.query<{ license_key: string }>(SELECT_KEY_SQL),
-  );
-  return rows[0]?.license_key;
-}
-
-/**
- * Save the key an administrator pasted: one row, last write wins. Call it only with a key that
- * `verifyLicenseKey` accepted, and take `keyId` from its claims, never from the request.
+ * Save the key an administrator pasted: one row, last write wins. `key` is the normalised key;
+ * its key_id is computed here, never taken from the request.
  * @param pool - pool of platform-api.
  * @param key - the normalised key.
- * @param keyId - `key_id` of the verified claims.
  * @param userId - the administrator who saved it.
  */
-export async function saveLicenseKey(
-  pool: pg.Pool,
-  key: string,
-  keyId: string,
-  userId: string,
-): Promise<void> {
-  await asLicenseRole(pool, (client) => client.query(UPSERT_KEY_SQL, [key, keyId, userId]));
+export async function saveLicenseKey(pool: pg.Pool, key: string, userId: string): Promise<void> {
+  await asLicenseRole(pool, (c) => c.query(UPSERT_KEY_SQL, [key, computeKeyId(key), userId]));
+}
+
+/** Epoch milliseconds now. */
+const nowMs = (deps: LicenseDeps): number => (deps.now ?? Date.now)();
+
+/**
+ * Read the key in use, the instance row and the lease row. Throws on a database error.
+ * @param deps - pool, key, URL and clock.
+ */
+export async function readLicenseContext(deps: LicenseDeps): Promise<LicenseContext> {
+  const { rows } = await deps.pool.query<{ instance_id: string; first_started_at: Date }>(
+    SELECT_INSTANCE_SQL,
+  );
+  const instance = rows[0];
+  if (instance === undefined) throw new Error('runtime.instance has no row');
+  const fromEnvironment = isEnvironmentKeySet(deps.licenseKey);
+  const { savedKey, row } = await readLeaseState(deps.pool, !fromEnvironment);
+  const keySource: LicenseKeySource = fromEnvironment
+    ? 'environment'
+    : savedKey === undefined
+      ? 'none'
+      : 'settings';
+  return {
+    key: normalizeLicenseKey(fromEnvironment ? deps.licenseKey : savedKey),
+    keySource,
+    instanceId: instance.instance_id,
+    firstStartedAt: instance.first_started_at,
+    row,
+    endpoint: leaseEndpointOf(deps.licenseServerUrl, deps.nodeEnv ?? process.env.NODE_ENV),
+  };
+}
+
+/** The stored last_server_time in epoch seconds, or null. */
+export function lastServerSeconds(row: LeaseRow | undefined): number | null {
+  const at = row?.lastServerTime;
+  return at ? Math.floor(at.getTime() / MS_PER_SECOND) : null;
+}
+
+/** The verified rejection recorded for this key, if any. */
+function rejectionOf(row: LeaseRow | undefined, keyId: string): LeaseReason | null {
+  if (row === undefined) return null;
+  if (row.status === 'revoked') return row.keyId === keyId ? 'revoked' : null;
+  return row.lastErrorKeyId === keyId &&
+    row.lastError !== null &&
+    REJECTIONS.includes(row.lastError)
+    ? (row.lastError as LeaseReason)
+    : null;
 }
 
 /**
- * An epoch-seconds value as ISO 8601 UTC. A value `Date` cannot represent gives undefined, so a
- * odd signed value never makes GET /v1/me throw.
+ * The status with an earlier lease that still counts while the key in use has a problem (a new
+ * key rejected, a malformed key, no key): `active` with that lease, the problem as `reason`.
+ */
+function withCountingLease(status: LicenseStatus, input: LicenseStatusInput): LicenseStatus {
+  const { lease, rejection } = input;
+  if (lease === null) return status;
+  if (checkLeaseTime(lease, input.nowSeconds, input.lastServerTimeSeconds) !== 'valid') {
+    return status;
+  }
+  if (status.state === 'active') {
+    // computeLicenseStatus answers `revoked` before `active`, so only a rejection is left here.
+    return rejection && rejection !== 'revoked' ? { ...status, reason: rejection } : status;
+  }
+  if (status.state === 'invalid' && status.reason === 'malformed_key') {
+    return { state: 'active', lease, reason: 'malformed_key' };
+  }
+  return status.state === 'unregistered' ? { state: 'active', lease } : status;
+}
+
+/**
+ * The license state from the stored, verified token, whichever key it was issued for (the same
+ * lease the cap counts, held-lease.ts). With no usable license server URL the state is
+ * `unregistered`. Never reads a decoded column.
+ * @param ctx - from {@link readLicenseContext}.
+ * @param deps - clock and the test-only key map.
+ */
+export async function licenseStatusOf(
+  ctx: LicenseContext,
+  deps: LicenseDeps,
+): Promise<LicenseStatus> {
+  if (ctx.endpoint === undefined) return { state: 'unregistered' };
+  const options = { publicKeys: deps.licensePublicKeys };
+  const input: LicenseStatusInput = {
+    key: ctx.key,
+    lease: await heldLeaseClaims(ctx.row?.responseJws, ctx.instanceId, options),
+    rejection: ctx.key.ok ? rejectionOf(ctx.row, ctx.key.keyId) : null,
+    nowSeconds: Math.floor(nowMs(deps) / MS_PER_SECOND),
+    lastServerTimeSeconds: lastServerSeconds(ctx.row),
+  };
+  return withCountingLease(computeLicenseStatus(input), input);
+}
+
+/**
+ * An epoch-seconds value as ISO 8601 UTC, or undefined when `Date` cannot represent it.
  * @param seconds - epoch seconds.
  */
 function isoOf(seconds: number): string | undefined {
@@ -127,53 +224,41 @@ function isoOf(seconds: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-/** The fields of {@link AdminLicense} that come from the status, without the missing ones. */
-function statusFields(status: LicenseStatus): Omit<AdminLicense, 'instanceId' | 'keySource'> {
-  const { claims } = status;
-  const dates = {
-    expiresAt: claims && isoOf(claims.expiresAt),
-    trialEndsAt: status.trialEndsAt === undefined ? undefined : isoOf(status.trialEndsAt),
-    graceEndsAt: status.graceEndsAt === undefined ? undefined : isoOf(status.graceEndsAt),
-  };
+/** The fields that come from the status, without the missing ones. */
+function statusFields(
+  status: LicenseStatus,
+): Pick<AdminLicense, 'state' | 'reason' | 'leaseKeyId' | 'tier' | 'expiresAt' | 'maxAccounts'> {
+  const { lease } = status;
   const present = Object.entries({
-    holder: claims?.holder,
-    tier: claims?.tier,
-    maxAccounts: claims?.maxAccounts,
-    keyId: claims?.keyId,
-    ...dates,
+    reason: status.reason,
+    leaseKeyId: lease?.keyId,
+    tier: lease?.tier,
+    expiresAt: lease && isoOf(lease.expiresAt),
   }).filter(([, value]) => value !== undefined);
-  return { state: status.state, ...Object.fromEntries(present) };
+  const maxAccounts =
+    status.state === 'active' && lease ? lease.maxAccounts : UNLICENSED_ACCOUNT_CAP;
+  return { state: status.state, maxAccounts, ...Object.fromEntries(present) };
+}
+
+/** The administrator's license object. */
+function adminLicense(ctx: LicenseContext, status: LicenseStatus): AdminLicense {
+  const row = ctx.row;
+  return {
+    ...statusFields(status),
+    ...(ctx.key.ok ? { keyId: ctx.key.keyId } : {}),
+    lastRenewalOk: ctx.key.ok ? (row?.lastRenewalOk ?? null) : null,
+    lastAttemptAt: row?.lastAttemptAt?.toISOString() ?? null,
+    lastSuccessAt: row?.lastSuccessAt?.toISOString() ?? null,
+    licenseServerUrl: ctx.endpoint ? ctx.endpoint.href.slice(0, -LEASES_PATH.length) : null,
+    instanceId: ctx.instanceId,
+    keySource: ctx.keySource,
+  };
 }
 
 /**
- * The status of the key in use and where it came from. The environment key wins when it is set;
- * the stored key is not even read then.
- * @param deps - pool, environment key, clock and the test seam.
- * @param firstStartedAt - `first_started_at` of runtime.instance.
- */
-async function currentStatus(
-  deps: LicenseDeps,
-  firstStartedAt: Date,
-): Promise<{ status: LicenseStatus; keySource: LicenseKeySource }> {
-  const nowSeconds = Math.floor((deps.now?.() ?? Date.now()) / MS_PER_SECOND);
-  const startedSeconds = Math.floor(firstStartedAt.getTime() / MS_PER_SECOND);
-  const fromEnvironment = isEnvironmentKeySet(deps.licenseKey);
-  const stored = fromEnvironment ? undefined : await readStoredKey(deps.pool);
-  const keySource: LicenseKeySource = fromEnvironment
-    ? 'environment'
-    : stored === undefined
-      ? 'none'
-      : 'settings';
-  const verify = deps.licenseVerifier ?? verifyLicenseKey;
-  const result = await verify(fromEnvironment ? deps.licenseKey : stored);
-  return { status: computeLicenseStatus(result, nowSeconds, startedSeconds), keySource };
-}
-
-/**
- * The key status and the instance row for the usage report loop, read again on every attempt (a key
- * can expire or be revoked during the day). It never throws: a failed read answers undefined and
- * logs only the Postgres error code.
- * @param deps - pool, environment key and clock.
+ * The key status and the instance row for the usage report loop, read again on every attempt. It
+ * never throws: a failed read answers undefined and logs only the Postgres error code.
+ * @param deps - pool, key, URL and clock.
  */
 export async function readLicenseForReport(
   deps: LicenseDeps,
@@ -181,16 +266,9 @@ export async function readLicenseForReport(
   { status: LicenseStatus; instance: { instanceId: string; firstStartedAt: Date } } | undefined
 > {
   try {
-    const { rows } = await deps.pool.query<{ instance_id: string; first_started_at: Date }>(
-      SELECT_INSTANCE_SQL,
-    );
-    const row = rows[0];
-    if (row === undefined) throw new Error('runtime.instance has no row');
-    const { status } = await currentStatus(deps, row.first_started_at);
-    return {
-      status,
-      instance: { instanceId: row.instance_id, firstStartedAt: row.first_started_at },
-    };
+    const ctx = await readLicenseContext(deps);
+    const status = await licenseStatusOf(ctx, deps);
+    return { status, instance: { instanceId: ctx.instanceId, firstStartedAt: ctx.firstStartedAt } };
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
     deps.logger?.warn(
@@ -202,36 +280,29 @@ export async function readLicenseForReport(
 }
 
 /**
- * The license for GET /v1/me: the key checked offline, the clock and the first start stored in
- * `runtime.instance` (migration 0245). The key is MAGNET_LICENSE_KEY when that is set, otherwise
- * the one an administrator saved in Settings (`runtime.instance_license`, migration 0246); it is
- * never returned or logged. It never throws: a failed read answers undefined and the
- * caller leaves `license` out, so the web app shows "this server does not report license status"
- * and nothing else breaks. Administrators get the details and the instance id; everyone else gets
- * the state only.
- * @param deps - pool, key and clock.
+ * The license for GET /v1/me, from the stored lease token verified on every read
+ * (`runtime.instance_lease`, migration 0249) and the key in use: MAGNET_LICENSE_KEY when set,
+ * otherwise the one an administrator saved (`runtime.instance_license`, 0246); the key is never
+ * returned or logged. It never throws: a failed read answers undefined and the caller leaves
+ * `license` out. Administrators get the details; everyone else gets the state only.
+ * @param deps - pool, key, URL and clock.
  * @param isAdmin - whether the caller is an administrator.
- * @returns the license object, or undefined when the instance row could not be read.
+ * @returns the license object, or undefined when it could not be read.
  */
 export async function readLicense(
   deps: LicenseDeps,
   isAdmin: boolean,
 ): Promise<AdminLicense | MemberLicense | undefined> {
   try {
-    const { rows } = await deps.pool.query<{ instance_id: string; first_started_at: Date }>(
-      SELECT_INSTANCE_SQL,
-    );
-    const row = rows[0];
-    if (row === undefined) throw new Error('runtime.instance has no row');
-    const { status, keySource } = await currentStatus(deps, row.first_started_at);
-    if (!isAdmin) return { state: status.state };
-    return {
-      ...statusFields(status),
-      instanceId: row.instance_id,
-      keySource,
-    };
+    const ctx = await readLicenseContext(deps);
+    const status = await licenseStatusOf(ctx, deps);
+    return isAdmin ? adminLicense(ctx, status) : { state: status.state };
   } catch (err) {
-    deps.logger?.warn({ err }, 'license status unavailable; GET /v1/me omits license');
+    const code = (err as { code?: unknown } | null)?.code;
+    deps.logger?.warn(
+      { event: 'license.status_unreadable', ...(typeof code === 'string' ? { code } : {}) },
+      'license status unavailable; GET /v1/me omits license',
+    );
     return undefined;
   }
 }

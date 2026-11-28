@@ -24,6 +24,8 @@ afterAll(async () => {
 });
 
 const rnd = (): string => Math.random().toString(36).slice(2);
+/** A cap above any approved count in the shared test database. */
+const NO_CAP = 1_000_000;
 
 describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
   const subject = `sub-${Math.random().toString(36).slice(2)}`;
@@ -49,7 +51,7 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       if (original === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
       else process.env.MAGNET_ADMIN_EMAILS = original;
     });
-    const signUp = (email: string, emailVerified: boolean, name = 'N') =>
+    const signUp = (email: string, emailVerified: boolean, name = 'N', cap = NO_CAP) =>
       client.ensureUser({
         issuer,
         subject: `s-${rnd()}`,
@@ -57,6 +59,7 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
         email,
         emailVerified,
         name,
+        cap,
       });
 
     const codeOf = async (p: Promise<unknown>): Promise<Code> =>
@@ -72,8 +75,12 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       approve: boolean,
       actorEmail: string,
       actorEmailVerified = true,
+      cap = NO_CAP,
     ) =>
-      client.decideAccount({ actorUserId, targetUserId, approve, actorEmail, actorEmailVerified });
+      client.decideAccount({
+        ...{ actorUserId, targetUserId, approve },
+        ...{ actorEmail, actorEmailVerified, cap },
+      });
 
     it('a verified admin email in any case approves a new user; stored data does not depend on the env', async () => {
       const email = `adm-${rnd()}@Example.com`;
@@ -211,6 +218,31 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       expect(await codeOf(decide(actor.userId, actor.userId, true, adminEmail))).toBe(
         Code.InvalidArgument,
       );
+    });
+
+    it('the cap reaches the database: at cap 1 (or 0) approving is ResourceExhausted and an admin sign-in is pending', async () => {
+      const adminEmail = `root-${rnd()}@example.com`;
+      const lateAdmin = `late-${rnd()}@example.com`;
+      process.env.MAGNET_ADMIN_EMAILS = `${adminEmail},${lateAdmin}`;
+      // At least one approved account exists from here on, so cap 1 is reached.
+      const actor = await signUp(adminEmail, true);
+      expect(actor.status).toBe('approved');
+      const t = await signUp(`t-${rnd()}@example.com`, true);
+      for (const cap of [1, 0]) {
+        const err = ConnectError.from(
+          await decide(actor.userId, t.userId, true, adminEmail, true, cap).catch(
+            (e: unknown) => e,
+          ),
+        );
+        expect(err).toMatchObject({
+          code: Code.ResourceExhausted,
+          rawMessage: 'account_cap_reached',
+        });
+      }
+      expect((await client.getAccountStatus({ userId: t.userId })).status).toBe('pending');
+      await decide(actor.userId, t.userId, true, adminEmail);
+      expect((await client.getAccountStatus({ userId: t.userId })).status).toBe('approved');
+      expect((await signUp(lateAdmin, true, 'N', 1)).status).toBe('pending');
     });
 
     it('lists rejected accounts separately from pending ones', async () => {

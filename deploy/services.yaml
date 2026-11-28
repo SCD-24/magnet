@@ -112,6 +112,9 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
       MAGNET_ADMIN_EMAILS: ''
+      # Optional license server base URL (#977); leases are requested from {url}/v1/leases. Empty =>
+      # no request, state unregistered, account cap 1. https:// only when NODE_ENV is production.
+      MAGNET_LICENSE_SERVER_URL: ''
       # Fail-safe spend limits (micro-dollars, UTC day / month) for an agent with no saved budget row
       # and no user default; same values as agent-worker. 0 = no default for that period.
       AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
@@ -126,9 +129,9 @@ services:
       SHARED_FILES_S3_SECRET_KEY:
         path: magnet/platform-api/s3
         key: secret_key
-      # Optional license key (#977), a signed token checked offline; shown by GET /v1/me. Not set =
-      # no key (trial for 30 days from the first start, then unregistered). A bad key is never a
-      # startup error. Helm reads it from Vault, never from a plain env value; `optional` keeps
+      # Optional license key (#977), an opaque mlk_ key sent with each lease request to
+      # MAGNET_LICENSE_SERVER_URL; the state is shown by GET /v1/me. Not set = no key (unregistered,
+      # account cap 1). A bad key is never a startup error. Helm reads it from Vault, never from a plain env value; `optional` keeps
       # the stack starting without a Vault entry (Compose: MAGNET_LICENSE_KEY in .env).
       MAGNET_LICENSE_KEY:
         path: magnet/platform-api/license
@@ -201,6 +204,7 @@ services:
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         MAGNET_LICENSE_KEY: '${MAGNET_LICENSE_KEY:-}'
+        MAGNET_LICENSE_SERVER_URL: '${MAGNET_LICENSE_SERVER_URL:-}'
         # Shared folder: platform-api's own MinIO user (not root); the minio-init one-shot creates
         # the magnet-shared bucket and the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api

@@ -9,12 +9,12 @@ export const USER_CACHE_TTL_MS = 30_000;
 /** Most identities held at once; the oldest entry is evicted first. */
 export const USER_CACHE_MAX_ENTRIES = 1000;
 /**
- * The only status that is cached. No transition leaves `approved` (decide_account allows
- * pending to approved or rejected and rejected to approved), so a cached status is never stale;
- * pending and rejected callers reach EnsureUser on every request and see an approval at once.
- * Invariant: nothing moves a user out of `approved` (db/migrations/0136_account_approval.sql,
- * decide_account). A change that adds such a transition (suspend, ban, delete) must invalidate
- * the user's entry or bypass this cache.
+ * The only status that is cached, so pending, rejected and suspended callers reach EnsureUser on
+ * every request and see an approval at once. One transition leaves `approved`: the account cap
+ * suspends accounts (registry.apply_account_cap, db/migrations/0250_account_cap.sql). The process
+ * that applies it calls {@link UserCache.clear}; any other replica may serve its cached
+ * `approved` answer for up to {@link USER_CACHE_TTL_MS}. A change that adds another such
+ * transition (ban, delete) must invalidate the user's entry or bypass this cache.
  */
 const CACHED_STATUS = 'approved';
 
@@ -32,6 +32,10 @@ export interface UserCache {
    * @param userId - the user whose default agent may have changed.
    */
   invalidateUser(userId: string): void;
+  /**
+   * Drop every entry and every call in flight; call it after accounts were suspended.
+   */
+  clear(): void;
 }
 
 /** Options of {@link createUserCache}; the defaults are the named constants and Date.now. */
@@ -78,6 +82,15 @@ class MemoryUserCache implements UserCache {
     for (const [key, entry] of this.entries) {
       if (entry.user.userId === userId) this.entries.delete(key);
     }
+    this.dropInflight();
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.dropInflight();
+  }
+
+  private dropInflight(): void {
     this.inflight.clear();
     this.generation += 1;
   }

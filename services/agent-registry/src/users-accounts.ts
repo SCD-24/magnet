@@ -5,6 +5,8 @@ import { ulid } from 'ulid';
 
 const FALLBACK_USERNAME = 'user';
 const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+/** SQLSTATE decide_account raises when approving at the account cap (0250_account_cap.sql). */
+const ACCOUNT_CAP_REACHED = 'MA001';
 
 interface EnsureRow {
   id: string;
@@ -21,6 +23,8 @@ interface EnsureReq {
   email: string;
   emailVerified: boolean;
   name: string;
+  /** Verified lease cap from Platform API; passed to the database as given (it reads < 1 as 1). */
+  cap: number;
 }
 
 interface EnsureResult {
@@ -110,6 +114,7 @@ export function toEnsureParams(req: EnsureReq): unknown[] {
     req.emailVerified,
     req.name === '' ? null : req.name,
     isAdminActor(email, req.emailVerified),
+    req.cap,
   ];
 }
 
@@ -139,7 +144,7 @@ export function makeEnsureUser(pool: pg.Pool): (req: EnsureReq) => Promise<Ensur
     requireIdentity(req);
     const res = await pool.query<EnsureRow>(
       `SELECT id, username, default_agent_id, created, status
-       FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)`,
+       FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       toEnsureParams(req),
     );
     return toEnsureResult(res.rows[0]);
@@ -252,6 +257,10 @@ export function makeListPendingAccounts(pool: pg.Pool) {
  * @returns never; always throws.
  */
 export function translateDecideError(err: unknown): never {
+  // Matched on the SQLSTATE, never the message text; distinct from 'invalid account decision'.
+  if ((err as { code?: unknown } | null)?.code === ACCOUNT_CAP_REACHED) {
+    throw new ConnectError('account_cap_reached', Code.ResourceExhausted);
+  }
   if (err instanceof Error && /not found/.test(err.message)) {
     throw new ConnectError('account not found', Code.NotFound);
   }
@@ -290,13 +299,15 @@ export function makeDecideAccount(pool: pg.Pool) {
     actorEmail: string;
     actorEmailVerified: boolean;
     approve: boolean;
+    cap: number;
   }) => {
     requireDecideRequest(req);
     try {
-      await pool.query('SELECT registry.decide_account($1, $2, $3)', [
+      await pool.query('SELECT registry.decide_account($1, $2, $3, $4)', [
         req.actorUserId,
         req.targetUserId,
         req.approve ? 'approved' : 'rejected',
+        req.cap,
       ]);
     } catch (err) {
       translateDecideError(err);

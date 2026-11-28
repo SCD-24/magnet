@@ -13,6 +13,11 @@ const CASES = [
     'Access denied',
     'Your sign-up was not approved, so you cannot use this app.',
   ],
+  [
+    'account_suspended',
+    'Account suspended',
+    'Your account is suspended because this server is over its account limit. Your data is kept. An administrator can restore your access by renewing the license.',
+  ],
 ] as const;
 
 describe('App account status screens', () => {

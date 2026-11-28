@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import { isSystemUserId } from '@magnet/db';
-import { AuthError, isAdminEmail } from '@magnet/service-kit';
+import { AuthError } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import { assertAccountApproved } from './account-gate.js';
 import type { Verifier } from './routes.js';
@@ -40,7 +40,7 @@ export async function authenticate(deps: AuthDeps, req: IncomingMessage): Promis
   const id = await deps.verifier.verify(req.headers.authorization);
   const load = (): Promise<EnsuredUser> => ensureUserRequest(deps.userDirectory, id);
   const user = await (deps.userCache?.get(identityKey(id.issuer, id.subject), load) ?? load());
-  assertAccountApproved(user.status, isAdminEmail(id.email, id.emailVerified));
+  assertAccountApproved(user.status);
   const { userId, username, defaultAgentId } = user;
   if (isSystemUserId(userId)) throw new AuthError('invalid', 'system user id');
   return {

@@ -14,7 +14,7 @@ use guard_proto::guard::v1::{
     ListCodeHostsRequest, ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
 use guard_proto::platform::v1::user_directory_client::UserDirectoryClient;
-use guard_proto::platform::v1::ResolveUserRequest;
+use guard_proto::platform::v1::{GetAccountStatusRequest, ResolveUserRequest};
 use service_kit::mtls::MtlsConfig;
 use tonic::transport::{Channel, Endpoint};
 use tonic::Code;
@@ -221,5 +221,15 @@ impl UserDirectory for GrpcClients {
             }
         })
         .map_err(|s| map_status(&s))
+    }
+
+    async fn account_status(&self, user_id: &str) -> Result<String, ClientError> {
+        let mut c = UserDirectoryClient::new(self.channel.clone());
+        let req = GetAccountStatusRequest {
+            user_id: user_id.to_string(),
+        };
+        let res = c.get_account_status(req).await;
+        res.map(|r| r.into_inner().status)
+            .map_err(|s| map_status(&s))
     }
 }

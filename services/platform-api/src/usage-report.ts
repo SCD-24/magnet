@@ -6,8 +6,8 @@
  * - There is no admin switch. A report is sent only when ALL of these hold, checked in this order
  *   and before anything is read or built: a heartbeat URL is set (deploy config only, never from
  *   the database, the UI or a request; there is NO default URL) and is `https://` without
- *   credentials; `NODE_ENV` is `production`; the key state is `valid` or `grace`; the key's
- *   `offline` claim is false.
+ *   credentials; `NODE_ENV` is `production`; the license state is `active` (a verified, in-date
+ *   lease). The `key_id` sent is the one of that lease.
  * - The privacy notice must be published and the lawyer must have confirmed the basis before any
  *   deploy sets the URL. That is a deploy gate, not something this code can check.
  * - The body is exactly {@link USAGE_REPORT_KEYS}: no emails, names, hostnames, prompts, agent or
@@ -71,7 +71,6 @@ export type UsageReportSkip =
   | 'url_not_https'
   | 'not_production'
   | 'key_state'
-  | 'offline_key'
   | 'bad_counts'
   | 'count_error'
   | 'already_sent'
@@ -101,7 +100,7 @@ export interface UsageReportDeps {
   url: string | undefined;
   /** `process.env.NODE_ENV`. */
   nodeEnv: string | undefined;
-  /** Status of the key in use, from `computeLicenseStatus`. */
+  /** License status from the verified stored lease (`license-status.ts`). */
   status: LicenseStatus;
   /** `runtime.instance`. */
   instance: { instanceId: string; firstStartedAt: Date };
@@ -180,10 +179,9 @@ function gate(deps: UsageReportDeps): { url: URL; keyId: string } | UsageReportS
   const url = httpsUrlOf(deps.url);
   if (url === undefined) return 'url_not_https';
   if (deps.nodeEnv !== 'production') return 'not_production';
-  const { state, claims } = deps.status;
-  if ((state !== 'valid' && state !== 'grace') || claims === undefined) return 'key_state';
-  if (claims.offline) return 'offline_key';
-  return { url, keyId: claims.keyId };
+  const { state, lease } = deps.status;
+  if (state !== 'active' || lease === undefined) return 'key_state';
+  return { url, keyId: lease.keyId };
 }
 
 /**

@@ -1,6 +1,8 @@
 //! Channel approval integration tests (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
+use std::sync::atomic::Ordering;
+
 use common::{connect, Harness, Seed};
 use guard_proto::guard::v1::{DecideChannelApprovalRequest, GrantMode};
 use policy_guard::api::{
@@ -14,8 +16,11 @@ async fn setup() -> Option<(Seed, Harness)> {
     let seed = Seed::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
     *h.principals.grant_mode.lock().unwrap() = GrantMode::Approve;
+    h.users.link(SUBJECT, &seed.user);
     Some((seed, h))
 }
+
+const SUBJECT: &str = "sub-channel";
 
 /// Proposes an action; returns the approval id and its channel code.
 async fn ask(h: &Harness, seed: &Seed, risk: &str) -> (String, String) {
@@ -169,6 +174,40 @@ async fn risk_denials_keep_the_attempt_counted_and_success_refunds() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::ResourceExhausted);
+    seed.cleanup().await;
+}
+
+/// A suspended account, or one whose status cannot be read, is refused before anything is
+/// recorded or signalled; the approval stays pending and can be decided once the account is back.
+#[tokio::test]
+async fn account_not_approved_is_refused_and_leaves_the_approval_pending() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let (id, code) = ask(&h, &seed, "read").await;
+    let lim = AttemptLimiter::default();
+    h.users.link_with_status(SUBJECT, &seed.user, "suspended");
+    let err = decide_channel_approval(&h.deps, &lim, req(&seed, "slack", &code, true))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::PermissionDenied);
+    assert_eq!(err.message(), "account_not_approved");
+    h.users.link(SUBJECT, &seed.user);
+    h.users.down.store(true, Ordering::SeqCst);
+    let err = decide_channel_approval(&h.deps, &lim, req(&seed, "slack", &code, true))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::Unavailable);
+    assert_eq!(err.message(), "dependency_unavailable");
+    let ap = h.deps.store.get_approval(&seed.user, &id).await.unwrap();
+    assert_eq!(ap.unwrap().status, "pending");
+    assert!(h.signals.sent.lock().unwrap().is_empty());
+    h.users.down.store(false, Ordering::SeqCst);
+    let out = decide_channel_approval(&h.deps, &lim, req(&seed, "slack", &code, true))
+        .await
+        .unwrap();
+    assert_eq!(out.approval_id, id);
+    assert_eq!(h.signals.sent.lock().unwrap().len(), 1);
     seed.cleanup().await;
 }
 

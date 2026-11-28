@@ -136,6 +136,65 @@ describe('UserDirectory with a recording pool', () => {
     }
   });
 
+  it('passes the request cap as the last argument p_cap of ensure_user and decide_account', async () => {
+    const original = process.env.MAGNET_ADMIN_EMAILS;
+    process.env.MAGNET_ADMIN_EMAILS = 'a@x.io';
+    const calls: { sql: string; params: unknown[] }[] = [];
+    const row = { id: ULID_B, username: 'b', default_agent_id: null, created: true, status: 'x' };
+    const fake = {
+      query: (sql: string, params: unknown[]) => {
+        calls.push({ sql, params });
+        return Promise.resolve({ rows: [row] });
+      },
+    } as unknown as pg.Pool;
+    const started = await startTestClient(UserDirectory, (r) => registerUsers(r, fake));
+    try {
+      await started.client.ensureUser({
+        issuer: 'i',
+        subject: 's',
+        preferredUsername: 'b',
+        cap: 3,
+      });
+      const ok = { actorUserId: ULID_A, actorEmail: 'a@x.io', actorEmailVerified: true };
+      await started.client.decideAccount({ ...ok, targetUserId: ULID_B, approve: true, cap: 0 });
+      expect(calls[0]?.sql).toContain('registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8, $9)');
+      expect(calls[0]?.params).toHaveLength(9);
+      expect(calls[0]?.params[8]).toBe(3);
+      expect(calls[1]?.sql).toContain('registry.decide_account($1, $2, $3, $4)');
+      expect(calls[1]?.params).toEqual([ULID_A, ULID_B, 'approved', 0]);
+    } finally {
+      await started.server.close();
+      if (original === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
+      else process.env.MAGNET_ADMIN_EMAILS = original;
+    }
+  });
+
+  it('maps SQLSTATE MA001 (not the message text) to ResourceExhausted account_cap_reached', async () => {
+    const original = process.env.MAGNET_ADMIN_EMAILS;
+    process.env.MAGNET_ADMIN_EMAILS = 'a@x.io';
+    const errors = [
+      Object.assign(new Error('cap message reworded'), { code: 'MA001' }),
+      new Error('account_cap_reached'),
+    ];
+    const fake = { query: () => Promise.reject(errors.shift()) } as unknown as pg.Pool;
+    const started = await startTestClient(UserDirectory, (r) => registerUsers(r, fake));
+    const ok = { actorUserId: ULID_A, actorEmail: 'a@x.io', actorEmailVerified: true };
+    const approve = () =>
+      started.client.decideAccount({ ...ok, targetUserId: ULID_B, approve: true, cap: 1 });
+    try {
+      const capped = ConnectError.from(await approve().catch((e: unknown) => e));
+      expect(capped).toMatchObject({
+        code: Code.ResourceExhausted,
+        rawMessage: 'account_cap_reached',
+      });
+      expect(await codeOf(approve())).not.toBe(Code.ResourceExhausted);
+    } finally {
+      await started.server.close();
+      if (original === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
+      else process.env.MAGNET_ADMIN_EMAILS = original;
+    }
+  });
+
   it('lists rejected accounts via list_rejected_accounts without the display name', async () => {
     const original = process.env.MAGNET_ADMIN_EMAILS;
     process.env.MAGNET_ADMIN_EMAILS = 'a@x.io';

@@ -14,6 +14,9 @@ carries `taint: ['web']`. Fires from `user` or `system` events and cron fires ar
 (`{}`, no `taint` in the input). The sweep restart reads the taint from the task row, so a
 restarted task keeps it.
 
+While an account is suspended, no new schedule or event-trigger run starts for its agents; they
+resume on restore. Runs already in flight finish.
+
 ## Routines
 
 Enabled `scheduling.routine` rows (schedule or event) are synced into `scheduling."trigger"`

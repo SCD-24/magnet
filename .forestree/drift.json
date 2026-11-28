@@ -177,7 +177,8 @@
     "9c3651bf",
     "ed81ce66",
     "a3e2022c:325e6d6a",
-    "cba45834"
+    "cba45834",
+    "5fa83d61"
   ],
   "dismissals": [],
   "decisions": [
@@ -2092,6 +2093,17 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-25T15:41:44.355Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5fa83d61",
+      "title": "Platform API calls an external license server (POST /v1/leases)",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-28T14:25:01.771Z",
         "verified": false
       }
     }
@@ -4205,6 +4217,22 @@
           "componentId": "platform-api",
           "method": "PUT",
           "path": "/v1/agents/:id/handle"
+        }
+      }
+    },
+    {
+      "id": "5fa83d61",
+      "title": "Platform API calls an external license server (POST /v1/leases)",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "create_component",
+        "args": {
+          "id": "license-server",
+          "name": "License Server",
+          "type": "custom"
         }
       }
     }

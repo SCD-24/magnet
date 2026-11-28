@@ -12,6 +12,8 @@ let server: GrpcServer;
 let client: Client<typeof UserDirectory>;
 const original = process.env.MAGNET_ADMIN_EMAILS;
 const rnd = (): string => Math.random().toString(36).slice(2);
+/** A cap above any approved count in the shared test database. */
+const NO_CAP = 1_000_000;
 
 beforeAll(async () => {
   const started = await startTestClient(UserDirectory, (r) => registerUsers(r, pool));
@@ -35,6 +37,7 @@ const signUp = (email: string) =>
     email,
     emailVerified: true,
     name: '',
+    cap: NO_CAP,
   });
 
 describe.skipIf(!hasDb)('UserDirectory.listAccountDecisions (requires DATABASE_URL)', () => {
@@ -57,6 +60,7 @@ describe.skipIf(!hasDb)('UserDirectory.listAccountDecisions (requires DATABASE_U
       approve: false,
       actorEmail: adminEmail,
       actorEmailVerified: true,
+      cap: NO_CAP,
     });
     await client.decideAccount({
       actorUserId: actor.userId,
@@ -64,6 +68,7 @@ describe.skipIf(!hasDb)('UserDirectory.listAccountDecisions (requires DATABASE_U
       approve: true,
       actorEmail: adminEmail,
       actorEmailVerified: true,
+      cap: NO_CAP,
     });
     const first = await ask('', 1);
     expect(first.decisions).toHaveLength(1);

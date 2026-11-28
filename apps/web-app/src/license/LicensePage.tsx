@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { License } from '../apiTypes';
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import { settingsHref } from '../settings/useSettingsRoute';
@@ -12,8 +11,6 @@ import { offersKeySection } from './licenseModel';
 export interface LicensePageProps {
   /** From GET /v1/me; null when the server does not report license status. */
   license: License | null;
-  /** The time in epoch milliseconds (tests); defaults to the clock. */
-  now?: number;
   /** Saves a key; without it the page has no paste field. */
   api?: LicenseApi | undefined;
   /** A key was saved: reload the session so the page shows the new state. */
@@ -42,14 +39,12 @@ function NotReported() {
 /**
  * The License page of Settings, for administrators: the status, the details, how to get or renew
  * a key, the field to save it and a note on usage reporting. The key is saved on the server, which
- * checks it; MAGNET_LICENSE_KEY, when set, wins and the field is not shown. A missing license
+ * asks the license server for a lease; MAGNET_LICENSE_KEY, when set, wins and the field is not shown. A missing license
  * shows that the server does not report it.
  * @param props - the license from the session, the client and the handlers.
  * @returns the page.
  */
-export function LicensePage({ license, now, api, onChanged, onUnauthorized }: LicensePageProps) {
-  const [mounted] = useState(() => Date.now());
-  const time = now ?? mounted;
+export function LicensePage({ license, api, onChanged, onUnauthorized }: LicensePageProps) {
   return (
     <SettingsPage title={TITLE} description={DESCRIPTION}>
       {license === null ? (
@@ -58,7 +53,7 @@ export function LicensePage({ license, now, api, onChanged, onUnauthorized }: Li
         <>
           <LicenseStatus license={license} />
           <LicenseDetails license={license} />
-          {offersKeySection(license, time) && <GetKey license={license} />}
+          {offersKeySection(license) && <GetKey license={license} />}
           <KeySection
             license={license}
             api={api}

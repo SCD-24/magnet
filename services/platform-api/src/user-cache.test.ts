@@ -1,7 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import type { AgentAdmin, UserDirectory } from '@magnet/guard-proto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setAccountCapResolver } from './account-cap.js';
 import { AccountGateError } from './account-gate.js';
 import { authenticate } from './route-auth.js';
 import { stubVerifier } from './test-helpers.js';
@@ -103,6 +104,39 @@ describe('createUserCache', () => {
     expect(next.defaultAgentId).toBe(AGENT_2);
   });
 
+  it('never caches a suspended status', async () => {
+    const { cache } = clocked();
+    const load = vi.fn(() => Promise.resolve(ensured({ status: 'suspended' })));
+    await cache.get(KEY, load);
+    expect((await cache.get(KEY, load)).status).toBe('suspended');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops every identity on clear, so a suspension is seen at once', async () => {
+    const { cache } = clocked();
+    const keys = [KEY, identityKey('https://issuer', 'b')];
+    for (const k of keys) await cache.get(k, () => Promise.resolve(ensured()));
+    cache.clear();
+    for (const k of keys) {
+      const got = await cache.get(k, () => Promise.resolve(ensured({ status: 'suspended' })));
+      expect(got.status).toBe('suspended');
+    }
+  });
+
+  it('does not cache, or hand to later requests, a call in flight during a clear', async () => {
+    const { cache } = clocked();
+    let finish: (u: EnsuredUser) => void = () => undefined;
+    const stale = cache.get(KEY, () => new Promise<EnsuredUser>((r) => (finish = r)));
+    await Promise.resolve();
+    cache.clear();
+    const suspended = () => Promise.resolve(ensured({ status: 'suspended' }));
+    const fresh = cache.get(KEY, suspended);
+    finish(ensured());
+    await stale;
+    expect((await fresh).status).toBe('suspended');
+    expect((await cache.get(KEY, suspended)).status).toBe('suspended');
+  });
+
   it('evicts the oldest identity beyond the size bound', async () => {
     const { cache } = clocked(1);
     const load = vi.fn(() => Promise.resolve(ensured()));
@@ -128,10 +162,14 @@ describe('invalidatingAgentAdmin', () => {
 });
 
 describe('authenticate with a user cache', () => {
+  afterEach(() => setAccountCapResolver(undefined));
   const req = { headers: { authorization: 'Bearer good-a' } } as IncomingMessage;
 
-  it('verifies the token on every request but calls EnsureUser once', async () => {
-    const ensureUser = vi.fn(() => Promise.resolve(ensured()));
+  it('verifies the token on every request but calls EnsureUser once, with the current cap', async () => {
+    setAccountCapResolver(() => Promise.resolve(4));
+    const ensureUser = vi.fn<(req: unknown) => Promise<EnsuredUser>>(() =>
+      Promise.resolve(ensured()),
+    );
     const verify = vi.spyOn(stubVerifier, 'verify');
     const deps = {
       verifier: stubVerifier,
@@ -143,6 +181,7 @@ describe('authenticate with a user cache', () => {
     expect(caller.defaultAgentId).toBe(AGENT_1);
     expect(verify).toHaveBeenCalledTimes(2);
     expect(ensureUser).toHaveBeenCalledTimes(1);
+    expect(ensureUser).toHaveBeenCalledWith(expect.objectContaining({ subject: 'a', cap: 4 }));
     verify.mockRestore();
   });
 

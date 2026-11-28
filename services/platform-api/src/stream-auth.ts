@@ -1,6 +1,7 @@
 import type { Client } from '@connectrpc/connect';
 import type { UserDirectory } from '@magnet/guard-proto';
 import type { RawData } from 'ws';
+import { currentAccountCap } from './account-cap.js';
 import { parseAfter } from './stream-alive.js';
 
 /** A parsed client auth frame. */
@@ -36,11 +37,11 @@ export interface TokenIdentity {
 }
 
 /**
- * EnsureUser call for a verified identity.
+ * EnsureUser call for a verified identity, carrying the current verified account cap.
  * @param dir - user directory client.
  * @param id - verified identity.
  */
-export function ensureUserRequest(
+export async function ensureUserRequest(
   dir: Client<typeof UserDirectory>,
   id: TokenIdentity,
 ): ReturnType<Client<typeof UserDirectory>['ensureUser']> {
@@ -51,5 +52,6 @@ export function ensureUserRequest(
     email: id.email ?? '',
     emailVerified: id.emailVerified,
     name: id.name ?? '',
+    cap: await currentAccountCap(),
   });
 }

@@ -25,22 +25,47 @@ export interface Me {
 }
 
 /** Where the server's license stands. */
-export type LicenseState = 'trial' | 'unregistered' | 'valid' | 'grace' | 'expired' | 'invalid';
+export type LicenseState = 'unregistered' | 'active' | 'expired' | 'revoked' | 'invalid';
 
-/** The license of this server, as the License page reads it; every field but `state` may be missing. */
+/** Why the state is `invalid`. */
+export type LicenseInvalidReason =
+  'malformed_key' | 'unknown_key' | 'bound_elsewhere' | 'clock_rollback';
+
+/**
+ * The license of this server, as the License page reads it. Members get only `state`; a field the
+ * server sends as null or leaves out is undefined here.
+ */
 export interface License {
   state: LicenseState;
-  holder?: string | undefined;
-  tier?: 'free' | 'evaluation' | 'paid' | undefined;
-  /** Account band of the key; not enforced. */
+  /**
+   * For `invalid`; also for `active` when the key in use was rejected or is malformed while the
+   * lease of an earlier key still counts.
+   */
+  reason?: LicenseInvalidReason | undefined;
+  /** Tier of the lease; `active` and `expired` only. */
+  tier?: string | undefined;
+  /** The account cap in force now. */
   maxAccounts?: number | undefined;
+  /** key_id of the key in use; undefined when none is set or it is malformed. */
   keyId?: string | undefined;
-  /** ISO 8601 UTC. */
+  /** key_id the shown lease was issued for; differs from `keyId` after a key change. */
+  leaseKeyId?: string | undefined;
+  /** When the lease expires, ISO 8601 UTC; `active` and `expired` only. */
   expiresAt?: string | undefined;
-  trialEndsAt?: string | undefined;
-  graceEndsAt?: string | undefined;
-  /** Random ID of this server, for the registration email. */
+  /**
+   * Whether the last lease request succeeded; undefined before the first one and while the key in
+   * use is missing or malformed (no request can be made with it).
+   */
+  lastRenewalOk?: boolean | undefined;
+  /** ISO 8601 UTC. */
+  lastAttemptAt?: string | undefined;
+  /** ISO 8601 UTC. */
+  lastSuccessAt?: string | undefined;
+  /** Base URL from MAGNET_LICENSE_SERVER_URL; undefined when none is usable. */
+  licenseServerUrl?: string | undefined;
+  /** Random ID of this server. */
   instanceId?: string | undefined;
+  /** `environment`, `settings` or `none`. */
   keySource?: string | undefined;
 }
 

@@ -17,12 +17,14 @@ export interface MeDeps extends BootstrapDeps {
   providersTimeoutMs?: number | undefined;
   /** Server build; absent when MAGNET_VERSION has no value, the body then has no `server`. */
   server?: ServerBuild | undefined;
-  /** MAGNET_LICENSE_KEY; unset means no key (the state is then `trial` or `unregistered`). */
+  /** MAGNET_LICENSE_KEY; unset means no key (the state is then `unregistered`). */
   licenseKey?: string | undefined;
+  /** MAGNET_LICENSE_SERVER_URL; unset means no license server (state `unregistered`). */
+  licenseServerUrl?: string | undefined;
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
   now?: (() => number) | undefined;
-  /** Test seam for the license verifier; see {@link LicenseDeps}. Never set in production. */
-  licenseVerifier?: LicenseDeps['licenseVerifier'];
+  /** Test-only lease public keys; see {@link LicenseDeps}. Never set in production. */
+  licensePublicKeys?: LicenseDeps['licensePublicKeys'];
 }
 
 /** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */

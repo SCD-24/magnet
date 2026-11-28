@@ -386,22 +386,26 @@ schemas:
           handle: [INSERT, UPDATE, DELETE]
           user: [INSERT, UPDATE]
     securityDefiner:
+      'registry.apply_account_cap(integer,text[])':
+        owner: registry_owner
+        execute: [platform_api_license, registry_owner]
+        reason: 'Suspends approved accounts beyond the cap Platform API passes from the verified lease and restores suspended ones within it; account_status is FORCE RLS owner-only, and nothing is deleted (0250); a row with no stored email ranks as not listed (0251).'
       'registry.count_accounts()':
         owner: registry_owner
         execute: [platform_api_usage_report, registry_owner, registry_service]
         reason: 'Three integers for usage reporting (#977 phase 2): total, approved and active-in-30-days accounts; registry.user is FORCE RLS, and the function returns counts, never rows (0247). platform_api_usage_report may execute it for the daily report job (0248).'
-      'registry.decide_account(ulid,ulid,text)':
+      'registry.decide_account(ulid,ulid,text,integer)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: 'Approves or rejects an account and appends account.approved / account.rejected as owner (0136).'
-      'registry.ensure_user(ulid,text,text,text,text,boolean,text,boolean)':
+        reason: 'Approves or rejects an account and appends account.approved / account.rejected as owner (0136); approving is refused at the passed account cap (0250).'
+      'registry.ensure_user(ulid,text,text,text,text,boolean,text,boolean,integer)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136).'
+        reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136); admin auto-approve stays pending at the passed account cap (0250); stores the verified email of an approved or suspended account at sign-in (0251).'
       'registry.get_account_status(ulid)':
         owner: registry_owner
-        execute: [registry_owner, registry_service]
-        reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136)."
+        execute: [registry_owner, registry_service, scheduler_service]
+        reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136). The scheduler reads it to start no new run for a suspended account (0252)."
       'registry.list_account_decisions(integer,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
@@ -466,6 +470,7 @@ schemas:
         reason: 'Platform API saves the license key an administrator pastes in Settings; the one row is written and replaced, never deleted, and no other role can read it (0246).'
         tables:
           instance_license: [INSERT, UPDATE]
+          instance_lease: [INSERT, UPDATE]
       platform_api_model_routing:
         reason: 'Platform API reads and writes the per-user model routing row (tiers and decider); rows are never deleted (0165).'
         tables:
@@ -722,8 +727,9 @@ schemas:
           routine: [INSERT, UPDATE, DELETE]
           routine_action: [INSERT]
       scheduler_service:
-        reason: "tenant_isolation still governs trigger writes; the scheduler additionally scans all tenants' triggers (0016)."
+        reason: "tenant_isolation still governs trigger writes; the scheduler additionally scans all tenants' triggers (0016). It records an event fire dropped for a suspended account, never updating or deleting the record (0253)."
         tables:
+          suspended_skip: [INSERT]
           trigger: [INSERT, UPDATE, DELETE]
     securityDefiner:
       'scheduling.plan_follow_up_ensure(ulid,ulid,text,integer)':

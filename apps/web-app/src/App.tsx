@@ -37,6 +37,7 @@ import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
 import { ThemeProvider } from './theme/ThemeProvider';
 import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
+import type { AccountPhase, Phase } from './useSession';
 import { LicenseNotice } from './license/LicenseNotice';
 import { VersionBanner } from './version/VersionBanner';
 
@@ -289,6 +290,11 @@ function Ready(props: BodyProps) {
   );
 }
 
+/** Whether a session phase shows the account status screen instead of the app. */
+function isAccountPhase(phase: Phase): phase is AccountPhase {
+  return phase === 'pending' || phase === 'rejected' || phase === 'suspended';
+}
+
 function Body(props: BodyProps) {
   const { session } = props;
   if (session.phase === 'loading') return <ChatShell mode="loading" />;
@@ -296,7 +302,7 @@ function Body(props: BodyProps) {
     const message = session.error ?? 'Could not load your agents.';
     return <ChatShell mode="error" message={message} onRetry={props.onRetry} />;
   }
-  if (session.phase === 'pending' || session.phase === 'rejected') {
+  if (isAccountPhase(session.phase)) {
     return (
       <AccountStatusScreen status={session.phase} onSignOut={() => void props.auth.signOut()} />
     );

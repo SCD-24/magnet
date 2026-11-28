@@ -207,11 +207,14 @@ describe('openStream', () => {
     expect(off).toHaveBeenCalled();
   });
 
-  it('reports 4401 as an auth error and does not reconnect', () => {
+  it.each([
+    [4401, 1],
+    [4403, 0],
+  ])('does not reconnect after %s (auth errors reported: %s)', (code, authErrors) => {
     open();
-    FakeSocket.instances[0].onclose?.({ code: 4401 });
+    FakeSocket.instances[0].onclose?.({ code });
     jest.advanceTimersByTime(60000);
-    expect(onAuthError).toHaveBeenCalledTimes(1);
+    expect(onAuthError).toHaveBeenCalledTimes(authErrors);
     expect(FakeSocket.instances).toHaveLength(1);
   });
 

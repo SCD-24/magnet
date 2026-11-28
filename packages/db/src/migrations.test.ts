@@ -18,6 +18,7 @@ const NO_RLS_TABLES = [
   'registry.channel_link_code',
   'runtime.instance',
   'runtime.instance_license',
+  'runtime.instance_lease',
   'runtime.usage_report_log',
 ];
 /** Tables with RLS but no tenant policy: only their owner role reads or writes them. */

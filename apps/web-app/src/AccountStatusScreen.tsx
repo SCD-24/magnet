@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 /** Props of AccountStatusScreen. */
 export interface AccountStatusScreenProps {
-  status: 'pending' | 'rejected';
+  status: 'pending' | 'rejected' | 'suspended';
   onSignOut: () => void;
 }
 
@@ -14,6 +14,10 @@ const COPY = {
   rejected: {
     title: 'Access denied',
     text: 'Your sign-up was not approved, so you cannot use this app.',
+  },
+  suspended: {
+    title: 'Account suspended',
+    text: 'Your account is suspended because this server is over its account limit. Your data is kept. An administrator can restore your access by renewing the license.',
   },
 };
 

@@ -14,7 +14,9 @@ import { parseLicense } from './license/licenseModel';
 import { applyServerBuild, resetSkew } from './version/skewState';
 
 /** Lifecycle of the signed-in session. */
-export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | 'pending' | 'rejected';
+export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | AccountPhase;
+/** The account states that stop the app at the status screen. */
+export type AccountPhase = 'pending' | 'rejected' | 'suspended';
 
 /** What the app knows about the session. */
 export interface Session {
@@ -116,6 +118,9 @@ function failed(error: unknown): Session {
   }
   if (error instanceof ApiError && error.code === 'account_rejected') {
     return { ...LOADING, phase: 'rejected' };
+  }
+  if (error instanceof ApiError && error.code === 'account_suspended') {
+    return { ...LOADING, phase: 'suspended' };
   }
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
   const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;

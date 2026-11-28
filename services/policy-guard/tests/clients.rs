@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::stub::{serve, Directory, Temporal};
-use guard_proto::platform::v1::{ResolveUserRequest, ResolveUserResponse};
+use guard_proto::platform::v1::{
+    GetAccountStatusRequest, GetAccountStatusResponse, ResolveUserRequest, ResolveUserResponse,
+};
 use guard_proto::temporal::api::workflowservice::v1::{
     SignalWorkflowExecutionRequest, SignalWorkflowExecutionResponse,
 };
@@ -126,9 +128,13 @@ async fn gives_up_after_the_last_attempt() {
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 }
 
-async fn directory(
-    handler: impl Fn(ResolveUserRequest) -> Result<ResolveUserResponse, Status> + Send + Sync + 'static,
-) -> GrpcClients {
+async fn directory<Req, Resp>(
+    handler: impl Fn(Req) -> Result<Resp, Status> + Send + Sync + 'static,
+) -> GrpcClients
+where
+    Req: prost::Message + Default + Send + 'static,
+    Resp: prost::Message + Default + Send + 'static,
+{
     let ca = TestCa::new();
     let mk = |uri: &str| {
         let svid = ca.issue(uri);
@@ -142,7 +148,7 @@ async fn directory(
 
 #[tokio::test]
 async fn resolve_user_maps_replies_and_errors() {
-    let client = directory(|req| match req.subject.as_str() {
+    let client = directory(|req: ResolveUserRequest| match req.subject.as_str() {
         "known" => {
             assert_eq!(req.issuer, "https://idp.test");
             Ok(ResolveUserResponse {
@@ -165,6 +171,20 @@ async fn resolve_user_maps_replies_and_errors() {
         Err(ClientError::NotFound)
     );
     let down = client.resolve_user(idp, "other").await.unwrap_err();
+    assert!(matches!(down, ClientError::Unavailable(_)));
+}
+
+#[tokio::test]
+async fn account_status_maps_replies_and_errors() {
+    let client = directory(|req: GetAccountStatusRequest| match req.user_id.as_str() {
+        "U1" => Ok(GetAccountStatusResponse {
+            status: "suspended".into(),
+        }),
+        _ => Err(Status::unavailable("down")),
+    })
+    .await;
+    assert_eq!(client.account_status("U1").await.unwrap(), "suspended");
+    let down = client.account_status("U2").await.unwrap_err();
     assert!(matches!(down, ClientError::Unavailable(_)));
 }
 

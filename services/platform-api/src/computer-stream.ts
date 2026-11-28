@@ -1,32 +1,32 @@
-import { STATUS_CODES, type IncomingMessage } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import {
-  COMPUTER_MAX_VIEWERS,
-  COMPUTER_STREAM_BEARER_PROTOCOL,
-  ComputerStreamClose,
-} from '@magnet/api-contract';
+import { COMPUTER_MAX_VIEWERS, ComputerStreamClose } from '@magnet/api-contract';
 import type { ControlLock } from '@magnet/guard-proto';
 import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
-import { AuthError, isAdminEmail } from '@magnet/service-kit';
+import { AuthError } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ulid } from 'ulid';
 import { AccountGateError, assertAccountApproved } from './account-gate.js';
+import { AccountWatch } from './account-watch.js';
 import { checkOwnership, getDesktopStatus, verifyTicket } from './computer.js';
 import type { TicketClaims } from './computer.js';
 import { createPgControlFeed } from './computer-control-feed.js';
 import type { ControlFeed } from './computer-control-feed.js';
+import { authorizationOf, pickProtocol, reject } from './computer-stream-upgrade.js';
 import { Session } from './computer-stream-session.js';
 import type { Admitted, SessionCtx } from './computer-stream-session.js';
 import { VIEW_HEARTBEAT_MS, createPgLiveViewStore } from './computer-view-store.js';
 import type { LiveViewStore } from './computer-view-store.js';
 import type { Verifier } from './routes.js';
 import type { Stream } from './stream.js';
-import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.js';
+import { ensureUserRequest } from './stream-auth.js';
+import type { TokenIdentity } from './stream-auth.js';
+import { upstreamStatus } from './upstream-errors.js';
 
 /** Path that accepts the desktop stream WebSocket upgrade. */
 export const COMPUTER_STREAM_PATH = '/v1/computer/stream';
@@ -86,13 +86,17 @@ const BASE = 'http://localhost';
 const MAX_FRAME_BYTES = 1_048_576;
 const MS_PER_SECOND = 1000;
 const CLOSE_GOING_AWAY = 1001;
+/** Close code of an open viewer whose account is no longer approved; the reason is the code. */
+const CLOSE_FORBIDDEN = 4403;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
 const HTTP_INTERNAL = 500;
 const HTTP_UNAVAILABLE = 503;
-const BEARER_PREFIX = COMPUTER_STREAM_BEARER_PROTOCOL;
 const noop = (): void => undefined;
+
+/** An admitted viewer plus the identity its account is re-checked with. */
+type Viewer = Admitted & { identity: TokenIdentity };
 
 /** A request refused before the upgrade, with the HTTP status and code to answer. */
 class Rejection extends Error {
@@ -108,33 +112,6 @@ class Rejection extends Error {
 const upstream = (err: unknown, code: string): Rejection =>
   new Rejection(upstreamStatus(err), code);
 
-function reject(socket: Duplex, status: number, code: string): void {
-  const body = JSON.stringify({ code, message: code.replace(/_/g, ' ') });
-  const head = [
-    `HTTP/1.1 ${String(status)} ${STATUS_CODES[status] ?? 'Error'}`,
-    'Content-Type: application/json',
-    `Content-Length: ${String(Buffer.byteLength(body))}`,
-    'Connection: close',
-  ];
-  if (status === HTTP_UNAVAILABLE)
-    head.push(`Retry-After: ${String(UPSTREAM_RETRY_AFTER_SECONDS)}`);
-  socket.end(`${head.join('\r\n')}\r\n\r\n${body}`);
-}
-
-/** The Authorization header, else the bearer carried as a `bearer.<token>` subprotocol. */
-function authorizationOf(req: IncomingMessage): string | undefined {
-  if (req.headers.authorization) return req.headers.authorization;
-  const offered = String(req.headers['sec-websocket-protocol'] ?? '').split(',');
-  const bearer = offered.map((p) => p.trim()).find((p) => p.startsWith(BEARER_PREFIX));
-  return bearer === undefined ? undefined : `Bearer ${bearer.slice(BEARER_PREFIX.length)}`;
-}
-
-/** Select `binary` (what noVNC offers); otherwise echo the bearer protocol the browser offered. */
-function pickProtocol(protocols: Set<string>): string | false {
-  if (protocols.has('binary')) return 'binary';
-  return [...protocols].find((p) => p.startsWith(BEARER_PREFIX)) ?? false;
-}
-
 class ComputerStreamHub implements Stream {
   private readonly wss = new WebSocketServer({
     noServer: true,
@@ -147,6 +124,8 @@ class ComputerStreamHub implements Stream {
   private readonly pending = new Set<Promise<unknown>>();
   private readonly store: LiveViewStore | undefined;
   private readonly feed: ControlFeed | undefined;
+  /** Closes the viewers of accounts that stopped being approved. */
+  private readonly watch: AccountWatch;
   private closing = false;
 
   constructor(private readonly deps: ComputerStreamDeps) {
@@ -162,6 +141,7 @@ class ComputerStreamHub implements Stream {
             databaseUrl: deps.databaseUrl,
             listenClientFactory: deps.listenClientFactory,
           }));
+    this.watch = new AccountWatch(deps, 'computer_stream.recheck_failed');
   }
 
   onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -192,7 +172,7 @@ class ComputerStreamHub implements Stream {
   }
 
   /** Every check a viewer must pass before the upgrade; consumes the ticket last. */
-  private async admit(req: IncomingMessage): Promise<Admitted> {
+  private async admit(req: IncomingMessage): Promise<Viewer> {
     const { computer, ticketSecret: secret } = this.deps;
     if (computer === undefined || secret === undefined || this.store === undefined) {
       throw new Rejection(HTTP_UNAVAILABLE, 'computer_unavailable');
@@ -201,23 +181,18 @@ class ComputerStreamHub implements Stream {
     const claims = this.checkTicket(new URL(req.url ?? '/', BASE), secret, who.userId);
     const lock = await this.checkDesktop(computer, claims);
     await this.consume(this.store, claims);
-    return { claims, lock, tokenExpiresAt: who.expiresAt, bearer: who.bearer };
+    const { expiresAt: tokenExpiresAt, bearer, identity } = who;
+    return { claims, lock, tokenExpiresAt, bearer, identity };
   }
 
   private async authenticate(req: IncomingMessage) {
     try {
       const authorization = authorizationOf(req);
       const id = await this.deps.verifier.verify(authorization);
-      const { issuer, subject, preferredUsername } = id;
-      const user = await this.deps.userDirectory.ensureUser({
-        ...{ issuer, subject, preferredUsername },
-        email: id.email ?? '',
-        emailVerified: id.emailVerified,
-        name: id.name ?? '',
-      });
-      assertAccountApproved(user.status, isAdminEmail(id.email, id.emailVerified));
+      const user = await ensureUserRequest(this.deps.userDirectory, id);
+      assertAccountApproved(user.status);
       const bearer = (authorization ?? '').replace(/^Bearer\s+/i, '');
-      return { userId: user.userId, expiresAt: id.expiresAt, bearer };
+      return { userId: user.userId, expiresAt: id.expiresAt, bearer, identity: id };
     } catch (err) {
       if (err instanceof AccountGateError) throw new Rejection(HTTP_FORBIDDEN, err.code);
       if (err instanceof AuthError && err.reason === 'discovery') {
@@ -277,7 +252,7 @@ class ComputerStreamHub implements Stream {
     if (!redeemed) throw new Rejection(HTTP_UNAUTHORIZED, 'ticket_used');
   }
 
-  private accept(ws: WebSocket, adm: Admitted): void {
+  private accept(ws: WebSocket, adm: Viewer): void {
     ws.on('error', noop);
     this.track(this.register(ws, adm));
   }
@@ -286,7 +261,7 @@ class ComputerStreamHub implements Stream {
    * Register the viewer in the shared store unless the desktop already has the maximum number of
    * live viewers across all replicas, then start relaying.
    */
-  private async register(ws: WebSocket, adm: Admitted): Promise<void> {
+  private async register(ws: WebSocket, adm: Viewer): Promise<void> {
     const { u: userId, a: agentId } = adm.claims;
     const id = adm.claims.s ?? ulid();
     const verdict = await this.reserve(userId, agentId, id);
@@ -338,16 +313,21 @@ class ComputerStreamHub implements Stream {
     };
   }
 
-  private relay(ws: WebSocket, adm: Admitted, id: string): void {
+  /** Start relaying; the viewer's account is re-checked while it stays open. */
+  private relay(ws: WebSocket, adm: Viewer, id: string): void {
     const ctx = this.sessionCtx();
     if (ctx === undefined) {
       ws.close(ComputerStreamClose.upstreamFailed);
       return this.forget(adm.claims.u, id);
     }
     const session = new Session(ws, ctx, adm, id, () => {
+      unwatch();
       this.local.delete(session);
       this.forget(adm.claims.u, id);
     });
+    const unwatch = this.watch.watch(adm.claims.u, adm.identity, (code) =>
+      session.close(CLOSE_FORBIDDEN, code),
+    );
     this.local.add(session);
     session.start();
   }
@@ -374,6 +354,7 @@ class ComputerStreamHub implements Stream {
 
   async close(): Promise<void> {
     this.closing = true;
+    this.watch.stop();
     for (const s of [...this.local]) s.close(CLOSE_GOING_AWAY, 'server shutting down');
     for (const ws of this.wss.clients) ws.terminate();
     await Promise.allSettled([...this.pending]);

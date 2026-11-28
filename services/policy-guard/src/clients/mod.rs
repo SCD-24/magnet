@@ -110,6 +110,8 @@ pub struct ResolvedUser {
 pub trait UserDirectory: Send + Sync {
     /// Resolves an existing user by OIDC issuer and subject; returns the id and account status.
     async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<ResolvedUser, ClientError>;
+    /// Reads the account status of `user_id` (`approved` is the only passing value).
+    async fn account_status(&self, user_id: &str) -> Result<String, ClientError>;
 }
 
 /// Delivers approval outcomes to the task workflow.

@@ -10,7 +10,7 @@ use rand::rngs::SysRng;
 use rand::Rng;
 use tonic::Status;
 
-use super::approval::{record_strict, signal, sweep, Actor};
+use super::approval::{approved_actor, record_strict, signal, sweep, Actor};
 use super::approval_scope::{card_needs_grant, settle_card_from_channel};
 use super::convert::{is_user_id, store_err};
 use super::Deps;
@@ -175,6 +175,13 @@ pub async fn decide(
     check_user_id(&req.user_id)?;
     let channel = Channel::parse(&req.channel_kind)
         .ok_or_else(|| Status::invalid_argument("channel_kind_invalid"))?;
+    // Before the attempt is counted or any approval is read, so a refusal changes nothing.
+    let actor = approved_actor(d, &req.user_id).await.inspect_err(|s| {
+        tracing::warn!(
+            user_id = %req.user_id, channel = channel.name(), reason = s.message(),
+            "channel approval refused"
+        );
+    })?;
     if !limiter.reserve(&req.user_id, Instant::now()) {
         return Err(Status::resource_exhausted("too_many_attempts"));
     }
@@ -208,10 +215,6 @@ pub async fn decide(
             return Err(Status::failed_precondition("action_hash_mismatch"));
         }
     }
-    let actor = Actor {
-        user_id: req.user_id.clone(),
-        step_up: false,
-    };
     if ap.status != "pending" || ap.expired {
         sweep(d, &actor, &ap).await;
         return Err(not_pending());

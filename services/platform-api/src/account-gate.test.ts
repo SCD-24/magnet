@@ -76,17 +76,26 @@ describe('account gate', () => {
     }
   });
 
-  it('an env-listed verified admin passes whatever the stored status is', () => {
+  it('refuses suspended with its own code', () => {
+    expect(() => assertAccountApproved('suspended')).toThrow(
+      expect.objectContaining({ code: 'account_suspended' }),
+    );
+  });
+
+  it.each([
+    ['pending', 'account_pending'],
+    ['rejected', 'account_rejected'],
+    ['suspended', 'account_suspended'],
+  ])('an env-listed verified admin gets no bypass: REST answers 403 for %s', async (s, code) => {
     const original = process.env.MAGNET_ADMIN_EMAILS;
-    process.env.MAGNET_ADMIN_EMAILS = 'Boss@X.io';
+    process.env.MAGNET_ADMIN_EMAILS = 'A@example.com';
     try {
-      const admin = isAdminEmail('boss@x.io', true);
-      for (const s of ['pending', 'rejected', '', 'bogus']) {
-        expect(() => assertAccountApproved(s, admin)).not.toThrow();
-        expect(() => assertAccountApproved(s, isAdminEmail('boss@x.io', false))).toThrow(
-          AccountGateError,
-        );
-      }
+      expect(isAdminEmail('a@example.com', true)).toBe(true);
+      expect(() => assertAccountApproved(s)).toThrow(expect.objectContaining({ code }));
+      status = s;
+      const res = await getAgents();
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain(code);
     } finally {
       if (original === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
       else process.env.MAGNET_ADMIN_EMAILS = original;
@@ -96,6 +105,7 @@ describe('account gate', () => {
   it.each([
     ['pending', 'account_pending'],
     ['rejected', 'account_rejected'],
+    ['suspended', 'account_suspended'],
     ['bogus', 'account_pending'],
   ])('REST answers 403 for a %s account', async (s, code) => {
     status = s;
@@ -115,6 +125,7 @@ describe('account gate', () => {
   it.each([
     ['pending', 'account_pending'],
     ['rejected', 'account_rejected'],
+    ['suspended', 'account_suspended'],
     ['bogus', 'account_pending'],
   ])('computer stream refuses a %s account with 403', async (s, code) => {
     status = s;

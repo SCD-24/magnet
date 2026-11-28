@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type https from 'node:https';
-import type { LicenseClaims, LicenseStatus } from '@magnet/service-kit';
+import type { LeaseClaims, LicenseStatus } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   USAGE_REPORT_ACCOUNT_KEYS,
@@ -14,16 +14,16 @@ import type { PostJson, UsageReportDeps } from './usage-report.js';
 
 const NOW = Date.parse('2026-12-01T00:00:00Z');
 const URL_OK = 'https://heartbeat.example.test/v1/report';
-const claims: LicenseClaims = {
+const lease: LeaseClaims = {
   keyId: 'key-1',
-  holder: 'Example Org',
-  tier: 'paid',
-  maxAccounts: 50,
+  instanceId: '3f6c1d0e-8a52-4b1f-9c57-0d2b7a4e9f10',
+  tier: 'free',
+  maxAccounts: 3,
   issuedAt: 1,
   expiresAt: 2,
-  offline: false,
+  serverTime: 1,
 };
-const valid: LicenseStatus = { state: 'valid', claims };
+const active: LicenseStatus = { state: 'active', lease };
 
 function deps(over: Partial<UsageReportDeps> = {}) {
   const post = vi.fn<PostJson>(() => Promise.resolve({ status: 204 }));
@@ -31,7 +31,7 @@ function deps(over: Partial<UsageReportDeps> = {}) {
   const all: UsageReportDeps = {
     url: URL_OK,
     nodeEnv: 'production',
-    status: valid,
+    status: active,
     instance: {
       instanceId: '3f6c1d0e-8a52-4b1f-9c57-0d2b7a4e9f10',
       firstStartedAt: new Date(NOW - 864e5),
@@ -69,12 +69,6 @@ describe('sendUsageReport: when nothing is sent', () => {
     });
   });
 
-  it('is on for grace too', async () => {
-    const { all, post } = deps({ status: { state: 'grace', claims, graceEndsAt: 9 } });
-    expect((await sendUsageReport(all)).attempted).toBe(true);
-    expect(post).toHaveBeenCalledTimes(1);
-  });
-
   it.each([undefined, '', '   '])(
     'sends nothing when the URL is %j (no default URL)',
     async (url) => {
@@ -107,10 +101,10 @@ describe('sendUsageReport: when nothing is sent', () => {
     },
   );
 
-  it.each<LicenseStatus['state']>(['trial', 'unregistered', 'invalid', 'expired'])(
+  it.each<LicenseStatus['state']>(['unregistered', 'invalid', 'expired', 'revoked'])(
     'sends nothing in state %s',
     async (state) => {
-      const status: LicenseStatus = state === 'expired' ? { state, claims } : { state };
+      const status: LicenseStatus = state === 'expired' ? { state, lease } : { state };
       const { all, post, countAccounts } = deps({ status });
       expect(await sendUsageReport(all)).toEqual({ attempted: false, reason: 'key_state' });
       expect(post).not.toHaveBeenCalled();
@@ -118,23 +112,10 @@ describe('sendUsageReport: when nothing is sent', () => {
     },
   );
 
-  it('sends nothing for a valid state with no claims', async () => {
-    const { all, post } = deps({ status: { state: 'valid' } });
+  it('sends nothing for an active state with no lease', async () => {
+    const { all, post } = deps({ status: { state: 'active' } });
     expect(await sendUsageReport(all)).toEqual({ attempted: false, reason: 'key_state' });
     expect(post).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing for an offline key, in valid and in grace', async () => {
-    const offline = { ...claims, offline: true };
-    for (const status of [
-      { state: 'valid', claims: offline },
-      { state: 'grace', claims: offline, graceEndsAt: 9 },
-    ] as LicenseStatus[]) {
-      const { all, post, countAccounts } = deps({ status });
-      expect(await sendUsageReport(all)).toEqual({ attempted: false, reason: 'offline_key' });
-      expect(post).not.toHaveBeenCalled();
-      expect(countAccounts).not.toHaveBeenCalled();
-    }
   });
 
   it.each([

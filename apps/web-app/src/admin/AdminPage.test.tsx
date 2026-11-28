@@ -112,6 +112,22 @@ describe('Admin page', () => {
     expect(within(alert.parentElement as HTMLElement).getByText('Pending')).toBeTruthy();
   });
 
+  it('shows the account limit and a link to the License page when approve hits the cap', async () => {
+    const admin = makeAdmin();
+    const body = { error: 'account_cap_reached', code: 'account_cap_reached', max_accounts: 3 };
+    admin.approveUser.mockRejectedValueOnce(
+      new ApiError(409, 'conflict', 'account_cap_reached', body),
+    );
+    await openAdmin(admin);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve alice' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This server is at its limit of 3 accounts.');
+    expect(within(alert).getByRole('link', { name: 'License page' })).toHaveAttribute(
+      'href',
+      '/settings/license',
+    );
+  });
+
   it('shows Pending (n) and Rejected tabs and switches between them', async () => {
     const admin = makeAdmin([USER, USER2], [GONE]);
     await openAdmin(admin);

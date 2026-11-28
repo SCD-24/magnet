@@ -21,7 +21,7 @@ than chase a violation.
 
 ## What you get
 
-One simple commercial license, no editions, no license keys and no feature gates:
+One simple commercial license, no editions and no feature gates. Each server runs with a license key, and the license server's lease sets how many accounts it may have (see [docs/license.md](docs/license.md)):
 
 - The whole repository, including audit logging, for your own internal use.
 - Use for the term of your annual license, on your own infrastructure.

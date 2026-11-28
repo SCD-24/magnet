@@ -6,6 +6,7 @@
  * cleanly without it.
  */
 import { createPool, migrate } from '@magnet/db';
+import { computeKeyId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLicense, saveLicenseKey } from './license-status.js';
@@ -89,8 +90,8 @@ describe.skipIf(databaseUrl === undefined)('instance license row (requires DATAB
 
   it('feeds readLicense through the read role', async () => {
     const license = await readLicense({ pool: licensed }, true);
-    expect(license).toMatchObject({ state: 'trial', keySource: 'none' });
-    expect(await readLicense({ pool: licensed }, false)).toEqual({ state: 'trial' });
+    expect(license).toMatchObject({ state: 'unregistered', keySource: 'none', maxAccounts: 1 });
+    expect(await readLicense({ pool: licensed }, false)).toEqual({ state: 'unregistered' });
     // A pool without the license role cannot read the key table: license is left out, nothing throws.
     expect(await readLicense({ pool: api }, true)).toBeUndefined();
   });
@@ -115,15 +116,18 @@ describe.skipIf(databaseUrl === undefined)('instance license row (requires DATAB
   it('saves one row, replaces it, never deletes it, and readLicense reads it back', async () => {
     const writer = licensed;
     try {
-      await saveLicenseKey(writer, 'first.key.value', 'key-1', ADMIN_ID);
-      await saveLicenseKey(writer, 'second.key.value', 'key-2', ADMIN_ID);
+      await saveLicenseKey(writer, 'mlk_first', ADMIN_ID);
+      await saveLicenseKey(writer, 'mlk_second', ADMIN_ID);
       const { rows } = await admin.query<{ n: number; key_id: string; set_by: string }>(
         'SELECT count(*)::int AS n, min(key_id) AS key_id, min(set_by) AS set_by FROM runtime.instance_license',
       );
-      expect(rows[0]).toEqual({ n: 1, key_id: 'key-2', set_by: ADMIN_ID });
+      expect(rows[0]).toEqual({ n: 1, key_id: computeKeyId('mlk_second'), set_by: ADMIN_ID });
       const license = await readLicense({ pool: writer }, true);
-      // The test build has no public key, so the stored key is `invalid`, and it was read as saved.
-      expect(license).toMatchObject({ state: 'invalid', keySource: 'settings' });
+      // No license server URL here, so the state is unregistered; the saved key was read back.
+      expect(license).toMatchObject({
+        ...{ state: 'unregistered', keySource: 'settings' },
+        keyId: computeKeyId('mlk_second'),
+      });
       const c = await writer.connect();
       try {
         await c.query('BEGIN');

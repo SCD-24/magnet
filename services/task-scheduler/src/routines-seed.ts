@@ -209,6 +209,33 @@ export async function setTaskStatus(
 }
 
 /**
+ * Set a user's account status, as the registry does (user row as `registry_service`, the
+ * owner-only `registry.account_status` row as `registry_owner`).
+ * @param seed - the pools.
+ * @param userId - tenant.
+ * @param status - new account status.
+ */
+export async function setAccountStatus(
+  seed: Seed,
+  userId: string,
+  status: 'pending' | 'approved' | 'rejected' | 'suspended',
+): Promise<void> {
+  await execAs(
+    seed.registry,
+    userId,
+    'INSERT INTO registry."user" (id, username) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+    [userId, userId],
+  );
+  await execAs(
+    seed.registryOwner,
+    userId,
+    `INSERT INTO registry.account_status (user_id, status) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status`,
+    [userId, status],
+  );
+}
+
+/**
  * A strictly increasing id source for the events and cursors a test writes, positioned after
  * every event already in the database. Event ids are append-only and shared by every suite, and
  * another suite may have left one stamped in the future (a random ULID); the drain's cursor
@@ -257,13 +284,21 @@ export async function insertEvent(
 }
 
 /**
- * Remove the tenants' routines and triggers, the rows the services can delete. Tasks, agents,
- * users and events are append-only for every service role and stay behind (ULID tenants).
+ * Remove the tenants' routines, triggers and account status rows (the status as
+ * `registry_owner`: a left-behind approved row would count against other suites' account cap).
+ * Tasks, agents, users and events are append-only for every service role and stay behind (ULID
+ * tenants).
  * @param seed - the pools.
  * @param userIds - tenants to clean.
  */
 export async function purge(seed: Seed, userIds: string[]): Promise<void> {
   for (const userId of userIds) {
+    await execAs(
+      seed.registryOwner,
+      userId,
+      'DELETE FROM registry.account_status WHERE user_id = $1',
+      [userId],
+    );
     await execAs(seed.routines, userId, 'DELETE FROM scheduling.routine WHERE user_id = $1', [
       userId,
     ]);

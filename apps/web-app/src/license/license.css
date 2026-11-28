@@ -21,13 +21,24 @@
   font-weight: var(--weight-medium);
 }
 
-.license-badge-trial,
 .license-badge-unregistered,
-.license-badge-grace,
 .license-badge-expired,
+.license-badge-revoked,
 .license-badge-invalid {
   border-color: var(--color-approval-border);
   background: var(--color-approval-bg);
+}
+
+/* A warning says "Warning" or what is wrong in words; the tint only draws the eye. */
+.license-warning {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-approval-border);
+  border-radius: var(--radius-control);
+  background: var(--color-approval-bg);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
 }
 
 .license-details {

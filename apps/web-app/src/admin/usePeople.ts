@@ -79,17 +79,31 @@ export function applyDecision(
   if (verb === 'rejectUser') sets.rejected(append(user));
 }
 
+/** What went wrong with a decision: a sentence, or the account limit the server is at. */
+export type Problem = { text: string } | { cap: number };
+
+/** The account limit from a 409 account_cap_reached answer, or null when there is none. */
+function capOf(error: ApiError): number | null {
+  const max = (error.body as { max_accounts?: unknown } | null)?.max_accounts;
+  const atCap = error.reason === 'account_cap_reached';
+  return atCap && typeof max === 'number' ? max : null;
+}
+
 /** Message for a failed decision. */
-export function problemFor(error: unknown): string {
+export function problemFor(error: unknown): Problem {
+  if (error instanceof ApiError) {
+    const cap = capOf(error);
+    if (cap !== null) return { cap };
+  }
   const self = error instanceof ApiError && error.reason === 'cannot_decide_self';
-  return self ? SELF_MESSAGE : FAILED_MESSAGE;
+  return { text: self ? SELF_MESSAGE : FAILED_MESSAGE };
 }
 
 /** Busy row, announcement, problem and focus request of the decisions. */
 export function useDecisionState() {
   const [busy, setBusy] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
   return { busy, setBusy, announce, setAnnounce, problem, setProblem, focus, setFocus };
 }
@@ -109,7 +123,7 @@ export function useDecide(api: AdminApi, lists: Lists, fail: Fail) {
     if (s.busy || source.phase !== 'ready') return;
     const index = source.users.findIndex((u) => u.id === user.id);
     s.setBusy(user.id);
-    s.setProblem('');
+    s.setProblem(null);
     api[verb](user.id).then(
       () => done(list, user, verb, index),
       (error) => {

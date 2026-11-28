@@ -5,10 +5,11 @@ import { parseLicense } from './licenseModel';
 /** The license call an administrator can make (#977 slice E); the admin client offers it. */
 export interface LicenseApi {
   /**
-   * PUT /v1/admin/license: saves the key on the server, which checks it. Resolves to the license as
+   * PUT /v1/admin/license: saves the key on the server, which asks the license server for a lease. Resolves to the license as
    * the server now reports it (null when the answer has none). The key is never kept or logged
    * here. Failures reject with an ApiError whose `reason` is the server's code: `key_empty`,
-   * `key_too_large`, `key_invalid`, `key_revoked`, `key_from_environment`, `invalid_body`.
+   * `key_too_large`, `key_malformed`, `invalid_body`, `payload_too_large`, `key_from_environment`,
+   * `internal_error`.
    */
   saveKey(key: string): Promise<License | null>;
 }

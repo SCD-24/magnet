@@ -15,7 +15,8 @@ import type { Logger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from '@temporalio/client';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { INSERT_EVENT, LOCK } from './fire-sql.js';
+import { accountSuspended, skipIfSuspended, skippedWhileSuspended } from './account-suspended.js';
+import { FIND_FIRED, FIND_SKIPPED, INSERT_EVENT, LOCK } from './fire-sql.js';
 import { idFloor, routineBlocked } from './routine-gate.js';
 import {
   DEFAULT_EVENT_GOAL,
@@ -102,12 +103,6 @@ const CLAIM = `UPDATE scheduling."trigger" SET next_fire_at = $3
   WHERE id = $1 AND next_fire_at = $2 RETURNING id`;
 const TRIGGER_STILL_CURRENT = `SELECT 1 FROM scheduling."trigger"
   WHERE id = $1 AND definition_version = $2 FOR SHARE`;
-const FIND_FIRED = `SELECT 1 FROM event_log.event
-  WHERE user_id = $1 AND type = 'trigger.fired'
-    AND payload->>'triggerId' = $2 AND payload->>'matchedEventId' = $3`;
-const FIND_SKIPPED = `SELECT 1 FROM event_log.event
-  WHERE user_id = $1 AND type = '${EVENT_TYPES.routineRunSkipped}'
-    AND payload->>'routineId' = $2 AND payload->>'matchedEventId' = $3`;
 const INSERT_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version, run_id, inherited_taint, unattended, goal_author)
   VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8, $1, $9, $7::public.ulid IS NOT NULL, $10)
@@ -138,7 +133,7 @@ async function claim(c: pg.PoolClient, t: TriggerRow, now: Date): Promise<boolea
 async function alreadyFired(c: pg.PoolClient, t: TriggerRow, matchedId: string): Promise<boolean> {
   await c.query(LOCK, [`${t.id}:${matchedId}`]);
   const res = await c.query(FIND_FIRED, [t.user_id, t.id, matchedId]);
-  if ((res.rowCount ?? 0) > 0) return true;
+  if ((res.rowCount ?? 0) > 0 || (await skippedWhileSuspended(c, t.id, matchedId))) return true;
   if (t.routine_id == null) return false;
   // An overlap-skipped event has no trigger.fired: dedupe on its routine.run.skipped.
   const skipped = await c.query(FIND_SKIPPED, [t.user_id, t.routine_id, matchedId]);
@@ -273,10 +268,11 @@ interface CreateArgs {
   newId: () => string;
 }
 
-/** Admit the fire, apply routine overlap / run-cap gating, then insert the task rows. */
+/** Admit the fire, drop it for a suspended account, apply routine gating, then insert the rows. */
 async function createTask(c: pg.PoolClient, a: CreateArgs): Promise<boolean> {
   const { trigger, matched, newId } = a;
-  if (!(await admit(c, trigger, matched, a.now))) return false;
+  const skip = { userId: trigger.user_id, triggerId: trigger.id, matchedEventId: matched?.id };
+  if (!(await admit(c, trigger, matched, a.now)) || (await skipIfSuspended(c, skip))) return false;
   if (trigger.routine_id != null) {
     const target = {
       userId: trigger.user_id,
@@ -290,14 +286,15 @@ async function createTask(c: pg.PoolClient, a: CreateArgs): Promise<boolean> {
 }
 
 /**
- * Fire one trigger: in a single tenant transaction claim it (schedule: optimistic
- * next_fire_at advance; event: per-(trigger, matched event) idempotency), append
- * trigger.fired, create the runtime.task (with the trigger's routine_id) and task.created.
- * A routine trigger whose previous task is still queued or running creates no task and
- * appends routine.run.skipped instead (overlap policy 'skip'), as does a routine that reached
- * its per-routine or per-user run cap over the trailing 24h (reason cap_routine | cap_user).
- * After commit the Temporal
- * workflow is started; if that fails the queued task is recovered by {@link sweepUnstarted}.
+ * Fire one trigger: in a single tenant transaction claim it (schedule: optimistic next_fire_at
+ * advance; event: per-(trigger, matched event) idempotency), append trigger.fired, create the
+ * runtime.task (with the trigger's routine_id) and task.created. A suspended account's fire is
+ * claimed (so no backlog builds up for its restore) and creates no task or event; an event fire
+ * records a suspended-skip row so that event never runs after the restore. A routine
+ * trigger whose previous task is still queued or running creates no task and appends
+ * routine.run.skipped instead (overlap policy 'skip'), as does a routine that reached its
+ * per-routine or per-user run cap over the trailing 24h (reason cap_routine | cap_user). After
+ * commit the Temporal workflow is started; if that fails {@link sweepUnstarted} recovers it.
  * @param deps - pool, workflow starter, logger.
  * @param trigger - the trigger row.
  * @param opts - the matched event, for event triggers.
@@ -357,8 +354,9 @@ interface SweepBounds {
   batch: number;
 }
 
-/** Keyset-paginate one user's eligible tasks so every one gets a start attempt. */
+/** Keyset-paginate one user's eligible tasks so each gets a start attempt; none if suspended. */
 async function sweepUser(deps: FireDeps, userId: string, b: SweepBounds): Promise<number> {
+  if (await withUserContext(deps.pool, userId, (c) => accountSuspended(c, userId))) return 0;
   let last = '';
   let attempts = 0;
   let count = b.batch;

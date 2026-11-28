@@ -2,7 +2,7 @@
 
 For the person who runs a Magnet server. It covers how to give the server its license key (#977), what is in a key, which source wins, and how a pasted key can end up in Postgres server logs and which settings stop that.
 
-A missing, expired or invalid key never stops the server and never blocks access to data. With no key the server runs a 30-day trial from its first start, then reports itself as unregistered. The key is checked on your server and nothing is sent.
+The server asks the license server for a signed lease, and the lease sets how many accounts the server may have. With no valid lease the server allows 1 account. Accounts over the cap are suspended. A listed administrator is kept first, so the license page stays reachable, as long as one listed administrator has an approved or suspended account (see "Suspension").
 
 ## Set the key
 
@@ -23,29 +23,86 @@ To change an environment key, change the setting and restart. The browser cannot
 
 ## Key format
 
-A license key is one line of text: a compact JWS, three parts joined by dots (`header.payload.signature`, each Base64url). Emails and env files may wrap it or add a trailing newline: all whitespace is removed before the check. A key longer than 4096 characters after that is refused.
+A license key is an opaque string: `mlk_` followed by base64url of 32 random bytes. Whitespace is removed first, since emails wrap lines and env files add a trailing newline. After that the key must start with `mlk_` and be at most 4096 characters, or it is `malformed_key`.
 
-The server checks it offline, with `jose`, against the public keys built into the release (`LICENSE_PUBLIC_KEYS` in `packages/service-kit/src/license.ts`). Nothing is sent and no key can be added by a header, a setting or the key itself.
+`key_id` is the first 16 characters of base64url(SHA-256(key)). The server and Magnet compute it the same way. Magnet sends the key to the license server, and the lease carries only the `key_id`.
 
-**Header.** `alg` is `EdDSA` (Ed25519) and `typ` is `magnet-license+jwt`. `kid` names the public key that signed it. A key whose header names or embeds another key (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64`) is refused.
+## Leases
 
-**Payload** (JSON, all seven claims required, no others are read):
+With `MAGNET_LICENSE_SERVER_URL` set, Magnet sends `POST {MAGNET_LICENSE_SERVER_URL}/v1/leases` with the JSON body `{key, instance_id}`. The `instance_id` is the random id of this server, stored in `runtime.instance`. In production the URL must be `https`; another value is logged at startup and treated as unset. The request follows no redirects, times out after 10 seconds, and reads at most 16 KiB of the answer. One replica sends at a time (a Postgres advisory lock); an answer for a key that was replaced while the request ran is dropped, and the request is made again with the new key. With the URL unset, Magnet sends no request, the state is `unregistered` and the cap is 1.
 
-| Claim | Type | Meaning |
+The license server signs every answer, and its private key stays in its own environment. Magnet holds only the matching public keys. Magnet accepts an answer only when:
+
+- `alg` is `EdDSA` and `typ` is `magnet-lease+jwt`;
+- `kid` names a key in `LICENSE_PUBLIC_KEYS` (`packages/service-kit/src/license.ts`), the public keys compiled into Magnet. Nothing else can add a key: not an env var, a request, a setting or the token itself. The list is empty until a key is added, so every answer is refused until then;
+- the header names no key and embeds none (`jku`, `jwk`, `x5u`, `x5c`, `x5t`, `x5t#S256`, `crit`, `b64` are refused);
+- the payload has the shape the license server defines, and its `key_id` and `instance_id` match this server. A mismatch means the answer is ignored.
+
+An active answer carries a lease with `max_accounts`, `issued_at` and `expires_at`. The lease lasts 7 days by default. Magnet renews it every 24 hours, and at `expires_at` it requests a new one. If a request fails, it retries after 5 minutes, then doubles the wait up to 1 hour, until it succeeds or the lease expires.
+
+A revoked answer has one of three reasons:
+
+- `revoked`: the key was revoked, or the user is disabled. Magnet deletes the lease at once.
+- `unknown_key` or `bound_elsewhere`: the key is not valid for this server. A stored lease whose signature, `kid` and `instance_id` verify stays until it expires, and the reason is recorded. This holds during a clock rollback too: the lease then does not count (see Clock), but it is not deleted. With no such lease stored, the state is `invalid` with that reason.
+
+A network error, a timeout, a 4xx or 5xx answer, a bad signature, an unknown `kid` or a mismatched id never counts as a revocation. Magnet keeps the current lease until it expires.
+
+**Changing the key.** The lease held keeps counting after the key changes (a new key, a mistyped one, or none), until it expires. It is replaced when the new key gets an active answer, and deleted on a `revoked` answer. `unknown_key`, `bound_elsewhere` and every failure above leave it in place and suspend nobody early; the reason and `lastRenewalOk: false` are shown for the new key. With a mistyped key or none, no request is made, the state is `active` (with reason `malformed_key` for a mistyped key) and `lastRenewalOk` is `null`. An answer still has to match the key it was requested with. While the lease of an earlier key counts, the License page and the administrator's notice say the key in use was rejected (with the reason), is malformed, is missing or is not accepted yet, say that the previous lease counts only until its expiry date, and offer the register link and the key field. The page warns that the license server can't be reached only when a request failed without an answer.
+
+The signed lease is stored in `runtime.instance_lease`. It holds no key, only `key_id`; `last_error_key_id` says which key the recorded error was for. The cap comes only from the verified signed lease, never from the columns that display it.
+
+**Clock.** If the local clock is more than 5 minutes behind the last server time, the state is `invalid` with reason `clock_rollback` until the next successful renewal.
+
+## States
+
+| State | Meaning | Accounts allowed |
 | :-- | :-- | :-- |
-| `key_id` | string, 1 to 128 characters | Identifies this key. Withdrawn keys are listed by `key_id` in the release (`LICENSE_REVOKED_KEY_IDS`). |
-| `holder` | string, 1 to 200 characters | The organisation name the License page shows. |
-| `tier` | `free`, `evaluation` or `paid` | Which registration the key records. Every tier has every feature. |
-| `max_accounts` | positive integer or `null` | The account band. Recorded; the server does not enforce it. |
-| `issued_at` | integer, epoch seconds (UTC) | When the key was signed. |
-| `expires_at` | integer, epoch seconds (UTC), after `issued_at` | End of the term. |
-| `offline` | `true` or `false` | `true` is for a key that turns the usage report off. |
+| `unregistered` | No key is set, or the URL is unset. | 1 |
+| `active` | A verified lease is in date. | `max_accounts` of the lease |
+| `expired` | The lease is past `expires_at`. | 1 |
+| `revoked` | The license server revoked the key. | 1 |
+| `invalid` | The key or lease is refused, with a reason: `malformed_key`, `unknown_key`, `bound_elsewhere` or `clock_rollback`. | 1 |
 
-**States.** Before `expires_at` the key is `valid`. For 30 days after it is `grace`, then `expired`. A key that is present but refused (bad signature, unknown `kid`, wrong header, missing or wrong claims, withdrawn `key_id`, too long, not a compact JWS) is `invalid`. With no key at all the server is in `trial` for 30 days from its first start, then `unregistered`. No state stops the server or blocks access to data.
+With no verified lease the cap is 1. Approving a user when the cap is reached answers HTTP 409 `account_cap_reached` with `max_accounts`.
 
-**Rotation.** A new release can carry a second public key under a new `kid`; keys signed with the old `kid` keep working until it is dropped from the release.
+**Suspension.** Magnet passes the verified cap and the current `MAGNET_ADMIN_EMAILS` list to the database (`registry.apply_account_cap`) at startup, after each lease change and at expiry. The accounts kept are the approved and suspended ones whose verified email is in the list first, then the rest, each oldest first; every approved account beyond the cap becomes `suspended`, and every suspended one within it becomes `approved` again. Pending and rejected accounts are never touched, and nothing is deleted. A cap that could not be read (a database error) is never applied, so an outage suspends nobody. Other replicas see a new cap within 60 seconds. A suspended account is refused with `account_suspended` for everyone, administrators included. When a valid lease is held again, accounts are restored automatically.
 
-Keys are signed by hand by the owner with a tool that is not in this repository. The signing private key is never in this repository, and the tests use a key pair made for each run.
+**Which administrator is kept.** The database knows an administrator only by a verified email it has stored. It stores the verified email of an approved or suspended account each time its owner signs in (an unverified email never counts). Accounts created before account approval existed have no stored email until their owner signs in, so right after an upgrade the cap can suspend every listed administrator and keep the oldest approved account instead. When a listed administrator then signs in with a verified email and is suspended, Magnet applies the cap again at once, so they are restored on that sign-in, and the account they displace is suspended. Only as many listed administrators as the cap allows are kept, oldest first. If no listed administrator has an approved or suspended account (none has signed up, or theirs is pending or rejected), no administrator is kept and nobody can reach the license page. To recover, put the email of an account that is kept (the oldest approved one) in `MAGNET_ADMIN_EMAILS`, restart platform-api, and sign in with that account.
+
+**Admin access.** There is no admin bypass: a pending, rejected or suspended account is refused for administrators too.
+
+## API
+
+`GET /v1/me` carries `license`. Everyone but an administrator gets `{state}` only. An administrator gets:
+
+| Field | Meaning |
+| :-- | :-- |
+| `state` | `unregistered`, `active`, `expired`, `revoked` or `invalid`. |
+| `reason` | For `invalid`: `malformed_key`, `unknown_key`, `bound_elsewhere` or `clock_rollback`. Also for `active` when an earlier lease still counts and the key in use is `malformed_key`, or was answered `unknown_key` or `bound_elsewhere`. |
+| `tier` | Tier of the verified lease; only for `active` and `expired`. |
+| `maxAccounts` | The effective verified cap: `max_accounts` of the lease while `active`, else 1. |
+| `keyId` | `key_id` of the key in use, when a well-formed key is set. |
+| `leaseKeyId` | `key_id` the shown lease was issued for; after a key change it differs from `keyId`. |
+| `expiresAt` | `expires_at` of the verified lease (ISO 8601 UTC); only for `active` and `expired`. |
+| `lastRenewalOk` | Whether the last lease request succeeded; `null` before the first one, and while the key in use is missing or malformed (no request can be made with it). |
+| `lastAttemptAt`, `lastSuccessAt` | Times of the last request and the last active answer (ISO 8601 UTC), or `null`. |
+| `licenseServerUrl` | The license server base URL in use, or `null` when none is set or it is unusable. |
+| `instanceId` | The random id of this server. |
+| `keySource` | `environment` (`MAGNET_LICENSE_KEY` is set), `settings` (a key saved in Settings) or `none`. |
+
+`PUT /v1/admin/license` (administrators only) takes `{key}`, saves it, makes a lease request at once and answers `200 {license}` with the object above after that request. If the license server cannot be reached, the key stays saved, the state is what the stored lease gives (usually `unregistered`) and `lastRenewalOk` is `false`. Errors, all `{code, message}`:
+
+| Status | `code` | When |
+| :-- | :-- | :-- |
+| 409 | `key_from_environment` | `MAGNET_LICENSE_KEY` is set. Nothing is written. |
+| 400 | `invalid_body` | The body is not JSON, or `key` is not a string. |
+| 400 | `key_empty` | The key is empty after whitespace is removed. |
+| 400 | `key_too_large` | The key is over 4096 characters after whitespace is removed. |
+| 400 | `key_malformed` | The key does not start with `mlk_`. |
+| 413 | `payload_too_large` | The body is over 8 KiB. |
+| 500 | `internal_error` | The key could not be saved. |
+
+Whether a well-formed key is valid is the license server's answer, so it shows in `state`, not as an error.
 
 ## Where a pasted key is stored
 
@@ -56,7 +113,7 @@ Two consequences:
 - Database backups and dumps contain the key.
 - The Postgres server log can contain it. The rest of this page is about that.
 
-The key is not a credential for anything else. It proves a registration and names the holder, so treat a leaked key as private, not as a password. A key that has leaked can be withdrawn: ask for a new one.
+The key is not a credential for anything else. It proves a registration with the license server, so treat a leaked key as private, not as a password. A leaked key can be revoked on the license server, and a new one generated.
 
 ## How the key can reach the Postgres server log
 

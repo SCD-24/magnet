@@ -5,6 +5,7 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setAccountCapResolver } from './account-cap.js';
 import { createRoutes } from './routes.js';
 import type { Verifier } from './routes.js';
 import { stubAgents } from './test-helpers.js';
@@ -33,6 +34,7 @@ const servers: HttpServer[] = [];
 afterEach(async () => {
   for (const s of servers.splice(0)) await s.close();
   vi.clearAllMocks();
+  setAccountCapResolver(undefined);
   adminId = 'admin-id';
   if (originalEnv === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
   else process.env.MAGNET_ADMIN_EMAILS = originalEnv;
@@ -149,7 +151,8 @@ describe('admin routes', () => {
     expect(((await viaRegistry.json()) as { code: string }).code).toBe('cannot_decide_self');
   });
 
-  it('approves and rejects with the caller as actor; unknown target is 404', async () => {
+  it('approves and rejects with the caller as actor and the current cap; unknown target is 404', async () => {
+    setAccountCapResolver(() => Promise.resolve(3));
     decideAccount.mockResolvedValue({});
     const call = await start('boss@example.com');
     expect((await call(`/v1/admin/users/${T1}/approve`, 'POST')).status).toBe(200);
@@ -159,6 +162,7 @@ describe('admin routes', () => {
       approve: true,
       actorEmail: 'Boss@Example.com',
       actorEmailVerified: true,
+      cap: 3,
     });
     expect((await call(`/v1/admin/users/${T2}/reject`, 'POST')).status).toBe(200);
     expect(decideAccount).toHaveBeenLastCalledWith({
@@ -167,6 +171,7 @@ describe('admin routes', () => {
       approve: false,
       actorEmail: 'Boss@Example.com',
       actorEmailVerified: true,
+      cap: 3,
     });
     decideAccount.mockRejectedValueOnce(new ConnectError('nf', Code.NotFound));
     expect((await call(`/v1/admin/users/${T1}/approve`, 'POST')).status).toBe(404);
@@ -178,6 +183,36 @@ describe('admin routes', () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { code: string }).code).toBe('invalid_id');
     expect(decideAccount).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 account_cap_reached with the cap that was sent', async () => {
+    // First answer: the request's own sign-in; second: the decision.
+    const cap = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(3).mockResolvedValue(9);
+    const call = await start('boss@example.com');
+    setAccountCapResolver(cap);
+    decideAccount.mockRejectedValueOnce(
+      new ConnectError('account_cap_reached', Code.ResourceExhausted),
+    );
+    const res = await call(`/v1/admin/users/${T1}/approve`, 'POST');
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'account_cap_reached',
+      code: 'account_cap_reached',
+      message: 'account cap reached',
+      max_accounts: 3,
+    });
+    expect(decideAccount).toHaveBeenLastCalledWith(expect.objectContaining({ cap: 3 }));
+    expect(cap).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not report a transport ResourceExhausted as the account cap', async () => {
+    const call = await start('boss@example.com');
+    decideAccount.mockRejectedValueOnce(
+      new ConnectError('http/2 stream closed', Code.ResourceExhausted),
+    );
+    const res = await call(`/v1/admin/users/${T1}/approve`, 'POST');
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain('account_cap_reached');
   });
 
   it('maps registry FailedPrecondition to 409 and PermissionDenied to 403', async () => {

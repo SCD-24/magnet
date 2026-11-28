@@ -1,7 +1,7 @@
 <!-- generated:start cap:overview-intro -->
 # Architecture Overview
 
-14 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
+15 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
 <!-- generated:end cap:overview-intro -->
 
 <!-- generated:start comp:agent-orchestrator -->
@@ -179,5 +179,6 @@ Authenticated read/write API for the web and mobile apps (deployment unit: own T
 **Tech:** TypeScript, Node.js, Zod, OpenTelemetry, ws, jose
 <!-- generated:end comp:platform-api -->
 
-
-
+<!-- generated:start comp:license-server -->
+## License Server (`license-server`, CUSTOM)
+<!-- generated:end comp:license-server -->

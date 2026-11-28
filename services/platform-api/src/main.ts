@@ -11,9 +11,11 @@ import {
   startHttpServer,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
+import type pg from 'pg';
 import { deploymentBudgetOf } from './agent-budget-default.js';
 import type { BudgetLimits } from './agent-budget-default.js';
 import { createAgentRoutinesHandler } from './agent-routines.js';
+import { restoringUserDirectory } from './admin-restore.js';
 import { buildClients } from './clients.js';
 import { COMPUTER_STREAM_PATH, createComputerStream } from './computer-stream.js';
 import type { ClientDeps } from './clients.js';
@@ -30,6 +32,7 @@ import type { SharedFilesSettings } from './shared-files-service.js';
 import { createStream } from './stream.js';
 import type { Stream } from './stream.js';
 import { createUserCache, invalidatingAgentAdmin } from './user-cache.js';
+import { startLicensing } from './lease-loop.js';
 import { startUsageReportLoop } from './usage-report-loop.js';
 
 const SERVICE_NAME = 'platform-api';
@@ -68,6 +71,7 @@ type FullDeps = ClientDeps & {
   server?: ServerBuild | undefined;
   deploymentBudget?: BudgetLimits;
   licenseKey?: string;
+  licenseServerUrl?: string;
   usageReportUrl?: string;
 };
 type Logger = ReturnType<typeof createLogger>;
@@ -104,30 +108,41 @@ const routeSettings = (deps: FullDeps) => ({
   server: deps.server,
   deploymentBudget: deps.deploymentBudget,
   licenseKey: deps.licenseKey,
+  licenseServerUrl: deps.licenseServerUrl,
 });
 
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
   const verifier = bearerVerifierOf(deps);
-  const clients = buildClients(deps);
+  const built = buildClients(deps);
+  // A suspended listed admin re-applies the cap (admin-restore.ts); licensing starts below.
+  const restore = (): Promise<void> => licensing.applyCap();
+  const clients = { ...built, userDirectory: restoringUserDirectory(built.userDirectory, restore) };
   const sharedFiles =
     deps.sharedFiles && buildSharedFilesService(deps.db, deps.sharedFiles, logger);
+  const routed = withUserCache(clients);
+  const licensing = licensingOf(pool, deps, logger, routed.userCache);
   const handler = createRoutes({
-    verifier,
-    pool,
-    webOrigin: deps.origin,
-    sharedFiles,
-    ...routeSettings(deps),
-    logger,
-    ...withUserCache(clients),
+    ...{ verifier, pool, webOrigin: deps.origin, sharedFiles, ...routeSettings(deps), logger },
+    renewLease: licensing.renewLease,
+    ...routed,
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
   const usageReport = usageReportOf(pool, deps, logger);
   const closePools = async (): Promise<void> => {
-    await usageReport.stop();
+    await Promise.all([usageReport.stop(), licensing.stop()]);
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
   return { closePools, handler, stream, pool };
+}
+
+/** The verified-lease cap resolver, registered before any request, and the lease loop. */
+function licensingOf(pool: pg.Pool, deps: FullDeps, logger: Logger, cache: { clear(): void }) {
+  const { licenseKey, licenseServerUrl } = deps;
+  return startLicensing({
+    ...{ pool, licenseKey, licenseServerUrl, nodeEnv: process.env.NODE_ENV, logger },
+    clearUserCache: () => cache.clear(),
+  });
 }
 
 /** The daily usage report loop: off unless MAGNET_LICENSE_HEARTBEAT_URL is set in production. */
@@ -135,7 +150,7 @@ function usageReportOf(pool: ReturnType<typeof createPool>, deps: FullDeps, logg
   return startUsageReportLoop({
     ...{ pool, url: deps.usageReportUrl, nodeEnv: process.env.NODE_ENV, logger },
     version: deps.server?.version,
-    license: { licenseKey: deps.licenseKey },
+    license: { licenseKey: deps.licenseKey, licenseServerUrl: deps.licenseServerUrl },
   });
 }
 
@@ -369,11 +384,12 @@ export function start(config: Config): Promise<HttpServer> {
   }
   assertGuardWired(config, logger);
   checkGrpcPeers(config, logger);
-  const licenseKey = config.MAGNET_LICENSE_KEY;
+  const { MAGNET_LICENSE_KEY: licenseKey, MAGNET_LICENSE_SERVER_URL: licenseServerUrl } = config;
   const usageReportUrl = config.MAGNET_LICENSE_HEARTBEAT_URL;
   const full = {
     ...{ db, issuer, audience, registry, origin, server: serverBuild(config) },
     ...(licenseKey ? { licenseKey } : {}),
+    ...(licenseServerUrl ? { licenseServerUrl } : {}),
     ...(usageReportUrl ? { usageReportUrl } : {}),
   };
   const deploymentBudget = deploymentBudgetOf(config);

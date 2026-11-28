@@ -6,6 +6,7 @@ import type { HttpServer } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAccountCapResolver } from './account-cap.js';
 import { signTicket } from './computer.js';
 import type { ControlFeed, ControlSignal } from './computer-control-feed.js';
 import { createComputerStream } from './computer-stream.js';
@@ -46,6 +47,8 @@ const st = {
 };
 
 const store = memoryViewStore();
+const directory = stubDirectory({ a: USER_A });
+const ensureUser = vi.spyOn(directory, 'ensureUser');
 
 const computer = {
   getStatus: () =>
@@ -137,7 +140,7 @@ describe('computer stream push', () => {
     const logger = createLogger('test', 'silent');
     hub = createComputerStream({
       verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER_A }),
+      userDirectory: directory,
       agents,
       computer,
       store,
@@ -185,6 +188,18 @@ describe('computer stream push', () => {
     await store.claimInput(USER_A, AGENT, viewerId);
     feed.emit(USER_A, AGENT, { to: 'user' });
   }
+
+  it('admits a viewer through EnsureUser with the current account cap', async () => {
+    setAccountCapResolver(() => Promise.resolve(2));
+    try {
+      await opened(connect(ticket()));
+      expect(ensureUser).toHaveBeenLastCalledWith(
+        expect.objectContaining({ subject: 'a', cap: 2 }),
+      );
+    } finally {
+      setAccountCapResolver(undefined);
+    }
+  });
 
   it('starts forwarding input within 500 ms of a pushed take over, to every open stream that holds it', async () => {
     const first = ulid();

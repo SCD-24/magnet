@@ -87,6 +87,7 @@ Use these exact names and ids when discussing the architecture.
 | Credential Egress | `egress-proxy` | gateway |
 | Ingress Gateway | `event-ingestion` | gateway |
 | Platform Infrastructure | `identity-provider` | custom |
+| License Server | `license-server` | custom |
 | Model & Memory Services | `model-gateway` | backend |
 | Postgres | `operational-store` | database |
 | Platform API | `platform-api` | backend |
@@ -98,5 +99,5 @@ Use these exact names and ids when discussing the architecture.
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 14 component(s) and 47 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 15 component(s) and 48 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

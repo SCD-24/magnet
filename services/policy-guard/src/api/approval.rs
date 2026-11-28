@@ -74,13 +74,31 @@ fn user_status(e: &ClientError) -> Status {
     }
 }
 
+/// Only an `approved` account may act; `pending`, `rejected`, `suspended` or anything else fails.
+fn require_approved(status: &str) -> Result<(), Status> {
+    if status == "approved" {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("account_not_approved"))
+    }
+}
+
+/// The actor behind a user id another service vouches for (no token, so no step-up), refused
+/// like [`authenticate`] unless the account is `approved`; an unreadable status fails closed.
+pub(super) async fn approved_actor(d: &Deps, user_id: &str) -> Result<Actor, Status> {
+    let status = d.users.account_status(user_id).await;
+    require_approved(&status.map_err(|e| user_status(&e))?)?;
+    Ok(Actor {
+        user_id: user_id.to_string(),
+        step_up: false,
+    })
+}
+
 pub(super) async fn authenticate(d: &Deps, token: &str) -> Result<Actor, Status> {
     let id = d.oidc.verify(token).await.map_err(oidc_status)?;
     let user = d.users.resolve_user(&id.issuer, &id.subject).await;
     let user = user.map_err(|e| user_status(&e))?;
-    if user.status != "approved" {
-        return Err(Status::permission_denied("account_not_approved"));
-    }
+    require_approved(&user.status)?;
     let now = i64::try_from(unix_now()).unwrap_or(i64::MAX);
     Ok(Actor {
         user_id: user.user_id,

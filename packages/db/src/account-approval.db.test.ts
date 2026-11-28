@@ -13,6 +13,7 @@ import {
 
 describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
   const ensure = 'SELECT * FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)';
+  const ensureWithCap = 'SELECT * FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8, $9)';
   const statusOf = async (c: pg.Client, id: string): Promise<Record<string, unknown>> => {
     await c.query('RESET ROLE');
     await c.query('SET LOCAL ROLE registry_owner');
@@ -74,8 +75,19 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
     });
   });
 
-  it('get_account_status is executable by registry_service only', async () => {
+  it('get_account_status is executable by registry_service and scheduler_service only', async () => {
     await inTx(async (c) => {
+      // The scheduler reads one status string (0252), with no table privilege in registry.
+      await c.query('SET LOCAL ROLE scheduler_service');
+      const get = 'SELECT registry.get_account_status($1) AS status';
+      expect((await c.query(get, [fixture('1')])).rows[0]).toEqual({ status: 'pending' });
+      await expectDenied(
+        c,
+        'SELECT status FROM registry.account_status',
+        [],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await c.query('RESET ROLE');
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE platform_api_reader');
       await expectDenied(
@@ -147,7 +159,8 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
         true,
       ]);
       expect(unverified.rows[0]).toMatchObject({ status: 'pending' });
-      const promoted = await c.query(ensure, [
+      // The second approved account: a cap of 2 (0250) leaves room for the promotion.
+      const promoted = await c.query(ensureWithCap, [
         fixture('1'),
         'iss',
         'p-1',
@@ -156,6 +169,7 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
         true,
         'A',
         true,
+        2,
       ]);
       expect(promoted.rows[0]).toMatchObject({ status: 'approved', created: false });
       expect(Object.keys(promoted.rows[0] as object)).not.toContain('is_admin');

@@ -146,9 +146,13 @@ export const configSchema = z
     // Server build reported by GET /v1/me; without MAGNET_VERSION the `server` field is omitted.
     MAGNET_VERSION: buildValue,
     MAGNET_BUILT_AT: buildTimestamp,
-    // License key (#977), checked offline by GET /v1/me; empty or unset means no key. A bad key is
-    // never a startup error: the state is `invalid` and nothing is blocked.
+    // License key (#977), sent with the lease request to MAGNET_LICENSE_SERVER_URL; empty or unset
+    // means no key. A bad key is never a startup error: the state is `invalid` and the cap is 1.
     MAGNET_LICENSE_KEY: optionalString,
+    // License server base URL (#977): leases are requested from {url}/v1/leases. No default: unset
+    // or empty means no request, state `unregistered` and an account cap of 1. Must be https://
+    // when NODE_ENV is production (another value is logged and treated as unset).
+    MAGNET_LICENSE_SERVER_URL: optionalString,
     // Daily usage report (#977 F2b): the HTTPS URL to post three account counts to. No default, so
     // reporting is OFF unless a deploy sets it (and only with NODE_ENV=production). It is never set in
     // a repository deploy file: the privacy notice and the lawyer's confirmation come first. No proxy

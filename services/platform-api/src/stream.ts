@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { AuthError, isAdminEmail } from '@magnet/service-kit';
+import { AuthError } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import pg from 'pg';
@@ -10,12 +10,19 @@ import { decodeTime } from 'ulid';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
 import { AccountGateError, assertAccountApproved } from './account-gate.js';
+import type { AccountGateCode } from './account-gate.js';
+import { AccountWatch } from './account-watch.js';
 import { AliveRelay } from './alive-relay.js';
 import { fetchEvent, listEventsAfter } from './events.js';
 import type { ThreadItem } from './events.js';
 import type { Verifier } from './routes.js';
 import { ALIVE_CHANNEL, parseAlive, parseNotice } from './stream-alive.js';
 import { ensureUserRequest, parseAuthFrame } from './stream-auth.js';
+import type { TokenIdentity } from './stream-auth.js';
+import { sendFrame } from './stream-frame.js';
+
+export { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES, sendFrame } from './stream-frame.js';
+export type { FrameSink } from './stream-frame.js';
 
 /** Dependencies of {@link createStream}. */
 export interface StreamDeps {
@@ -46,14 +53,10 @@ export const PING_INTERVAL_MS = 30_000;
 export const CLOSE_UNAUTHORIZED = 4401;
 /** Close code for a server-side failure while authenticating (not the client's fault). */
 export const CLOSE_INTERNAL = 1011;
-/** Close code for a consumer whose send buffer grew past {@link STREAM_MAX_BUFFERED_BYTES}. */
-export const CLOSE_SLOW_CONSUMER = 4408;
 /** Most events replayed to a client resuming with `after`; a bigger gap answers `resync`. */
 export const STREAM_REPLAY_MAX = 500;
 /** Oldest `after` cursor (by its ULID time) that is still replayed; older answers `resync`. */
 export const STREAM_REPLAY_WINDOW_MS = 86_400_000;
-/** Send-buffer size above which a socket is closed with {@link CLOSE_SLOW_CONSUMER}. */
-export const STREAM_MAX_BUFFERED_BYTES = 1_048_576;
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30_000;
 const BACKOFF_FACTOR = 2;
@@ -63,26 +66,6 @@ const noop = (): void => undefined;
 const CLOSE_FORBIDDEN = 4403;
 
 type AuthStage = 'verify' | 'ensureUser' | 'register';
-
-/** The part of a WebSocket that {@link sendFrame} needs. */
-export type FrameSink = Pick<WebSocket, 'bufferedAmount' | 'readyState' | 'send' | 'close'>;
-
-/**
- * Send one JSON frame unless the socket is not open; a socket whose send buffer exceeds
- * {@link STREAM_MAX_BUFFERED_BYTES} is closed with 4408 instead of being sent to.
- * @param ws - the socket.
- * @param frame - JSON-serialisable frame.
- * @returns whether the frame was sent.
- */
-export function sendFrame(ws: FrameSink, frame: unknown): boolean {
-  if (ws.readyState !== WebSocket.OPEN) return false;
-  if (ws.bufferedAmount > STREAM_MAX_BUFFERED_BYTES) {
-    ws.close(CLOSE_SLOW_CONSUMER, 'slow consumer');
-    return false;
-  }
-  ws.send(JSON.stringify(frame));
-  return true;
-}
 
 /** Whether events after this cursor can still be replayed (valid ULID, inside the window). */
 function replayable(after: string): boolean {
@@ -105,6 +88,8 @@ class StreamHub implements Stream {
   private readonly replayed = new WeakMap<WebSocket, Set<string>>();
   private readonly wss = new WebSocketServer({ noServer: true });
   private readonly pinger: NodeJS.Timeout;
+  /** Closes the open sockets of accounts that stopped being approved. */
+  private readonly watch: AccountWatch;
   private listener: pg.Client | undefined;
   private retry: NodeJS.Timeout | undefined;
   private attempt = 0;
@@ -115,6 +100,7 @@ class StreamHub implements Stream {
   constructor(private readonly deps: StreamDeps) {
     this.pinger = setInterval(() => this.sweep(), PING_INTERVAL_MS);
     this.pinger.unref();
+    this.watch = new AccountWatch(deps, 'stream.recheck_failed');
     this.connect();
   }
 
@@ -154,26 +140,35 @@ class StreamHub implements Stream {
     const user = await this.step(ws, 'ensureUser', () =>
       ensureUserRequest(this.deps.userDirectory, id),
     );
-    if (user === undefined || !this.gate(ws, user.status, id)) return;
+    if (user === undefined || !this.gate(ws, user.status)) return;
+    this.watchAccount(ws, user.userId, id);
     await this.step(ws, 'register', () => this.register(ws, user.userId, auth.after));
   }
 
   /** Account-approval gate; false (socket closed 4403) when the account may not connect. */
-  private gate(
-    ws: WebSocket,
-    status: string,
-    id: { email?: string | undefined; emailVerified: boolean },
-  ): boolean {
+  private gate(ws: WebSocket, status: string): boolean {
     try {
-      assertAccountApproved(status, isAdminEmail(id.email, id.emailVerified));
+      assertAccountApproved(status);
       return true;
     } catch (err) {
       if (!(err instanceof AccountGateError)) throw err;
-      this.deps.logger.warn({ event: 'stream.auth_rejected', reason: err.code }, 'auth rejected');
-      sendFrame(ws, { type: 'error', code: err.code });
-      ws.close(CLOSE_FORBIDDEN, err.code);
+      this.refuse(ws, err.code);
       return false;
     }
+  }
+
+  /** Re-check the account while the socket stays open (see {@link AccountWatch}). */
+  private watchAccount(ws: WebSocket, userId: string, id: TokenIdentity): void {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const unwatch = this.watch.watch(userId, id, (code) => this.refuse(ws, code));
+    ws.once('close', unwatch);
+  }
+
+  /** Close a socket whose account is not approved: an error frame, then 4403 with the code. */
+  private refuse(ws: WebSocket, code: AccountGateCode): void {
+    this.deps.logger.warn({ event: 'stream.auth_rejected', reason: code }, 'auth rejected');
+    sendFrame(ws, { type: 'error', code });
+    ws.close(CLOSE_FORBIDDEN, code);
   }
 
   /** Runs one auth stage; on failure closes the socket (4401 for a rejected token, else 1011). */
@@ -375,6 +370,7 @@ class StreamHub implements Stream {
   async close(): Promise<void> {
     this.closed = true;
     clearInterval(this.pinger);
+    this.watch.stop();
     if (this.retry !== undefined) clearTimeout(this.retry);
     const listener = this.listener;
     this.listener = undefined;

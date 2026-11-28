@@ -51,6 +51,7 @@ export type ApiCode =
   | 'auth_unavailable'
   | 'account_pending'
   | 'account_rejected'
+  | 'account_suspended'
   | 'unknown';
 
 /** Error raised for any non-2xx response. */
@@ -198,6 +199,7 @@ function codeFor(status: number, serverCode: unknown): ApiCode {
   if (status === HTTP_FORBIDDEN && serverCode === 'user_not_provisioned') return 'not_provisioned';
   if (status === HTTP_FORBIDDEN && serverCode === 'account_pending') return 'account_pending';
   if (status === HTTP_FORBIDDEN && serverCode === 'account_rejected') return 'account_rejected';
+  if (status === HTTP_FORBIDDEN && serverCode === 'account_suspended') return 'account_suspended';
   if (status === HTTP_CONFLICT) return 'conflict';
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
@@ -361,6 +363,7 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   auth_unavailable: 'Sign-in service is temporarily unavailable. Try again in a moment.',
   account_pending: 'Your account is awaiting approval.',
   account_rejected: 'Your account does not have access.',
+  account_suspended: 'Your account is suspended.',
   unknown: 'Could not send your message.',
 };
 
