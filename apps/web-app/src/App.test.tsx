@@ -68,6 +68,8 @@ async function typeAndEnter(text: string): Promise<HTMLElement> {
 
 const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 
+beforeEach(() => window.localStorage.clear());
+
 describe('App', () => {
   it('shows the callback failure message on the sign-in prompt', async () => {
     renderApp(makeApi([]), makeAuth(null), 'Sign-in failed. Try again.');

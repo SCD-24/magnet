@@ -91,6 +91,7 @@ function header() {
   };
 }
 
+beforeEach(() => window.localStorage.clear());
 afterEach(() => delete (window as { matchMedia?: unknown }).matchMedia);
 
 describe('ChatView agent panel (desktop)', () => {
@@ -253,7 +254,6 @@ describe('ChatView agent panel notifications section', () => {
     });
   });
 });
-
 describe('ChatView agent panel placeholder sections', () => {
   beforeEach(() => stubMatchMedia(false));
 

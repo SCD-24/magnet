@@ -24,8 +24,15 @@ import { useRailState } from './useRailState';
 import { useRailSectionWiring } from './railSectionViews';
 import { pickingSelection, railActions } from './railActions';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
-import { RoomDialogs, railRooms, useRoomsControl, type RoomsControl } from './roomsControl';
-import { useSelection } from './useSelection';
+import {
+  RestoringRoom,
+  RoomDialogs,
+  railRooms,
+  useRoomsControl,
+  type RoomsControl,
+} from './roomsControl';
+import { useRestoreRoom } from './useRestoreRoom';
+import { railSelection, useSelection } from './useSelection';
 import type { AgentMarkState } from './AgentMark';
 import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
 
@@ -308,9 +315,10 @@ function AgentSlot(props: MainSlotProps) {
   );
 }
 
-/** The open room, or the selected agent's header and conversation. */
+/** A placeholder while the remembered room is checked, then the room or the agent's chat. */
 function MainSlot(props: MainSlotProps) {
   const { room, layout, selection } = props;
+  if (selection.pendingRoomId !== undefined) return <RestoringRoom {...layout} />;
   if (!room) return <AgentSlot {...props} />;
   return (
     <RoomPane
@@ -332,12 +340,14 @@ function useChatParts(props: ChatViewProps) {
   // Read once: only the initial selection needs it; the rail tracks later changes.
   const scope = props.storageScope ?? DEFAULT_SCOPE;
   const [hiddenIds] = useState(() => new Set(loadIds('hidden', scope)));
-  const selection = useSelection({ ...props, hiddenIds });
+  const selection = useSelection({ ...props, hiddenIds, storageScope: scope });
   const layout = useChatLayout(selection.agent.id);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
+  useRestoreRoom({ ...props, storageScope: scope }, selection, rooms.control.list.add);
   const all = useAgentLifecycle(props, selection);
   const lifecycle = props.onAgentPlaced && props.onAgentRemoved ? all : undefined;
-  const railLayout = useRailLayout(props, selection, layout, rooms.control, lifecycle);
+  const shown = railSelection(selection);
+  const railLayout = useRailLayout(props, shown, layout, rooms.control, lifecycle);
   return { selection, layout, rooms, lifecycle, ...railLayout };
 }
 
@@ -363,7 +373,7 @@ export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
   const { selection, layout, rooms, rail, working, switcher, unreadIds } = parts;
   const { lifecycle, sectionDialog } = parts;
-  const panelOpen = layout.panel.open && !rooms.room;
+  const panelOpen = layout.panel.open && !rooms.room && selection.pendingRoomId === undefined;
   return (
     <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
       {!layout.mobile && rail}

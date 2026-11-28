@@ -6,7 +6,8 @@ import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
 import { RenameRoomDialog } from './RenameRoomDialog';
-import type { RailDrawer as RailDrawerState } from './useRailDrawer';
+import { ThreadSkeleton } from './ThreadSkeleton';
+import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
 import { ARCHIVE_CONFLICT_TEXT, archiveFailureText } from './roomAnnouncement';
 import { useRooms, type RoomList } from './useRooms';
 
@@ -122,6 +123,49 @@ export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
     onDelete: control.onAskDelete,
     notice,
   };
+}
+
+function MenuIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
+    </svg>
+  );
+}
+
+/** The phone header of the placeholder: only the button that opens the agent drawer. */
+function RestoringHeader({ drawer }: { drawer: RailDrawerState }) {
+  return (
+    <header className="chat-header">
+      <button
+        type="button"
+        className="chat-header-menu"
+        data-rail-drawer-trigger=""
+        aria-label="Open agent list"
+        aria-haspopup="dialog"
+        aria-expanded={drawer.open}
+        aria-controls={RAIL_DRAWER_ID}
+        onClick={(e) => drawer.show(e.currentTarget)}
+      >
+        <MenuIcon />
+      </button>
+    </header>
+  );
+}
+
+/**
+ * The main slot while the remembered room is checked: no conversation or composer, so nothing can
+ * be typed to the wrong recipient. Phones keep the way to the rail.
+ * @param props - the phone breakpoint and drawer.
+ * @returns the loading placeholder.
+ */
+export function RestoringRoom({ mobile, drawer }: { mobile: boolean; drawer: RailDrawerState }) {
+  return (
+    <div className="chat-main">
+      {mobile && <RestoringHeader drawer={drawer} />}
+      <ThreadSkeleton />
+    </div>
+  );
 }
 
 interface CreateSlotProps extends RoomsProps {

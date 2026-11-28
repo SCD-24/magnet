@@ -50,6 +50,8 @@ async function renderChat(api: ReturnType<typeof makeApi>) {
   });
 }
 
+beforeEach(() => window.localStorage.clear());
+
 describe('ChatView New chat', () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = jest.fn();
