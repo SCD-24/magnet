@@ -119,7 +119,7 @@ export const KEY_REASON_PHRASE: Readonly<Record<LicenseInvalidReason, string>> =
   malformed_key: "isn't a Magnet license key",
   unknown_key: "isn't known to the license server",
   bound_elsewhere: 'is in use by another server',
-  clock_rollback: "can't be checked because this server's clock is behind",
+  clock_rollback: "can't be checked because this server's clock went back",
 };
 
 /** "The previous lease counts only until 3 Dec 2026." */

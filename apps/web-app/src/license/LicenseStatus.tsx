@@ -54,7 +54,7 @@ const REASON_TEXT: Readonly<Record<LicenseInvalidReason, ReactNode>> = {
   bound_elsewhere:
     'The key is already in use by another server. Make a new key for this server on the license server.',
   clock_rollback:
-    "This server's clock is behind the license server's time. Set the correct time on this server, for example with time synchronisation.",
+    "This server's clock went back by more than 5 minutes since the last license check. Set the correct time on this server, for example with time synchronisation. The license is checked again at the next renewal.",
 };
 
 /** The first sentence about a key the counting lease was not issued for. */

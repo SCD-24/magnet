@@ -92,7 +92,7 @@ describe('the License page by state', () => {
     ['malformed_key', /not a Magnet license key.*Copy the whole key/],
     ['unknown_key', /does not know this key.*make a new key/],
     ['bound_elsewhere', /already in use by another server.*Make a new key/],
-    ['clock_rollback', /clock is behind.*Set the correct time/],
+    ['clock_rollback', /clock went back by more than 5 minutes.*Set the correct time/],
     [undefined, /could not be checked.*Make a new key/],
   ] as const)('invalid (%s): the reason and what to do', (reason, sentence) => {
     show({ ...UNREGISTERED, state: 'invalid', reason });
