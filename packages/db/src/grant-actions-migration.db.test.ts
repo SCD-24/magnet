@@ -86,6 +86,25 @@ describe.skipIf(!dbUrl)('grant actions migration 0222 (integration)', () => {
     }
   });
 
+  // Migration 0222_grant_actions bounded the insert, 0222_web_reach_tools (which sorts after it)
+  // redefined the policy without the bound; 0259 restores it. This runs on the fully migrated schema.
+  it('bounds the actions of an INSERT by registry_service: no NULL element, at most 100', async () => {
+    const insert = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id, actions)
+                    VALUES ($1, 'files', 'allow', $2, $3::text[])`;
+    const actions = (n: number): string[] => Array.from({ length: n }, (_, i) => `a${i}`);
+    await c.query('BEGIN');
+    try {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE registry_service');
+      await c.query(insert, [randomUlid(), A, actions(100)]);
+      await c.query(insert, [randomUlid(), A, null]);
+      await expectDenied(c, insert, [randomUlid(), A, actions(101)], RLS_VIOLATION);
+      await expectDenied(c, insert, [randomUlid(), A, ['read', null]], RLS_VIOLATION);
+    } finally {
+      await c.query('ROLLBACK');
+    }
+  });
+
   it('lets registry_service write actions, but refuses NULL elements and changing other columns', async () => {
     await c.query('BEGIN');
     try {
