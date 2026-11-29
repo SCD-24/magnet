@@ -70,20 +70,40 @@ export function agentMessageTool(): AgentTool {
 
 interface ParentRow {
   thread_id: string;
+  sender_agent_id: string;
   recipient_agent_id: string;
   sender_thread_id: string | null;
 }
 
 // The sender's thread lives only on the parent's event payload (absent on older events).
-const PARENT_SQL = `SELECT m.thread_id, m.recipient_agent_id, e.payload->>'senderThreadId' AS sender_thread_id
+const PARENT_SQL = `SELECT m.thread_id, m.sender_agent_id, m.recipient_agent_id, e.payload->>'senderThreadId' AS sender_thread_id
     FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
    WHERE m.id = $1 AND (m.sender_agent_id = $2 OR m.recipient_agent_id = $2)`;
 
-/** Sender-task lineage and reply thread; undefined when the task or reply target is unknown. */
+/**
+ * The thread a reply inherits from its parent, only when the reply goes back to the other
+ * party of that parent: a parent's recipient answering its sender joins the thread the parent
+ * was sent from; a parent's sender following up to its recipient stays in the parent's thread.
+ * Any other recipient gets undefined, so the message opens a thread of its own and never
+ * receives another agent's 1:1 thread.
+ */
+function inheritedThread(p: ParentRow, senderId: string, recipientId: string): string | undefined {
+  if (p.recipient_agent_id === senderId && p.sender_agent_id === recipientId) {
+    return p.sender_thread_id ?? p.thread_id;
+  }
+  if (p.sender_agent_id === senderId && p.recipient_agent_id === recipientId) return p.thread_id;
+  return undefined;
+}
+
+/**
+ * Sender-task lineage and reply thread; undefined when the task or reply target is unknown.
+ * `recipientId` is the agent the new message goes to.
+ */
 async function loadScope(
   client: pg.PoolClient,
   input: SendAgentMessageInput,
   msg: AgentMessageToolInput,
+  recipientId: string,
 ): Promise<Scope | undefined> {
   const task = await client.query<{ hop: number; correlation_id: string | null }>(
     'SELECT hop, correlation_id FROM runtime.task WHERE id = $1 AND owner_agent_id = $2',
@@ -98,9 +118,7 @@ async function loadScope(
   const parent = await client.query<ParentRow>(PARENT_SQL, [msg.in_reply_to, input.senderAgentId]);
   const p = parent.rows[0];
   if (p === undefined) return undefined;
-  // A reply by the parent's recipient goes back to the thread the parent was sent from.
-  const back = p.recipient_agent_id === input.senderAgentId ? p.sender_thread_id : null;
-  return { ...base, replyThreadId: back ?? p.thread_id };
+  return { ...base, replyThreadId: inheritedThread(p, input.senderAgentId, recipientId) };
 }
 
 /** Record the dropped event of a send over a cap and return the refusal. */
@@ -234,11 +252,13 @@ async function sendPlanned(
   msg: AgentMessageToolInput,
   plan: SendPlan,
 ): Promise<SendAgentMessageResult> {
-  const scope = await withUserContext(deps.pool, input.userId, (c) => loadScope(c, input, msg));
+  const recipientId = plan.targets[0]?.id ?? '';
+  const scope = await withUserContext(deps.pool, input.userId, (c) =>
+    loadScope(c, input, msg, recipientId),
+  );
   if (scope === undefined) return rejected('unknown task or in_reply_to message');
   const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
   const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
-  const recipientId = plan.targets[0]?.id ?? '';
   if (nextHop(scope) > maxHops) {
     const threadId = plan.roomId ?? scope.replyThreadId;
     return refuseHop(deps, { input, recipientId, threadId }, scope, hopCap);

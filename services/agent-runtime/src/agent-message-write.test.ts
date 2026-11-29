@@ -12,12 +12,14 @@ const REQ = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 const CORR = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
 const PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
+const OTHER = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
 const SENDER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const ID0 = '01ARZ3NDEKTSV4RRFFQ69G5FM0';
 const ID1 = '01ARZ3NDEKTSV4RRFFQ69G5FM1';
 const TEXT = 'body text';
 
 interface ParentRow {
+  sender_agent_id: string;
   recipient_agent_id: string;
   sender_thread_id: string | null;
 }
@@ -32,7 +34,11 @@ function fakeDb(parent: Partial<ParentRow> = {}) {
     if (sql.includes('FROM runtime.task')) return rows([{ hop: 0, correlation_id: null }]);
     if (sql.includes('count(*)')) return rows([{ n: 0 }]);
     if (sql.includes('FROM runtime.agent_message m')) {
-      const row = { thread_id: THREAD, recipient_agent_id: SENDER, sender_thread_id: null };
+      // By default the parent was sent to SENDER by RECIPIENT, so SENDER's reply goes back to it.
+      const row = {
+        ...{ thread_id: THREAD, sender_agent_id: RECIPIENT, recipient_agent_id: SENDER },
+        sender_thread_id: null,
+      };
       return rows(params[0] === PARENT ? [{ ...row, ...parent }] : []);
     }
     if (sql.includes('INSERT INTO runtime.agent_message')) {
@@ -100,9 +106,34 @@ describe('sender thread and return threading', () => {
     const old = setup();
     await old.send(input({ in_reply_to: PARENT }));
     expect(old.messages[0]?.params[4]).toBe(THREAD);
-    const own = setup({ recipient_agent_id: RECIPIENT, sender_thread_id: SENDER_THREAD });
+    const own = setup({
+      ...{ sender_agent_id: SENDER, recipient_agent_id: RECIPIENT },
+      sender_thread_id: SENDER_THREAD,
+    });
     await own.send(input({ in_reply_to: PARENT }));
     expect(own.messages[0]?.params[4]).toBe(THREAD);
+  });
+
+  it("does not hand a third agent the parent sender's thread (reply to another recipient)", async () => {
+    // B (SENDER) answers M1 from A (OTHER, in SENDER_THREAD) but addresses C (RECIPIENT).
+    const s = setup({
+      ...{ thread_id: ID0, sender_agent_id: OTHER, recipient_agent_id: SENDER },
+      sender_thread_id: SENDER_THREAD,
+    });
+    await s.send(input({ in_reply_to: PARENT }));
+    expect(s.messages).toHaveLength(1);
+    expect(s.messages[0]?.params[3]).toBe(RECIPIENT);
+    expect(s.messages[0]?.params[4]).toBe(ID0);
+    expect(payloadOf(s)).toMatchObject({ threadId: ID0 });
+    expect(JSON.stringify(payloadOf(s))).not.toContain(SENDER_THREAD);
+  });
+
+  it("does not hand a third agent the parent's thread when its sender follows up elsewhere", async () => {
+    // A (SENDER) sent M1 to B (OTHER) in THREAD, then replies to C (RECIPIENT).
+    const s = setup({ sender_agent_id: SENDER, recipient_agent_id: OTHER });
+    await s.send(input({ in_reply_to: PARENT }));
+    expect(s.messages[0]?.params[4]).toBe(ID0);
+    expect(JSON.stringify(payloadOf(s))).not.toContain(THREAD);
   });
 
   it('the tool description no longer says no reply comes', () => {

@@ -24,10 +24,10 @@ const PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 const ASKER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const ANSWERER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
+const PARTIES = { sender_agent_id: RECIPIENT, recipient_agent_id: SENDER }; // of PARENT
 const ID0 = '01ARZ3NDEKTSV4RRFFQ69G5FM0';
 const ID1 = '01ARZ3NDEKTSV4RRFFQ69G5FM1';
 const TEXT = 'SECRET-BODY-do not leak';
-
 interface TaskRow {
   hop: number;
   correlation_id: string | null;
@@ -51,7 +51,7 @@ function fakeDb(
       return Promise.resolve({ rows: [{ n }], rowCount: 1 });
     }
     if (sql.includes('FROM runtime.agent_message m')) {
-      const rows = params[0] === PARENT ? [parent] : [];
+      const rows = params[0] === PARENT ? [{ ...PARTIES, ...parent }] : [];
       return Promise.resolve({ rows, rowCount: rows.length });
     }
     if (sql.includes('INSERT INTO runtime.agent_message')) {
@@ -84,7 +84,7 @@ function setup(opts: {
   outcomes?: ActionOutcome[];
   resolve?: () => unknown;
   counts?: { task: number; user: number };
-  /** The parent message row (thread_id, recipient_agent_id, sender_thread_id) for PARENT. */
+  /** The parent message row (thread_id, agent ids, sender_thread_id) for PARENT. */
   parent?: Record<string, string | null>;
   limits?: AgentMessageLimits;
   /** Makes the Guard reject every proposal with this error. */
@@ -167,9 +167,9 @@ describe('sendAgentMessage allowed', () => {
   });
 
   it('routes a reply to a returned answer to the answering task thread', async () => {
-    // The return row sits in the asker's thread, stamped with the answerer's thread.
-    const parent = { thread_id: ASKER_THREAD, recipient_agent_id: SENDER };
-    const s = setup({ parent: { ...parent, sender_thread_id: ANSWERER_THREAD } });
+    // A return row sits in the asker's thread, stamped with the answerer's thread.
+    const parent = { thread_id: ASKER_THREAD, sender_thread_id: ANSWERER_THREAD };
+    const s = setup({ parent });
     await s.send(input({ in_reply_to: PARENT }));
     expect(s.messages[0]?.params[4]).toBe(ANSWERER_THREAD);
     const payload = JSON.parse(s.events[0]?.params[4] as string) as Record<string, unknown>;
