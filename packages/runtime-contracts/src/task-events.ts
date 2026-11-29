@@ -284,6 +284,58 @@ export const AGENT_REPLY_VIA_ROOM_POST = 'room_post';
  */
 export const AGENT_REPLY_VIA_ROUTINE_DELIVERY = 'routine_delivery';
 
+/**
+ * `via` of an agent.reply that is the runtime's budget notice for a work item (ADR 0003): a fixed
+ * text written by agent-runtime as the item's owner, with no task. It never wakes other agents and
+ * is not any task's answer.
+ */
+export const AGENT_REPLY_VIA_WORK_ITEM_NOTICE = 'work_item_notice';
+
+/** Which cap a work-item budget notice reports. */
+export const WORK_ITEM_NOTICE_SCOPES = ['item', 'recipient'] as const;
+
+/** The kind of cap a work-item budget notice reports: `item` or `recipient`. */
+export type WorkItemNoticeScope = (typeof WORK_ITEM_NOTICE_SCOPES)[number];
+
+/** Longest `noticeKey` the notice carries. */
+export const WORK_ITEM_NOTICE_KEY_MAX = 128;
+
+/**
+ * The `notice` object of a work_item_notice agent.reply: ids, a scope and counts, never text an
+ * agent wrote. `noticeKey` names what the notice is about (item and scope, and the recipient for a
+ * recipient cap) so the runtime writes it once per window.
+ */
+export const workItemNoticeSchema = z.strictObject({
+  itemId: ulid,
+  scope: z.enum(WORK_ITEM_NOTICE_SCOPES),
+  noticeKey: z.string().min(1).max(WORK_ITEM_NOTICE_KEY_MAX),
+  counts: z.strictObject({
+    item: z.number().int().min(0),
+    itemLimit: z.number().int().min(1),
+    recipient: z.number().int().min(0),
+    recipientLimit: z.number().int().min(1),
+    windowHours: z.number().int().min(1),
+  }),
+});
+
+/** The `notice` object of a work_item_notice agent.reply. */
+export type WorkItemNotice = z.infer<typeof workItemNoticeSchema>;
+
+/**
+ * Payload of a work_item_notice agent.reply. It has no taskId: no task wrote it, so no task is
+ * answered or closed by it. The schema is strict: a key it does not name fails the parse.
+ */
+export const workItemNoticeReplyPayloadSchema = z.strictObject({
+  threadId: ulid,
+  agentId: ulid,
+  text: z.string().min(1),
+  via: z.literal(AGENT_REPLY_VIA_WORK_ITEM_NOTICE),
+  notice: workItemNoticeSchema,
+});
+
+/** Payload of a work_item_notice agent.reply. */
+export type WorkItemNoticeReplyPayload = z.infer<typeof workItemNoticeReplyPayloadSchema>;
+
 /** Payload of agent.reply. */
 export interface AgentReplyPayload {
   taskId: string;
@@ -297,9 +349,13 @@ export interface AgentReplyPayload {
   /**
    * Set on a message a task posted to a room on its way: it is shown and routed in the room, but
    * it is not the task's answer and does not end the task. Absent on a task's own reply.
-   * `routine_delivery` marks the delivered copy of a routine run's result.
+   * `routine_delivery` marks the delivered copy of a routine run's result. `work_item_notice`
+   * marks a runtime budget notice, whose payload is WorkItemNoticeReplyPayload (no taskId).
    */
-  via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
+  via?:
+    | typeof AGENT_REPLY_VIA_ROOM_POST
+    | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY
+    | typeof AGENT_REPLY_VIA_WORK_ITEM_NOTICE;
   /**
    * Set with via `routine_delivery`: the routine that produced the copy, the thread its run
    * replied in, and that run's own agent.reply event. Absent otherwise.

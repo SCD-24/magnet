@@ -88,6 +88,11 @@ describe('workingFor clear', () => {
     expect(run(message(), created(), post).active).toHaveProperty('R');
   });
 
+  it('keeps working through a work-item budget notice for the same agent', () => {
+    const notice = event('agent.reply', { agentId: 'R', via: 'work_item_notice' });
+    expect(run(message(), created(), notice).active).toEqual({ R: STARTED });
+  });
+
   it('clears on the agent reply, by task id or by agent id', () => {
     expect(run(message(), created(), event('agent.reply', { taskId: 'T1' })).active).toEqual({});
     expect(run(message(), created(), event('agent.reply', { agentId: 'R' })).active).toEqual({});

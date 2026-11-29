@@ -52,4 +52,22 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       expect(await latestAgentThread(asStore(c), A, fixture('T3'))).toBeNull();
     });
   });
+
+  it('lists a thread that holds only a work-item budget notice', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      const chat = ulid();
+      const noticeOnly = ulid();
+      const room = ulid();
+      await c.query(ROOM_SQL, [room, A]);
+      await received(c, chat, agent);
+      await reply(c, room, 'work_item_notice');
+      await reply(c, noticeOnly, 'work_item_notice');
+      const threads = await listAgentThreads(asStore(c), A, agent, 10);
+      expect(threads.map((t) => t.thread_id)).toEqual([noticeOnly, chat]);
+      expect(await latestAgentThread(asStore(c), A, agent)).toBe(noticeOnly);
+      // Another agent's notice opens nothing for this one.
+      expect(await listAgentThreads(asStore(c), A, other, 10)).toEqual([]);
+    });
+  });
 });

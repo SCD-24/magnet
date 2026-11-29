@@ -1,5 +1,8 @@
 import type { AgentThread } from '@magnet/api-contract';
-import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
+import {
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
+  AGENT_REPLY_VIA_WORK_ITEM_NOTICE,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
 interface ThreadRow {
@@ -8,10 +11,15 @@ interface ThreadRow {
   last_activity_at: Date;
 }
 
+/** The `via` values of an agent.reply that opens a thread on its own, with no message before it. */
+const THREAD_OPENING_VIAS = [AGENT_REPLY_VIA_ROUTINE_DELIVERY, AGENT_REPLY_VIA_WORK_ITEM_NOTICE];
+
 /**
  * A 1:1 thread is one the caller opened with `targetAgentId` set on a message.received event
- * (room messages carry no target agent), or one a routine of the agent delivered its result to
- * (an agent.reply with via `routine_delivery`). A thread that is a room is excluded as well.
+ * (room messages carry no target agent), or one the agent wrote to on its own: a routine of the
+ * agent delivered its result there (an agent.reply with via `routine_delivery`) or the runtime
+ * left a work-item budget notice there (via `work_item_notice`). A thread that is a room is
+ * excluded as well.
  */
 const LIST_SQL = `SELECT t.thread_id, max(t.id) AS last_event_id,
     max(t.occurred_at) AS last_activity_at
@@ -20,7 +28,7 @@ const LIST_SQL = `SELECT t.thread_id, max(t.id) AS last_event_id,
     FROM event_log.event e
     WHERE e.user_id = $1 AND e.payload->>'threadId' IS NOT NULL
       AND ((e.type = 'message.received' AND e.payload->>'targetAgentId' = $2)
-        OR (e.type = 'agent.reply' AND e.payload->>'via' = $4 AND e.payload->>'agentId' = $2))
+        OR (e.type = 'agent.reply' AND e.payload->>'via' = ANY($4::text[]) AND e.payload->>'agentId' = $2))
   ) t
   WHERE NOT EXISTS (SELECT 1 FROM runtime.room r WHERE r.id = t.thread_id)
   GROUP BY 1 ORDER BY max(t.id) DESC LIMIT $3`;
@@ -38,7 +46,7 @@ export async function listAgentThreads(
   agentId: string,
   limit: number,
 ): Promise<AgentThread[]> {
-  const params = [userId, agentId, limit, AGENT_REPLY_VIA_ROUTINE_DELIVERY];
+  const params = [userId, agentId, limit, THREAD_OPENING_VIAS];
   const res = await c.query<ThreadRow>(LIST_SQL, params);
   return res.rows.map((r) => ({
     thread_id: r.thread_id,

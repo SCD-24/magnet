@@ -77,6 +77,32 @@ describe('routine delivery', () => {
   });
 });
 
+describe('work-item budget notice', () => {
+  const notice: ThreadItem = {
+    id: 'N1',
+    type: 'agent.reply',
+    payload: {
+      threadId: THREAD,
+      agentId: 'A',
+      text: 'Work item X reached its wake limit.',
+      via: 'work_item_notice',
+      notice: { itemId: 'X', scope: 'item', noticeKey: 'X:item' },
+    },
+  };
+
+  it('shows as a turn but does not clear a working state', () => {
+    const busy = apply({
+      id: 'C',
+      type: 'task.created',
+      payload: { taskId: 'T1', threadId: THREAD, ownerAgentId: 'A' },
+    });
+    const after = apply(notice, busy);
+    expect(after.turns).toHaveLength(1);
+    expect(after.working).toBe(true);
+    expect(workingAgentIds(after)).toEqual(['A']);
+  });
+});
+
 describe('queued alive frames', () => {
   const created: ThreadItem = {
     id: 'C-T1',

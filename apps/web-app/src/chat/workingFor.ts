@@ -1,4 +1,7 @@
-import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
+import {
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
+  AGENT_REPLY_VIA_WORK_ITEM_NOTICE,
+} from '@magnet/runtime-contracts';
 import type { ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMessageItem } from '@magnet/api-contract';
@@ -11,6 +14,11 @@ const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_DROPPED = 'agent.message.dropped';
 /** `via` of an agent.reply that is a room post; mirrors AGENT_REPLY_VIA_ROOM_POST. */
 const VIA_ROOM_POST = 'room_post';
+/** `via` values of an agent.reply that answers no task: it must not clear the working indicator. */
+const NOT_A_REPLY_VIAS: ReadonlySet<string> = new Set([
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
+  AGENT_REPLY_VIA_WORK_ITEM_NOTICE,
+]);
 /** Finished task ids remembered for a task.created that arrives after its own completion. */
 const MAX_CLOSED = 100;
 
@@ -83,9 +91,10 @@ function close(state: WorkingForState, taskId: string): WorkingForState {
 }
 
 function onReply(state: WorkingForState, payload: Record<string, unknown>): WorkingForState {
-  // A task that posts to a room is still working; a routine's delivered post is no reply at all.
+  // A task that posts to a room is still working; a routine's delivered post and the runtime's
+  // work-item budget notice are no reply at all (the notice names the owner agent, not a task).
   const via = str(payload, 'via');
-  if (via === VIA_ROOM_POST || via === AGENT_REPLY_VIA_ROUTINE_DELIVERY) return state;
+  if (via === VIA_ROOM_POST || NOT_A_REPLY_VIAS.has(via)) return state;
   const taskId = str(payload, 'taskId');
   if (taskId) return close(state, taskId);
   const agentId = str(payload, 'agentId');
