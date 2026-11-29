@@ -1,0 +1,211 @@
+# 0003: Work items
+
+Status: Proposed. Docs only: this record changes no code, schema or configuration. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there.
+
+## Context
+
+Agents hand work to each other today by prose. The problems this record answers:
+
+- **Retold prose.** A task is described again in every message that mentions it, and each retelling drifts from the one before.
+- **Every mention is a full task.** `send_agent_message`, a room @mention and a delegation each start a recipient task that reads a whole prompt (`wakeAgent`, `services/agent-runtime/src/agent-wake.ts:227-251`). There is no way to say "the state of this piece of work changed" without that cost.
+- **State is spread over files and chat.** What is open, who waits on whom and what was decided lives in plan notes, in room transcripts and in agents' own files. No single row says what state a piece of work is in.
+- **Relayed claims.** An agent repeats what another agent said as if it had checked it. Nothing records who said a fact first or whether the claimant saw it itself.
+- **The stale-approval miss.** A merge went ahead on an approval that no longer matched the commit being merged (the design brief calls it #1147; see the finding on that number below). Nothing in the hand-off carried the commit the claim was about.
+
+## Decision
+
+Slice 1 adds work items as a first-class, tenant-isolated record that agents read and change through one worker-executed tool, and a transition wake that tells the other party the state moved.
+
+### Data
+
+- **Own tables, no plan link.** `runtime.work_item`, `runtime.work_item_access` and `runtime.work_item_fact`, all in schema `runtime`, all tenant-isolated, every child row carrying `user_id`. They do not reference the plan tables. A plan link is deferred.
+- **Plan-store patterns** (`db/migrations/0177_plan_store.sql` header, lines 1-12; `services/agent-worker/src/plan/executor.ts:1-6`):
+  - A new role `agent_worker_work_item` holds no table privilege, now or later. It only executes the functions.
+  - Every read and write is a `SECURITY DEFINER` function owned by `runtime_owner`.
+  - The caller is derived in SQL from the task id (the task's owner agent and user). The worker passes the task id, the arguments and the taint flag, never an agent id or a user id.
+- **States:** `open`, `in_progress`, `waiting`, `blocked`, `done`.
+- **Pinned ref (optional):** `(ref_kind, ref_value)`, checked by a function `work_ref_ok(ref_kind, ref_value)`. `git_commit` is the first kind (a full lowercase hex object id). New kinds add a branch to that one function. The ref is recorded, not resolved: slice 1 does not ask GitHub anything.
+- **Facts** (`work_item_fact`) have a source of `self`, `runtime` or `relayed`. A `relayed` fact carries `relayed_from_agent_id`. `self` is what the writing agent says it did or saw; `runtime` is written only by the runtime (budget stops, held wakes, origin); `relayed` is what another agent said. A reader can tell the three apart without reading prose.
+- **Visibility:** the owner, the assigner and the agents the item was handed to, through `work_item_access`. Nobody else, in the same tenant or another. A function returns "not found" for an item the caller may not see, never "forbidden".
+- **Done:** the owner never sets `done`. The owner proposes done by moving the item to `waiting` on the assigner, and the assigner confirms by moving it to `done`.
+- **Origin:** the item stores `origin_thread_id` and `origin_room_id` (see "Origin and the thread" below).
+
+### Tool route
+
+- A first-party tool `work_item`, executed by `agent-worker` through the functions above, in the same way as the plan tool (`services/agent-worker/src/plan/queries.ts:12`, `executor.ts:176-178`). The Guard lists it as worker-executed (`services/policy-guard/src/eval/mod.rs:154-165` is the list to extend).
+- Handing an item to an agent names it by handle. The worker must turn the handle into an agent id, which it cannot do today (finding 3). The smallest read-only lookup is a `SECURITY DEFINER` function in schema `registry`, owned by `registry_owner`, filtered on the caller's `app.user_id`, executable by the new role. It follows `registry.room_author_handles` (`db/migrations/0088_rooms_tool.sql:43-56`). The registry owns it.
+
+### Taint
+
+- **Reading an item taints the reader like reading a plan, with no exemption.** The Guard already counts `plan@1:show` as bringing outside content (`services/policy-guard/src/eval/taint.rs:129-131`, `:187-189`). `work_item` reads join that test.
+- **No taint exemption for writes.** The destinations whose writes are exempt are a fixed list (`taint.rs:49-63`, including `INTERNAL_PLAN_DESTINATION`). `internal:work_item` is not added to it. A typed field (state, ref) is not exempt either; that is deferred.
+- **Writes are lifted to ALLOW only in enforce mode.** A tainted write asks. It is lifted only when the destination gate enforces, in the way `rooms@1:post` and `ask_user@1:ask` are (`lift_room_post`, `taint.rs:117-130`; `lift_handoff` at `:109-115`). In `off` and `shadow` a tainted write asks. The tool ref is added to `lift_room_post`.
+
+### Transition wake
+
+A state change that addresses another party wakes that party, without a message and without a chat.
+
+- **Event.** The definer function inserts an internal event of type `work_item.transitioned` in the same transaction as the state change. The payload carries ids and states only (item id, from, to, acting agent, acting task, the origin thread id), never item text. The function runs as `runtime_owner`, which already holds `INSERT` on `event_log.event` (finding 4).
+- **Subscriber.** A new `agent-runtime` subscriber reads that type and creates the recipient's task through `createTaskFromSeed` (`services/agent-runtime/src/routing.ts:326-350`).
+- **Dedupe** is on `(source_event_id, owner_agent_id)`, the existing unique index `task_source_event_owner_key` (`db/migrations/0013_message_path.sql:24-25`, used by `services/agent-runtime/src/routing-task-sql.ts:25`). A replayed event creates no second task.
+- **Snapshot state block.** The task prompt holds a block with the item's state at wake time, read by the subscriber, framed as data in the way `frameAgentMessage` frames a message (`agent-wake.ts:209-218`). The agent does not need the transcript to know where the item stands.
+- **Taint.** The wake carries the sender's taint, both the inherited part and the round's own. The recipient task is created with the acting task as its parent (`run: { parentTaskId }`, `agent-wake.ts:240`), so `lineageOf` (`services/agent-runtime/src/run-id.ts:62-68`) copies the stored taint and the unattended fact. That is the inherited part only. The round's own taint is not in the stored column in `off` and `shadow`: `taintOf` (`services/agent-worker/src/activities/taint.ts:35-56`) marks a round `web` after a `web_fetch` in every mode, but `policy.taint_task` is called only for the labels the Guard writes (`labels_to_write`, which in those modes is non-empty only for MCP tools; `record.rs:303-322`). A message wake covers the gap by passing the sender's round taint as `input.taint` (`agent-wake.ts:244`, united at `routing.ts:239`). A subscriber-created wake has no such input, so **the definer function records the round's taint labels, passed by the worker as part of the taint flag**, on the transition fact or as label strings in the event payload (labels only, never item text). **The subscriber passes them as `extra` to `lineageOf` and as `taint` on the Guard wake proposal.** A transition wake and a message wake then carry the same taint in every gate mode. Without this, in `shadow` an agent steered by an attacker page could write a note and a transition, the user approves the ask, and the recipient starts untainted. If any fact on the item has `tainted = true`, the snapshot block also marks the recipient tainted. This is a requirement of WP2 (record the labels) and WP4 (pass them).
+- **Lineage.** The task is created with `hop = 0` and `correlation_id = NULL` (finding 2). `requested_by` is `agent:<acting agent id>`, so the Guard keeps treating the task's goal as untrusted (`services/policy-guard/src/store/mod.rs:116-130`).
+- **Guard.** The wake is proposed to the Guard as a message wake (`guardAgentWakeClosed`, `agent-wake.ts:121-140`), so the taint rules above apply.
+
+### Item wakes have their own budget
+
+Item wakes do not use the chat hop limit or the per-correlation cap. Both are keyed on a correlation id, and a transition wake has none (`routing.ts:187-195` skips the cap for a null correlation id).
+
+- **Budget.** Per item, 12 wakes; per recipient, 6 wakes. Both are counted over a rolling 24 hours.
+- **Where it is checked.** In the subscriber, which is the trusted side. The tool never counts and an agent cannot raise its own limit.
+- **Where it is configured.** Environment variables in `services/agent-runtime/src/config.ts`, with defaults from `packages/runtime-contracts`, next to `DEFAULT_AGENT_MESSAGE_LIMITS` (`packages/runtime-contracts/src/agent-message.ts:41-46`) and the existing variables (`config.ts:115-135`; `agentMessageLimits` at `:264-275`).
+- **A stop keeps the state.** A wake over the budget is not delivered, and the state the agent set is kept. The stop clears when the window rolls.
+- **The notice goes to the owner once per window.** The first dropped wake of a window writes the runtime fact and notifies. Later drops in the same window stay quiet until the window rolls.
+- **The notice route needs work.** The existing user-visible drop note has a closed list of reasons (finding 1), so the budget notice needs a new reason or a new route. That choice is made in WP4.
+
+### Origin and the thread
+
+- The item stores `origin_thread_id` and `origin_room_id` when it is created.
+- **A room origin** wakes the agent in the origin thread. The agent then accepts the room transcript, because a room is a thread and a woken task there reads the longer transcript (`services/agent-runtime/src/build-context.ts:71-75`, `:106-109`).
+- **A non-room origin** uses a fresh thread plus a one-line runtime fact naming the origin. A second agent is not put into a user's one-to-one chat thread: nothing there rejects it, and nothing ties a thread to one agent, so the other agent would read and write into the first agent's chat (finding 6).
+
+### A held wake
+
+When the gate is `off` or `shadow` and the waking task is tainted, through an MCP tool or by inheritance, the Guard asks and the wake is held (finding 7). A held wake is recorded in three visible places:
+
+1. a `runtime` fact on the item;
+2. an `agent.message.dropped` event with reason `taint_held`, written through `recordWakeHeld` (`agent-wake.ts:299-313`), which the chat shows as a system note when it names the thread;
+3. a structured warning log (`logCapped`, `services/agent-runtime/src/agent-message-dropped.ts:101-110`).
+
+The notice says that approving the Guard's approval does not wake the agent. `services/agent-runtime/src/held-wake-approval-subscriber.ts` cannot resume a work-item hold yet: it finds the held wake's source only among `agent.reply` and `room.pause_resumed` events (`:43-46`) and returns quietly when it finds none (`:74`). The resume branch is deferred.
+
+### Rollout
+
+- The tool ships to every catalogue (a global catalogue row, in `FIRST_PARTY_TOOL_IDS`) but is granted only to the owner's four dev agents until the dev-team trial passes.
+- Default-on for all agents is a later migration with a backfill, in the channels package.
+
+## Deferred, not lost
+
+1. Held-wake resume branch in `held-wake-approval-subscriber.ts`.
+2. The user as assigner, and manual release of a budget stop.
+3. The plan link.
+4. A taint exemption for typed fields.
+5. Per-user limits as a table next to the gate switches.
+6. Comparing the pinned ref with what GitHub reports at merge (the #1147 failure), scheduled straight after the dev-team trial.
+7. Channel integration for `send_agent_message`, room posts and `delegate_task`.
+8. Board UI.
+
+## Findings from WP0
+
+Read at `c82e15a60a254a98b344f9e9448ee5b83e00550f`. Citations are `path:line`.
+
+### 1. The failed-task notice is for agents, not for the user, and only for a direct message
+
+- `createTaskFailedReturnSubscriber` selects `task.failed` events (`services/agent-runtime/src/agent-reply-return.ts:33`, `:353-362`) and turns each into a fixed notice (`:75-81`).
+- It acts only when the failed task was woken by a direct `agent.message` whose recipient is that agent: `SELECT_SOURCE` requires the task's source event to be of type `agent.message` and untrusted (`:36-39`), and `isDirectAsk` requires no room, no reply-to and the plain kind (`:87-91`). The notice is a message back to the sending agent (`:253-262`), not a post in a chat.
+- **Meaning:** a work-item notice (budget reached, held wake) cannot use this path. A task whose source event is `work_item.transitioned` finds no source and nothing is sent (`:106`).
+- **What reaches a user today** is the `agent.message.dropped` event, shown as a note row in the chat (`apps/web-app/src/chat/droppedNotes.ts:60-77`), only when its payload names the thread or the sender's task (`:62-66`). The reasons are a closed list (`packages/runtime-contracts/src/agent-message.ts:18-26`, mirrored in `apps/web-app/src/chat/chatTypes.ts:8-16`, `:74-82`). A budget notice needs a new reason in both, or a plain message from the owner agent's chat. The plain message has no runtime-side writer today: the worker writes agent turns (`services/agent-worker/src/activities/step-events.ts:129-133`; the routine copy in `routine-delivery-copy.ts:19-22` is the nearest precedent), so a runtime-side writer would be new. Which of the two ships is decided in WP4. The runtime may already append `agent.message.dropped` (system trust, source `agent-runtime`; `db/migrations/0241_runtime_appends_question_expired.sql:31`), so a new reason needs no new insert policy. UNVERIFIED: whether the plain-message writer is cheaper than a new drop reason.
+
+### 2. Null correlation id is tolerated by every reader found; `hop = 0` needs `requested_by` to stay untrusted
+
+- The columns: `hop int NOT NULL DEFAULT 0 CHECK (hop >= 0)` and `correlation_id public.ulid` with no NOT NULL (`db/migrations/0020_agent_messages.sql:59-60`).
+- Null is already the normal state for a user-started task: `TaskSeed.correlationId` is `string | null`, "null for tasks outside an agent conversation" (`services/agent-runtime/src/routing.ts:110-111`, default `null` at `:378`).
+- Readers, all null-safe:
+  - the send path: `scope.correlationId === null ? 0 : scope.hop + 1`, and the root id when null (`services/agent-runtime/src/agent-message-write.ts:65-71`, `agent-message-caps.ts:27-30`, `agent-message.ts:88-96`);
+  - the room reply router: `parent.correlation_id ?? row.id` (`room-reply-subscriber.ts:79-84`);
+  - sub-agents and delegations: `correlationId: row.correlation_id` and `?? input.taskId` (`sub-agent-grants.ts:46-48`, `sub-agent-insert.ts:190`, `delegation.ts:258-260`);
+  - the wake cap: skipped for null (`routing.ts:189`);
+  - the Guard: `hop` is read with `unwrap_or(0)` (`services/policy-guard/src/store/mod.rs:191`); the room-chain lookup requires `correlation_id IS NOT NULL` and so finds no chain for a work-item wake (`services/policy-guard/src/store/room_chain.rs:15-20`).
+- No reader of the workflow input was found that carries `hop` or `correlation_id`: a search of `services/agent-runtime/src/workflows` and `packages/runtime-contracts/src` found none (UNVERIFIED beyond that search).
+- **Meaning:**
+  - A work-item wake starts a fresh chain: a `send_agent_message` from it has hop 0 and a new correlation id. The chat hop limit does not follow an item across a wake, which is why the item needs its own budget.
+  - The goal counts as the user's own words when `hop == 0`, `requested_by` does not start with `agent:` and there is no routine (`store/mod.rs:116-130`). The transition wake must therefore keep `requested_by = agent:<id>`. `skills@1:propose` additionally requires `requested_by = 'user'` and `hop == 0` (`services/policy-guard/src/eval/skills_propose.rs:24-28`), so it stays blocked.
+  - No room-chain taint lift applies to the wake (`room_chain.rs:20`), so in a room the wake's messages are held as in any other task.
+
+### 3. The worker has no registry client; a read-only SQL function is the smallest lookup
+
+- `registry_pb.ts:855-859` defines `resolveHandle`, and the registry serves it (`services/agent-registry/src/agents.ts:320-324`, scoped to the `userId` the caller sends). The runtime reaches it through `agentsClient` (`services/agent-runtime/src/runtime-clients.ts:158-170`), which adds the `@` the registry stores.
+- `agent-worker` has `@magnet/guard-proto` as a dependency (`services/agent-worker/package.json:21`) but no registry URL or TLS settings: `services/agent-worker/src/config.ts:31-111` lists Guard, Computer, memory-engine, model-gateway and routines-API settings only, and the agent-worker block of `deploy/services.yaml` (from line 481) sets no `REGISTRY_URL`.
+- The admin variant of `ResolveHandle` is restricted to `channel-gateway` and `platform-api` (`services/agent-registry/src/admin.ts:53`).
+- **Smallest lookup:** a `SECURITY DEFINER` function in schema `registry` owned by `registry_owner`, filtered on the caller's `app.user_id`, executable by `agent_worker_work_item` only, following `registry.room_author_handles` (`db/migrations/0088_rooms_tool.sql:43-56`). It must normalise the handle as the registry does (`services/agent-registry/src/handles.ts:6`, `:30-36`) and leave out archived agents (`services/agent-registry/README.md:44`). It also has to follow a live redirect, as `BY_HANDLE_OR_OWN_REDIRECT` does (`agents.ts:254-257`), or deliberately not. UNVERIFIED: whether the work-item tool wants redirects.
+- **Owner:** the registry owns the lookup (schema `registry`, `registry_owner`); the work-item migration only grants `EXECUTE`. A gRPC client in the worker would need a new URL, a TLS trio and a Helm and Compose change, which is more than slice 1 needs.
+
+### 4. A definer function owned by `runtime_owner` can insert the event; the migration must widen two read policies
+
+- `event_log.event` has row-level security forced (`db/migrations/0007_event_log.sql:13-14`) and a permissive `tenant_isolation` policy (`:16-17`) that admits an insert whose `user_id` equals `app.user_id`. The restrictive insert policies named in the migrations apply to named roles (for example `runtime_insert_types ... TO runtime_service`, newest in `0241_runtime_appends_question_expired.sql:25-39`). None is named for `runtime_owner`.
+- `runtime_owner` already holds `USAGE` on schema `event_log` and `INSERT` on `event_log.event` (`db/migrations/0051_agent_room_permanent_delete.sql:31-32`). The precedent is `runtime.purge_room`, which inserts `room.deleted` as `runtime_owner` with trust `system` (`0051:63-67` is the registry twin; the runtime one is `:93-96`).
+- **So the insert needs no new grant.** What a new migration must add:
+  1. `'work_item.transitioned'` in the `runtime_subscriber_read` allow-list, copied from its newest definition, `0240_runtime_reads_question_answered.sql:16-35`. Without it the subscriber silently reads nothing (`0240:3-4`). The drift test `services/agent-runtime/src/subscriber-read-types.db.test.ts:16-18` names `0240` and must name the new file.
+  2. `'work_item.transitioned'` in the `NOT IN` list of `scheduler_subscriber_read`, copied from its newest definition, `0235_question_answered_event.sql:28-67`, because the type is platform-internal (`0110_narrow_event_read.sql:11-14`). Add it to `EVENT_TYPES` in `packages/runtime-contracts/src/index.ts:44` (`INTERNAL_EVENT_TYPES` at `:77`); `packages/db/src/narrow-event-read.db.test.ts:26-28` compares the two.
+  3. **Required:** an insert policy for `runtime_owner` that is `AS RESTRICTIVE`, pinning type, trust and source: `AS RESTRICTIVE FOR INSERT TO runtime_owner WITH CHECK ((type = 'work_item.transitioned' AND trust = 'system' AND source = 'agent-runtime') OR (type = 'room.deleted' AND trust = 'system' AND source = 'platform-api'))`, modelled on `runtime_insert_types` (`0241_runtime_appends_question_expired.sql:25-27`). **Do not copy `registry_owner_insert_types`** (`0136_account_approval.sql:178-184`): it is `AS PERMISSIVE` (`:180`). Postgres ORs permissive policies, and the permissive `tenant_isolation` (`0007:16-17`) already admits any same-tenant insert, so a permissive copy would restrict nothing. Without the restrictive policy, any `runtime_owner` definer function, including a future bug in the work-item functions that take agent-supplied arguments, could write an event of any type, with trust `user` or `system`, in the caller's tenant. The `room.deleted` branch is there because `runtime.purge_room` (`0051:93-96`, source `platform-api`) is the only `runtime_owner` function found that inserts an event (a static scan of every `CREATE FUNCTION` body in `db/migrations/*.sql` for `INSERT INTO event_log.event`; the other inserters are `registry_owner` functions). The scan does not see dynamic SQL (`EXECUTE format(...)`). Required in WP2.
+- The payload must carry `threadId`: the thread of a task is read from its source event's `payload->>'threadId'` (`agent-message-recipients.ts:108-112`; `event_thread_id_idx` at `0013_message_path.sql:20`).
+
+### 5. Newest grant-policy definitions
+
+Highest migration on main is `0258_skill_description_max.sql`, so the next number is 0259. A search of 0242 to 0258 found none that redefines any object below (0242 and 0244 only mention `ask_user` in comments).
+
+| Object | Newest definition | Note |
+|---|---|---|
+| `user_tool_defaults_tool_id_check` | `0241_ask_user_tool.sql:93-96` | 13 ids, `ask_user` last. Before it: `0222_web_reach_tools.sql:122-124`. |
+| `registry_first_party_insert` | `0241_ask_user_tool.sql:100-103` | |
+| `registry_first_party_delete` | `0241_ask_user_tool.sql:105-107` | |
+| `registry_first_party_update` | `0222_grant_actions.sql:33-40` | Defined only there. Its list has 10 ids (to `'memory'`) and lacks `resolve_link`, `linkedin_jobs` and `ask_user`; those still pass through `registry_tool_visible`. |
+| `registry_default_rule_insert` / `_delete` | `0241_ask_user_tool.sql:111-131` | |
+| `registry.purge_agent` | `0241_ask_user_tool.sql:133-179` | Its `policy_rule` delete carries the 13-id list (`:166`). It deletes only `registry` and `policy` rows. |
+
+- **Ordering trap.** `0222_grant_actions.sql:27-31` added a clause to `registry_first_party_insert` that bounds `actions` (at most 100, no NULL). `migrate.ts:50` runs files in plain `.sort()` order, so `0222_grant_actions` runs before `0222_web_reach_tools`, whose `:128-131` redefinition, and then `0241`'s, drop the clause. The new migration should restore it deliberately.
+- **A new tool's migration copies** the catalogue seed (`0241:14-91`), the CHECK, the insert and delete policies, the two default-rule policies, `registry.purge_agent`, and, recommended, the update policy with the full list (so 7 id lists, not 6). It starts with `SET LOCAL lock_timeout = '5s';` (`0241:12`, tested by `packages/api-contract/src/first-party-tools-ask-user.test.ts:186-193`).
+- **Code lists to keep in step:** `FIRST_PARTY_TOOL_IDS` (`packages/api-contract/src/first-party-tools.ts:53-67`) and `FIRST_PARTY_TOOL_SEEDS` (`:202`). Tests that pin positions will break if the new id is appended: `ask-user.test.ts:177`, `first-party-tools-memory.test.ts:106` and `first-party-tools-plan.test.ts:156` (read by a sub-check of WP0, not by the author: UNVERIFIED).
+- **The new tables are not in `registry.purge_agent`.** A deleted agent's plans are removed by `runtime.purge_agent_plans`, called from the `agent.deleted` subscriber (`services/agent-runtime/src/agent-deleted-subscriber.ts:25`, `:52-55`; `db/migrations/0177_plan_store.sql:336-356`). Work items need the same: a `runtime.purge_agent_work_items` function and a call next to it.
+
+### 6. Threads: no serialisation for agent wakes, and nothing keeps a second agent out of a user's chat
+
+- **Turn wait.** A task waits for an earlier unfinished task of the same agent in the same thread only if it is user-started: `requested_by = 'user'`, no routine, no parent (`services/agent-runtime/src/thread-turn.ts:28-39`, called at `workflows/task-workflow.ts:292`). A wake task has `requested_by = agent:<id>` (`agent-wake.ts:235`), so it neither waits nor makes others wait. The only unique index on `runtime.task` over these columns is `(source_event_id, owner_agent_id)` (`0013_message_path.sql:24-25`).
+- **So two tasks can run in one thread at once**, and do today: `@everyone` in a room wakes up to eight members together (`services/agent-runtime/src/room-routing.ts:99`, `:162`, `Promise.all` at `:204`). Two transitions on one item, close together, wake the same owner twice, because each transition event is a distinct source event. The dedupe stops a replay, not a second transition. The subscriber should skip or coalesce a wake when the owner already has an unfinished wake task for the item; the snapshot block makes the second redundant. Decided in WP4.
+- **A second agent in a non-room user chat is not rejected.** The history query reads by `thread_id` only, not by agent (`services/memory-engine/src/context.ts:107-114`). The worker inserts a turn with whatever thread and agent id it is given (`step-events.ts:37-40`, `:129-133`). Row-level security on `history.interaction_turn` is per user only (`db/migrations/0008_history.sql:12-15`), `agent_id` is nullable (`:6`), and no later migration adds a constraint on threads. Only `agent_message` ties a room to its thread (`agent_message_room_thread`, `db/migrations/0036_room_messages.sql:9-10`).
+- **Meaning:** an agent woken into another agent's one-to-one thread would read that agent's turns as plain turns (UNVERIFIED: that they would look like its own earlier replies) and its reply would land in that chat. Hence the fresh thread for a non-room origin. Normal agent messages avoid this the same way: a direct message gets a new thread, its own message id (`agent-message-write.ts:65-72`).
+
+### 7. Gate mode (`gate-mode.ts`) decides taint marking in the worker; the hold is the Guard's
+
+- `services/agent-worker/src/guard/gate-mode.ts` has no gate mode of its own. It reads the Guard's mode through a 30-second cache (`:1-3`, `:9`). A mode it cannot read counts as enforce, because extra taint fails safe (`:1-3`, `:108-110`, `:117`); only a healthy answer of `off` or `shadow` leaves today's taint. Only `enforce` counts as enforced (`:88`).
+- It controls which taint labels the worker marks: turn and pin taint read into a round (`services/agent-worker/src/activities/taint.ts:150-165`), read results (`:203-204`; an MCP result is always tainted) and VM output (`untrusted-output.ts:261`). It never holds a message.
+- **The Guard holds.** The mode is `GATE_MODE`, default `off`; production refuses it unset, and refuses `off` unless `GATE_MODE_ALLOW_OFF=1` (`services/policy-guard/src/config.rs:114-125`, `:154-168`).
+  - For a `MESSAGE` proposal (`agent-message-guard.ts:75-87`) from a tainted task, `message_decision` (`services/policy-guard/src/api/decide.rs:289-300`) evaluates the message; a non-read ALLOW with taint becomes an ASK at the taint stage (`taint.rs:76-90`).
+  - `agent_evaluated` then calls `lift_handoff` (`decide.rs:332-335`): the taint ASK becomes ALLOW only when the mode is `enforce` (`taint.rs:109-115`).
+  - **In `off` and `shadow` the tainted message asks**, so the caller sees `awaiting_approval` (`agent-message-guard.ts:96-100`) and the wake side holds as `taint_held`. Two things lift the ASK in any mode: a room-chain scope that covers the recipient and a skip-all switch (`eval/switches.rs:95-105`).
+  - The new taint labels from a read are written only in `enforce`, except for an MCP tool, which is written in every mode (`taint.rs:202-213`). So in `off` and `shadow` a work-item read does not taint by itself; a task tainted through an MCP tool or by inheritance still holds.
+- **The brief's earlier design cited `gate-mode.ts` for the gate mode.** That file only tells the worker whether to mark new taint; the hold lives in the Guard's evaluation above.
+
+### The number #1147
+
+- `#1147` on GitHub is a merged pull request titled "feat(temporal): opt-in TEMPORAL_PAYLOAD_STRICT refuses unencrypted payloads (Refs #946)". It is not the stale-approval miss. The miss is described in this record as the coordinator's brief put it. UNVERIFIED: which issue or pull request records it; the number above should be corrected once it is known.
+
+## Build order
+
+Each work package is one pull request, in this order.
+
+- **WP1. Tables and role.** The three tables, the role `agent_worker_work_item` with no table privilege, `work_ref_ok`, row-level security, and `runtime.purge_agent_work_items`.
+- **WP2. Worker functions.** The `SECURITY DEFINER` functions (create, show, list, note, transition, hand over), the registry handle lookup, and the transition event insert with its read-policy changes and the required `AS RESTRICTIVE` insert policy for `runtime_owner` (finding 4). The transition function records the round's taint labels (Transition wake, Taint).
+- **WP3. Tool and Guard.** The tool, its catalogue row and migration (finding 5), the Guard's worker-executed list, the taint rules (no exemption, lift in enforce only), and `internal:work_item` as a destination.
+- **WP4. Wake path.** The subscriber (which passes the recorded taint labels to `lineageOf` and to the Guard wake proposal), the snapshot block, dedupe, the budget check and its configuration, the budget notice route, and the held-wake record.
+- **WP5. Dev-team trial.** Grant to the owner's four dev agents only.
+  - **5b. Ref check against GitHub.** Compare the pinned ref with what GitHub reports at merge. Scheduled straight after the trial.
+- **WP6. Channels and default-on.** Channel integration for `send_agent_message`, room posts and `delegate_task`; default-on for all agents through a migration with a backfill.
+- **WP7. Docs and UI.** Architecture docs, and the board UI.
+
+## Consequences
+
+- One row says where a piece of work stands, who may see it and who said each fact, and a state change costs one small wake rather than a retold task.
+- The Guard's taint rules apply to items in full. The price is that a tainted agent's item writes ask until the gate enforces.
+- A wake chain through items is bounded by a budget the agents cannot touch, but a held wake cannot be released by approval until the deferred branch ships.
+- The new tool adds one entry to seven id lists in one migration, and each later first-party tool will do the same until those lists share one source.
+
+## Not verified
+
+- The workflow input carries no `hop` or `correlation_id` beyond the search stated in finding 2.
+- Whether any `runtime_owner` function other than `runtime.purge_room` inserts an event through dynamic SQL (`EXECUTE format(...)`) (finding 4). The static scan found none.
+- Whether the work-item lookup should follow a handle's live redirect (finding 3).
+- Which issue or pull request records the stale-approval miss (finding on #1147).
+- Whether the budget's "12 per item and 6 per recipient" are both counted over a rolling 24 hours, as written above, or only the second is. The brief names the window once.
+- No code was run for this record, and no migration was applied.

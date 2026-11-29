@@ -6,3 +6,4 @@ Each file records one decision. Files are numbered `NNNN-short-title.md`, starti
 |---|---|---|
 | [0001](0001-model-selection.md) | Model selection: catalogue, per-agent resolution, keys, fallback and cost | Accepted |
 | [0002](0002-per-service-vault-tokens.md) | Per-service Vault tokens and policies (#819) | Proposed |
+| [0003](0003-work-items.md) | Work items: shared state, transition wakes and a per-item wake budget | Proposed |
