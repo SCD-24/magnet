@@ -50,7 +50,8 @@ function NoServer({ address }: { address: string | undefined }) {
       Set <code>{SERVER_VARIABLE}</code> in the deploy settings to its https address, then restart
       platform-api. Once set, this server sends the license key and its instance ID to that server
       about every 24 hours, and the license server sees this server&apos;s IP address. Publish your
-      privacy notice first (docs/license.md).
+      privacy notice first: it must name the key, the instance ID, the IP address and the daily
+      call.
     </p>
   );
 }
