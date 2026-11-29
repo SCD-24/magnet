@@ -43,10 +43,11 @@ describe.skipIf(!dbUrl)('runtime work-item purge (0260, integration)', () => {
         await asRole(c, 'runtime_owner', A);
         expect((await c.query('SELECT id FROM runtime.work_item')).rows).toEqual([{ id: kept }]);
         const item = await c.query(
-          'SELECT assigner_agent_id, waiting_on_agent_id, state FROM runtime.work_item',
+          'SELECT assigner_agent_id, waiting_on_agent_id, state, rev FROM runtime.work_item',
         );
         expect(item.rows).toEqual([
-          { assigner_agent_id: null, waiting_on_agent_id: null, state: 'waiting' },
+          // 0263: the item that waited on the purged agent opens again, and rev moves.
+          { assigner_agent_id: null, waiting_on_agent_id: null, state: 'open', rev: 3 },
         ]);
         expect((await c.query('SELECT agent_id FROM runtime.work_item_access')).rows).toEqual([
           { agent_id: THIRD },

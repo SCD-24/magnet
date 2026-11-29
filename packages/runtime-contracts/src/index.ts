@@ -28,6 +28,7 @@ export * from './step-state.js';
 export * from './sub-agent.js';
 export * from './sub-agent-defaults.js';
 export * from './sub-agent-workspace.js';
+export * from './work-item-events.js';
 export * from './task-events.js';
 export * from './question-events.js';
 export * from './task-feedback.js';
@@ -71,6 +72,7 @@ export const EVENT_TYPES = {
   questionAsked: 'question.asked',
   questionAnswered: 'question.answered',
   questionExpired: 'question.expired',
+  workItemTransitioned: 'work_item.transitioned',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

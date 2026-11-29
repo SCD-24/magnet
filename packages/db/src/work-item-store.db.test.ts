@@ -338,9 +338,15 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
       const ref = { ref_kind: 'git_commit', ref_value: SHA };
       await insert(c, 'work_item_fact', factRow(A, item));
       await expectInsertRefused(c, 'work_item_fact', factRow(A, item), PG_UNIQUE_VIOLATION);
-      // The source and the time do not make a fact different.
-      const again = factRow(A, item, { source: 'runtime', tainted: true });
+      // The taint does not make a fact different; the source does (0263).
+      const again = factRow(A, item, { tainted: true });
       await expectInsertRefused(c, 'work_item_fact', again, PG_UNIQUE_VIOLATION);
+      await insert(c, 'work_item_fact', factRow(A, item, { source: 'runtime' }));
+      await insert(
+        c,
+        'work_item_fact',
+        factRow(A, item, { source: 'relayed', relayed_from_agent_id: THIRD }),
+      );
       await insert(c, 'work_item_fact', factRow(A, item, ref));
       await expectInsertRefused(c, 'work_item_fact', factRow(A, item, ref), PG_UNIQUE_VIOLATION);
       await insert(c, 'work_item_fact', factRow(A, item, { observer_agent_id: OTHER }));
@@ -351,7 +357,7 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
         factRow(A, item, { ref_kind: 'git_commit', ref_value: 'b'.repeat(40) }),
       );
       await insert(c, 'work_item_fact', factRow(A, other));
-      expect(await countOf(c, 'work_item_fact', item)).toBe(5);
+      expect(await countOf(c, 'work_item_fact', item)).toBe(7);
     });
   });
 

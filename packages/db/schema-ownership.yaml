@@ -202,6 +202,10 @@ schemas:
         tables:
           event: [INSERT]
     securityDefiner:
+      'event_log.event_thread_id(ulid)':
+        owner: event_log_owner
+        execute: [event_log_owner, runtime_owner]
+        reason: "The threadId of one event of the caller's tenant (app.user_id), as one text value and no rows, so a work-item function reads the thread of the creating task's source event without a table grant on event_log.event for runtime_owner beyond INSERT (0261)."
       'event_log.room_post_count(text)':
         owner: event_log_owner
         execute: [agent_worker_rooms, event_log_owner]
@@ -387,6 +391,10 @@ schemas:
           handle: [INSERT, UPDATE, DELETE]
           user: [INSERT, UPDATE]
     securityDefiner:
+      'registry.agent_live(ulid)':
+        owner: registry_owner
+        execute: [registry_owner, runtime_owner]
+        reason: "Whether an agent of the caller's tenant (app.user_id) exists and is not archived, as one boolean; a work-item function checks the agent a relayed fact names without a grant on registry.agent for runtime_owner (0261)."
       'registry.apply_account_cap(integer,text[])':
         owner: registry_owner
         execute: [platform_api_license, registry_owner]
@@ -563,6 +571,38 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner]
         reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store and work items, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260)."
+      'runtime.work_item_create(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: "The agent worker has no table access to the work-item store; an agent creates its own open item only here (owner the caller, rev 1, no assigner, at most 50 not done per agent), with the caller, its taint and the item's origin thread derived from the task in SQL (0261)."
+      'runtime.work_item_show(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: 'The agent worker has no table access to the work-item store; the owner, the assigner and an agent with an access row read an item with its facts (stale and taint computed at read time) only here, and anyone else gets work_item_not_found as for a missing item (0261).'
+      'runtime.work_item_list(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: 'The agent worker has no table access to the work-item store; an agent lists the ids, states and revs of the at most 25 items it owns, assigns or waits on only here (0261).'
+      'runtime.work_item_fact(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: 'The agent worker has no table access to the work-item store; a party to an item records a self or relayed fact (observer the caller, task the calling task, at most 200 per item) and makes the item tainted for good when it is tainted, only here (0261).'
+      'runtime.work_item_state(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: "The agent worker has no table access to the work-item store; a party changes an item's state only here, along the edges of ADR 0003 and the owner, assigner and waited-on rules, with an optional expect_rev, and the function appends work_item.transitioned in the same transaction (0262)."
+      'runtime.work_item_handoff(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: 'The agent worker has no table access to the work-item store; only the owner hands an item to another live agent of the user, who becomes owner while the old owner gets an access row and becomes the assigner unless the item already has a distinct one, which it keeps, and the function appends work_item.transitioned (0262, 0263 review fix).'
+      'runtime.work_item_update(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_work_item, runtime_owner]
+        reason: 'The agent worker has no table access to the work-item store; only the owner sets or clears the pinned ref of an item that is not done, and the function appends work_item.transitioned with refChanged true (0262).'
+      'runtime.work_item_snapshot(ulid,ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "The item as a woken agent's prompt shows it (newest 20 facts, stale and taint at read time), or NULL when the item or the recipient's part in it is not there; runtime-only, for the work-item wake subscriber, the worker has no EXECUTE and runtime_service has no table privilege on the store (0262)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]

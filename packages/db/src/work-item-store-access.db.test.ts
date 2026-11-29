@@ -147,7 +147,7 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
     });
   });
 
-  it('makes agent_worker_work_item a NOLOGIN role with no function execute yet, held by the dev worker login', async (ctx) => {
+  it('makes agent_worker_work_item a NOLOGIN role that executes only the seven worker functions, held by the dev worker login', async (ctx) => {
     await planTx(async (c) => {
       const role = await c.query<{ rolcanlogin: boolean; rolsuper: boolean }>(
         "SELECT rolcanlogin, rolsuper FROM pg_roles WHERE rolname = 'agent_worker_work_item'",
@@ -157,9 +157,12 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
         `SELECT p.proname FROM pg_proc p
           WHERE p.pronamespace = 'runtime'::regnamespace
             AND has_function_privilege('agent_worker_work_item', p.oid, 'EXECUTE')
-            AND p.proname ~ 'work_item'`,
+            AND p.proname ~ 'work_item'
+          ORDER BY 1`,
       );
-      expect(fns.rows).toEqual([]);
+      // 0261 and 0262 add the worker functions (ADR 0003 WP2); nothing else, no helper, no snapshot.
+      const workerFns = ['create', 'fact', 'handoff', 'list', 'show', 'state', 'update'];
+      expect(fns.rows).toEqual(workerFns.map((n) => ({ proname: 'work_item_' + n })));
       const login = await c.query("SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker'");
       if (login.rowCount === 0) {
         // The migration grants the role only where the dev login exists (a bare CI database has none).

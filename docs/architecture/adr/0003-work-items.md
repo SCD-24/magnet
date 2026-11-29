@@ -207,6 +207,29 @@ Highest migration on main is `0258_skill_description_max.sql`, so the next numbe
   - 10:34:53: merged as `57254cb2`. The merged tree `bbc4f3a6` equals the tree of the approved `b01e4aa1`.
 - **The miss:** for about 50 seconds an approval matched a different commit than the pull request head, and nothing tied the approval to a sha. The merge came out right only because the head was restored 11 seconds before merging.
 
+## WP2 as built (migrations `0261` and `0262`)
+
+Where the build differs from the text above or from the WP2 brief. The ADR wins; each item says what was done.
+
+- **Event trust and source.** The brief said trust `untrusted`; finding 4 pins trust `system`, source `agent-runtime` in the restrictive insert policy. Built as the ADR: `system`. Who acted is in the payload (`actorAgentId`), and the WP4 subscriber, not the event, makes the woken task untrusted.
+- **`threadId` in the payload.** The brief's strict payload had no `threadId`; finding 4 says the payload must carry it. Built with an optional `threadId` (the item's origin thread, absent when the item has none). Nothing else is added.
+- **The restrictive insert policy has a first branch `current_user <> 'runtime_owner'`.** A policy `TO runtime_owner` also binds every role that inherits it, and the migrator role does (`0001`); without the branch 29 existing DB tests that seed events as the migrator fail. A definer function runs as `runtime_owner`, so it is held to the two types. `brain-feedback-events.db.test.ts` now lists `runtime_owner` among the narrowed writers.
+- **Taint labels.** The worker passes a boolean, so a tainted round is recorded with the label `web` (the Guard's only label) plus any label already in `task.inherited_taint`, at most 8. The `work_item_fact` table still has only the boolean `tainted`.
+- **Lookups for a relayed fact, a handoff and a waiting agent.** The brief gives agent ids, not handles, so the handle lookup of finding 3 is not built (it belongs to the tool). Two one-value definer lookups are added instead: `registry.agent_live(ulid)` and `event_log.event_thread_id(ulid)`, executable by `runtime_owner` only.
+- **`work_item_fact` repeats.** The same observer saying the same claim with the same ref value again returns the first fact (`created: false`); this keeps a retried tool call from filling the 200-fact cap. It is a unique-fact dedupe, not in the brief.
+- **`work_item_update` with the ref the item already has** changes nothing: no rev bump and no event.
+- **`work_item_snapshot`** returns the prompt view with the newest 20 facts and the recipient's role (`owner`, `assigner`, `waiting_on`, `handed`), and NULL for a non-party. `runtime_service` only.
+
+## WP2 review fixes (migrations `0262` edited before merge, `0263`)
+
+From infosec-mag's review of the WP2 pull request.
+
+- **Done needs the assigner it was proposed to.** `work_may_move` lets the assigner take `done` only from `waiting` on itself. Before, a handoff made the old owner the assigner, and the owner could hand an item off and then confirm its own work. A handoff now keeps a distinct existing assigner, so whoever assigned the work keeps the right to confirm it; only an item with no assigner gets the old owner as assigner.
+- **Taint on every write.** `work_item_state`, `_handoff` and `_update` set `item.tainted = tainted OR caller.tainted`, as create and fact do. A repeated fact from a tainted caller no longer drops the taint: the existing fact and the item are marked tainted.
+- **Fact dedupe key** now includes `ref_kind`, `source` and `relayed_from_agent_id` (`0263`), so a relayed claim is not swallowed by an earlier self claim of the same text.
+- **Purge bumps `rev` and `updated_at`** on both UPDATEs (`0263`). An item that waited on the purged agent moves from `waiting` to `open`; a `blocked` item stays blocked. An item that lost its assigner can then be finished by its owner.
+- **`registry_owner` may not append `work_item.transitioned`** (a RESTRICTIVE policy, `0262`); its own insert policy (0136) is permissive.
+
 ## Build order
 
 Each work package is one pull request, in this order.

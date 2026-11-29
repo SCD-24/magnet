@@ -21,7 +21,10 @@ const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at,
 /** Writer of each new type, with the source and trust its policy admits. */
 const FEEDBACK_WRITER = { role: 'platform_api_room_events', source: 'platform-api', trust: 'user' };
 const LESSON_WRITER = { role: 'brain_writer', source: 'memory-engine', trust: 'system' };
-/** Roles whose RESTRICTIVE insert policy lists neither type; owners that append any type are left out. */
+/**
+ * Roles whose RESTRICTIVE insert policy lists neither type; owners that append any type are left
+ * out. runtime_owner (0262) is in: its policy pins work_item.transitioned and room.deleted.
+ */
 const OTHER_ROLES = [
   { role: 'runtime_service', source: 'agent-runtime', trust: 'system' },
   { role: 'scheduler_service', source: 'task-scheduler', trust: 'system' },
@@ -30,7 +33,15 @@ const OTHER_ROLES = [
   { role: 'computer_service', source: 'computer-runtime', trust: 'system' },
   { role: 'platform_api_files', source: 'platform-api', trust: 'user' },
   { role: GUARD_ROLE, source: 'policy-guard', trust: 'system' },
+  { role: 'runtime_owner', source: 'agent-runtime', trust: 'system' },
 ] as const;
+
+/**
+ * registry_owner (0262) has a RESTRICTIVE policy that only refuses work_item.transitioned; its
+ * other types are bounded by the registry's definer functions, as before, so it is not in
+ * OTHER_ROLES.
+ */
+const DENYLIST_ROLES = ['registry_owner'];
 
 /** Roles holding INSERT on event_log.event that a RESTRICTIVE insert policy narrows. */
 const NARROWED_WRITERS_SQL = `SELECT DISTINCT a.grantee::regrole::text AS role
@@ -139,7 +150,9 @@ describe.skipIf(!dbUrl)(
     it('refuses both types from every other narrowed writer', async () => {
       await inTx(async (c) => {
         const narrowed = await c.query<{ role: string }>(NARROWED_WRITERS_SQL);
-        const listed = [FEEDBACK_WRITER, LESSON_WRITER, ...OTHER_ROLES].map((r) => r.role);
+        const listed = [FEEDBACK_WRITER, LESSON_WRITER, ...OTHER_ROLES]
+          .map((r) => r.role)
+          .concat(DENYLIST_ROLES);
         expect(narrowed.rows.map((r) => r.role).every((r) => listed.includes(r))).toBe(true);
         await asTenant(c, A);
         for (const { role, source, trust } of OTHER_ROLES) {

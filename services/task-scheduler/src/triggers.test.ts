@@ -115,6 +115,12 @@ describe('isInternalEvent', () => {
     expect(isInternalEvent({ type: 'custom', source: 'web' })).toBe(false);
   });
 
+  it('flags work_item.transitioned whatever its source and trust, so no trigger fires on it', () => {
+    for (const trust of [undefined, 'user', 'untrusted', 'system'] as const) {
+      expect(isInternalEvent({ type: 'work_item.transitioned', source: 'x', trust })).toBe(true);
+    }
+  });
+
   it('flags system-trust events whatever their type', () => {
     for (const type of ['computer.action_executed', 'agent.deleted', 'room.deleted']) {
       expect(isInternalEvent({ type, source: 'x', trust: 'system' })).toBe(true);
