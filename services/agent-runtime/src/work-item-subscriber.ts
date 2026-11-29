@@ -17,7 +17,7 @@ import {
 import type { WakeHoldReason, WakeVerdict } from './agent-wake.js';
 import { alertsOf } from './guard-error.js';
 import type { EventRow, RoutingDeps } from './routing.js';
-import { createEventSubscriber, selectEventsSql } from './subscriber.js';
+import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 import { MissingActiveVersionError } from './routing-version.js';
@@ -320,13 +320,15 @@ export async function handleWorkItemTransition(deps: WakeDeps, row: EventRow): P
 
 /**
  * Create the work-item subscriber: LISTEN event_log, and for each work_item.transitioned event
- * wake the agents the change addresses (ADR 0003). Not registered in runtime.ts until the budget
- * and its notice are wired.
+ * wake the agents the change addresses (ADR 0003). The cursor of a first start is seeded at now
+ * (createEventSubscriberFromNow), so enabling the subscriber never wakes agents for transitions
+ * that were logged before it; an existing cursor is left as it is. Registered in runtime.ts
+ * through createWorkItemWakeSubscriber, only while WORK_ITEM_WAKES_ENABLED is on.
  * @param deps - subscriber dependencies and the wake budget.
  * @returns start/stop/drain controls.
  */
 export function createWorkItemSubscriber(deps: WorkItemSubscriberDeps): Subscriber {
-  return createEventSubscriber(deps, {
+  return createEventSubscriberFromNow(deps, {
     cursorName: WORK_ITEM_CURSOR_NAME,
     selectSql: SELECT_TRANSITIONS,
     types: [EVENT_TYPES.workItemTransitioned],

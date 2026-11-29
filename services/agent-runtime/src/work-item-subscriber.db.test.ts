@@ -1,11 +1,11 @@
 /* eslint-disable max-lines -- one fixture (tenant, agents, items, harness) serves every case of this suite */
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import { withUserContext } from '@magnet/db';
+import { CURSOR_LOOKBACK_MS, withUserContext } from '@magnet/db';
 import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { monotonicFactory } from 'ulid';
+import { monotonicFactory, ulid as ulidAt } from 'ulid';
 import type { GuardClient } from './agent-message-guard.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
@@ -38,7 +38,8 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
-  // A fresh tenant per test: a subscriber with a new cursor reads every event of its tenant.
+  // A fresh tenant and cursor per test: events are appended before the first drain, which the
+  // cursor seeded at now still reads (the lookback window), except where a test backdates one.
   let userId = '';
   let [alice, bob, outsider] = ['', '', ''];
   let itemId = '';
@@ -95,8 +96,10 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     return id;
   }
 
-  async function appendTransition(over: Record<string, unknown> = {}): Promise<string> {
-    const id = ulid();
+  async function appendTransition(
+    over: Record<string, unknown> = {},
+    id: string = ulid(),
+  ): Promise<string> {
     const payload = {
       ...{ itemId, userId, rev: 2, from: 'open', to: 'waiting', actorAgentId: alice },
       ...{ actorTaskId: await actorTask(alice), recipientAgentIds: [bob], refChanged: false },
@@ -303,6 +306,25 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const third = await appendTransition({ rev: 4 });
       await h.sub.drain();
       expect(await tasksOf(third)).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a brand-new cursor starts at now: an event logged before the first start is not woken, one after is',
+    async () => {
+      // Older than the cursor lookback (CURSOR_LOOKBACK_MS), so the first read cannot reach it.
+      // Not the monotonic factory: it would raise an older seed time to the last id it made.
+      const before = await appendTransition({}, ulidAt(Date.now() - 10 * CURSOR_LOOKBACK_MS));
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(before)).toEqual([]);
+      expect(h.proposals).toEqual([]);
+      const after = await appendTransition({ rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(after)).toHaveLength(1);
+      expect(await tasksOf(before)).toEqual([]);
+      expect(h.proposals).toHaveLength(1);
     },
     TIMEOUT_MS,
   );
