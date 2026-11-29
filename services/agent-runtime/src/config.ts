@@ -1,8 +1,9 @@
 import {
   DEFAULT_AGENT_MESSAGE_LIMITS,
+  DEFAULT_WORK_ITEM_WAKE_LIMITS,
   PLAN_RUN_MAX_MINUTES_LIMIT,
 } from '@magnet/runtime-contracts';
-import type { AgentMessageLimits } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, WorkItemWakeLimits } from '@magnet/runtime-contracts';
 import { refineTemporalTls, temporalTlsShape } from '@magnet/service-kit';
 import { refineTemporalCodec, temporalCodecShape } from '@magnet/service-kit/temporal';
 import { z } from 'zod';
@@ -131,6 +132,24 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
+    /** Max wakes the transitions of one work item may cause per window. */
+    WORK_ITEM_MAX_WAKES_PER_ITEM: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.maxWakesPerItem),
+    /** Max wakes one agent may get from work-item transitions per window. */
+    WORK_ITEM_MAX_WAKES_PER_RECIPIENT: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.maxWakesPerRecipient),
+    /** Length in hours of the window the two work-item wake caps count over. */
+    WORK_ITEM_WAKE_WINDOW_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.wakeWindowHours),
     /** Max sub-agents running at once per root task (the Guard reads the same name). */
     SUB_AGENT_MAX_CONCURRENT: z.coerce
       .number()
@@ -271,6 +290,18 @@ export function agentMessageLimits(config: Config): AgentMessageLimits {
     maxWakesPerCorrelation: config.AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION,
     maxFanOutPerTask: config.AGENT_MESSAGE_MAX_FANOUT_PER_TASK,
     maxPerUserPerHour: config.AGENT_MESSAGE_MAX_PER_USER_PER_HOUR,
+  };
+}
+
+/**
+ * The work-item wake caps from configuration.
+ * @param config - parsed configuration.
+ */
+export function workItemWakeLimits(config: Config): WorkItemWakeLimits {
+  return {
+    maxWakesPerItem: config.WORK_ITEM_MAX_WAKES_PER_ITEM,
+    maxWakesPerRecipient: config.WORK_ITEM_MAX_WAKES_PER_RECIPIENT,
+    wakeWindowHours: config.WORK_ITEM_WAKE_WINDOW_HOURS,
   };
 }
 

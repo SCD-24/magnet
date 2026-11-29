@@ -1,3 +1,4 @@
+import { workItemTransitionedPayloadSchema } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { dbUrl, randomUlid } from './__fixtures__/db.js';
 import { planTx } from './__fixtures__/plan.js';
@@ -46,7 +47,7 @@ describe.skipIf(!dbUrl)('work-item functions: handoff (0262, integration)', () =
         ].sort((a, b) => (a.agent_id < b.agent_id ? -1 : 1)),
       );
       const [, event] = await adminRows(c, EVENTS);
-      expect(event?.['payload']).toMatchObject({
+      expect(workItemTransitionedPayloadSchema.parse(event?.['payload'])).toMatchObject({
         from: 'waiting',
         to: 'open',
         rev: 3,
@@ -178,8 +179,8 @@ describe.skipIf(!dbUrl)('work-item functions: update (0262, integration)', () =>
       expect(moved.item.ref).toMatchObject(REF_B);
       const cleared = await callWork(c, 'update', task, { item: id, ref: null });
       expect(cleared.item).toMatchObject({ rev: 5, ref: null });
-      const events = (await adminRows(c, EVENTS)).map(
-        (e) => e['payload'] as Record<string, unknown>,
+      const events = (await adminRows(c, EVENTS)).map((e) =>
+        workItemTransitionedPayloadSchema.parse(e['payload']),
       );
       expect(events).toHaveLength(4);
       for (const e of events.slice(1)) {

@@ -1,4 +1,7 @@
-import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
+import {
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  DEFAULT_WORK_ITEM_WAKE_LIMITS,
+} from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
   agentMessageLimits,
@@ -6,6 +9,7 @@ import {
   nativeDevelopment,
   partialRuntimeTls,
   subAgentLimits,
+  workItemWakeLimits,
 } from './config.js';
 
 /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
@@ -137,6 +141,35 @@ describe('configSchema', () => {
       maxPerUserPerHour: 5,
     });
     expect(configSchema.safeParse({ AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '0' }).success).toBe(false);
+  });
+
+  it('defaults the work-item wake limits to 12 per item, 6 per recipient, 24 hours', () => {
+    expect(DEFAULT_WORK_ITEM_WAKE_LIMITS).toEqual({
+      maxWakesPerItem: 12,
+      maxWakesPerRecipient: 6,
+      wakeWindowHours: 24,
+    });
+    expect(workItemWakeLimits(configSchema.parse({}))).toEqual(DEFAULT_WORK_ITEM_WAKE_LIMITS);
+  });
+
+  it('overrides the work-item wake limits from the environment and refuses 0', () => {
+    const config = configSchema.parse({
+      WORK_ITEM_MAX_WAKES_PER_ITEM: '3',
+      WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '2',
+      WORK_ITEM_WAKE_WINDOW_HOURS: '1',
+    });
+    expect(workItemWakeLimits(config)).toEqual({
+      maxWakesPerItem: 3,
+      maxWakesPerRecipient: 2,
+      wakeWindowHours: 1,
+    });
+    for (const key of [
+      'WORK_ITEM_MAX_WAKES_PER_ITEM',
+      'WORK_ITEM_MAX_WAKES_PER_RECIPIENT',
+      'WORK_ITEM_WAKE_WINDOW_HOURS',
+    ]) {
+      expect(configSchema.safeParse({ [key]: '0' }).success, key).toBe(false);
+    }
   });
 
   it('rejects AGENT_MESSAGE_MAX_HOPS of 0 or an empty string with a clear error', () => {

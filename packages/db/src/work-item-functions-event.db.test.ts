@@ -1,3 +1,4 @@
+import { workItemTransitionedPayloadSchema } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { dbUrl, randomUlid } from './__fixtures__/db.js';
 import { planTx } from './__fixtures__/plan.js';
@@ -98,6 +99,12 @@ describe.skipIf(!dbUrl)('work-item functions: the transition event (0262, integr
         await registerAll(c);
         const first = t.setup === '' ? 'state = state' : t.setup;
         const ev = await transition(c, first, t.agent, t.args);
+        const payload = Object.fromEntries(
+          Object.entries(ev).filter(([key]) => key !== 'id' && key !== 'task'),
+        );
+        expect(workItemTransitionedPayloadSchema.parse(payload), t.name).toMatchObject({
+          recipientAgentIds: t.to,
+        });
         expect(ev['recipientAgentIds'], t.name).toEqual(t.to);
         expect(ev['recipientAgentIds'] as string[], t.name).not.toContain(t.agent);
         expect(Object.keys(ev).sort(), t.name).toEqual(
@@ -151,7 +158,10 @@ describe.skipIf(!dbUrl)('work-item functions: the transition event (0262, integr
       const task = await taskOf(c, OWNER, { taint: ['web', 'mcp'] });
       await callWork(c, 'state', task, { item: id, to: 'in_progress' });
       const events = await adminRows(c, EVENTS);
-      expect((events[1]?.['payload'] as { taint: string[] }).taint).toEqual(['web', 'mcp']);
+      expect(workItemTransitionedPayloadSchema.parse(events[1]?.['payload']).taint).toEqual([
+        'web',
+        'mcp',
+      ]);
     });
   });
 
@@ -163,7 +173,7 @@ describe.skipIf(!dbUrl)('work-item functions: the transition event (0262, integr
       const { item } = await callWork(c, 'create', task, { title: 'In a thread' });
       await callWork(c, 'state', task, { item: item.id, to: 'in_progress' });
       const [event] = await adminRows(c, EVENTS);
-      expect((event?.['payload'] as { threadId: string }).threadId).toBe(thread);
+      expect(workItemTransitionedPayloadSchema.parse(event?.['payload']).threadId).toBe(thread);
     });
   });
 

@@ -45,6 +45,23 @@ export const DEFAULT_AGENT_MESSAGE_LIMITS: AgentMessageLimits = {
   maxPerUserPerHour: 200,
 };
 
+/** Tunable caps on the wakes work-item transitions cause (runtime config overrides each). */
+export interface WorkItemWakeLimits {
+  /** Max wakes all transitions of one work item may cause inside the window. */
+  maxWakesPerItem: number;
+  /** Max wakes one agent may get from work-item transitions inside the window. */
+  maxWakesPerRecipient: number;
+  /** Length, in hours, of the rolling window both caps count over. */
+  wakeWindowHours: number;
+}
+
+/** Default work-item wake caps (ADR 0003). */
+export const DEFAULT_WORK_ITEM_WAKE_LIMITS: WorkItemWakeLimits = {
+  maxWakesPerItem: 12,
+  maxWakesPerRecipient: 6,
+  wakeWindowHours: 24,
+};
+
 /** Kinds of agent message; absent on an agent.message event means 'message'. */
 export const AGENT_MESSAGE_KINDS = ['message', 'delegation', 'delegation_result'] as const;
 
