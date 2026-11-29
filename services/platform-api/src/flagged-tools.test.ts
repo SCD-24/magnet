@@ -21,6 +21,7 @@ const TEMPLATE = `custom-${ulid()}`;
 const FILES = ulid();
 const FILES_GRANT = { tool_id: FILES, version: 1, actions: ['read'] };
 const PLAN_GRANT = { tool_id: 'plan', version: 1, actions: ['update'] };
+const WORK_ITEM_GRANT = { tool_id: 'work_item', version: 1, actions: ['show', 'list'] };
 const START_VERSION = 3;
 
 interface Grant {
@@ -132,10 +133,21 @@ describe('newFlaggedTools', () => {
     expect(newFlaggedTools([FILES_GRANT], [FILES_GRANT, PLAN_GRANT])).toEqual(['plan']);
     expect(newFlaggedTools([PLAN_GRANT], [FILES_GRANT, PLAN_GRANT])).toEqual([]);
     expect(newFlaggedTools([PLAN_GRANT], [FILES_GRANT])).toEqual([]);
+    expect(newFlaggedTools([FILES_GRANT], [FILES_GRANT, WORK_ITEM_GRANT])).toEqual(['work_item']);
   });
 });
 
 describe('while NATIVE_DEVELOPMENT is off', () => {
+  it('PUT /v1/agents/:id/tools adding work_item answers 422 tool_not_available and writes nothing', async () => {
+    const res = await putTools(baseUrl(), [FILES_GRANT, WORK_ITEM_GRANT]);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: 'tool_not_available',
+      message: 'the work_item tool is not available in this deployment',
+    });
+    expect(setAgentTools).not.toHaveBeenCalled();
+  });
+
   it('PUT /v1/agents/:id/tools adding plan answers 422 tool_not_available and writes nothing', async () => {
     const res = await putTools(baseUrl(), [FILES_GRANT, PLAN_GRANT]);
     expect(res.status).toBe(422);
