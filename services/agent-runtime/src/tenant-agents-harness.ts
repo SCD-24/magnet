@@ -16,6 +16,17 @@ import type { AgentsClient } from './routing.js';
 const EVENT_SELECT_HEAD = 'SELECT id, user_id, payload FROM event_log.event\n  WHERE (';
 
 /**
+ * A registry mock's getAgent answer: a routed task is pinned to the agent's active definition
+ * version (#678), so an answer without one makes createTask throw MissingActiveVersionError.
+ * @param r - the lookup request.
+ * @returns an agent that has active version 1.
+ */
+export const activeAgent = (r: {
+  agentId: string;
+}): Promise<{ id: string; definitionVersion: string }> =>
+  Promise.resolve({ id: r.agentId, definitionVersion: '1' });
+
+/**
  * Scope a mocked registry to one test tenant.
  * @param userId - the only tenant the registry knows.
  * @param inner - the lookups to apply for that tenant.

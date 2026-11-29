@@ -88,7 +88,10 @@ describe.skipIf(!DATABASE_URL)('plan review spawn against postgres', () => {
   });
 
   const prepare = prepareSubAgent({
-    ...{ pool: runtime, agents: { getAgent: () => Promise.resolve({ tools: TOOLS }) } },
+    ...{
+      pool: runtime,
+      agents: { getAgent: () => Promise.resolve({ tools: TOOLS, definitionVersion: '1' }) },
+    },
     ...{ guard: { proposeAction: () => Promise.resolve(ALLOW) }, newId: ulid },
     limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 },
   });

@@ -123,6 +123,12 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return r.rows;
     });
 
+  // runtime.task has FORCE ROW LEVEL SECURITY: without the tenant context the UPDATE sees no row.
+  const complete = (eventId: string): Promise<unknown> =>
+    withUserContext(admin, userId, (c) =>
+      c.query(`UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`, [eventId]),
+    );
+
   const droppedOf = (eventId: string): Promise<Record<string, unknown>[]> =>
     withUserContext(admin, userId, async (c) => {
       const r = await c.query<{ payload: Record<string, unknown> }>(
@@ -293,9 +299,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const second = await appendTransition({ rev: 3 });
       await h.sub.drain();
       expect(await tasksOf(second)).toEqual([]);
-      await admin.query(`UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`, [
-        first,
-      ]);
+      await complete(first);
       const third = await appendTransition({ rev: 4 });
       await h.sub.drain();
       expect(await tasksOf(third)).toHaveLength(1);
@@ -335,10 +339,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         expect(task, `round ${String(round)} woke ${recipient}`).toBeDefined();
         woken.push(task as TaskRow);
         // The woken agent finishes its turn before the next transition.
-        await admin.query(
-          `UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`,
-          [eventId],
-        );
+        await complete(eventId);
         expect(await droppedOf(eventId)).toEqual([]);
         [actor, recipient] = [recipient, actor];
       }

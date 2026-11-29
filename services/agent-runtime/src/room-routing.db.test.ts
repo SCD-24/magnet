@@ -75,7 +75,7 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
         listenClientFactory: () => Promise.reject(new Error('unused')),
         // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
         agents: scopeAgentsToTenant(userId, {
-          getAgent: vi.fn().mockResolvedValue({ id: agentIds[0] }),
+          getAgent: vi.fn().mockResolvedValue({ id: agentIds[0], definitionVersion: '1' }),
           resolveHandle: vi.fn((r: { handle: string }) =>
             Promise.resolve({ id: byHandle.get(r.handle) ?? outsiderId }),
           ),

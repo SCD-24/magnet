@@ -66,7 +66,7 @@ describe.skipIf(!DATABASE_URL)('keep-awake check subscriber against postgres', (
   const deps = (start: (n: string, o: { args: [ChannelTaskInput] }) => Promise<void>) =>
     ({
       pool: runtime,
-      agents: { getAgent: vi.fn(() => Promise.resolve({ id: agentId })) },
+      agents: { getAgent: vi.fn(() => Promise.resolve({ id: agentId, definitionVersion: '1' })) },
       temporal: { workflow: { start } },
       logger: createLogger('test', 'silent'),
       newId: ulid,

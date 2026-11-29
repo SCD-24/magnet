@@ -28,7 +28,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent model routing against postgres', () =>
     agents: {
       getAgent: () =>
         Promise.resolve({
-          tools: [{ toolId: 'web', version: 1, actions: ['read'] }],
+          ...{ tools: [{ toolId: 'web', version: 1, actions: ['read'] }], definitionVersion: '1' },
           ...{ modelProvider: 'anthropic', modelId: 'sonnet' },
         }),
     },

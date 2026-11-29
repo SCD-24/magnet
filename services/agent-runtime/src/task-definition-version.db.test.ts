@@ -6,6 +6,7 @@ import { ulid } from 'ulid';
 import { createRuntimeActivities } from './activities.js';
 import { wakeAgent } from './agent-wake.js';
 import { createTask } from './routing.js';
+import { MissingActiveVersionError } from './routing-version.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -97,13 +98,15 @@ describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (p
   );
 
   it(
-    'a registry that reports no version leaves it unset rather than failing the routing',
+    'a registry that reports no version creates no task (#678)',
     async () => {
       const row = rowOf();
       const bare = deps();
       bare.agents.getAgent = vi.fn().mockResolvedValue({ id: agentId });
-      await createTask(bare, row, { threadId: ulid(), text: 'hi', mentions: [] }, agentId);
-      expect(await versionOf(row.id)).toBeNull();
+      await expect(
+        createTask(bare, row, { threadId: ulid(), text: 'hi', mentions: [] }, agentId),
+      ).rejects.toBeInstanceOf(MissingActiveVersionError);
+      expect(await versionOf(row.id)).toBeUndefined();
     },
     TIMEOUT_MS,
   );
