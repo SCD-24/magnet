@@ -32,7 +32,7 @@ const COUNT_RECIPIENT = `SELECT count(*)::int AS n
     AND e.type = '${TRANSITION_EVENT_TYPE}'
     AND t.source_event_id <> $4`;
 
-const LOCK_ITEM = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+const LOCK = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
 /** The wake counts inside the window, not counting the wake being decided. */
 export interface WorkItemWakeCounts {
@@ -115,9 +115,10 @@ export async function countWorkItemWakes(
 
 /**
  * Decide whether one more work-item wake is inside the budget. The caller creates the wake task
- * in the same transaction: the check holds a transaction-scoped advisory lock on the item, so two
- * wakes of one item cannot both read the last free slot, and the lock is released when that
- * transaction ends. A replay of the event that already created the recipient's task is decided as
+ * in the same transaction: the check holds transaction-scoped advisory locks on the item and then
+ * on the recipient (always in that order, so two checks cannot deadlock), so two wakes of one item
+ * cannot both read the last free slot of the item, nor two items both read the last free slot of
+ * one recipient. The locks are released when that transaction ends. A replay of the event that already created the recipient's task is decided as
  * it was the first time, because that task does not count against itself.
  * @param c - client inside the user's context transaction (withUserContext).
  * @param request - the wake being decided.
@@ -130,7 +131,9 @@ export async function checkWorkItemWakeBudget(
   limits: WorkItemWakeLimits,
   nowMs: number = Date.now(),
 ): Promise<WorkItemBudgetDecision> {
-  await c.query(LOCK_ITEM, [`work_item_wakes:${request.userId}:${request.itemId}`]);
+  // Fixed order: item lock first, recipient lock second.
+  await c.query(LOCK, [`work_item_wakes:${request.userId}:${request.itemId}`]);
+  await c.query(LOCK, [`work_item_recipient_wakes:${request.userId}:${request.recipientAgentId}`]);
   const counts = await countWorkItemWakes(c, request, windowStartId(nowMs, limits.wakeWindowHours));
   return wakeBudgetDecision(counts, limits);
 }

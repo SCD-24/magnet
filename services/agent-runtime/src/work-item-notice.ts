@@ -173,7 +173,7 @@ export async function writeWorkItemNotice(
 ): Promise<WorkItemNoticeReplyPayload | undefined> {
   const newId = deps.newId ?? ulid;
   const noticeKey = workItemNoticeKey(request);
-  await c.query(LOCK_NOTICE, [`work_item_notice::`]);
+  await c.query(LOCK_NOTICE, [`work_item_notice:${request.userId}:${noticeKey}`]);
   const since = windowStartId((deps.now ?? Date.now)(), deps.limits.wakeWindowHours);
   if (await noticeInWindow(c, request.userId, noticeKey, since)) return undefined;
   const notice = noticeOf(request, noticeKey, deps.limits);

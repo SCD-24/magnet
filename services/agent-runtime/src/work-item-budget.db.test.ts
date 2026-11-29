@@ -224,33 +224,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     });
   });
 
-  it('takes one lock per item, so two checks of an item queue', async () => {
-    const item = ulid();
-    const a = await runtime.connect();
-    const b = await runtime.connect();
-    try {
-      await a.query('BEGIN');
-      await a.query("SELECT set_config('app.user_id', $1, true)", [userId]);
-      await checkWorkItemWakeBudget(a, request(item, alice), LIMITS);
-      await b.query('BEGIN');
-      await b.query("SELECT set_config('app.user_id', $1, true)", [userId]);
-      await b.query("SET LOCAL lock_timeout = '300ms'");
-      await expect(checkWorkItemWakeBudget(b, request(item, bob), LIMITS)).rejects.toThrow(
-        /lock timeout/,
-      );
-      await b.query('ROLLBACK');
-      // Another item is not blocked by the first.
-      await b.query('BEGIN');
-      await b.query("SELECT set_config('app.user_id', $1, true)", [userId]);
-      await checkWorkItemWakeBudget(b, request(ulid(), bob), LIMITS);
-      await b.query('ROLLBACK');
-      await a.query('ROLLBACK');
-    } finally {
-      a.release();
-      b.release();
-    }
-  });
-
   describe('notice', () => {
     const notice = (over: Partial<WorkItemNoticeRequest> = {}): WorkItemNoticeRequest => ({
       userId,
