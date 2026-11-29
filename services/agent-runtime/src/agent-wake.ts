@@ -196,6 +196,8 @@ export interface AgentWake {
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
   /** The item a work-item wake is for and its revision then; stored on the task. */
   workItem?: { id: string; rev: number };
+  /** Gate run on the task insert's transaction; false creates no task (see TaskSeed.admit). */
+  admit?: (c: pg.PoolClient) => Promise<boolean>;
 }
 
 /** The sender's handle, owner-scoped; undefined on a miss or a failed lookup (the id is framed). */
@@ -246,6 +248,7 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     correlationId: w.correlationId,
     ...(w.wakeCap === undefined ? {} : { wakeCap: w.wakeCap }),
     ...(w.workItem === undefined ? {} : { workItem: w.workItem }),
+    ...(w.admit === undefined ? {} : { admit: w.admit }),
     run: { parentTaskId: w.senderTaskId },
     input: {
       threadId: w.threadId,

@@ -93,6 +93,8 @@ When the gate is `off` or `shadow` and the waking task is tainted, through an MC
 2. an `agent.message.dropped` event with reason `taint_held`, written through `recordWakeHeld` (`agent-wake.ts:299-313`), which the chat shows as a system note when it names the thread;
 3. a structured warning log (`logCapped`, `services/agent-runtime/src/agent-message-dropped.ts:101-110`).
 
+**Built in WP4b (subscriber follow-up):** no writer of a `runtime` fact exists (`work_item_fact` accepts `self` and `relayed` only from the worker, and the runtime has no function that inserts a `runtime` fact), so item 1 is not built. The narrowest visible record is item 2: the `agent.message.dropped` event carries the item id (`workItemId`), and the chat note for it reads "approving this does not wake @x; ask the owner to re-run the transition". A runtime fact writer is a separate change.
+
 The notice says that approving the Guard's approval does not wake the agent. `services/agent-runtime/src/held-wake-approval-subscriber.ts` cannot resume a work-item hold yet: it finds the held wake's source only among `agent.reply` and `room.pause_resumed` events (`:43-46`) and returns quietly when it finds none (`:74`). The resume branch is deferred.
 
 ### Rollout

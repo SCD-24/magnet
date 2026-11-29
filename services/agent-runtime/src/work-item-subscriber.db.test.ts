@@ -236,6 +236,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         recipientAgentId: bob,
         senderAgentId: alice,
         threadId: originThread,
+        workItemId: itemId,
       });
     },
     TIMEOUT_MS,

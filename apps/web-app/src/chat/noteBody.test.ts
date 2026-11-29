@@ -1,5 +1,6 @@
 import type { Agent } from '../api';
-import { pauseLimit, waitingPhrase, type Turn } from './chatState';
+import { chatReducer, initialChatState, pauseLimit, waitingPhrase, type Turn } from './chatState';
+import { droppedEvent } from './droppedFixtures';
 import { noteBody } from './noteBody';
 
 const agents = [
@@ -74,5 +75,44 @@ describe('waitingPhrase and pauseLimit', () => {
     expect(pauseLimit('hop_limit', 0)).toBe(3);
     expect(pauseLimit('wake_limit', 1.5)).toBe(10);
     expect(pauseLimit('wake_limit')).toBe(10);
+  });
+});
+
+describe('noteBody work-item guard notes', () => {
+  const held = (extra: Partial<Turn>): Turn =>
+    ({
+      ...{ id: 'g', role: 'note', text: 'stored', reason: 'taint_held' },
+      ...{ senderAgentId: 'A1', recipientAgentId: 'A2' },
+      ...extra,
+    }) as Turn;
+
+  it('says approving a held work-item wake does not wake the agent', () => {
+    expect(noteBody(held({ workItemId: 'W1' }), agents)).toBe(
+      "@atlas's change to a work item did not wake @borea: it was based on web content and is held. " +
+        'Approving this does not wake @borea; ask the owner to re-run the transition.',
+    );
+  });
+
+  it('keeps the message wording when the wake was no work item', () => {
+    expect(noteBody(held({}), agents)).toBe(
+      "@atlas's message to @borea was held because it was based on web content.",
+    );
+  });
+
+  it('names an unavailable policy check and a policy block', () => {
+    expect(noteBody(held({ workItemId: 'W1', reason: 'guard_unavailable' }), agents)).toContain(
+      'the policy check was unavailable. Ask the owner to re-run the transition.',
+    );
+    expect(noteBody(held({ workItemId: 'W1', reason: 'guard_denied' }), agents)).toContain(
+      'blocked by policy',
+    );
+  });
+
+  it('reads the work item from the stored dropped event', () => {
+    const event = droppedEvent('taint_held');
+    event.payload = { ...event.payload, threadId: 'th', workItemId: 'W1' };
+    const state = chatReducer(initialChatState, { type: 'event', event, threadId: 'th' });
+    const turn = state.turns[0] as Turn;
+    expect(noteBody(turn, [])).toContain('Approving this does not wake');
   });
 });

@@ -149,6 +149,11 @@ export const agentMessageDroppedPayloadSchema = z.object({
   heldAgentIds: z.array(ulid).min(1).optional(),
   /** The Guard approval a `taint_held` room wake waits on; approving it wakes the recipient. */
   approvalId: ulid.optional(),
+  /**
+   * The work item whose transition this wake was for (a held or dropped work-item wake). Approving
+   * its Guard card does not wake the recipient, so the note says so (ADR 0003, "A held wake").
+   */
+  workItemId: ulid.optional(),
 });
 
 /** Payload of agent.message.dropped. */

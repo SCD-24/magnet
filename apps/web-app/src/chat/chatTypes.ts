@@ -2,6 +2,7 @@ import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { BlockedExtras } from './blockedEvents';
+import type { WorkItemNoteExtras } from './workItemNote';
 import type { FailureCode } from './failureCopy';
 import type { StopAction, StopPhase } from './stopState';
 
@@ -222,13 +223,12 @@ export interface TaskExtras extends BlockedExtras {
 export type RoutineLink = Record<'id' | 'name' | 'runThreadId' | 'replyEventId', string>;
 
 /** One rendered turn of the thread. */
-export interface Turn extends BlockedExtras {
+export interface Turn extends BlockedExtras, WorkItemNoteExtras {
   id: string;
   /**
-   * 'error' turns carry the reason a send failed; 'failure' turns are a task that failed (code,
-   * task id and time; the backend's raw text only as `failureMessage`, under Details); 'agent-message' turns are
-   * agent-to-agent messages (their text is untrusted and must render as plain text); 'note'
-   * turns are muted lines for a message that was refused or dropped, or a turn the user stopped.
+   * 'error': why a send failed. 'failure': a failed task (code, task id and time; the backend's raw
+   * text only as `failureMessage`, under Details). 'agent-message': agent-to-agent, untrusted plain
+   * text. 'note': a muted line for a message refused or dropped, or a turn the user stopped.
    */
   role: 'user' | 'agent' | 'error' | 'failure' | 'agent-message' | 'note';
   /** 'failure' turns: why the task failed. */

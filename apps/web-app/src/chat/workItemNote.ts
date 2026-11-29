@@ -1,0 +1,27 @@
+import type { GuardReason } from './chatTypes';
+
+/** What a Guard note of a stopped work-item wake carries. */
+export interface WorkItemNoteExtras {
+  /** The work item the stopped wake was for; approving its Guard card does not wake the agent. */
+  workItemId?: string;
+}
+
+/**
+ * Copy of a guard note for a work-item wake. The state the agent set is kept; approving the Guard
+ * card does not wake the recipient (nothing resumes a held work-item wake yet), so the note says
+ * what to do instead of promising a wake.
+ */
+export function workItemGuardNoteText(
+  reason: GuardReason,
+  sender: string,
+  recipient: string,
+): string {
+  const what = `${sender}'s change to a work item did not wake ${recipient}`;
+  if (reason === 'taint_held') {
+    return `${what}: it was based on web content and is held. Approving this does not wake ${recipient}; ask the owner to re-run the transition.`;
+  }
+  if (reason === 'guard_unavailable') {
+    return `${what}: the policy check was unavailable. Ask the owner to re-run the transition.`;
+  }
+  return `${what}: it was blocked by policy.`;
+}

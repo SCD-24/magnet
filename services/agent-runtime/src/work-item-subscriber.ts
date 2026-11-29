@@ -1,3 +1,4 @@
+import type { ActionOutcome } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, workItemTransitionedPayloadSchema } from '@magnet/runtime-contracts';
 import type {
@@ -13,13 +14,13 @@ import {
   senderHandleOf,
   wakeAgent,
 } from './agent-wake.js';
-import type { WakeVerdict } from './agent-wake.js';
+import type { WakeHoldReason, WakeVerdict } from './agent-wake.js';
 import { alertsOf } from './guard-error.js';
-import { loadRoom } from './room-routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
+import { ownerRoom } from './work-item-notice.js';
 import { frameWorkItem, workItemSnapshotSchema, workItemWakeTainted } from './work-item-frame.js';
 import type { WorkItemFrameInput, WorkItemSnapshot } from './work-item-frame.js';
 
@@ -105,18 +106,34 @@ async function hasOpenWake(deps: RoutingDeps, w: Wake): Promise<boolean> {
   return res.rows.length > 0;
 }
 
+const budgetRequest = (w: Wake, snapshot: WorkItemSnapshot): WorkItemWakeRequest => ({
+  userId: w.row.user_id,
+  itemId: w.payload.itemId,
+  recipientAgentId: w.recipientAgentId,
+  sourceEventId: w.row.id,
+  snapshot,
+});
+
+/**
+ * The early budget check, before the Guard is asked: a wake the budget refuses must not ask the
+ * Guard (a tainted one would raise an approval card). It holds no lock past its own transaction,
+ * so it only ever refuses early; the check that holds the cap is the one on the insert (admitted).
+ */
 async function budgetAllows(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Promise<boolean> {
   const verdict = await withUserContext(deps.pool, w.row.user_id, (c) =>
-    deps.budget(c, {
-      userId: w.row.user_id,
-      itemId: w.payload.itemId,
-      recipientAgentId: w.recipientAgentId,
-      sourceEventId: w.row.id,
-      snapshot,
-    }),
+    deps.budget(c, budgetRequest(w, snapshot)),
   );
   return verdict === 'allowed';
 }
+
+/**
+ * The budget check that holds the cap: it runs on the transaction that inserts the wake task, so
+ * its advisory locks stay until the task is committed and a concurrent drain counts it.
+ */
+const admitted =
+  (deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot) =>
+  async (c: pg.PoolClient): Promise<boolean> =>
+    (await deps.budget(c, budgetRequest(w, snapshot))) === 'allowed';
 
 /** What the frame needs: the snapshot, the transition (already checked against the state schema) and the actor. */
 function frameInput(w: Wake, snapshot: WorkItemSnapshot, actorHandle?: string): WorkItemFrameInput {
@@ -136,8 +153,8 @@ function taintOf(input: WorkItemFrameInput): string[] {
 }
 
 /** The wake's text for the Guard: ids only and stable across retries, so one request id has one decision. */
-const guardText = (w: Wake, snapshot: WorkItemSnapshot): string =>
-  `work_item:${w.payload.itemId}:rev:${String(snapshot.rev)}:${w.payload.to}`;
+const guardText = (w: Wake): string =>
+  `work_item:${w.payload.itemId}:rev:${String(w.payload.rev)}:${w.payload.to}`;
 
 async function actorVersionOf(deps: RoutingDeps, w: Wake): Promise<string> {
   const res = await withUserContext(deps.pool, w.row.user_id, (c) =>
@@ -175,7 +192,7 @@ function proposeWake(
 async function holdWake(
   deps: RoutingDeps,
   w: Wake,
-  verdict: Extract<WakeVerdict, { allowed: false }>,
+  verdict: { reason: WakeHoldReason | 'guard_unavailable'; outcome?: ActionOutcome | undefined },
 ): Promise<void> {
   const { payload, row } = w;
   const approvalId = verdict.reason === 'taint_held' ? verdict.outcome?.approvalId : undefined;
@@ -185,18 +202,41 @@ async function holdWake(
     ...{ senderTaskId: payload.actorTaskId, hop: 0, limit: 0 },
     ...(payload.threadId === undefined ? {} : { threadId: payload.threadId }),
     ...(approvalId ? { approvalId } : {}),
+    workItemId: payload.itemId,
   };
   await recordWakeHeld(deps, dropped);
 }
 
 /**
- * The thread the woken task runs in: the item's origin thread when it is a room, otherwise a fresh
- * one (a second agent is not put into a user's one-to-one chat, ADR 0003, "Origin and the thread").
+ * Give up on a transition whose Guard call kept failing: every recipient not yet woken gets a
+ * guard_unavailable note (ids only) and nobody is woken, so the wake fails closed and the state
+ * the agent set is kept. Throws when it cannot record, so the event is retried rather than lost.
+ */
+export async function abandonWorkItemTransition(deps: RoutingDeps, row: EventRow): Promise<void> {
+  const parsed = workItemTransitionedPayloadSchema.safeParse(row.payload);
+  if (!parsed.success || parsed.data.userId !== row.user_id) return;
+  for (const recipientAgentId of recipientsOf(parsed.data)) {
+    const w = { row, payload: parsed.data, recipientAgentId };
+    if (await alreadyWoken(deps, row, recipientAgentId)) continue;
+    await holdWake(deps, w, { reason: 'guard_unavailable' });
+  }
+}
+
+/**
+ * The thread the woken task runs in: the item's origin thread when it is a room that is not
+ * archived and the recipient is a current member of, otherwise a fresh one with the origin line. A
+ * woken task in a room reads the whole transcript, so a party to the item that never joined the
+ * room (or left it), or a closed room, must not put the recipient there; nor is a second agent put
+ * into a user's one-to-one chat (ADR 0003, "Origin and the thread"). Same check as the budget
+ * notice makes for the owner (ownerRoom).
  */
 async function threadOf(deps: RoutingDeps, w: Wake): Promise<{ id: string; fresh: boolean }> {
   const origin = w.payload.threadId;
-  if (origin !== undefined && (await loadRoom(deps, w.row.user_id, origin)) !== undefined) {
-    return { id: origin, fresh: false };
+  if (origin !== undefined) {
+    const room = await withUserContext(deps.pool, w.row.user_id, (c) =>
+      ownerRoom(c, origin, w.recipientAgentId),
+    );
+    if (room !== null) return { id: room, fresh: false };
   }
   return { id: deps.newId(), fresh: true };
 }
@@ -212,7 +252,7 @@ async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Pro
   const handle = await senderHandleOf(deps, row, payload.actorAgentId);
   const input = frameInput(w, snapshot, handle);
   const taint = taintOf(input);
-  const text = guardText(w, snapshot);
+  const text = guardText(w);
   const verdict = await proposeWake(deps, w, text, taint, await actorVersionOf(deps, w));
   if (!verdict.allowed) return holdWake(deps, w, verdict);
   const thread = await threadOf(deps, w);
@@ -227,6 +267,7 @@ async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Pro
     text: frameWorkItem(input) + (thread.fresh ? originLine(payload.threadId) : ''),
     taint,
     workItem: { id: snapshot.id, rev: snapshot.rev },
+    admit: admitted(deps, w, snapshot),
   });
 }
 
@@ -279,6 +320,10 @@ export function createWorkItemSubscriber(deps: WorkItemSubscriberDeps): Subscrib
     selectSql: SELECT_TRANSITIONS,
     types: [EVENT_TYPES.workItemTransitioned],
     skipHandledReplays: true,
+    // One event whose Guard call keeps failing, or whose recipient has no readable active version,
+    // is given up on after the retry caps (the cursor is shared by every tenant).
+    abandon: abandonWorkItemTransition,
+    abandonMissingVersion: true,
     handle: (routing, row) => handleWorkItemTransition({ ...routing, budget: deps.budget }, row),
   });
 }

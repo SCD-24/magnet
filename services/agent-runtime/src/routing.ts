@@ -14,7 +14,7 @@ import type {
   MessageReceivedPayload,
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
-import { logCapped, recordDropped } from './agent-message-dropped.js';
+import { logCapped } from './agent-message-dropped.js';
 import type { GuardClient } from './agent-message-guard.js';
 import { attachmentsInput, goalOfMessage, userTextOfMessage } from './attachment-chain.js';
 import type { WakeRetryLimits } from './config.js';
@@ -22,7 +22,7 @@ import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
-import { insertTask, markWorkItem, withParent } from './routing-task-sql.js';
+import { SELECT_TASK, insertTask, markWorkItem, refused, withParent } from './routing-task-sql.js';
 import { pinnableVersionOf } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
@@ -114,6 +114,8 @@ export interface TaskSeed {
    * tasks aside (and none is this seed's own, idempotent one), no task is created and `dropped` is recorded instead.
    */
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
+  /** Gate run on the insert's own transaction before the task row: false creates no task. */
+  admit?: (c: pg.PoolClient) => Promise<boolean>;
   /** The work item a wake is for and its revision then: stored in work_item_id and work_item_rev. */
   workItem?: { id: string; rev: number };
   /** Stored in runtime.task.run_id: a new run at its root, else the run of the waking task. */
@@ -134,20 +136,8 @@ const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, $2, $3, $4, now(), $5, 'agent-runtime', 'system')`;
 
-const SELECT_TASK =
-  'SELECT id, unattended FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
-
 const SELECT_TASK_PARENT =
   'SELECT id, parent_task_id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
-
-// Serializes wake-cap checks per conversation so concurrent deliveries cannot overshoot.
-const LOCK_CORRELATION = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-
-// A sub-agent's child task carries its parent's correlation id (the Guard reads the room chain from
-// it) but is internal work of one agent's task, not a wake of another agent: it is not counted.
-const COUNT_CORRELATION_TASKS = `SELECT count(*)::int AS n FROM runtime.task t
-  WHERE t.correlation_id = $1
-    AND NOT EXISTS (SELECT 1 FROM runtime.sub_agent s WHERE s.child_task_id = t.id)`;
 
 /**
  * Await a registry lookup, mapping NotFound to undefined.
@@ -183,17 +173,6 @@ export function trackMisses(): MissTracker {
     },
     missed: () => missed,
   };
-}
-
-/** Whether the seed's conversation is at its wake cap and this seed has no task yet. */
-async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
-  const { wakeCap, correlationId, row, agentId } = seed;
-  if (wakeCap === undefined || correlationId === null) return false;
-  await c.query(LOCK_CORRELATION, [correlationId]);
-  const own = await c.query(SELECT_TASK, [row.id, agentId]);
-  if (own.rows.length > 0) return false;
-  const count = await c.query<{ n: number }>(COUNT_CORRELATION_TASKS, [correlationId]);
-  return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
 }
 
 /** Record the task.created event for a freshly inserted task (and bind a work-item wake to its item), on the caller's transaction. */
@@ -235,10 +214,7 @@ async function insertOrFind(
   params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
   params.push(seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
-    if (await wakeCapped(c, seed)) {
-      if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
-      return undefined;
-    }
+    if (await refused(c, deps, seed)) return undefined;
     const lineage = await lineageOf(c, seed.run, seed.input.taint ?? []);
     const res = await c.query<StoredTask>(insertTask(seed), withParent(seed, params, lineage));
     if (res.rows[0] !== undefined) {

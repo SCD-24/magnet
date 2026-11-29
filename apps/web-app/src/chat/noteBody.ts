@@ -9,6 +9,7 @@ import {
   type Turn,
 } from './chatState';
 import { formatHandle } from './handle';
+import { workItemGuardNoteText } from './workItemNote';
 
 export const NO_TARGET_TEXT =
   'No one was woken. Name a member by handle, address @everyone, or set a lead.';
@@ -64,7 +65,9 @@ export function noteBody(turn: Turn, agents: Agent[]): string {
   if (isPauseReason(turn.reason)) return pauseText(turn, agents);
   if (isGuardReason(turn.reason) && turn.senderAgentId && turn.recipientAgentId) {
     const recipient = agentHandle(turn.recipientAgentId, agents);
-    return guardNoteText(turn.reason, agentHandle(turn.senderAgentId, agents), recipient);
+    const sender = agentHandle(turn.senderAgentId, agents);
+    if (turn.workItemId !== undefined) return workItemGuardNoteText(turn.reason, sender, recipient);
+    return guardNoteText(turn.reason, sender, recipient);
   }
   return turn.text;
 }

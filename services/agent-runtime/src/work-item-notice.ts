@@ -92,8 +92,15 @@ export function workItemNoticeText(notice: WorkItemNotice): string {
   );
 }
 
-/** The room the notice goes to when the item came from a room the owner is still in. */
-async function ownerRoom(
+/**
+ * The room when it exists, is not archived and the agent is a member of it; null otherwise (and
+ * for a null room). The notice uses it for the owner, the wake for the recipient, so both put an
+ * agent only into a room it is in.
+ * @param c - client inside the user's context transaction.
+ * @param roomId - the item's origin room, or null.
+ * @param ownerAgentId - the agent that would be placed in the room.
+ */
+export async function ownerRoom(
   c: pg.PoolClient,
   roomId: string | null,
   ownerAgentId: string,

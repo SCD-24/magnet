@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import type { TaskSeed } from './routing.js';
+import { recordDropped } from './agent-message-dropped.js';
+import type { RoutingDeps, TaskSeed } from './routing.js';
 
 /** The insert's params with the sender task id as $13 when the task continues one's run. */
 export const withParent = (
@@ -40,4 +41,45 @@ export async function markWorkItem(
 ): Promise<void> {
   if (seed.workItem === undefined) return;
   await c.query(MARK_WORK_ITEM, [taskId, seed.workItem.id, seed.workItem.rev]);
+}
+
+// Serializes wake-cap checks per conversation so concurrent deliveries cannot overshoot.
+export const LOCK_CORRELATION = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
+// A sub-agent's child task carries its parent's correlation id (the Guard reads the room chain from
+// it) but is internal work of one agent's task, not a wake of another agent: it is not counted.
+export const COUNT_CORRELATION_TASKS = `SELECT count(*)::int AS n FROM runtime.task t
+  WHERE t.correlation_id = $1
+    AND NOT EXISTS (SELECT 1 FROM runtime.sub_agent s WHERE s.child_task_id = t.id)`;
+
+export const SELECT_TASK =
+  'SELECT id, unattended FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2';
+
+/** Whether the seed's conversation is at its wake cap and this seed has no task yet. */
+async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
+  const { wakeCap, correlationId, row, agentId } = seed;
+  if (wakeCap === undefined || correlationId === null) return false;
+  await c.query(LOCK_CORRELATION, [correlationId]);
+  const own = await c.query(SELECT_TASK, [row.id, agentId]);
+  if (own.rows.length > 0) return false;
+  const count = await c.query<{ n: number }>(COUNT_CORRELATION_TASKS, [correlationId]);
+  return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
+}
+
+/** Whether the seed's gate lets the task be created; a task that exists (a replay) is never gated. */
+async function admitted(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
+  if (seed.admit === undefined) return true;
+  const own = await c.query(SELECT_TASK, [seed.row.id, seed.agentId]);
+  return own.rows.length > 0 || (await seed.admit(c));
+}
+
+/** Whether no task is created: the conversation is at its wake cap (recorded), or the gate refuses. */
+export async function refused(
+  c: pg.PoolClient,
+  deps: RoutingDeps,
+  seed: TaskSeed,
+): Promise<boolean> {
+  if (!(await wakeCapped(c, seed))) return !(await admitted(c, seed));
+  if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
+  return true;
 }

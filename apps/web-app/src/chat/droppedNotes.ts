@@ -93,6 +93,8 @@ function noteTurn(id: string, event: ApiEvent, held: string[]): Turn {
     const recipient = text(payload, 'recipientAgentId');
     if (sender !== '') turn.senderAgentId = sender;
     if (recipient !== '') turn.recipientAgentId = recipient;
+    const workItemId = text(payload, 'workItemId');
+    if (workItemId !== '') turn.workItemId = workItemId;
   }
   const correlationId = text(payload, 'correlationId');
   if (isPauseReason(reason) && correlationId !== '') turn.correlationId = correlationId;
