@@ -132,6 +132,15 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
+    /**
+     * 'true' or '1' registers the work-item wake subscriber (ADR 0003): a work_item.transitioned
+     * event then wakes the agents it names. Off by default (unset, empty or anything else is off),
+     * so a deployment does not change behaviour until it is turned on.
+     */
+    WORK_ITEM_WAKES_ENABLED: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().default(false),
+    ),
     /** Max wakes the transitions of one work item may cause per window. */
     WORK_ITEM_MAX_WAKES_PER_ITEM: z.coerce
       .number()
@@ -291,6 +300,14 @@ export function agentMessageLimits(config: Config): AgentMessageLimits {
     maxFanOutPerTask: config.AGENT_MESSAGE_MAX_FANOUT_PER_TASK,
     maxPerUserPerHour: config.AGENT_MESSAGE_MAX_PER_USER_PER_HOUR,
   };
+}
+
+/**
+ * Whether work-item transitions wake agents (WORK_ITEM_WAKES_ENABLED is 'true' or '1').
+ * @param config - parsed configuration.
+ */
+export function workItemWakesEnabled(config: Config): boolean {
+  return config.WORK_ITEM_WAKES_ENABLED;
 }
 
 /**

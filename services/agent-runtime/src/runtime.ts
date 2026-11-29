@@ -21,6 +21,7 @@ import {
   subAgentLimits,
   wakeRetryLimits,
   workItemWakeLimits,
+  workItemWakesEnabled,
 } from './config.js';
 import type { Config } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
@@ -324,6 +325,18 @@ export const SUBSCRIBERS = [
   createWorkItemWakeSubscriber,
 ] as const;
 
+/**
+ * The subscribers to run: all of SUBSCRIBERS, except the work-item wake subscriber while
+ * WORK_ITEM_WAKES_ENABLED is off (the default), so a deploy does not start waking agents on
+ * work-item transitions until the switch is turned on.
+ * @param config - configuration.
+ */
+export function runtimeSubscribers(config: RuntimeConfig) {
+  return SUBSCRIBERS.filter(
+    (create) => create !== createWorkItemWakeSubscriber || workItemWakesEnabled(config),
+  );
+}
+
 function allActivities(p: {
   config: RuntimeConfig;
   clients: ReturnType<typeof grpcClients>;
@@ -374,7 +387,7 @@ export async function startRuntime(
     ...wakeSettings(config, logger, pool),
     ...(clients.guard ? { guard: clients.guard } : {}),
   };
-  const subscribers = SUBSCRIBERS.map((create) => create(deps));
+  const subscribers = runtimeSubscribers(config).map((create) => create(deps));
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));
   const monitor = startPollerMonitor(temporal, config, logger);

@@ -10,6 +10,7 @@ import {
   partialRuntimeTls,
   subAgentLimits,
   workItemWakeLimits,
+  workItemWakesEnabled,
 } from './config.js';
 
 /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
@@ -169,6 +170,17 @@ describe('configSchema', () => {
       'WORK_ITEM_WAKE_WINDOW_HOURS',
     ]) {
       expect(configSchema.safeParse({ [key]: '0' }).success, key).toBe(false);
+    }
+  });
+
+  it('keeps work-item wakes off unless WORK_ITEM_WAKES_ENABLED is true or 1', () => {
+    expect(workItemWakesEnabled(configSchema.parse({}))).toBe(false);
+    for (const on of ['true', '1', ' TRUE ']) {
+      expect(workItemWakesEnabled(configSchema.parse({ WORK_ITEM_WAKES_ENABLED: on }))).toBe(true);
+    }
+    for (const off of ['false', '0', '', 'yes']) {
+      const parsed = configSchema.parse({ WORK_ITEM_WAKES_ENABLED: off });
+      expect(workItemWakesEnabled(parsed), off).toBe(false);
     }
   });
 

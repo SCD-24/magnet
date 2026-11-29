@@ -12,6 +12,7 @@ import { configSchema } from './config.js';
 import { spireEntriesFromConfig } from './spire-entries.js';
 import type { SpireEntries } from './spire-entries.js';
 import { startRuntime } from './runtime.js';
+import { createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
 import type { RuntimeConfig } from './runtime.js';
 
 const fakes = vi.hoisted(() => {
@@ -158,6 +159,47 @@ describe('startRuntime SPIRE entries client', () => {
     expect(vi.mocked(createAgentDeletedSubscriber).mock.calls[0]?.[0]?.spire).toBe(fakes.spire);
 
     await runtime.close();
+  });
+});
+
+describe('startRuntime work-item wake switch', () => {
+  const withSwitch = (value?: string) =>
+    configSchema.parse({
+      DATABASE_URL: 'postgres://db',
+      REGISTRY_URL: 'http://registry:4001',
+      MEMORY_ENGINE_URL: 'http://memory-engine:4002',
+      ...(value === undefined ? {} : { WORK_ITEM_WAKES_ENABLED: value }),
+    }) as RuntimeConfig;
+
+  it('does not start the work-item wake subscriber unless WORK_ITEM_WAKES_ENABLED is true or 1', async () => {
+    for (const off of [undefined, '', 'false', '0', 'yes']) {
+      const runtime = await startRuntime(withSwitch(off), logger);
+      expect(createWorkItemWakeSubscriber, String(off)).not.toHaveBeenCalled();
+      await runtime.close();
+      vi.clearAllMocks();
+    }
+  });
+
+  it('starts the work-item wake subscriber, with the caps, when the switch is on', async () => {
+    for (const on of ['true', '1']) {
+      const runtime = await startRuntime(withSwitch(on), logger);
+      expect(createWorkItemWakeSubscriber, on).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(createWorkItemWakeSubscriber).mock.calls[0]?.[0]).toMatchObject({
+        workItemWakeLimits: { maxWakesPerItem: 12, maxWakesPerRecipient: 6, wakeWindowHours: 24 },
+      });
+      await runtime.close();
+      vi.clearAllMocks();
+    }
+  });
+
+  it('starts every other subscriber either way', async () => {
+    const off = await startRuntime(withSwitch(), logger);
+    const startsOff = fakes.subscriber.start.mock.calls.length;
+    await off.close();
+    vi.clearAllMocks();
+    const on = await startRuntime(withSwitch('true'), logger);
+    expect(fakes.subscriber.start.mock.calls.length).toBe(startsOff + 1);
+    await on.close();
   });
 });
 

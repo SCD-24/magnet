@@ -37,7 +37,8 @@ const MIN_QUOTED_LENGTH = 2;
  * VAULT_SERVICES_TOKEN_TTL and VAULT_SERVICES_TOKEN_MAX_TTL are only read by the Compose vault-init one-shot (empty means 87600h).
  * VAULT_REVOKE_SHARED_TOKEN is only read by vault-init too (empty keeps the deprecated shared token).
  * AGENT_MESSAGE_MAX_HOPS may be empty (empty means 6: the compose default; agent-runtime rejects
- * an empty value, so dev-all-services drops empties and keeps the manifest value).
+ * an empty value, so dev-all-services drops empties and keeps the manifest value). The
+ * WORK_ITEM_* keys are the same: empty keeps the manifest default (wakes off, 12, 6, 24 hours).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -64,6 +65,10 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'VM_DRIVER',
   'COMPUTER_VMS_AVAILABLE',
   'AGENT_MESSAGE_MAX_HOPS',
+  'WORK_ITEM_WAKES_ENABLED',
+  'WORK_ITEM_MAX_WAKES_PER_ITEM',
+  'WORK_ITEM_MAX_WAKES_PER_RECIPIENT',
+  'WORK_ITEM_WAKE_WINDOW_HOURS',
   'VM_IMAGE_VERSION',
   'AGENT_VM_IMAGE_DIR',
   'SHARED_FILES_S3_ENDPOINT',
