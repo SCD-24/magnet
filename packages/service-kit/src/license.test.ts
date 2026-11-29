@@ -258,8 +258,17 @@ describe('checkLeaseTime', () => {
     expect(checkLeaseTime(claims, last - 301, last)).toBe('clock_rollback');
   });
 
-  it('never trusts a stored last_server_time below the signed server_time', () => {
-    expect(checkLeaseTime(claims, claims.serverTime - 301, 0)).toBe('clock_rollback');
+  it('never judges the lease against its own server_time (a fast server clock is no rollback)', () => {
+    const fast = { ...claims, serverTime: NOW + 600 };
+    expect(checkLeaseTime(fast, NOW, null)).toBe('valid');
+    expect(checkLeaseTime(fast, NOW, NOW - 100)).toBe('valid');
+    expect(checkLeaseTime({ ...claims, serverTime: NOW + 86_400 }, NOW, null)).toBe('valid');
+  });
+
+  it('is still clock_rollback when now is behind the stored time, whatever the lease says', () => {
+    const fast = { ...claims, serverTime: NOW + 600 };
+    expect(checkLeaseTime(fast, NOW, NOW + 301)).toBe('clock_rollback');
+    expect(checkLeaseTime(claims, NOW, NOW + 301)).toBe('clock_rollback');
   });
 });
 
@@ -289,6 +298,14 @@ describe('computeLicenseStatus', () => {
   it('is active with a lease in date, and expired with the lease after it', () => {
     expect(status({})).toEqual({ state: 'active', lease: claims });
     expect(status({ nowSeconds: claims.expiresAt })).toEqual({ state: 'expired', lease: claims });
+  });
+
+  it('is active for a fresh lease whose server_time is 10 minutes ahead and nothing stored', () => {
+    const fast = { ...claims, serverTime: NOW + 600 };
+    expect(status({ lease: fast, lastServerTimeSeconds: null })).toEqual({
+      state: 'active',
+      lease: fast,
+    });
   });
 
   it('is invalid with clock_rollback when the clock went back more than 5 minutes', () => {

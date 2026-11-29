@@ -57,6 +57,14 @@ describe('the verified cap', () => {
     expect(await t.resolver.cap()).toBe(1);
   });
 
+  it('counts a stored token whose server_time is 10 minutes ahead of the local clock', async () => {
+    const fast = signToken(activePayload({ max_accounts: 7, server_time: NOW_S + 600 }));
+    expect(
+      await setup(fast, { lease: activeRow(fast, { last_server_time: null }) }).resolver.cap(),
+    ).toBe(7);
+    expect(await setup(fast).resolver.cap()).toBe(7);
+  });
+
   it('is 1 without a license server URL, even with a valid token', async () => {
     const { pool } = fakeLicensePool({ lease: activeRow(valid) });
     const resolver = createLeaseCapResolver({ pool, licenseKey: KEY, now: () => NOW });

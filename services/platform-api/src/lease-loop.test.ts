@@ -190,6 +190,16 @@ describe('handling an answer', () => {
     expect(t.clearUserCache).toHaveBeenCalled();
   });
 
+  // infosec #1152 Medium 1: a license server clock ahead of ours must not suspend accounts.
+  it('keeps the cap for a fresh active answer whose server_time is 10 minutes ahead', async () => {
+    const t = start({}, [ok(activePayload({ max_accounts: 5, server_time: NOW_S + 600 }))]);
+    await t.loop.idle();
+    expect(t.state.applied.map((a) => a.cap)).toEqual([1, 5]);
+    expect(t.state.lease?.last_server_time).toEqual(new Date(NOW));
+    await advance(LEASE_RENEW_MS);
+    expect(t.state.applied.at(-1)?.cap).toBe(5);
+  });
+
   it('revoked/revoked clears the lease at once and applies cap 1', async () => {
     const t = start({ lease: activeRow(held) }, [ok(revokedPayload('revoked'))]);
     await t.loop.idle();

@@ -297,9 +297,10 @@ export type LeaseTimeCheck = 'valid' | 'expired' | 'clock_rollback';
 
 /**
  * Judge a verified lease against the clock. All times are epoch SECONDS. The clock counts as rolled
- * back when now is more than {@link CLOCK_ROLLBACK_TOLERANCE_SECONDS} before the last server time;
- * the last server time used is the later of the stored value and the lease's own signed
- * `server_time`, so editing the stored value down cannot hide a rollback.
+ * back when now is more than {@link CLOCK_ROLLBACK_TOLERANCE_SECONDS} before the stored last server
+ * time. Only the value stored BEFORE this judgement counts: the lease's own signed `server_time` is
+ * never compared with the local clock, so a fresh answer from a license server whose clock runs
+ * ahead is not a rollback. The writer stores at most the local time (`lastServerTimeToStore`).
  * @param lease - the verified lease.
  * @param nowSeconds - local time.
  * @param lastServerTimeSeconds - the stored last_server_time, or null when none is stored.
@@ -310,8 +311,12 @@ export function checkLeaseTime(
   nowSeconds: number,
   lastServerTimeSeconds: number | null,
 ): LeaseTimeCheck {
-  const lastServerTime = Math.max(lastServerTimeSeconds ?? 0, lease.serverTime);
-  if (nowSeconds < lastServerTime - CLOCK_ROLLBACK_TOLERANCE_SECONDS) return 'clock_rollback';
+  if (
+    lastServerTimeSeconds !== null &&
+    nowSeconds < lastServerTimeSeconds - CLOCK_ROLLBACK_TOLERANCE_SECONDS
+  ) {
+    return 'clock_rollback';
+  }
   return nowSeconds < lease.expiresAt ? 'valid' : 'expired';
 }
 

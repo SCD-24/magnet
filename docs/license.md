@@ -51,7 +51,7 @@ A network error, a timeout, a 4xx or 5xx answer, a bad signature, an unknown `ki
 
 The signed lease is stored in `runtime.instance_lease`. It holds no key, only `key_id`; `last_error_key_id` says which key the recorded error was for. The cap comes only from the verified signed lease, never from the columns that display it.
 
-**Clock.** If the local clock is more than 5 minutes behind the last server time, the state is `invalid` with reason `clock_rollback` until the next successful renewal.
+**Clock.** If the local clock is more than 5 minutes behind the last server time stored from an earlier answer, the state is `invalid` with reason `clock_rollback` until the next successful renewal. A new answer is never judged against its own `server_time`, and the stored last server time is never later than the local time at which the answer arrived, so a license server whose clock runs ahead does not cause a rollback.
 
 ## States
 

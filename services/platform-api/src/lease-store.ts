@@ -57,6 +57,7 @@ export type LeaseChange =
 /** Result of {@link writeLease}: `key_changed` means the key was replaced and nothing was written. */
 export type LeaseWriteResult = 'written' | 'key_changed';
 
+const MS_PER_SECOND = 1000;
 const LICENSE_ROLE_SQL = 'SET LOCAL ROLE platform_api_license';
 const SELECT_KEY_SQL = 'SELECT license_key FROM runtime.instance_license';
 const SELECT_KEY_FOR_SHARE_SQL = `${SELECT_KEY_SQL} FOR SHARE`;
@@ -188,13 +189,26 @@ async function keyStillCurrent(c: Queryable, guard: LeaseWriteGuard): Promise<bo
   return saved.ok && saved.keyId === guard.keyId;
 }
 
+/**
+ * The last server time to store, epoch seconds: the server's signed `server_time`, but never later
+ * than the local receive time. A license server whose clock runs ahead then cannot make the next
+ * check see a clock rollback (checkLeaseTime compares local now with this stored value only).
+ * @param serverTime - `server_time` of the verified answer, seconds.
+ * @param nowMs - local receive time, milliseconds.
+ * @returns the value for last_server_time.
+ */
+export function lastServerTimeToStore(serverTime: number, nowMs: number): number {
+  return Math.min(serverTime, Math.floor(nowMs / MS_PER_SECOND));
+}
+
 /** The statement and parameters of one change. */
 function statementOf(change: LeaseChange): [string, unknown[]] {
   const at = new Date(change.nowMs);
   if (change.kind === 'failed') return [UPSERT_FAILED_SQL, [at, change.error, change.keyId]];
   if (change.kind === 'cleared') {
-    const { status, keyId, serverTime, reason } = change;
-    return [UPSERT_CLEARED_SQL, [status, keyId, serverTime, at, reason]];
+    const { status, keyId, reason } = change;
+    const server = lastServerTimeToStore(change.serverTime, change.nowMs);
+    return [UPSERT_CLEARED_SQL, [status, keyId, server, at, reason]];
   }
   const { lease } = change;
   return [
@@ -207,7 +221,7 @@ function statementOf(change: LeaseChange): [string, unknown[]] {
       lease.maxAccounts,
       lease.issuedAt,
       lease.expiresAt,
-      lease.serverTime,
+      lastServerTimeToStore(lease.serverTime, change.nowMs),
       at,
     ],
   ];
