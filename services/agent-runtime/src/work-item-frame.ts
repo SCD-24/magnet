@@ -44,7 +44,9 @@ export const workItemSnapshotSchema = z.object({
   owner_agent_id: userUlid,
   assigner_agent_id: userUlid.nullable(),
   waiting_on_agent_id: userUlid.nullable(),
-  ref: z.object({ kind: z.string(), value: z.string(), source: z.string() }).nullable(),
+  ref: z
+    .object({ kind: z.string(), value: z.string(), source: z.enum(['self', 'runtime']) })
+    .nullable(),
   fact_count: z.number().int().min(0),
   facts: z.array(factSchema),
   role: z.enum(['owner', 'assigner', 'waiting_on', 'handed']),
@@ -73,9 +75,9 @@ function attribute(value: string): string {
   return JSON.stringify(value.replace(/["<>]/g, ''));
 }
 
-/** A handle or id for the plain header: no markup characters, no whitespace. */
+/** A handle or id for the plain header: an allowlist, so no markup, entity or whitespace survives. */
 function plainName(value: string): string {
-  return value.replace(/["<>\s]/g, '');
+  return value.replace(/[^A-Za-z0-9-]/g, '');
 }
 
 /** Data inside the envelope: escaped, and one line so it cannot start a fake field. */
@@ -131,7 +133,11 @@ function body(input: WorkItemFrameInput): string {
 
 /** True when the recipient task must be marked tainted: the item, a fact or the acting round is. */
 export function workItemWakeTainted(input: WorkItemFrameInput): boolean {
-  return input.snapshot.tainted || (input.taint ?? []).length > 0;
+  return (
+    input.snapshot.tainted ||
+    input.snapshot.facts.some((fact) => fact.tainted) ||
+    (input.taint ?? []).length > 0
+  );
 }
 
 /**
