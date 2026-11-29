@@ -44,6 +44,9 @@ describe('the License page by state', () => {
     show({ ...UNREGISTERED, licenseServerUrl: undefined });
     expect(screen.getByText(/No license server is set/)).toBeVisible();
     expect(screen.getByText('MAGNET_LICENSE_SERVER_URL')).toBeVisible();
+    expect(
+      screen.getByText(/license key and its instance ID.*IP address.*privacy notice first/),
+    ).toBeVisible();
     expect(screen.queryByRole('link', { name: /Register/ })).toBeNull();
   });
 

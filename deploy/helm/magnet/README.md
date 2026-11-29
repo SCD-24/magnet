@@ -247,6 +247,8 @@ with `GRANT platform_api_usage_report TO <platform-api login> WITH INHERIT FALSE
 fails if a values file does). Set it only after the privacy notice is published and the lawyer has confirmed the basis.
 See `docs/release-notes.md` (#977 slice F2b).
 
+**License server URL (lease call).** `MAGNET_LICENSE_SERVER_URL` is empty in the chart, and a test fails if a deploy file sets it. Setting it sends the license key and the instance ID to that server about every 24 hours, and the server sees the source IP address. Set it only after the privacy notice is published and names this call. See `docs/license.md` ("What the license server sees").
+
 ## Hook order
 
 1. Hook ExternalSecrets (weight -20)

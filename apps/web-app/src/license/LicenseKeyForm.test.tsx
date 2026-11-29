@@ -85,7 +85,7 @@ describe('the license key section: which state shows what', () => {
     expect(field()).toHaveAttribute('autocapitalize', 'none');
     expect(field()).not.toHaveAttribute('name');
     expect(field()).toHaveAccessibleDescription(
-      /key and this server.s instance ID are sent to the license server.*renewed every 24 hours/,
+      /key and this server.s instance ID are sent to the license server.*IP address.*renewed every 24 hours/,
     );
     expect(document.body.textContent).not.toMatch(/Nothing is sent|email/);
   });
