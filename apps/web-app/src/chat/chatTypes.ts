@@ -1,4 +1,4 @@
-import type { AliveStatus } from '@magnet/runtime-contracts';
+import type { AGENT_MESSAGE_DROP_REASONS, AliveStatus } from '@magnet/runtime-contracts';
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { BlockedExtras } from './blockedEvents';
@@ -6,16 +6,8 @@ import type { WorkItemNoteExtras } from './workItemNote';
 import type { FailureCode } from './failureCopy';
 import type { StopAction, StopPhase } from './stopState';
 
-/** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
-export type DropReason =
-  | 'hop_limit'
-  | 'wake_limit'
-  | 'fanout_limit'
-  | 'rate_limit'
-  | 'taint_held'
-  | 'guard_denied'
-  | 'guard_unavailable'
-  | 'no_active_version';
+/** Why the loop guard refused or dropped an agent message (the contract's AGENT_MESSAGE_DROP_REASONS). */
+export type DropReason = (typeof AGENT_MESSAGE_DROP_REASONS)[number];
 
 /** The reasons where the Policy Guard stopped a wake (held, blocked, or could not be asked). */
 export type GuardReason = 'taint_held' | 'guard_denied' | 'guard_unavailable';
@@ -81,6 +73,7 @@ export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   taint_held: 'A message to another agent was held because it was based on web content.',
   guard_denied: 'A message to another agent was blocked by policy.',
   guard_unavailable: `A message to another agent was not delivered because the policy check was unavailable. ${GUARD_UNAVAILABLE_HINT}`,
+  no_active_version: 'An agent was not woken because it has no active version.',
 };
 
 /** True when the string is a reason the platform records (mirrors AGENT_MESSAGE_DROP_REASONS). */

@@ -8,6 +8,7 @@ import {
   showsWorking,
   type DropReason,
 } from './chatState';
+import { namesBothAgents } from './workItemNote';
 import { DROPPED_FIXTURES, DROPPED_SENDER_TASK, droppedEvent } from './droppedFixtures';
 
 const THREAD = 'th';
@@ -353,7 +354,7 @@ describe('chatReducer', () => {
           role: 'note',
           text,
           reason,
-          ...(reason === 'taint_held' || reason === 'guard_denied' || reason === 'guard_unavailable'
+          ...(namesBothAgents(reason)
             ? { senderAgentId: 'agent-sender', recipientAgentId: 'agent-recipient' }
             : {}),
           ...(reason === 'hop_limit' || reason === 'wake_limit'

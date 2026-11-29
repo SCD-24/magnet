@@ -1,4 +1,4 @@
-import type { GuardReason } from './chatTypes';
+import { isGuardReason, type GuardReason } from './chatTypes';
 
 /** What a Guard note of a stopped work-item wake carries. */
 export interface WorkItemNoteExtras {
@@ -24,4 +24,17 @@ export function workItemGuardNoteText(
     return `${what}: the policy check was unavailable. Ask the owner to re-run the transition.`;
   }
   return `${what}: it was blocked by policy.`;
+}
+
+/**
+ * Copy of the note for a work-item wake that skipped a recipient with no active version. Nothing
+ * was asked of the Guard: the agent could not be given a task, the others were woken as usual.
+ */
+export function noActiveVersionNoteText(sender: string, recipient: string): string {
+  return `${sender}'s change to a work item did not wake ${recipient}: ${recipient} has no active version. Fix the agent, then ask the owner to re-run the transition.`;
+}
+
+/** The reasons whose note names the sender and the recipient: the Guard's, and a recipient with no active version. */
+export function namesBothAgents(reason: string | undefined): boolean {
+  return isGuardReason(reason) || reason === 'no_active_version';
 }

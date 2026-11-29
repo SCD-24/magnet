@@ -42,4 +42,5 @@ export const DROPPED_FIXTURES: Record<DropReason, ApiEvent> = {
   taint_held: droppedEvent('taint_held'),
   guard_denied: droppedEvent('guard_denied'),
   guard_unavailable: droppedEvent('guard_unavailable'),
+  no_active_version: droppedEvent('no_active_version'),
 };

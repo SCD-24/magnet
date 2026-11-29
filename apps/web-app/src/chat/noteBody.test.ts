@@ -108,6 +108,13 @@ describe('noteBody work-item guard notes', () => {
     );
   });
 
+  it('names the recipient that has no active version', () => {
+    expect(noteBody(held({ workItemId: 'W1', reason: 'no_active_version' }), agents)).toBe(
+      "@atlas's change to a work item did not wake @borea: @borea has no active version. " +
+        'Fix the agent, then ask the owner to re-run the transition.',
+    );
+  });
+
   it('reads the work item from the stored dropped event', () => {
     const event = droppedEvent('taint_held');
     event.payload = { ...event.payload, threadId: 'th', workItemId: 'W1' };

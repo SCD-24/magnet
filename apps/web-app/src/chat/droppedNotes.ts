@@ -3,12 +3,12 @@ import {
   DROP_NOTE_FALLBACK,
   dropNoteText,
   isDropReason,
-  isGuardReason,
   isPauseReason,
   pauseLimit,
   type ChatState,
   type Turn,
 } from './chatTypes';
+import { namesBothAgents } from './workItemNote';
 
 const NOTE_PREFIX = 'dropped-note-';
 
@@ -88,7 +88,7 @@ function noteTurn(id: string, event: ApiEvent, held: string[]): Turn {
   if (reason === 'hop_limit' || reason === 'wake_limit') {
     turn.limit = pauseLimit(reason, numeric(payload['limit']));
   }
-  if (isGuardReason(reason)) {
+  if (namesBothAgents(reason)) {
     const sender = text(payload, 'senderAgentId');
     const recipient = text(payload, 'recipientAgentId');
     if (sender !== '') turn.senderAgentId = sender;
