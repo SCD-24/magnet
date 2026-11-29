@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- one fixture (tenant, agents, items, harness) serves every case of this suite */
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
@@ -8,8 +9,10 @@ import { monotonicFactory } from 'ulid';
 import type { GuardClient } from './agent-message-guard.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
-import { createWorkItemSubscriber } from './work-item-subscriber.js';
+import { createWorkItemWakeBudget, createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
+import { createWorkItemSubscriber, handleWorkItemTransition } from './work-item-subscriber.js';
 import type { WorkItemBudgetVerdict } from './work-item-subscriber.js';
+import type { WorkItemWakeLimits } from '@magnet/runtime-contracts';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -130,7 +133,14 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return r.rows.map((row) => row.payload);
     });
 
-  function harness(over: { guard?: GuardClient; budget?: () => WorkItemBudgetVerdict } = {}) {
+  function harness(
+    over: {
+      guard?: GuardClient;
+      budget?: () => WorkItemBudgetVerdict;
+      /** Run the real budget and notice (the runtime's wiring) with these caps instead of `budget`. */
+      limits?: WorkItemWakeLimits;
+    } = {},
+  ) {
     const inputs: ChannelTaskInput[] = [];
     const proposals: { taint: string[]; destination: string; taskId: string }[] = [];
     const guard: GuardClient = over.guard ?? {
@@ -146,7 +156,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     const budget = vi.fn(() => Promise.resolve((over.budget ?? (() => 'allowed'))()));
     const name = `wis-${ulid()}`;
     cursors.push(name);
-    const sub = createWorkItemSubscriber({
+    const deps = {
       pool: scopePoolToTenant(runtime, userId),
       listenClientFactory: () => Promise.reject(new Error('unused')),
       agents: scopeAgentsToTenant(userId, {
@@ -158,10 +168,13 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       temporal: { workflow: { start } },
       logger: createLogger('test', 'silent'),
       guard,
-      budget,
       cursorName: name,
-    });
-    return { sub, inputs, proposals, budget };
+    };
+    const sub =
+      over.limits === undefined
+        ? createWorkItemSubscriber({ ...deps, budget })
+        : createWorkItemWakeSubscriber({ ...deps, workItemWakeLimits: over.limits });
+    return { sub, inputs, proposals, budget, deps };
   }
 
   it(
@@ -334,4 +347,90 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     },
     TIMEOUT_MS,
   );
+
+  describe('with the real budget and notice', () => {
+    const OWNER_ROOM_LIMITS: WorkItemWakeLimits = {
+      maxWakesPerItem: 12,
+      maxWakesPerRecipient: 1,
+      wakeWindowHours: 24,
+    };
+
+    /** A second item owned by alice that bob is the assigner of, so bob can be woken for it. */
+    async function otherItem(): Promise<string> {
+      const id = ulid();
+      await withUserContext(admin, userId, (c) =>
+        c.query(
+          `INSERT INTO runtime.work_item (id, user_id, title, state, owner_agent_id, assigner_agent_id)
+           VALUES ($1, $2, 'Other', 'open', $3, $4)`,
+          [id, userId, alice, bob],
+        ),
+      );
+      return id;
+    }
+
+    const eventRow = (id: string) =>
+      withUserContext(admin, userId, async (c) => {
+        const r = await c.query<{ id: string; user_id: string; payload: unknown }>(
+          'SELECT id, user_id, payload FROM event_log.event WHERE id = $1',
+          [id],
+        );
+        return r.rows[0] as { id: string; user_id: string; payload: unknown };
+      });
+
+    const noticesOf = () =>
+      withUserContext(admin, userId, async (c) => {
+        const r = await c.query(
+          `SELECT payload FROM event_log.event WHERE type = 'agent.reply'
+             AND payload->>'via' = 'work_item_notice' AND user_id = $1`,
+          [userId],
+        );
+        return r.rows.length;
+      });
+
+    it('stops the wake past the recipient cap and writes one notice', async () => {
+      const second = await otherItem();
+      const first = await appendTransition();
+      const refused = await appendTransition({ itemId: second });
+      const h = harness({ limits: OWNER_ROOM_LIMITS });
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(1);
+      expect(await tasksOf(refused)).toEqual([]);
+      expect(await noticesOf()).toBe(1);
+    });
+
+    it(
+      'holds the recipient cap when two drains wake the same agent for two items at once',
+      async () => {
+        const second = await otherItem();
+        const a = await appendTransition();
+        const b = await appendTransition({ itemId: second });
+        // Both wakes pass the early budget check and wait at the Guard before either inserts: only
+        // the check on the insert's own transaction can then keep the cap at one.
+        let arrived = 0;
+        let release: () => void = () => {};
+        const barrier = new Promise<void>((resolve) => (release = resolve));
+        const guard: GuardClient = {
+          proposeAction: async () => {
+            arrived += 1;
+            if (arrived === 2) release();
+            await barrier;
+            return outcome(Outcome.ALLOW);
+          },
+        };
+        // One handler call per event, side by side: a drain would handle both in turn.
+        const h = harness({ guard, limits: OWNER_ROOM_LIMITS });
+        const rows = await Promise.all([a, b].map(eventRow));
+        const routing = {
+          ...h.deps,
+          newId: ulid,
+          budget: createWorkItemWakeBudget({ limits: OWNER_ROOM_LIMITS }),
+        };
+        await Promise.all(rows.map((row) => handleWorkItemTransition(routing, row)));
+        const woken = [...(await tasksOf(a)), ...(await tasksOf(b))];
+        expect(woken).toHaveLength(1);
+        expect(await noticesOf()).toBe(1);
+      },
+      TIMEOUT_MS,
+    );
+  });
 });

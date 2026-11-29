@@ -14,7 +14,8 @@ export type DropReason =
   | 'rate_limit'
   | 'taint_held'
   | 'guard_denied'
-  | 'guard_unavailable';
+  | 'guard_unavailable'
+  | 'no_active_version';
 
 /** The reasons where the Policy Guard stopped a wake (held, blocked, or could not be asked). */
 export type GuardReason = 'taint_held' | 'guard_denied' | 'guard_unavailable';

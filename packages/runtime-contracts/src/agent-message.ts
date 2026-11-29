@@ -13,7 +13,9 @@ export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
  * Policy Guard outcomes of an agent-to-agent wake that did not run: held for approval because
  * the sender's turn was based on web content, or refused by policy. `guard_unavailable` is a
  * room wake the runtime gave up on after the Guard stayed unreachable past the retry cap: it
- * fails closed (the recipient is never woken) and the reply stays posted.
+ * fails closed (the recipient is never woken) and the reply stays posted. `no_active_version` is a
+ * work-item wake whose recipient has no readable active definition version: no task can be
+ * created for it, so that one recipient is skipped and the others are still woken.
  */
 export const AGENT_MESSAGE_DROP_REASONS = [
   'hop_limit',
@@ -23,6 +25,7 @@ export const AGENT_MESSAGE_DROP_REASONS = [
   'taint_held',
   'guard_denied',
   'guard_unavailable',
+  'no_active_version',
 ] as const;
 
 /** Tunable caps on agent messaging (runtime config overrides each; see agent-runtime config). */

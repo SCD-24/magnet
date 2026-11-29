@@ -20,6 +20,7 @@ import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
+import { MissingActiveVersionError } from './routing-version.js';
 import { ownerRoom } from './work-item-notice.js';
 import { frameWorkItem, workItemSnapshotSchema, workItemWakeTainted } from './work-item-frame.js';
 import type { WorkItemFrameInput, WorkItemSnapshot } from './work-item-frame.js';
@@ -192,7 +193,10 @@ function proposeWake(
 async function holdWake(
   deps: RoutingDeps,
   w: Wake,
-  verdict: { reason: WakeHoldReason | 'guard_unavailable'; outcome?: ActionOutcome | undefined },
+  verdict: {
+    reason: WakeHoldReason | 'guard_unavailable' | 'no_active_version';
+    outcome?: ActionOutcome | undefined;
+  },
 ): Promise<void> {
   const { payload, row } = w;
   const approvalId = verdict.reason === 'taint_held' ? verdict.outcome?.approvalId : undefined;
@@ -279,7 +283,14 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
   // The running task read the item at its own wake; a second wake of the same item is redundant.
   if (await hasOpenWake(deps, w)) return skip(deps, 'work_item_wake.coalesced', w.row);
   if (!(await budgetAllows(deps, w, snapshot))) return;
-  await wakeOne(deps, w, snapshot);
+  try {
+    await wakeOne(deps, w, snapshot);
+  } catch (error) {
+    // No task could be created for this recipient (the insert and the budget notice rolled back
+    // together): note it and carry on, so one such recipient never costs the others their wake.
+    if (!(error instanceof MissingActiveVersionError)) throw error;
+    await holdWake(deps, w, { reason: 'no_active_version' });
+  }
 }
 
 /** The agents to wake: the event's recipients, each once, never the actor. */
@@ -320,8 +331,9 @@ export function createWorkItemSubscriber(deps: WorkItemSubscriberDeps): Subscrib
     selectSql: SELECT_TRANSITIONS,
     types: [EVENT_TYPES.workItemTransitioned],
     skipHandledReplays: true,
-    // One event whose Guard call keeps failing, or whose recipient has no readable active version,
-    // is given up on after the retry caps (the cursor is shared by every tenant).
+    // One event whose Guard call keeps failing is given up on after the retry caps (the cursor is
+    // shared by every tenant). A recipient with no readable version is noted per recipient
+    // (wakeRecipient); abandonMissingVersion is only the backstop for one raised outside that.
     abandon: abandonWorkItemTransition,
     abandonMissingVersion: true,
     handle: (routing, row) => handleWorkItemTransition({ ...routing, budget: deps.budget }, row),

@@ -44,6 +44,8 @@ export const workItemSnapshotSchema = z.object({
   owner_agent_id: userUlid,
   assigner_agent_id: userUlid.nullable(),
   waiting_on_agent_id: userUlid.nullable(),
+  /** The room the item was created in; null for a one-to-one origin (absent in older fixtures). */
+  origin_room_id: userUlid.nullable().optional(),
   ref: z
     .object({ kind: z.string(), value: z.string(), source: z.enum(['self', 'runtime']) })
     .nullable(),

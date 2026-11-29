@@ -276,26 +276,29 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       expect(await tasksOf(good)).toHaveLength(1);
     });
 
-    it('abandons an event whose recipient has no active version, and wakes the next one', async () => {
-      const bad = await appendTransition({ recipientAgentIds: [carol] });
-      const good = await appendTransition({ rev: 3 });
+    it('notes a recipient with no active version and still wakes the others', async () => {
+      const eventId = await appendTransition({ recipientAgentIds: [carol, bob] });
       await withUserContext(admin, userId, (c) =>
         c.query(
           'INSERT INTO runtime.work_item_access (item_id, user_id, agent_id, via) VALUES ($1, $2, $3, $4)',
           [itemId, userId, carol, 'handoff'],
         ),
       );
-      const d = deps({ wakeRetry: { maxAttempts: 2 } });
+      const d = deps();
       const sub = createWorkItemSubscriber({ ...d.base, budget: () => Promise.resolve('allowed') });
       await sub.drain();
-      await sub.drain();
       await sub.stop();
-      expect(d.alerts.record).toHaveBeenCalledWith(
-        EVENT_ABANDONED_ALERT,
-        expect.objectContaining({ eventId: bad }),
-      );
-      expect(await tasksOf(bad)).toEqual([]);
-      expect(await tasksOf(good)).toHaveLength(1);
+      const tasks = await tasksOf(eventId);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({ owner_agent_id: bob });
+      const [note, ...rest] = await droppedOf(eventId);
+      expect(rest).toEqual([]);
+      expect(note).toMatchObject({
+        reason: 'no_active_version',
+        recipientAgentId: carol,
+        workItemId: itemId,
+      });
+      expect(d.alerts.record).not.toHaveBeenCalledWith(EVENT_ABANDONED_ALERT, expect.anything());
     });
   });
 

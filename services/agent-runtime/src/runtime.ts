@@ -20,6 +20,7 @@ import {
   nativeDevelopment,
   subAgentLimits,
   wakeRetryLimits,
+  workItemWakeLimits,
 } from './config.js';
 import type { Config } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
@@ -49,6 +50,7 @@ import { createQuestionAnsweredSubscriber } from './question-answered-subscriber
 import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
+import { createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 import { createPlanRunClient } from './plan-run-client.js';
 import { computerWorkspaces } from './workspace-client.js';
@@ -304,7 +306,7 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions, work-item wakes. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -319,6 +321,7 @@ export const SUBSCRIBERS = [
   createProgramsRestoredSubscriber,
   createTaskCancelSubscriber,
   createQuestionAnsweredSubscriber,
+  createWorkItemWakeSubscriber,
 ] as const;
 
 function allActivities(p: {
@@ -336,12 +339,13 @@ function allActivities(p: {
   };
 }
 
-/** The room fan-out cap, retry cap and alert recorder the wake subscribers share. */
+/** The room fan-out cap, retry cap, work-item wake caps and alert recorder the wake subscribers share. */
 function wakeSettings(config: RuntimeConfig, logger: Logger, pool: pg.Pool) {
   return {
     roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
     alerts: eventLogAlerts(pool, logger),
     wakeRetry: wakeRetryLimits(config),
+    workItemWakeLimits: workItemWakeLimits(config),
   };
 }
 

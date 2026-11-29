@@ -1,7 +1,11 @@
 import { CURSOR_LOOKBACK_MS, advanceCursor, lookbackFloor, readCursor } from '@magnet/db';
 import type { HeldCursor } from '@magnet/db';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
-import type { AgentMessageLimits, MessageReceivedPayload } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageLimits,
+  MessageReceivedPayload,
+  WorkItemWakeLimits,
+} from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -49,6 +53,8 @@ export interface SubscriberDeps {
   roomMaxWakes?: number;
   /** Policy Guard for agent-to-agent wakes (room @mentions); see agent-wake.ts. */
   guard?: GuardClient;
+  /** Caps of the work-item wake budget; the contract defaults apply when unset. */
+  workItemWakeLimits?: WorkItemWakeLimits;
   /** Per-event retry cap of the wake subscribers; the config defaults apply when unset. */
   wakeRetry?: WakeRetryLimits;
   /** Receives agent_wake.* alerts; structured error logs when unset. */
