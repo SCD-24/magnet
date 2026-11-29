@@ -217,4 +217,19 @@ describe('computer tool results from the VM', () => {
     expect(v.isError).toBe(true);
     expect(v.content).toContain('output too large; narrow the command');
   });
+
+  it('turns a wake_limit_reached refusal into a model-visible error, not a failed task', async () => {
+    const message =
+      "wake_limit_reached: per-user cap: this user's agents already have 10 pending wakes";
+    const { client, calls } = fake(new ConnectError(message, Code.ResourceExhausted));
+    const h = harness([useRes('computer_exec'), textRes('done')], [decided('g')], client);
+    const res = await h.acts.runAgentStep(richInput);
+    expect(res.kind).toBe('replied');
+    expect(calls).toHaveLength(1);
+    const v = toolResult(h);
+    expect(v.isError).toBe(true);
+    expect(v.content).toContain(message);
+    expect(v.content).toContain('list_wakes / cancel_wake your own wakes');
+    expect(v.content).toContain('Pending wakes panel');
+  });
 });

@@ -36,6 +36,7 @@ import {
   isControlHeld,
   isDecisionExpired,
   isResultTooLarge,
+  isWakeLimit,
   rejectedArguments,
   REFUSAL_CODES,
   REJECTED_ARGUMENTS_TEXT,
@@ -272,7 +273,8 @@ async function executeFailed(
     await recordToolEnded(ctx, a, ENDINGS.controlHeld);
     return { pending: { ...a.call, requestId: a.requestId, awaitControl: true }, approvalId: '' };
   }
-  if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
+  // A full wake cap registered nothing: the model gets the cap and what to do, the task goes on.
+  if (isWakeLimit(err) || (err instanceof ConnectError && REFUSAL_CODES.has(err.code))) {
     return endedResult(ctx, a, ENDINGS.refused, refusalText(err, files));
   }
   if (!files && isResultTooLarge(err)) {

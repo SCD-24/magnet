@@ -30,6 +30,22 @@ const REFUSAL_HINTS: Record<string, string> = {
   [COMPUTER_UNAVAILABLE_REASON]: 'this deployment has no computers, so ~/ paths do not work',
 };
 
+/** Prefix of the runtime's refusal of a `wake_when` over a wake cap. */
+export const WAKE_LIMIT_REASON = 'wake_limit_reached';
+
+/** What the model is told when a pending-wake cap (per agent or per user) refused a `wake_when`. */
+export const WAKE_LIMIT_PENDING_HINT =
+  'list_wakes / cancel_wake your own wakes, or ask the user to cancel other agents wakes in the Pending wakes panel';
+
+/** What the model is told when the daily registration cap refused a `wake_when`. */
+export const WAKE_LIMIT_DAILY_HINT =
+  'cancelling does not help; do not register more wakes now, and tell the user what you are waiting for';
+
+/** The hint for a wake-limit refusal: the daily cap is the one whose message names no pending wakes. */
+function wakeLimitHint(message: string): string {
+  return message.includes('pending wakes') ? WAKE_LIMIT_PENDING_HINT : WAKE_LIMIT_DAILY_HINT;
+}
+
 /**
  * The tool error the model sees for a runtime refusal.
  * @param err - the refusal.
@@ -37,7 +53,8 @@ const REFUSAL_HINTS: Record<string, string> = {
  * @returns the error text.
  */
 export function refusalText(err: ConnectError, files: boolean): string {
-  const hint = REFUSAL_HINTS[err.rawMessage];
+  const reason = err.rawMessage;
+  const hint = isWakeLimit(err) ? wakeLimitHint(reason) : REFUSAL_HINTS[reason];
   const subject = files ? 'files' : 'computer';
   return `${subject} action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
 }
@@ -131,5 +148,20 @@ export function isResultTooLarge(err: unknown): boolean {
     err instanceof ConnectError &&
     err.code === Code.ResourceExhausted &&
     err.rawMessage === 'result_too_large'
+  );
+}
+
+/**
+ * Whether the runtime refused a `wake_when` because a wake cap is full (the wake was not
+ * registered; the agent can free a slot or wait, so the task goes on with an error for the model).
+ * The message carries the detail after the reason, so it is matched by prefix.
+ * @param err - a caught error.
+ * @returns true for a `wake_limit_reached` refusal.
+ */
+export function isWakeLimit(err: unknown): err is ConnectError {
+  return (
+    err instanceof ConnectError &&
+    err.code === Code.ResourceExhausted &&
+    err.rawMessage.startsWith(WAKE_LIMIT_REASON)
   );
 }

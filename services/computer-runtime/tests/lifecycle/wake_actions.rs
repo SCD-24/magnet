@@ -139,8 +139,41 @@ async fn a_fourth_pending_wake_of_an_agent_is_refused_with_a_clear_message() {
         .await
         .unwrap_err();
     assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+    assert!(refused.message().contains("per-agent cap"), "{refused:?}");
     assert!(refused.message().contains("3 pending wakes"));
     assert_eq!(wakes.wakes().len(), 3);
+}
+
+#[tokio::test]
+async fn the_user_cap_refusal_names_the_per_user_cap_and_the_wakes_the_agent_cannot_see() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let user_pending = WakeLimits::default().user_pending;
+    let user_cap = usize::try_from(user_pending).unwrap();
+    // Another agent of the same user holds the whole per-user cap (its own cap lifted here), so
+    // the caller has no pending wake of its own.
+    let lifted = WakeLimits {
+        agent_pending: user_pending,
+        ..WakeLimits::default()
+    };
+    for _ in 0..user_cap {
+        let theirs = wake(&vm, OTHER_AGENT, TASK, false, i64::MAX);
+        let stored = wakes.register_wake(&theirs, &lifted).await;
+        assert_eq!(stored.unwrap(), Registered::Stored);
+    }
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+    let message = refused.message();
+    assert!(message.contains("per-user cap"), "{message}");
+    assert!(
+        message.contains(&format!("{user_cap} pending wakes")),
+        "{message}"
+    );
+    assert!(message.contains("other agents"), "{message}");
+    assert_eq!(wakes.wakes().len(), user_cap);
 }
 
 #[tokio::test]

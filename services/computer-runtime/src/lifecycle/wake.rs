@@ -72,15 +72,18 @@ fn program_of(input: &Input) -> Option<&str> {
 fn refusal(verdict: Registered, limits: &WakeLimits) -> Status {
     let message = match verdict {
         Registered::AgentPendingFull => format!(
-            "wake_limit_reached: you already have {} pending wakes; cancel one with cancel_wake",
+            "wake_limit_reached: per-agent cap: you already have {} pending wakes, the most one agent \
+             may have",
             limits.agent_pending
         ),
         Registered::UserPendingFull => format!(
-            "wake_limit_reached: this user's agents already have {} pending wakes",
+            "wake_limit_reached: per-user cap: this user's agents already have {} pending wakes in \
+             total, the most all of them may have together; some are other agents' wakes, which \
+             list_wakes and cancel_wake do not show",
             limits.user_pending
         ),
         Registered::AgentDailyFull | Registered::Stored => format!(
-            "wake_limit_reached: you registered {} wakes in the last 24 hours",
+            "wake_limit_reached: per-agent daily cap: you registered {} wakes in the last 24 hours",
             limits.agent_daily
         ),
     };
