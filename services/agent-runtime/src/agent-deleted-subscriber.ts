@@ -24,12 +24,15 @@ const MARK_CANCELLED = "UPDATE runtime.task SET status = 'cancelled' WHERE id = 
 /** Removes the agent's plans and repo maps; returns the number of plans removed. */
 const PURGE_PLANS = 'SELECT runtime.purge_agent_plans($1)';
 
+/** Removes the agent's work items and access rows; returns the number of items removed. */
+const PURGE_WORK_ITEMS = 'SELECT runtime.purge_agent_work_items($1)';
+
 const payloadSchema = z.object({ agent_id: z.string().min(1) });
 
 /**
  * Cancel the Temporal workflows of a permanently deleted agent's open tasks and mark the tasks
  * cancelled, so nothing keeps running for an agent that no longer exists. Then remove the agent's
- * plans and repo maps and its SPIRE entry. A failure in any step is not caught, so the subscriber
+ * plans, repo maps and work items and its SPIRE entry. A failure in any step is not caught, so the subscriber
  * retries the event.
  * @param deps - routing dependencies.
  * @param row - the agent.deleted event.
@@ -52,6 +55,9 @@ export async function handleAgentDeleted(
   }
   await withUserContext(deps.pool, row.user_id, (c) =>
     c.query(PURGE_PLANS, [parsed.data.agent_id]),
+  );
+  await withUserContext(deps.pool, row.user_id, (c) =>
+    c.query(PURGE_WORK_ITEMS, [parsed.data.agent_id]),
   );
   await deps.spire?.removeAgentEntry(parsed.data.agent_id);
 }

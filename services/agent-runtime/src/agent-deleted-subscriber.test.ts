@@ -57,6 +57,35 @@ describe('agent.deleted subscriber', () => {
     expect(purgeAt).toBeGreaterThan(cancelAt.lastIndexOf(true));
   });
 
+  it('purges the deleted agent work items once, after the plans', async () => {
+    const t = setup([]);
+    await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
+    const sqls = t.queries.map((q) => q.sql);
+    const items = t.queries.filter((q) => q.sql.includes('runtime.purge_agent_work_items'));
+    expect(items.map((q) => q.params)).toEqual([[AGENT]]);
+    const plansAt = sqls.findIndex((s) => s.includes('runtime.purge_agent_plans'));
+    const itemsAt = sqls.findIndex((s) => s.includes('runtime.purge_agent_work_items'));
+    expect(itemsAt).toBeGreaterThan(plansAt);
+  });
+
+  it('rejects when the work item purge fails so the event is retried', async () => {
+    const t = setup([]);
+    const query = vi.fn((sql: string) =>
+      sql.includes('purge_agent_work_items')
+        ? Promise.reject(new Error('purge failed'))
+        : Promise.resolve({ rows: [] }),
+    );
+    const deps = {
+      ...t.deps,
+      pool: {
+        connect: () => Promise.resolve({ query, release: () => undefined }),
+      } as unknown as pg.Pool,
+    };
+    await expect(handleAgentDeleted(deps, row({ agent_id: AGENT }))).rejects.toThrow(
+      'purge failed',
+    );
+  });
+
   it('rejects when the plan purge fails so the event is retried', async () => {
     const t = setup([]);
     const query = vi.fn((sql: string) =>

@@ -1,6 +1,6 @@
 # 0003: Work items
 
-Status: Proposed. Docs only: this record changes no code, schema or configuration. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
+Status: Proposed. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
 
 ## Context
 
@@ -29,6 +29,20 @@ Slice 1 adds work items as a first-class, tenant-isolated record that agents rea
 - **Visibility:** the owner, the assigner and the agents the item was handed to, through `work_item_access`. Nobody else, in the same tenant or another. A function returns "not found" for an item the caller may not see, never "forbidden".
 - **Done:** the owner never sets `done`. The owner proposes done by moving the item to `waiting` on the assigner, and the assigner confirms by moving it to `done`.
 - **Origin:** the item stores `origin_thread_id` and `origin_room_id` (see "Origin and the thread" below).
+
+#### Columns and constraints (built in WP1, migration `0260_work_item_store.sql`)
+
+All three tables are owned by `runtime_owner`, carry `user_id` (`ulid`, NOT NULL), and have row-level security enabled and forced with the `tenant_isolation` policy of `0177_plan_store.sql:209-215`. No role is granted any table privilege.
+
+- **`runtime.work_item`**
+  - Columns: `id` (ulid, primary key); `title` (text, NOT NULL, 1 to 200 characters, none of CR, LF, VT, FF, U+0085, U+2028 or U+2029); `state` (text, NOT NULL, default `open`, one of the five states above); `owner_agent_id` (NOT NULL); `assigner_agent_id`, `waiting_on_agent_id` (NULL); `ref_kind`, `ref_value`, `ref_source` (text, NULL), `ref_set_by_agent_id`, `ref_set_at`; `origin_thread_id`, `origin_room_id` (NULL); `tainted` (boolean, NOT NULL, default false); `rev` (integer, NOT NULL, default 1); `done_by_agent_id`, `done_at`; `created_at`, `updated_at` (default `now()`). No plan link column.
+  - CHECKs: `waiting_on_agent_id` is set only in `waiting` or `blocked` and never equals the owner; `assigner_agent_id` never equals the owner; `ref_kind`, `ref_value` and `ref_source` are all NULL or all set; a set ref passes `runtime.work_ref_ok`; `ref_source` is `self` or `runtime`; `rev >= 1`; `(state = 'done') = (done_at IS NOT NULL)`. `UNIQUE (id, user_id)` is the target of the composite foreign keys of the two child tables.
+  - Indexes: `(user_id, owner_agent_id, state)` where `state <> 'done'`; `(user_id, waiting_on_agent_id)` where it is not NULL; `(user_id, updated_at DESC)`.
+- **`runtime.work_item_access`**: one row per agent per item (primary key `(item_id, agent_id)`). `(item_id, user_id)` references `work_item (id, user_id)` with `ON DELETE CASCADE`, so a row cannot name another user's item; `granted_by_agent_id` (NULL); `via` is `handoff`, `channel` or `waiting_on`; `at` defaults to `now()`. Index `(user_id, agent_id)`. The owner and the assigner are columns of the item and have no row here.
+- **`runtime.work_item_fact`**: `id` (primary key); `(item_id, user_id)` (composite foreign key with cascade, as above); `claim` (1 to 300 characters, none of CR, LF, VT, FF, U+0085, U+2028 or U+2029); `observer_agent_id` (NOT NULL); `source` is `self`, `runtime` or `relayed`; `relayed_from_agent_id` is set exactly when `source = 'relayed'`; `ref_kind` and `ref_value` are both NULL or both set and pass `work_ref_ok`; `task_id` (NULL, no foreign key); `tainted` (NOT NULL, default false); `at`. A unique index on `(item_id, observer_agent_id, md5(claim), coalesce(ref_value, ''))` makes a repeated claim by the same observer about the same ref one fact. Index `(item_id, at)`. A fact carries one `tainted` flag; the round's taint labels that the transition wake needs (Transition wake, Taint) are not a column in WP1: WP2 records them as label strings in the event payload or adds a column by a later migration.
+- **`runtime.work_ref_ok(kind, value)`**: `git_commit` needs `^[0-9a-f]{40}$`; the value is at most 200 characters for kinds to come; every other kind returns false, and NULL input returns false rather than NULL. A later kind widens it with `CREATE OR REPLACE`; rows already stored are not checked again.
+- **`runtime.task`** gains `work_item_id` (ulid, NULL) and `work_item_rev` (integer, NULL), with no foreign key because tasks are purged separately, and an index on `work_item_id` where it is not NULL. WP4 fills them when it creates a wake task.
+- **Purge.** `runtime.purge_agent_work_items(agent)` (a `SECURITY DEFINER` function, called from the `agent.deleted` subscriber next to `purge_agent_plans`) deletes the items the agent owns, deletes its access rows, and sets its `assigner_agent_id` and `waiting_on_agent_id` references to NULL. `runtime.purge_done_work_items(interval)` deletes done items whose `done_at` is older than the interval; its caller passes 30 days, and nothing schedules it yet. Deleting a user removes the user's items through `runtime.purge_user_dev_settings`, as for the plan store.
 
 ### Tool route
 
@@ -218,4 +232,4 @@ Each work package is one pull request, in this order.
 - The workflow input carries no `hop` or `correlation_id` beyond the search stated in finding 2.
 - Whether any `runtime_owner` function other than `runtime.purge_room` inserts an event through dynamic SQL (`EXECUTE format(...)`) (finding 4). The static scan found none.
 - Whether the work-item lookup should follow a handle's live redirect (finding 3).
-- No code was run for this record, and no migration was applied.
+- No code was run for the findings above. WP1's migration `0260` was applied to a scratch database only, not to any shared or deployed one.

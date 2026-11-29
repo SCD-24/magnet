@@ -10,8 +10,9 @@ logins:
       - agent_worker_routines
       - agent_worker_secrets
       - agent_worker_skills
+      - agent_worker_work_item
       - agent_worker_writer
-    reason: 'Agent Worker inherits its writer, routines, skills, secrets, rooms and plan roles (0012, 0071, 0081, 0086, 0088, 0177).'
+    reason: 'Agent Worker inherits its writer, routines, skills, secrets, rooms, plan and work-item roles (0012, 0071, 0081, 0086, 0088, 0177, 0260).'
   magnet_computer_runtime:
     memberOf: [computer_service]
     reason: 'Computer Runtime connects as computer_service (0028).'
@@ -550,10 +551,18 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
         reason: "Removes a deleted agent's plans, with their children, and its repository maps in the current tenant; runtime_service holds no DELETE on the plan store (0177)."
+      'runtime.purge_agent_work_items(ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "Removes a deleted agent's work items (with their facts and access rows), its access rows on other items and its assigner and waiting-on references in the current tenant; runtime_service holds no privilege on the work-item store (0260)."
+      'runtime.purge_done_work_items(interval)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: 'Removes done work items whose done_at is older than the interval in the current tenant; not scheduled yet, runtime_service holds no privilege on the work-item store (0260).'
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store and work items, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
