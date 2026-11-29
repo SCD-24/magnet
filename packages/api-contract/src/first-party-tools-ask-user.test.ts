@@ -174,8 +174,8 @@ describe('ask_user tool seed', () => {
   });
 
   it('is a setup-only first-party tool, not a new-agent default', () => {
-    expect(FIRST_PARTY_TOOL_IDS.at(-1)).toBe('ask_user');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-1)?.id).toBe('ask_user');
+    expect(FIRST_PARTY_TOOL_IDS.at(-2)).toBe('ask_user');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-2)?.id).toBe('ask_user');
     expect(DEFAULT_AGENT_TOOLS.map((t) => t.tool_id)).not.toContain('ask_user');
     expect(SETUP_ONLY_TOOL_IDS).toContain('ask_user');
     expect(isSetupOnlyTool('ask_user')).toBe(true);
@@ -195,8 +195,10 @@ describe('migration 0241', () => {
   it('names ask_user in the CHECK, both grant policies, both default-rule policies and purge', () => {
     const lists = SQL.match(/\('web_fetch', [^)]*\)/g) ?? [];
     expect(lists).toHaveLength(6);
+    // The ids as they stood when 0241 shipped: later tools append to FIRST_PARTY_TOOL_IDS.
+    const ids = FIRST_PARTY_TOOL_IDS.slice(0, FIRST_PARTY_TOOL_IDS.indexOf('ask_user') + 1);
     for (const list of lists) {
-      expect(list).toBe(`(${FIRST_PARTY_TOOL_IDS.map((id) => `'${id}'`).join(', ')})`);
+      expect(list).toBe(`(${ids.map((id) => `'${id}'`).join(', ')})`);
     }
   });
 });

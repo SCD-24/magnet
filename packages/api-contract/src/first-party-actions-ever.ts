@@ -106,4 +106,13 @@ export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
   ask_user: {
     ask: 'write-reversible',
   },
+  work_item: {
+    create: 'write-reversible',
+    show: 'read',
+    list: 'read',
+    fact: 'write-reversible',
+    state: 'write-reversible',
+    handoff: 'write-reversible',
+    update: 'write-reversible',
+  },
 };

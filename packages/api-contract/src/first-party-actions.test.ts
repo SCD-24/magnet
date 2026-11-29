@@ -10,7 +10,7 @@ const NOT_IN_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   computer: ['run_job'],
 };
 /** First-party tools that no default agent holds (setup-only). */
-const SETUP_ONLY = ['plan', 'ask_user'];
+const SETUP_ONLY = ['plan', 'ask_user', 'work_item'];
 
 /**
  * The Guard matches a grant's actions against the action of the tool_ref the runtime sends, which

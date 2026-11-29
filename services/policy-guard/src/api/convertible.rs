@@ -25,7 +25,8 @@ pub(super) const NOT_CONVERTIBLE: &str = "not_convertible";
 /// Match conditions of the standing rule for an approved action: the tool, plus the destination
 /// host for an external destination. The Computer Runtime's `internal:*` destinations have no
 /// host, so their rule matches on the tool alone. Agent messages and delegations (`agent:<id>`)
-/// have no host either and never convert.
+/// have no host either and never convert. Neither do `internal:rooms`, `internal:ask_user` and
+/// `internal:work_item`: their writes are hand-offs whose taint ASK only the gate lifts.
 pub(super) fn rule_conditions(action: &Value) -> Option<Value> {
     let tool_ref = action.get("tool_ref")?.as_str()?;
     let dest = action.get("destination")?.as_str()?;
@@ -63,7 +64,10 @@ pub(super) fn not_convertible_reason(action: &Value) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
-    use crate::eval::{INTERNAL_ASK_USER_DESTINATION, INTERNAL_ROOMS_DESTINATION};
+    use crate::eval::{
+        INTERNAL_ASK_USER_DESTINATION, INTERNAL_ROOMS_DESTINATION, INTERNAL_WORK_ITEM_DESTINATION,
+        WORK_ITEM_REFS,
+    };
 
     fn action(tool_ref: &str, destination: &str) -> Value {
         json!({"tool_ref": tool_ref, "destination": destination})
@@ -117,6 +121,17 @@ mod tests {
             ("ask_user@1:ask", INTERNAL_ASK_USER_DESTINATION),
         ] {
             let a = action(tool, dest);
+            assert_eq!(rule_conditions(&a), None, "{tool}");
+            assert_eq!(not_convertible_reason(&a), Some(NOT_CONVERTIBLE), "{tool}");
+        }
+    }
+
+    /// A work-item write hands work to other agents and its taint ASK only the gate lifts, as for a
+    /// room post: no work-item approval, read or write, becomes a standing rule.
+    #[test]
+    fn work_item_actions_are_not_convertible() {
+        for tool in WORK_ITEM_REFS {
+            let a = action(tool, INTERNAL_WORK_ITEM_DESTINATION);
             assert_eq!(rule_conditions(&a), None, "{tool}");
             assert_eq!(not_convertible_reason(&a), Some(NOT_CONVERTIBLE), "{tool}");
         }

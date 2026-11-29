@@ -1,17 +1,20 @@
-//! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills, secrets, plan or memory,
-//! reversible write on computer, rooms, secrets, plan, ask-user or a `~/` home path of files.
+//! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills,
+//! secrets, plan, memory or work-item, reversible write on computer, rooms, secrets, plan,
+//! ask-user, work-item or a `~/` home path of files.
 
 use super::ask_user::ASK_USER_ASK_REF;
 use super::memory::MEMORY_SEARCH_REF;
 use super::rooms::ROOMS_POST_TOOL_REF;
 use super::vm_home::writes_vm_home;
+use super::work_item::{is_work_item_read, is_work_item_write};
 use super::{
     is_ask_user_tool, is_computer_tool, is_files_tool, is_memory_tool, is_plan_action,
     is_plan_tool, is_rooms_action, is_rooms_tool, is_routines_tool, is_secrets_tool,
-    is_skills_tool, EvalCtx, RiskClass, INTERNAL_ASK_USER_DESTINATION,
-    INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION, INTERNAL_MEMORY_DESTINATION,
-    INTERNAL_PLAN_DESTINATION, INTERNAL_ROOMS_DESTINATION, INTERNAL_ROUTINES_DESTINATION,
-    INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+    is_skills_tool, is_work_item_action, is_work_item_tool, EvalCtx, RiskClass,
+    INTERNAL_ASK_USER_DESTINATION, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
+    INTERNAL_MEMORY_DESTINATION, INTERNAL_PLAN_DESTINATION, INTERNAL_ROOMS_DESTINATION,
+    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+    INTERNAL_WORK_ITEM_DESTINATION,
 };
 
 /// Reasons a sandbox READ or reversible write skips the judge (see `sandbox_allow_reason`).
@@ -30,6 +33,8 @@ const REASON_PLAN_READ: &str = "plan_read";
 const REASON_PLAN_WRITE: &str = "plan_write";
 const REASON_MEMORY_SEARCH: &str = "memory_search";
 const REASON_ASK_USER_ASK: &str = "ask_user_ask";
+const REASON_WORK_ITEM_READ: &str = "work_item_read";
+const REASON_WORK_ITEM_WRITE: &str = "work_item_write";
 
 /// Judge-skip reason: READ on files/computer/routines/rooms/skills/secrets or reversible write on
 /// computer, secrets, a files write or edit of a `~/` home path, or `rooms@1:post` on rooms
@@ -39,6 +44,8 @@ const REASON_ASK_USER_ASK: &str = "ask_user_ask";
 /// skips the judge only for one of the accepted plan actions (exact match). A READ on memory skips
 /// the judge only for `memory@1:search` (exact match). A reversible write on ask-user skips the
 /// judge only for `ask_user@1:ask` (exact match): it appends a question to the user's own thread.
+/// A READ on work-item skips the judge only for `work_item@1:show` and `work_item@1:list`, a
+/// reversible write only for the other five accepted `work_item@1:` actions (exact match).
 pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     match (ctx.risk, ctx.destination) {
         (RiskClass::Read, INTERNAL_COMPUTER_DESTINATION) => Some(REASON_COMPUTER_READ),
@@ -76,6 +83,14 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
         {
             Some(REASON_ASK_USER_ASK)
         }
+        (RiskClass::Read, INTERNAL_WORK_ITEM_DESTINATION) if is_work_item_read(ctx.tool_ref) => {
+            Some(REASON_WORK_ITEM_READ)
+        }
+        (RiskClass::WriteReversible, INTERNAL_WORK_ITEM_DESTINATION)
+            if is_work_item_write(ctx.tool_ref) =>
+        {
+            Some(REASON_WORK_ITEM_WRITE)
+        }
         _ => None,
     }
 }
@@ -85,9 +100,10 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
 /// `skills@` on `internal:skills`, `secrets@` on `internal:secrets`, an accepted rooms action
 /// (`rooms@1:list`, `rooms@1:read`, `rooms@1:post`) on `internal:rooms` or an accepted plan action
 /// (one of the 14 `plan@1:` refs) on `internal:plan`, `memory@1:search` on `internal:memory`, or
-/// `ask_user@1:ask` on `internal:ask_user`, with allowed domains exactly that destination. Any
-/// other `internal:*` destination, pairing, rooms action, plan action, memory action or ask-user
-/// action or version is invalid.
+/// `ask_user@1:ask` on `internal:ask_user`, or an accepted work-item action (one of the 7
+/// `work_item@1:` refs) on `internal:work_item`, with allowed domains exactly that destination.
+/// Any other `internal:*` destination, pairing, rooms action, plan action, memory action,
+/// ask-user action or work-item action or version is invalid.
 pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
     let expected = if is_files_tool(ctx.tool_ref) {
         INTERNAL_FILES_DESTINATION
@@ -119,6 +135,11 @@ pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
             return false;
         }
         INTERNAL_ASK_USER_DESTINATION
+    } else if is_work_item_tool(ctx.tool_ref) {
+        if !is_work_item_action(ctx.tool_ref) {
+            return false;
+        }
+        INTERNAL_WORK_ITEM_DESTINATION
     } else {
         return false;
     };

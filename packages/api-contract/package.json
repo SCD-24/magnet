@@ -34,6 +34,11 @@
       "development": "./src/plan.ts",
       "default": "./dist/plan.js"
     },
+    "./work-item": {
+      "types": "./src/first-party-tools-work-item.ts",
+      "development": "./src/first-party-tools-work-item.ts",
+      "default": "./dist/first-party-tools-work-item.js"
+    },
     "./dev-settings": {
       "types": "./src/dev-settings.ts",
       "development": "./src/dev-settings.ts",

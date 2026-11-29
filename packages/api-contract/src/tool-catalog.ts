@@ -43,6 +43,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<FirstPartyToolId, string>> = {
   resolve_link: 'Resolve link',
   linkedin_jobs: 'LinkedIn jobs',
   ask_user: 'Ask the user',
+  work_item: 'Work items',
 };
 
 /**

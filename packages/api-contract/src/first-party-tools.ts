@@ -37,6 +37,12 @@ import {
   ASK_USER_SCHEMA,
 } from './first-party-tools-ask-user.js';
 
+import {
+  WORK_ITEM_DESCRIPTION,
+  WORK_ITEM_RISK_CLASSES,
+  WORK_ITEM_SCHEMA,
+} from './first-party-tools-work-item.js';
+
 export { FILES_DESTINATION } from './first-party-files.js';
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
@@ -64,6 +70,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'resolve_link',
   'linkedin_jobs',
   'ask_user',
+  'work_item',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -354,5 +361,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: ASK_USER_DESCRIPTION,
     schema: ASK_USER_SCHEMA,
     riskClasses: ASK_USER_RISK_CLASSES,
+  },
+  {
+    id: 'work_item',
+    name: 'work_item',
+    kind: 'builtin',
+    description: WORK_ITEM_DESCRIPTION,
+    schema: WORK_ITEM_SCHEMA,
+    riskClasses: WORK_ITEM_RISK_CLASSES,
   },
 ];

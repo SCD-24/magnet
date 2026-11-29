@@ -447,6 +447,14 @@ schemas:
         owner: registry_owner
         execute: [agent_worker_rooms, registry_owner]
         reason: "Author handles of a room page, filtered on the caller's app.user_id (0088)."
+      'registry.work_item_agent_by_handle(text)':
+        owner: registry_owner
+        execute: [agent_worker_work_item, registry_owner]
+        reason: "The id of the live agent that holds a handle of the caller's tenant (app.user_id), as one value and no rows, so the work-item tool can name an agent by handle without a grant on registry.handle (0264, ADR 0003)."
+      'registry.work_item_agent_handles(text[])':
+        owner: registry_owner
+        execute: [agent_worker_work_item, registry_owner]
+        reason: "The active handle of each listed agent of the caller's tenant (app.user_id), at most 100, so a work-item result names agents by handle (0264, ADR 0003)."
   runtime:
     owner: runtime_owner
     writers:

@@ -10,6 +10,7 @@ import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
+import { isWorkItemTool, runWorkItemCall } from '../work-item/executor.js';
 import { isAskUserTool, QUESTION_ASKED_TEXT, runAskUserCall } from '../questions/tool.js';
 import type { QuestionCall } from '../questions/tool.js';
 import { runRooms } from './worker-tools.js';
@@ -148,7 +149,7 @@ function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | u
   return { ...block, content, isError: false };
 }
 
-/** Run an ALLOWed routines, skills, secrets, plan, memory, ask_user or rooms action in the worker. */
+/** Run an ALLOWed routines, skills, secrets, plan, memory, ask_user, work_item or rooms action in the worker. */
 function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
@@ -157,6 +158,9 @@ function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
   if (isPlanTool(a.tool.toolRef)) return runPlanCall(ctx, { ...a.call, action: a.tool.action });
   if (isMemoryTool(a.tool.toolRef)) return runMemoryCall(ctx, { ...a.call, action: a.tool.action });
   if (isAskUserTool(a.tool.toolRef)) return runAskUserCall(ctx, a);
+  if (isWorkItemTool(a.tool.toolRef)) {
+    return runWorkItemCall(ctx, { ...a.call, action: a.tool.action });
+  }
   return runRooms(ctx, a);
 }
 

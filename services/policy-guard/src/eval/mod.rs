@@ -61,6 +61,9 @@ pub(crate) use types::every_test_actions;
 mod vm_home;
 #[cfg(test)]
 mod vm_home_tests;
+mod work_item;
+#[cfg(test)]
+mod work_item_tests;
 mod workspace;
 
 use crate::config::GateMode;
@@ -104,6 +107,10 @@ pub use tool_ref::parse_tool_ref;
 pub use types::{
     AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Rule,
     RuleMode, Scope, Stage,
+};
+pub use work_item::{
+    is_work_item_action, is_work_item_tool,
+    WORK_ITEM_DESTINATION as INTERNAL_WORK_ITEM_DESTINATION, WORK_ITEM_PREFIX, WORK_ITEM_REFS,
 };
 pub(crate) use workspace::RUN_JOB_TOOL_REF;
 pub use workspace::{spawn_repo_ok, workspace_check, Confined, WORKSPACE_REFS};
@@ -152,7 +159,7 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
 }
 
 /// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms,
-/// secrets, plan, memory or ask-user action.
+/// secrets, plan, memory, ask-user or work-item action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
@@ -162,6 +169,7 @@ pub fn is_worker_executed(tool_ref: &str) -> bool {
         || plan::is_worker_executed(tool_ref)
         || memory::is_worker_executed(tool_ref)
         || ask_user::is_worker_executed(tool_ref)
+        || work_item::is_worker_executed(tool_ref)
 }
 
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.

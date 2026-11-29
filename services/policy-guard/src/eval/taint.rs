@@ -13,6 +13,7 @@ use super::plan::plan_shows_content;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::shared_root::reads_shared_root;
 use super::vm_home::{shows_vm_home_content, writes_vm_home};
+use super::work_item::{is_work_item_write, shows_work_item_content};
 use super::{
     is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
     RiskClass, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
@@ -46,6 +47,10 @@ const REASON_TAINTED_INPUT: &str = "tainted_input";
 /// Guard destination gate and the VM egress gate enforce. Either gate off or
 /// shadow leaves a VM `exec` asking, so a drifted config cannot reopen that path. The handlers
 /// pass [`crate::api::Deps::effective_vm_gate`], which is off without the proxy's fresh report.
+///
+/// `internal:work_item` is deliberately not in this list (ADR 0003, Taint): an item is shared with
+/// other agents and its writes can wake them, so a tainted item write asks, typed fields (state,
+/// ref) included. Only [`lift_room_post`] lifts that ASK, and only when the gate enforces.
 fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> bool {
     if ctx.risk != RiskClass::WriteReversible {
         return false;
@@ -103,7 +108,8 @@ fn is_liftable_taint_ask(d: &Decision) -> bool {
 
 /// Lifts a hand-off's taint ASK to ALLOW when the gate enforces; every other decision (a block, a
 /// deny, a rule or always-ask ASK) is returned unchanged. Agent messages, delegations and sub-agent
-/// spawns come through here, and `rooms@1:post` and `ask_user@1:ask` through [`lift_room_post`]. A tool call to a host
+/// spawns come through here, and `rooms@1:post`, `ask_user@1:ask` and the `work_item@1:` writes
+/// through [`lift_room_post`]. A tool call to a host
 /// keeps its taint ASK unless [`lift_approved_host`] lifts it.
 #[must_use]
 pub fn lift_handoff(gate_mode: GateMode, d: Decision) -> Decision {
@@ -122,9 +128,16 @@ pub fn lift_handoff(gate_mode: GateMode, d: Decision) -> Decision {
 /// hand-off. It is still not taint-exempt (`is_taint_exempt`): tainted text could phish the user
 /// through a question. It is kept identical to the room post on purpose: lifted only when the
 /// destination gate enforces, so off and shadow still ask, and a user ASK rule still asks.
+///
+/// The five `work_item@1:` writes (`create`, `fact`, `state`, `handoff`, `update`; exact refs) are
+/// lifted the same way (ADR 0003, Taint): an item write hands work to other agents, it is not
+/// taint-exempt, and off and shadow still ask. Another version or action is never lifted.
 #[must_use]
 pub fn lift_room_post(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if ctx.tool_ref == ROOMS_POST_TOOL_REF || ctx.tool_ref == ASK_USER_ASK_REF {
+    if ctx.tool_ref == ROOMS_POST_TOOL_REF
+        || ctx.tool_ref == ASK_USER_ASK_REF
+        || is_work_item_write(ctx.tool_ref)
+    {
         return lift_handoff(gate_mode, d);
     }
     d
@@ -160,8 +173,9 @@ pub fn lift_approved_host(
 
 /// Whether a successful result of this call carries outside content, as the agent worker taints it.
 /// A `plan@1:show` and a `plan@1:map` read count: the Guard decides before the call runs, so it
-/// labels every one, as it does `rooms@1:read`. A `memory@1:search` counts unless its `sources`
-/// name only `memory` and `skills`.
+/// labels every one, as it does `rooms@1:read`. A `work_item@1:show` and a `work_item@1:list`
+/// count in the same way (ADR 0003, Taint). A `memory@1:search` counts unless its `sources` name
+/// only `memory` and `skills`.
 fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
     if is_mcp_tool(tool_ref) {
         return true;
@@ -184,7 +198,7 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
     if reads_shared_root(tool_ref, arguments) || shows_vm_home_content(tool_ref, arguments) {
         return true;
     }
-    if plan_shows_content(tool_ref, arguments) {
+    if plan_shows_content(tool_ref, arguments) || shows_work_item_content(tool_ref) {
         return true;
     }
     if tool_ref == MEMORY_SEARCH_REF {
@@ -196,7 +210,7 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
 /// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
 /// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob`, `files@1:edit` or `files@1:list` of a '/'-prefixed
-/// or `~/`-prefixed (VM home) path or prefix, `rooms@1:read`, `plan@1:show`, `plan@1:map` with `op` `read` and `memory@1:search` whose `sources` are not all `memory` or `skills`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
+/// or `~/`-prefixed (VM home) path or prefix, `rooms@1:read`, `plan@1:show`, `plan@1:map` with `op` `read`, `work_item@1:show`, `work_item@1:list` and `memory@1:search` whose `sources` are not all `memory` or `skills`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]
 pub fn labels_to_write(
