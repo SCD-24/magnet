@@ -29,6 +29,8 @@ A license key is an opaque string: `mlk_` followed by base64url of 32 random byt
 
 ## Leases
 
+**Read [What the license server sees](#what-the-license-server-sees-and-what-to-do-before-you-set-the-url) before you set `MAGNET_LICENSE_SERVER_URL`.** Setting it makes this server contact the license server every day.
+
 With `MAGNET_LICENSE_SERVER_URL` set, Magnet sends `POST {MAGNET_LICENSE_SERVER_URL}/v1/leases` with the JSON body `{key, instance_id}`. The `instance_id` is the random id of this server, stored in `runtime.instance`. In production the URL must be `https`; another value is logged at startup and treated as unset. The request follows no redirects, times out after 10 seconds, and reads at most 16 KiB of the answer. One replica sends at a time (a Postgres advisory lock); an answer for a key that was replaced while the request ran is dropped, and the request is made again with the new key. With the URL unset, Magnet sends no request, the state is `unregistered` and the cap is 1.
 
 The license server signs every answer, and its private key stays in its own environment. Magnet holds only the matching public keys. Magnet accepts an answer only when:
@@ -52,6 +54,29 @@ A network error, a timeout, a 4xx or 5xx answer, a bad signature, an unknown `ki
 The signed lease is stored in `runtime.instance_lease`. It holds no key, only `key_id`; `last_error_key_id` says which key the recorded error was for. The cap comes only from the verified signed lease, never from the columns that display it.
 
 **Clock.** If the local clock is more than 5 minutes behind the last server time stored from an earlier answer, the state is `invalid` with reason `clock_rollback` until the next successful renewal. A new answer is never judged against its own `server_time`, and the stored last server time is never later than the local time at which the answer arrived, so a license server whose clock runs ahead does not cause a rollback.
+
+## What the license server sees, and what to do before you set the URL
+
+The lease request is a call from your deployment to a server outside it. It is made only when both `MAGNET_LICENSE_SERVER_URL` and a license key are set. With either one missing, Magnet sends nothing.
+
+| What the license server gets | How |
+| :-- | :-- |
+| The license key (`mlk_...`) | In the body. The key ties the request to a registration, so to a person. |
+| The `instance_id` | In the body. A random id of this deployment; it stays the same until the database is replaced. |
+| The source IP address | Not in the body. It is the address the request comes from, which is the outbound (NAT or egress) address of your deployment. |
+| The timing | A request at start, when a key is saved, about every 24 hours after an answer, and after a failure at 5 minutes, doubling up to 1 hour, until it succeeds. |
+
+Nothing else is in the body: no emails, account counts, host names or user data.
+
+This is not the daily usage report. The report is a separate call, switched on by `MAGNET_LICENSE_HEARTBEAT_URL`, and sends `instance_id`, `key_id`, the version, the first start time and three account counts (see the release notes, "Daily usage report scheduler"). The privacy notice must name both calls.
+
+**Before you set `MAGNET_LICENSE_SERVER_URL`:**
+
+1. The privacy notice must be published, and it must name the lease call: the key, the instance ID, the source IP address, and that the call repeats about daily. The legal basis must be confirmed. This is the same gate as for `MAGNET_LICENSE_HEARTBEAT_URL`.
+2. Do not publish a license server URL, or tell operators to set it, before step 1 is done.
+3. Set the URL only in your own environment. No file in this repository sets it, and `infra/usage-report-url.test.ts` fails if one does. An empty value, or a pass-through such as `${MAGNET_LICENSE_SERVER_URL:-}`, is fine.
+
+No code checks step 1: it is an owner decision. This repository does not hold the privacy notice itself, and this page is not legal advice. The License page in the web app lists the same data next to the key field.
 
 ## States
 

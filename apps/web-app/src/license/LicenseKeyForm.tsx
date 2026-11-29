@@ -98,7 +98,8 @@ function FieldNotes(props: { helpId: string; errorId: string; error: string | nu
     <>
       <p id={props.helpId} className="settings-help">
         Paste the key from the license server. To get a lease, the key and this server&apos;s
-        instance ID are sent to the license server; a lease is renewed every 24 hours.
+        instance ID are sent to the license server, which also sees this server&apos;s IP address. A
+        lease is renewed every 24 hours.
       </p>
       <p id={props.errorId} role="alert" className="license-key-error">
         {props.error}
