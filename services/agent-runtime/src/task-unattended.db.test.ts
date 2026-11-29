@@ -203,7 +203,7 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     const wake: AgentWake = {
       ...{ via: 'message', row, senderAgentId: agentId, recipientAgentId: agentId, hop: 1 },
       ...{ senderTaskId, correlationId: ulid(), threadId: ulid(), text: 'resume it', taint: [] },
-      wakeCap: { limit: 50, dropped: {} as AgentWake['wakeCap']['dropped'] },
+      wakeCap: { limit: 50, dropped: {} as NonNullable<AgentWake['wakeCap']>['dropped'] },
     };
     await wakeAgent(deps, wake);
     return unattendedOfEvent(row.id);

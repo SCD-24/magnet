@@ -22,7 +22,7 @@ import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
-import { insertTask, withParent } from './routing-task-sql.js';
+import { insertTask, markWorkItem, withParent } from './routing-task-sql.js';
 import { pinnableVersionOf } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
@@ -114,6 +114,8 @@ export interface TaskSeed {
    * tasks aside (and none is this seed's own, idempotent one), no task is created and `dropped` is recorded instead.
    */
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
+  /** The work item a wake is for and its revision then: stored in work_item_id and work_item_rev. */
+  workItem?: { id: string; rev: number };
   /** Stored in runtime.task.run_id: a new run at its root, else the run of the waking task. */
   run: RunOrigin;
   /** Workflow input minus the ids derived from the row and the new task. */
@@ -194,13 +196,14 @@ async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
   return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
 }
 
-/** Record the task.created event for a freshly inserted task, on the caller's transaction. */
+/** Record the task.created event for a freshly inserted task (and bind a work-item wake to its item), on the caller's transaction. */
 async function recordTaskCreated(
   c: pg.PoolClient,
   deps: Pick<RoutingDeps, 'newId'>,
-  seed: Pick<TaskSeed, 'row' | 'agentId'> & { input: { threadId: string } },
+  seed: Pick<TaskSeed, 'row' | 'agentId' | 'workItem'> & { input: { threadId: string } },
   taskId: string,
 ): Promise<void> {
+  await markWorkItem(c, taskId, seed);
   const body = { taskId, ownerAgentId: seed.agentId, threadId: seed.input.threadId };
   const event = [deps.newId(), taskId, EVENT_TYPES.taskCreated, JSON.stringify(body)];
   await c.query(INSERT_CREATED_EVENT, [...event, seed.row.user_id]);

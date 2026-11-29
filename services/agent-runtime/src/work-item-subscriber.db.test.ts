@@ -1,0 +1,336 @@
+import { Outcome } from '@magnet/guard-proto';
+import type { ActionOutcome } from '@magnet/guard-proto';
+import { withUserContext } from '@magnet/db';
+import { createLogger } from '@magnet/service-kit';
+import pg from 'pg';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { monotonicFactory } from 'ulid';
+import type { GuardClient } from './agent-message-guard.js';
+import type { ChannelTaskInput } from './delivery-types.js';
+import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
+import { createWorkItemSubscriber } from './work-item-subscriber.js';
+import type { WorkItemBudgetVerdict } from './work-item-subscriber.js';
+
+const DATABASE_URL = process.env['DATABASE_URL'];
+const TIMEOUT_MS = 30_000;
+const ulid = monotonicFactory();
+const SECRET_TITLE = 'Ship the fix <b>now</b>';
+
+interface TaskRow {
+  owner_agent_id: string;
+  goal: string;
+  requested_by: string;
+  hop: number;
+  correlation_id: string | null;
+  work_item_id: string | null;
+  work_item_rev: number | null;
+  inherited_taint: string[];
+  status: string;
+}
+
+const outcome = (o: Outcome, approvalId = ''): ActionOutcome =>
+  ({ outcome: o, approvalId, reason: '', result: new Uint8Array() }) as ActionOutcome;
+
+describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () => {
+  const admin = new pg.Pool({ connectionString: DATABASE_URL });
+  const runtime = new pg.Pool({ connectionString: DATABASE_URL });
+  runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
+  // A fresh tenant per test: a subscriber with a new cursor reads every event of its tenant.
+  let userId = '';
+  let [alice, bob, outsider] = ['', '', ''];
+  let itemId = '';
+  let originThread = '';
+  const cursors: string[] = [];
+
+  beforeEach(async () => {
+    userId = ulid();
+    [alice, bob, outsider] = [ulid(), ulid(), ulid()];
+    itemId = ulid();
+    originThread = ulid();
+    await withUserContext(admin, userId, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        userId,
+        `wis-${userId}`,
+      ]);
+      for (const id of [alice, bob, outsider]) {
+        await c.query(
+          `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`,
+          [id, userId],
+        );
+      }
+      await c.query(
+        `INSERT INTO runtime.work_item (id, user_id, title, state, owner_agent_id, assigner_agent_id, origin_thread_id)
+         VALUES ($1, $2, $3, 'waiting', $4, $5, $6)`,
+        [itemId, userId, SECRET_TITLE, alice, bob, originThread],
+      );
+      // The task binds the revision the recipient was shown (the snapshot's), not the event's.
+      await c.query(
+        'UPDATE runtime.work_item SET waiting_on_agent_id = $2, rev = 2 WHERE id = $1',
+        [itemId, bob],
+      );
+    });
+  }, TIMEOUT_MS);
+
+  afterAll(async () => {
+    for (const name of cursors) {
+      await admin.query('DELETE FROM runtime.subscription_cursor WHERE name = $1', [name]);
+    }
+    await runtime.end();
+    await admin.end();
+  });
+
+  /** A task of `agent` that stands for the acting round; returns its id. */
+  async function actorTask(agent: string): Promise<string> {
+    const id = ulid();
+    await withUserContext(admin, userId, (c) =>
+      c.query(
+        `INSERT INTO runtime.task (id, owner_agent_id, goal, status, user_id, mode, delegation_depth, definition_version, requested_by)
+         VALUES ($1, $2, 'g', 'running', $3, 'normal', 0, 3, 'user')`,
+        [id, agent, userId],
+      ),
+    );
+    return id;
+  }
+
+  async function appendTransition(over: Record<string, unknown> = {}): Promise<string> {
+    const id = ulid();
+    const payload = {
+      ...{ itemId, userId, rev: 2, from: 'open', to: 'waiting', actorAgentId: alice },
+      ...{ actorTaskId: await actorTask(alice), recipientAgentIds: [bob], refChanged: false },
+      ...{ taint: [], threadId: originThread },
+      ...over,
+    };
+    await withUserContext(admin, userId, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, NULL, NULL, 'work_item.transitioned', $2, now(), $3, 'agent-runtime', 'system')`,
+        [id, JSON.stringify(payload), userId],
+      ),
+    );
+    return id;
+  }
+
+  const tasksOf = (eventId: string): Promise<TaskRow[]> =>
+    withUserContext(runtime, userId, async (c) => {
+      const r = await c.query<TaskRow>(
+        `SELECT owner_agent_id, goal, requested_by, hop, correlation_id, work_item_id, work_item_rev,
+                inherited_taint, status FROM runtime.task WHERE source_event_id = $1`,
+        [eventId],
+      );
+      return r.rows;
+    });
+
+  const droppedOf = (eventId: string): Promise<Record<string, unknown>[]> =>
+    withUserContext(admin, userId, async (c) => {
+      const r = await c.query<{ payload: Record<string, unknown> }>(
+        `SELECT payload FROM event_log.event
+          WHERE type = 'agent.message.dropped' AND user_id = $1 AND payload->>'messageId' = $2`,
+        [userId, eventId],
+      );
+      return r.rows.map((row) => row.payload);
+    });
+
+  function harness(over: { guard?: GuardClient; budget?: () => WorkItemBudgetVerdict } = {}) {
+    const inputs: ChannelTaskInput[] = [];
+    const proposals: { taint: string[]; destination: string; taskId: string }[] = [];
+    const guard: GuardClient = over.guard ?? {
+      proposeAction: (p) => {
+        proposals.push({ taint: [...p.taint], destination: p.destination, taskId: p.taskId });
+        return Promise.resolve(outcome(Outcome.ALLOW));
+      },
+    };
+    const start = vi.fn((_name: string, o: { args: [ChannelTaskInput] }) => {
+      inputs.push(o.args[0]);
+      return Promise.resolve({});
+    });
+    const budget = vi.fn(() => Promise.resolve((over.budget ?? (() => 'allowed'))()));
+    const name = `wis-${ulid()}`;
+    cursors.push(name);
+    const sub = createWorkItemSubscriber({
+      pool: scopePoolToTenant(runtime, userId),
+      listenClientFactory: () => Promise.reject(new Error('unused')),
+      agents: scopeAgentsToTenant(userId, {
+        getAgent: (r: { agentId: string }) =>
+          Promise.resolve({ id: r.agentId, definitionVersion: '4', handle: 'alice' }),
+        resolveHandle: vi.fn(),
+        getDefaultAgent: vi.fn(),
+      }),
+      temporal: { workflow: { start } },
+      logger: createLogger('test', 'silent'),
+      guard,
+      budget,
+      cursorName: name,
+    });
+    return { sub, inputs, proposals, budget };
+  }
+
+  it(
+    'work_item_wake_keeps_requested_by_agent: the wake task is untrusted, hop 0, no correlation',
+    async () => {
+      const eventId = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      const [task, ...rest] = await tasksOf(eventId);
+      expect(rest).toEqual([]);
+      expect(task).toMatchObject({
+        owner_agent_id: bob,
+        requested_by: `agent:${alice}`,
+        hop: 0,
+        correlation_id: null,
+        work_item_id: itemId,
+        work_item_rev: 2,
+      });
+      // No item text on the task row: readers of runtime.task must not see agent-written text.
+      expect(JSON.stringify(task)).not.toContain('Ship the fix');
+      expect(h.proposals).toHaveLength(1);
+      expect(h.proposals[0]?.destination).toBe(`agent:${bob}`);
+      const [input] = h.inputs;
+      expect(input?.userText).toContain('&lt;b&gt;now&lt;/b&gt;');
+      expect(input?.userText).toContain('Your role on it: assigner.');
+      expect(input?.taint).toBeUndefined();
+      expect(input?.threadId).not.toBe(originThread);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a replay of the event makes no second task and no second Guard call',
+    async () => {
+      const eventId = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      await h.sub.drain();
+      expect(await tasksOf(eventId)).toHaveLength(1);
+      expect(h.proposals).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'passes the acting round taint to the Guard and the task keeps it',
+    async () => {
+      const eventId = await appendTransition({ taint: ['web'] });
+      const h = harness();
+      await h.sub.drain();
+      expect(h.proposals[0]?.taint).toEqual(['web']);
+      expect((await tasksOf(eventId))[0]?.inherited_taint).toContain('web');
+      expect(h.inputs[0]?.taint).toEqual(['web']);
+      expect(h.inputs[0]?.userText).toContain('Your task is tainted');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a Guard ASK holds the wake: no task, a taint_held record naming the thread',
+    async () => {
+      const eventId = await appendTransition({ taint: ['web'] });
+      const guard: GuardClient = {
+        proposeAction: () => Promise.resolve(outcome(Outcome.ASK, ulid())),
+      };
+      await harness({ guard }).sub.drain();
+      expect(await tasksOf(eventId)).toEqual([]);
+      const [held, ...rest] = await droppedOf(eventId);
+      expect(rest).toEqual([]);
+      expect(held).toMatchObject({
+        reason: 'taint_held',
+        recipientAgentId: bob,
+        senderAgentId: alice,
+        threadId: originThread,
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'skips an event whose from or to is not a state, and one with an unknown key',
+    async () => {
+      const bad = await appendTransition({ to: 'archived' });
+      const extra = await appendTransition({ title: 'injected' });
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(bad)).toEqual([]);
+      expect(await tasksOf(extra)).toEqual([]);
+      expect(h.proposals).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'never wakes the actor, and skips an agent that is no party to the item',
+    async () => {
+      const self = await appendTransition({ recipientAgentIds: [alice] });
+      const stranger = await appendTransition({ recipientAgentIds: [outsider] });
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(self)).toEqual([]);
+      expect(await tasksOf(stranger)).toEqual([]);
+      expect(h.proposals).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a second transition while the recipient still has an unfinished wake for the item is coalesced',
+    async () => {
+      const first = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(1);
+      const second = await appendTransition({ rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toEqual([]);
+      await admin.query(`UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`, [
+        first,
+      ]);
+      const third = await appendTransition({ rev: 4 });
+      await h.sub.drain();
+      expect(await tasksOf(third)).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a refused budget wakes nobody and asks no Guard',
+    async () => {
+      const eventId = await appendTransition();
+      const h = harness({ budget: () => 'dropped' });
+      await h.sub.drain();
+      expect(h.budget).toHaveBeenCalledTimes(1);
+      expect(await tasksOf(eventId)).toEqual([]);
+      expect(h.proposals).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'four review rounds between two agents are never dropped by the chat hop cap',
+    async () => {
+      const h = harness();
+      const woken: TaskRow[] = [];
+      let actor = alice;
+      let recipient = bob;
+      for (let round = 0; round < 4; round += 1) {
+        const eventId = await appendTransition({
+          actorAgentId: actor,
+          actorTaskId: await actorTask(actor),
+          recipientAgentIds: [recipient],
+          rev: 10 + round,
+        });
+        await h.sub.drain();
+        const [task] = await tasksOf(eventId);
+        expect(task, `round ${String(round)} woke ${recipient}`).toBeDefined();
+        woken.push(task as TaskRow);
+        // The woken agent finishes its turn before the next transition.
+        await admin.query(
+          `UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`,
+          [eventId],
+        );
+        expect(await droppedOf(eventId)).toEqual([]);
+        [actor, recipient] = [recipient, actor];
+      }
+      expect(woken.map((t) => [t.hop, t.correlation_id])).toEqual(Array(4).fill([0, null]));
+      expect(woken.every((t) => t.requested_by.startsWith('agent:'))).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});

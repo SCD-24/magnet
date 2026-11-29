@@ -87,7 +87,11 @@ const wake = (taint: readonly string[]): AgentWake => ({
   ...{ via: 'mention', row: { id: EVENT, user_id: USER, payload: {} }, hop: 1 },
   ...{ senderAgentId: SENDER, recipientAgentId: RECIPIENT, correlationId: 'C', threadId: 'TH' },
   senderTaskId: 'T',
-  ...{ text: 'hi', taint, wakeCap: { limit: 5, dropped: {} as AgentWake['wakeCap']['dropped'] } },
+  ...{
+    text: 'hi',
+    taint,
+    wakeCap: { limit: 5, dropped: {} as NonNullable<AgentWake['wakeCap']>['dropped'] },
+  },
 });
 
 describe('wakeAgent run id', () => {

@@ -163,8 +163,11 @@ export async function alreadyWoken(
 
 /** The agent wake a Guard ALLOW clears. */
 export interface AgentWake {
-  /** `message`: a send_agent_message delivery; `mention`: a room reply @mention. */
-  via: 'message' | 'mention';
+  /**
+   * `message`: a send_agent_message delivery; `mention`: a room reply @mention; `work_item`: a
+   * work-item transition (ADR 0003), whose `text` is already framed by frameWorkItem.
+   */
+  via: 'message' | 'mention' | 'work_item';
   /** The source event row; (row.id, recipientAgentId) is the idempotency key of the task. */
   row: EventRow;
   senderAgentId: string;
@@ -172,7 +175,8 @@ export interface AgentWake {
   senderTaskId: string;
   recipientAgentId: string;
   hop: number;
-  correlationId: string;
+  /** Null for a work-item wake: it starts a fresh chain (ADR 0003, finding 2). */
+  correlationId: string | null;
   threadId: string;
   /** The untrusted message or reply text; framed for the recipient, never stored on the task. */
   text: string;
@@ -188,8 +192,10 @@ export interface AgentWake {
   origin?: readonly OriginEntry[];
   /** The chain's source message references (read from that event, never from the text). */
   attachments?: readonly AttachmentRef[];
-  /** Per-conversation wake cap and the dropped event recorded when it is reached. */
-  wakeCap: { limit: number; dropped: AgentMessageDroppedPayload };
+  /** Per-conversation wake cap and the dropped event recorded when it is reached; none for a work item. */
+  wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
+  /** The item a work-item wake is for and its revision then; stored on the task. */
+  workItem?: { id: string; rev: number };
 }
 
 /** The sender's handle, owner-scoped; undefined on a miss or a failed lookup (the id is framed). */
@@ -207,6 +213,7 @@ export async function senderHandleOf(
 
 /** The recipient's user text: the wake's message framed as untrusted data. */
 function framedUserText(w: AgentWake): string {
+  if (w.via === 'work_item') return w.text;
   return frameAgentMessage({
     senderAgentId: w.senderAgentId,
     hop: w.hop,
@@ -217,6 +224,8 @@ function framedUserText(w: AgentWake): string {
   });
 }
 
+const WAKE_KIND = { message: 'a message', mention: 'a mention', work_item: 'a work item change' };
+
 /**
  * Wake the recipient: create (idempotently) its task and start its workflow. The task carries
  * the sender turn's taint on its workflow input; its row stores that taint united with the
@@ -226,7 +235,7 @@ function framedUserText(w: AgentWake): string {
  */
 export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> {
   const { senderAgentId, hop } = w;
-  const what = w.via === 'message' ? 'a message' : 'a mention';
+  const what = WAKE_KIND[w.via];
   return createTaskFromSeed(deps, {
     row: w.row,
     agentId: w.recipientAgentId,
@@ -235,7 +244,8 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     requestedBy: `agent:${senderAgentId}`,
     hop,
     correlationId: w.correlationId,
-    wakeCap: w.wakeCap,
+    ...(w.wakeCap === undefined ? {} : { wakeCap: w.wakeCap }),
+    ...(w.workItem === undefined ? {} : { workItem: w.workItem }),
     run: { parentTaskId: w.senderTaskId },
     input: {
       threadId: w.threadId,
