@@ -88,4 +88,18 @@ describe('general built-in skills', () => {
   it('puts an installed app on PATH through ~/.local/bin', () => {
     expect(textOf('install-non-debian-app')).toMatch(/~\/\.local\/bin/);
   });
+
+  it('limits GitHub writes to what was asked and does not overwrite a linked command', () => {
+    const reach = textOf('web-reach');
+    expect(reach).toMatch(/a merge asks the user; an unattended run cannot merge/i);
+    expect(reach).toMatch(
+      /403 use_connector, stop, save the text under \/shared and tell the user/,
+    );
+    // a merge is not a plain write: it must not sit in the list of writes sent with computer__exec
+    expect(reach).not.toMatch(/\(create an issue, comment, merge\)/);
+    expect(reach).not.toMatch(/comment, merge/);
+    const install = textOf('install-non-debian-app');
+    expect(install).toMatch(/ln -s </);
+    expect(install).not.toMatch(/ln -sf/);
+  });
 });

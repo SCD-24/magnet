@@ -133,10 +133,12 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '2. Unpack it into ~/apps/<name>: a .deb with `dpkg-deb -x <file>.deb ~/apps/<name>`, an ' +
         'AppImage with `<file>.AppImage --appimage-extract` (then move squashfs-root to ' +
         '~/apps/<name>), a tarball with `tar -xf <file> -C ~/apps/<name>`.',
-      '3. Put the command on your PATH: link the executable into ~/.local/bin (for example ' +
-        '`ln -sf ~/apps/<name>/usr/bin/<name> ~/.local/bin/<name>`); ~/.local/bin is on PATH.',
+      '3. Find the executable (`find ~/apps/<name> -maxdepth 3 -type f -perm -u+x`) and link it ' +
+        'into ~/.local/bin, which is on PATH: `ln -s <path to executable> ~/.local/bin/<name>`. ' +
+        'Do not use -f: if the name is already taken, it may be another tool, so pick another ' +
+        'name or check whose it is first.',
       '4. Start a GUI app with computer__start_program and desktop:true, so its windows stay on ' +
-        'your real desktop. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>); ' +
+        'your real desktop. Use `<name>` as the command, from your home directory. ' +
         'Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage. ' +
         'Then take a screenshot and report what is on screen; do not declare success without it.',
       '5. If it fails because a Debian library is missing, request that package with ' +
@@ -182,11 +184,13 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       'Use this when the user wants a summary, report or answer drawn from files.',
       '1. Find the files with files__glob (by name) and files__grep (by content); read only the ' +
         'part you need (use the offset to skip ahead), not whole files.',
-      '2. Note the path and line of every fact you take from a file. For a file in a ' +
-        'repository, also note the commit SHA you read it at and the time you read it ' +
-        '(`git rev-parse HEAD`, `date -u`).',
-      '3. Write: one line that answers the question, then the findings with their paths, then ' +
-        'what you did not read or could not find.',
+      '2. Note the path and line of every fact you take from a file. For a file in a git ' +
+        'repository also note the commit SHA and the UTC time you read it: `git -C <repo> ' +
+        'rev-parse HEAD` and `date -u +%FT%TZ`. If `git -C <repo> status --short <path>` lists ' +
+        'the file, write "uncommitted changes" next to the SHA. For a file read from GitHub, ' +
+        'use the commit SHA, not a branch name.',
+      '3. Write: one line that answers the question, then the findings with their paths (and ' +
+        'commit SHA for repository files), then what you did not read or could not find.',
       '4. If the report is longer than a screen, save it under /shared/<name>.md and link it in ' +
         'your reply.',
       'Never state a fact from a file you did not read.',
@@ -197,22 +201,27 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
   {
     key: 'check-before-done',
     name: 'check-before-done',
-    description: 'Check your own work before you say it is done.',
+    description:
+      'Check your own work before you say it is done, cannot be done, or has an unknown cause.',
     instructions: [
-      'Use this before you report that a task is finished.',
-      '1. Re-run the command, test or check that proves the result, and read its full output; ' +
-        'do not rely on an earlier run.',
+      'Use this before you report that a task is finished, that something cannot be done, or ' +
+        'why something failed.',
+      '1. Re-run the command, test or check that proves the result and read its full output. ' +
+        'For state kept elsewhere (the API, a file, the process list), read it from the source ' +
+        'in this turn and say when you read it. Do not rely on an earlier run or on a summary ' +
+        'from an earlier turn.',
       '2. Compare the result with what was asked, item by item.',
       '3. Report in three parts: done (with the proof), not done (with the reason), not checked ' +
         '(what you could not verify).',
       '4. If a step failed, say so and show the output; never report success you did not see.',
-      '5. Read state from its source in this turn (the API, the file, the process list) and say ' +
-        'when you read it. A summary from an earlier turn is not a check.',
       'A report of how it will be done is not done.',
-      'Before you say that something cannot be done, try the cheapest direct check first; if you ' +
-        'did not try, call the statement a guess. When the cause of a failure is unknown, say ' +
-        '"cause unknown" and list the evidence you saw. Do not say work is continuing because a ' +
-        'change landed; check who made it and whether anything is running.',
+      'Before you say something cannot be done, run the cheapest direct check (run the command ' +
+        'once, call the API once, read the file). If you did not, write "untested guess" before ' +
+        'the statement.',
+      'If you do not know why something failed, write "cause unknown" and list the evidence you ' +
+        'saw (command, output, time).',
+      'Do not say work is continuing because a commit or PR was merged. Check who made it (the ' +
+        'account may be shared) and that a process or task is running now.',
     ].join('\n'),
     optIn: false,
     requires: [],
@@ -221,9 +230,11 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     key: 'web-reach',
     name: 'web-reach',
     description:
-      'Read a web page, a LinkedIn job, a YouTube video or a public GitHub file with the right tool.',
+      'Read a web page, a LinkedIn job, a YouTube video or GitHub items, or write to GitHub, ' +
+      'with the right tool.',
     instructions: [
-      'Use this when a task needs one specific web page or a public item on a known site.',
+      'Use this when a task needs one specific web page or item on a known site, or needs to ' +
+        'read lists from or write to the GitHub API.',
       '1. Static page (article, docs, plain HTML): use web__fetch.',
       '2. JavaScript-heavy page: use computer__read_page. Use use_login only in an attended run, ' +
         'for a logged-in LinkedIn page.',
@@ -232,18 +243,23 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'linkedin_jobs__read.',
       '5. YouTube metadata and subtitles or transcripts: use computer__exec with yt-dlp. Do not ' +
         'download the video.',
-      '6. Public GitHub reads: use web__fetch on api.github.com or raw.githubusercontent.com for ' +
-        'one item. web__fetch returns at most 8000 characters, so for a list (issues, PRs, ' +
-        'comments) use computer__exec with curl or python, set per_page, and print only the ' +
-        'fields you need; or page through web__fetch with offset.',
-      '7. GitHub writes (create an issue, comment, merge): first run secrets__list and look for a ' +
-        'secret for api.github.com that you may use; the secret is added to the request ' +
-        'automatically, so send the call with computer__exec and never put a token in the URL or ' +
-        'a command. If there is none, ask for one with secrets__request. Do not say a write ' +
-        'cannot be done before you have checked.',
+      '6. Public GitHub reads: for one issue, PR or file use web__fetch on api.github.com or ' +
+        'raw.githubusercontent.com. web__fetch returns at most 8000 characters per call; set ' +
+        'offset to get the next part. For a list (issues, PRs, comments) use computer__exec ' +
+        'with curl or python: add ?per_page=100 to the URL and print only the fields you need.',
+      '7. GitHub writes (create an issue, comment): run secrets__list first. You need a ' +
+        'secret for api.github.com with status "set" and usable_by_you true; a revoked one ' +
+        'does not count. Send the call with computer__exec and no Authorization header: the ' +
+        'platform adds the secret. Never put a token in the URL or in a command. If there is no ' +
+        'usable secret, call secrets__request for api.github.com (limit path_prefixes to the ' +
+        'repository) and wait for the user to set it. git push over HTTPS needs a secret for ' +
+        'github.com instead. If a write gets 403 use_connector, stop, save the text under ' +
+        '/shared and tell the user. Make only the writes the user or task asked for. A merge ' +
+        'asks the user; an unattended run cannot merge.',
       '8. After a merge or other write, read the item again from the API and report the state ' +
         '(for example `merged`) from that read, not from the result of the call. The account ' +
-        'may be shared, so the author of a change does not show which agent wrote it.',
+        'may be shared, so the author shown on GitHub does not tell you which agent wrote a ' +
+        'change: do not claim a change as yours unless you made the call in this run.',
       'Routines need the web-reach host bundle switched on in gate settings.',
     ].join('\n'),
     optIn: false,
