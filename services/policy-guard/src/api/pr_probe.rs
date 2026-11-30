@@ -99,20 +99,21 @@ fn call_values(dev: &DevInfo, args: &Value) -> HashMap<&'static str, Value> {
 
 /// The head to send along with a merge verified at `head`: `None` when the catalogue names no
 /// argument for it (nothing is injected). An argument the agent already sent must be the verified
-/// head as a string: anything else is the agent merging another commit than the one checked, a
-/// BLOCK, never overwritten silently.
+/// head as a string, in full (a hex sha is the same commit in either case, so an uppercase one
+/// is accepted; a prefix is not): anything else is the agent merging another commit than the one
+/// checked, a BLOCK, never overwritten silently. The head that is sent is always the lowercase one.
 fn head_pin(dev: &DevInfo, args: &Value, head: &str) -> Result<Option<HeadPin>, &'static str> {
     let Some(arg) = dev.dev_args.get(HEAD_SHA_KEY) else {
         return Ok(None);
     };
     match args.get(arg.as_str()) {
         None => {}
-        Some(sent) if sent.as_str() == Some(head) => {}
+        Some(sent) if sent.as_str().is_some_and(|s| s.eq_ignore_ascii_case(head)) => {}
         Some(_) => return Err(pr::REASON_PR_EXPECTED_HEAD_MISMATCH),
     }
     Ok(Some(HeadPin {
         arg: arg.clone(),
-        sha: head.to_string(),
+        sha: head.to_ascii_lowercase(),
     }))
 }
 

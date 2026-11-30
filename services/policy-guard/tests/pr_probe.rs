@@ -777,3 +777,80 @@ async fn a_catalogue_without_the_head_entry_injects_nothing_and_blocks_nothing()
     assert!(notes.last().unwrap().get("expectedHeadSha").is_none());
     f.seed.cleanup_dev().await;
 }
+
+#[tokio::test]
+async fn an_uppercase_full_expected_head_equals_the_probed_head_and_the_lowercase_one_is_sent() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    let mut req = merge_call(&f);
+    let upper = COMMIT_A.to_uppercase();
+    req.arguments = json!({"expectedHeadSha": upper, "number": 7, "owner": OWNER, "repo": REPO})
+        .to_string()
+        .into_bytes();
+    let out = gated_merge(&f, &rec, &req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(
+        sent_arguments(&merge_sent(&rec)),
+        json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
+    );
+    // The call as proposed keeps the agent's spelling.
+    assert_eq!(merge_sent(&rec).arguments, req.arguments);
+    let notes = f.seed.task_events("tool.outcome").await;
+    assert_eq!(notes.last().unwrap()["expectedHeadSha"], COMMIT_A);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_user_with_no_gate_whose_linked_item_pins_a_head_is_blocked_on_another_expected_head() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    // Another commit, and a prefix of the right one: neither is the probed head.
+    let short = COMMIT_A[..7].to_string();
+    for sent_head in [
+        COMMIT_B.to_string(),
+        short,
+        COMMIT_A.to_uppercase()[..39].into(),
+    ] {
+        let mut req = merge_call(&f);
+        req.arguments =
+            json!({"expectedHeadSha": sent_head, "number": 7, "owner": OWNER, "repo": REPO})
+                .to_string()
+                .into_bytes();
+        rec.sent.lock().unwrap().clear();
+        assert_block(&approved(&f, &req).await, "pr_expected_head_mismatch");
+        assert_eq!(rec.names(), [PULL_PROBE], "{sent_head}");
+    }
+    assert_eq!(f.seed.count_rows("policy.execution_token").await, 0);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_case_variant_of_the_head_key_is_passed_through_and_the_right_key_is_still_injected() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    let mut req = merge_call(&f);
+    req.arguments = json!({"ExpectedHeadSha": COMMIT_B, "number": 7, "owner": OWNER, "repo": REPO})
+        .to_string()
+        .into_bytes();
+    let out = gated_merge(&f, &rec, &req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(
+        sent_arguments(&merge_sent(&rec)),
+        json!({
+            "ExpectedHeadSha": COMMIT_B,
+            "expectedHeadSha": COMMIT_A,
+            "number": 7,
+            "owner": OWNER,
+            "repo": REPO
+        })
+    );
+    f.seed.cleanup_dev().await;
+}

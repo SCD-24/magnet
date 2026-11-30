@@ -224,7 +224,7 @@ impl Call<'_> {
             HeadCheck::Go(pin) => pin,
         };
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
-        let (method, body) = self.wire(&did, ev, pin.as_ref());
+        let (method, body, sent_head) = self.wire(&did, ev, pin.as_ref());
         let wire = (method, body.as_deref());
         let minted = self.mint(&jti, now, wire, ev.redirects)?;
         let mut tx = self
@@ -250,8 +250,7 @@ impl Call<'_> {
             }
             Err(e) => return Err(store_err(&e)),
         }
-        let head = pin.map(|p| p.sha);
-        self.dispatch(&did, (&minted, wire), (&ev.decision, head))
+        self.dispatch(&did, (&minted, wire), (&ev.decision, sent_head))
             .await
     }
 
@@ -259,25 +258,24 @@ impl Call<'_> {
     /// JSON-RPC envelope; any other tool GETs for a read and POSTs its arguments otherwise. A
     /// verified `pin` is added to the envelope's arguments only: the agent's own arguments, the
     /// action hash and the approval stay as proposed, and the token's body hash covers what is sent.
+    /// The third value is the head that was put in the body, `None` when none was.
     fn wire(
         &self,
         did: &str,
         ev: &Evaluated,
         pin: Option<&HeadPin>,
-    ) -> (&'static str, Option<Vec<u8>>) {
+    ) -> (&'static str, Option<Vec<u8>>, Option<String>) {
         if let Some(tool) = ev.mcp_tool.as_deref() {
             let mut args = self.args.clone();
-            if let (Some(pin), Some(map)) = (pin, args.as_object_mut()) {
-                map.insert(pin.arg.clone(), json!(pin.sha));
-            }
-            return ("POST", Some(mcp_envelope(did, tool, &args)));
+            let sent = pin.and_then(|pin| insert_head(&mut args, pin));
+            return ("POST", Some(mcp_envelope(did, tool, &args)), sent);
         }
         let method = if ev.risk == Some(RiskClass::Read) {
             "GET"
         } else {
             "POST"
         };
-        (method, None)
+        (method, None, None)
     }
 
     /// ALLOW for an action that is not dispatched by the guard (a message, or a computer or
@@ -560,6 +558,14 @@ impl CallOutcome {
     }
 }
 
+/// Puts the verified head into the call's JSON object arguments; returns it only when it was
+/// inserted, so the record never names a head that was not sent.
+fn insert_head(args: &mut serde_json::Value, pin: &HeadPin) -> Option<String> {
+    args.as_object_mut()?
+        .insert(pin.arg.clone(), json!(pin.sha));
+    Some(pin.sha.clone())
+}
+
 /// Error class of the `tool.outcome` of a tool call blocked for `reason`.
 fn blocked_error_class(reason: &str) -> &'static str {
     if reason == REASON_CONTROL_HELD {
@@ -706,5 +712,29 @@ mod tests {
     fn client_error_name_drops_detail() {
         let e = ClientError::Unavailable("secret detail".into());
         assert_eq!(client_error_name(&e), "Unavailable");
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use super::*;
+
+    fn pin() -> HeadPin {
+        HeadPin {
+            arg: "expectedHeadSha".into(),
+            sha: "a".repeat(40),
+        }
+    }
+
+    #[test]
+    fn the_head_is_recorded_only_when_it_was_inserted() {
+        let mut object = json!({"number": 7});
+        assert_eq!(insert_head(&mut object, &pin()), Some("a".repeat(40)));
+        assert_eq!(object["expectedHeadSha"], "a".repeat(40));
+        for mut other in [json!([1]), json!("x"), json!(null), json!(7)] {
+            let before = other.clone();
+            assert_eq!(insert_head(&mut other, &pin()), None);
+            assert_eq!(other, before);
+        }
     }
 }
