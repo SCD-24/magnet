@@ -1,15 +1,18 @@
 //! The idle loop's wakes: a timer fires at its deadline by the host clock even on a frozen VM and
 //! never holds it; a program wake holds its VM and fires when the program exits or its deadline
-//! passes; an unfinished task defers a fire; a cold boot only marks program wakes, which a later
-//! scan fires as `vm_restarted` under the same deferral; a Stop or the agent leaving drops wakes
-//! without an event; a wake fires exactly once.
+//! passes; a queued or running task (or a failed lookup of it) defers a fire, and each held due
+//! wake is logged once per scan; a cold boot only marks program wakes, which a later scan fires as
+//! `vm_restarted` under the same deferral; a Stop or the agent leaving drops wakes without an
+//! event; a wake fires exactly once.
 
-use std::sync::Arc;
+use std::io;
+use std::sync::{Arc, Mutex};
 
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::machine::VmState;
 use computer_runtime::memory::MemWakes;
+use computer_runtime::programs::HoldingTask;
 use computer_runtime::wake::{FiredReason, WakeKind};
 use serde_json::json;
 use tonic::Code;
@@ -26,6 +29,12 @@ const TIMERS: IdleTimers = IdleTimers {
 /// The minutes of every wake here: long after the idle timer runs out.
 const MINUTES: i64 = 30;
 const SECS_PER_MINUTE: i64 = 60;
+const HOLDING_TASK: &str = "holding-task";
+const HELD_MESSAGE: &str = "due wake held by a task";
+/// A note no log line may carry.
+const SECRET_NOTE: &str = "secret-note-text";
+/// How far past its deadline the held wakes of the log test are first scanned.
+const OVERDUE_SECS: i64 = 7;
 
 async fn tick(e: &Env<Fixture>) -> usize {
     e.lifecycle.idle_tick(&TIMERS).await
@@ -106,17 +115,147 @@ async fn a_program_wake_times_out_at_its_deadline_and_holds_no_longer() {
     assert_eq!(state_of(&e), VmState::Paused);
 }
 
+/// Makes a task in `status` hold the agent's due wakes.
+fn hold(e: &Env<Fixture>, status: &str) {
+    let task = HoldingTask {
+        task_id: HOLDING_TASK.into(),
+        status: status.into(),
+    };
+    e.programs.set_holding_task(AGENT, Some(task));
+}
+
+/// An unfinished task awaiting approval, control or delegations holds no wake. The in-memory store
+/// cannot express statuses (that SQL is covered by `tests/pg/programs.rs`): here such a task is
+/// "unfinished, with no holding task".
 #[tokio::test]
-async fn an_unfinished_task_defers_the_fire_until_it_is_done() {
+async fn an_unfinished_agent_with_no_holding_task_gets_its_due_wake() {
     let (e, wakes) = wake_env();
     let (id, deadline) = registered(&e, None).await;
     e.programs.set_unfinished(AGENT, true);
-    advance_to(&e, deadline + 1);
+    advance_to(&e, deadline);
     tick(&e).await;
+    assert_eq!(fired(&wakes), [(id, FiredReason::Condition, deadline)]);
+}
+
+#[tokio::test]
+async fn a_queued_or_running_task_defers_the_fire_until_it_is_cleared() {
+    let (e, wakes) = wake_env();
+    let (id, deadline) = registered(&e, None).await;
+    advance_to(&e, deadline);
+    for status in ["queued", "running"] {
+        hold(&e, status);
+        tick(&e).await;
+        assert_eq!(fired(&wakes), [], "held while {status}");
+        e.f.clock.advance(1);
+    }
+    e.programs.set_holding_task(AGENT, None);
+    let now = e.f.clock.now_secs();
+    tick(&e).await;
+    tick(&e).await;
+    assert_eq!(fired(&wakes), [(id, FiredReason::Condition, now)]);
+}
+
+#[tokio::test]
+async fn a_failed_holding_task_lookup_defers_the_fire_until_it_recovers() {
+    let (e, wakes) = wake_env();
+    let (id, deadline) = registered(&e, None).await;
+    e.programs.fail_facts(true);
+    advance_to(&e, deadline);
+    let logs = Captured::default();
+    let guard = logs.capture();
+    tick(&e).await;
+    drop(guard);
     assert_eq!(fired(&wakes), []);
-    e.programs.set_unfinished(AGENT, false);
+    let warned = logs.lines_with("wake holding task unreadable");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains(" WARN "), "{warned:?}");
+    e.programs.fail_facts(false);
     tick(&e).await;
-    assert_eq!(fired(&wakes), [(id, FiredReason::Condition, deadline + 1)]);
+    tick(&e).await;
+    assert_eq!(fired(&wakes), [(id, FiredReason::Condition, deadline)]);
+}
+
+/// Collects what a test subscriber writes.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    /// Installs a subscriber for the current thread that ends with the returned guard.
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let lines = self.clone();
+        let sub = tracing_subscriber::fmt()
+            .with_writer(move || lines.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO);
+        tracing::subscriber::set_default(sub.finish())
+    }
+
+    fn lines_with(&self, part: &str) -> Vec<String> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        assert!(!text.contains(SECRET_NOTE), "{text}");
+        let matching = text.lines().filter(|l| l.contains(part));
+        matching.map(str::to_owned).collect()
+    }
+}
+
+/// Asserts `logs` holds exactly `count` held-wake lines for wake `id`, all at info and ending in
+/// exactly these fields.
+fn assert_held_lines(logs: &Captured, id: &str, overdue_secs: i64, count: usize) {
+    let want = format!(
+        "{HELD_MESSAGE} wake_id={id} agent_id={AGENT} overdue_secs={overdue_secs} \
+         holding_task_id={HOLDING_TASK} holding_task_status=running"
+    );
+    let lines = logs.lines_with(&want);
+    assert_eq!(lines.len(), count, "{want}: {:?}", logs.lines_with(""));
+    let exact = |l: &String| l.contains(" INFO ") && l.ends_with(&want);
+    assert!(lines.iter().all(exact), "{lines:?}");
+}
+
+#[tokio::test]
+async fn each_held_due_wake_is_logged_once_per_scan_without_its_note() {
+    let (e, wakes) = wake_env();
+    let args = json!({ "note": SECRET_NOTE, "timeout_minutes": MINUTES });
+    let due = [register(&e, args.clone()).await, register(&e, args).await];
+    let deadline = e.f.clock.now_secs() + MINUTES * SECS_PER_MINUTE;
+    let later = json!({ "note": SECRET_NOTE, "timeout_minutes": MINUTES + 1 });
+    register(&e, later).await;
+    hold(&e, "running");
+    advance_to(&e, deadline + OVERDUE_SECS);
+    let logs = Captured::default();
+    let _guard = logs.capture();
+    tick(&e).await;
+    for id in &due {
+        assert_held_lines(&logs, id, OVERDUE_SECS, 1);
+    }
+    assert_eq!(logs.lines_with(HELD_MESSAGE).len(), due.len());
+    tick(&e).await;
+    for id in &due {
+        assert_held_lines(&logs, id, OVERDUE_SECS, 2);
+    }
+    assert_eq!(logs.lines_with(HELD_MESSAGE).len(), 2 * due.len());
+    assert_eq!(fired(&wakes), []);
+}
+
+#[tokio::test]
+async fn a_held_wake_marked_by_a_cold_boot_is_logged_as_not_overdue() {
+    let (e, _, id, _) = program_wake().await;
+    hold(&e, "running");
+    cold_boot(&e).await;
+    let logs = Captured::default();
+    let _guard = logs.capture();
+    tick(&e).await;
+    assert_held_lines(&logs, &id, 0, 1);
 }
 
 /// Cold-boots the VM by a reset.
@@ -143,13 +282,13 @@ async fn a_cold_boot_marks_program_wakes_the_next_scan_fires_as_vm_restarted_and
 }
 
 #[tokio::test]
-async fn a_cold_boot_during_an_unfinished_task_fires_vm_restarted_only_once_it_is_done() {
+async fn a_cold_boot_during_a_holding_task_fires_vm_restarted_only_once_it_is_cleared() {
     let (e, wakes, program, _) = program_wake().await;
-    e.programs.set_unfinished(AGENT, true);
+    hold(&e, "running");
     cold_boot(&e).await;
     tick(&e).await;
     assert_eq!(fired(&wakes), [], "deferred");
-    e.programs.set_unfinished(AGENT, false);
+    e.programs.set_holding_task(AGENT, None);
     let now = e.f.clock.now_secs();
     tick(&e).await;
     tick(&e).await;

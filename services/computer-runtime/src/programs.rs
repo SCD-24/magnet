@@ -1,5 +1,5 @@
-//! Who may have background programs on which VM, and the two facts about an owner that decide
-//! their fate. The daemon runs the programs; this record exists because the runtime must keep a VM
+//! Who may have background programs on which VM, and the facts about an owner that decide their
+//! fate and that of its wakes. The daemon runs the programs; this record exists because the runtime must keep a VM
 //! awake for them and must stop them when no action token can be minted any more.
 //!
 //! A start is recorded before it reaches the daemon and stays in flight until it ends. While it is,
@@ -7,7 +7,7 @@
 //! vouch for a program that does not exist yet. A runtime that crashes mid-start never ends it, so
 //! the mark also expires on its own at `start_until`, past the last moment such a start can land.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -46,6 +46,15 @@ impl ProgramOwner {
     pub fn start_in_flight(&self, now: i64) -> bool {
         self.starts_open > 0 && self.start_until > now
     }
+}
+
+/// A queued or running task that is holding its agent's due wakes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoldingTask {
+    /// The task.
+    pub task_id: String,
+    /// Its status: `queued` or `running`.
+    pub status: String,
 }
 
 /// Persistence of [`ProgramOwner`] rows and the owner facts. A read that fails must never be
@@ -90,6 +99,13 @@ pub trait ProgramStore: Send + Sync {
     async fn should_stop(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError>;
     /// Whether `agent_id` has an unfinished task.
     async fn has_unfinished_task(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError>;
+    /// The task holding `agent_id`'s due wakes: a running one before a queued one, or `None`.
+    /// A task that awaits approval, control or delegations holds none.
+    async fn wake_holding_task(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<HoldingTask>, StoreError>;
 }
 
 #[derive(Debug, Default)]
@@ -100,6 +116,7 @@ struct MemState {
     last_epoch: i64,
     stopping: HashSet<String>,
     unfinished: HashSet<String>,
+    holding: HashMap<String, HoldingTask>,
     facts_fail: bool,
     writes_fail: bool,
     owners_fail: bool,
@@ -145,7 +162,20 @@ impl MemPrograms {
         self.set(|s| toggle(&mut s.unfinished, agent_id, unfinished));
     }
 
-    /// Makes the two owner facts fail to read, or not.
+    /// Makes `task` read as holding `agent_id`'s due wakes, or none with `None`. Separate from
+    /// [`Self::set_unfinished`].
+    pub fn set_holding_task(&self, agent_id: &str, task: Option<HoldingTask>) {
+        self.set(|s| match task {
+            Some(task) => {
+                s.holding.insert(agent_id.to_string(), task);
+            }
+            None => {
+                s.holding.remove(agent_id);
+            }
+        });
+    }
+
+    /// Makes the owner facts fail to read, or not.
     pub fn fail_facts(&self, fail: bool) {
         self.set(|s| s.facts_fail = fail);
     }
@@ -313,5 +343,17 @@ impl ProgramStore for MemPrograms {
             return Err(facts_down());
         }
         Ok(s.unfinished.contains(agent_id))
+    }
+
+    async fn wake_holding_task(
+        &self,
+        _user_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<HoldingTask>, StoreError> {
+        let s = self.state()?;
+        if s.facts_fail {
+            return Err(facts_down());
+        }
+        Ok(s.holding.get(agent_id).cloned())
     }
 }

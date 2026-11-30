@@ -1,9 +1,9 @@
-//! Program owners against Postgres: the grants of migration 0102, the two owner-fact functions,
-//! and the idle loop reading them.
+//! Program owners against Postgres: 0102's grants, 0102/0269's owner facts and the idle loop.
 
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::machine::{DeleteReason, VmState};
+use computer_runtime::pg::PgStore;
 use computer_runtime::programs::ProgramStore;
 use computer_runtime::store::VmStore;
 use sqlx::postgres::PgPool;
@@ -17,6 +17,7 @@ const UNFINISHED: &str = "SELECT computer.agent_has_unfinished_task($1::text)";
 const SHOULD_STOP_SIG: &str = "computer.agent_programs_should_stop(text)";
 const UNFINISHED_SIG: &str = "computer.agent_has_unfinished_task(text)";
 const LIST_SIG: &str = "computer.list_program_vms(text, int)";
+const HOLDING_SIG: &str = "computer.agent_wake_holding_task(text)";
 const UNFINISHED_STATUSES: [&str; 5] = [
     "queued",
     "running",
@@ -59,6 +60,12 @@ async fn ask(pool: &PgPool, sql: &'static str, user: &str, agent: &str) -> bool 
         .fetch_one(&mut *tx)
         .await
         .unwrap()
+}
+
+/// The id and status of the task holding `agent`'s due wakes for `user`.
+async fn holding(store: &PgStore, user: &str, agent: &str) -> Option<(String, String)> {
+    let held = store.wake_holding_task(user, agent).await.unwrap();
+    held.map(|t| (t.task_id, t.status))
 }
 
 async fn set_agent_status(pool: &PgPool, user: &str, agent: &str, status: &str) {
@@ -129,6 +136,7 @@ async fn computer_service_cannot_read_the_status_and_computer_owner_reads_only_t
         );
     }
     let task = "runtime.task";
+    assert!(!column_grant(&e.admin, SERVICE, task, "id").await);
     assert!(!column_grant(&e.admin, SERVICE, task, "status").await);
     assert!(!column_grant(&e.admin, SERVICE, task, "owner_agent_id").await);
     assert!(!column_grant(&e.admin, "computer_owner", task, "goal").await);
@@ -138,7 +146,7 @@ async fn computer_service_cannot_read_the_status_and_computer_owner_reads_only_t
 async fn only_computer_service_may_call_the_functions() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
-    for function in [SHOULD_STOP_SIG, UNFINISHED_SIG, LIST_SIG] {
+    for function in [SHOULD_STOP_SIG, UNFINISHED_SIG, LIST_SIG, HOLDING_SIG] {
         assert!(may_execute(&e.admin, SERVICE, function).await, "{function}");
         for role in ["public", "registry_service", "runtime_service"] {
             let role = if role == "public" {
@@ -207,7 +215,7 @@ async fn should_stop_without_a_tenant_is_an_error_and_never_a_stop() {
 }
 
 #[tokio::test]
-async fn unfinished_task_counts_exactly_the_five_statuses_of_the_callers_own_agent() {
+async fn unfinished_counts_five_statuses_and_only_queued_or_running_hold_wakes() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
@@ -217,6 +225,7 @@ async fn unfinished_task_counts_exactly_the_five_statuses_of_the_callers_own_age
     for done in ["completed", "failed", "cancelled"] {
         set_task_status(&e.admin, &user, &task, done).await;
         assert!(!ask(&e.admin, UNFINISHED, &user, &agent).await, "{done}");
+        assert_eq!(holding(&e.store, &user, &agent).await, None, "{done}");
     }
     for status in UNFINISHED_STATUSES {
         set_task_status(&e.admin, &user, &task, status).await;
@@ -225,7 +234,16 @@ async fn unfinished_task_counts_exactly_the_five_statuses_of_the_callers_own_age
             !ask(&e.admin, UNFINISHED, &other_user, &agent).await,
             "{status}"
         );
+        let holds = ["queued", "running"].contains(&status);
+        let expected = holds.then(|| (task.clone(), status.to_string()));
+        assert_eq!(holding(&e.store, &user, &agent).await, expected);
+        assert_eq!(holding(&e.store, &other_user, &agent).await, None);
     }
+    set_task_status(&e.admin, &user, &task, "queued").await; // older, yet running comes first
+    let first = add_task(&e.admin, &user, &agent, "running").await;
+    let second = add_task(&e.admin, &user, &agent, "running").await;
+    let expected = Some((first.min(second), "running".to_string()));
+    assert_eq!(holding(&e.store, &user, &agent).await, expected);
 }
 
 #[tokio::test]

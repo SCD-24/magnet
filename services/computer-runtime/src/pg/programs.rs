@@ -1,10 +1,10 @@
-//! `ProgramStore` over `computer.vm_program_owner` and the two owner-fact functions (migration
-//! 0102). Every tenant-scoped statement runs under the VM user's `app.user_id`.
+//! `ProgramStore` over `computer.vm_program_owner` and the owner-fact functions (migrations
+//! 0102 and 0269). Every tenant-scoped statement runs under the VM user's `app.user_id`.
 
 use async_trait::async_trait;
 use sqlx::Row;
 
-use crate::programs::{ProgramOwner, ProgramStore};
+use crate::programs::{HoldingTask, ProgramOwner, ProgramStore};
 use crate::store::{IdleVm, StoreError, VmRow};
 
 use super::{backend, PgStore};
@@ -21,6 +21,13 @@ fn owner_of(row: &sqlx::postgres::PgRow) -> Result<ProgramOwner, sqlx::Error> {
         stop_pending: row.try_get("stop_pending")?,
         starts_open: row.try_get("starts_open")?,
         start_until: row.try_get("start_until")?,
+    })
+}
+
+fn holding_of(row: &sqlx::postgres::PgRow) -> Result<HoldingTask, sqlx::Error> {
+    Ok(HoldingTask {
+        task_id: row.try_get("id")?,
+        status: row.try_get("status")?,
     })
 }
 
@@ -188,5 +195,25 @@ impl ProgramStore for PgStore {
     async fn has_unfinished_task(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
         self.owner_fact("agent_has_unfinished_task", user_id, agent_id)
             .await
+    }
+
+    async fn wake_holding_task(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<HoldingTask>, StoreError> {
+        let sql = "SELECT id::text AS id, status \
+                   FROM computer.agent_wake_holding_task($1::text)";
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let row = sqlx::query(sql)
+            .bind(agent_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        row.as_ref()
+            .map(holding_of)
+            .transpose()
+            .map_err(|e| backend(&e))
     }
 }

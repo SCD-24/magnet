@@ -4,10 +4,11 @@
 //! VM's state, so a timer fires on a frozen VM by the host clock. First the wakes of every user
 //! whose registering task was cancelled (a Stop) are dropped. Then, per VM, an agent that may no
 //! longer be there (archived, deleted, placed elsewhere) loses its wakes, and the rest fire unless
-//! the agent has an unfinished task, which defers them to a later scan, as a keep-awake check is
-//! deferred: a program wake a cold boot marked fires `vm_restarted`, a wake whose deadline passed
-//! fires (`condition` for a timer, `timeout` for a program wake), and a program wake whose program
-//! no longer runs fires `condition`. Programs are asked
+//! the agent has a queued or running task, which defers them to a later scan (a task awaiting
+//! approval, control or delegations defers none): a program wake a cold boot marked fires
+//! `vm_restarted`, a wake whose deadline passed fires (`condition` for a timer, `timeout` for a
+//! program wake), and a program wake whose program no longer runs fires `condition`. Each due wake
+//! a task holds is logged once per scan. Programs are asked
 //! only of a RUNNING, unclaimed VM, once per agent with program wakes there, within
 //! `WAKE_PROGRAM_CHECK_SECS`, and VMs are swept concurrently, so a slow VM never holds up the
 //! scan. Every fire is one guarded update plus its event, so a wake fires exactly once; a read or
@@ -18,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use futures_util::stream::{self, StreamExt};
 
 use crate::machine::VmState;
+use crate::programs::HoldingTask;
 use crate::store::{StoreError, VmRow};
 use crate::wake::{FiredReason, WakeKind, WakeRow};
 
@@ -27,6 +29,17 @@ use super::Lifecycle;
 const WAKE_PAGE: usize = 100;
 /// VMs swept at once.
 const WAKE_VM_CONCURRENCY: usize = 8;
+
+/// Logs each of the `due` wakes that `task` holds at `now`, with the seconds past its deadline (0
+/// for one due before it, after a cold boot). Never the note.
+fn log_held_wakes(due: &[WakeRow], task: &HoldingTask, now: i64) {
+    for row in due {
+        let overdue_secs = now.saturating_sub(row.deadline_at).max(0);
+        tracing::info!(wake_id = %row.id, agent_id = %row.agent_id, overdue_secs,
+            holding_task_id = %task.task_id, holding_task_status = %task.status,
+            "due wake held by a task");
+    }
+}
 
 impl Lifecycle {
     /// One scan's worth of wakes: drops the wakes of stopped tasks, then sweeps every VM with a
@@ -105,7 +118,7 @@ impl Lifecycle {
     }
 
     /// Sweeps `agent_id`'s pending `rows` on `vm`: drops them when the agent must leave, else
-    /// fires the due ones and those whose program ended, unless the agent is busy.
+    /// fires the due ones and those whose program ended, unless a task of the agent holds them.
     async fn sweep_agent_wakes(&self, vm: &VmRow, agent_id: &str, rows: Vec<WakeRow>) {
         if self.agent_leaves(vm, agent_id).await {
             self.cancel_agent_wakes(vm, agent_id).await;
@@ -115,7 +128,7 @@ impl Lifecycle {
         let (due, waiting): (Vec<_>, Vec<_>) =
             rows.into_iter().partition(|r| r.due_reason(now).is_some());
         let program_waiting = waiting.iter().any(|r| r.kind == WakeKind::Program);
-        if (due.is_empty() && !program_waiting) || self.agent_busy(vm, agent_id).await {
+        if (due.is_empty() && !program_waiting) || self.agent_busy(vm, agent_id, &due, now).await {
             return;
         }
         for (row, reason) in due.iter().filter_map(|r| Some((r, r.due_reason(now)?))) {
@@ -148,9 +161,9 @@ impl Lifecycle {
 
     /// The ids of `user_id`'s pending program wakes whose program no longer runs, for a
     /// registration the pending caps refused: those wakes only wait for the sweep to fire them
-    /// (it defers while their agent has an unfinished task), so they must not hold a slot. The
-    /// wakes are asked per VM and agent, concurrently, as [`Self::ended_program_wakes`] does; one
-    /// not asked (the VM is not RUNNING or claimed, the daemon is silent, a read fails) is not
+    /// (it defers while their agent has a queued or running task), so they must not hold a slot.
+    /// The wakes are asked per VM and agent, concurrently, as [`Self::ended_program_wakes`] does;
+    /// one not asked (the VM is not RUNNING or claimed, the daemon is silent, a read fails) is not
     /// released. Nothing is changed or fired here.
     pub(super) async fn exited_program_wakes(&self, user_id: &str) -> Vec<String> {
         let pending = match self.wakes.pending_wakes(user_id, None).await {
@@ -190,13 +203,21 @@ impl Lifecycle {
         })
     }
 
-    /// Whether `agent_id` has an unfinished task, which defers its wakes. Unknown counts as yes.
-    async fn agent_busy(&self, vm: &VmRow, agent_id: &str) -> bool {
-        let unfinished = self.programs.has_unfinished_task(&vm.user_id, agent_id);
-        unfinished.await.unwrap_or_else(|e| {
-            tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "wake agent unreadable");
-            true
-        })
+    /// Whether a queued or running task of `agent_id` defers its wakes, logging each of the `due`
+    /// ones it holds at `now`. Unknown counts as yes.
+    async fn agent_busy(&self, vm: &VmRow, agent_id: &str, due: &[WakeRow], now: i64) -> bool {
+        match self.programs.wake_holding_task(&vm.user_id, agent_id).await {
+            Ok(None) => false,
+            Ok(Some(task)) => {
+                log_held_wakes(due, &task, now);
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, agent_id,
+                    "wake holding task unreadable; wakes deferred");
+                true
+            }
+        }
     }
 
     /// Fires `row` for `reason` at `now`, once.

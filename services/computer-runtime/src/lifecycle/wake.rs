@@ -104,8 +104,8 @@ fn refusal(verdict: Registered, limits: &WakeLimits) -> Status {
     Status::resource_exhausted(message)
 }
 
-/// How the agent and the user see a pending wake.
-fn wake_json(row: &WakeRow) -> Value {
+/// How `list_wakes` shows a pending wake at `now`: `overdue` once its deadline passed.
+fn wake_json(row: &WakeRow, now: i64) -> Value {
     json!({
         "wake_id": row.id,
         "kind": row.kind.as_str(),
@@ -113,6 +113,7 @@ fn wake_json(row: &WakeRow) -> Value {
         "note": row.note,
         "fires_by": row.deadline_at,
         "created_at": row.created_at,
+        "overdue": row.deadline_at <= now,
     })
 }
 
@@ -294,12 +295,13 @@ impl Lifecycle {
             .unwrap_or(&req.agent_id)
     }
 
-    /// `list_wakes`: the pending wakes of the calling agent, or of the agent it names. A note is
-    /// agent-written text, so a list of another agent's wakes says so.
+    /// `list_wakes`: the pending wakes of the calling agent, or of the agent it names, overdue ones
+    /// included. A note is agent-written text, so a list of another agent's wakes says so.
     async fn list_agent_wakes(&self, req: &ActionRequest, input: &Input) -> Result<Value, Status> {
         let owner = Self::wake_owner(req, input, LIST_AGENT_ARG);
         let rows = self.list_wakes(&req.user_id, Some(owner)).await?;
-        let wakes: Vec<Value> = rows.iter().map(wake_json).collect();
+        let now = self.clock.now_secs();
+        let wakes: Vec<Value> = rows.iter().map(|row| wake_json(row, now)).collect();
         if owner == req.agent_id {
             return Ok(json!({ "wakes": wakes }));
         }

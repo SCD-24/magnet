@@ -79,6 +79,7 @@ async fn a_timer_is_registered_listed_and_cancelled_without_the_daemon() {
     let id = registered["wake_id"].as_str().unwrap().to_owned();
     assert_eq!(registered["fires_by"], json!(now + 30 * SECS_PER_MINUTE));
     assert_eq!(registered["holds_vm_awake"], json!(false));
+    assert_eq!(registered.get("overdue"), None);
     assert!(registered["message"]
         .as_str()
         .unwrap()
@@ -86,7 +87,8 @@ async fn a_timer_is_registered_listed_and_cancelled_without_the_daemon() {
 
     let listed = answer(&e, LIST, json!({})).await.unwrap();
     let expected = json!({ "wake_id": id, "kind": "timer", "program": null,
-        "note": "check the build", "fires_by": now + 1_800, "created_at": now });
+        "note": "check the build", "fires_by": now + 30 * SECS_PER_MINUTE, "created_at": now,
+        "overdue": false });
     assert_eq!(listed, json!({ "wakes": [expected] }));
 
     let cancelled = answer(&e, CANCEL, json!({ "wake_id": id })).await.unwrap();
@@ -101,6 +103,22 @@ async fn a_timer_is_registered_listed_and_cancelled_without_the_daemon() {
     assert_refused(&again, Code::NotFound, "wake_not_found");
     assert!(e.desktops.inputs().is_empty(), "nothing reached the daemon");
     assert_eq!(wakes.events(), [], "a cancel appends no event");
+}
+
+#[tokio::test]
+async fn a_listed_wake_is_overdue_from_its_deadline_on() {
+    let (e, _) = wake_env();
+    let args = json!({ "note": "n", "timeout_minutes": 1 });
+    let id = register(&e, args).await;
+    for (step, overdue) in [(SECS_PER_MINUTE - 1, false), (1, true), (1, true)] {
+        e.f.clock.advance(step);
+        let listed = answer(&e, LIST, json!({})).await.unwrap();
+        let wake = &listed["wakes"][0];
+        assert_eq!(
+            (&wake["wake_id"], &wake["overdue"]),
+            (&json!(id), &json!(overdue))
+        );
+    }
 }
 
 #[tokio::test]

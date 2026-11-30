@@ -11,7 +11,7 @@ import { stoppable } from './stopState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
-import { PendingWakes } from './PendingWakes';
+import { PendingWakes, useWakeSignals } from './PendingWakes';
 import { PlanThreadStrip } from './PlanThreadStrip';
 import { SecretRequests } from './SecretRequestCard';
 import { SubAgentSignals } from './TaskSubAgents';
@@ -180,18 +180,25 @@ function OfferCard({ conversation, chat }: OfferCardProps) {
   );
 }
 
+interface WakesLineProps extends OfferCardProps {
+  /** Grows when the stream reports a fired wake or a started task of the agent. */
+  signals: number;
+}
+
 /**
  * The agent's pending wakes, when the computer API is there. Read again whenever the chat's working
- * flag flips: the turn that registered a wake ended, or the woken task started.
+ * flag flips (the turn that registered a wake ended, or the woken task started) and on each wake
+ * signal of the stream.
  */
-function WakesLine({ conversation, chat }: OfferCardProps) {
+function WakesLine({ conversation, chat, signals }: WakesLineProps) {
   const { computer, agent, onUnauthorized } = conversation;
   if (!computer) return null;
   return (
     <PendingWakes
       api={computer.api}
       agentId={agent.id}
-      refreshKey={chat.state.working}
+      agentHandle={formatHandle(agent.handle)}
+      refreshKey={`${chat.state.working}:${signals}`}
       onUnauthorized={onUnauthorized}
     />
   );
@@ -212,12 +219,16 @@ function PlanStrip({ conversation, chat }: OfferCardProps) {
 }
 
 /** The offer and secret cards (if any), pending wakes, the working status and the composer. */
-function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
+function renderFooter(
+  props: ConversationProps,
+  { chat, signals }: ReturnType<typeof useWatchedChat>,
+  draft: ComposerDraft | undefined,
+) {
   return (
     <>
       <PlanStrip conversation={props} chat={chat} />
       <OfferCard conversation={props} chat={chat} />
-      <WakesLine conversation={props} chat={chat} />
+      <WakesLine conversation={props} chat={chat} signals={signals} />
       <SecretRequests
         api={props.api}
         agents={props.agents}
@@ -233,6 +244,13 @@ function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft
   );
 }
 
+/** The chat, with its stream also watched for changes to the agent's pending wakes. */
+function useWatchedChat(props: ConversationProps) {
+  const { stream, signals } = useWakeSignals(props.stream, props.agent.id);
+  const chat = useChat(chatDeps({ ...props, stream }));
+  return { chat, signals };
+}
+
 /**
  * One agent's thread and composer.
  * @param props - agent, backend, stream and focus targets.
@@ -240,7 +258,7 @@ function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft
  */
 export function Conversation(props: ConversationProps) {
   const { agent, agents, focus, reopen } = props;
-  const chat = useChat(chatDeps(props));
+  const { chat, signals } = useWatchedChat(props);
   useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
   const { draft, pick } = useDraft();
   const handle = formatHandle(agent.handle);
@@ -259,7 +277,7 @@ export function Conversation(props: ConversationProps) {
           greeting={agent.id === props.greetAgentId}
         />
       </SubAgentSignals>
-      {renderFooter(props, chat, draft)}
+      {renderFooter(props, { chat, signals }, draft)}
     </section>
   );
 }

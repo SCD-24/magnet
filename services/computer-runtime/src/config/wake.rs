@@ -81,7 +81,7 @@ pub const RAW_PENDING_CEILING_FACTOR: i64 = 2;
 impl WakeLimits {
     /// Most pending wakes one agent may hold, those of exited programs included: a registration
     /// the agent cap refuses leaves such wakes out of the count (they wait for the sweep, which
-    /// defers while the agent's task is unfinished), and without this bound one task could
+    /// defers while the agent has a queued or running task), and without this bound one task could
     /// start and exit program after program and pile up wakes without limit (up to the daily cap).
     #[must_use]
     pub const fn agent_pending_ceiling(&self) -> i64 {

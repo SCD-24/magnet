@@ -1,9 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { ApiError } from '../api';
-import type { ComputerApi, PendingWake } from '../computerApi';
+import { ApiError, type Agent, type Api } from '../api';
+import type { ComputerAccess, ComputerApi, PendingWake } from '../computerApi';
+import type { StreamHandlers } from '../stream';
+import { Conversation } from './Conversation';
 import { PendingWakes } from './PendingWakes';
 
 const DEADLINE = Date.UTC(2026, 0, 1, 15, 40) / 1000;
+const MINUTE_MS = 60_000;
+/** Two and a half minutes before the deadline. */
+const BEFORE_DEADLINE = DEADLINE * 1000 - 2.5 * MINUTE_MS;
 const deadlineLabel = new Date(DEADLINE * 1000).toLocaleTimeString(undefined, {
   hour: 'numeric',
   minute: '2-digit',
@@ -20,17 +25,45 @@ const PROGRAM: PendingWake = {
 };
 const TIMER: PendingWake = { ...PROGRAM, id: 'w2', kind: 'timer', program_name: '', note: '' };
 
+let visibility: DocumentVisibilityState = 'visible';
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: BEFORE_DEADLINE });
+  visibility = 'visible';
+  jest.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const flush = () => act(async () => undefined);
+const advance = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+const show = (state: DocumentVisibilityState) =>
+  act(async () => {
+    visibility = state;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+const focusWindow = () =>
+  act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+
 function setup(first: PendingWake[]) {
   let next = first;
   const listWakes = jest.fn(async () => next);
   const cancelWake = jest.fn(async () => undefined);
   const api = { listWakes, cancelWake } as unknown as ComputerApi;
-  const props = { api, agentId: 'a1', onUnauthorized: jest.fn() };
+  const props = { api, agentId: 'a1', agentHandle: '@atlas', onUnauthorized: jest.fn() };
   const view = render(<PendingWakes {...props} refreshKey={false} />);
   return {
     listWakes,
     cancelWake,
     props,
+    unmount: view.unmount,
     serve: (value: PendingWake[]) => {
       next = value;
     },
@@ -92,4 +125,126 @@ it('signs out on a 401', async () => {
   render(<PendingWakes {...props} refreshKey />);
   await act(async () => undefined);
   expect(props.onUnauthorized).toHaveBeenCalled();
+});
+
+const OVERDUE = `Due since ${deadlineLabel} · starting when @atlas finishes current work`;
+
+it('shows an overdue timer wake as a notice, with a truthful Cancel name', async () => {
+  jest.setSystemTime(DEADLINE * 1000);
+  setup([TIMER]);
+  await flush();
+  const line = screen.getByText(OVERDUE).parentElement;
+  expect(line).toHaveClass('status-snapshot');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(
+    screen.getByRole('button', { name: `Cancel overdue wake due since ${deadlineLabel}` }),
+  ).toBeInTheDocument();
+});
+
+it('shows an overdue program wake as still running, the note cut short', async () => {
+  jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
+  setup([{ ...PROGRAM, note: 'n'.repeat(100) }]);
+  await flush();
+  expect(screen.getByText(`make still running; due since ${deadlineLabel}`)).toBeInTheDocument();
+  expect(screen.getByText(`${'n'.repeat(79)}…`, { exact: false })).toBeInTheDocument();
+});
+
+it('turns a line overdue as time passes, without reading again', async () => {
+  const { listWakes } = setup([TIMER]);
+  await flush();
+  await show('hidden');
+  await advance(2 * MINUTE_MS);
+  expect(screen.getByText(`Waiting until ${deadlineLabel}`)).toBeInTheDocument();
+  await advance(MINUTE_MS);
+  expect(screen.getByText(OVERDUE)).toBeInTheDocument();
+  expect(listWakes).toHaveBeenCalledTimes(1);
+});
+
+it('reads again every minute, on window focus and on becoming visible', async () => {
+  const { listWakes } = setup([TIMER]);
+  await flush();
+  await advance(MINUTE_MS);
+  expect(listWakes).toHaveBeenCalledTimes(2);
+  await focusWindow();
+  expect(listWakes).toHaveBeenCalledTimes(3);
+  await show('visible');
+  expect(listWakes).toHaveBeenCalledTimes(4);
+});
+
+it('does not read while hidden, and reads on return', async () => {
+  const { listWakes, rerender } = setup([TIMER]);
+  await flush();
+  await show('hidden');
+  await advance(2 * MINUTE_MS);
+  await focusWindow();
+  rerender(true);
+  await flush();
+  expect(listWakes).toHaveBeenCalledTimes(1);
+  await show('visible');
+  expect(listWakes).toHaveBeenCalledTimes(2);
+});
+
+it('leaves no timer or listener behind after unmount', async () => {
+  const { listWakes, unmount } = setup([TIMER]);
+  await flush();
+  unmount();
+  expect(jest.getTimerCount()).toBe(0);
+  await focusWindow();
+  await show('visible');
+  expect(listWakes).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the newer answer when an earlier read answers late', async () => {
+  const { listWakes } = setup([]);
+  await flush();
+  let answerSlow: (wakes: PendingWake[]) => void = () => undefined;
+  listWakes.mockImplementationOnce(() => new Promise((resolve) => (answerSlow = resolve)));
+  await focusWindow();
+  await focusWindow();
+  await act(async () => answerSlow([TIMER]));
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+const AGENT: Agent = { id: 'a1', handle: 'atlas', status: 'active' };
+
+/** A conversation with the computer API, its stream handlers captured. */
+function converse() {
+  const handlers: { current?: StreamHandlers } = {};
+  const listWakes = jest.fn(async () => [TIMER]);
+  const api = {
+    listAgentThreads: jest.fn(async () => ({ threads: [] })),
+    listApprovals: jest.fn(async () => ({ approvals: [], nextAfter: null })),
+  } as unknown as Api;
+  const computer = {
+    api: { listWakes, listPackages: jest.fn(async () => ({ offer: null, packages: [] })) },
+  } as unknown as ComputerAccess;
+  render(
+    <Conversation
+      {...{ agent: AGENT, agents: [AGENT], api, computer }}
+      stream={(h: StreamHandlers) => {
+        handlers.current = h;
+        return () => undefined;
+      }}
+      newId={() => 'NEW'}
+      stepUp={jest.fn()}
+      onUnauthorized={jest.fn()}
+      onOpenAgentChat={jest.fn()}
+    />,
+  );
+  const emit = (type: string, payload: Record<string, unknown>) =>
+    act(async () => handlers.current?.onEvent({ id: `E-${type}`, type, payload }));
+  return { listWakes, emit };
+}
+
+it.each([
+  ['computer.wake_fired', { agentId: 'a1' }, { agentId: 'a2' }],
+  ['task.created', { ownerAgentId: 'a1' }, { ownerAgentId: 'a2' }],
+])('reads again on %s of this agent only, from any thread', async (type, own, other) => {
+  const { listWakes, emit } = converse();
+  await flush();
+  const before = listWakes.mock.calls.length;
+  await emit(type, { ...other, taskId: 'T1', threadId: 'ELSEWHERE' });
+  expect(listWakes).toHaveBeenCalledTimes(before);
+  await emit(type, { ...own, taskId: 'T2', threadId: 'ELSEWHERE' });
+  expect(listWakes).toHaveBeenCalledTimes(before + 1);
 });

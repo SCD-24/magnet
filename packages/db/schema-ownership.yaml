@@ -118,6 +118,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: "Whether an agent's programs should stop; computer_service gets this one answer and no read of the status (0102)."
+      'computer.agent_wake_holding_task(text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: "Which queued or running task holds an agent's due wakes; computer_service gets that one task's id and status and no read of tasks (0269)."
       'computer.image_version_counts()':
         owner: computer_owner
         execute: [computer_owner, computer_service]
