@@ -24,6 +24,8 @@ export interface DestinationRow {
   ui: CardUi;
   /** Agent handle including the leading @. */
   handle: string;
+  /** What to show for the destination instead of `action.destination`, e.g. `@bob` for `agent:<id>`. */
+  destination?: string;
 }
 
 /** Props of DestinationCard. */
@@ -48,7 +50,15 @@ function cardTitle(rows: DestinationRow[]): string {
 }
 
 /** The one-line summary: an egress card with a port names the host and port; others name the tool. */
-function RowSummary({ approval, handle }: { approval: Approval; handle: string }) {
+function RowSummary({
+  approval,
+  handle,
+  destination,
+}: {
+  approval: Approval;
+  handle: string;
+  destination?: string | undefined;
+}) {
   const { action } = approval;
   const egress = egressTarget(action.destination);
   if (egress && egress.port !== null) {
@@ -60,13 +70,13 @@ function RowSummary({ approval, handle }: { approval: Approval; handle: string }
   }
   return (
     <>
-      {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
+      {handle} wants to run <strong>{action.toolRef}</strong> on {destination ?? action.destination}
     </>
   );
 }
 
 function RowItem({ row, now }: { row: DestinationRow; now: number }) {
-  const { approval, ui, handle } = row;
+  const { approval, ui, handle, destination } = row;
   const { action } = approval;
   return (
     <li
@@ -76,7 +86,7 @@ function RowItem({ row, now }: { row: DestinationRow; now: number }) {
       className="approval-request"
     >
       <p id={summaryDomId(approval.id)} className="approval-row">
-        <RowSummary approval={approval} handle={handle} />
+        <RowSummary approval={approval} handle={handle} destination={destination} />
       </p>
       <OriginLine origin={approval.origin} now={now} sayUnknown />
       <Arguments args={action.arguments} />

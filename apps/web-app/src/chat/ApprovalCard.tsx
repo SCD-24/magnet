@@ -54,6 +54,8 @@ export interface ApprovalCardProps {
   ui: CardUi;
   /** Agent handle including the leading @. */
   handle: string;
+  /** What to show for the destination instead of `action.destination`, e.g. `@bob` for `agent:<id>`. */
+  destination?: string;
   onDecide: Decide;
   onVerify: () => void;
   /** Removes the card; offered only when it stays because its always-allow rule failed to save. */
@@ -274,16 +276,18 @@ interface DetailsProps {
   summaryId: string;
   approval: Approval;
   handle: string;
+  destination?: string | undefined;
   now: number;
 }
 
-function Details({ approval, handle, now, summaryId }: DetailsProps) {
+function Details({ approval, handle, destination, now, summaryId }: DetailsProps) {
   const { action } = approval;
   const { status } = useGate();
   return (
     <>
       <p id={summaryId} className="approval-row">
-        {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
+        {handle} wants to run <strong>{action.toolRef}</strong> on{' '}
+        {destination ?? action.destination}
       </p>
       {approval.sub_agent && (
         <p className="approval-row approval-sub-agent">
@@ -331,6 +335,7 @@ function CardBody({
   approval,
   ui,
   handle,
+  destination,
   onDecide,
   onVerify,
   onDismiss,
@@ -344,7 +349,7 @@ function CardBody({
       <h3 id={titleId} className="approval-title">
         {titleText(ui)}
       </h3>
-      <Details approval={approval} handle={handle} now={now} summaryId={summaryId} />
+      <Details {...{ approval, handle, destination, now, summaryId }} />
       <StatusRow ui={ui} onDismiss={onDismiss} />
       <Actions {...{ approval, ui, handle, onDecide, onVerify }} {...labels} />
     </>
