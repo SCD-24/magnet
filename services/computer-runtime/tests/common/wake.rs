@@ -82,6 +82,7 @@ pub async fn behaves_as_a_wake_store(
     fires_once(store, vm, &a_program, &a_timer).await;
     marks_program_wakes_on_a_restart(store, vm, (a, b), task).await;
     releases_wakes_of_exited_programs(store, vm, a, task).await;
+    caps_the_raw_pending_count_of_released_wakes(store, vm, (a, b), task).await;
 }
 
 /// `a`'s `a_timer` is cancelled by `a` only, once.
@@ -239,5 +240,72 @@ async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a:
     assert_eq!(stored.await.unwrap(), Registered::Stored);
     let dropped = store.cancel_agent_wakes(&vm.user_id, &vm.id, a, NOW);
     assert_eq!(dropped.await.unwrap(), 4);
+    assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
+}
+
+/// `a` starts and exits programs, one batch of wakes per program (the sequence A, B, C): each
+/// batch fills the pending cap, the program exits, and the next registration releases the batch.
+/// The raw pending count, released wakes included, stops at twice the agent cap (4); then `b`
+/// reaches twice the user cap (6) the same way. Ends by dropping the wakes of `a` and `b`.
+async fn caps_the_raw_pending_count_of_released_wakes(
+    store: &dyn WakeStore,
+    vm: &VmRow,
+    (a, b): (&str, &str),
+    task: &str,
+) {
+    // The daily cap is lifted: the pending ceilings are under test.
+    let limits = WakeLimits {
+        agent_daily: 1_000,
+        ..LIMITS
+    };
+    let (agent_ceiling, user_ceiling) = (
+        limits.agent_pending_ceiling(),
+        limits.user_pending_ceiling(),
+    );
+    assert_eq!((agent_ceiling, user_ceiling), (4, 6));
+    let at = CREATED + 50 * LIMITS.window_secs;
+    let program = |agent: &str| WakeRow {
+        created_at: at,
+        ..wake(vm, agent, task, true, at + 900)
+    };
+    let mut held: Vec<String> = Vec::new();
+    for agent in [a, b] {
+        let mut stored_here = 0;
+        // Program after program: every registration names all the wakes held so far as released.
+        for _ in 0..=agent_ceiling {
+            let row = program(agent);
+            let verdict = store.register_wake_releasing(&row, &limits, &held).await;
+            match verdict.unwrap() {
+                Registered::Stored => {
+                    stored_here += 1;
+                    held.push(row.id);
+                }
+                refused => {
+                    let user_full = agent == b && stored_here == user_ceiling - agent_ceiling;
+                    let expected = if user_full {
+                        Registered::UserPendingFull
+                    } else {
+                        Registered::AgentPendingFull
+                    };
+                    assert_eq!(refused, expected, "{agent} after {stored_here} wakes");
+                    break;
+                }
+            }
+        }
+        let expected = if agent == a {
+            agent_ceiling
+        } else {
+            user_ceiling - agent_ceiling
+        };
+        assert_eq!(stored_here, expected, "wakes `{agent}` could hold");
+    }
+    let pending = store.vm_pending_wakes(vm).await.unwrap();
+    assert_eq!(i64::try_from(pending.len()).unwrap(), user_ceiling);
+    for agent in [a, b] {
+        store
+            .cancel_agent_wakes(&vm.user_id, &vm.id, agent, NOW)
+            .await
+            .unwrap();
+    }
     assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
 }

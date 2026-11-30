@@ -203,6 +203,40 @@ async fn a_program_that_cannot_be_asked_about_frees_nothing() {
 }
 
 #[tokio::test]
+async fn cycling_programs_cannot_hold_more_than_twice_the_agent_cap() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let cap = usize::try_from(WakeLimits::default().agent_pending).unwrap();
+    let mut stored = 0;
+    // Programs A, B, C, ...: register up to the cap, let the program exit, start the next one.
+    for n in 0..4 {
+        let name = format!("program-{n}");
+        e.desktops.run_program(&vm.id, AGENT, &name);
+        loop {
+            match answer(&e, WAKE_WHEN, json!({ "note": "n", "program": name })).await {
+                Ok(_) => stored += 1,
+                Err(refused) => {
+                    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+                    break;
+                }
+            }
+        }
+        e.desktops.exit_programs(AGENT);
+    }
+    assert_eq!(
+        stored,
+        2 * cap,
+        "released wakes still count toward twice the cap"
+    );
+    assert_eq!(wakes.wakes().len(), 2 * cap);
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert!(refused.message().contains("per-agent cap"), "{refused:?}");
+}
+
+#[tokio::test]
 async fn an_exited_program_of_another_agent_frees_a_slot_of_the_user_cap() {
     let (e, wakes) = wake_env();
     start_web(&e).await;

@@ -152,15 +152,25 @@ fn refusal(
     let agent = |w: &&&Stored| w.row.agent_id == row.agent_id;
     let counts = |w: &&&Stored| w.ended.is_none() && !released.contains(&w.row.id);
     let pending_agent = mine.iter().filter(counts).filter(agent);
+    let raw_agent = mine
+        .iter()
+        .filter(|w| w.ended.is_none())
+        .filter(agent)
+        .count();
+    let raw_user = mine.iter().filter(|w| w.ended.is_none()).count();
     let since = row.created_at - limits.window_secs;
     let recent = mine
         .iter()
         .filter(agent)
         .filter(|w| w.row.created_at > since);
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
-    if count(pending_agent.count()) >= limits.agent_pending {
+    let agent_full = count(pending_agent.count()) >= limits.agent_pending
+        || count(raw_agent) >= limits.agent_pending_ceiling();
+    let user_full = count(mine.iter().filter(counts).count()) >= limits.user_pending
+        || count(raw_user) >= limits.user_pending_ceiling();
+    if agent_full {
         Registered::AgentPendingFull
-    } else if count(mine.iter().filter(counts).count()) >= limits.user_pending {
+    } else if user_full {
         Registered::UserPendingFull
     } else if count(recent.count()) >= limits.agent_daily {
         Registered::AgentDailyFull
