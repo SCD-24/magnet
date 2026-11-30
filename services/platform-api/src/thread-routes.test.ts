@@ -77,7 +77,7 @@ function answer(sql: string, p: unknown[]): Row[] {
     return db.members.has(`${p[0]}:${p[1]}`) ? [{}] : [];
   if (sql.startsWith('SELECT thread_id')) return rowsOf(db.states.get(String(p[0])));
   if (sql.startsWith('UPDATE runtime.thread_state')) return rowsOf(update(p));
-  if (sql.includes('ON CONFLICT (thread_id) DO NOTHING')) return rowsOf(insert(p));
+  if (sql.includes('ON CONFLICT (user_id, thread_id) DO NOTHING')) return rowsOf(insert(p));
   if (sql.includes('date_trunc')) {
     const at = db.messages.get(String(p[1]));
     return at === undefined ? [] : [{ cutoff: at }];

@@ -14,7 +14,7 @@ const SELECT_SQL = `SELECT ${COLUMNS} FROM runtime.thread_state WHERE thread_id 
 const INSERT_SQL = `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, title, archived_at,
     goal)
   VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END, $6)
-  ON CONFLICT (thread_id) DO NOTHING RETURNING ${COLUMNS}`;
+  ON CONFLICT (user_id, thread_id) DO NOTHING RETURNING ${COLUMNS}`;
 /** Change the named fields of the row at version $3; nothing when the version moved on. */
 const UPDATE_SQL = `UPDATE runtime.thread_state SET
     title = CASE WHEN $4::boolean THEN $5 ELSE title END,

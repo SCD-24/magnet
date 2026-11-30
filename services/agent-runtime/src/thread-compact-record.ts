@@ -58,7 +58,7 @@ const SELECT_RUNNING = `SELECT EXISTS (
 const UPSERT_SUMMARY = `INSERT INTO runtime.thread_state AS s
     (thread_id, user_id, agent_id, summary, summary_until)
   VALUES ($1, $2, $3, $4, $5)
-  ON CONFLICT (thread_id) DO UPDATE SET summary = EXCLUDED.summary,
+  ON CONFLICT (user_id, thread_id) DO UPDATE SET summary = EXCLUDED.summary,
     summary_until = EXCLUDED.summary_until, version = s.version + 1, updated_at = now()
   WHERE s.user_id = EXCLUDED.user_id
     AND (s.summary_until IS NULL OR s.summary_until < EXCLUDED.summary_until)

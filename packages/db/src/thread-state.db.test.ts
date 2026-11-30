@@ -144,6 +144,28 @@ describe.skipIf(!dbUrl)('runtime.thread_state (0273, integration)', () => {
     },
   );
 
+  it("keys a row by user and thread, so another user's row for the id blocks nobody (0283)", async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      // User B holds a row for threadA's id (a squatter); user A still creates and owns theirs.
+      await asTenant(c, B);
+      await c.query(STATE_SQL, [threadA, B, agentB]);
+      await asTenant(c, A);
+      const insert = `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, title)
+        VALUES ($1, $2, $3, 'mine') ON CONFLICT (user_id, thread_id) DO NOTHING RETURNING title`;
+      await c.query(`DELETE FROM runtime.thread_state WHERE thread_id = $1`, [threadA]);
+      const mine = await c.query<{ title: string }>(insert, [threadA, A, agentA]);
+      expect(mine.rows).toEqual([{ title: 'mine' }]);
+      // B's row for the same id survived A's delete and insert (A's delete only saw A's rows).
+      await asTenant(c, B);
+      expect(await count(c, threadA)).toBe(1);
+      await asTenant(c, A);
+      // The same user and thread still conflict.
+      const again = await c.query(insert, [threadA, A, agentA]);
+      expect(again.rowCount).toBe(0);
+    });
+  });
+
   it('lets each writer update only its own columns', async () => {
     await inTx(async (c) => {
       await seed(c);
