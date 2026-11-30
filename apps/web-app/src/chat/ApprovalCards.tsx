@@ -9,6 +9,23 @@ function handleOf(agentId: string, agents: Agent[]): string {
   return agent ? formatHandle(agent.handle) : 'the agent';
 }
 
+const AGENT_DESTINATION_PREFIX = 'agent:';
+
+/**
+ * The destination of an agent-to-agent approval as the receiving agent's @handle. Any other
+ * destination, and an agent the user's list does not hold, is left as the server wrote it (React
+ * escapes it), so the card never shows less than before.
+ * @param destination - the action destination.
+ * @param agents - the user's agents.
+ * @returns the label to show, or undefined to show the destination itself.
+ */
+export function destinationLabel(destination: string, agents: Agent[]): string | undefined {
+  if (!destination.startsWith(AGENT_DESTINATION_PREFIX)) return undefined;
+  const id = destination.slice(AGENT_DESTINATION_PREFIX.length);
+  const agent = agents.find((candidate) => candidate.id === id);
+  return agent === undefined || agent.handle === '' ? undefined : formatHandle(agent.handle);
+}
+
 /**
  * The pending approval cards of a thread: marked approvals of one run share a card.
  * @param props - the approvals controller and the agents, for handles.
@@ -40,6 +57,7 @@ function ApprovalCardOf({ approval, approvals, agents }: CardOfProps & { approva
       approval={approval}
       ui={approvals.state.ui[approval.id] ?? IDLE}
       handle={handleOf(approval.agentId, agents)}
+      destination={destinationLabel(approval.action.destination, agents)}
       onDecide={(approve, always, answer) =>
         answer
           ? approvals.decide(approval, approve, always, undefined, answer)
@@ -56,6 +74,7 @@ function DestinationGroup({ group, approvals, agents }: CardOfProps & { group: A
     approval,
     ui: approvals.state.ui[approval.id] ?? IDLE,
     handle: handleOf(approval.agentId, agents),
+    destination: destinationLabel(approval.action.destination, agents),
   }));
   return (
     <DestinationCard
