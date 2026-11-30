@@ -19,7 +19,7 @@ vi.mock('@magnet/db', () => ({
 }));
 
 import type { GuardClient } from '../guard/client.js';
-import { recordToolOutcome, recordToolStarted } from './tool-outcome.js';
+import { recordToolOutcome, recordToolStarted, startOrStop } from './tool-outcome.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
@@ -114,10 +114,22 @@ function insertedEvents(): { type: unknown; payload: Record<string, unknown> }[]
     });
 }
 
+/** The serialized and parsed tool.started payload a call of `toolRef` inserts as it starts. */
+async function startedRow(toolRef: string, input: unknown) {
+  mocks.query.mockResolvedValue({ rows: [] });
+  const [, action = ''] = toolRef.split(':');
+  const a = { tool: { toolRef, action }, call: { ...call, input }, requestId: GUARD_REQUEST_ID };
+  await startOrStop(ctx, a, false);
+  const [, params] = mocks.query.mock.calls.at(-1) as [string, unknown[]];
+  const json = params[4] as string;
+  const payload = toolStartedPayloadSchema.parse(JSON.parse(json));
+  return { json, payload };
+}
+
 describe('recordToolStarted', () => {
-  it('inserts a tool.started row with the request id and no input values', async () => {
+  it('inserts a tool.started row with the request id and no target for an unknown tool', async () => {
     mocks.query.mockResolvedValue({ rows: [] });
-    await recordToolStarted(ctx, tool, GUARD_REQUEST_ID);
+    await recordToolStarted(ctx, tool, GUARD_REQUEST_ID, SECRET_INPUT);
     const [, params] = mocks.query.mock.calls[0] as [string, unknown[]];
     expect(params[3]).toBe(EVENT_TYPES.toolStarted);
     expect(params.slice(5)).toEqual([ULID_B, 'agent-worker', 'untrusted']);
@@ -131,11 +143,51 @@ describe('recordToolStarted', () => {
 
   it('swallows a pool failure and logs a warn', async () => {
     mocks.query.mockRejectedValue(new Error('insert failed'));
-    await expect(recordToolStarted(ctx, tool, GUARD_REQUEST_ID)).resolves.toBeUndefined();
+    const run = recordToolStarted(ctx, tool, GUARD_REQUEST_ID, SECRET_INPUT);
+    await expect(run).resolves.toBeUndefined();
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ error: 'Error', toolRef: 'files@1' }),
       'tool_started.record_failed',
     );
+  });
+
+  it.each([
+    [
+      'files@1:write',
+      { path: '/w/a.txt', content: 'LEAK-content' },
+      { kind: 'path', value: '/w/a.txt' },
+    ],
+    [
+      'files@1:edit',
+      { path: '/w/a.txt', old_string: 'LEAK-old', new_string: 'LEAK-new' },
+      { kind: 'path', value: '/w/a.txt' },
+    ],
+    ['computer@1:type', { text: 'LEAK-typed' }, { kind: 'text_length', value: '10 characters' }],
+    [
+      'web_fetch@1:fetch',
+      { url: 'https://LEAK-user:LEAK-pass@example.com/p?q=LEAK-query#LEAK-fragment' },
+      { kind: 'url', value: 'https://example.com/p' },
+    ],
+    [
+      'computer@1:exec',
+      { command: 'API_TOKEN=LEAK-fake-secret make deploy' },
+      { kind: 'command', value: 'API_TOKEN=***' },
+    ],
+  ])('records only the target of %s', async (toolRef, input, target) => {
+    const { json, payload } = await startedRow(toolRef, input);
+    expect(payload.target).toEqual(target);
+    expect(json).not.toContain('LEAK');
+  });
+
+  it('omits the target key for an unknown tool', async () => {
+    const { json, payload } = await startedRow('mail@1:send', { path: 'LEAK-path' });
+    expect(payload).not.toHaveProperty('target');
+    expect(json).not.toContain('LEAK');
+  });
+
+  it('replaces NUL and lone surrogates, which jsonb rejects, and keeps whole pairs', async () => {
+    const { payload } = await startedRow('files@1:read', { path: 'a\0b\uD800c\uDC00d\u{1F600}' });
+    expect(payload.target?.value).toBe('a\uFFFDb\uFFFDc\uFFFDd\u{1F600}');
   });
 });
 

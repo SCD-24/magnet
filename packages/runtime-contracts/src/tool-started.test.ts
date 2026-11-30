@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES, INTERNAL_EVENT_TYPES } from './index.js';
-import { toolStartedPayloadSchema } from './tool-started.js';
+import { TOOL_TARGET_VALUE_MAX_LENGTH, toolStartedPayloadSchema } from './tool-started.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -33,6 +33,25 @@ describe('tool started contract', () => {
       'taskId',
       'toolRef',
     ]);
+  });
+
+  it('keeps an optional target and strips extra keys inside it', () => {
+    const target = { kind: 'path', value: '/home/a/notes.md' };
+    expect(toolStartedPayloadSchema.parse({ ...payload, target }).target).toEqual(target);
+    const parsed = toolStartedPayloadSchema.parse({ ...payload, target: { ...target, raw: 'x' } });
+    expect(parsed.target).toEqual(target);
+  });
+
+  it('rejects a target with an unknown kind or a value over the length bound', () => {
+    const kind = { kind: 'file', value: 'a' };
+    expect(toolStartedPayloadSchema.safeParse({ ...payload, target: kind }).success).toBe(false);
+    const tooLong = { kind: 'path', value: 'a'.repeat(TOOL_TARGET_VALUE_MAX_LENGTH + 1) };
+    expect(toolStartedPayloadSchema.safeParse({ ...payload, target: tooLong }).success).toBe(false);
+  });
+
+  it('accepts a 1000-char path target, so a long valid path does not drop the event', () => {
+    const target = { kind: 'path', value: 'a'.repeat(1000) };
+    expect(toolStartedPayloadSchema.safeParse({ ...payload, target }).success).toBe(true);
   });
 
   it('registers tool.started as an internal event type', () => {

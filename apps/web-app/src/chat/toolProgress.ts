@@ -1,4 +1,4 @@
-import { isControlHeldOutcome } from '@magnet/runtime-contracts';
+import { isControlHeldOutcome, type ToolTarget } from '@magnet/runtime-contracts';
 import type { ApiEvent } from '../api';
 import type { ChatState, ToolProgressItem, ToolState } from './chatTypes';
 import { touchTask } from './taskClocks';
@@ -18,11 +18,51 @@ function str(payload: Payload, key: string): string {
 /** Noun labels ('<label> — <state>') by tool name, then action ('' is the tool's fallback). */
 const LABELS: Record<string, Record<string, string>> = {
   shell: { '': 'Command' },
-  computer: { screenshot: 'Screenshot', '': 'Computer action' },
+  computer: {
+    screenshot: 'Screenshot',
+    exec: 'Command',
+    exec_root: 'Command',
+    start_program: 'Command',
+    run_job: 'Command',
+    read_page: 'Web page',
+    '': 'Computer action',
+  },
+  web_fetch: { '': 'Web page fetch' },
+  web_search: { '': 'Web search' },
+  resolve_link: { '': 'Link lookup' },
   files: { write: 'File edit', edit: 'File edit', create: 'File edit', '': 'File read' },
-  browser: { '': 'Web browsing' },
   http: { '': 'Web page fetch' },
 };
+
+/** Kinds a tool.started target may carry (the contract's ToolTarget kinds). */
+const TARGET_KINDS = new Set<string>([
+  'path',
+  'url',
+  'command',
+  'point',
+  'keys',
+  'text_length',
+  'query',
+  'scroll',
+]);
+
+function isTargetKind(kind: unknown): kind is ToolTarget['kind'] {
+  return typeof kind === 'string' && TARGET_KINDS.has(kind);
+}
+
+/**
+ * The target a tool.started payload carries, when it is well formed: an object with a known kind
+ * and a non-empty string value. Anything else reads as no target; this never throws.
+ * @param payload - the tool.started payload.
+ * @returns the target, or undefined.
+ */
+function targetOf(payload: Payload): ToolTarget | undefined {
+  const target = payload['target'];
+  if (typeof target !== 'object' || target === null) return undefined;
+  const { kind, value } = target as Payload;
+  if (!isTargetKind(kind) || typeof value !== 'string' || value === '') return undefined;
+  return { kind, value };
+}
 
 /** Line state by tool.outcome status; any other status (error, blocked, unknown) is failed. */
 const OUTCOME_STATES = new Map<string, ToolState>([
@@ -67,13 +107,26 @@ function putLine(state: ChatState, taskId: string, item: ToolProgressItem): Chat
   return { ...state, toolProgress: { ...state.toolProgress, [taskId]: next } };
 }
 
-/** A start adds a running line (waiting when its approval came first); a repeat start (retry, replay) leaves its line as it is. */
+/**
+ * A start adds a running line (waiting when its approval came first); a repeat start (retry, replay)
+ * leaves its line as it is, except that it gives a line still without a target the start's target.
+ */
 function applyStarted(state: ChatState, taskId: string, payload: Payload, at?: string): ChatState {
   const requestId = str(payload, 'requestId');
-  if (!requestId || findLine(state, taskId, requestId)) return state;
+  if (!requestId) return state;
+  const target = targetOf(payload);
+  const known = findLine(state, taskId, requestId);
+  if (known) {
+    return target && !known.target ? putLine(state, taskId, { ...known, target }) : state;
+  }
   const asked = state.toolApprovals?.[taskId]?.[requestId] === 'asked';
   const lineState = asked ? 'waiting' : 'running';
-  const line: ToolProgressItem = { requestId, label: labelOf(payload), state: lineState };
+  const line: ToolProgressItem = {
+    requestId,
+    label: labelOf(payload),
+    state: lineState,
+    ...(target ? { target } : {}),
+  };
   return putLine(state, taskId, at ? { ...line, startedAt: at } : line);
 }
 
@@ -83,12 +136,14 @@ function endedState(payload: Payload): ToolState {
   return OUTCOME_STATES.get(str(payload, 'status')) ?? 'failed';
 }
 
-/** An outcome ends its line; one that overtook its start adds the line already ended. */
+/** An outcome ends its line, keeping its label and target; one that overtook its start adds the line already ended. */
 function applyOutcome(state: ChatState, taskId: string, payload: Payload): ChatState {
   const requestId = str(payload, 'requestId');
   if (!requestId) return state;
-  const label = findLine(state, taskId, requestId)?.label ?? labelOf(payload);
-  return putLine(state, taskId, { requestId, label, state: endedState(payload) });
+  const known = findLine(state, taskId, requestId);
+  const label = known?.label ?? labelOf(payload);
+  const line: ToolProgressItem = { requestId, label, state: endedState(payload) };
+  return putLine(state, taskId, known?.target ? { ...line, target: known.target } : line);
 }
 
 /**

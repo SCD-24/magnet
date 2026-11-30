@@ -6,10 +6,16 @@ import {
   toolOutcomePayloadSchema,
   toolStartedPayloadSchema,
 } from '@magnet/runtime-contracts';
-import type { AgentTool, PendingToolUse, ToolOutcomePayload } from '@magnet/runtime-contracts';
+import type {
+  AgentTool,
+  PendingToolUse,
+  ToolOutcomePayload,
+  ToolTarget,
+} from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
 import { onCancelled, stopIfAbandoned, stopIfCancelled } from './cancellation.js';
 import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
+import { toolTargetOf } from './tool-target.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
 /** Longest errorClass the tool.outcome payload accepts. */
@@ -18,6 +24,8 @@ const MAX_ERROR_CLASS_LENGTH = 64;
 const OK_CLASS = 'ok';
 /** Error class text when the failed result has no word to name it by. */
 const UNKNOWN_CLASS_WORD = 'unknown';
+/** What Postgres jsonb rejects: NUL, and a surrogate without its partner. */
+const JSONB_UNSAFE = /\0|\p{Cs}/gu;
 
 const INSERT_TOOL_OUTCOME = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -138,7 +146,7 @@ export async function startOrStop(
   alreadyStarted: boolean,
 ): Promise<void> {
   stopIfAbandoned(ctx.cancel);
-  if (!alreadyStarted) await recordToolStarted(ctx, a.tool, a.requestId);
+  if (!alreadyStarted) await recordToolStarted(ctx, a.tool, a.requestId, a.call.input);
   if (ctx.cancel?.requested() !== true) return;
   await recordToolEnded(ctx, a, CANCELLED);
   stopIfCancelled(ctx.cancel);
@@ -206,23 +214,35 @@ async function appendToolEvent(
   }
 }
 
+/** The call's target with every character jsonb rejects replaced, so it cannot drop the event. */
+function storableTarget(toolRef: string, input: unknown): ToolTarget | undefined {
+  const target = toolTargetOf(toolRef, input);
+  return target && { ...target, value: target.value.replace(JSONB_UNSAFE, '\uFFFD') };
+}
+
 /**
  * Append one tool.started event for a call about to be proposed and run. Carries the request id
- * its tool.outcome will carry, and no input values. Never throws: a failed insert is logged as
- * tool_started.record_failed and dropped, so the call runs regardless.
+ * its tool.outcome will carry. Of the input it carries only a short, bounded, secret-masked target
+ * summary (see {@link toolTargetOf}), never content, typed text or edits; tool.outcome stays
+ * value-free. Never throws: a failed insert is logged as tool_started.record_failed and dropped,
+ * so the call runs regardless.
  * @param ctx - step context; supplies the pool, scope and logger.
  * @param tool - the tool the model called.
  * @param requestId - the Guard request id the call is proposed under.
+ * @param input - the call's input; only its target summary is recorded.
  */
 export async function recordToolStarted(
   ctx: ToolContext,
   tool: Pick<AgentTool, 'toolRef' | 'action'>,
   requestId: string,
+  input: unknown,
 ): Promise<void> {
   const { taskId, agentId } = ctx;
-  await appendToolEvent(ctx, tool.toolRef, EVENT_TYPES.toolStarted, () =>
-    toolStartedPayloadSchema.parse({
+  await appendToolEvent(ctx, tool.toolRef, EVENT_TYPES.toolStarted, () => {
+    const target = storableTarget(tool.toolRef, input);
+    return toolStartedPayloadSchema.parse({
       ...{ taskId, agentId, toolRef: tool.toolRef, action: tool.action, requestId },
-    }),
-  );
+      ...(target && { target }),
+    });
+  });
 }

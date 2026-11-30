@@ -1,4 +1,5 @@
 import type { AGENT_MESSAGE_DROP_REASONS, AliveStatus } from '@magnet/runtime-contracts';
+import type { ToolTarget } from '@magnet/runtime-contracts';
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { BlockedExtras } from './blockedEvents';
@@ -193,6 +194,8 @@ export interface ToolProgressItem {
   state: ToolState;
   /** ISO time of the tool.started event, while the line is running or waiting. */
   startedAt?: string;
+  /** What the call acts on, from the tool.started payload; absent when it carried none or a malformed one. */
+  target?: ToolTarget;
 }
 
 /** A thumbs verdict on a finished task. */

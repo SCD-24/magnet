@@ -21,6 +21,8 @@ function event(type: string, payload: Record<string, unknown>): ThreadItem {
 const created = () => event('task.created', { ownerAgentId: 'A' });
 const started = (requestId: string, toolRef = 'shell@1:run', action = 'run') =>
   event('tool.started', { agentId: 'A', toolRef, action, requestId });
+const withTarget = (requestId: string, target: unknown) =>
+  event('tool.started', { agentId: 'A', toolRef: 'shell@1:run', action: 'run', requestId, target });
 const outcome = (requestId: string, status: string, toolRef = 'shell@1:run', errorClass?: string) =>
   event('tool.outcome', { agentId: 'A', toolRef, action: 'run', requestId, status, errorClass });
 const HELD = 'not_run:control_held';
@@ -107,6 +109,55 @@ describe('tool progress', () => {
     expect(tools(apply(state, started('R9')))).toEqual([['R9', 'done']]);
   });
 
+  it('keeps a start target through approval and the outcome', () => {
+    const target = { kind: 'command', value: 'ls -la' };
+    const state = apply(
+      working,
+      withTarget('R1', target),
+      approval('approval.requested', 'R1'),
+      approval('approval.decided', 'R1', true),
+      outcome('R1', 'ok'),
+    );
+    expect(pendingView(state, false)?.tools).toEqual([
+      { requestId: 'R1', label: 'Command', state: 'done', target },
+    ]);
+  });
+
+  it.each([
+    ['a string', 'ls -la'],
+    ['null', null],
+    ['an unknown kind', { kind: 'file', value: 'a.txt' }],
+    ['an empty value', { kind: 'path', value: '' }],
+    ['a non-string value', { kind: 'path', value: 3 }],
+  ])('ignores a malformed target (%s) and still starts the line', (_name, target) => {
+    const tool = pendingView(apply(working, withTarget('R1', target)), false)?.tools?.[0];
+    expect(tool).toEqual({ requestId: 'R1', label: 'Command', state: 'running' });
+    expect(tool).not.toHaveProperty('target');
+  });
+
+  it('gives a line its target when the start comes after its outcome', () => {
+    const target = { kind: 'url', value: 'https://example.com' };
+    const state = apply(
+      working,
+      outcome('R1', 'ok', 'web_fetch@1:fetch'),
+      withTarget('R1', target),
+    );
+    expect(pendingView(state, false)?.tools).toEqual([
+      { requestId: 'R1', label: 'Web page fetch', state: 'done', target },
+    ]);
+  });
+
+  it('keeps the first target when a repeat start carries none or another', () => {
+    const first = { kind: 'path', value: '/a' };
+    const state = apply(
+      working,
+      withTarget('R1', first),
+      withTarget('R1', undefined),
+      withTarget('R1', { kind: 'path', value: '/b' }),
+    );
+    expect(pendingView(state, false)?.tools?.[0]?.target).toEqual(first);
+  });
+
   it('keeps two tools in start order', () => {
     const state = apply(working, started('R1'), started('R2'), outcome('R2', 'ok'));
     expect(tools(state)).toEqual([
@@ -186,9 +237,16 @@ describe('toolLabel', () => {
     ['shell@1:run', 'run', 'Command'],
     ['computer@1:screenshot', 'screenshot', 'Screenshot'],
     ['computer@1:click', 'click', 'Computer action'],
+    ['computer@1:exec', 'exec', 'Command'],
+    ['computer@1:read_page', 'read_page', 'Web page'],
+    ['computer@1:exec_root', 'exec_root', 'Command'],
+    ['computer@1:start_program', 'start_program', 'Command'],
+    ['computer@1:run_job', 'run_job', 'Command'],
     ['files@1:read', 'read', 'File read'],
     ['files@1:write', 'write', 'File edit'],
-    ['browser@1:open', 'open', 'Web browsing'],
+    ['web_fetch@1:fetch', 'fetch', 'Web page fetch'],
+    ['web_search@1:search', 'search', 'Web search'],
+    ['resolve_link@1:resolve', 'resolve', 'Link lookup'],
     ['http.get', 'fetch', 'Web page fetch'],
     ['magnet.send_agent_message', 'send_agent_message', 'send agent message tool'],
   ])('labels %s %s as %s', (toolRef, action, label) => {
