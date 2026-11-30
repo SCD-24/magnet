@@ -39,6 +39,8 @@ import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
 import type { AccountPhase, Phase } from './useSession';
 import { LicenseNotice } from './license/LicenseNotice';
+import { AwayBanner } from './chat/AwayNotices';
+import { openChatFor } from './chat/openChatFor';
 import { VersionBanner } from './version/VersionBanner';
 import { SignOutProvider } from './chat/commands/signOutContext';
 
@@ -255,10 +257,12 @@ function agentOpenerFor(props: BodyProps): AgentOpener {
 }
 
 /** The notices above every view: the version skew and the license state, version first. */
-function Banners({ session, settingsRoute }: BodyProps) {
+function Banners(props: BodyProps) {
+  const { session, settingsRoute } = props;
   return (
     <>
       <VersionBanner />
+      <AwayBanner covered={pageShown(props)} onOpen={openChatFor(props)} />
       <LicenseNotice
         license={session.license}
         isAdmin={session.isAdmin}

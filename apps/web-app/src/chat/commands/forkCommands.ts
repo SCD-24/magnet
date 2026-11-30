@@ -1,4 +1,6 @@
 import type { ApiEvent, ThreadItem } from '../../api';
+import type { AgentChatLink } from '../AgentMessageCard';
+import { publishAway, watching, type AwayKind } from '../awayNotice';
 import { formatHandle } from '../handle';
 import type { ThreadsApi } from '../threadsApi';
 import { timeOf } from '../turnTime';
@@ -63,6 +65,53 @@ async function forkPoints(ctx: ChatCommandContext): Promise<ForkPoint[]> {
   return points.sort((a, b) => (a.id < b.id ? 1 : -1));
 }
 
+/** A chat's title, or '' when it has none or cannot be read: a notice must not wait on it. */
+async function titleOf(threads: ThreadsApi, threadId: string): Promise<string> {
+  try {
+    return (await threads.getThreadState(threadId)).title ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Tells a user who is in another chat that the new chat exists (or that the command failed). */
+async function tellAway(
+  ctx: ChatCommandContext,
+  threads: ThreadsApi,
+  outcome: { kind: AwayKind; failed: boolean; link: AgentChatLink },
+): Promise<void> {
+  const { link, failed } = outcome;
+  const [source, fresh] = await Promise.all([
+    titleOf(threads, ctx.threadId),
+    failed ? Promise.resolve('') : titleOf(threads, link.threadId),
+  ]);
+  publishAway({ ...outcome, source, title: failed ? source : fresh });
+}
+
+/** Opens the new chat, or, when the user has gone to another chat, says it is ready. */
+function arrive(ctx: ChatCommandContext, threads: ThreadsApi, kind: AwayKind, link: AgentChatLink) {
+  if (watching(ctx.isOpen)) return ctx.navigation.openAgentChat(link);
+  void tellAway(ctx, threads, { kind, failed: false, link });
+}
+
+/** Runs the work; a failure while the user is in another chat is also told there. */
+async function reportingAway(
+  ctx: ChatCommandContext,
+  threads: ThreadsApi,
+  kind: AwayKind,
+  work: () => Promise<void>,
+): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    if (!watching(ctx.isOpen)) {
+      const link = { agentId: ctx.agent.id, threadId: ctx.threadId, messageId: '' };
+      void tellAway(ctx, threads, { kind, failed: true, link });
+    }
+    throw error;
+  }
+}
+
 /** Forks at the message and opens the new chat. */
 async function forkAndOpen(ctx: ChatCommandContext, threads: ThreadsApi, at: string) {
   const agentId = ctx.agent.id;
@@ -74,11 +123,13 @@ async function fork(ctx: ChatCommandContext, args: CommandArgs): Promise<void> {
   const threads = threadsOf(ctx);
   if (!threads || refuseWithFiles(ctx)) return;
   await whileLeaving(ctx, 'fork', () =>
-    attemptThread(ctx, "Couldn't fork this chat", async () => {
-      const at = args.text || (await forkPoints(ctx))[0]?.id;
-      if (at === undefined) return ctx.notify({ title: NO_FORK_POINT_TEXT });
-      ctx.navigation.openAgentChat(await forkAndOpen(ctx, threads, at));
-    }),
+    attemptThread(ctx, "Couldn't fork this chat", () =>
+      reportingAway(ctx, threads, 'fork', async () => {
+        const at = args.text || (await forkPoints(ctx))[0]?.id;
+        if (at === undefined) return ctx.notify({ title: NO_FORK_POINT_TEXT });
+        arrive(ctx, threads, 'fork', await forkAndOpen(ctx, threads, at));
+      }),
+    ),
   );
 }
 
@@ -89,10 +140,11 @@ async function rewindTo(ctx: ChatCommandContext, threads: ThreadsApi, point: For
     ctx.onThreadState?.(await saveThread(threads, ctx.threadId, { archived: true }));
   } catch (error) {
     reportFailure(ctx, "The new chat is ready, but this chat couldn't be archived", error);
+    if (!watching(ctx.isOpen)) return arrive(ctx, threads, 'fork', link);
     const open = { label: 'Open the new chat', run: () => openChat(ctx, link) };
     return ctx.notify({ title: 'Open the new chat?', actions: [open] });
   }
-  ctx.navigation.openAgentChat(link);
+  arrive(ctx, threads, 'rewind', link);
 }
 
 function confirmRewind(ctx: ChatCommandContext, threads: ThreadsApi, point: ForkPoint): void {
@@ -102,7 +154,7 @@ function confirmRewind(ctx: ChatCommandContext, threads: ThreadsApi, point: Fork
     body: `${keeps} This chat is archived and the new one opens.\n${NOT_UNDONE_TEXT}`,
     label: 'Rewind',
     failTitle: "Couldn't rewind this chat",
-    apply: () => rewindTo(ctx, threads, point),
+    apply: () => reportingAway(ctx, threads, 'rewind', () => rewindTo(ctx, threads, point)),
     leaves: 'rewind',
   });
 }

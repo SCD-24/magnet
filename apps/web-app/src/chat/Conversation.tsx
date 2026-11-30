@@ -6,6 +6,7 @@ import { PreflightCards } from '../gate/PreflightCards';
 import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
+import { markOpenChat } from './awayNotice';
 import { showsWorking } from './chatState';
 import { stoppable } from './stopState';
 import { EmptyChat } from './EmptyChat';
@@ -286,6 +287,14 @@ function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) 
   );
 }
 
+/** Tells the away notices which chat is open, so one for it goes (or never shows). */
+function useMarkOpenChat(threadId: string | undefined): void {
+  useEffect(() => {
+    markOpenChat(threadId ?? '');
+    return () => markOpenChat('');
+  }, [threadId]);
+}
+
 /**
  * The chat with the thread's stored state, the composer draft and the slash commands. A thread
  * stored as archived counts as archived from the start.
@@ -297,6 +306,7 @@ function useConversation(props: ConversationProps) {
   const meta = useThreadMeta(api, live.threadId);
   const chat = { ...live, archived: live.archived || Boolean(meta.state?.archived_at) };
   useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
+  useMarkOpenChat(live.threadId);
   const { draft, pick } = useDraft();
   const { onUnauthorized } = props;
   const onThreadState = meta.setState;

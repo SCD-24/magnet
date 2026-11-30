@@ -1,0 +1,114 @@
+/* Notices that a /fork or /rewind the user left behind has ended: in flow, below the version banner. */
+
+.away-notices {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.away-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.away-notice-failed {
+  border-left: 3px solid var(--color-destructive);
+}
+
+.away-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.away-notice-text p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.away-notice-title {
+  font-weight: var(--weight-medium);
+}
+
+.away-notice-detail {
+  color: var(--color-text-2);
+}
+
+.away-notice-open {
+  flex: none;
+  min-height: 32px;
+}
+
+.away-notice-dismiss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.away-notice-open:focus-visible,
+.away-notice-dismiss:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+@media (max-width: 720px) {
+  .away-notice {
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-right: 52px;
+  }
+
+  .away-notice-text {
+    flex-basis: 100%;
+  }
+
+  .away-notice-text p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+  }
+
+  .away-notice-open {
+    min-height: 44px;
+  }
+
+  .away-notice-dismiss {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 320px) {
+  .away-notice-open {
+    flex: 1 1 100%;
+  }
+}
+
+/* Focus moved here by script after the last dismissal: no ring, as the user did not Tab to it. */
+[data-away-focus]:focus {
+  outline: none;
+}

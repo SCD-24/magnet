@@ -36,6 +36,7 @@ import './development.css';
 import './plans.css';
 import './knowledge/pins.css';
 import './version/version.css';
+import './chat/awayNotice.css';
 import './license/license.css';
 import './chat/commands/commandNotice.css';
 import './chat/threadExtras.css';

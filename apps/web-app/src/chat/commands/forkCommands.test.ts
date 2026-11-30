@@ -1,4 +1,5 @@
 import { ApiError, type ApiEvent } from '../../api';
+import { getAway, markOpenChat, resetAway, setChatCovered } from '../awayNotice';
 import { lastCard, roomContext, run } from './commandContext-harness';
 import {
   forkCommands,
@@ -8,7 +9,7 @@ import {
   NOT_UNDONE_TEXT,
 } from './forkCommands';
 import { FILES_ATTACHED_TITLE } from './threadCommandSupport';
-import { chatWithThreads } from './threadCommands-harness';
+import { chatWithThreads, threadState } from './threadCommands-harness';
 import type { NoticeCard } from './types';
 
 const FORK_LINK = { agentId: 'A1', threadId: 'FORK', messageId: '' };
@@ -181,5 +182,98 @@ describe('/rewind', () => {
     expect(ctx.navigation.openAgentChat).not.toHaveBeenCalled();
     press(lastCard(ctx), 'Open the new chat');
     expect(ctx.navigation.openAgentChat).toHaveBeenCalledWith(FORK_LINK);
+  });
+});
+
+/** The user switched to another chat while the command ran. */
+function away(ctx: { isOpen: jest.Mock }): void {
+  ctx.isOpen.mockReturnValue(false);
+}
+
+function named(threads: ReturnType<typeof withPage>['threads']): void {
+  threads.getThreadState.mockImplementation((id: string) =>
+    Promise.resolve(threadState(1, { thread_id: id, title: id === 'FORK' ? 'Plan B' : 'Plan' })),
+  );
+}
+
+describe('when the user switched away', () => {
+  afterEach(() => {
+    resetAway();
+    markOpenChat('');
+    setChatCovered(false);
+  });
+
+  it('/fork does not move them and leaves a notice naming the new chat', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    away(ctx);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(ctx.navigation.openAgentChat).not.toHaveBeenCalled();
+    expect(getAway().notices).toMatchObject([
+      { kind: 'fork', failed: false, title: 'Plan B', source: 'Plan', link: FORK_LINK },
+    ]);
+  });
+
+  it('/rewind confirmed while away leaves a rewind notice', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    await run(forkCommands, 'rewind', ctx);
+    lastCard(ctx).items?.[2]?.run?.();
+    away(ctx);
+    press(lastCard(ctx), 'Rewind');
+    await settle();
+    await settle();
+    expect(ctx.navigation.openAgentChat).not.toHaveBeenCalled();
+    expect(getAway().notices).toMatchObject([{ kind: 'rewind', title: 'Plan B', link: FORK_LINK }]);
+  });
+
+  it('a failed /fork leaves a failure notice that opens the source chat', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    threads.forkThread.mockRejectedValue(new ApiError(404, 'not_found'));
+    away(ctx);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(getAway().notices).toMatchObject([
+      { kind: 'fork', failed: true, title: 'Plan', link: { threadId: 'TH1' } },
+    ]);
+  });
+
+  it('a chat with no readable title is named New chat, not an empty pair of quotes', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    threads.getThreadState.mockRejectedValue(new Error('offline'));
+    away(ctx);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(getAway().notices).toMatchObject([{ title: '', source: '' }]);
+  });
+
+  it('a page over the chat counts as away', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    setChatCovered(true);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(ctx.navigation.openAgentChat).not.toHaveBeenCalled();
+    expect(getAway().notices).toHaveLength(1);
+  });
+
+  it('shows nothing when the user is still in the source chat: the new chat opens', async () => {
+    const { ctx } = withPage(PAGE);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(ctx.navigation.openAgentChat).toHaveBeenCalledWith(FORK_LINK);
+    expect(getAway().notices).toHaveLength(0);
+  });
+
+  it('shows nothing when the user is already in the new chat', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    markOpenChat('FORK');
+    away(ctx);
+    await run(forkCommands, 'fork', ctx);
+    await settle();
+    expect(getAway().notices).toHaveLength(0);
   });
 });

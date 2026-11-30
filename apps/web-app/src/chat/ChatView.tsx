@@ -3,6 +3,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import type { Agent, Api } from '../api';
 import { CurrentAgentProvider } from '../agentOpener';
 import type { StepUpState } from '../auth';
+import type { ReopenTarget } from './useChat';
 import type { ModelSectionProps } from '../settings/ModelSection';
 import type { StreamFactory } from '../stream';
 import { AgentHeader } from './AgentHeader';
@@ -86,7 +87,7 @@ export interface ChatViewProps extends PanelConnections {
    * Agent to open with the composer focused. A new nonce re-applies the request; the value present
    * at mount is ignored (the first conversation follows focusComposer instead).
    */
-  openAgent?: { id: string; nonce: number };
+  openAgent?: { id: string; nonce: number; link?: ReopenTarget };
   /** Agent that Magnet created for a new user; its empty chat greets them. */
   greetAgentId?: string;
 }

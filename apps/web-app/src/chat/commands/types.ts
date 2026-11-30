@@ -81,6 +81,8 @@ interface BaseContext {
   openPanelTab: (tab: AgentPanelTab, target?: PanelTarget) => void;
   openSettings: (route: SettingsTarget) => void;
   notify: (card: NoticeCard) => void;
+  /** True while the user is still in this chat; false once they opened another. */
+  isOpen: () => boolean;
   /** Takes a card this run posted out of the thread (e.g. a confirmation gone stale). */
   withdraw: (card: NoticeCard) => void;
   /** How many files the pane's composer holds now; they are lost when the chat is left. */

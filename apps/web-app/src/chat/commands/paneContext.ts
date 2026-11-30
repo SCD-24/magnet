@@ -138,6 +138,7 @@ export function sharedContext(input: PaneInput, bound: HostBindings): SharedCont
     openPanelTab: panelOpener(input, notify),
     openSettings: settingsOpener(input, notify),
     notify,
+    isOpen: bound.isOpen,
     withdraw: bound.withdraw,
     attachedFiles: bound.attachedFiles,
     setComposerText: bound.setComposerText,

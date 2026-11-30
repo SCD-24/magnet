@@ -25,6 +25,8 @@ function base() {
     openPanelTab: jest.fn(),
     openSettings: jest.fn(),
     notify: jest.fn<void, [NoticeCard]>(),
+    /** True while the user is in this chat; tests return false to be away. */
+    isOpen: jest.fn(() => true),
     withdraw: jest.fn<void, [NoticeCard]>(),
     /** Files in the composer; tests set a count to see a refusal. */
     attachedFiles: jest.fn(() => 0),

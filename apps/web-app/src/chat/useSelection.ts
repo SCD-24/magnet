@@ -17,7 +17,7 @@ export interface SelectionProps {
   resume?: StepUpState;
   focus?: StepUpState;
   focusComposer?: boolean;
-  openAgent?: { id: string; nonce: number };
+  openAgent?: { id: string; nonce: number; link?: ReopenTarget };
   /** Agents hidden from the rail: the initial selection skips them. */
   hiddenIds?: ReadonlySet<string>;
   /** Whose last conversation to restore and remember (the username). */
@@ -139,13 +139,18 @@ function useRoomSelection(setSel: Dispatch<SetStateAction<Selection>>) {
 }
 
 /** Applies each new open-agent request for a listed agent, with the composer focused. */
-function useOpenRequest(props: SelectionProps, setSel: (next: Selection) => void): void {
+function useOpenRequest(props: SelectionProps, setSel: Dispatch<SetStateAction<Selection>>): void {
   const [openedNonce, setOpenedNonce] = useState(props.openAgent?.nonce);
   const request = props.openAgent;
   // Adjusting state during render avoids a frame showing the previous agent.
   if (request && request.nonce !== openedNonce && props.agents.some((a) => a.id === request.id)) {
     setOpenedNonce(request.nonce);
-    setSel(selectionOf(request.id, true));
+    const { link } = request;
+    setSel((cur) =>
+      link
+        ? { ...picked(cur, request.id, link), target: { focusComposer: true } }
+        : selectionOf(request.id, true),
+    );
   }
 }
 
