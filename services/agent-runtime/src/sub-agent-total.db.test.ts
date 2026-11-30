@@ -4,11 +4,16 @@ import type { ActionOutcome } from '@magnet/guard-proto';
 import type { PrepareSubAgentInput, PrepareSubAgentResult } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { prepareSubAgent } from './sub-agent.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
+
+// rowsOf() reads sub-agents in id order. A plain ulid() is random inside one millisecond, so two
+// sub-agents spawned in the same ms can sort the wrong way round. One monotonic factory keeps the
+// ids in the order the sub-agents were created (newId below uses it too).
+const ulid = monotonicFactory();
 /** The total the tests run under (SUB_AGENT_MAX_TOTAL). */
 const TOTAL = 3;
 const TOTAL_REACHED =

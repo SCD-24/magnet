@@ -3,7 +3,7 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
 import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
 import pg from 'pg';
-import { ulid } from 'ulid';
+import { decodeTime, ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
 import { findAgentTurn, persist } from '../activities/step-events.js';
 import { resumePending, runToolUses } from '../activities/tools.js';
@@ -152,11 +152,16 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
 
   it('gives event ids the current time, so event cursors never skip a post', async () => {
     const s = await seed();
-    const before = ulid();
-    const res = await s.post(await s.room([s.a]), { requestId: '7ZZZZZZZZZ' + ulid().slice(10) });
+    const room = await s.room([s.a]);
+    // The request id carries a far-future time; the event id must still take the current one.
+    const before = Date.now();
+    const res = await s.post(room, { requestId: '7ZZZZZZZZZ' + ulid().slice(10) });
+    const after = Date.now();
     if (!res.ok) throw new Error(res.text);
     const { message_id: id } = res.result as { message_id: string };
-    expect(id.slice(0, 8)).toBe(before.slice(0, 8));
+    // Exact milliseconds, not a prefix: a prefix compare flips when a 1 s boundary falls in the call.
+    expect(decodeTime(id)).toBeGreaterThanOrEqual(before);
+    expect(decodeTime(id)).toBeLessThanOrEqual(after);
   });
 
   it('refuses a non-member, a missing, an archived and a malformed room alike and writes nothing', async () => {
