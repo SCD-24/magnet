@@ -58,6 +58,93 @@ describe('subscriber routing', () => {
     );
   });
 
+  it.each([
+    ['a side question', true],
+    ['an ordinary message', false],
+  ])('flags the task and its task.created event for %s only when side', async (_name, side) => {
+    const t = setup({ threadId: THREAD, text: 'hi', side });
+    await t.sub.drain();
+    const flag = side ? { side: true } : {};
+    const options = t.start.mock.calls[0]?.[1] as { args: [ChannelTaskInput] };
+    expect(options.args[0].side).toBe(flag.side);
+    const created = { taskId: TASK, ownerAgentId: 'default', threadId: THREAD, ...flag };
+    expect(t.createdBodies()).toEqual([created]);
+  });
+
+  describe('side question in a room', () => {
+    const room = { lead: 'lead', archived: false, members: ['lead', 'h-a', 'h-b', TARGET] };
+    const side = async (named: object) => {
+      const payload = { threadId: THREAD, text: 'hi', side: true, ...named };
+      const t = setup(payload, undefined, {}, { room });
+      await t.sub.drain();
+      return { woken: t.taskOwners(), start: t.start };
+    };
+
+    it.each([
+      ['its target agent', { targetAgentId: TARGET, mentions: ['a'] }, [TARGET]],
+      ['its single mention', { mentions: ['a'] }, ['h-a']],
+    ])('wakes only %s', async (_name, named, woken) => {
+      expect((await side(named)).woken).toEqual(woken);
+    });
+
+    it.each([
+      ['nobody is named', {}],
+      ['two are named', { mentions: ['a', 'b'] }],
+      ['everyone is addressed', { mentions: ['everyone'] }],
+      ['the named agent is not a member', { mentions: ['c'] }],
+      ['the target is not a member', { targetAgentId: EVENT }],
+    ])('wakes nobody, not even the lead, when %s', async (_name, named) => {
+      const out = await side(named);
+      expect(out.woken).toEqual([]);
+      expect(out.start).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a room the user paused', () => {
+    const PAUSE = '01ARZ3NDEKTSV4RRFFQ69G5FC9';
+    const held = (agentId: string) => ({
+      roomId: THREAD,
+      pauseId: PAUSE,
+      sourceEventId: EVENT,
+      agentId,
+    });
+
+    const room = { lead: 'lead', archived: false, members: ['lead', 'h-a', TARGET] };
+
+    it.each([
+      ['a room message', { mentions: ['a'] }],
+      ['a side question', { side: true, targetAgentId: TARGET }],
+    ])('holds %s: no task, one room.wake_held per agent it wakes', async (_name, extra) => {
+      const payload = { threadId: THREAD, text: 'hi', ...extra };
+      const open = setup(payload, undefined, {}, { room });
+      await open.sub.drain();
+      const t = setup(payload, undefined, {}, { room, paused: PAUSE });
+      await t.sub.drain();
+      expect(t.start).not.toHaveBeenCalled();
+      expect(t.taskOwners()).toEqual([]);
+      expect(open.taskOwners()).toHaveLength(1);
+      expect(t.heldWakes()).toEqual(open.taskOwners().map((a) => held(String(a))));
+    });
+
+    it('a failed pause read holds nothing and creates no task; the retry routes the message', async () => {
+      let reads = 0;
+      const paused = () => {
+        reads += 1;
+        if (reads === 1) throw new Error('read failed');
+        return undefined;
+      };
+      const t = setup({ threadId: THREAD, text: 'hi' }, undefined, {}, { paused });
+      await t.sub.drain();
+      expect(t.start).not.toHaveBeenCalled();
+      expect(t.heldWakes()).toEqual([]);
+      expect(t.cursorSaves()).not.toContain(EVENT);
+      await t.sub.drain();
+      expect(t.start).toHaveBeenCalledTimes(1);
+      expect(t.cursorSaves().at(-1)).toBe(EVENT);
+      await t.sub.stop();
+    });
+  });
+
   it('ignores WorkflowExecutionAlreadyStartedError and advances the cursor', async () => {
     const start = vi
       .fn()
@@ -121,7 +208,8 @@ describe('subscriber routing', () => {
     expect(params.slice(6, 8)).toEqual(['user', 0]);
     expect(params[8]).toBeNull();
     expect(params[11]).toBe(EVENT);
-    expect(t.sql.some((s) => s.includes('pg_advisory_xact_lock'))).toBe(false);
+    // No wake-cap lock; the shared room-pause lock is taken for every insert.
+    expect(t.sql.some((s) => s.includes('pg_advisory_xact_lock('))).toBe(false);
     expect(t.sql.some((s) => s.startsWith('SELECT run_id'))).toBe(false);
   });
 

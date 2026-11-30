@@ -222,6 +222,70 @@ describe('runAgentStep silent room turns', () => {
   });
 });
 
+describe('runAgentStep side questions', () => {
+  const side: RunAgentStepInput = { ...base, side: true };
+  const member = { handle: 'coord', title: 'Coordinator', description: 'Leads' };
+  const room: RunAgentStepInput = { ...side, context: { ...base.context, roomMembers: [member] } };
+
+  /** A pool that finds the flagged side step.model_call, and the reply it names, once written. */
+  function sideSetup(responses: GenerateResult[]) {
+    let found: { reply: string | null } | undefined;
+    const db = sharedFakePool({
+      handler: (sql, params) => {
+        const call = params.find(
+          (p) => typeof p === 'string' && p.includes('"inputTokens"') && /"side":true\b/.test(p),
+        );
+        if (sql.includes('INSERT INTO event_log.event') && typeof call === 'string') {
+          const { replyEventId } = JSON.parse(call) as { replyEventId?: string };
+          found ??= { reply: replyEventId ?? null };
+        }
+        return sql.includes('FROM event_log.event') && found !== undefined ? [found] : [];
+      },
+    });
+    const h = harness(responses, [allow('ok')], undefined, { pool: db.pool });
+    const turns = () => db.calls.filter((q) => q.sql.includes('history.interaction_turn'));
+    const replies = () => db.calls.filter((q) => q.params.includes('agent.reply'));
+    /** The write holds the task's side-end lock, then reads what an earlier attempt committed. */
+    const lockedBeforeWrite = () => {
+      const lock = db.calls.findIndex((q) => q.sql.includes('side-end') && q.params[0] === ID);
+      const at = (s: string) => db.calls.findIndex((q, i) => i > lock && q.sql.includes(s));
+      return lock !== -1 && -1 < at("'side' = 'true'") && at("'side' = 'true'") < at('INSERT');
+    };
+    return { ...h, queries: db.calls, turns, replies, lockedBeforeWrite };
+  }
+
+  it('writes no turns but records its spend and a reply, both flagged side', async () => {
+    const h = sideSetup([priced(textRes('answer'))]);
+    const res = await h.acts.runAgentStep(side);
+    expect(res.kind).toBe('replied');
+    expect(h.turns()).toHaveLength(0);
+    const replyEventId = res.kind === 'replied' ? res.replyEventId : '';
+    const spend = { side: true, replyEventId, costUsdMicros: 100 };
+    expect(recorded(h)).toEqual([expect.objectContaining(spend)]);
+    const [reply] = h.replies();
+    expect(JSON.parse(reply?.params[10] as string)).toMatchObject({ text: 'answer', side: true });
+    expect(h.lockedBeforeWrite()).toBe(true);
+  });
+
+  it('returns the same reply on a retry without calling the model or writing again', async () => {
+    const h = sideSetup([priced(textRes('answer')), priced(textRes('again'))]);
+    const first = await h.acts.runAgentStep(side);
+    expect(await h.acts.runAgentStep(side)).toEqual(first);
+    expect(h.requests).toHaveLength(1);
+    expect(h.replies()).toHaveLength(1);
+  });
+
+  it('stays silent without a user turn, its spend flagged silent and side', async () => {
+    const h = sideSetup([priced(textRes(NO_REPLY_SENTINEL)), priced(textRes('late'))]);
+    expect(await h.acts.runAgentStep(room)).toEqual({ kind: 'silent' });
+    expect(await h.acts.runAgentStep(room)).toEqual({ kind: 'silent' });
+    expect(h.requests).toHaveLength(1);
+    expect(h.turns()).toHaveLength(0);
+    expect(recorded(h)).toEqual([expect.objectContaining({ silent: true, side: true })]);
+    expect(h.lockedBeforeWrite()).toBe(true);
+  });
+});
+
 describe('runAgentStep routine delivery', () => {
   const CHAT = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
   const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FB1';

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CreateRoom, UpdateRoom } from '@magnet/api-contract';
-import type { Room } from '@magnet/api-contract';
+import type { Room, RoomDetail } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -9,6 +9,7 @@ import { parseLimit } from './paging.js';
 import { initialLead, refuseLeadClear } from './room-lead.js';
 import type { RoomCaller } from './room-lead.js';
 import { ROOM_MEMBER_PATH, handleRoomMember, memberJson } from './room-members.js';
+import { activePause } from './room-pauses.js';
 import type { MemberRow } from './room-members.js';
 import {
   HTTP_BAD_REQUEST,
@@ -156,7 +157,12 @@ async function getRoom(deps: RoomsDeps, userId: string, roomId: string): Promise
     const room = (await c.query<RoomRow>(GET_SQL, [roomId, userId])).rows[0];
     if (room === undefined) return roomNotFound();
     const members = await c.query<MemberRow>(MEMBERS_SQL, [roomId]);
-    return { status: HTTP_OK, body: { ...roomJson(room), members: members.rows.map(memberJson) } };
+    const body: RoomDetail = {
+      ...roomJson(room),
+      members: members.rows.map(memberJson),
+      active_pause: await activePause(c, userId, roomId),
+    };
+    return { status: HTTP_OK, body };
   });
 }
 

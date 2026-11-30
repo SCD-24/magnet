@@ -5,6 +5,12 @@ import { alreadyWoken, recordWakeHeld, wakeAgent } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
 import { guardErrorCode } from './guard-error.js';
 import {
+  abandonHeldWakes,
+  replayHeldWakes,
+  skippingMissingVersion,
+  userPauseOf,
+} from './room-pause-replay.js';
+import {
   clearedByGuard,
   droppedPayload,
   parentOf,
@@ -16,8 +22,15 @@ import type { Reply, Target } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 
 /**
- * Wake the agents a room pause held, once the user pressed Continue (#412).
+ * Wake the agents a room pause held, once the user resumes it.
  *
+ * A user pause (room.paused, platform-api) held wakes as room.wake_held rows (room-pause-state.ts).
+ * Its resume names the room.paused event as its correlationId: every held source event is read
+ * at handling time and handed, in the order the events occurred, once each, to the handler of the
+ * subscriber that first routed it. Task keys (source event, agent) keep that idempotent, and the
+ * handler derives hop, taint and Guard request id from the source event as it did the first time.
+ *
+ * A loop-guard pause (#412) is resumed when the user presses Continue:
  * Platform API records one room.pause_resumed event per pause (room-pauses.ts). For each of its
  * resumedAgentIds this finds the reply whose @mention the hop limit held, re-checks that the room
  * and the member still stand, asks the Policy Guard exactly as a live mention does (a tainted reply
@@ -122,24 +135,37 @@ async function resumeAgent(
 }
 
 /**
- * Handle a room.pause_resumed event: wake each of its resumedAgentIds (never its
+ * Continue a chain the loop guard paused: wake each of the resume's resumedAgentIds (never its
  * skippedAgentIds), each at hop 0 with correlation id = the resume event id. Idempotent per
- * event and agent.
+ * event and agent. A resumed agent with no active version is skipped with an alert in the room.
+ */
+export async function resumeLoopGuard(deps: RoutingDeps, row: EventRow): Promise<void> {
+  const resume = resumeOf(deps, row);
+  if (resume === undefined) return;
+  const skipping = skippingMissingVersion(deps, () => resume.threadId);
+  await forEachConcurrently(resume.resumedAgentIds, (agentId) =>
+    resumeAgent(skipping, row, resume, agentId),
+  );
+}
+
+/**
+ * Handle a room.pause_resumed event. The resume of a user pause (its correlationId is a
+ * room.paused event) replays every wake the pause held ({@link replayHeldWakes}); any other resume
+ * continues a chain the loop guard paused ({@link resumeLoopGuard}).
  * @param deps - routing dependencies.
  * @param row - the room.pause_resumed event.
  */
 export async function handlePauseResumed(deps: RoutingDeps, row: EventRow): Promise<void> {
-  const resume = resumeOf(deps, row);
-  if (resume === undefined) return;
-  await forEachConcurrently(resume.resumedAgentIds, (agentId) =>
-    resumeAgent(deps, row, resume, agentId),
-  );
+  const pauseId = await userPauseOf(deps, row);
+  if (pauseId !== undefined) return replayHeldWakes(deps, row, pauseId);
+  return resumeLoopGuard(deps, row);
 }
 
 /**
  * Wake one agent of a resume whose wake the Guard held, after its approval was granted: the same
  * checks and proposal (same request id, so the Guard answers ALLOW from the approval) as the
- * resume itself. An agent the resume did not name is never woken.
+ * resume itself. An agent the resume did not name is never woken; one with no active version is
+ * skipped with an alert in the room.
  * @param deps - routing dependencies.
  * @param row - the room.pause_resumed event the held wake came from.
  * @param agentId - the held recipient.
@@ -151,19 +177,17 @@ export async function wakeApprovedResume(
 ): Promise<void> {
   const resume = resumeOf(deps, row);
   if (resume === undefined || !resume.resumedAgentIds.includes(agentId)) return;
-  await resumeAgent(deps, row, resume, agentId);
+  const skipping = skippingMissingVersion(deps, () => resume.threadId);
+  await resumeAgent(skipping, row, resume, agentId);
 }
 
 /**
- * Give up on a resume whose Guard call kept failing: every resumed agent not yet woken gets a
- * guard_unavailable note, so the wake fails closed (nobody is woken) and the cursor moves on. An
- * agent already noted for this resume (held or denied) keeps that note. Throws when it cannot
- * record, so the event is retried rather than lost.
- * @param deps - routing dependencies.
- * @param row - the room.pause_resumed event.
- * @param error - the Guard failure that exhausted the retries.
+ * Give up on a loop-guard resume whose Guard call kept failing: every resumed agent not yet woken
+ * gets a guard_unavailable note, so the wake fails closed (nobody is woken) and the cursor moves
+ * on. An agent already noted for this resume (held or denied) keeps that note. Throws when it
+ * cannot record, so the event is retried rather than lost.
  */
-export async function abandonPauseResumed(
+export async function abandonLoopGuard(
   deps: RoutingDeps,
   row: EventRow,
   error: unknown,
@@ -183,4 +207,23 @@ export async function abandonPauseResumed(
     const why = { reason: 'guard_unavailable' as const, limit: 0 };
     await recordWakeHeld(deps, droppedPayload(row, held.reply, targetOf(row, agentId), why));
   });
+}
+
+/**
+ * Give up on a resume whose Guard call kept failing. A user pause's resume gives up only on the
+ * held source that kept failing, with an alert per agent, and goes on replaying the others
+ * ({@link abandonHeldWakes}); a loop-guard resume notes its agents ({@link abandonLoopGuard}).
+ * Throws when it cannot record, so the event is retried rather than lost.
+ * @param deps - routing dependencies.
+ * @param row - the room.pause_resumed event.
+ * @param error - the Guard failure that exhausted the retries.
+ */
+export async function abandonPauseResumed(
+  deps: RoutingDeps,
+  row: EventRow,
+  error: unknown,
+): Promise<void> {
+  const pauseId = await userPauseOf(deps, row);
+  if (pauseId !== undefined) return abandonHeldWakes(deps, row, pauseId, error);
+  return abandonLoopGuard(deps, row, error);
 }

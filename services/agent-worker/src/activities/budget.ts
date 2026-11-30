@@ -64,6 +64,9 @@ export interface DefaultBudget {
 /** Where the per-step budget guard reads its collaborators from. */
 export type BudgetDeps = Pick<ActivityDeps, 'pool' | 'model' | 'logger' | 'now' | 'defaultBudget'>;
 
+/** Whose spend a guard holds to the limits; `taskId` is only logged. */
+export type BudgetInput = Pick<RunAgentStepInput, 'userId' | 'agentId' | 'taskId'>;
+
 /** A row read for the guard, marked when its limits are the user's or the deployment default. */
 type GuardRow = BudgetSpendRow & { isDefault?: true; source?: 'user_default' };
 
@@ -200,10 +203,7 @@ async function defaultRow(
  * its spend in UTC. A user default with both limits null, or no row and no deployment default, is
  * unlimited (undefined).
  */
-async function readSpend(
-  deps: BudgetDeps,
-  input: RunAgentStepInput,
-): Promise<GuardRow | undefined> {
+async function readSpend(deps: BudgetDeps, input: BudgetInput): Promise<GuardRow | undefined> {
   const fallback = defaultLimits(deps.defaultBudget);
   return withUserContext(deps.pool, input.userId, async (c: pg.PoolClient) => {
     const saved = await c.query<BudgetSpendRow>(BUDGET_SPEND_SQL, [input.userId, input.agentId]);
@@ -243,7 +243,7 @@ async function estimated(
 }
 
 /** Log `budget.unpriced` at most once per step attempt for a reply kept unpriced. */
-function unpricedWarning(deps: BudgetDeps, input: RunAgentStepInput): (model: string) => void {
+function unpricedWarning(deps: BudgetDeps, input: BudgetInput): (model: string) => void {
   let logged = false;
   return (model) => {
     if (logged) return;
@@ -265,7 +265,7 @@ function unpricedWarning(deps: BudgetDeps, input: RunAgentStepInput): (model: st
  * @param input - the step input (user, agent, task).
  * @returns the guard.
  */
-export function createStepBudget(deps: BudgetDeps, input: RunAgentStepInput): StepBudget {
+export function createStepBudget(deps: BudgetDeps, input: BudgetInput): StepBudget {
   let limited = false;
   let byDefault = false;
   const warnUnpriced = unpricedWarning(deps, input);

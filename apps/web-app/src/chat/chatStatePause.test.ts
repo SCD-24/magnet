@@ -1,6 +1,8 @@
 import type { Agent, ThreadItem } from '../api';
-import { DROP_NOTE_TEXT, chatReducer, initialChatState } from './chatState';
+import { DROP_NOTE_TEXT, agentPendings, chatReducer, initialChatState } from './chatState';
 import { droppedEvent } from './droppedFixtures';
+import { SOURCE_MISSING_TEXT } from './abandonedWake';
+import { USER_PAUSE_TEXT, isContinuablePause } from './droppedNotes';
 import { noteBody } from './noteBody';
 
 const THREAD = 'th';
@@ -192,5 +194,83 @@ describe('one pause per correlation and reason', () => {
     const timed = chatReducer(held, { type: 'taskPhase', taskId: 'T-B', phase: 'stalled' });
     expect(timed.pending).toEqual(['T-A', 'T-B']);
     expect(timed.taskPhase['T-B']).toBe('stalled');
+  });
+});
+
+describe("the user's pause of a room", () => {
+  const run = (events: ThreadItem[], from = initialChatState) =>
+    events.reduce(
+      (state, event) => chatReducer(state, { type: 'event', event, threadId: THREAD }),
+      from,
+    );
+  const paused: ThreadItem = {
+    id: 'P1',
+    type: 'room.paused',
+    payload: { roomId: THREAD, threadId: THREAD, correlationId: 'P1', source: 'user' },
+  };
+  const held = (id: string, agentId: string): ThreadItem => ({
+    id,
+    type: 'room.wake_held',
+    payload: { roomId: THREAD, pauseId: 'P1', sourceEventId: `M-${id}`, agentId },
+  });
+  const resumed: ThreadItem = {
+    id: 'R1',
+    type: 'room.pause_resumed',
+    payload: { roomId: THREAD, threadId: THREAD, correlationId: 'P1', skippedAgentIds: [] },
+  };
+  const agents = [{ id: 'B', handle: 'bee' }] as Agent[];
+
+  it('shows one continuable note that names the held agents, then marks it resumed', () => {
+    const state = run([paused, held('H1', 'B'), held('H2', 'B'), paused]);
+    expect(state.turns).toHaveLength(1);
+    const note = state.turns[0];
+    expect(isContinuablePause(note)).toBe(true);
+    expect(noteBody(note, [])).toBe(`${USER_PAUSE_TEXT} 1 agent is waiting.`);
+    expect(noteBody(note, agents)).toBe(`${USER_PAUSE_TEXT} @bee is waiting.`);
+    expect(run([resumed], state).turns[0].resumed).toBe(true);
+  });
+
+  it('shows the note from a held wake whose room.paused is on an older page', () => {
+    const state = run([held('H1', 'B'), paused]);
+    expect(state.turns).toHaveLength(1);
+    expect(state.turns[0].droppedAgentIds).toEqual(['B']);
+  });
+
+  it('ignores the pause events of another room', () => {
+    const other = { ...paused, payload: { ...paused.payload, threadId: 'other' } };
+    const otherHeld = { ...held('H1', 'B'), payload: { roomId: 'other', pauseId: 'P1' } };
+    expect(run([other, otherHeld]).turns).toEqual([]);
+  });
+
+  it('leaves no working state for a held message and works again once the replay starts', () => {
+    const turn = { id: 'user-1', role: 'user' as const, text: 'hi @bee' };
+    const sent = chatReducer(run([paused]), { type: 'sent', turn, quiet: true });
+    const message: ThreadItem = {
+      id: 'M-H1',
+      type: 'message.received',
+      payload: { threadId: THREAD, text: 'hi @bee' },
+    };
+    const waiting = run([message, held('H1', 'B')], sent);
+    expect(waiting.working).toBe(false);
+    expect(waiting.awaiting).toBe(0);
+    const replay: ThreadItem = {
+      id: 'C-T1',
+      type: 'task.created',
+      payload: { taskId: 'T1', threadId: THREAD, ownerAgentId: 'B' },
+    };
+    const working = run([resumed, replay], waiting);
+    expect(working.working).toBe(true);
+    expect(agentPendings(working)).toEqual([{ taskId: 'T1', agentId: 'B', phase: 'thinking' }]);
+  });
+
+  it('notes once a held wake whose message was gone on resume', () => {
+    const gone: ThreadItem = {
+      id: 'A1',
+      type: 'agent_wake.event_abandoned',
+      payload: { threadId: THREAD, code: 'source_missing', eventId: 'M9', agentId: 'B' },
+    };
+    const state = run([gone, { ...gone, id: 'A2' }]);
+    expect(state.turns.map((t) => t.text)).toEqual([SOURCE_MISSING_TEXT]);
+    expect(state.working).toBe(false);
   });
 });

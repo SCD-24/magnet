@@ -1,7 +1,9 @@
 /**
- * Room pause resume over real Postgres RLS: the held agents are resumed once, concurrent and
- * repeat calls record one event, members who left are skipped, and other users' rooms and unknown
- * pauses are 404.
+ * Room pauses over real Postgres RLS. A hop_limit pause resume: the held agents are resumed once,
+ * concurrent and repeat calls record one event, members who left are skipped, and other users'
+ * rooms and unknown pauses are 404. A user pause: pausing is idempotent (also for two concurrent
+ * calls), an archived room is a 409, the room detail carries the pause in force, and its resume
+ * names the agents the runtime held (room.wake_held) once.
  *
  * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
  * the DB CI job.
@@ -16,11 +18,17 @@ const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 
 interface Resumed {
   resumedAgentIds: string[];
   skippedAgentIds: string[];
   alreadyResumed: boolean;
+}
+
+interface Paused {
+  pause: { id: string; correlationId: string };
+  alreadyPaused: boolean;
 }
 
 describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE_URL)', () => {
@@ -33,11 +41,14 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
     await h.close();
   });
 
+  /** A room of user A's two agents. */
+  const newRoom = async (): Promise<string> => {
+    const body = { title: 'Team', agent_ids: [h.agentA, h.agentA2] };
+    return ((await (await h.call('POST', '/v1/rooms', 'a', body)).json()) as { id: string }).id;
+  };
   /** A room of user A's two agents, and a hop_limit drop the way the runtime writes it. */
   const pausedRoom = async (): Promise<{ roomId: string; correlationId: string }> => {
-    const body = { title: 'Team', agent_ids: [h.agentA, h.agentA2] };
-    const roomId = ((await (await h.call('POST', '/v1/rooms', 'a', body)).json()) as { id: string })
-      .id;
+    const roomId = await newRoom();
     const correlationId = ulid();
     const payload = {
       ...{ reason: 'hop_limit', stage: 'delivery', userId: h.userA, messageId: ulid() },
@@ -130,5 +141,122 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
     const { roomId, correlationId } = await pausedRoom();
     expect((await resume('nope', correlationId)).status).toBe(HTTP_BAD_REQUEST);
     expect((await resume(roomId, 'nope')).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  describe('user pause', () => {
+    const pause = (roomId: string, user: 'a' | 'b' = 'a'): Promise<Response> =>
+      h.call('POST', `/v1/rooms/${roomId}/pauses`, user);
+    const pausedEvents = async (roomId: string): Promise<{ id: string; payload: unknown }[]> => {
+      const r = await withUserContext(h.admin, h.userA, (c) =>
+        c.query<{ id: string; payload: unknown }>(
+          `SELECT id, payload FROM event_log.event
+           WHERE type = 'room.paused' AND payload->>'roomId' = $1 ORDER BY id`,
+          [roomId],
+        ),
+      );
+      return r.rows;
+    };
+    const activePause = async (roomId: string): Promise<unknown> =>
+      (
+        (await (await h.call('GET', `/v1/rooms/${roomId}`, 'a')).json()) as {
+          active_pause: unknown;
+        }
+      ).active_pause;
+    /** A wake the runtime held for `agentId` under the pause, the way agent-runtime writes it. */
+    const wakeHeld = (roomId: string, pauseId: string, agentId: string): Promise<unknown> =>
+      withUserContext(h.admin, h.userA, (c) =>
+        c.query(
+          `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, 'room.wake_held', $2, now(), $3, 'agent-runtime', 'system')`,
+          [ulid(), JSON.stringify({ roomId, pauseId, sourceEventId: ulid(), agentId }), h.userA],
+        ),
+      );
+
+    it('pauses a room once and answers a repeat call with the same pause', async () => {
+      const roomId = await newRoom();
+      expect(await activePause(roomId)).toBeNull();
+      const first = await pause(roomId);
+      expect(first.status).toBe(HTTP_OK);
+      const { pause: made, alreadyPaused } = (await first.json()) as Paused;
+      expect(alreadyPaused).toBe(false);
+      expect(made.correlationId).toBe(made.id);
+      expect(await pausedEvents(roomId)).toEqual([
+        {
+          id: made.id,
+          payload: { roomId, threadId: roomId, correlationId: made.id, source: 'user' },
+        },
+      ]);
+      const again = await pause(roomId);
+      expect(await again.json()).toEqual({ pause: made, alreadyPaused: true });
+      expect(await pausedEvents(roomId)).toHaveLength(1);
+      expect(await activePause(roomId)).toEqual(made);
+    });
+
+    it('records one pause for two concurrent calls', async () => {
+      const roomId = await newRoom();
+      const results = await Promise.all([pause(roomId), pause(roomId)]);
+      expect(results.map((r) => r.status)).toEqual([HTTP_OK, HTTP_OK]);
+      const bodies = await Promise.all(results.map((r) => r.json() as Promise<Paused>));
+      expect(bodies.filter((b) => !b.alreadyPaused)).toHaveLength(1);
+      expect(bodies[0]?.pause).toEqual(bodies[1]?.pause);
+      expect(await pausedEvents(roomId)).toHaveLength(1);
+    });
+
+    it('is 409 for an archived room and records nothing', async () => {
+      const roomId = await newRoom();
+      const archived = { archived: true, expected_version: 1 };
+      expect((await h.call('PATCH', `/v1/rooms/${roomId}`, 'a', archived)).status).toBe(HTTP_OK);
+      const res = await pause(roomId);
+      expect(res.status).toBe(HTTP_CONFLICT);
+      expect(await res.json()).toMatchObject({ code: 'room_archived' });
+      expect(await pausedEvents(roomId)).toHaveLength(0);
+    });
+
+    it('resumes a pause that held no agent once, then pauses anew', async () => {
+      const roomId = await newRoom();
+      const made = ((await (await pause(roomId)).json()) as Paused).pause;
+      const res = await resume(roomId, made.correlationId);
+      expect(res.status).toBe(HTTP_OK);
+      const none = { resumedAgentIds: [], skippedAgentIds: [] };
+      expect(await res.json()).toEqual({ ...none, alreadyResumed: false });
+      expect(await (await resume(roomId, made.correlationId)).json()).toEqual({
+        ...none,
+        alreadyResumed: true,
+      });
+      expect(await resumedEvents(roomId)).toBe(1);
+      expect(await activePause(roomId)).toBeNull();
+      const next = (await (await pause(roomId)).json()) as Paused;
+      expect(next.alreadyPaused).toBe(false);
+      expect(next.pause.id).not.toBe(made.id);
+    });
+
+    it('resumes the held members once and skips held agents that left', async () => {
+      const roomId = await newRoom();
+      const made = ((await (await pause(roomId)).json()) as Paused).pause;
+      const outsider = await h.newAgent('a');
+      await wakeHeld(roomId, made.id, h.agentA2);
+      await wakeHeld(roomId, made.id, h.agentA2);
+      await wakeHeld(roomId, made.id, outsider);
+      const results = await Promise.all([
+        resume(roomId, made.correlationId),
+        resume(roomId, made.correlationId),
+      ]);
+      const bodies = await Promise.all(results.map((r) => r.json() as Promise<Resumed>));
+      expect(bodies.filter((b) => !b.alreadyResumed)).toEqual([
+        { resumedAgentIds: [h.agentA2], skippedAgentIds: [outsider], alreadyResumed: false },
+      ]);
+      expect(await resumedEvents(roomId)).toBe(1);
+    });
+
+    it('is 404 for another user and 400 for a non-ULID room id', async () => {
+      const roomId = await newRoom();
+      expect((await pause(roomId, 'b')).status).toBe(HTTP_NOT_FOUND);
+      expect(await pausedEvents(roomId)).toHaveLength(0);
+      const made = ((await (await pause(roomId)).json()) as Paused).pause;
+      expect((await resume(roomId, made.correlationId, 'b')).status).toBe(HTTP_NOT_FOUND);
+      expect(await resumedEvents(roomId)).toBe(0);
+      expect((await h.call('GET', `/v1/rooms/${roomId}`, 'b')).status).toBe(HTTP_NOT_FOUND);
+      expect((await pause('nope')).status).toBe(HTTP_BAD_REQUEST);
+    });
   });
 });

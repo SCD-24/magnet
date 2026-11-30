@@ -194,6 +194,15 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/me/agent-budget-default` | Set the user's default agent budget (expected_version; 409 version_conflict) |
 | **DELETE** | `/v1/me/agent-budget-default` | Clear the user's default so the deployment default applies |
 | **PUT** | `/v1/agents/:id/handle` | Change an agent's handle |
+| **GET** | `/v1/threads/:id/state` | The thread's stored state (title, archive flag, goal), or the defaults at version 0 |
+| **PATCH** | `/v1/threads/:id` | Set the title, archive flag or goal of a 1:1 thread, or the goal of a room, under expected_version (409 version_conflict) |
+| **POST** | `/v1/threads/:id:fork` | Start a new 1:1 thread with the parent's history up to atMessageId (201 {threadId}) |
+| **POST** | `/v1/threads/:id:compact` | Record thread.compact_requested for Agent Runtime to summarise older turns (202) |
+| **GET** | `/v1/threads/:id/context` | Input tokens of the thread's newest model call against the model's context window |
+| **PUT** | `/v1/agents/:id/effort` | Set or clear (null) the agent's reasoning effort under expected_version |
+| **POST** | `/v1/feedback` | File the caller's feedback report (201 {id}; 429 over the hourly limit) |
+| **GET** | `/v1/admin/feedback` | Admin only: every user's feedback reports, newest first, paged |
+| **POST** | `/v1/rooms/:id/pauses` | Pause a room for the user (appends room.paused) |
 <!-- generated:end comp:platform-api -->
 
 ### Thread history pages (`GET /v1/threads/:id/events`)
@@ -243,3 +252,35 @@ Both routes act for the signed-in user only; no user id is read from the request
 - `POST /v1/computer/wakes/:wakeId/cancel`: cancels one pending wake. Answers `204` with no body.
 
 Errors: `400 invalid_id` (`agent_id` or `wakeId` is not a ULID), `404 wake_not_found` (cancel only: the caller has no such pending wake), `503 computer_unavailable` (no computer available), `502`/`503` for an upstream Computer Runtime failure.
+
+### Threads (`/v1/agents/:id/threads`, `/v1/threads/:id...`)
+
+Every route acts for the signed-in user only. A thread id, agent id or message id that is not a ULID answers `400 invalid_id` (path) or `400 invalid_argument` (body); a malformed body answers `400 invalid_argument` with `fields`, and one over 16 KiB `413 payload_too_large`.
+
+- `GET /v1/agents/:id/threads?limit=&include_archived=`: the caller's 1:1 threads with the agent, newest activity first. Each `{thread_id, last_event_id, last_activity_at, title?, preview?, archived}`: `title` is the thread's stored title, else its first user message cut to 80 characters; `preview` is its newest message or agent reply cut to 120. Archived threads are left out unless `include_archived=1` (or `true`); any other value than `0`, `false`, `1`, `true` answers `400 invalid_include_archived`.
+- `GET /v1/threads/:id/state`: `{thread_id, agent_id, title, archived_at, goal, parent_thread_id, parent_cutoff_at, version}`. A thread with no stored state answers its defaults: every field null and `version: 0`.
+- `PATCH /v1/threads/:id` body `{title?, archived?, goal?, expected_version}` (strict; `goal: null` clears it): changes the named fields and answers `200` with the new state. `expected_version` is the version last read (`0`: no stored state). For a 1:1 thread the stored `agent_id` is the thread's agent; for a room only `goal` may be set (`title` or `archived` answer `400 invalid_argument`: a room's title and archive are set through the rooms API). Errors: `404 not_found` (not the caller's 1:1 thread or room), `409 version_conflict` with the current `state`.
+- `POST /v1/threads/:id:fork` body `{agentId, atMessageId}`: 1:1 threads only. Creates a new thread whose history is the parent's up to `atMessageId` (a `message.received` or `agent.reply` of the thread) and answers `201 {threadId}`. Its state has `parent_thread_id`, `parent_cutoff_at`, the agent and the title `Fork of <parent title>`. `parent_cutoff_at` (millisecond precision) is the time the message's history turns were written: a reply's own time; for a user message, the time of its task's reply (so that reply comes along too), or the message's own time while it has no reply. Events of the parent up to and including `parent_cutoff_at` belong to the fork's history; the fork's own `GET /v1/threads/:id/events` returns only its own events. Errors: `404 not_found` (not the caller's 1:1 thread with `agentId`, or the message is not in it).
+- `POST /v1/threads/:id:compact` body `{agentId?}` (or none): records `thread.compact_requested`; agent-runtime summarises the older turns and appends `thread.compacted`, which thread history returns. Answers `202 {threadId, agentId}`. A 1:1 request is for the thread's agent (a given `agentId` must be it); a room request names a member, or none (`agentId: null`, the runtime picks the lead). Errors: `404 not_found` (not the caller's thread, or `agentId` is not its agent or a member of the room).
+- `GET /v1/threads/:id/context`: `{inputTokens, contextWindow, model, at, estimated}` at the newest model call of the thread's newest task (side questions left out): the first call's input tokens and model, and the model catalogue's context length for that provider and model. Without a catalogue value `contextWindow` is 200000 and `estimated` true. A thread with no task, or whose newest task has made no model call yet, answers `inputTokens: 0`, `model` and `at` null.
+
+### Agent effort (`PUT /v1/agents/:id/effort`)
+
+Body `{effort, expected_version}` (strict): `effort` is `low`, `medium` or `high`, or `null` to restore the model's default; `expected_version` is the agent's `version` last read (>= 1). Answers `200` with the agent. Agent bodies (`GET /v1/agents/:id`, the agent list and the agent writes) carry `effort` only while one is set, and each model of `GET /v1/models` carries `supports_effort`, plus `context_length` when known.
+
+A non-null effort is checked against the agent's current model (its pinned model, else the one the model gateway resolves) in the caller's model catalogue: a model listed without effort support answers `422 effort_unsupported`. A model the catalogue does not list, or an agent for which no model resolves, is not refused; neither is any request on a deployment without a model gateway. Clearing (`null`) is never checked.
+
+Errors: `400 invalid_id`, `400 invalid_body`, `404 not_found`, `409 version_conflict` with the current `agent`, `413 payload_too_large`, `502 agent_read_failed` (saved, but the agent could not be read back), `502`/`503` for a registry or model gateway failure (`503 unavailable` also when the model cannot be resolved or a degraded catalogue lists it without effort support), `503 agent_admin_unavailable`.
+
+### Feedback (`POST /v1/feedback`, `GET /v1/admin/feedback`)
+
+- `POST /v1/feedback` body `{kind, text, threadId?, agentId?, client?}` (strict): `kind` is `bug`, `idea` or `other`; `text` is 1..5000 characters after trimming; `threadId` and `agentId` are ULIDs (not checked for existence or ownership); `client` is `{userAgent?, path?, appVersion?}`. The query and fragment of `client.path` are removed before it is stored. Answers `201 {id}`. A user may file 10 reports in any hour, counted in the database; further ones answer `429 rate_limited` with `Retry-After` (seconds). Errors: `400 invalid_argument` with `fields` (also for a NUL character), `413 payload_too_large` (over 48 KiB).
+- `GET /v1/admin/feedback?limit=&before=` (administrators only, else `403 forbidden`): every user's reports, newest first: `{reports: [{id, user_id, kind, text, thread_id, agent_id, client, created_at}], nextBefore}`. `limit` defaults to 50 and is clamped to 200; pass `nextBefore` as `before` for the next page (`null`: no further page expected; a full last page answers one more, empty, page). Errors: `400 invalid_limit`, `400 invalid_before`.
+
+### Room pauses (`/v1/rooms/:id/pauses`)
+
+Both routes act for the signed-in user only; another user's room answers `404 not_found`.
+
+- `POST /v1/rooms/:id/pauses` (no body): pauses the room so its agents start no new work. A new wake into the paused room is held before the Policy Guard or a work-item wake budget is asked, so it raises no approval card and no budget notice; the resume asks them as for a live wake. Tasks already running when the pause starts finish their work, so their own steps can still raise approval cards while the room is paused. Answers `200 {pause: {id, correlationId}, alreadyPaused}`; `correlationId` is the pause's id. A room already paused answers the pause in force with `alreadyPaused: true` and records nothing, also when two calls race. Errors: `400 invalid_id`, `404 not_found`, `409 room_archived`.
+- `POST /v1/rooms/:id/pauses/:correlationId/resume`: ends a user pause or a loop-guard (hop limit) pause. Answers `200 {resumedAgentIds, skippedAgentIds, alreadyResumed}`: the agents the pause held that are still in the room are woken again, those that left are skipped. A user pause that held no agent resumes with both lists empty. A repeat call answers both lists empty with `alreadyResumed: true`. Errors: `400 invalid_argument`, `404 not_found` (unknown pause).
+- `GET /v1/rooms/:id` carries `active_pause`: the pause in force (`{id, correlationId}`), or null.

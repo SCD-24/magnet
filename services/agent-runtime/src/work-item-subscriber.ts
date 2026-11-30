@@ -16,6 +16,7 @@ import {
 } from './agent-wake.js';
 import type { WakeHoldReason, WakeVerdict } from './agent-wake.js';
 import { alertsOf } from './guard-error.js';
+import { heldBeforeAsking } from './room-pause-state.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
@@ -309,8 +310,20 @@ async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Pro
   });
 }
 
+/**
+ * Hold a wake into a paused room before the budget or the Guard is asked (no budget notice, no
+ * approval card): the room is the origin room {@link threadOf} would pick, as the insert sees it.
+ */
+function heldByPause(deps: RoutingDeps, w: Wake): Promise<boolean> {
+  const origin = w.payload.threadId;
+  if (origin === undefined) return Promise.resolve(false);
+  const wake = { userId: w.row.user_id, sourceEventId: w.row.id, agentId: w.recipientAgentId };
+  return heldBeforeAsking(deps, wake, (c) => ownerRoom(c, origin, w.recipientAgentId));
+}
+
 /** Wake one recipient, or record (never retry) why not. */
 async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
+  if (deps.replayHeld?.(w.row, w.recipientAgentId) === false) return;
   if (await alreadyWoken(deps, w.row, w.recipientAgentId)) return;
   const snapshot = await snapshotOf(deps, w);
   if (snapshot === undefined) return skip(deps, 'work_item_wake.no_snapshot', w.row);
@@ -318,6 +331,7 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
   // is still queued) and never sees this change, so the skipped wake is recorded, not only logged:
   // the chat note tells the user, and a task stuck in awaiting_approval cannot hide the loss.
   if (await hasOpenWake(deps, w)) return holdWake(deps, w, { reason: 'wake_coalesced' });
+  if (await heldByPause(deps, w)) return;
   if (!(await budgetAllows(deps, w, snapshot))) return;
   try {
     await wakeOne(deps, w, snapshot);

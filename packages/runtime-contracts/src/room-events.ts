@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { ulid } from './ulid.js';
+
 /** Payload of room.wake_capped: members a room message addressed but did not wake (over the cap). */
 export interface RoomWakeCappedPayload {
   roomId: string;
@@ -55,3 +58,32 @@ export interface WakeAbandonedPayload {
   /** The agent that could not be woken (a missing active version); also stored as the event's agent_id. */
   agentId?: string;
 }
+
+/**
+ * Zod schema of the room.paused payload: the user paused a room (platform-api, trust user).
+ * `correlationId` is the pause event's own id, which the resume names; `threadId` is the room id.
+ */
+export const roomPausedPayloadSchema = z.object({
+  roomId: ulid,
+  threadId: ulid,
+  correlationId: ulid,
+  source: z.literal('user'),
+});
+
+/** Payload of room.paused. */
+export type RoomPausedPayload = z.infer<typeof roomPausedPayloadSchema>;
+
+/**
+ * Zod schema of the room.wake_held payload: agent-runtime created no task for an agent because the
+ * room is paused (trust system). `pauseId` is the room.paused event; `sourceEventId` is the event
+ * that would have woken the agent, replayed once on resume.
+ */
+export const roomWakeHeldPayloadSchema = z.object({
+  roomId: ulid,
+  pauseId: ulid,
+  sourceEventId: ulid,
+  agentId: ulid,
+});
+
+/** Payload of room.wake_held. */
+export type RoomWakeHeldPayload = z.infer<typeof roomWakeHeldPayloadSchema>;

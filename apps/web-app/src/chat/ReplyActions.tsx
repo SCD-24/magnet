@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import type { TaskVerdict } from '../brain/taskFeedbackApi';
 import { CheckIcon, CopyIcon } from './CopyIcons';
+import { ForkHereButton } from './forkAction';
 import { selectContents, useCopy } from './useCopy';
 
 /** Props of ReplyActions. */
 export interface ReplyActionsProps {
   /** The reply's raw markdown source; what Copy reply puts on the clipboard. */
   text: string;
+  /** The reply's message id; with it the chat may offer 'Fork from here'. */
+  messageId?: string;
   /** The newest agent reply keeps its row visible without hover or focus. */
   latest?: boolean;
   /** The task that produced the reply; feedback needs it. */
@@ -115,6 +118,7 @@ function CopyButton({ text }: { text: string }) {
  */
 export function ReplyActions({
   text,
+  messageId,
   latest = false,
   taskId,
   verdict,
@@ -125,6 +129,7 @@ export function ReplyActions({
     <div className={latest ? 'reply-actions reply-actions-latest' : 'reply-actions'}>
       <CopyButton text={text} />
       {taskId && finished && <FeedbackButtons verdict={verdict} onVote={onVote} />}
+      <ForkHereButton messageId={messageId} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { monotonicFactory } from 'ulid';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readCancelledContext } from './cancelled-context.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -17,31 +17,49 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
   const agentId = ulid();
   let threadId = ulid();
 
+  /** The user and agent exist, so thread_state rows naming the agent pass row-level security. */
+  beforeAll(async () => {
+    await withUserContext(admin, userId, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        userId,
+        `cc-${userId}`,
+      ]);
+      await c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
+        agentId,
+        userId,
+      ]);
+    });
+  }, TIMEOUT_MS);
+
   afterAll(async () => {
     await runtime.end();
     await admin.end();
   });
 
-  const event = (c: pg.PoolClient, e: { id?: string; task?: string; type: string; body: object }) =>
+  /** `at` shifts occurred_at from now(), e.g. '-2 seconds'. */
+  const event = (
+    c: pg.PoolClient,
+    e: { id?: string; task?: string; type: string; body: object; at?: string },
+  ) =>
     c.query(
       `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-       VALUES ($1, NULL, $2, $3, $4, now(), $5, 'test', $6)`,
-      [e.id ?? ulid(), e.task ?? null, e.type, JSON.stringify(e.body), userId, 'user'],
+       VALUES ($1, NULL, $2, $3, $4, now() + $7::interval, $5, 'test', $6)`,
+      [e.id ?? ulid(), e.task ?? null, e.type, JSON.stringify(e.body), userId, 'user', e.at ?? '0'],
     );
 
   /** A user task with its message.received and task.created events, as routing writes them. */
-  const seedTask = (status: string, text: string): Promise<string> => {
+  const seedTask = (status: string, text: string, side?: boolean, at?: string): Promise<string> => {
     const id = ulid();
     const messageId = ulid();
     return withUserContext(admin, userId, async (c) => {
-      await event(c, { id: messageId, type: 'message.received', body: { threadId, text } });
+      await event(c, { id: messageId, type: 'message.received', body: { threadId, text }, at });
       await c.query(
         `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
            delegation_depth, source_event_id, requested_by, hop)
          VALUES ($1, $2, 'g', $3, $4, $5, 'normal', 0, $6, 'user', 0)`,
         [id, agentId, status, `wf-${id}`, userId, messageId],
       );
-      await event(c, { task: id, type: 'task.created', body: { taskId: id, threadId } });
+      await event(c, { task: id, type: 'task.created', body: { taskId: id, threadId, side } });
       return id;
     });
   };
@@ -100,6 +118,22 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
   );
 
   it(
+    'leaves out side questions, and their stop note',
+    async () => {
+      isolate();
+      await seedTask('cancelled', 'kept');
+      const side = await seedTask('cancelled', 'aside', true);
+      await record(side, 'task.cancelled', { reason: 'user' });
+      await seedTask('failed', 'failed aside', true);
+      const taskId = await seedTask('queued', 'now');
+      const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
+      expect(out.messages.map((m) => m.text)).toEqual(['kept']);
+      expect(out.note).toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'collapses identical text to the newest and leaves no stop note for a failed task',
     async () => {
       isolate();
@@ -110,6 +144,59 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
       const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
       expect(out.messages.map((m) => m.text)).toEqual(['other', 'same']);
       expect(out.note).toBeUndefined();
+    },
+    TIMEOUT_MS,
+  );
+
+  /** Write the thread's state row; `untilAgo` / `cutoffAgo` are intervals before now(). */
+  const setState = (
+    thread: string,
+    fields: { untilAgo?: string; parent?: string; cutoffAgo?: string },
+  ) =>
+    withUserContext(admin, userId, (c) =>
+      c.query(
+        `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, summary, summary_until,
+           parent_thread_id, parent_cutoff_at)
+         VALUES ($1, $2, $3, CASE WHEN $4::interval IS NULL THEN NULL ELSE 'summary' END,
+           date_trunc('milliseconds', now() - $4::interval), $5,
+           date_trunc('milliseconds', now() - $6::interval))`,
+        [
+          thread,
+          userId,
+          agentId,
+          fields.untilAgo ?? null,
+          fields.parent ?? null,
+          fields.cutoffAgo ?? null,
+        ],
+      ),
+    );
+
+  it(
+    'keeps messages sent before a thread summary apart: the summary does not cover them',
+    async () => {
+      isolate();
+      await seedTask('cancelled', 'before summary', false, '-2 seconds');
+      await seedTask('failed', 'kept');
+      await setState(threadId, { untilAgo: '1 second' });
+      const taskId = await seedTask('queued', 'now');
+      const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
+      expect(out.messages.map((m) => m.text)).toEqual(['kept']);
+      expect(out.beforeSummary?.map((m) => m.text)).toEqual(['before summary']);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "includes a fork parent's messages up to the cutoff only",
+    async () => {
+      isolate();
+      const parent = threadId;
+      await seedTask('cancelled', 'before fork', false, '-2 seconds');
+      await seedTask('cancelled', 'after fork');
+      isolate();
+      await setState(threadId, { parent, cutoffAgo: '1 second' });
+      await seedTask('failed', 'in fork');
+      expect(await messagesOf()).toEqual(['before fork', 'in fork']);
     },
     TIMEOUT_MS,
   );

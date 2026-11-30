@@ -77,17 +77,35 @@ describe.skipIf(!dbUrl)(
           "INSERT INTO registry.agent_request (id, user_id, requested_by_agent_id, created_agent_id, proposed_spec, reason, status) VALUES ($1, $2, $3, $4, '{}', 'r', 'approved')",
           [fixture('PR2'), user, requested, agent],
         );
+        for (const [thread, owner] of [
+          [fixture('PS1'), agent],
+          [fixture('PS2'), agent],
+          [fixture('PS3'), active],
+        ]) {
+          await c.query(
+            `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, title, goal, summary)
+              VALUES ($1, $2, $3, 'secret title', 'secret goal', 'secret summary')`,
+            [thread, user, owner],
+          );
+        }
         await c.query('SET LOCAL ROLE registry_service');
         const out = await c.query<{ outcome: string }>(PURGE_AGENT_SQL, [agent, evt(1)]);
         expect(out.rows[0]?.outcome).toBe('deleted');
+        await c.query('RESET ROLE');
         const left = await c.query<{ n: string }>(
           `SELECT (SELECT count(*) FROM registry.agent WHERE id = $1)
           + (SELECT count(*) FROM registry.agent_definition WHERE agent_id = $1)
           + (SELECT count(*) FROM registry.handle WHERE agent_id = $1)
-          + (SELECT count(*) FROM registry.agent_request WHERE requested_by_agent_id = $1) AS n`,
+          + (SELECT count(*) FROM registry.agent_request WHERE requested_by_agent_id = $1)
+          + (SELECT count(*) FROM runtime.thread_state WHERE agent_id = $1) AS n`,
           [agent],
         );
         expect(left.rows[0]?.n).toBe('0');
+        const otherState = await c.query('SELECT 1 FROM runtime.thread_state WHERE agent_id = $1', [
+          active,
+        ]);
+        expect(otherState.rows).toHaveLength(1);
+        await c.query('SET LOCAL ROLE registry_service');
         const kept = await c.query<{ created: string | null }>(
           'SELECT created_agent_id AS created FROM registry.agent_request WHERE id = $1',
           [fixture('PR2')],
@@ -152,6 +170,16 @@ describe.skipIf(!dbUrl)(
             'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)',
             [id, user, active],
           );
+          await c.query(
+            `INSERT INTO runtime.thread_state (thread_id, user_id, title, goal, summary)
+              VALUES ($1, $2, 'secret title', 'secret goal', 'secret summary')`,
+            [id, user],
+          );
+          await c.query(
+            `INSERT INTO runtime.room_wake_replayed (user_id, pause_id, source_event_id, agent_id, room_id)
+              VALUES ($1, $2, $3, $4, $5)`,
+            [user, evt(8), id, active, id],
+          );
         }
         await c.query(
           `INSERT INTO history.interaction_turn (id, user_id, thread_id, role, content) VALUES ($1, $2, $3, 'user', 'hi')`,
@@ -173,15 +201,19 @@ describe.skipIf(!dbUrl)(
         const left = await c.query<{ n: string }>(
           `SELECT (SELECT count(*) FROM runtime.room WHERE id = $1)
           + (SELECT count(*) FROM runtime.room_member WHERE room_id = $1)
-          + (SELECT count(*) FROM history.interaction_turn WHERE thread_id = $1) AS n`,
+          + (SELECT count(*) FROM history.interaction_turn WHERE thread_id = $1)
+          + (SELECT count(*) FROM runtime.thread_state WHERE thread_id = $1)
+          + (SELECT count(*) FROM runtime.room_wake_replayed WHERE room_id = $1) AS n`,
           [room],
         );
         expect(left.rows[0]?.n).toBe('0');
         const kept = await c.query<{ n: string }>(
-          'SELECT count(*) AS n FROM runtime.room WHERE id = $1',
+          `SELECT (SELECT count(*) FROM runtime.room WHERE id = $1)
+          + (SELECT count(*) FROM runtime.thread_state WHERE thread_id = $1)
+          + (SELECT count(*) FROM runtime.room_wake_replayed WHERE room_id = $1) AS n`,
           [activeRoom],
         );
-        expect(kept.rows[0]?.n).toBe('1');
+        expect(kept.rows[0]?.n).toBe('3');
         const ev = await c.query<{ type: string }>(
           'SELECT type FROM event_log.event WHERE id = $1',
           [evt(7)],

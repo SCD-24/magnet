@@ -21,6 +21,7 @@ const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.taskCancelRequested,
   EVENT_TYPES.questionAnswered,
   EVENT_TYPES.workItemTransitioned,
+  EVENT_TYPES.threadCompactRequested,
 ];
 /** Types user event triggers can match: not platform-internal, not policy.*. */
 const EXTERNAL_TYPES: readonly string[] = ['ext.ping', 'webhook.received', 'github.push'];

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { SettingsPage } from '../settings/SettingsPage';
 import type { AdminApi } from './adminApi';
 import { ActivityLog } from './ActivityLog';
+import { FeedbackList } from './FeedbackList';
 import { PendingSignups } from './PendingSignups';
 
 /** Props of AdminPage. */
@@ -42,6 +43,7 @@ export function AdminPage({ api, isAdmin, onUnauthorized }: AdminPageProps) {
     >
       <PendingSignups api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
       <ActivityLog api={api} onUnauthorized={onUnauthorized} />
+      <FeedbackList api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
     </SettingsPage>
   );
 }

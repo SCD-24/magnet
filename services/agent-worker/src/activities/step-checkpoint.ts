@@ -19,6 +19,8 @@ import { isSilentReply, persist, persistSilent, recordFailedUsage } from './step
 import type { ActivityDeps, GenerateRequest, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
 import { gatewayFailure } from './gateway-failure.js';
+import { assistantMessage, dropForeignReasoning, reasoningOf } from './reasoning.js';
+import type { ReasoningBlock } from './reasoning.js';
 import { toModelBlocks } from './tools.js';
 import type { ToolContext, ToolResultBlock, ToolUseBlock } from './tools.js';
 import { addStepUsage, addUsage, emptyUsage, fromStepUsage, toStepUsage } from './usage.js';
@@ -46,7 +48,8 @@ export interface StepProgress extends StepCheckpoint {
 
 /** What a round's model call asked for: the final reply, or tool uses to run. */
 export type Turn =
-  { kind: 'final'; text: string } | { kind: 'tools'; blocks: ModelBlock[]; uses: ToolUseBlock[] };
+  | { kind: 'final'; text: string }
+  | { kind: 'tools'; blocks: ModelBlock[]; uses: ToolUseBlock[]; reasoning: ReasoningBlock[] };
 
 const storedIntentSchema = z.object({
   roundIndex: z.number().int().nonnegative(),
@@ -81,6 +84,8 @@ export interface RoundState {
   progress?: Progress;
   /** Call-log entry of the latest call this attempt folded in; a frozen intent carries it on. */
   lastCall?: StepCallLogEntry;
+  /** The messages the attempt's latest model call sent (see replayableReasoning). */
+  sent?: ModelMessage[];
 }
 
 /**
@@ -151,7 +156,7 @@ export async function restore(
 ): Promise<CheckpointState | undefined> {
   const saved = await checkpoint?.load();
   for (const r of saved?.rounds ?? []) {
-    messages.push({ role: 'assistant', blocks: r.assistant });
+    messages.push(assistantMessage(r.assistant));
     if (r.results.length > 0) messages.push({ role: 'user', blocks: r.results });
   }
   return saved;
@@ -287,7 +292,9 @@ async function thawIntent(state: RoundState, roundIndex: number): Promise<Turn |
   addStepUsage(carried, intent.usage);
   progress.carried = toStepUsage(carried);
   addStepUsage(state.total, intent.usage);
-  return { kind: 'tools', blocks: intent.assistant, uses: toolUses(intent.assistant) };
+  // Its reasoning is not frozen: the restored conversation it would follow reads back changed.
+  const { assistant } = intent;
+  return { kind: 'tools', blocks: assistant, uses: toolUses(assistant), reasoning: [] };
 }
 
 /**
@@ -303,14 +310,17 @@ export async function modelTurn(
   if (thawed !== undefined) return thawed;
   const unsavedBefore = toStepUsage(state.unsaved);
   const res = await call();
+  // Reasoning another provider made is unreadable to the one serving the step now.
+  dropForeignReasoning(state.messages, res.provider);
   const blocks = toModelBlocks(res.blocks, res.text);
   const uses = toolUses(blocks);
   if (res.stopReason !== 'tool_use' || uses.length === 0) {
     return { kind: 'final', text: finalText(res) };
   }
+  const reasoning = reasoningOf(res.blocks);
   const intent = { roundIndex, round: state.messages.length, assistant: blocks };
   await freezeIntent(state, intent, res, unsavedBefore);
-  return { kind: 'tools', blocks, uses };
+  return { kind: 'tools', blocks, uses, reasoning };
 }
 
 /** The running activity's heartbeat checkpoint, unless one is injected (none outside an activity). */

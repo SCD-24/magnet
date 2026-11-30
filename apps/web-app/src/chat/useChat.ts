@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
-import { describeApiError, isUnauthorized, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { useApprovals, type Approvals } from './approvals';
@@ -29,6 +29,8 @@ import {
 } from './chatState';
 import { pausedTasks } from './controlPause';
 import { postBody, sentTurn } from './messageBody';
+import { isThreadArchived, sendErrorText } from './sendFailure';
+import { sideBody, useSideSend, type SendSide } from './useSideSend';
 import { initialThreadState, threadReducer } from './threadReducer';
 import { useStop, type StopActions } from './useStop';
 import { useOlderRetry, type OlderRetryArgs } from './useOlderRetry';
@@ -98,6 +100,10 @@ export interface Chat {
   retryHistory: () => void;
   /** The thread's older history: whether some is left, its load status, and Load previous. */
   previous: PreviousPages;
+  /** Posts a side question (`/btw`); rejects when the post failed. */
+  sendSide: SendSide;
+  /** True once a post was refused because the thread is archived. */
+  archived: boolean;
 }
 
 export type { HistoryStatus, PreviousPages };
@@ -118,40 +124,58 @@ interface SendArgs {
   threadId: string;
   dispatch: Dispatch<ChatAction>;
   setPosting: (posting: boolean) => void;
+  /** Called when a post was refused because the thread is archived. */
+  onArchived: () => void;
 }
 
-function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send'] {
-  const { api, newId, onUnauthorized, room } = deps;
+/** Reports a failed post: the session ended, or the failure (an archived chat says so). */
+function sendFailed(a: SendArgs, error: unknown, report: (message: string) => void): void {
+  if (isUnauthorized(error)) return a.deps.onUnauthorized();
+  if (isThreadArchived(error)) a.onArchived();
+  report(sendErrorText(error));
+}
+
+function useSend(args: SendArgs): Chat['send'] {
+  const { deps, threadId, dispatch, setPosting, onArchived } = args;
+  const { api, newId, room } = deps;
   return useCallback(
     (text: string, attachments?: Turn['attachments']) => {
       const quiet = room !== undefined;
       const turn = sentTurn(`user-${newId()}`, text, attachments);
       dispatch({ type: 'sent', turn, quiet });
       setPosting(true);
+      const a = { deps, threadId, dispatch, setPosting, onArchived };
       api
         .postMessage(postBody(deps, threadId, turn))
         .catch((error: unknown) =>
-          isUnauthorized(error)
-            ? onUnauthorized()
-            : dispatch({ type: 'sendFailed', message: describeApiError(error) }),
+          sendFailed(a, error, (message) => dispatch({ type: 'sendFailed', message })),
         )
         .finally(() => setPosting(false));
     },
-    [api, deps, room, newId, threadId, onUnauthorized, dispatch, setPosting],
+    [api, deps, room, newId, threadId, dispatch, setPosting, onArchived],
   );
 }
 
-/** Posts the message again; a failed post brings the failure card back. */
+/** Whether a retry adds nothing to wait for: in a room (per agent) or of a side question. */
+function quietRetry(deps: ChatDeps, card: Turn | undefined): boolean {
+  return deps.room !== undefined || card?.side === true;
+}
+
+/** Posts the message again (a side question as one); a failed post brings the card back. */
 function resend(a: SendArgs, id: string, user: Turn, card: Turn | undefined): Promise<void> {
   const { deps, threadId, dispatch } = a;
-  const quiet = deps.room !== undefined;
+  const quiet = quietRetry(deps, card);
+  const body = card?.side
+    ? sideBody(deps, threadId, user.text, card.agentId)
+    : postBody(deps, threadId, user, card?.agentId);
   return deps.api
-    .postMessage(postBody(deps, threadId, user, card?.agentId))
+    .postMessage(body)
     .then(() => undefined)
-    .catch((error: unknown) => {
-      if (isUnauthorized(error)) deps.onUnauthorized();
-      else dispatch({ type: 'retryFailed', turn: card, quiet, message: describeApiError(error) });
-    });
+    .catch((error: unknown) =>
+      sendFailed(a, error, (message) =>
+        dispatch({ type: 'retryFailed', turn: card, quiet, message }),
+      ),
+    );
 }
 
 /** Resends the message of a failed or stalled turn once, without a second user bubble. */
@@ -168,7 +192,7 @@ function useRetry(args: SendArgs, state: ChatState) {
       if (user === undefined || inFlight.current.has(id)) return;
       inFlight.current.add(id);
       const card = latest.current.turns.find((turn) => turn.id === id);
-      dispatch({ type: 'retried', id, quiet: args.deps.room !== undefined });
+      dispatch({ type: 'retried', id, quiet: quietRetry(args.deps, card) });
       setPosting(true);
       void resend(args, id, user, card).finally(() => {
         inFlight.current.delete(id);
@@ -217,13 +241,14 @@ interface ActionsArgs {
   dispatch: Dispatch<ChatAction>;
   /** The older pages: a failure card whose message is older than them loads it first. */
   previous: OlderRetryArgs['previous'];
+  onArchived: () => void;
 }
 
 /** Send, retry and cancel, plus the pending-row view with its timers running. */
 function useActions(input: ActionsArgs) {
   const { deps, threadId, state, approvals, dispatch, previous } = input;
   const [posting, setPosting] = useState(false);
-  const args = { deps, threadId, dispatch, setPosting };
+  const args = { deps, threadId, dispatch, setPosting, onArchived: input.onArchived };
   const waiting = isWaiting(approvals, state.working);
   const asking = state.working && hasOpenQuestion(input.questions);
   const perAgent = deps.room !== undefined;
@@ -272,16 +297,10 @@ function useFeed(
   });
 }
 
-/**
- * Drives one conversation with one agent: the thread reopened after step-up, a room's thread, or
- * (for a plain 1:1 chat) the agent's latest existing thread, else a fresh one. Sending waits for
- * that lookup.
- * @param deps - agent, backend, stream, id generator and unauthorized handler.
- * @returns state plus a send function.
- */
-export function useChat(deps: ChatDeps): Chat {
-  const { api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen } = deps;
-  const choice = useThreadChoice({
+/** The thread the conversation shows: a room's, a reopened one, a fresh one or the latest. */
+function useChoice(deps: ChatDeps): ThreadChoice {
+  const { api, newId, onUnauthorized, resume, focus, reopen } = deps;
+  return useThreadChoice({
     api,
     agentId: deps.agent.id,
     newId,
@@ -290,6 +309,18 @@ export function useChat(deps: ChatDeps): Chat {
     roomId: deps.room?.id,
     fresh: deps.fresh,
   });
+}
+
+/**
+ * Drives one conversation with one agent: the thread reopened after step-up, a room's thread, or
+ * (for a plain 1:1 chat) the agent's latest existing thread, else a fresh one. Sending waits for
+ * that lookup.
+ * @param deps - agent, backend, stream, id generator and unauthorized handler.
+ * @returns state plus a send function.
+ */
+export function useChat(deps: ChatDeps): Chat {
+  const { api, stream, stepUp, onUnauthorized, resume, reopen } = deps;
+  const choice = useChoice(deps);
   const { threadId } = choice;
   const [state, dispatch] = useReducer(threadReducer, initialThreadState);
   const questions = useQuestions({ api, threadId, onUnauthorized });
@@ -298,8 +329,13 @@ export function useChat(deps: ChatDeps): Chat {
   const feed = { stream, api, threadId, dispatch, onUnauthorized, setHistory };
   const { retryHistory, previous } = useFeed(feed, { choice, reopen, questions, approvals });
   useMarkVerified(resume, approvals);
-  const actions = useActions({ deps, threadId, state, approvals, questions, dispatch, previous });
+  const [archived, setArchived] = useState(false);
+  const onArchived = useCallback(() => setArchived(true), []);
+  const base = { deps, threadId, state, approvals, questions, dispatch, previous, onArchived };
+  const actions = useActions(base);
+  const sendSide = useSideSend(deps, threadId, onArchived);
   const gated = gateByLookup(choice, { ...actions, history, retryHistory });
   const known = choice.status === 'ready' ? threadId : undefined;
-  return { ...actions, state, approvals, questions, ...gated, previous, threadId: known };
+  const extra = { previous, threadId: known, sendSide, archived };
+  return { ...actions, state, approvals, questions, ...gated, ...extra };
 }

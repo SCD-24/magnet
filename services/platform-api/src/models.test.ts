@@ -59,7 +59,13 @@ describe('GET /v1/models', () => {
           displayName: 'Big',
           defaultFor: [TaskClass.COORDINATOR, TaskClass.TRIAGE],
         },
-        { provider: 'openai', model: 'gpt-5', displayName: 'gpt-5', defaultFor: [] },
+        {
+          provider: 'openai',
+          model: 'gpt-5',
+          displayName: 'gpt-5',
+          defaultFor: [],
+          supportsEffort: false,
+        },
       ],
     });
     const res = await fetch(`${withClient}/v1/models`, { headers: auth });
@@ -73,7 +79,13 @@ describe('GET /v1/models', () => {
           display_name: 'Big',
           default_for: ['COORDINATOR', 'TRIAGE'],
         },
-        { provider: 'openai', model: 'gpt-5', display_name: 'gpt-5', default_for: [] },
+        {
+          provider: 'openai',
+          model: 'gpt-5',
+          display_name: 'gpt-5',
+          default_for: [],
+          supports_effort: false,
+        },
       ],
     });
   });
@@ -88,6 +100,7 @@ describe('GET /v1/models', () => {
           displayName: 'Llama',
           defaultFor: [],
           contextLength: 131072,
+          supportsEffort: true,
           pricing: { inputPerMillion: 0.5, outputPerMillion: 0.75 },
         },
       ],
@@ -103,6 +116,7 @@ describe('GET /v1/models', () => {
           display_name: 'Llama',
           default_for: [],
           context_length: 131072,
+          supports_effort: true,
           pricing: { input_per_million: 0.5, output_per_million: 0.75 },
         },
       ],

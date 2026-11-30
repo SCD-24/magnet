@@ -11,6 +11,7 @@ import {
   isPauseResumed,
   wakeApprovedResume,
 } from './room-pause-resume.js';
+import { skippingMissingVersion } from './room-pause-replay.js';
 import { wakeApprovedMention } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { BATCH_SIZE, createEventSubscriberFromNow } from './subscriber.js';
@@ -63,7 +64,9 @@ async function heldWakeOf(
 /**
  * Deliver a held room wake when its approval is granted: the member is woken exactly once, with
  * the reply's taint. A held answer to a direct agent message is returned to its sender instead
- * (agent-reply-return.ts). A denial wakes nobody (the taint_held note stays the record).
+ * (agent-reply-return.ts). A denial wakes nobody (the taint_held note stays the record). A member
+ * with no active version is skipped with an alert in the room, never retried: it would hold up
+ * this subscriber, which every tenant shares.
  * @param deps - routing dependencies.
  * @param row - the approval.decided event.
  */
@@ -77,7 +80,8 @@ export async function handleApprovalDecided(deps: RoutingDeps, row: EventRow): P
     return;
   }
   if (await returnApprovedAnswer(deps, found.reply)) return;
-  await wakeApprovedMention(deps, found.reply, found.held);
+  const skipping = skippingMissingVersion(deps, () => found.held.threadId);
+  await wakeApprovedMention(skipping, found.reply, found.held);
 }
 
 /**
@@ -111,9 +115,15 @@ export async function abandonApprovalDecided(
   await recordWakeHeld(deps, dropped);
 }
 
-/** Route one event of this subscriber by its type: a room pause resume, or an approval decision. */
-function handleEvent(deps: RoutingDeps, row: EventRow): Promise<void> {
-  return isPauseResumed(row) ? handlePauseResumed(deps, row) : handleApprovalDecided(deps, row);
+/**
+ * Route one event of this subscriber by its type: a room pause resume, or an approval decision.
+ * @returns true: the event is complete, so a replay of it (the cursor lookback re-reads the last
+ *   events on every drain) is skipped (skipHandledReplays). A wake refused then is not re-tried
+ *   later, when the room, its members or the agent may have changed.
+ */
+async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<boolean> {
+  await (isPauseResumed(row) ? handlePauseResumed(deps, row) : handleApprovalDecided(deps, row));
+  return true;
 }
 
 /** Give up on one event of this subscriber; see the type's own abandon. */
@@ -138,5 +148,6 @@ export function createHeldWakeApprovalSubscriber(deps: SubscriberDeps): Subscrib
     types: [EVENT_TYPES.approvalDecided, EVENT_TYPES.roomPauseResumed],
     handle: handleEvent,
     abandon: abandonEvent,
+    skipHandledReplays: true,
   });
 }

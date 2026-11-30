@@ -51,6 +51,10 @@ import type { TaskFeedbackDeps } from './task-feedback.js';
 import { dispatchQuestions, isQuestionRoute } from './questions.js';
 import type { QuestionsDeps } from './questions.js';
 import { dispatchTaskStatus, isTaskStatusRoute } from './task-status.js';
+import { dispatchFeedback, isFeedbackRoute } from './feedback.js';
+import type { FeedbackDeps } from './feedback.js';
+import { dispatchThreads, isThreadRoute } from './thread-routes.js';
+import type { ThreadRoutesDeps } from './thread-routes.js';
 import type { TaskStatusDeps } from './task-status.js';
 import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
 import type { ModelRoutingDeps } from './model-routing.js';
@@ -102,7 +106,8 @@ function isPlanOrDevelopmentRoute(method: string | undefined, path: string): boo
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
  * change review) the task feedback route, the preferences route, the default agent budget route,
  * the retrieval route, a shared computer route
- * (`/v1/computer...`) or a wake route (`/v1/computer/wakes...`).
+ * (`/v1/computer...`), a wake route (`/v1/computer/wakes...`), a thread route (state, patch,
+ * fork, compact, context) or the feedback report route (`POST /v1/feedback`).
  * @param method - request method.
  * @param path - request path.
  */
@@ -126,7 +131,9 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isRetrievalRoute(method, path) ||
     isSharedComputerRoute(method, path) ||
     isComputerWakesRoute(method, path) ||
-    isDevSettingsRoute(method, path)
+    isDevSettingsRoute(method, path) ||
+    isThreadRoute(method, path) ||
+    isFeedbackRoute(method, path)
   );
 }
 
@@ -146,11 +153,13 @@ type UserSettingsDeps = SkillsDeps &
   AgentBudgetDefaultDeps &
   ModelRoutingDeps &
   RetrievalDeps &
-  SharedComputerDeps;
+  SharedComputerDeps &
+  ThreadRoutesDeps &
+  FeedbackDeps;
 
 /**
  * The `/v1/me` settings and skill routes (with versions and proposals), the setup routes, the
- * task status routes, then the default agent budget routes.
+ * task status routes, the default agent budget routes, the thread routes, then feedback reports.
  */
 function dispatchSkillsAndSetups(
   deps: UserSettingsDeps,
@@ -166,7 +175,9 @@ function dispatchSkillsAndSetups(
     dispatchSetups(deps, userId, req, path, res) ??
     dispatchTaskStatus(deps, userId, req, path, res) ??
     dispatchQuestions(deps, userId, req, path, res) ??
-    dispatchAgentBudgetDefault(deps, userId, req, path, res)
+    dispatchAgentBudgetDefault(deps, userId, req, path, res) ??
+    dispatchThreads(deps, userId, req, path, res) ??
+    dispatchFeedback(deps, userId, req, path, res)
   );
 }
 

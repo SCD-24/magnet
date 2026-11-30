@@ -18,16 +18,17 @@ logins:
     reason: 'Computer Runtime connects as computer_service (0028).'
   magnet_event_ingestion:
     memberOf: [event_ingestion_writer]
-    reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
+    reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012); event_ingestion_writer reads only thread_id, user_id and archived_at of runtime.thread_state (0273).'
   magnet_memory_engine:
     memberOf: [brain_writer, memory_engine_reader, memory_engine_writer]
-    reason: 'Memory Engine reads history and the learned event types (task.feedback among them), writes memory items, writes the brain and appends brain.lesson_served (0012, 0047, 0115, 0124).'
+    reason: 'Memory Engine reads history and the learned event types (task.feedback among them), writes memory items, writes the brain and appends brain.lesson_served; of runtime.thread_state it reads only thread_id, agent_id, summary, summary_until, parent_thread_id and parent_cutoff_at (0012, 0047, 0115, 0124, 0273).'
   magnet_platform_api:
     memberOf:
       - platform_api_agent_templates
       - platform_api_bootstrap
       - platform_api_budgets
       - platform_api_computer
+      - platform_api_feedback
       - platform_api_files
       - platform_api_guidance
       - platform_api_license
@@ -41,6 +42,7 @@ logins:
       - platform_api_secrets
       - platform_api_setups
       - platform_api_skills
+      - platform_api_threads
       - platform_api_tool_defaults
       - platform_api_usage_report
     reason: "Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063); platform_api_plans reads the plan store and executes the user's plan actions (0184)."
@@ -186,7 +188,7 @@ schemas:
         tables:
           event: [INSERT]
       platform_api_room_events:
-        reason: 'Platform API appends room pause/resume and lead change events, one task.feedback per task, task.cancel_requested and one question.answered per question; no SELECT, so inserts must not use RETURNING (0063, 0124, 0141, 0148, 0235).'
+        reason: 'Platform API appends room pause/resume and lead change events, one task.feedback per task, task.cancel_requested, one question.answered per question, thread.compact_requested and room.paused (a user pause of a room); no SELECT, so inserts must not use RETURNING (0063, 0124, 0141, 0148, 0235, 0275, 0279).'
         tables:
           event: [INSERT]
       registry_owner:
@@ -198,7 +200,7 @@ schemas:
         tables:
           event: [INSERT]
       runtime_service:
-        reason: 'event-log: writers may only append (0012); its task.% branch excludes task.feedback, which only Platform API appends (0124).'
+        reason: 'event-log: writers may only append (0012); its task.% branch excludes task.feedback, which only Platform API appends (0124); room.wake_held (system, source agent-runtime, one per pause, source event and agent) records a wake held by a paused room (0279).'
         tables:
           event: [INSERT]
       scheduler_service:
@@ -442,7 +444,7 @@ schemas:
       'registry.purge_agent(ulid,ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101)."
+        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101); also deletes the agent's thread state rows under the exclusive per-agent state lock (0282)."
       'registry.resolve_channel_identity(text,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
@@ -451,6 +453,10 @@ schemas:
         owner: registry_owner
         execute: [registry_owner, registry_service]
         reason: 'Returns the existing user for (issuer, subject) or inserts one (0014).'
+      'registry.agent_pinned_model(text)':
+        owner: registry_owner
+        execute: [agent_worker_writer, registry_owner]
+        reason: "Pinned model of an agent, filtered on the caller's app.user_id, for thread summaries (0278)."
       'registry.room_author_handles(text[])':
         owner: registry_owner
         execute: [agent_worker_rooms, registry_owner]
@@ -483,6 +489,10 @@ schemas:
         tables:
           agent_budget: [INSERT, UPDATE, DELETE]
           agent_budget_default: [INSERT, UPDATE, DELETE]
+      platform_api_feedback:
+        reason: "Platform API files the user's feedback reports; rows are never updated or deleted (0274)."
+        tables:
+          feedback_report: [INSERT]
       platform_api_guidance:
         reason: 'Platform API writes the per-user system guidance rows; the agent runtime reads them (0078).'
         tables:
@@ -531,6 +541,21 @@ schemas:
           skill_proposal:
             decided_at: [UPDATE]
             status: [UPDATE]
+      platform_api_threads:
+        reason: "Platform API creates a thread's state row and sets its title, archive, goal and fork origin; it cannot write the summary, and rows are never deleted (0273)."
+        tables: {}
+        columns:
+          thread_state:
+            agent_id: [INSERT]
+            archived_at: [INSERT, UPDATE]
+            goal: [INSERT, UPDATE]
+            parent_cutoff_at: [INSERT, UPDATE]
+            parent_thread_id: [INSERT, UPDATE]
+            thread_id: [INSERT]
+            title: [INSERT, UPDATE]
+            updated_at: [UPDATE]
+            user_id: [INSERT]
+            version: [UPDATE]
       platform_api_tool_defaults:
         reason: 'Platform API writes and reads the per-user first-party tool defaults (0079).'
         tables:
@@ -549,14 +574,28 @@ schemas:
             http_status: [UPDATE]
             outcome: [UPDATE]
             reason: [UPDATE]
+      registry_owner:
+        reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows; SELECT on user_id and agent_id is for the WHERE clause (0282)."
+        tables:
+          thread_state: [DELETE]
       runtime_service:
-        reason: 'Agent runtime: tasks, its subscriber cursor, immutable agent messages, sub-agents and releasing desktop holds (0012, 0013, 0020, 0147).'
+        reason: "Agent runtime: tasks, its subscriber cursor, immutable agent messages, sub-agents, releasing desktop holds, a thread's state row with its compaction summary only, and append-only room pause replay progress (0012, 0013, 0020, 0147, 0273, 0281)."
         tables:
           agent_message: [INSERT]
+          room_wake_replayed: [INSERT]
           subscription_cursor: [INSERT, UPDATE]
           sub_agent: [INSERT, UPDATE, DELETE]
           sub_agent_desktop_hold: [DELETE]
           task: [INSERT, UPDATE]
+        columns:
+          thread_state:
+            agent_id: [INSERT]
+            summary: [INSERT, UPDATE]
+            summary_until: [INSERT, UPDATE]
+            thread_id: [INSERT]
+            updated_at: [UPDATE]
+            user_id: [INSERT]
+            version: [UPDATE]
       scheduler_service:
         reason: 'The scheduler creates tasks and holds its own cursor (0016).'
         tables:
@@ -567,10 +606,14 @@ schemas:
         owner: runtime_owner
         execute: [agent_worker_skills, runtime_owner]
         reason: 'The agent worker has no INSERT on skill_proposal; it files a pending proposal only here, capped at 3 pending per agent, without pending proposals of the uncounted keys it passes for another key, and 16000 instruction characters (0127, 0256).'
+      'runtime.list_feedback_reports(integer,ulid)':
+        owner: runtime_owner
+        execute: [platform_api_feedback, runtime_owner]
+        reason: 'The administrator feedback list reads reports across tenants, newest first, at most 200 per page; Platform API checks that the caller is an administrator (0274).'
       'runtime.purge_room(ulid,ulid)':
         owner: runtime_owner
         execute: [platform_api_rooms, runtime_owner]
-        reason: 'Permanent room delete with its members, agent messages and history turns (0051).'
+        reason: 'Permanent room delete with its members, agent messages, history turns, thread state and replayed-wake rows (0051, 0281).'
       'runtime.purge_agent_plans(ulid)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
@@ -586,7 +629,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store and work items, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports and replayed-wake rows, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282)."
       'runtime.work_item_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]

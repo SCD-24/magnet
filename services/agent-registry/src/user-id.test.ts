@@ -22,6 +22,7 @@ import {
   deployDefinitionTx,
   getDefinitionTx,
   rollbackDeploymentTx,
+  setAgentEffortTx,
   setAgentModelTx,
   updateAgentProfileTx,
 } from './definitions.js';
@@ -109,6 +110,7 @@ const TX: [string, Tx][] = [
   ['getDefinitionTx', getDefinitionTx],
   ['rollbackDeploymentTx', rollbackDeploymentTx],
   ['setAgentModelTx', setAgentModelTx],
+  ['setAgentEffortTx', setAgentEffortTx],
   ['updateAgentProfileTx', updateAgentProfileTx],
   ['purgeAgentTx', purgeAgentTx],
   ['unarchiveAgentTx', unarchiveAgentTx],

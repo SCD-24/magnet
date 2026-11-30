@@ -1,0 +1,121 @@
+/* Local output of a slash command, in the thread. */
+.command-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
+}
+
+.command-notice-error {
+  border-color: var(--color-destructive);
+}
+
+.command-notice p {
+  margin: 0;
+}
+
+.command-notice-title {
+  font-weight: var(--weight-semibold);
+}
+
+.command-notice-error .command-notice-title {
+  color: var(--color-destructive);
+}
+
+.command-notice-body {
+  white-space: pre-wrap;
+}
+
+.command-notice-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.command-notice-label {
+  font-weight: var(--weight-medium);
+}
+
+.command-notice-detail {
+  color: var(--color-text-2);
+}
+
+.command-notice-link {
+  min-height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent-strong);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.command-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .command-notice-link {
+    min-height: var(--tap-target-size);
+  }
+}
+
+/* Notices under a thread's empty state, outside the thread list. */
+.command-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The '/' command popup: the mention list's box, wider for a description line. */
+.slash-list {
+  max-width: min(420px, calc(100% - 2 * var(--space-5)));
+}
+
+.slash-option-name {
+  font-weight: var(--weight-semibold);
+}
+
+.slash-option-args,
+.slash-option-aliases {
+  color: var(--color-text-2);
+}
+
+.slash-option-description {
+  display: block;
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.slash-option[aria-selected='true'] .slash-option-args,
+.slash-option[aria-selected='true'] .slash-option-aliases,
+.slash-option[aria-selected='true'] .slash-option-description {
+  color: inherit;
+}
+
+/* A gauge on a notice, e.g. /context: the bar, then the reading in words. */
+.command-notice-meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.command-notice-meter meter {
+  flex: 1 1 8rem;
+  min-width: 8rem;
+  height: var(--space-3);
+}

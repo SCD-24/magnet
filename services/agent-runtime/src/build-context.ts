@@ -1,6 +1,7 @@
 import { skillRequirementKey } from '@magnet/api-contract/skills';
 import { withUserContext } from '@magnet/db';
-import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
+import { EFFORT_LEVELS } from '@magnet/runtime-contracts';
+import type { AgentTool, EffortLevel, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { RuntimeActivityDeps } from './activities.js';
 import { readCancelledContext, withCancelled } from './cancelled-context.js';
@@ -8,6 +9,7 @@ import { contextFlags } from './context-flags.js';
 import { environmentFacts, hasSkillsTool, sharedComputerSettings } from './context-environment.js';
 import { memberRooms } from './context-rooms.js';
 import { routineDelivery } from './context-routine-delivery.js';
+import { threadGoalField } from './context-thread-goal.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
 import { delegationTargets, roomDelegationFacts } from './room-delegation.js';
 import type { RoomDelegationFacts } from './room-delegation.js';
@@ -55,6 +57,12 @@ function pinnedModel(agent: { modelProvider?: string; modelId?: string }): {
   return provider !== undefined && provider !== '' && id !== undefined && id !== ''
     ? { model: { provider, id } }
     : {};
+}
+
+/** The `effort` field of the result: the agent's level, absent when unset or unknown. */
+function agentEffort(agent: { effort?: string }): { effort?: EffortLevel } {
+  const effort = EFFORT_LEVELS.find((level) => level === agent.effort);
+  return effort === undefined ? {} : { effort };
 }
 
 /** The task's text when it has any non-blank character; undefined otherwise. */
@@ -147,12 +155,13 @@ async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | u
 
 type LoadedAgent = Awaited<ReturnType<typeof loadAgent>>['agent'];
 
-/** The agent-derived fields of the buildContext result: instructions, offered tools, model (a sub-agent's stored one, else the pin). */
+/** The agent-derived fields of the buildContext result: instructions, offered tools, model (a sub-agent's stored one, else the pin), effort. */
 function agentFields(agent: LoadedAgent, tools: AgentTool[], sub: SubAgentTurn | undefined) {
   return {
     ...{ instructions: agent.instructions, modelClass: agent.modelClass },
     ...{ tools, definitionVersion: agent.definitionVersion ?? '' },
     ...(sub?.model === undefined ? pinnedModel(agent) : { model: sub.model }),
+    ...agentEffort(agent),
   };
 }
 
@@ -264,6 +273,17 @@ function perTurnDeps(deps: RuntimeActivityDeps): RuntimeActivityDeps {
 
 type First = Awaited<ReturnType<typeof firstReads>>;
 
+/** The context fields read last: a routine run's delivery, then the thread's goal. */
+async function standingFields(
+  deps: RuntimeActivityDeps,
+  { userId, agentId, threadId }: ThreadReq,
+  routineId: string | undefined,
+) {
+  const delivery =
+    routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
+  return { ...delivery, ...(await threadGoalField(deps, userId, threadId)) };
+}
+
 /**
  * The reads that need the agent and thread: the delegation gates, then the tools and the
  * transcript view together, then the room list and the environment together (error precedence:
@@ -315,16 +335,15 @@ export function buildContextActivity(
     const [thread, agent, page, , sub, routineId] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;
-    const delivery =
-      routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
+    const standing = await standingFields(deps, { userId, agentId, threadId }, routineId);
     // A sub-agent has no memory and no teammates (it only answers its parent); it keeps its identity.
     const own = sub === undefined;
     const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {
         ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
-        ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub), ...delivery },
-        ...pinnedField(own, thread),
+        ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub) },
+        ...{ ...pinnedField(own, thread), ...standing },
       },
       ...agentFields(agent, offer.tools, sub),
     };

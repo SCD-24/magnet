@@ -1,4 +1,8 @@
-import { DELEGATION_WAIT_MINUTES, neutralisePlatformMark } from '@magnet/runtime-contracts';
+import {
+  DELEGATION_WAIT_MINUTES,
+  escapeMarkup,
+  neutralisePlatformMark,
+} from '@magnet/runtime-contracts';
 import type { AgentTool, AttachmentRef, RunContext } from '@magnet/runtime-contracts';
 import { attachmentsBlock } from './attachment-refs.js';
 import {
@@ -281,6 +285,21 @@ function toolRoundBudgetBlock(env: PromptEnv | undefined): string {
   return capped && (env?.tools.length ?? 0) > 0 ? TOOL_ROUND_BUDGET_NOTICE : '';
 }
 
+/**
+ * The delimited <thread_goal> block: the user's standing goal for this conversation. The goal is
+ * the user's own text, escaped so it cannot close the block or forge another; empty when unset.
+ */
+function threadGoalBlock(context: RunContext): string {
+  const goal = context.threadGoal?.trim() ?? '';
+  if (goal === '') return '';
+  return [
+    "The user's standing goal for this conversation. Keep working toward it across turns until the user changes or clears it:",
+    '<thread_goal>',
+    escapeMarkup(goal),
+    '</thread_goal>',
+  ].join('\n');
+}
+
 function joinBlocks(blocks: string[]): string {
   return blocks.filter((s) => s !== '').join('\n\n');
 }
@@ -309,7 +328,8 @@ export function stableContext(context: RunContext, env?: PromptEnv): string {
 }
 
 /**
- * The task's own context, sent in the task's user message: known facts, then the skills that fit
+ * The task's own context, sent in the task's user message: the thread goal block when the thread
+ * has a goal, then known facts, then the skills that fit
  * this task when the environment list leaves some out, then the room members
  * block (room turns only), then the <your_rooms> block, then the attachments block of the message
  * being answered, then the teammates block when the run context has an identity or roster, then
@@ -324,6 +344,7 @@ export function volatileContext(context: RunContext, env?: PromptEnv): string {
   // A memory can be untrusted, so its text may not pass for a platform note.
   const facts = context.memoryItems.map((m) => `- ${neutralisePlatformMark(m.content)}`).join('\n');
   return joinBlocks([
+    threadGoalBlock(context),
     facts === '' ? '' : `Known facts:\n${facts}`,
     relevantSkillLines(context.relevantSkills, context.skillsMore),
     roomMembersBlock(context, env?.alsoNamed),

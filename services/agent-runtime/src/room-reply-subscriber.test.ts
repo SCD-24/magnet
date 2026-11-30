@@ -9,6 +9,7 @@ import {
   C,
   CORR,
   NEXT_REPLY,
+  PAUSE_ID,
   RECIPIENT_VERSION,
   REPLY,
   ROOM,
@@ -105,14 +106,16 @@ describe('room reply mentions', () => {
     expect(droppedReasons(r)).toEqual(['taint_held']);
   });
 
-  it('a delivered routine result wakes nobody and records nothing, whatever it @mentions', async () => {
-    const g = guardOf(Outcome.ASK);
-    const opts: RouteOpts = { via: AGENT_REPLY_VIA_ROUTINE_DELIVERY, guard: g.guard };
-    const member = await route('over to @a and @outsider', opts);
-    const overHop = await route('hi @a', { ...opts, parentHop: 5 });
-    expect([member, overHop].flatMap((r) => [...r.tasks, ...r.events])).toEqual([]);
-    expect(g.proposals).toEqual([]);
-  });
+  it.each<RouteOpts>([{ via: AGENT_REPLY_VIA_ROUTINE_DELIVERY }, { side: true }])(
+    'a reply with %o wakes nobody and records nothing, whatever it @mentions',
+    async (kind) => {
+      const g = guardOf(Outcome.ASK);
+      const member = await route('over to @a and @outsider', { ...kind, guard: g.guard });
+      const overHop = await route('hi @a', { ...kind, guard: g.guard, parentHop: 5 });
+      expect([member, overHop].flatMap((r) => [...r.tasks, ...r.events])).toEqual([]);
+      expect(g.proposals).toEqual([]);
+    },
+  );
 
   it('ignores self, @everyone and @all, and records real non-members only (an unknown handle leaves no note)', async () => {
     const r = await route('@sender @everyone @all @outsider @ghost');
@@ -243,6 +246,17 @@ describe('room reply mentions: tainted wake guard', () => {
     expect(r.events[0]?.payload).toMatchObject({ recipientAgentId: A, senderAgentId: SENDER });
     // The hold names the approval it waits on, so approving it can wake the member.
     expect(r.events[0]?.payload).toMatchObject({ approvalId: APPROVAL });
+  });
+
+  it('a tainted @mention into a room the user paused is held before the Guard: no approval card', async () => {
+    const g = guardOf(Outcome.ASK);
+    const r = await route('over to @a', { taint: ['web'], guard: g.guard, paused: true });
+    expect(g.proposals).toEqual([]);
+    expect(r.tasks).toEqual([]);
+    expect(droppedReasons(r)).toEqual([]);
+    const held = r.events.filter((e) => e.type === 'room.wake_held').map((e) => e.payload);
+    const wake = { roomId: ROOM, pauseId: PAUSE_ID, sourceEventId: REPLY, agentId: A };
+    expect(held).toEqual([wake]);
   });
 
   it('E1 BLOCK and a missing guard fail closed as guard_denied, with no approval', async () => {

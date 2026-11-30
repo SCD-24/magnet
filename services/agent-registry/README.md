@@ -29,6 +29,7 @@ Agents cannot be created or renamed to `@here`, `@everyone` or `@all` (any case)
 | DeployDefinition        | platform-api                                |
 | RollbackDeployment      | platform-api                                |
 | SetAgentModel           | platform-api                                |
+| SetAgentEffort          | platform-api                                |
 | SetAgentTools           | platform-api                                |
 | UpdateAgentProfile      | platform-api                                |
 | CreateAgentRequest      | policy-guard                                |

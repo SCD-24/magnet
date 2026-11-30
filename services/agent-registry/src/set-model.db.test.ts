@@ -2,11 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
+import { SELECT_AGENT, toRuntimeAgent } from './agent-row.js';
+import type { RuntimeAgentRow } from './agent-row.js';
 import { createAgentTx, getAgentTx } from './agents.js';
 import {
   createDefinitionVersionTx,
   deployDefinitionTx,
   getDefinitionTx,
+  setAgentEffortTx,
   setAgentModelTx,
 } from './definitions.js';
 
@@ -139,6 +142,38 @@ describe.skipIf(!hasDb)('setAgentModel unpin and concurrency (requires DATABASE_
     const id = await mkAgent();
     const err = await errOf(setModel(id, { expectedVersion: 5 }));
     expect(err).toMatchObject({ code: Code.Aborted, rawMessage: 'version_conflict' });
+  });
+
+  const setEffort = (id: string, effort: string, expectedVersion: number) =>
+    run((c) => setAgentEffortTx(c, { userId: user, agentId: id, effort, expectedVersion }));
+  const runtimeEffort = async (id: string): Promise<string> => {
+    const sql = `${SELECT_AGENT} WHERE a.id = $1`;
+    const res = await run((c) => c.query<RuntimeAgentRow>(sql, [id]));
+    const [row] = res.rows.map(toRuntimeAgent);
+    return row?.effort ?? 'no agent';
+  };
+
+  it('versions and deploys an effort change, keeps it on repin, and clears it', async () => {
+    const id = await mkAgent();
+    const set = await setEffort(id, 'high', 1);
+    expect(set).toMatchObject({ activeDefinitionVersion: 2, effort: 'high' });
+    expect(await specOf(id, 2)).toEqual({ ...spec, effort: 'high' });
+    expect(await runtimeEffort(id)).toBe('high');
+    await setModel(id, { provider: 'openai', model: 'b', expectedVersion: 2 });
+    expect(await specOf(id, 3)).toMatchObject({ effort: 'high' });
+    const cleared = await setEffort(id, '', 3);
+    expect(cleared).toMatchObject({ activeDefinitionVersion: 4, effort: '' });
+    expect(await specOf(id, 4)).not.toHaveProperty('effort');
+    expect(await runtimeEffort(id)).toBe('');
+  });
+
+  it('is a no-op for the same effort and rejects stale or unknown input', async () => {
+    const id = await mkAgent({ ...spec, effort: 'low' });
+    expect(await setEffort(id, 'low', 1)).toMatchObject({ effort: 'low' });
+    const stale = await errOf(setEffort(id, 'high', 5));
+    expect(stale).toMatchObject({ code: Code.Aborted, rawMessage: 'version_conflict' });
+    expect((await errOf(setEffort(id, 'max', 1))).code).toBe(Code.InvalidArgument);
+    expect(await maxVersion(id)).toBe(1);
   });
 
   const waitForLockWaiter = async (holderPid: number): Promise<void> => {

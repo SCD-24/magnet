@@ -23,6 +23,7 @@ interface Seed {
   requestedBy?: string;
   routineId?: string;
   parentTaskId?: string;
+  side?: boolean;
 }
 
 describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
@@ -49,7 +50,8 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
           ],
         ],
       );
-      const body = { taskId: id, ownerAgentId: seed.agentId, threadId: seed.threadId };
+      const owner = { taskId: id, ownerAgentId: seed.agentId };
+      const body = { ...owner, threadId: seed.threadId, side: seed.side };
       await c.query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
          VALUES ($1, NULL, $2, 'task.created', $3, now(), $4, 'agent-runtime', 'system')`,
@@ -119,6 +121,15 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
     async () => {
       expect(await waitsWith({ requestedBy: 'agent' })).toBe(false);
       expect(await waitsWith({ routineId: ulid() })).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'neither holds back a later task nor waits when it is a side question',
+    async () => {
+      expect(await waitsWith({ side: true })).toBe(false);
+      expect(await waitsWith({}, { side: true })).toBe(false);
     },
     TIMEOUT_MS,
   );

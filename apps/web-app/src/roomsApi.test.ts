@@ -10,6 +10,8 @@ const ROOM = {
   created_at: '2025-01-02T03:04:05.000Z',
 };
 const MEMBER = { room_id: 'r1', agent_id: 'a1', wake: 'mention', joined_at: ROOM.created_at };
+const PAUSE_ID = '01JZ0000000000000000000001';
+const PAUSE = { id: PAUSE_ID, correlationId: PAUSE_ID };
 
 const fetchMock = jest.fn();
 const api = roomsApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' });
@@ -55,11 +57,20 @@ describe('roomsApi', () => {
     await expect(api.listRooms()).rejects.toThrow();
   });
 
-  it('gets a room with its members', async () => {
-    reply(200, { ...ROOM, members: [MEMBER] });
+  it('gets a room with its members and the pause in force', async () => {
+    reply(200, { ...ROOM, members: [MEMBER], active_pause: PAUSE });
     const room = await api.getRoom('r/1');
     expect(room.members).toEqual([MEMBER]);
+    expect(room.active_pause).toEqual(PAUSE);
     expect(lastCall().url).toBe('http://api/v1/rooms/r%2F1');
+  });
+
+  it('pauses a room with a body-less POST', async () => {
+    reply(200, { pause: PAUSE, alreadyPaused: true });
+    expect(await api.pauseRoom('r1')).toEqual({ pause: PAUSE, alreadyPaused: true });
+    expect(lastCall().url).toBe('http://api/v1/rooms/r1/pauses');
+    expect(lastCall().init.method).toBe('POST');
+    expect(lastCall().init.body).toBeUndefined();
   });
 
   it('creates a room with a JSON body', async () => {

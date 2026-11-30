@@ -14,6 +14,8 @@ import { stubDirectory, stubVerifier } from './test-helpers.js';
 export const USER_A = ulid();
 export const AGENT = ulid();
 export const setAgentModel: Mock = vi.fn();
+/** Mock AgentAdmin.setAgentEffort, wired into the harness server. */
+export const setAgentEffort: Mock = vi.fn();
 export const getAgent: Mock = vi.fn();
 /** Mock AgentAdmin.updateAgentProfile, wired into the harness server. */
 export const updateAgentProfile: Mock = vi.fn();
@@ -23,6 +25,7 @@ export const archiveAgent: Mock = vi.fn();
 export const unarchiveAgent: Mock = vi.fn();
 const agentAdmin = {
   setAgentModel,
+  setAgentEffort,
   updateAgentProfile,
   archiveAgent,
   unarchiveAgent,
@@ -133,6 +136,7 @@ export function installHarness(): void {
   afterAll(() => server.close());
   beforeEach(() => {
     setAgentModel.mockReset();
+    setAgentEffort.mockReset();
     updateAgentProfile.mockReset();
     archiveAgent.mockReset();
     unarchiveAgent.mockReset();

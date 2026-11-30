@@ -6,6 +6,7 @@ import type pg from 'pg';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
 import { AuthError, createLogger } from '@magnet/service-kit';
 import type { BearerVerifier } from '@magnet/service-kit';
+import { ulid } from 'ulid';
 import { AUTH_RETRY_AFTER_SECONDS, createMessagesHandler, extractMentions } from './messages.js';
 import {
   listen,
@@ -121,12 +122,18 @@ describe('POST /v1/messages (no db)', () => {
   });
 });
 
-/** Pool whose client records every query, so the stored event payload can be read back. */
-function recordingPool(): { pool: pg.Pool; inserts: unknown[][] } {
+/**
+ * Pool whose client records every query, so the stored event payload can be read back. Threads
+ * listed in `archived` answer the thread_state read with an archived_at; every other read is empty.
+ */
+function recordingPool(archived: string[] = []): { pool: pg.Pool; inserts: unknown[][] } {
   const inserts: unknown[][] = [];
   const client = {
     query: async (sql: string, params?: unknown[]) => {
       if (sql.startsWith('INSERT INTO event_log.event')) inserts.push(params ?? []);
+      if (sql.includes('runtime.thread_state') && archived.includes(params?.[0] as string)) {
+        return { rows: [{ archived_at: new Date() }], rowCount: 1 };
+      }
       return { rows: [], rowCount: 0 };
     },
     release: () => undefined,
@@ -175,6 +182,37 @@ describe('POST /v1/messages attachments', () => {
       { threadId, attachments: [paste] },
     ];
     for (const body of bad) expect((await post(server, body)).status).toBe(400);
+    expect(inserts.length).toBe(before);
+  });
+});
+
+describe('POST /v1/messages side flag and archived threads', () => {
+  const archivedId = ulid();
+  const { pool, inserts } = recordingPool([archivedId]);
+  let server: Server;
+  beforeAll(async () => {
+    server = await listen(pool);
+  });
+  afterAll(() => new Promise((r) => server.close(r)));
+
+  it('stores side: true when the caller sets it', async () => {
+    const res = await post(server, { threadId, text: 'side q', side: true });
+    expect(res.status).toBe(202);
+    const stored = JSON.parse(inserts.at(-1)?.[2] as string);
+    expect(stored.side).toBe(true);
+    expect(messageReceivedSchema.parse(stored).side).toBe(true);
+  });
+  it('stores no side key when side is false or absent', async () => {
+    expect((await post(server, { threadId, text: 'a', side: false })).status).toBe(202);
+    expect('side' in JSON.parse(inserts.at(-1)?.[2] as string)).toBe(false);
+    expect((await post(server, { threadId, text: 'b' })).status).toBe(202);
+    expect('side' in JSON.parse(inserts.at(-1)?.[2] as string)).toBe(false);
+  });
+  it('409 thread_archived for an archived 1:1 thread, with no insert', async () => {
+    const before = inserts.length;
+    const res = await post(server, { threadId: archivedId, text: 'hi' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: 'thread_archived', message: 'thread is archived' });
     expect(inserts.length).toBe(before);
   });
 });

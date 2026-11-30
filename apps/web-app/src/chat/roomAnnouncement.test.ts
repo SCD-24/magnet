@@ -1,5 +1,6 @@
 import type { Agent } from '../api';
-import type { PendingView } from './chatTypes';
+import type { PendingView, Turn } from './chatTypes';
+import { USER_PAUSE_REASON, USER_PAUSE_TEXT } from './droppedNotes';
 import { pausedText } from './failureCopy';
 import { roomAnnouncement, threadAnnouncement } from './roomAnnouncement';
 import type { AgentPlaceholder } from './RoomPlaceholders';
@@ -77,6 +78,15 @@ describe('roomAnnouncement status line', () => {
     expect(threadAnnouncement(view({ phase: 'queued-question', retryCount: 0 }))).toBe(
       'Queued: @atlas is waiting for your answer above.',
     );
+  });
+
+  it("announces the user's pause note with who waits, then that the room resumed", () => {
+    const note: Turn = {
+      ...{ id: 'n', role: 'note', text: USER_PAUSE_TEXT, reason: USER_PAUSE_REASON },
+      ...{ correlationId: 'P1', droppedAgentIds: [ATLAS.id] },
+    };
+    expect(roomAnnouncement([note], AGENTS, [])).toBe(`${USER_PAUSE_TEXT} @atlas is waiting.`);
+    expect(roomAnnouncement([{ ...note, resumed: true }], AGENTS, [])).toBe('Room resumed.');
   });
 
   it('lists each thinking agent once, in first-seen order', () => {

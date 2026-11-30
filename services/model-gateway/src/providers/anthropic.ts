@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { abortOnSignal } from './abort.js';
+import { anthropicEffortParams, toReasoningReply, toThinkingParam } from './anthropic-reasoning.js';
+import type { AnthropicEffortParams, ThinkingParam } from './anthropic-reasoning.js';
 import { withStreamStatus } from './stream-error.js';
 import type { IdleLimits } from './stream-idle.js';
 import {
@@ -30,13 +32,13 @@ interface CacheControl {
 }
 
 type CachedTool = NeutralTool & { cache_control?: CacheControl; eager_input_streaming: true };
-type CachedBlock = ParamBlock & { cache_control?: CacheControl };
+type WireBlock = Exclude<ParamBlock, { type: 'reasoning' }> | ThinkingParam;
+type CachedBlock = WireBlock & { cache_control?: CacheControl };
 type SystemBlock = { type: 'text'; text: string; cache_control?: CacheControl };
 
 /** Parameters sent to the Anthropic Messages API. */
-export interface AnthropicParams {
+export interface AnthropicParams extends AnthropicEffortParams {
   model: string;
-  max_tokens: number;
   system?: SystemBlock[];
   messages: { role: 'user' | 'assistant'; content: string | CachedBlock[] }[];
   tools?: CachedTool[];
@@ -44,7 +46,16 @@ export interface AnthropicParams {
 
 /** Reply from the Anthropic Messages API (fields used here). */
 export interface AnthropicReply {
-  content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+  content: {
+    type: string;
+    text?: string;
+    id?: string;
+    name?: string;
+    input?: unknown;
+    thinking?: string;
+    signature?: string;
+    data?: string;
+  }[];
   stop_reason?: string | null;
   usage: {
     input_tokens: number;
@@ -187,23 +198,30 @@ function toolsWithCache(req: ProviderRequest, ttl: CacheTtl): CachedTool[] | und
   return tools;
 }
 
-function withImagePolicy(m: NeutralMessage, supportsImages: boolean): NeutralMessage {
-  if (typeof m.content === 'string') return m;
-  const content = m.content.map((b): ParamBlock => {
-    if (b.type !== 'tool_result' || typeof b.content === 'string') return b;
-    return { ...b, content: usableResultParts(b.content, supportsImages) };
-  });
-  return { ...m, content };
+/** One block on the wire: reasoning back to its thinking block, images per the model's policy. */
+function wireBlock(b: ParamBlock, supportsImages: boolean): WireBlock[] {
+  if (b.type === 'reasoning') {
+    const thinking = toThinkingParam(b);
+    return thinking === undefined ? [] : [thinking];
+  }
+  if (b.type !== 'tool_result' || typeof b.content === 'string') return [b];
+  return [{ ...b, content: usableResultParts(b.content, supportsImages) }];
 }
+
+function toWire(m: NeutralMessage, supportsImages: boolean): AnthropicParams['messages'][number] {
+  if (typeof m.content === 'string') return { role: m.role, content: m.content };
+  return { role: m.role, content: m.content.flatMap((b) => wireBlock(b, supportsImages)) };
+}
+
+const isThinking = (b: CachedBlock): boolean =>
+  b.type === 'thinking' || b.type === 'redacted_thinking';
 
 function withMessageCache(
   messages: NeutralMessage[],
   ttl: CacheTtl,
   supportsImages: boolean,
 ): AnthropicParams['messages'] {
-  const out: AnthropicParams['messages'] = messages.map((m) => ({
-    ...withImagePolicy(m, supportsImages),
-  }));
+  const out = messages.map((m) => toWire(m, supportsImages));
   const last = out[out.length - 1];
   if (last === undefined) return out;
   if (typeof last.content === 'string') {
@@ -213,7 +231,8 @@ function withMessageCache(
   }
   const blocks: CachedBlock[] = last.content.map((b) => ({ ...b }));
   const tail = blocks[blocks.length - 1];
-  if (tail !== undefined) tail.cache_control = control(ttl);
+  // Thinking blocks take no cache_control.
+  if (tail !== undefined && !isThinking(tail)) tail.cache_control = control(ttl);
   last.content = blocks;
   return out;
 }
@@ -221,7 +240,8 @@ function withMessageCache(
 /**
  * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed): system (or the
  * last tool when system is empty) and context on the stable tier, the last message on the
- * conversation tier, so longer-lived breakpoints always come first.
+ * conversation tier, so longer-lived breakpoints always come first. A set effort adds the model's
+ * effort control (see anthropicEffortParams); reasoning blocks go back as their thinking blocks.
  * @param req - neutral request.
  * @param ttl - one cache TTL for every breakpoint, or one per tier.
  * @param authKind - credential kind; 'oauth' prepends the uncached Magnet identity block.
@@ -235,7 +255,7 @@ export function buildAnthropicParams(
   const tiers = cacheTiers(ttl);
   const params: AnthropicParams = {
     model: req.model,
-    max_tokens: req.maxTokens,
+    ...anthropicEffortParams(req.model, req.maxTokens, req.effort, req.messages),
     messages: withMessageCache(req.messages, tiers.conversation, req.supportsImages === true),
   };
   const system = systemBlocks(req, tiers.stable, authKind);
@@ -245,23 +265,29 @@ export function buildAnthropicParams(
   return params;
 }
 
-function toReplyBlocks(content: AnthropicReply['content']): ReplyBlock[] {
+function toReplyBlocks(content: AnthropicReply['content'], reasoned: boolean): ReplyBlock[] {
   const out: ReplyBlock[] = [];
   for (const b of content) {
     if (b.type === 'text') out.push({ type: 'text', text: b.text ?? '' });
     else if (b.type === 'tool_use') {
       out.push({ type: 'tool_use', id: b.id ?? '', name: b.name ?? '', input: b.input ?? {} });
+    } else if (reasoned) {
+      const reasoning = toReasoningReply(b);
+      if (reasoning !== undefined) out.push(reasoning);
     }
   }
   return out;
 }
 
 /**
- * Map an Anthropic reply to the neutral reply (inputTokens includes cached tokens).
+ * Map an Anthropic reply to the neutral reply (inputTokens includes cached tokens). Thinking
+ * blocks come back as reasoning only for a request that set an effort: a model that thinks by
+ * default would otherwise have its blocks carried into a history the caller may still edit.
  * @param reply - raw SDK reply.
+ * @param reasoned - whether the request set an effort.
  * @returns neutral reply.
  */
-export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
+export function fromAnthropicReply(reply: AnthropicReply, reasoned = false): ProviderReply {
   const write = reply.usage.cache_creation_input_tokens ?? 0;
   const read = reply.usage.cache_read_input_tokens ?? 0;
   const usage: ProviderReply['usage'] = {
@@ -272,7 +298,11 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
   };
   const split = reply.usage.cache_creation;
   if (split != null) usage.cacheWrite1hTokens = split.ephemeral_1h_input_tokens ?? 0;
-  return { content: toReplyBlocks(reply.content), stopReason: reply.stop_reason ?? '', usage };
+  return {
+    content: toReplyBlocks(reply.content, reasoned),
+    stopReason: reply.stop_reason ?? '',
+    usage,
+  };
 }
 
 /** Open the Messages stream, reporting response bytes to `sink`; a cancelled request opens none. */
@@ -301,7 +331,7 @@ async function generateStreamed(
   touch = watch.touch;
   const release = abortOnSignal(req.signal, () => stream.abort());
   try {
-    return fromAnthropicReply(await stream.finalMessage());
+    return fromAnthropicReply(await stream.finalMessage(), req.effort !== undefined);
   } catch (err) {
     const stall = watch.details();
     if (stall !== undefined) throw new StreamStalledError({ ...stall, taskId: req.taskId });

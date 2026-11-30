@@ -1,0 +1,130 @@
+/* Thread state in the chat: the goal chip, the archived notice, compaction and fork dividers,
+   side questions and their answers, and a fork's inherited messages. */
+
+.thread-meta-bar {
+  display: flex;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+}
+
+.goal-chip-label {
+  flex: none;
+  font-weight: var(--weight-semibold);
+}
+
+.goal-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archived-chat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.archived-chat p {
+  margin: 0;
+  font-weight: var(--weight-medium);
+}
+
+/* Compaction and fork dividers: the note text between two rules. */
+.turn-note[data-reason='thread.compacted'],
+.turn-note[data-reason='forked'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+  padding-left: 0;
+  font-weight: var(--weight-medium);
+  text-align: center;
+}
+
+.turn-note[data-reason='thread.compacted']::before,
+.turn-note[data-reason='thread.compacted']::after,
+.turn-note[data-reason='forked']::before,
+.turn-note[data-reason='forked']::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--color-border-strong);
+}
+
+/* A fork's inherited messages: muted text, no fill, a rule on the side. */
+.turn-inherited {
+  color: var(--color-text-2);
+}
+
+.turn-inherited .turn-bubble,
+.turn-user.turn-inherited .turn-bubble {
+  border: 1px dashed var(--color-border-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text-2);
+}
+
+/* A side question: the user's bubble outlined, not filled, so it reads apart from the thread. */
+.turn-user.turn-side .turn-bubble {
+  border: 1px dashed var(--color-accent);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.side-question-label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.side-answer {
+  max-width: 85%;
+  margin-left: var(--turn-indent);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-accent);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.side-answer-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.side-answer-author {
+  color: var(--color-text-2);
+  font-weight: var(--weight-medium);
+}
+
+.reply-fork {
+  width: auto;
+}

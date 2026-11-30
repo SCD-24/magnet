@@ -38,6 +38,7 @@ import {
   setPersistThreads,
   setThreadSeeded,
 } from './thread.js';
+import { resetThreadStore } from './threadStore.js';
 
 type Outcome = 'ok' | 'conflict';
 type Catalog = 'ok' | 'empty' | 'large';
@@ -115,10 +116,26 @@ function largeCatalog(): ListModelsResponse {
   return { models: [...base, ...llama, ...filler] };
 }
 
+/** The one catalogue model without a reasoning effort setting. */
+const NO_EFFORT_MODEL = 'gpt-4o';
+
 /** The model list served by GET /v1/models (switchable via POST /__mock/seed). */
 export function getCatalog(): ListModelsResponse {
   if (catalog === 'large') return largeCatalog();
-  return loadModelSelectionFixture(`list-models.${catalog}.json`);
+  const { models } = loadModelSelectionFixture(`list-models.${catalog}.json`);
+  return { models: models.map((m) => ({ ...m, supports_effort: m.model !== NO_EFFORT_MODEL })) };
+}
+
+/** The model an agent runs on: its pinned one, else the default. */
+export function effectiveModelOf(agent: Pick<MockAgent, 'model_provider' | 'model_id'>) {
+  const { model_provider: provider, model_id: model } = agent;
+  if (provider && model) return { provider, model, source: 'agent' };
+  return { provider: 'anthropic', model: 'claude-sonnet-4', source: 'default' };
+}
+
+/** Stores a changed agent. */
+export function saveAgent(agent: MockAgent): void {
+  pins.set(agent.id, agent);
 }
 
 function inCatalog(body: SetAgentModelRequest): boolean {
@@ -339,7 +356,7 @@ function resetAll(): void {
   ]) {
     reset();
   }
-  for (const reset of [resetAudit, resetThread, resetOidc, resetSkills]) reset();
+  for (const reset of [resetAudit, resetThread, resetThreadStore, resetOidc, resetSkills]) reset();
 }
 
 /**

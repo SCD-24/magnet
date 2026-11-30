@@ -1,3 +1,5 @@
+import { reasoningItems, toReasoningReply } from './responses-reasoning.js';
+import type { ReasoningItem } from './responses-reasoning.js';
 import type {
   NeutralMessage,
   ParamBlock,
@@ -32,12 +34,16 @@ export type ResponsesItem =
     }
   | { type: 'message'; role: 'assistant'; content: { type: 'output_text'; text: string }[] }
   | { type: 'function_call'; call_id: string; name: string; arguments: string }
-  | { type: 'function_call_output'; call_id: string; output: string };
+  | { type: 'function_call_output'; call_id: string; output: string }
+  | ReasoningItem;
 
 interface SseEvent {
   type?: string;
   item?: {
     type?: string;
+    id?: string;
+    summary?: { type?: string; text?: string }[];
+    encrypted_content?: string | null;
     call_id?: string;
     name?: string;
     arguments?: string;
@@ -117,7 +123,8 @@ function blockItems(
 ): ResponsesItem[] {
   if (role === 'user') return userItems(blocks, supportsImages);
   const calls = blocks.flatMap((b) => nonTextItems(b, supportsImages));
-  return [...textItems(role, textOf(blocks)), ...calls];
+  // Reasoning precedes the message and calls it produced, as in the response output.
+  return [...reasoningItems(blocks), ...textItems(role, textOf(blocks)), ...calls];
 }
 
 /**
@@ -138,7 +145,8 @@ export function toResponsesInput(
 }
 
 /**
- * Build the Responses API request body (streamed, stateless).
+ * Build the Responses API request body (streamed, stateless). A set effort adds
+ * `reasoning: { effort }` and asks for encrypted reasoning so it can be sent back next round.
  * @param req - neutral request.
  * @returns JSON-serialisable body.
  */
@@ -152,6 +160,10 @@ export function buildResponsesBody(req: ProviderRequest): Record<string, unknown
     store: false,
     prompt_cache_key: req.prefixHash,
   };
+  if (req.effort !== undefined) {
+    body.reasoning = { effort: req.effort };
+    body.include = ['reasoning.encrypted_content'];
+  }
   if (req.tools.length > 0) {
     body.tools = req.tools.map((t) => ({
       type: 'function',
@@ -215,6 +227,9 @@ function itemBlocks(item: NonNullable<SseEvent['item']>, log: ChatgptOptions['lo
   } else if (item.type === 'function_call') {
     const input = parseArgs(item.arguments, log);
     out.push({ type: 'tool_use', id: item.call_id ?? '', name: item.name ?? '', input });
+  } else if (item.type === 'reasoning') {
+    const reasoning = toReasoningReply(item);
+    if (reasoning !== undefined) out.push(reasoning);
   }
   return out;
 }

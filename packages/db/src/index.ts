@@ -144,4 +144,4 @@ export {
   type SkillVersionOrigin,
 } from './skill-versions.js';
 export { lockTaskEnd } from './task-end-lock.js';
-export { latestAgentThread, listAgentThreads } from './agent-threads.js';
+export { latestAgentThread, listAgentThreads, roomPurged, threadAgent } from './agent-threads.js';

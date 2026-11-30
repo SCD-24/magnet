@@ -62,6 +62,34 @@ const RUNTIME_TABLES: { table: string; seed: Seed }[] = [
       (u) => [u, SHA256, AGENT],
     ),
   },
+  {
+    table: 'thread_state',
+    // As the session user: the table's WITH CHECK reads registry.agent, which runtime_owner cannot.
+    seed: async (c, user) => {
+      await c.query('RESET ROLE');
+      await asTenant(c, user);
+      await c.query(
+        `INSERT INTO runtime.thread_state (thread_id, user_id, title, goal, summary)
+         VALUES ($1, $2, 't', 'g', 's')`,
+        [randomUlid(), user],
+      );
+    },
+  },
+  {
+    table: 'feedback_report',
+    seed: owned(
+      `INSERT INTO runtime.feedback_report (id, user_id, kind, text) VALUES ($1, $2, 'bug', 'b')`,
+      (u) => [randomUlid(), u],
+    ),
+  },
+  {
+    table: 'room_wake_replayed',
+    seed: owned(
+      `INSERT INTO runtime.room_wake_replayed (user_id, pause_id, source_event_id, agent_id, room_id)
+       VALUES ($1, $2, $2, $3, $2)`,
+      (u) => [u, randomUlid(), AGENT],
+    ),
+  },
 ];
 
 /** Creates user `id`. */
@@ -70,11 +98,15 @@ async function addUser(c: pg.Client, id: string): Promise<void> {
   await c.query(USER_SQL, [id, `dp-${id}`]);
 }
 
-/** Counts the rows of `schema.table` as the owner under `user`. */
+/**
+ * Counts the rows of `user` in `schema.table` as the owner under `user` (the owner reads every
+ * tenant's feedback reports, 0274, so the user is named too).
+ */
 async function count(c: pg.Client, user: string, schema: string, table: string): Promise<number> {
   const role = schema === 'policy' ? 'policy_owner' : 'runtime_owner';
   await asRole(c, role, user);
-  const res = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${schema}.${table}`);
+  const sql = `SELECT count(*)::int AS n FROM ${schema}.${table} WHERE user_id = $1`;
+  const res = await c.query<{ n: number }>(sql, [user]);
   return res.rows[0]?.n ?? -1;
 }
 

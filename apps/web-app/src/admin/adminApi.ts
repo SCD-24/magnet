@@ -1,5 +1,8 @@
 import { send, type ApiConfig } from '../api';
+import { feedbackApi, type AdminFeedbackPage } from '../feedbackApi';
 import { licenseApi, type LicenseApi } from '../license/licenseApi';
+
+const FEEDBACK_PAGE_SIZE = 20;
 
 /** Approval state of an account. */
 export type SignupStatus = 'pending' | 'approved' | 'rejected';
@@ -38,7 +41,7 @@ export interface DecisionsPage {
   nextCursor: string | null;
 }
 
-/** Calls of the admin API (`/v1/admin/users`). Failures reject with an ApiError (403 for non-admins). */
+/** Calls of the admin API (`/v1/admin/*`). Failures reject with an ApiError (403 for non-admins). */
 export interface AdminApi {
   /** Saves the license key (`PUT /v1/admin/license`); the License page uses it. */
   license: LicenseApi;
@@ -46,6 +49,8 @@ export interface AdminApi {
   fetchDecisions(cursor?: string): Promise<DecisionsPage>;
   approveUser(id: string): Promise<{ id: string; status: SignupStatus }>;
   rejectUser(id: string): Promise<{ id: string; status: SignupStatus }>;
+  /** One page of feedback reports, newest first; `before` is the previous page's `nextBefore`. */
+  listFeedback(before?: string): Promise<AdminFeedbackPage>;
 }
 
 function decisionsUrl(apiUrl: string, cursor: string | undefined): string {
@@ -67,8 +72,10 @@ export function adminApi(config: ApiConfig): AdminApi {
       {},
       'POST',
     );
+  const feedback = feedbackApi(config);
   return {
     license: licenseApi(config),
+    listFeedback: (before) => feedback.listAdminFeedback({ limit: FEEDBACK_PAGE_SIZE, before }),
     listUsers: async (status) =>
       (await send<{ users: PendingUser[] }>(config, `${base}?status=${status}`)).users,
     fetchDecisions: (cursor) => send<DecisionsPage>(config, decisionsUrl(config.apiUrl, cursor)),

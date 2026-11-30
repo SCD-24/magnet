@@ -12,7 +12,8 @@ import {
   thinkingLabel,
   WAITING_TEXT,
 } from './failureCopy';
-import { RESUME_COPY, isPauseReason, type PendingView, type Turn } from './chatState';
+import { RESUME_COPY, type PendingView, type Turn } from './chatState';
+import { isPauseNote } from './droppedNotes';
 import { formatHandle } from './handle';
 import { NO_TARGET_TEXT, noteBody } from './noteBody';
 import type { AgentPlaceholder } from './RoomPlaceholders';
@@ -74,7 +75,7 @@ function pauseLine(note: Turn, agents: Agent[]): string {
 
 function roomLast(turns: Turn[], agents: Agent[]): string {
   const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, agents);
+  if (isPauseNote(last)) return pauseLine(last, agents);
   if (last?.role === 'agent') return `${nameOfAgent(last.agentId, agents)} replied.`;
   if (last?.role === 'failure') {
     return failureAnnouncement(last.code ?? 'unknown', nameOfAgent(last.agentId, agents), {
@@ -137,7 +138,7 @@ export function threadAnnouncement(view: AnnouncementView): string {
   const handle = (streaming ?? replyAgent)?.handle;
   const name = handle ? formatHandle(handle) : 'The agent';
   const last = turns[turns.length - 1];
-  if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, view.agents);
+  if (isPauseNote(last)) return pauseLine(last, view.agents);
   if (streaming && pending) return pendingLine(pending, name);
   if (last?.role === 'failure') {
     const facts = { message: last.failureMessage, upstreamStatus: last.upstreamStatus };

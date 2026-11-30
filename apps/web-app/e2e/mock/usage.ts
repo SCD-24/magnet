@@ -1,5 +1,5 @@
 import { STATUS_BAD_REQUEST, STATUS_NO_CONTENT, readBody, sendJson, type Handler } from './http.js';
-import { getAgents } from './model.js';
+import { effectiveModelOf, getAgents } from './model.js';
 
 const AGENT_PATH = /^\/v1\/agents\/([^/:]+)(\/usage)?$/;
 const OVERVIEW_CONTROL = '/__mock/overview';
@@ -46,13 +46,20 @@ export const SPENT_TODAY_USD_MICROS = 20000;
 /** Status the effective model reports; switched by POST /__mock/overview. */
 let status = 'ok';
 
-/** Restores the effective model status to ok. */
+/** True once a spec asked for an agent's pinned model to be its effective one. */
+let followPin = false;
+
+/** Restores the effective model status to ok and the default effective model. */
 export function resetOverview(): void {
   status = 'ok';
+  followPin = false;
 }
 
-function effectiveModel(): unknown {
-  return { provider: 'anthropic', model: 'claude-sonnet-4', source: 'default', status };
+type Pinned = Parameters<typeof effectiveModelOf>[0];
+
+function effectiveModel(agent: Pinned): unknown {
+  const shown = followPin ? agent : { model_provider: null, model_id: null };
+  return { ...effectiveModelOf(shown), status };
 }
 
 /**
@@ -66,7 +73,7 @@ export function agentOverview(pathname: string): unknown {
   if (!match) return undefined;
   const [, rawId, usage] = match;
   const id = decodeURIComponent(rawId as string);
-  const agent = (getAgents() as { id: string }[]).find((a) => a.id === id);
+  const agent = (getAgents() as (Pinned & { id: string })[]).find((a) => a.id === id);
   if (!agent) return undefined;
   if (usage) {
     return {
@@ -77,13 +84,17 @@ export function agentOverview(pathname: string): unknown {
       by_model: BY_MODEL,
     };
   }
-  return { modelClass: 'general', ...agent, effective_model: effectiveModel() };
+  return { modelClass: 'general', ...agent, effective_model: effectiveModel(agent) };
 }
 
 async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<void> {
-  const body = JSON.parse((await readBody(req)) || '{}') as { status?: string };
+  const body = JSON.parse((await readBody(req)) || '{}') as {
+    status?: string;
+    followPin?: boolean;
+  };
   if (body.status !== undefined && STATUSES.includes(body.status)) {
     status = body.status;
+    followPin = body.followPin === true;
     res.writeHead(STATUS_NO_CONTENT).end();
   } else {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
@@ -93,7 +104,8 @@ async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1
 /**
  * Test-only route: POST /__mock/overview with { status } sets the status the agents' effective
  * model reports ('ok', 'provider_not_connected', 'provider_needs_reauth' or 'model_not_allowed');
- * POST /__mock/reset restores 'ok'.
+ * with followPin an agent's pinned model is its effective one, as on the Platform (off by default:
+ * the overview specs expect the default model). POST /__mock/reset restores 'ok' and off.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.

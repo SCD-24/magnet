@@ -17,6 +17,8 @@ import { ensureUser } from './retrieval/index-run.js';
 import { errorLabel } from './retrieval/index-write.js';
 import { pinnedFor } from './retrieval/pins.js';
 import type { PinnedDocMsg } from './retrieval/pins.js';
+import { selectTurns } from './thread-turns.js';
+import type { TurnRow } from './thread-turns.js';
 
 /** Default number of turns returned when max_turns is unset. */
 export const DEFAULT_MAX_TURNS = 20;
@@ -43,14 +45,6 @@ const requestSchema = z.object({ userId: userIdSchema, agentId: ulid, threadId: 
 const storedOrigin = z
   .array(z.object({ host: z.string(), firstSeen: z.string(), via: z.string() }))
   .catch([]);
-
-interface TurnRow {
-  role: string;
-  content: string;
-  created_at: Date;
-  taint: string[];
-  origin: unknown;
-}
 
 interface ItemRow {
   kind: string;
@@ -102,15 +96,6 @@ function parseRequest(req: Request): z.infer<typeof requestSchema> & { limit: nu
   }
   const requested = req.maxTurns > 0 ? req.maxTurns : DEFAULT_MAX_TURNS;
   return { ...parsed.data, limit: Math.min(requested, MAX_TURNS_CAP) };
-}
-
-async function selectTurns(c: pg.PoolClient, threadId: string, limit: number): Promise<TurnRow[]> {
-  const res = await c.query<TurnRow>(
-    `SELECT role, content, created_at, taint, origin FROM history.interaction_turn
-     WHERE thread_id = $1 ORDER BY created_at DESC, (role = 'user') ASC, id DESC LIMIT $2`,
-    [threadId, limit],
-  );
-  return res.rows.reverse();
 }
 
 async function selectItems(c: pg.PoolClient, agentId: string): Promise<ItemRow[]> {
@@ -257,7 +242,7 @@ export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
       const flagged = deps?.retrieval.enabled === true ? deps : undefined;
       const ranking = flagged && (await startRanking(pool, flagged, userId, req.query));
       const [turns, items] = await withUserContext(pool, userId, async (c) => {
-        const t = await selectTurns(c, threadId, limit);
+        const t = await selectTurns(c, agentId, threadId, limit);
         return [t, await memoryItems(c, agentId, ranking)] as const;
       });
       const pinned = flagged && (await readPins(pool, flagged, userId, agentId));

@@ -18,7 +18,17 @@ import { SubAgentSignals } from './TaskSubAgents';
 import { Thread, type ThreadProps } from './Thread';
 import { readsOf } from './threadReads';
 import { historyProps } from './historyProps';
+import { withNotices } from './commands/CommandNotices';
+import type { PaneLinks } from './commands/paneContext';
+import type { CommandHost } from './commands/useCommandHost';
+import { PaneCommandExtras, useChatCommands, type PaneCommands } from './commands/usePaneCommands';
+import { commandRunner } from './commands/commandRunner';
+import type { Turn } from './chatTypes';
+import { ForkActionProvider } from './forkAction';
+import { ArchivedChatNotice, GoalChip } from './ThreadMetaBar';
+import { ARCHIVED_CHAT_TEXT } from './sendFailure';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
+import { useThreadMeta } from './useThreadMeta';
 
 /** The ChatViewProps a conversation uses. */
 export interface ConversationBaseProps {
@@ -33,7 +43,8 @@ export interface ConversationBaseProps {
   focusComposer?: boolean;
 }
 
-export interface ConversationProps extends ConversationBaseProps {
+/** Props of Conversation; the PaneLinks (spread in by ChatView) are what slash commands navigate with. */
+export interface ConversationProps extends ConversationBaseProps, PaneLinks {
   agent: Agent;
   /** Thread and message opened from a card's 'View @recipient's chat'. */
   reopen?: ReopenTarget;
@@ -65,14 +76,27 @@ interface ConversationThreadProps {
   onPick: (text: string) => void;
   greeting?: boolean;
   reads: Pick<ThreadProps, 'onVote' | 'onAskStatus'>;
+  /** Slash command notices, shown in the thread (or under the empty state). */
+  notices: CommandHost;
+  /** A fork's inherited turns, shown muted above the thread's own. */
+  forked: Turn[];
+}
+
+/** The thread's pre-flight cards and empty state, each with the slash command notices. */
+function threadSlots(props: ConversationThreadProps) {
+  const { agent, chat, onPick, notices } = props;
+  return withNotices(notices, {
+    preflight: <PreflightCards state={chat.state} />,
+    empty: <EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />,
+  });
 }
 
 function ConversationThread(props: ConversationThreadProps) {
-  const { agent, agents, chat, onPick } = props;
+  const { agent, agents, chat } = props;
   const { state } = chat;
   return (
     <Thread
-      turns={state.turns}
+      turns={props.forked.length > 0 ? [...props.forked, ...state.turns] : state.turns}
       agents={agents}
       {...{ approvals: chat.approvals, questions: chat.questions, focusId: props.focusId }}
       focusMessageId={props.focusMessageId}
@@ -86,8 +110,7 @@ function ConversationThread(props: ConversationThreadProps) {
       onCancel={stoppable(state) ? chat.cancel : undefined}
       {...props.reads}
       {...sendProps(chat)}
-      preflight={<PreflightCards state={state} />}
-      empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
+      {...threadSlots(props)}
     />
   );
 }
@@ -130,9 +153,21 @@ function archivedProps(agent: Agent, handle: string) {
   };
 }
 
-function composerProps(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
+/** A 1:1 thread that is archived takes no messages: the composer is off and says why. */
+function archivedChatProps(chat: Chat) {
+  if (!chat.archived) return {};
+  return { disabled: true, disabledReason: `${ARCHIVED_CHAT_TEXT}. Start a new chat to continue.` };
+}
+
+function composerProps(
+  props: ConversationProps,
+  chat: Chat,
+  draft: ComposerDraft | undefined,
+  host: CommandHost,
+) {
   const handle = formatHandle(props.agent.handle);
   return {
+    commands: host.composer,
     busy: chat.posting,
     onSend: chat.send,
     onSendNow: chat.state.pending.length > 0 ? chat.sendNow : undefined,
@@ -140,6 +175,7 @@ function composerProps(props: ConversationProps, chat: Chat, draft: ComposerDraf
     draft,
     handle,
     ...focusProps(props),
+    ...archivedChatProps(chat),
     ...archivedProps(props.agent, handle),
   };
 }
@@ -219,11 +255,15 @@ function PlanStrip({ conversation, chat }: OfferCardProps) {
 }
 
 /** The offer and secret cards (if any), pending wakes, the working status and the composer. */
-function renderFooter(
-  props: ConversationProps,
-  { chat, signals }: ReturnType<typeof useWatchedChat>,
-  draft: ComposerDraft | undefined,
-) {
+interface FooterParts {
+  draft: ComposerDraft | undefined;
+  commands: PaneCommands;
+  /** Grows when the stream reports a fired wake or a started task of the agent. */
+  signals: number;
+}
+
+function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) {
+  const { draft, commands, signals } = parts;
   return (
     <>
       <PlanStrip conversation={props} chat={chat} />
@@ -236,19 +276,68 @@ function renderFooter(
         threadId={chat.threadId}
         onUnauthorized={props.onUnauthorized}
       />
+      <ArchivedChatNotice archived={chat.archived} onNewChat={props.selection?.newChat} />
       <ConversationFooter
         working={showsWorking(chat.state)}
-        composer={composerProps(props, chat, draft)}
+        composer={composerProps(props, chat, draft, commands.host)}
       />
+      <PaneCommandExtras commands={commands} />
     </>
   );
 }
 
-/** The chat, with its stream also watched for changes to the agent's pending wakes. */
-function useWatchedChat(props: ConversationProps) {
-  const { stream, signals } = useWakeSignals(props.stream, props.agent.id);
-  const chat = useChat(chatDeps({ ...props, stream }));
-  return { chat, signals };
+/**
+ * The chat with the thread's stored state, the composer draft and the slash commands. A thread
+ * stored as archived counts as archived from the start.
+ */
+function useConversation(props: ConversationProps) {
+  const { agent, agents, api } = props;
+  const { stream, signals } = useWakeSignals(props.stream, agent.id);
+  const live = useChat(chatDeps({ ...props, stream }));
+  const meta = useThreadMeta(api, live.threadId);
+  const chat = { ...live, archived: live.archived || Boolean(meta.state?.archived_at) };
+  useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
+  const { draft, pick } = useDraft();
+  const { onUnauthorized } = props;
+  const onThreadState = meta.setState;
+  const args = { agent, agents, api, onUnauthorized, links: props, chat, onThreadState };
+  return { chat, draft, pick, commands: useChatCommands(args), meta, signals };
+}
+
+type ConversationParts = ReturnType<typeof useConversation>;
+
+interface BodyProps {
+  conversation: ConversationProps;
+  parts: ConversationParts;
+}
+
+/** The thread's props: the chat, a fork's inherited turns and where it was opened at. */
+function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadProps {
+  const { agent, agents, focus, reopen, api } = conversation;
+  return {
+    ...{ agent, agents, chat: parts.chat, onPick: parts.pick, forked: parts.meta.forked },
+    focusId: focus?.approvalId,
+    focusMessageId: reopen?.messageId,
+    onOpenAgentChat: conversation.onOpenAgentChat,
+    reads: readsOf(api),
+    greeting: agent.id === conversation.greetAgentId,
+    notices: parts.commands.host,
+  };
+}
+
+/** The goal chip and the thread, whose replies offer 'Fork from here' when /fork is available. */
+function ConversationBody(props: BodyProps) {
+  const { chat, commands, meta } = props.parts;
+  return (
+    <>
+      <GoalChip goal={meta.state?.goal} />
+      <ForkActionProvider forkAt={commandRunner(commands.host, 'fork')}>
+        <SubAgentSignals state={chat.state}>
+          <ConversationThread {...threadPropsOf(props)} />
+        </SubAgentSignals>
+      </ForkActionProvider>
+    </>
+  );
 }
 
 /**
@@ -257,27 +346,13 @@ function useWatchedChat(props: ConversationProps) {
  * @returns the conversation.
  */
 export function Conversation(props: ConversationProps) {
-  const { agent, agents, focus, reopen } = props;
-  const { chat, signals } = useWatchedChat(props);
-  useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
-  const { draft, pick } = useDraft();
-  const handle = formatHandle(agent.handle);
+  const parts = useConversation(props);
+  const { chat, draft, commands, signals } = parts;
+  const handle = formatHandle(props.agent.handle);
   return (
     <section className="conversation" aria-label={`Conversation with ${handle}`}>
-      <SubAgentSignals state={chat.state}>
-        <ConversationThread
-          agent={agent}
-          agents={agents}
-          chat={chat}
-          focusId={focus?.approvalId}
-          focusMessageId={reopen?.messageId}
-          onOpenAgentChat={props.onOpenAgentChat}
-          onPick={pick}
-          reads={readsOf(props.api)}
-          greeting={agent.id === props.greetAgentId}
-        />
-      </SubAgentSignals>
-      {renderFooter(props, { chat, signals }, draft)}
+      <ConversationBody conversation={props} parts={parts} />
+      {renderFooter(props, chat, { draft, commands, signals })}
     </section>
   );
 }

@@ -6,11 +6,13 @@ export function toStepInput(
   built: Awaited<ReturnType<RuntimeActivities['buildContext']>>,
 ) {
   const { taskId, userId, ownerAgentId, threadId, userText } = input;
-  const { instructions, modelClass, context, tools, definitionVersion, model } = built;
+  const { instructions, modelClass, context, tools, definitionVersion, model, effort } = built;
   return {
     ...{ taskId, userId, agentId: ownerAgentId, threadId, userText },
     ...{ instructions, modelClass, context, tools, definitionVersion },
     ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(input.side === true ? { side: true } : {}),
     ...(input.unattended === true ? { unattended: true } : {}),
     // Taint inherited from the agent turn that woke this task: kept for the whole run.
     ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),

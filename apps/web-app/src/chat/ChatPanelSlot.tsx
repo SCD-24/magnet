@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AgentBudgetSection } from '../agents/AgentBudgetSection';
 import { AgentConnectionsSection } from '../agents/AgentConnectionsSection';
 import { AgentSkillsSection } from '../agents/AgentSkillsSection';
@@ -24,7 +24,7 @@ import type { ConnectionsApi } from '../connections/connectionsApi';
 import { AgentPanel } from './AgentPanel';
 import type { AgentLifecycle } from './agentLifecycle';
 import type { ChatViewProps } from './ChatView';
-import type { useAgentPanel } from './useAgentPanel';
+import type { AgentPanelSection, useAgentPanel } from './useAgentPanel';
 import type { useSelection } from './useSelection';
 
 /** The connections client of the agent panel. */
@@ -89,16 +89,30 @@ function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelPro
   );
 }
 
+/**
+ * A focus target for a panel section whose own heading has none, so the panel (and the slash
+ * commands) can open on it.
+ */
+function SectionAnchor({ section, children }: { section: AgentPanelSection; children: ReactNode }) {
+  return (
+    <div data-panel-section={section} tabIndex={-1}>
+      {children}
+    </div>
+  );
+}
+
 /** Who the agent may delegate tasks to, chosen among the user's other agents. */
 function AgentDelegates({ agent, agents, api, onUnauthorized }: ChatPanelProps) {
   return (
-    <DelegatesSection
-      key={agent.id}
-      api={api}
-      agent={agent}
-      agents={agents}
-      onUnauthorized={onUnauthorized}
-    />
+    <SectionAnchor section="delegates">
+      <DelegatesSection
+        key={agent.id}
+        api={api}
+        agent={agent}
+        agents={agents}
+        onUnauthorized={onUnauthorized}
+      />
+    </SectionAnchor>
   );
 }
 
@@ -222,7 +236,7 @@ function ModelStatus(props: ChatPanelProps) {
 /** The agent's outside reach and its own skip-all switch; a step-up back to it reopens the question. */
 function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   return (
-    <>
+    <SectionAnchor section="permissions">
       <ReachOutsideSection
         key={`reach:${agent.id}`}
         agentId={agent.id}
@@ -237,7 +251,7 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
         onUnauthorized={onUnauthorized}
         resumed={resume?.skipAllAgentId === agent.id}
       />
-    </>
+    </SectionAnchor>
   );
 }
 

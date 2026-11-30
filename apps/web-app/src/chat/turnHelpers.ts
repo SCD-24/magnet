@@ -10,10 +10,20 @@ export function resendArgs(turn: Turn): [string, AttachmentRef[]?] {
   return turn.attachments ? [turn.text, turn.attachments] : [turn.text];
 }
 
-/** The user turn a failure follows, if any. */
+/** True for a user message of the thread itself: a side question (/btw) is not one. */
+export function isThreadUser(turn: Turn): boolean {
+  return turn.role === 'user' && turn.side !== true;
+}
+
+/** The latest user message of the thread (side questions skipped), if any. */
+export function lastThreadUser(turns: Turn[]): Turn | undefined {
+  return [...turns].reverse().find(isThreadUser);
+}
+
+/** The thread's user message a failure follows, if any (side questions skipped). */
 export function previousUser(turns: Turn[], index: number): Turn | undefined {
   for (let i = index - 1; i >= 0; i -= 1) {
-    if (turns[i].role === 'user') return turns[i];
+    if (isThreadUser(turns[i])) return turns[i];
   }
   return undefined;
 }

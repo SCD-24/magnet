@@ -162,7 +162,7 @@ export interface AgentsApi {
 }
 
 /** Maps a 409 `version_conflict` (it carries the current agent) to a ProfileConflictError. */
-function asConflict(err: unknown): unknown {
+export function asConflict(err: unknown): unknown {
   if (err instanceof ApiError && err.status === HTTP_CONFLICT) {
     const stale = StaleModelSelectionBody.safeParse(err.body);
     if (stale.success) return new ProfileConflictError(stale.data.agent);

@@ -12,6 +12,8 @@ import type {
   AgentMessageDroppedPayload,
   AgentMessageLimits,
   MessageReceivedPayload,
+  TaskCreatedPayload,
+  WorkItemWakeLimits,
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { logCapped } from './agent-message-dropped.js';
@@ -23,7 +25,9 @@ import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
 import { SELECT_TASK, insertTask, markWorkItem, refused, withParent } from './routing-task-sql.js';
-import { pinnableVersionOf } from './routing-version.js';
+import type { Refusal } from './routing-task-sql.js';
+import { versionOrSkipped } from './routing-version.js';
+import type { MissingActiveVersionError } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -93,6 +97,15 @@ export interface RoutingDeps {
   alerts?: AlertRecorder;
   /** Clock, ms since epoch, for the retry age cap (test seam); Date.now when unset. */
   now?: () => number;
+  /** Caps of the work-item wake budget a room pause resume replays under; the contract defaults when unset. */
+  workItemWakeLimits?: WorkItemWakeLimits;
+  /**
+   * Room pause replay only (room-pause-replay.ts): a wake whose agent has no active version is
+   * handed here and skipped (no task) instead of throwing. Unset: it throws.
+   */
+  onMissingVersion?: (row: EventRow, error: MissingActiveVersionError) => Promise<void>;
+  /** Room pause replay only: false for an agent the pause did not hold (no Guard ask, no task). */
+  replayHeld?: (row: EventRow, agentId: string) => boolean;
 }
 
 /** What a routed task is created from; the source event and recipient make it idempotent. */
@@ -179,11 +192,17 @@ export function trackMisses(): MissTracker {
 async function recordTaskCreated(
   c: pg.PoolClient,
   deps: Pick<RoutingDeps, 'newId'>,
-  seed: Pick<TaskSeed, 'row' | 'agentId' | 'workItem'> & { input: { threadId: string } },
+  seed: Pick<TaskSeed, 'row' | 'agentId' | 'workItem'> & {
+    input: Pick<TaskSeed['input'], 'threadId' | 'side'>;
+  },
   taskId: string,
 ): Promise<void> {
   await markWorkItem(c, taskId, seed);
-  const body = { taskId, ownerAgentId: seed.agentId, threadId: seed.input.threadId };
+  const { threadId, side } = seed.input;
+  const body: TaskCreatedPayload = {
+    ...{ taskId, ownerAgentId: seed.agentId, threadId },
+    ...(side === true ? { side } : {}),
+  };
   const event = [deps.newId(), taskId, EVENT_TYPES.taskCreated, JSON.stringify(body)];
   await c.query(INSERT_CREATED_EVENT, [...event, seed.row.user_id]);
 }
@@ -202,19 +221,23 @@ const found = (t: StoredTask, inserted: boolean): Found => ({
   unattended: t.unattended === true,
 });
 
-/** Insert the task and its task.created event in one transaction so they commit together. */
+/**
+ * Insert the task and its task.created event in one transaction so they commit together.
+ * @returns what was found, or why no task was created.
+ */
 async function insertOrFind(
   deps: RoutingDeps,
   seed: TaskSeed,
   version: number,
-): Promise<Found | undefined> {
+): Promise<Found | Refusal> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
   const params: (string | number | null | readonly string[])[] = [newTaskId, agentId, seed.goal];
   params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
   params.push(seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
-    if (await refused(c, deps, seed)) return undefined;
+    const refusal = await refused(c, deps, seed);
+    if (refusal !== undefined) return refusal;
     const lineage = await lineageOf(c, seed.run, seed.input.taint ?? []);
     const res = await c.query<StoredTask>(insertTask(seed), withParent(seed, params, lineage));
     if (res.rows[0] !== undefined) {
@@ -306,12 +329,15 @@ async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promis
  * @param seed - what the task is created from.
  */
 export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Promise<void> {
-  const version = await pinnableVersionOf(deps, seed.row.user_id, seed.agentId);
+  if (deps.replayHeld?.(seed.row, seed.agentId) === false) return;
+  const version = await versionOrSkipped(deps, seed.row, seed.agentId);
+  if (version === null) return; // skipped by deps.onMissingVersion
   if (version === undefined) return void deps.logger.warn({ event: 'task.no_agent' }, 'no agent');
   const found = await insertOrFind(deps, seed, version);
-  if (found === undefined) {
+  if (typeof found === 'string') {
+    // A held wake was logged where it was recorded (room-pause-state.ts).
     const { wakeCap } = seed;
-    if (wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);
+    if (found !== 'paused' && wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);
     return;
   }
   const { taskId, inserted, unattended } = found;
@@ -336,6 +362,7 @@ function messageInput(payload: MessageReceivedPayload): TaskSeed['input'] {
     userText: userTextOfMessage(payload.text),
     ...attachmentsInput(payload.attachments),
     ...(payload.channel === undefined ? {} : { channel: payload.channel }),
+    ...(payload.side === true ? { side: true } : {}),
   };
 }
 

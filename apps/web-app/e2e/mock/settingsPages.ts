@@ -103,6 +103,7 @@ const BRAIN_THRESHOLDS = [
 
 /** Fixed GET answers by path; each body passes the parser of the page's own *Api.ts. */
 const STATIC_READS: Record<string, unknown> = {
+  '/v1/admin/feedback': { reports: [], nextBefore: null },
   '/v1/computer': NO_SHARED_COMPUTER,
   '/v1/connections': [],
   '/v1/connectors': [],

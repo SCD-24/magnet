@@ -1,6 +1,7 @@
 import { createLogger } from '@magnet/service-kit';
 import { fakePool } from '@magnet/db/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { SELECT_ACTIVE_PAUSE } from './room-pause-state.js';
 import { createSubscriber } from './subscriber.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -28,6 +29,7 @@ function setup(maxAttempts: number) {
   let cursor: unknown;
   const { pool, calls } = fakePool({
     handler: (text, params) => {
+      if (text === SELECT_ACTIVE_PAUSE) return [];
       if (text.includes('FROM event_log.event')) return rows;
       if (text.startsWith('INSERT INTO runtime.task')) return [{ id: TASK }];
       if (text.startsWith(SAVE_CURSOR_SQL)) cursor = params[1];

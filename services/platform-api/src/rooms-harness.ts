@@ -1,7 +1,7 @@
 /**
  * Test harness for the room endpoints: the real routes over real Postgres, with the pool running
- * as a test role that inherits `platform_api_rooms` (rooms) and `platform_api_reader` (thread
- * events), the way the deployed service role does, so row-level security applies. Needs a
+ * as a test role that inherits `platform_api_rooms` (rooms), `platform_api_reader` (thread
+ * events) and `platform_api_threads` (thread state), the way the deployed service role does, so row-level security applies. Needs a
  * Postgres reachable at `DATABASE_URL`; it is migrated on start.
  */
 import { createPool, migrate, withUserContext } from '@magnet/db';
@@ -20,6 +20,10 @@ const TEST_ROLE = 'platform_api_rooms_test';
 const CREATE_ROLE_SQL = `DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_ROLE}') THEN
     CREATE ROLE ${TEST_ROLE} NOLOGIN IN ROLE platform_api_rooms, platform_api_reader;
+  END IF;
+  -- Thread state (thread list, thread routes); a role created before it existed gets it here.
+  IF NOT pg_has_role('${TEST_ROLE}', 'platform_api_threads', 'USAGE') THEN
+    GRANT platform_api_threads TO ${TEST_ROLE};
   END IF;
 END $$`;
 

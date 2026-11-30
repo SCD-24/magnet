@@ -34,6 +34,7 @@ export * from './agent-environment.js';
 export * from './computer.js';
 export * from './connectors.js';
 export * from './errors.js';
+export * from './feedback.js';
 export * from './model-providers.js';
 export * from './model-routing.js';
 export * from './reserved-handles.js';

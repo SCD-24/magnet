@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   STATUS_ACCEPTED,
   STATUS_CONFLICT,
+  STATUS_CREATED,
   STATUS_NOT_FOUND,
   STATUS_OK,
   STATUS_UNAUTHORIZED,
@@ -38,6 +39,9 @@ import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
 import { handleSecrets } from './secrets.js';
 import { handleTools } from './tools.js';
+import { handleThreadRoutes } from './threadRoutes.js';
+import { isThreadArchived } from './threadStore.js';
+import { handleEffortAndFeedback } from './effort.js';
 import { handleAgentTemplates } from './agentTemplates.js';
 import { handleDevelopment, resetDevelopment } from './development.js';
 import { handleDevelopmentStandards } from './developmentStandards.js';
@@ -56,19 +60,23 @@ import {
   getThreadEvents,
   recordMessage,
 } from './thread.js';
+import { FIXED_TIME } from './ids.js';
 
 const AGENT_MODEL = /^\/v1\/agents\/([^/]+)\/model$/;
 const AGENT_HANDLE = /^\/v1\/agents\/([^/]+)\/handle$/;
 const AGENT_ID = /^\/v1\/agents\/([^/:]+)$/;
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
+const AGENT_MEMORIES = /^\/v1\/agents\/([^/]+)\/memories$/;
 
 let chosenDefaultId: string | undefined;
+/** Memories a user added, per agent, newest first. */
+const memories = new Map<string, unknown[]>();
 
 /**
  * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
  * PUT /v1/me/preferences, the setups saved or applied through the setups routes, and the knowledge
- * setting and pins, and the pull-request approval choice and the follow-up settings (all are /v1/me or per-agent state,
- * reset together by POST /__mock/reset).
+ * setting and pins, and the pull-request approval choice and the follow-up settings, and the added
+ * agent memories (all are /v1/me or per-agent state, reset together by POST /__mock/reset).
  */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
@@ -80,6 +88,7 @@ export function resetDefaultAgent(): void {
   resetDevSettings();
   resetDevelopment();
   resetBudgets();
+  memories.clear();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -174,12 +183,55 @@ function handleDefaultAgent(req: IncomingMessage, res: ServerResponse, pathname:
   return true;
 }
 
+/** Stores a posted message; like ingestion, an archived 1:1 thread refuses it. */
+function takeMessage(res: ServerResponse, raw: string): void {
+  const body = parseJson(raw);
+  const threadId = (body as { threadId?: string } | undefined)?.threadId;
+  if (threadId && isThreadArchived(threadId)) {
+    return sendJson(res, STATUS_CONFLICT, { code: 'thread_archived' });
+  }
+  recordMessage(body);
+  sendJson(res, STATUS_ACCEPTED, { eventId: MESSAGE_EVENT_ID });
+}
+
 function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (req.method !== 'POST' || pathname !== '/v1/messages') return false;
-  void readBody(req).then((raw) => {
-    recordMessage(parseJson(raw));
-    sendJson(res, STATUS_ACCEPTED, { eventId: MESSAGE_EVENT_ID });
-  });
+  void readBody(req).then((raw) => takeMessage(res, raw));
+  return true;
+}
+
+/**
+ * The routes behind the thread, effort and feedback commands, then the preference and shared file
+ * routes, tried as one step.
+ */
+const handleCommandsAndPrefs: Handler = (req, res, url) =>
+  handleThreadRoutes(req, res, url) ||
+  handleEffortAndFeedback(req, res, url) ||
+  handlePrefs(req, res, url.pathname) ||
+  handleSharedFiles(req, res, url);
+
+function addMemory(res: ServerResponse, agentId: string, raw: string): void {
+  const kept = memories.get(agentId) ?? [];
+  const memory = {
+    ...(parseJson(raw) as { kind: string; content: string }),
+    id: `e2e-memory-${String(kept.length + 1)}`,
+    trust: 'trusted',
+    source: 'user',
+    version: 1,
+    created_at: FIXED_TIME,
+    updated_at: FIXED_TIME,
+  };
+  memories.set(agentId, [memory, ...kept]);
+  sendJson(res, STATUS_CREATED, memory);
+}
+
+/** GET (one page) and POST of /v1/agents/:id/memories. */
+function handleMemories(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const match = AGENT_MEMORIES.exec(pathname);
+  if (!match) return false;
+  const agentId = decodeURIComponent(match[1] as string);
+  if (req.method === 'POST') void readBody(req).then((raw) => addMemory(res, agentId, raw));
+  else sendJson(res, STATUS_OK, { items: memories.get(agentId) ?? [] });
   return true;
 }
 
@@ -225,6 +277,10 @@ const handleDev: Handler = (req, res, url) =>
 const handleSetupsAndComputer: Handler = (req, res, url) =>
   handleSetups(req, res, url) || handleComputer(req, res, url);
 
+/** The secrets and the agent memory routes, which the dispatch chain tries as one step. */
+const handleSecretsAndMemories: Handler = (req, res, url) =>
+  handleSecrets(req, res, url) || handleMemories(req, res, url.pathname);
+
 /**
  * Serves the platform API fixtures; every route requires the stub bearer token. The test-only
  * POST /__mock/knowledge switch sits outside /v1/ and needs no token.
@@ -240,7 +296,7 @@ export const handleApi: Handler = (req, res, url) => {
     return true;
   }
   recordWrite(req.method, url.pathname);
-  if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
+  if (handleCommandsAndPrefs(req, res, url)) return true;
   if (handlePreferences(req, res, url.pathname) || handlePrApproval(req, res, url)) return true;
   if (handleRoutines(req, res, url) || handleTools(req, res, url.pathname)) return true;
   if (handleAgentTemplates(req, res, url.pathname) || handleSkills(req, res, url.pathname)) {
@@ -248,7 +304,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   if (handleSetupsAndComputer(req, res, url) || handleKnowledge(req, res, url)) return true;
   if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
-  if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
+  if (handleSecretsAndMemories(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname) || handleDev(req, res, url)) return true;
   if (handleDefaultAgent(req, res, url.pathname) || handleBudgets(req, res, url)) return true;

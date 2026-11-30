@@ -111,3 +111,27 @@ export const ResumeRoomPauseResult = z.object({
 });
 /** Inferred type of {@link ResumeRoomPauseResult}. */
 export type ResumeRoomPauseResult = z.infer<typeof ResumeRoomPauseResult>;
+
+/**
+ * A user's pause of a room: `id` is the room.paused event, and `correlationId` (that same id) is
+ * what the resume route takes.
+ */
+export const RoomPause = z.object({ id: ulidId, correlationId: ulidId });
+/** Inferred type of {@link RoomPause}. */
+export type RoomPause = z.infer<typeof RoomPause>;
+
+/**
+ * Response of `POST /v1/rooms/{roomId}/pauses`. A repeat call on a paused room returns the active
+ * pause with `alreadyPaused` true.
+ */
+export const CreateRoomPauseResult = z.object({ pause: RoomPause, alreadyPaused: z.boolean() });
+/** Inferred type of {@link CreateRoomPauseResult}. */
+export type CreateRoomPauseResult = z.infer<typeof CreateRoomPauseResult>;
+
+/** A room with its members. `active_pause` is the user pause in force; absent or null means none. */
+export const RoomDetail = Room.extend({
+  members: z.array(RoomMember),
+  active_pause: RoomPause.nullish(),
+});
+/** Inferred type of {@link RoomDetail}. */
+export type RoomDetail = z.infer<typeof RoomDetail>;

@@ -181,7 +181,13 @@
     "5fa83d61",
     "2fc0e5e2",
     "f9366ad4",
-    "ac023090"
+    "ac023090",
+    "2cf32d71",
+    "c2ab929e",
+    "5778de12",
+    "eaba40ec",
+    "3817c8dd",
+    "5905c0e3"
   ],
   "dismissals": [],
   "decisions": [
@@ -2140,6 +2146,72 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-30T16:09:18.278Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2cf32d71",
+      "title": "Platform API serves 9 undeclared routes: thread state/patch/fork/compact/context, agent effort, feedback (+ admin list), room pause",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:48.414Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c2ab929e",
+      "title": "Platform API writes thread state, feedback reports, thread.compact_requested and room.paused, beyond the edge's 'only' event list",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:48.583Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5778de12",
+      "title": "Agent runtime owns thread compaction and room pause holds through new Postgres state and events",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:49.416Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eaba40ec",
+      "title": "Event Ingestion reads runtime.thread_state and refuses messages to archived chats",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:50.254Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "3817c8dd",
+      "title": "Memory Engine reads runtime.thread_state to build context from summaries and fork parents",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:51.060Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5905c0e3",
+      "title": "Agent Worker reads runtime.thread_state and the registry pinned model through a definer function",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T19:25:51.778Z",
         "verified": false
       }
     }
@@ -4307,6 +4379,83 @@
       "target": {
         "type": "connection",
         "from": "policy-engine",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "2cf32d71",
+      "title": "Platform API serves 9 undeclared routes: thread state/patch/fork/compact/context, agent effort, feedback (+ admin list), room pause",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "c2ab929e",
+      "title": "Platform API writes thread state, feedback reports, thread.compact_requested and room.paused, beyond the edge's 'only' event list",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "5778de12",
+      "title": "Agent runtime owns thread compaction and room pause holds through new Postgres state and events",
+      "target": {
+        "type": "connection",
+        "from": "agent-orchestrator",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "eaba40ec",
+      "title": "Event Ingestion reads runtime.thread_state and refuses messages to archived chats",
+      "target": {
+        "type": "connection",
+        "from": "event-ingestion",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "3817c8dd",
+      "title": "Memory Engine reads runtime.thread_state to build context from summaries and fork parents",
+      "target": {
+        "type": "connection",
+        "from": "model-gateway",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "5905c0e3",
+      "title": "Agent Worker reads runtime.thread_state and the registry pinned model through a definer function",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
         "to": "operational-store"
       },
       "suggestion": {

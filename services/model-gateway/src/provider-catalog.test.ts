@@ -82,6 +82,7 @@ describe('ProviderCatalog', () => {
       displayName: 'Name meta-llama/llama-3.1-70b-instruct',
       contextLength: 8192,
       pricing: { inputPerMillion: 3, outputPerMillion: 15 },
+      supportsEffort: false,
     });
     expect(res.models.find((m) => m.model === 'anthropic/claude-sonnet-4.6')?.pricing).toEqual({
       inputPerMillion: 3,
@@ -290,7 +291,7 @@ describe('ProviderCatalog', () => {
     advance(500);
     const res = await catalog.list('openai', key());
     expect(res).toEqual({
-      models: [{ provider: 'openai', model: 'gpt-5', displayName: 'gpt-5' }],
+      models: [{ provider: 'openai', model: 'gpt-5', displayName: 'gpt-5', supportsEffort: false }],
       degraded: false,
     });
     expect(lines.join('')).toContain('"status":500');

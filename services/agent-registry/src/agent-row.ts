@@ -18,6 +18,7 @@ export interface RuntimeAgentRow {
   tools: ToolSpecRow[] | null;
   can_delegate_to: string[] | null;
   spawn_disabled: boolean | null;
+  effort?: string | null;
 }
 
 interface ToolSpecRow {
@@ -49,6 +50,7 @@ export const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
   d.spec->'model'->>'provider' AS model_provider, d.spec->'model'->>'id' AS model_id,
   d.spec->>'name' AS name, d.spec->>'description' AS description,
+  d.spec->>'effort' AS effort,
   CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools' ELSE '[]'::jsonb END AS tools,
   CASE WHEN jsonb_typeof(d.spec->'collaboration'->'can_delegate_to') = 'array'
     THEN ARRAY(SELECT jsonb_array_elements_text(d.spec->'collaboration'->'can_delegate_to'))
@@ -84,5 +86,6 @@ export function toRuntimeAgent(row: RuntimeAgentRow) {
     tools: toToolRefs(row.tools),
     canDelegateTo: row.can_delegate_to ?? [],
     spawnDisabled: row.spawn_disabled ?? false,
+    effort: row.effort ?? '',
   };
 }

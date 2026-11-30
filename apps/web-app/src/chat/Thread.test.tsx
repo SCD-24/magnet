@@ -170,7 +170,7 @@ describe('Thread', () => {
 
     it('shows Retry on an error bubble that resends the previous user text', () => {
       const onResend = jest.fn();
-      const turns = [user('u1', 'first'), user('u2', 'second'), ERROR];
+      const turns = [user('u2', 'second'), { ...user('u3', 'q'), side: true }, ERROR];
       render(<Thread turns={turns} agents={AGENTS} onResend={onResend} />);
       expect(screen.getByRole('alert')).toHaveTextContent('Error: boom');
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

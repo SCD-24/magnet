@@ -347,17 +347,18 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
       }
     }));
 
-  it('lets memory_engine_reader read runtime.user_skills and no other runtime table', () =>
+  it('lets memory_engine_reader read user_skills and, by column only, thread_state', () =>
     tx(async (c) => {
       const key = SKILL.newId();
       await run(c, SKILL.writer, A, SKILL.insert, [key, A]);
       const granted = await c.query(
         `SELECT c.relname FROM pg_class c
           WHERE c.relnamespace = 'runtime'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm')
-            AND has_table_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')`,
+            AND (has_table_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+              OR has_any_column_privilege($1, c.oid, 'SELECT, INSERT, UPDATE')) ORDER BY 1`,
         [READER],
       );
-      expect(granted.rows).toEqual([{ relname: 'user_skills' }]);
+      expect(granted.rows).toEqual([{ relname: 'thread_state' }, { relname: 'user_skills' }]);
       const read = await run(c, READER, A, 'SELECT key FROM runtime.user_skills WHERE key = $1', [
         key,
       ]);

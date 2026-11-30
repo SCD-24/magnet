@@ -8,6 +8,7 @@ import { createAgent } from './agent-create.js';
 import { AGENT_HANDLE_PATH, putAgentHandle } from './agent-handle.js';
 import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js';
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
+import { AGENT_EFFORT_PATH, putAgentEffort } from './agent-effort.js';
 import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
 import { dispatchAgentPins } from './agent-pins.js';
@@ -55,7 +56,12 @@ import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
 import { dispatchTaskCancel, isTaskCancelRoute } from './task-cancel.js';
 import type { RoutesDeps } from './routes-deps.js';
-import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
+import {
+  AGENT_THREADS_PATH,
+  listAgentThreads,
+  parseIncludeArchived,
+  parseThreadsLimit,
+} from './threads.js';
 
 export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
 
@@ -110,7 +116,10 @@ async function agentThreads(
   if (!ULID.test(agentId)) return badRequest(res, 'invalid_id');
   const limit = parseThreadsLimit(q.get('limit'));
   if (limit === undefined) return badRequest(res, 'invalid_limit');
-  const threads = await listAgentThreads(deps.pool, c.userId, agentId, limit);
+  const includeArchived = parseIncludeArchived(q.get('include_archived'));
+  if (includeArchived === undefined) return badRequest(res, 'invalid_include_archived');
+  const page = { limit, includeArchived };
+  const threads = await listAgentThreads(deps.pool, c.userId, agentId, page);
   sendJson(res, HTTP_OK, { threads });
 }
 
@@ -120,7 +129,8 @@ function isAgentCreatePath(path: string): boolean {
 }
 
 function isAgentPutPath(path: string): boolean {
-  return AGENT_MODEL_PATH.test(path) || AGENT_HANDLE_PATH.test(path) || path === DEFAULT_AGENT_PATH;
+  const patterns = [AGENT_MODEL_PATH, AGENT_EFFORT_PATH, AGENT_HANDLE_PATH];
+  return path === DEFAULT_AGENT_PATH || patterns.some((p) => p.test(path));
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
@@ -157,13 +167,15 @@ function dispatchAgentPut(
 ): Promise<void> | null {
   const model = AGENT_MODEL_PATH.exec(path);
   if (model !== null) return putAgentModel(deps, c.userId, model[1] ?? '', req, res);
+  const effort = AGENT_EFFORT_PATH.exec(path);
+  if (effort !== null) return putAgentEffort(deps, c.userId, effort[1] ?? '', req, res);
   const handle = AGENT_HANDLE_PATH.exec(path);
   if (handle !== null) return putAgentHandle(deps, c.userId, handle[1] ?? '', req, res);
   return null;
 }
 
 /**
- * Handle the create-agent, PUT agent-model, PUT agent-handle, PATCH agent, DELETE (archive) agent, POST unarchive
+ * Handle the create-agent, PUT agent-model, PUT agent-effort, PUT agent-handle, PATCH agent, DELETE (archive) agent, POST unarchive
  * agent, DELETE permanent agent and approval-decision routes.
  * @param deps - route dependencies.
  * @param c - authenticated caller.

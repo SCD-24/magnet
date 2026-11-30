@@ -55,6 +55,7 @@ function toWireModel(m: GatewayModel): WireModel {
     model: m.model,
     display_name: m.displayName,
     default_for: taskClassNames(m.defaultFor),
+    supports_effort: m.supportsEffort,
     ...(m.contextLength > 0 ? { context_length: m.contextLength } : {}),
     ...(pricing ? { pricing } : {}),
   };

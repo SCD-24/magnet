@@ -18,7 +18,14 @@ const HTTP_BAD_REQUEST = 400;
 const ulid = monotonicFactory();
 
 interface ThreadsBody {
-  threads: { thread_id: string; last_event_id: string; last_activity_at: string }[];
+  threads: {
+    thread_id: string;
+    last_event_id: string;
+    last_activity_at: string;
+    title?: string;
+    preview?: string;
+    archived?: boolean;
+  }[];
 }
 
 describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE_URL)', () => {
@@ -31,8 +38,13 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
     await h.close();
   });
 
-  const send = async (userId: string, threadId: string, targetAgentId?: string): Promise<void> => {
-    const payload = { threadId, text: 'hi', mentions: [], targetAgentId };
+  const send = async (
+    userId: string,
+    threadId: string,
+    targetAgentId?: string,
+    text = 'hi',
+  ): Promise<void> => {
+    const payload = { threadId, text, mentions: [], targetAgentId };
     await withUserContext(h.admin, userId, (c) =>
       c.query(
         `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
@@ -125,5 +137,52 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
     await send(h.userA, ulid());
     const ids = (await list(agent)).threads.map((t) => t.thread_id);
     expect(ids).not.toContain(room.id);
+  });
+
+  const reply = async (threadId: string, agentId: string, text: string): Promise<void> => {
+    const payload = { taskId: ulid(), threadId, agentId, text };
+    await withUserContext(h.admin, h.userA, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, 'agent.reply', $2, now(), $3, 'agent-runtime', 'system')`,
+        [ulid(), JSON.stringify(payload), h.userA],
+      ),
+    );
+  };
+  const patch = async (threadId: string, body: Record<string, unknown>): Promise<void> => {
+    const res = await h.call('PATCH', `/v1/threads/${threadId}`, 'a', body);
+    expect(res.status).toBe(HTTP_OK);
+  };
+
+  it('titles a thread by its first message, or its stored title, and previews the newest', async () => {
+    const agent = await h.newAgent('a');
+    const thread = ulid();
+    const first = 'a'.repeat(100);
+    await send(h.userA, thread, agent, first);
+    await send(h.userA, thread, agent, 'second');
+    await reply(thread, agent, 'b'.repeat(200));
+    const [listed] = (await list(agent)).threads;
+    expect(listed).toMatchObject({ title: 'a'.repeat(80), preview: 'b'.repeat(120) });
+    expect(listed?.archived).toBe(false);
+    await patch(thread, { title: 'Trip plans', expected_version: 0 });
+    expect((await list(agent)).threads[0]?.title).toBe('Trip plans');
+  });
+
+  it('leaves archived threads out unless include_archived=1', async () => {
+    const agent = await h.newAgent('a');
+    const [kept, archived] = [ulid(), ulid()];
+    await send(h.userA, archived, agent);
+    await send(h.userA, kept, agent);
+    await patch(archived, { archived: true, expected_version: 0 });
+    expect((await list(agent)).threads.map((t) => t.thread_id)).toEqual([kept]);
+    const all = await list(agent, 'a', '?include_archived=1');
+    expect(all.threads.map((t) => [t.thread_id, t.archived])).toEqual([
+      [kept, false],
+      [archived, true],
+    ]);
+    // B's state never reaches A's list, and a bad flag is refused.
+    expect((await list(agent, 'b', '?include_archived=1')).threads).toEqual([]);
+    const bad = await h.call('GET', `/v1/agents/${agent}/threads?include_archived=yes`, 'a');
+    expect(bad.status).toBe(HTTP_BAD_REQUEST);
   });
 });

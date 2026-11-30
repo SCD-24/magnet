@@ -51,6 +51,9 @@ const WEB_SOURCE = 'web-app';
 // A room IS a thread (room.id = threadId). RLS limits both reads to the caller's own rooms.
 const ROOM_SQL = 'SELECT archived_at FROM runtime.room WHERE id = $1';
 const MEMBER_SQL = 'SELECT 1 FROM runtime.room_member WHERE room_id = $1 AND agent_id = $2';
+// Read by event_ingestion_writer (0273 grants SELECT); RLS also limits it to the caller's rows.
+const THREAD_STATE_SQL =
+  'SELECT archived_at FROM runtime.thread_state WHERE thread_id = $1 AND user_id = $2';
 
 /** Why a message to a room was refused. */
 interface Rejection {
@@ -172,17 +175,35 @@ async function appendMessageEvent(
 }
 
 /**
+ * Refuse a message to an archived 1:1 thread (409). A non-room thread is refused only when its
+ * thread_state row is archived; a missing row means it is not archived.
+ */
+async function checkArchivedThread(
+  client: pg.PoolClient,
+  userId: string,
+  threadId: string,
+): Promise<Rejection | null> {
+  const state = await client.query<{ archived_at: Date | null }>(THREAD_STATE_SQL, [
+    threadId,
+    userId,
+  ]);
+  if (state.rows[0]?.archived_at == null) return null;
+  return { status: HTTP_CONFLICT, code: 'thread_archived', message: 'thread is archived' };
+}
+
+/**
  * When the thread is one of the caller's rooms, refuse an archived room (409) and a target agent
- * that is not a member (400). Any other thread id is an ordinary thread and passes.
+ * that is not a member (400). Any other thread id is a 1:1 thread: see checkArchivedThread.
  */
 async function checkRoom(
   client: pg.PoolClient,
+  userId: string,
   threadId: string,
   targetAgentId: string | undefined,
 ): Promise<Rejection | null> {
   const room = await client.query<{ archived_at: Date | null }>(ROOM_SQL, [threadId]);
   const found = room.rows[0];
-  if (found === undefined) return null;
+  if (found === undefined) return checkArchivedThread(client, userId, threadId);
   if (found.archived_at !== null) {
     return { status: HTTP_CONFLICT, code: 'room_archived', message: 'room is archived' };
   }
@@ -198,6 +219,17 @@ interface WebMessage {
   threadId: string;
   targetAgentId?: string | undefined;
   attachments?: AttachmentRef[] | undefined;
+  side?: boolean | undefined;
+}
+
+/**
+ * Build the stored payload. `side` is kept only when true: a false or absent flag is stored as
+ * no key at all.
+ */
+function webPayload(body: WebMessage, text: string): Record<string, unknown> {
+  const { side, ...rest } = body;
+  const sideFlag = side === true ? { side: true } : {};
+  return { ...rest, text, mentions: extractMentions(text), ...sideFlag };
 }
 
 function insertEvent(
@@ -206,9 +238,9 @@ function insertEvent(
   body: WebMessage,
 ): Promise<{ eventId: string } | Rejection> {
   const text = (body.text ?? '').trim();
-  const payload = { ...body, text, mentions: extractMentions(text) };
+  const payload = webPayload(body, text);
   return withUserContext(pool, userId, async (client) => {
-    const rejected = await checkRoom(client, body.threadId, body.targetAgentId);
+    const rejected = await checkRoom(client, userId, body.threadId, body.targetAgentId);
     if (rejected !== null) return rejected;
     return { eventId: await appendMessageEvent(client, userId, WEB_SOURCE, payload) };
   });

@@ -34,6 +34,7 @@ export interface AgentSpec {
   description?: string;
   instructions: string;
   model?: { provider: string; id: string };
+  effort?: 'low' | 'medium' | 'high';
   tools: AgentToolSpec[];
   triggers?: { crons?: CronTrigger[]; event_filters?: EventFilter[] };
   memory?: object;

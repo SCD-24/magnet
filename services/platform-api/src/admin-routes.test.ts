@@ -75,6 +75,7 @@ describe('admin routes', () => {
     for (const [p, m] of [
       ['/v1/admin/users', 'GET'],
       ['/v1/admin/decisions', 'GET'],
+      ['/v1/admin/feedback', 'GET'],
       ['/v1/admin/users/x/approve', 'POST'],
       ['/v1/admin/users/x/reject', 'POST'],
     ] as const) {

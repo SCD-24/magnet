@@ -105,9 +105,10 @@ describe('useSession signedOutReason', () => {
 });
 
 describe('useSession.replaceAgent', () => {
-  it('merges a saved agent in place, keeping order and the other agents', async () => {
+  it('takes a saved agent in place, clearing an omitted effort and keeping the rest', async () => {
+    const atlas = { id: 'A1', handle: 'atlas', status: 'active', title: 'Architect', version: 2 };
     const agents = [
-      { id: 'A1', handle: 'atlas', status: 'active', title: 'Architect', version: 2 },
+      { ...atlas, effort: 'high', modelClass: 'triage' },
       { id: 'A2', handle: 'bolt', status: 'active', version: 1 },
     ];
     const getMe = jest.fn().mockResolvedValue({ defaultAgentId: null });
@@ -118,9 +119,11 @@ describe('useSession.replaceAgent', () => {
     };
     const { result } = renderHook(() => useSession(auth as never, { getMe, listAgents } as never));
     await waitFor(() => expect(result.current.phase).toBe('ready'));
-    act(() => result.current.replaceAgent({ ...agents[0], title: 'Release captain', version: 3 }));
+    act(() => result.current.replaceAgent({ ...atlas, title: 'Release captain', version: 3 }));
     expect(result.current.agents.map((a) => a.id)).toEqual(['A1', 'A2']);
-    expect(result.current.agents[0]).toMatchObject({ title: 'Release captain', version: 3 });
+    const saved = { title: 'Release captain', version: 3, modelClass: 'triage' };
+    expect(result.current.agents[0]).toMatchObject(saved);
+    expect(result.current.agents[0]?.effort).toBeUndefined();
     expect(result.current.agents[1]).toEqual(agents[1]);
   });
 });

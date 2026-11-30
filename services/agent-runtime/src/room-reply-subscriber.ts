@@ -23,6 +23,7 @@ import type { AgentWake, WakeVerdict } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
 import { alertsOf } from './guard-error.js';
 import { heldWakeStale } from './room-held-wake-stale.js';
+import { heldBeforeAsking } from './room-pause-state.js';
 import { loadRoom, resolveReplyTargets } from './room-routing.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -46,6 +47,8 @@ export const replySchema = z.object({
   taint: z.array(z.string()).optional(),
   // Where that round read its content; display only, so a malformed value reads as absent.
   origin: originFieldSchema.optional(),
+  // The answer to a side question: shown, but it hands the conversation to nobody.
+  side: z.boolean().optional(),
   // Set on a room post, which is routed like a reply but is never its task's answer; and on a
   // routine run's delivered result, which is shown where the routine delivers but wakes nobody.
   via: z.enum([AGENT_REPLY_VIA_ROOM_POST, AGENT_REPLY_VIA_ROUTINE_DELIVERY]).optional(),
@@ -195,7 +198,9 @@ function proposeWake(
 /**
  * Ask the Policy Guard to clear a mention wake; a held wake is recorded. A replayed reply (each
  * drain re-reads a lookback window) whose wake already ran was cleared then: it is not proposed
- * again. An unreachable Guard throws, so the drain retries the reply.
+ * again. A wake into a room the user paused is held before the Guard is asked (no approval card);
+ * the resume's replay comes back here and asks it. An unreachable Guard throws, so the drain
+ * retries the reply.
  * @returns whether the member may be woken.
  */
 export async function clearedByGuard(
@@ -205,7 +210,10 @@ export async function clearedByGuard(
   target: Target,
   definitionVersion: string,
 ): Promise<boolean> {
+  if (deps.replayHeld?.(row, target.agentId) === false) return false;
   if (await alreadyWoken(deps, row, target.agentId)) return true;
+  const wake = { userId: row.user_id, sourceEventId: row.id, agentId: target.agentId };
+  if (await heldBeforeAsking(deps, wake, () => reply.threadId)) return false;
   const verdict = await proposeWake(deps, row, reply, target, definitionVersion);
   if (!verdict.allowed) await holdMention(deps, row, reply, target, verdict);
   return verdict.allowed;
@@ -243,7 +251,8 @@ async function wakeMember(
 
 /**
  * The members a room reply @mentions, each with the hop and conversation its wake would carry. A
- * routine's delivered result mentions nobody: it never wakes, holds or notes a member.
+ * routine's delivered result and a side question's answer mention nobody: they never wake, hold
+ * or note a member.
  */
 async function mentionedMembers(
   deps: RoutingDeps,
@@ -254,7 +263,7 @@ async function mentionedMembers(
   const parsed = replySchema.safeParse(row.payload);
   if (!parsed.success || !parsed.data.text.includes('@')) return undefined;
   const reply = parsed.data;
-  if (reply.via === AGENT_REPLY_VIA_ROUTINE_DELIVERY) return undefined;
+  if (reply.via === AGENT_REPLY_VIA_ROUTINE_DELIVERY || reply.side === true) return undefined;
   const room = await loadRoom(deps, row.user_id, reply.threadId);
   const parent = room === undefined ? undefined : await parentOf(deps, row, reply);
   if (room === undefined || parent === undefined) return undefined;
@@ -268,7 +277,8 @@ async function mentionedMembers(
   return { reply, targets, definitionVersion, agentCount: room.members.length };
 }
 
-async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
+/** Wake the members one room reply @mentions; also the replay of one a room pause held. */
+export async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
   const { reply, targets, definitionVersion, agentCount } = found;
@@ -294,7 +304,7 @@ async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
  * noted for this reply (held or denied) keeps that note: recordDropped writes one per recipient.
  * Throws when it cannot record, so the reply is retried rather than lost.
  */
-async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<void> {
+export async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
   const { reply, targets, agentCount } = found;

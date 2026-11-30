@@ -93,6 +93,8 @@ message Agent {
   // True when the pinned definition's spec.setup.sub_agents is false; spawn_subagent is then not
   // offered.
   bool spawn_disabled = 13;
+  // Pinned definition spec.effort: 'low' | 'medium' | 'high'; empty when absent.
+  string effort = 14;
 }
 
 // AgentToolRef pins a tool version and the actions an agent may use.

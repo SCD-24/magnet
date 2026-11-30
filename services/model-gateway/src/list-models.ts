@@ -18,6 +18,13 @@ export interface ModelOptionOut {
   defaultFor: TaskClass[];
   contextLength?: number;
   pricing?: { inputPerMillion: number; outputPerMillion: number };
+  supportsEffort: boolean;
+}
+
+/** Effort support and context window of one model. */
+interface Capabilities {
+  supportsEffort: boolean;
+  contextLength?: number;
 }
 
 /**
@@ -52,8 +59,29 @@ function tagDefaults(
       defaultFor.push(TaskClass.COORDINATOR);
     }
     if (cheap !== undefined && modelKey(cheap) === key) defaultFor.push(TaskClass.TRIAGE);
-    return describeModel(ref, defaultFor, info.get(key), priceFor(deps, connected, ref, info));
+    const known = info.get(key);
+    const caps = capabilitiesOf(deps, connected, ref, known);
+    return describeModel(ref, defaultFor, known, priceFor(deps, connected, ref, info), caps);
   });
+}
+
+/** The live catalogue entry's capabilities, else the catalogue's model-id map for the credential. */
+function capabilitiesOf(
+  deps: GenerateDeps,
+  connected: Connected,
+  ref: ModelRef,
+  known: CatalogModel | undefined,
+): Capabilities {
+  const cred = connected.get(ref.provider);
+  const catalog = deps.catalog;
+  if (catalog === undefined || cred === undefined) {
+    return { supportsEffort: known?.supportsEffort ?? false, contextLength: known?.contextLength };
+  }
+  return {
+    supportsEffort:
+      known?.supportsEffort ?? catalog.supportsEffortOf(ref.provider, cred, ref.model),
+    contextLength: known?.contextLength ?? catalog.contextLengthOf(ref.provider, cred, ref.model),
+  };
 }
 
 /** Live catalogue price for the model, else the catalogue's static fallback for the credential. */
@@ -74,14 +102,16 @@ function describeModel(
   defaultFor: TaskClass[],
   known: CatalogModel | undefined,
   pricing: CatalogPricing | undefined,
+  caps: Capabilities,
 ): ModelOptionOut {
   const out: ModelOptionOut = {
     provider: ref.provider,
     model: ref.model,
     displayName: known?.displayName ?? ref.model,
     defaultFor,
+    supportsEffort: caps.supportsEffort,
   };
-  if (known?.contextLength !== undefined) out.contextLength = known.contextLength;
+  if (caps.contextLength !== undefined) out.contextLength = caps.contextLength;
   if (pricing !== undefined) {
     out.pricing = {
       inputPerMillion: pricing.inputPerMillion,

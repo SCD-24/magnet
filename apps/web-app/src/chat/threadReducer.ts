@@ -1,5 +1,6 @@
 import type { ThreadItem } from '../api';
 import { initialChatState, type ChatAction, type ChatState } from './chatState';
+import { applyThreadItem } from './sideTurns';
 import { chatWithSubAgents, type ChatSignalAction } from './subAgentSignals';
 import {
   mergeLog,
@@ -47,10 +48,7 @@ function changedBeyondSeen(before: ChatState, after: ChatState): boolean {
 }
 
 function applyItems(state: ChatState, items: ThreadItem[], threadId: string): ChatState {
-  return items.reduce<ChatState>(
-    (acc, event) => chatWithSubAgents(acc, { type: 'event', event, threadId }),
-    state,
-  );
+  return items.reduce<ChatState>((acc, event) => applyThreadItem(acc, event, threadId), state);
 }
 
 function onPage(state: ThreadState, events: ThreadItem[], threadId: string): ThreadState {
@@ -59,7 +57,7 @@ function onPage(state: ThreadState, events: ThreadItem[], threadId: string): Thr
 }
 
 function onEvent(state: ThreadState, action: EventAction): ThreadState {
-  const next = chatWithSubAgents(state, action);
+  const next = applyThreadItem(state, action.event, action.threadId);
   if (next === state) return state;
   const logged = changedBeyondSeen(state, next);
   const log = logged ? mergeLog(state.log, [action.event]) : state.log;

@@ -3,13 +3,16 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { isAdminEmail, sendError, sendJson } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
+import type pg from 'pg';
 import { currentAccountCap } from './account-cap.js';
 import { LICENSE_PATH, saveLicense } from './admin-license.js';
 import type { AdminLicenseDeps } from './admin-license.js';
+import { ADMIN_FEEDBACK_PATH, listFeedback } from './admin-feedback.js';
 
 /** Dependencies of the admin routes. */
 export interface AdminDeps extends AdminLicenseDeps {
   userDirectory: Client<typeof UserDirectory>;
+  pool: pg.Pool;
 }
 
 /** The caller facts the admin check needs. */
@@ -28,6 +31,7 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const LIST_PATH = '/v1/admin/users';
 const DECISIONS_PATH = '/v1/admin/decisions';
 const DECISIONS_LIMIT = 50;
+const GET_PATHS = [LIST_PATH, DECISIONS_PATH, ADMIN_FEEDBACK_PATH];
 const CURSOR = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DECIDE_PATH = /^\/v1\/admin\/users\/([^/]+)\/(approve|reject)$/;
 const BASE = 'http://localhost';
@@ -46,7 +50,7 @@ export function isAdminCaller(c: AdminCaller): boolean {
 
 /** Whether the request targets an admin route. */
 export function isAdminRoute(method: string | undefined, path: string): boolean {
-  if (method === 'GET') return path === LIST_PATH || path === DECISIONS_PATH;
+  if (method === 'GET') return GET_PATHS.includes(path);
   if (method === 'PUT') return path === LICENSE_PATH;
   return method === 'POST' && DECIDE_PATH.test(path);
 }
@@ -196,8 +200,22 @@ async function decide(
   sendJson(res, HTTP_OK, { id: targetUserId, status: approve ? 'approved' : 'rejected' });
 }
 
+/** The admin lists: feedback reports, account decisions, else accounts. */
+function read(
+  deps: AdminDeps,
+  c: AdminCaller,
+  req: IncomingMessage,
+  path: string,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  if (path === ADMIN_FEEDBACK_PATH) return listFeedback(deps.pool, c.userId, q, res);
+  return path === DECISIONS_PATH ? listDecisions(deps, c, q, res) : listUsers(deps, c, req, res);
+}
+
 /**
- * Handle the admin routes (list pending, approve, reject, save the license key); non-admins get 403.
+ * Handle the admin routes (list pending, decisions and feedback, approve, reject, save the license
+ * key); non-admins get 403.
  * @param deps - admin dependencies.
  * @param c - authenticated caller.
  * @param req - request.
@@ -216,9 +234,7 @@ export async function handleAdmin(
   if (!isAdminCaller(c)) {
     return sendError(res, HTTP_FORBIDDEN, 'forbidden', 'forbidden', { error: 'forbidden' });
   }
-  if (req.method === 'GET') {
-    return path === DECISIONS_PATH ? listDecisions(deps, c, q, res) : listUsers(deps, c, req, res);
-  }
+  if (req.method === 'GET') return read(deps, c, req, path, q, res);
   if (req.method === 'PUT') return saveLicense(deps, c.userId, req, res);
   const m = DECIDE_PATH.exec(path);
   const id = m?.[1] ?? '';

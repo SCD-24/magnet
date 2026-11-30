@@ -335,12 +335,25 @@ message ImageBlock {
   string data_base64 = 2;
 }
 
+// ReasoningBlock is a model's reasoning state. A provider that requires it back across tool
+// rounds gets it unchanged in the assistant message that produced it.
+message ReasoningBlock {
+  // Provider that produced the block; only that provider can read opaque_state.
+  string provider = 1;
+  // Readable reasoning text; may be empty.
+  string text = 2;
+  // Provider-defined state, never interpreted by callers, e.g. a thinking signature or an
+  // encrypted reasoning item.
+  string opaque_state = 3;
+}
+
 // ContentBlock is one piece of message content.
 message ContentBlock {
   oneof block {
     string text = 1;
     ToolUse tool_use = 2;
     ToolResult tool_result = 3;
+    ReasoningBlock reasoning = 4;
   }
 }
 
@@ -372,6 +385,9 @@ message GenerateRequest {
   // Volatile per-task system context (e.g. memory facts), rendered after the
   // cache breakpoint so it never invalidates the cached prefix.
   string context = 11;
+  // Reasoning effort: 'low' | 'medium' | 'high'; empty = the model's default. Ignored for a
+  // model without effort support.
+  string effort = 12;
 }
 
 // ListModelsRequest scopes the listing to one user's connected providers.
@@ -394,6 +410,8 @@ message ModelOption {
   int32 context_length = 5;
   // List pricing for the model; unset when unknown.
   ModelPricing pricing = 6;
+  // Whether the model honours GenerateRequest.effort.
+  bool supports_effort = 7;
 }
 
 // ListModelsResponse lists the selectable models.
@@ -410,7 +428,7 @@ message GenerateResponse {
   // Total prompt tokens, including cached (read and written) tokens.
   int32 input_tokens = 3;
   int32 output_tokens = 4;
-  // Structured output blocks (text and tool_use).
+  // Structured output blocks (text, tool_use and reasoning).
   repeated ContentBlock blocks = 5;
   // Why generation stopped: 'end_turn' | 'tool_use' | 'max_tokens'.
   string stop_reason = 6;

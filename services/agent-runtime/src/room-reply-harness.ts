@@ -13,6 +13,7 @@ import type { Mock } from 'vitest';
 import type pg from 'pg';
 import type { GuardClient, MessageProposal } from './agent-message-guard.js';
 import type { ChannelTaskInput } from './delivery-types.js';
+import { SELECT_ACTIVE_PAUSE } from './room-pause-state.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 
 export const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -67,6 +68,8 @@ export interface RouteOpts {
   /** The event is a room post, or a routine run's delivered result. */
   via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
   guard?: GuardClient;
+  /** The reply answers a side question. */
+  side?: boolean;
   /**
    * The mentioned member's task for this reply already exists (a lookback replay): true for every
    * member, or the ids of the members it exists for.
@@ -90,7 +93,12 @@ export interface RouteOpts {
   recordFails?: boolean;
   /** The conversation's source message.received (trust 'user', id CORR) carries these. */
   sourceAttachments?: AttachmentRef[];
+  /** The user paused the room (an open room.paused PAUSE_ID). */
+  paused?: boolean;
 }
+
+/** The open user pause of the room when RouteOpts.paused is set. */
+export const PAUSE_ID = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
 
 /** A routed reply's record: what it wrote, the workflow-start and handle mocks, inputs and alerts. */
 type Routed = Seen & {
@@ -106,6 +114,7 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
   const base = {
     ...{ taskId: TASK, threadId: ROOM, agentId: SENDER, text },
     ...(opts.via === undefined ? {} : { via: opts.via }),
+    ...(opts.side === undefined ? {} : { side: opts.side }),
     ...(opts.origin === undefined ? {} : { origin: opts.origin }),
   };
   const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
@@ -119,6 +128,14 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
   const run = (sql: string, params: unknown[] = []): Promise<unknown> => {
     if (sql.includes('ON CONFLICT (name) DO NOTHING')) seen.seeded += 1;
     if (sql.startsWith('SELECT id, user_id, payload')) return Promise.resolve({ rows });
+    if (sql === SELECT_ACTIVE_PAUSE) {
+      return Promise.resolve({ rows: opts.paused === true ? [{ id: PAUSE_ID }] : [] });
+    }
+    if (sql.includes("'room.wake_held'")) {
+      const payload = JSON.parse(params[1] as string) as Record<string, unknown>;
+      seen.events.push({ type: 'room.wake_held', payload });
+      return Promise.resolve({ rows: [], rowCount: 1 });
+    }
     if (sql.includes('runtime.subscription_cursor') && sql.includes('GREATEST')) {
       seen.cursor.push(String(params[1]));
     }

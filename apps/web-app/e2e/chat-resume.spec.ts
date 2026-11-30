@@ -59,7 +59,8 @@ test.describe('chat history survives a reload', () => {
     const errors = collectPageErrors(page);
     const push = await signInWithStream(page);
     await converse(page, push, 'first topic');
-    await page.getByRole('button', { name: 'New chat' }).click();
+    // Exact: a reply's 'Fork from here' button also names a new chat.
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(page.getByRole('heading', { name: `@${AGENT_HANDLE} is ready` })).toBeVisible();
     await expect(page.locator(USER_TURN)).toHaveCount(0);
     await expect(page.locator(AGENT_TURN)).toHaveCount(0);

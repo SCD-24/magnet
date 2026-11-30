@@ -4,6 +4,8 @@ import type { OriginEntry } from './provenance.js';
 export interface RunContext {
   turns: RunContextTurn[];
   memoryItems: { kind: string; content: string; scope: string }[];
+  /** The user's standing goal for this thread; unset when none. Optional for replay. */
+  threadGoal?: string;
   /** The agent running this turn; optional so in-flight workflows replay. */
   self?: { handle: string; title: string };
   /**

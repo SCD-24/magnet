@@ -81,6 +81,8 @@ export const messageReceivedBaseSchema = z.object({
   targetAgentId: ulid.optional(),
   mentions: z.array(z.string()).default([]),
   attachments: attachmentsSchema.optional(),
+  /** A side question: answered without joining the thread history. */
+  side: z.boolean().optional(),
 });
 
 /**

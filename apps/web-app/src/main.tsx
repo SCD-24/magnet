@@ -4,6 +4,7 @@ import { ulid } from 'ulid';
 import './theme.css';
 import './app.css';
 import './settings.css';
+import './admin/feedback.css';
 import './account.css';
 import './modelBadge.css';
 import './agentPanel.css';
@@ -36,6 +37,8 @@ import './plans.css';
 import './knowledge/pins.css';
 import './version/version.css';
 import './license/license.css';
+import './chat/commands/commandNotice.css';
+import './chat/threadExtras.css';
 import { App } from './App';
 import {
   CALLBACK_PATH,

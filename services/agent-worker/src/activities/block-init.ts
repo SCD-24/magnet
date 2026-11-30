@@ -4,6 +4,7 @@ import type { ModelBlock } from '@magnet/runtime-contracts';
 export type BlockInit =
   | { block: { case: 'text'; value: string } }
   | { block: { case: 'toolUse'; value: { id: string; name: string; inputJson: string } } }
+  | { block: { case: 'reasoning'; value: { provider: string; text: string; opaqueState: string } } }
   | {
       block: {
         case: 'toolResult';

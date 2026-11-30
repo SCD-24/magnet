@@ -5,6 +5,7 @@ import {
   AgentReadFailedBody,
   ListModelsResponse,
   ModelOption,
+  SetAgentEffort,
   SetAgentModelRequest,
   TaskClass,
 } from './index.js';
@@ -196,5 +197,41 @@ describe('negatives', () => {
     expect(TaskClass.safeParse(['TASK', 'CLASS', 'COORDINATOR'].join('_')).success).toBe(false);
     expect(TaskClass.safeParse('coordinator').success).toBe(false);
     expect(TaskClass.safeParse('COORDINATOR').success).toBe(true);
+  });
+});
+
+describe('effort', () => {
+  const agent = {
+    id: 'a',
+    handle: 'h',
+    status: 'active',
+    title: '',
+    description: '',
+    instructions: '',
+    modelClass: 'coordinator',
+    version: 1,
+    model_provider: null,
+    model_id: null,
+  };
+
+  it.each(['low', 'medium', 'high', null])('accepts effort %s', (effort) => {
+    expect(SetAgentEffort.safeParse({ effort, expected_version: 1 }).success).toBe(true);
+    expect(Agent.parse({ ...agent, effort }).effort).toBe(effort);
+  });
+
+  it.each([
+    ['unknown level', { effort: 'max', expected_version: 1 }],
+    ['missing effort', { expected_version: 1 }],
+    ['version below 1', { effort: 'low', expected_version: 0 }],
+    ['unknown key', { effort: 'low', expected_version: 1, model: 'm' }],
+  ])('rejects a request with %s', (_name, body) => {
+    expect(SetAgentEffort.safeParse(body).success).toBe(false);
+  });
+
+  it('keeps supports_effort on a model and still parses an agent without effort', () => {
+    const model = { provider: 'p', model: 'm', display_name: 'M', default_for: [] };
+    expect(ModelOption.parse({ ...model, supports_effort: false }).supports_effort).toBe(false);
+    expect(ModelOption.safeParse({ ...model, supports_effort: 'yes' }).success).toBe(false);
+    expect(Agent.parse(agent)).toEqual(agent);
   });
 });

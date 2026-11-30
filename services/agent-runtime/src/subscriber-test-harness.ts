@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { vi, type Mock } from 'vitest';
 import { fakePool } from '@magnet/db/testing';
 import type { ListenClient } from './listener.js';
+import { SELECT_ACTIVE_PAUSE } from './room-pause-state.js';
 import { createSubscriber } from './subscriber.js';
 
 export const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -38,7 +39,13 @@ export function setup(
   payload: object,
   start: Mock = vi.fn().mockResolvedValue({}),
   archived: { agentId?: boolean; handles?: string[]; defaultAgent?: boolean } = {},
-  opts: { eventIds?: string[]; listen?: ListenClient; room?: FakeRoom } = {},
+  opts: {
+    eventIds?: string[];
+    listen?: ListenClient;
+    room?: FakeRoom;
+    /** The room.paused event id the pause read answers (a function may throw); unset: not paused. */
+    paused?: string | (() => string | undefined);
+  } = {},
 ) {
   const rows = (opts.eventIds ?? [EVENT]).map((id) => ({ id, user_id: USER, payload }));
   let cursor: unknown;
@@ -47,6 +54,10 @@ export function setup(
     handler: (text, params) => {
       const room = roomRows(text, opts.room);
       if (room !== undefined) return room;
+      if (text === SELECT_ACTIVE_PAUSE) {
+        const id = typeof opts.paused === 'function' ? opts.paused() : opts.paused;
+        return id === undefined ? [] : [{ id }];
+      }
       if (text.includes('FROM event_log.event')) return rows;
       // ON CONFLICT DO NOTHING: only the first insert of the (event, agent) task returns a row.
       if (text.startsWith('INSERT INTO runtime.task'))
@@ -98,8 +109,22 @@ export function setup(
     get sql(): string[] {
       return calls.map((c) => c.sql);
     },
+    taskOwners: (): unknown[] =>
+      calls.filter((c) => c.sql.startsWith('INSERT INTO runtime.task')).map((c) => c.params?.[1]),
+    createdBodies: (): unknown[] =>
+      calls
+        .filter(
+          (c) => c.sql.includes('INSERT INTO event_log.event') && c.params?.[2] === 'task.created',
+        )
+        .map((c) => JSON.parse(String(c.params?.[3])) as unknown),
     taskInsert: () => calls.find((c) => c.sql.startsWith('INSERT INTO runtime.task')),
-    eventReads: (): number => calls.filter((c) => c.sql.includes('FROM event_log.event')).length,
+    eventReads: (): number =>
+      calls.filter((c) => c.sql.includes('FROM event_log.event') && c.sql !== SELECT_ACTIVE_PAUSE)
+        .length,
+    heldWakes: (): unknown[] =>
+      calls
+        .filter((c) => c.sql.includes("'room.wake_held'") && c.sql.startsWith('INSERT'))
+        .map((c) => JSON.parse(String(c.params?.[1])) as unknown),
     cursorSaves: (): unknown[] =>
       calls.filter((c) => c.sql.startsWith(SAVE_CURSOR_SQL)).map((c) => c.params?.[1]),
   };

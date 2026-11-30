@@ -41,6 +41,8 @@ export interface PasteStats {
   text: string;
   characters: number;
   lines: number;
+  /** The draft was a command when this was pasted, so it may be that command's text. */
+  intoCommand?: boolean;
 }
 
 /** One file of the tray. */

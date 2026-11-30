@@ -1,4 +1,4 @@
-import type { AgentMessageItem } from '@magnet/api-contract';
+import type { AgentEffort, AgentMessageItem } from '@magnet/api-contract';
 
 /** Signed-in user as returned by GET /v1/me. */
 export interface Me {
@@ -87,6 +87,8 @@ export interface Agent {
   version?: number | null;
   model_provider?: string | null;
   model_id?: string | null;
+  /** Reasoning effort; the server omits it when unset (the model's default). */
+  effort?: AgentEffort | null;
 }
 
 /** Page of agents. */
@@ -116,4 +118,25 @@ export type ThreadItem = ApiEvent | AgentMessageItem;
 export interface EventsPage {
   events: ThreadItem[];
   nextAfter: string | null;
+}
+
+/** Paging options of GET /v1/agents. */
+export interface AgentsQuery {
+  pageToken?: string;
+  limit?: number;
+  /** Also lists archived agents (`status: "archived"`). */
+  includeArchived?: boolean;
+}
+
+/** Paging options of GET /v1/threads/:id/events. */
+export interface EventsQuery {
+  after?: string;
+  limit?: number;
+}
+
+/** Options of GET /v1/agents/:id/threads. */
+export interface AgentThreadsQuery {
+  limit?: number;
+  /** Also lists archived threads (sent as `include_archived`). */
+  include_archived?: boolean;
 }

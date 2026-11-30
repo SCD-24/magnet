@@ -14,7 +14,7 @@ import type {
 } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
-import type { ModelRef } from './config.js';
+import type { ModelRef, Provider } from './config.js';
 import { CACHED_MISS, loadConnections, providersFor, resolveCandidates } from './connected.js';
 import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
@@ -31,7 +31,9 @@ import { createListModels } from './list-models.js';
 import { createResolveModel } from './resolve-model.js';
 import { createRouteModel } from './route-model.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
+import { EFFORTS } from './providers/types.js';
 import type {
+  Effort,
   NeutralMessage,
   NeutralTool,
   ParamBlock,
@@ -93,16 +95,52 @@ function toParamBlock(b: ContentBlock): ParamBlock {
     const body = parts !== undefined && parts.length > 0 ? parts.map(toResultPart) : content;
     return { type: 'tool_result', tool_use_id: toolUseId, content: body, is_error: isError };
   }
-  throw invalidArgument('content block must be text, tool_use or tool_result');
+  if (v.case === 'reasoning') {
+    const { provider, text, opaqueState } = v.value;
+    return { type: 'reasoning', provider, text, opaque_state: opaqueState };
+  }
+  throw invalidArgument('content block must be text, tool_use, tool_result or reasoning');
 }
 
-function toMessage(m: ChatMessage): NeutralMessage {
+/** Reasoning state is only ever sent back to the provider that produced it. */
+function sendableTo(provider: Provider) {
+  return (b: ContentBlock): boolean =>
+    b.block.case !== 'reasoning' || b.block.value.provider === provider;
+}
+
+function toMessage(m: ChatMessage, provider: Provider): NeutralMessage {
   let role: 'user' | 'assistant';
   if (m.role === MessageRole.USER) role = 'user';
   else if (m.role === MessageRole.ASSISTANT) role = 'assistant';
   else throw invalidArgument('message role must be USER or ASSISTANT');
-  const blocks = m.blocks ?? [];
+  const blocks = (m.blocks ?? []).filter(sendableTo(provider));
   return { role, content: blocks.length > 0 ? blocks.map(toParamBlock) : m.text };
+}
+
+/**
+ * Validate the requested effort.
+ * @param raw - GenerateRequest.effort ('' = the model's default).
+ * @returns the effort, or undefined when unset.
+ * @throws InvalidArgument for a value other than low, medium or high.
+ */
+function parseEffort(raw: string | undefined): Effort | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const effort = EFFORTS.find((e) => e === raw);
+  if (effort === undefined) throw invalidArgument('effort must be low, medium or high');
+  return effort;
+}
+
+/** The effort to send to a candidate: only when requested and the catalogue says it is honoured. */
+function effortFor(
+  deps: GenerateDeps,
+  connected: Connected,
+  ref: ModelRef,
+  effort: Effort | undefined,
+): Effort | undefined {
+  if (effort === undefined) return undefined;
+  const cred = connected.get(ref.provider);
+  if (cred === undefined || deps.catalog === undefined) return undefined;
+  return deps.catalog.supportsEffortOf(ref.provider, cred, ref.model) ? effort : undefined;
 }
 
 function toTools(req: GenerateRequest): NeutralTool[] {
@@ -146,10 +184,11 @@ function buildRequest(
   ref: ModelRef,
   maxTokens: number,
   signal: AbortSignal | undefined,
+  effort: Effort | undefined,
 ): ProviderRequest {
   if (!isUlid(req.agentId)) throw invalidArgument('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalidArgument('messages must not be empty');
-  const messages = req.messages.map(toMessage);
+  const messages = req.messages.map((m) => toMessage(m, ref.provider));
   const tools = canonicalTools(toTools(req));
   return {
     model: ref.model,
@@ -161,13 +200,21 @@ function buildRequest(
     prefixHash: prefixHash(ref.provider, ref.model, req.system, tools),
     taskId: req.taskId,
     supportsImages: supportsImageInput(ref.provider, ref.model),
+    ...(effort === undefined ? {} : { effort }),
     ...(signal === undefined ? {} : { signal }),
   };
 }
 
-function toOutBlocks(content: ProviderReply['content']): { block: ContentBlock['block'] }[] {
+function toOutBlocks(
+  content: ProviderReply['content'],
+  provider: Provider,
+): { block: ContentBlock['block'] }[] {
   return content.map((b) => {
     if (b.type === 'text') return { block: { case: 'text', value: b.text } };
+    if (b.type === 'reasoning') {
+      const value = { provider, text: b.text, opaqueState: b.opaque_state };
+      return { block: { case: 'reasoning', value } as ContentBlock['block'] };
+    }
     const value = { id: b.id, name: b.name, inputJson: JSON.stringify(b.input ?? {}) };
     return { block: { case: 'toolUse', value } as ContentBlock['block'] };
   });
@@ -202,7 +249,7 @@ function logComplete(
 
 function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
   const { ref, reply, pricing, fallbackFrom, maxTokens } = a;
-  const blocks = toOutBlocks(reply.content);
+  const blocks = toOutBlocks(reply.content, ref.provider);
   const costUsdMicros = pricing === undefined ? 0 : costMicros(reply.usage, pricing);
   logComplete(deps, req, ref, reply, blocks.length, costUsdMicros, maxTokens);
   return {
@@ -229,6 +276,7 @@ export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest, ctx?: Pick<HandlerContext, 'signal'>) => {
     const signal = ctx?.signal;
     if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
+    const effort = parseEffort(req.effort);
     const connected = await loadConnections(deps, req.userId, providersFor(req), CACHED_MISS);
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
@@ -237,6 +285,7 @@ export function createGenerate(deps: GenerateDeps) {
         ref,
         resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref)),
         signal,
+        effortFor(deps, connected, ref, effort),
       ),
     );
     return toResponse(deps, req, attempt);

@@ -11,6 +11,7 @@ import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type A
 import type { License } from './apiTypes';
 import type { AuthClient } from './auth';
 import { parseLicense } from './license/licenseModel';
+import { savedOver } from './savedAgent';
 import { applyServerBuild, resetSkew } from './version/skewState';
 
 /** Lifecycle of the signed-in session. */
@@ -167,7 +168,7 @@ export interface SessionControl extends Session {
   refreshProviders: (knownReady?: boolean) => void;
   /** Updates one agent's version and model pin in the ready session; unknown ids are ignored. */
   applyAgent: (id: string, pin: AgentPin) => void;
-  /** Merges a saved agent (profile, pin and version) into the ready session, keeping its place. */
+  /** Takes a saved agent into the ready session, keeping its place (see {@link savedOver}). */
   replaceAgent: (agent: Agent) => void;
   /**
    * Reloads the agents in the background and swaps them in only while the session is still ready
@@ -357,7 +358,7 @@ function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdit
   );
   const replaceAgent = useCallback(
     (agent: Agent) =>
-      editAgents((agents) => agents.map((a) => (a.id === agent.id ? { ...a, ...agent } : a))),
+      editAgents((agents) => agents.map((a) => (a.id === agent.id ? savedOver(a, agent) : a))),
     [editAgents],
   );
   const addAgent = useCallback(

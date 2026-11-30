@@ -271,7 +271,28 @@ export interface RoomResolution extends RoomTargets {
 }
 
 /**
- * Resolve which members of a room a message wakes.
+ * A side question wakes only the one member it names (targetAgentId, else its single mention):
+ * no lead or everyone fallback. Any other message wakes nobody, recorded as room.no_target.
+ */
+async function resolveSideTarget(
+  deps: RoutingDeps,
+  userId: string,
+  payload: MessageReceivedPayload,
+  ctx: RoomWakeContext,
+  lookup: HandleLookup,
+): Promise<RoomResolution> {
+  const single = payload.targetAgentId !== undefined || new Set(payload.mentions).size === 1;
+  const named = single ? (await mentionsOf(payload, lookup)).mentions : [];
+  const { mentioned, ignored } = splitMentions(ctx, named);
+  const noTarget =
+    mentioned.length === 0 ? { roomId: ctx.room.id, eventId: ctx.eventId } : undefined;
+  await recordRoomEvents(deps, userId, { ignored, noTarget });
+  return { targets: mentioned, alsoNamed: [], declined: ignored.length > 0 };
+}
+
+/**
+ * Resolve which members of a room a message wakes. A side question follows resolveSideTarget;
+ * every other message follows the rules below.
  * @here wakes nobody and records nothing. @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
  * only the first-named member wakes (text order; mentions of real agents that are not members are
  * ignored and recorded as room.mention_ignored, so the first named member wakes); the other named
@@ -298,14 +319,14 @@ export async function resolveRoomTargets(
   const { room, eventId } = ctx;
   const none: RoomResolution = { targets: [], alsoNamed: [], declined: false };
   if (room.archived) return none;
+  if (payload.side === true) return resolveSideTarget(deps, userId, payload, ctx, lookup);
   const { mentions, everyone, reservedOnly } = await mentionsOf(payload, lookup);
   if (reservedOnly) return none;
   const { mentioned, ignored } = splitMentions(ctx, mentions);
-  const defaultLimit = deps.roomMaxWakes ?? DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE;
   const { candidates, limit } = pickCandidates(
     room,
     { mentioned, everyone, mentionedAnyone: mentions.length > 0 },
-    defaultLimit,
+    deps.roomMaxWakes ?? DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE,
   );
   const { woken, capped } = capWakes(ctx, candidates, limit);
   const noTarget = woken.length === 0 ? { roomId: room.id, eventId } : undefined;

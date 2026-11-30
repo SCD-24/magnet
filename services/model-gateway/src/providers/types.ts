@@ -13,9 +13,29 @@ export interface ImageBlock {
 /** One part of structured tool-result content. */
 export type ToolResultPart = { type: 'text'; text: string } | ImageBlock;
 
+/** Neutral reasoning effort; adapters map it to their provider's own control. */
+export type Effort = 'low' | 'medium' | 'high';
+
+/** The accepted effort values. */
+export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high'];
+
+/**
+ * Reasoning state a provider returned; `opaque_state` is adapter-encoded and only the adapter
+ * that produced it can read it back.
+ */
+export interface ReasoningReply {
+  type: 'reasoning';
+  text: string;
+  opaque_state: string;
+}
+
+/** Reasoning state sent back, tagged with the provider that produced it. */
+export type ReasoningParam = ReasoningReply & { provider: string };
+
 /** Request-side content block (Anthropic shape). */
 export type ParamBlock =
   | { type: 'text'; text: string }
+  | ReasoningParam
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | {
       type: 'tool_result';
@@ -104,6 +124,8 @@ export interface ProviderRequest {
   taskId: string;
   /** True only when the model accepts image input; unset means text-only (images become a placeholder). */
   supportsImages?: boolean;
+  /** Set only when the caller asked for an effort and the model supports it. */
+  effort?: Effort;
   /**
    * Aborts the call: the adapter aborts the upstream stream or fetch (also mid-stream) and opens
    * none when it has already fired; callProvider then makes no further attempt.
@@ -113,7 +135,9 @@ export interface ProviderRequest {
 
 /** Output content block. */
 export type ReplyBlock =
-  { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: unknown };
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | ReasoningReply;
 
 /** Token usage; inputTokens is the TOTAL including cached tokens. */
 export interface ProviderUsage {

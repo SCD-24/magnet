@@ -1,7 +1,6 @@
 import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, originField } from '@magnet/runtime-contracts';
 import type {
-  AliveStatus,
   RunAgentStepInput,
   StepModelCallPayload,
   StepResult,
@@ -17,6 +16,16 @@ import type { ActivityDeps, GenerateResult } from './step.js';
 import type { Provenance } from './taint.js';
 import { hasUsage, modelUsageOf } from './usage.js';
 import type { StepOutcome, UsageTotal } from './usage.js';
+
+export {
+  SLOW_MODEL_CALL_MS,
+  TASK_ALIVE_INTERVAL_MS,
+  aliveStatusOf,
+  sendTaskAlive,
+  startTaskAlive,
+  trackModelCalls,
+} from './task-alive.js';
+export type { AliveState } from './task-alive.js';
 
 /** Source of the events the worker writes. */
 export const EVENT_SOURCE = 'agent-worker';
@@ -42,6 +51,17 @@ const INSERT_USER_TURN = `INSERT INTO history.interaction_turn
 /** The silent step.model_call of a task ($1 task, $2 type); the worker may read these (0045). */
 const FIND_SILENT_CALL = `SELECT id FROM event_log.event
   WHERE task_id = $1 AND type = $2 AND payload->>'silent' = 'true' LIMIT 1`;
+
+/**
+ * Serialises the attempts that end one side question ($1 task) until the transaction ends: it has
+ * no turn whose unique key stops a second write, so a retry overlapping a slow commit waits here,
+ * then finds the first one's spend.
+ */
+const LOCK_SIDE_END = "SELECT pg_advisory_xact_lock(hashtextextended('side-end:' || $1, 0))";
+
+/** The flagged step.model_call of a side question ($1 task, $2 type), with the reply it names. */
+const FIND_SIDE_CALL = `SELECT payload->>'replyEventId' AS reply FROM event_log.event
+  WHERE task_id = $1 AND type = $2 AND payload->>'side' = 'true' LIMIT 1`;
 
 /**
  * A step's outcome with the prompt size of its attempt's first model call, when there was one, and
@@ -78,11 +98,26 @@ export function isSilentReply(input: RunAgentStepInput, text: string): boolean {
   return isRoomTurn(input) && text.trim() === NO_REPLY_SENTINEL;
 }
 
+/**
+ * What an earlier attempt of a side question committed. It writes no turns, so its flagged
+ * step.model_call (the only event the worker may read, 0045) names its reply, or none when silent.
+ */
+async function priorSide(client: pg.PoolClient, taskId: string): Promise<StepResult | undefined> {
+  const found = await client.query<{ reply: string | null }>(FIND_SIDE_CALL, [
+    taskId,
+    EVENT_TYPES.stepModelCall,
+  ]);
+  const row = found.rows[0];
+  if (row === undefined) return undefined;
+  return row.reply === null ? { kind: 'silent' } : { kind: 'replied', replyEventId: row.reply };
+}
+
 /** What an earlier attempt of the step committed: its reply, or (a room turn) its silent end. */
 export async function priorResult(
   client: pg.PoolClient,
   input: RunAgentStepInput,
 ): Promise<StepResult | undefined> {
+  if (input.side === true) return priorSide(client, input.taskId);
   const replyEventId = await findAgentTurn(client, input.taskId);
   if (replyEventId !== undefined) return { kind: 'replied', replyEventId };
   if (!isRoomTurn(input)) return undefined;
@@ -90,10 +125,49 @@ export async function priorResult(
   return silent.rows.length > 0 ? { kind: 'silent' } : undefined;
 }
 
+/** The ids a step.model_call is recorded under; an empty `taskId` is a call outside a task. */
+type CallScope = Pick<RunAgentStepInput, 'userId' | 'agentId' | 'taskId'>;
+
+/** Append one step.model_call with `payload` under `callId`. */
+export async function insertModelCall(
+  client: pg.PoolClient,
+  input: CallScope,
+  callId: string,
+  payload: object,
+): Promise<void> {
+  const { userId, agentId, taskId } = input;
+  const task = taskId === '' ? null : taskId;
+  const params = [callId, agentId, task, EVENT_TYPES.stepModelCall, JSON.stringify(payload)];
+  await client.query(INSERT_MODEL_CALL, [...params, userId, EVENT_SOURCE, EVENT_TRUST]);
+}
+
+/** What an earlier attempt of the side question committed, read under the side-end lock. */
+async function lockedPriorSide(
+  client: pg.PoolClient,
+  taskId: string,
+): Promise<StepResult | undefined> {
+  await client.query(LOCK_SIDE_END, [taskId]);
+  return priorSide(client, taskId);
+}
+
+/** A silent side question: no turn, only its spend flagged silent and side (unless already recorded). */
+async function persistSideSilent(
+  client: pg.PoolClient,
+  input: RunAgentStepInput,
+  result: SizedOutcome,
+  ids: Ids,
+): Promise<string | undefined> {
+  const prior = await lockedPriorSide(client, input.taskId);
+  if (prior !== undefined) return prior.kind === 'replied' ? prior.replyEventId : undefined;
+  const payload = { ...modelCallPayload(input, result), silent: true, side: true };
+  await insertModelCall(client, input, ids.callId, payload);
+  return undefined;
+}
+
 /**
- * Persist a silent step in the caller's transaction: the user turn as always, then the step's
- * spend flagged silent (what a retry looks for). Returns the agent turn of an attempt that
- * replied instead, if one did.
+ * Persist a silent step in the caller's transaction: the user turn as always (none for a side
+ * question), then the step's spend flagged silent (what a retry looks for). Returns the agent turn
+ * of an attempt that replied instead, if one did.
  */
 export async function persistSilent(
   client: pg.PoolClient,
@@ -101,6 +175,7 @@ export async function persistSilent(
   result: SizedOutcome,
   ids: Ids,
 ): Promise<string | undefined> {
+  if (input.side === true) return persistSideSilent(client, input, result, ids);
   const { userId, agentId, taskId, threadId } = input;
   const content = withAttachmentMarker(input.userText, input.attachments);
   const user = await client.query(INSERT_USER_TURN, [
@@ -109,9 +184,10 @@ export async function persistSilent(
   ]);
   // Another attempt already ended the step and recorded its spend: this one adds nothing.
   if (user.rows.length === 0) return findAgentTurn(client, taskId);
-  const payload = JSON.stringify({ ...modelCallPayload(input, result), silent: true });
-  const params = [ids.callId, agentId, taskId, EVENT_TYPES.stepModelCall, payload, userId];
-  await client.query(INSERT_MODEL_CALL, [...params, EVENT_SOURCE, EVENT_TRUST]);
+  await insertModelCall(client, input, ids.callId, {
+    ...modelCallPayload(input, result),
+    silent: true,
+  });
   return undefined;
 }
 
@@ -143,8 +219,26 @@ async function insertTurns(
 }
 
 /**
+ * A side question's reply: its events only, both flagged side, and no turn, so it stays out of
+ * the thread history. A retry that finds the flagged spend returns the reply it names.
+ */
+async function persistSide(
+  client: pg.PoolClient,
+  input: RunAgentStepInput,
+  result: SizedOutcome,
+  ids: Ids,
+  provenance: Provenance,
+): Promise<string> {
+  const prior = await lockedPriorSide(client, input.taskId);
+  if (prior?.kind === 'replied') return prior.replyEventId;
+  await appendEvents(client, input, result, ids, provenance);
+  return ids.replyId;
+}
+
+/**
  * Insert the turns and events of a finished step; returns the agent reply id. A routine run with
- * delivery also writes its delivered copy, only in the attempt that inserted the reply.
+ * delivery also writes its delivered copy, only in the attempt that inserted the reply. A side
+ * question writes no turns (see persistSide).
  */
 export async function persist(
   client: pg.PoolClient,
@@ -153,6 +247,7 @@ export async function persist(
   ids: Ids,
   provenance: Provenance = { taint: [], origin: [] },
 ): Promise<string> {
+  if (input.side === true) return persistSide(client, input, result, ids, provenance);
   const { taskId } = input;
   if (!(await insertTurns(client, input, result, ids, provenance))) {
     return (await findAgentTurn(client, taskId)) ?? ids.replyId;
@@ -192,7 +287,7 @@ function callLogFields(result: Partial<CallLog>): Partial<StepModelCallPayload> 
  * with `promptSize` (characters per prompt part of the attempt's first call) when it was measured
  * and `endedAtToolCap: true` when the step ran out of tool rounds.
  */
-function modelCallPayload(input: RunAgentStepInput, result: SizedOutcome & Partial<CallLog>) {
+export function modelCallPayload(input: CallScope, result: SizedOutcome & Partial<CallLog>) {
   const { taskId } = input;
   const { model, inputTokens, outputTokens, provider = '' } = result;
   const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
@@ -225,15 +320,19 @@ async function appendEvents(
 ): Promise<void> {
   const { userId, agentId, taskId, threadId } = input;
   const { text } = result;
-  const call = modelCallPayload(input, result);
+  const side = input.side === true ? { side: true } : {};
+  // A side question's spend names its reply: it is what a retry finds (it has no agent turn).
+  const call = { ...modelCallPayload(input, result), ...side };
+  const sideCall = input.side === true ? { replyEventId: ids.replyId } : {};
   // The replying round's taint rides on the reply so a room @mention wake can carry it on.
   const reply = {
     ...{ taskId, threadId, agentId, text },
     ...(taint.length === 0 ? {} : { taint }),
     ...originField(origin),
+    ...side,
   };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
-  const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify(call)];
+  const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify({ ...call, ...sideCall })];
   const second = [ids.replyId, EVENT_TYPES.agentReply, JSON.stringify(reply)];
   await client.query(INSERT_STEP_EVENTS, [...shared, ...first, ...second]);
 }
@@ -261,95 +360,4 @@ export async function recordFailedUsage(
     const message = err instanceof Error ? err.message : String(err);
     deps.logger?.warn({ taskId, agentId, error: message }, 'budget.record_failed_usage_failed');
   }
-}
-
-/** Notifies the task_alive channel ($1: JSON user_id, task_id and optional status); no event-log row is written. */
-const NOTIFY_TASK_ALIVE = "SELECT pg_notify('task_alive', $1)";
-/** Gap between liveness pings, well under the browser's 60 s stalled limit. */
-export const TASK_ALIVE_INTERVAL_MS = 20_000;
-/** A model call that has run longer than this is pinged as `slow`. */
-export const SLOW_MODEL_CALL_MS = 60_000;
-
-/**
- * What the running step attempt pings about itself: `retry`, the `retrying` status of a retried
- * attempt until its first model call answers, and `callStartedAt` (the step's clock) while a model
- * call is in flight.
- */
-export interface AliveState {
-  retry?: AliveStatus;
-  callStartedAt?: number;
-}
-
-/**
- * The status a ping carries: the retry status while there is one, else `slow` once the model call
- * in flight has run longer than SLOW_MODEL_CALL_MS, else none.
- * @param state - the attempt's alive state.
- * @param now - the step's clock reading.
- * @returns the status, or undefined.
- */
-export function aliveStatusOf(state: AliveState, now: number): AliveStatus | undefined {
-  if (state.retry !== undefined) return state.retry;
-  if (state.callStartedAt === undefined) return undefined;
-  const waitingMs = Math.max(0, now - state.callStartedAt);
-  return waitingMs > SLOW_MODEL_CALL_MS ? { kind: 'slow', waitingMs } : undefined;
-}
-
-/**
- * Send one liveness ping for the step's task as a Postgres NOTIFY, with `status` when given. A
- * failure is logged at warn, never thrown: liveness must not fail or slow a step.
- */
-export async function sendTaskAlive(
-  deps: ActivityDeps,
-  input: RunAgentStepInput,
-  status?: AliveStatus,
-): Promise<void> {
-  const { userId, taskId } = input;
-  const payload = { user_id: userId, task_id: taskId, ...(status === undefined ? {} : { status }) };
-  try {
-    await deps.pool.query(NOTIFY_TASK_ALIVE, [JSON.stringify(payload)]);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    deps.logger?.warn({ taskId, error: message }, 'task_alive.send_failed');
-  }
-}
-
-/**
- * Ping now and every TASK_ALIVE_INTERVAL_MS until the returned function is called; each ping
- * carries the status `state` gives at that moment (see aliveStatusOf).
- */
-export function startTaskAlive(
-  deps: ActivityDeps,
-  input: RunAgentStepInput,
-  state: AliveState = {},
-): () => void {
-  const clock = deps.now ?? Date.now;
-  const ping = () => void sendTaskAlive(deps, input, aliveStatusOf(state, clock()));
-  ping();
-  const timer = setInterval(ping, TASK_ALIVE_INTERVAL_MS);
-  timer.unref();
-  return () => {
-    clearInterval(timer);
-  };
-}
-
-/**
- * Deps whose model calls keep `state` current: `callStartedAt` is set while a call is in flight,
- * and the retry status is dropped once a call answers (the provider is serving again).
- * @param deps - the step's dependencies.
- * @param state - the attempt's alive state.
- * @returns the same deps with the model's generate tracked.
- */
-export function trackModelCalls(deps: ActivityDeps, state: AliveState): ActivityDeps {
-  const clock = deps.now ?? Date.now;
-  const generate: ActivityDeps['model']['generate'] = async (req, options) => {
-    state.callStartedAt = clock();
-    try {
-      const reply = await deps.model.generate(req, options);
-      state.retry = undefined;
-      return reply;
-    } finally {
-      state.callStartedAt = undefined;
-    }
-  };
-  return { ...deps, model: { ...deps.model, generate } };
 }

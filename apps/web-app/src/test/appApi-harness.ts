@@ -79,6 +79,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     putRoomMember: jest.fn(),
     removeRoomMember: jest.fn(),
     deleteRoom: jest.fn(),
+    pauseRoom: jest.fn(),
     resumeRoomPause: jest.fn(),
     deleteAgentPermanently: jest.fn(),
     bootstrapAgent: jest.fn(),

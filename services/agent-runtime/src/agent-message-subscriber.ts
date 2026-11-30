@@ -134,7 +134,8 @@ async function deliver(
   if (wake !== undefined) await wakeAgent(deps, wake);
 }
 
-async function handleAgentMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
+/** Deliver one agent.message event to its recipient; also the replay of one a room pause held. */
+export async function handleAgentMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   const parsed = agentMessageEventPayloadSchema.safeParse(row.payload);
   if (!parsed.success || parsed.data.userId !== row.user_id) {
     skip(deps, 'agent_message.invalid', row);

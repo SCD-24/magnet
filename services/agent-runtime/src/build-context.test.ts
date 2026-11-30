@@ -248,6 +248,33 @@ describe('buildContext computer settings', () => {
   });
 });
 
+describe('buildContext effort and thread goal', () => {
+  const GOAL_SQL = 'FROM runtime.thread_state';
+  const run = async (effort: string, rows: unknown[]) => {
+    const { pool } = countingPool((sql) => (sql.includes(GOAL_SQL) ? rows : []));
+    const deps = baseDeps(pool);
+    const agent = { instructions: 'i', modelClass: 'triage', effort };
+    deps.agents.getAgent = vi.fn().mockResolvedValue(agent);
+    const req = { userId: USER, agentId: AGENT, threadId: THREAD, taskId: TASK };
+    return createRuntimeActivities(deps).buildContext(req);
+  };
+
+  it("carries the agent's effort and the thread's goal", async () => {
+    const out = await run('low', [{ goal: 'ship it' }]);
+    expect(out.effort).toBe('low');
+    expect(out.context.threadGoal).toBe('ship it');
+  });
+
+  it.each([
+    ['no state row', '', []],
+    ['a null goal and an unknown effort', 'extreme', [{ goal: null }]],
+  ])('sets neither with %s', async (_name, effort, rows) => {
+    const out = await run(effort, rows);
+    expect(out).not.toHaveProperty('effort');
+    expect(out.context).not.toHaveProperty('threadGoal');
+  });
+});
+
 describe('buildContext routine delivery', () => {
   const [ROUTINE, NEW_THREAD] = ['01ARZ3NDEKTSV4RRFFQ69G5FB0', '01ARZ3NDEKTSV4RRFFQ69G5FB3'];
   const ROUTINE_SQL = 'FROM scheduling.routine';

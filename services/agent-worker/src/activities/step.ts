@@ -18,7 +18,10 @@ import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
 import { createStepBudget, type DefaultBudget, type StepBudget } from './budget.js';
 import { checkSpawnBudget } from './step-spawn-budget.js';
-import { buildGenerateRequest, type GenerateRequest } from './step-request.js';
+import { buildGenerateRequest } from './step-request.js';
+import type { GenerateRequest, GenerateResult } from './step-request.js';
+import { sideSafeInput } from './side-tools.js';
+import { summariseThread } from './thread-summary.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
 import {
@@ -37,7 +40,9 @@ import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
+import { assistantMessage, stripReasoning, type ReasoningBlock } from './reasoning.js';
 import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
+import { replayableReasoning } from './reasoning-replay.js';
 import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
 import { wrapUpReply } from './step-wrapup.js';
@@ -52,12 +57,12 @@ import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.
 import { capStepRetry, failAttempt, retryingStatus, stepAttempt } from './step-retry.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
-import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
+import type { ToolContext, ToolUseBlock } from './tools.js';
 import { addStepUsage, emptyUsage, fromStepUsage, spentMicros, toStepUsage } from './usage.js';
 import type { StepOutcome } from './usage.js';
 
 export { MAX_TOKENS, buildGenerateRequest } from './step-request.js';
-export type { GenerateRequest } from './step-request.js';
+export type { GenerateRequest, GenerateResult } from './step-request.js';
 /** Newest screenshots left attached when older ones are detached (in batches; see below). */
 export const KEEP_RECENT_SCREENSHOTS = 2;
 /** Screenshots that may arrive before older ones are detached together, keeping the prefix cached. */
@@ -67,27 +72,6 @@ export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNo
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
 export const MODEL_GATEWAY_ERROR = WORKER_FAILURE_TYPES.modelGateway;
 export type { BlockInit } from './block-init.js';
-
-/** Model gateway response. */
-export interface GenerateResult {
-  text: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  provider?: string;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-  blocks?: ResponseBlock[];
-  stopReason?: string;
-  /** Call cost in micro-dollars (gRPC int64 arrives as bigint); absent from older gateways. */
-  costUsdMicros?: bigint | number;
-  /** True when catalogue pricing was available to compute costUsdMicros. */
-  pricingKnown?: boolean;
-  /** True when costUsdMicros is the worker's conservative estimate for a call the gateway could not price. */
-  costEstimated?: boolean;
-  /** provider:model of the class default that was unavailable before this reply's provider served it. */
-  fallbackFrom?: string;
-}
 
 /** Dependencies of the worker activities. */
 export interface ActivityDeps {
@@ -178,11 +162,15 @@ async function startMessages(
 async function toolRound(
   ctx: ToolContext,
   messages: ModelMessage[],
-  { blocks, uses }: { blocks: ModelBlock[]; uses: ToolUseBlock[] },
+  {
+    blocks,
+    uses,
+    reasoning,
+  }: { blocks: ModelBlock[]; uses: ToolUseBlock[]; reasoning: ReasoningBlock[] },
   budget: StepBudget,
   outOfTime: OutOfTime,
 ): Promise<Suspended | undefined> {
-  messages.push({ role: 'assistant', blocks });
+  messages.push(assistantMessage(blocks, reasoning));
   await checkSpawnBudget(ctx, uses, budget);
   await loadStrongKeys(ctx);
   const done = await runToolUses(ctx, uses, messages);
@@ -278,10 +266,10 @@ async function budgetedCall(
 ): Promise<GenerateResult> {
   await state.budget.check(spentMicros(state.total));
   const keep = [KEEP_RECENT_SCREENSHOTS, SCREENSHOT_DETACH_BATCH] as const;
-  const messages = trimHistory(
-    keepRecentImagesInBatches(state.messages, ...keep),
-    HISTORY_MAX_CHARS,
-  );
+  const view = trimHistory(keepRecentImagesInBatches(state.messages, ...keep), HISTORY_MAX_CHARS);
+  // Trimming and detaching edit earlier messages; reasoning bound to them must not go back.
+  const messages = replayableReasoning(view, state.sent ?? []);
+  state.sent = messages;
   const cap = toolRoundCap(deps);
   const request = buildGenerateRequest(input, messages, routines, cap);
   sized.promptSize ??= promptSizeOf(request, input, cap);
@@ -303,9 +291,12 @@ async function finalLoop(
   return { kind: 'final' as const, result: { ...s.total, text, ...sized }, ...provenance };
 }
 
-/** A suspension as returned to the workflow: with the usage so far and image bytes left in this run. */
+/**
+ * A suspension as returned to the workflow: with the usage so far, and image bytes and reasoning
+ * left in this run (reasoning is carried only within one step run, never in workflow state).
+ */
 function suspendedLoop(waiting: Suspended, total: RoundState['total']): Loop {
-  const messages = detachMessages(waiting.state.messages);
+  const messages = stripReasoning(detachMessages(waiting.state.messages));
   return { ...waiting, state: { ...waiting.state, messages, usage: toStepUsage(total) } };
 }
 
@@ -376,16 +367,19 @@ async function runStep(
  * @param deps - model client, pool, Guard resolver and optional id generators.
  * @returns the activity implementations.
  */
-export function createActivities(deps: ActivityDeps): WorkerActivities {
+export function createActivities(
+  deps: ActivityDeps,
+): WorkerActivities & Required<Pick<WorkerActivities, 'summariseThread'>> {
   const gate = createGateModeCache(deps.logger);
   return {
     async runAgentStep(input) {
       try {
-        return await runStep(deps, gate, input);
+        return await runStep(deps, gate, sideSafeInput(input));
       } catch (err) {
         // Failures outside the rounds (e.g. the prior-result read) get the same retry cap.
         throw capStepRetry(err, stepAttempt(deps));
       }
     },
+    summariseThread: (input) => summariseThread(deps, input),
   };
 }

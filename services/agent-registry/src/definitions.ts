@@ -7,6 +7,7 @@ import type {
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
+import type { AgentInit } from './agents.js';
 import { notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
 import {
   DEP_COLUMNS,
@@ -51,6 +52,11 @@ const setModelSchema = z
       ctx.addIssue({ code: 'custom', message: 'unknown_provider' });
     }
   });
+const setEffortSchema = z.object({
+  ...base,
+  effort: z.enum(['', 'low', 'medium', 'high'], { error: 'unknown_effort' }),
+  expectedVersion: z.number().int().min(1),
+});
 // Length limits (name 1-80, instructions <= 32768) are enforced by the spec JSON Schema.
 const updateProfileSchema = z
   .object({
@@ -121,6 +127,35 @@ export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Prom
     deployment,
     changed: true,
   };
+}
+
+function withEffort(spec: AgentSpec, effort: '' | NonNullable<AgentSpec['effort']>): AgentSpec {
+  const next: AgentSpec = { ...spec };
+  if (effort === '') delete next.effort;
+  else next.effort = effort;
+  return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
+}
+
+/**
+ * Set the reasoning effort of the active definition: create the next version and deploy it
+ * atomically, with eval status not_required. An empty effort removes spec.effort. The current
+ * value (or clearing an unset one) is a no-op.
+ * @param client - scoped client.
+ * @param req - request.
+ * @returns the Agent.
+ */
+export async function setAgentEffortTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
+  const { userId, agentId, effort, expectedVersion } = parseInput(setEffortSchema, req);
+  const agent = await loadAgent(client, agentId, true);
+  const active = requireActive(agent.active_definition_version, expectedVersion);
+  const { spec } = await findDefinition(client, agentId, active);
+  if ((spec.effort ?? '') === effort) return { ...toAgent(agent), effort };
+  const next = withEffort(spec, effort);
+  const risky = isRisky(spec, next);
+  const { version } = await insertNextVersion(client, agentId, userId, next, risky);
+  const dep = { agentId, ownerId: agent.owner_id, userId, version };
+  await activate(client, dep, 'deploy', active, 'not_required');
+  return toAgent(await loadAgent(client, agentId));
 }
 
 type ProfileFields = { name?: string; description?: string; instructions?: string };

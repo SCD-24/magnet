@@ -90,6 +90,8 @@ interface RouteOpts {
   directAsk?: boolean;
   /** Per-event retry cap; the config defaults apply when unset. */
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
+  /** An agent the registry reports with no active version. */
+  noVersionOf?: string;
 }
 
 /** One dropped-wake note the subscriber recorded. */
@@ -168,7 +170,10 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
   const getAgent = vi.fn((r: { agentId: string }) =>
     opts.agentGone === true
       ? Promise.reject(new ConnectError('gone', Code.NotFound))
-      : Promise.resolve({ id: r.agentId, definitionVersion: '4' }),
+      : Promise.resolve({
+          id: r.agentId,
+          definitionVersion: r.agentId === opts.noVersionOf ? '' : '4',
+        }),
   );
   const g = opts.guard ?? guardOf(Outcome.ALLOW);
   const deps = {
@@ -253,6 +258,23 @@ describe('approving a held room wake', () => {
     expect(r.proposals).toEqual([]);
     expect(r.tasks.size).toBe(0);
     expect(r.start).not.toHaveBeenCalled();
+  });
+
+  it('skips a member with no active version with an alert in the room, and the next approval goes on', async () => {
+    const C1 = '01ARZ3NDEKTSV4RRFFQ69G5FC1';
+    const rows = [decided(APPROVAL, true), decided(APPROVAL_B, true, C1)];
+    const r = await routeWithRetryHeld(rows, { noVersionOf: A });
+    expect([...r.tasks]).toEqual([`${REPLY}:${B}`]);
+    expect(r.alerts).toEqual([
+      {
+        event: 'agent_wake.event_abandoned',
+        fields: expect.objectContaining({
+          ...{ code: 'missing_active_version', eventId: REPLY },
+          ...{ agentId: A, threadId: ROOM },
+        }) as unknown,
+      },
+    ]);
+    expect(r.cursor).toEqual([C1]);
   });
 
   it('an approval that is not for a held wake wakes nobody', async () => {

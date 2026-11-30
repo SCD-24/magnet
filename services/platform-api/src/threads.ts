@@ -19,18 +19,33 @@ export function parseThreadsLimit(raw: string | null): number | undefined {
 }
 
 /**
+ * Parse the `include_archived` query value: absent, `0` or `false` leave archived threads out,
+ * `1` or `true` list them.
+ * @param raw - the raw query value, or null when absent.
+ * @returns the flag, or undefined when the value is none of these.
+ */
+export function parseIncludeArchived(raw: string | null): boolean | undefined {
+  if (raw === null || raw === '0' || raw === 'false') return false;
+  return raw === '1' || raw === 'true' ? true : undefined;
+}
+
+/**
  * List the caller's 1:1 threads with an agent (including routine-delivery threads), most recent activity
- * first, under the user's RLS context.
+ * first, with title, preview and archive flag, under the user's RLS context. Archived threads are
+ * left out unless `includeArchived`.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
  * @param agentId - agent ULID.
- * @param limit - maximum number of threads.
+ * @param page - maximum number of threads and whether archived threads are listed.
  */
 export async function listAgentThreads(
   pool: pg.Pool,
   userId: string,
   agentId: string,
-  limit: number,
+  page: { limit: number; includeArchived: boolean },
 ): Promise<AgentThread[]> {
-  return withUserContext(pool, userId, (c) => listThreadsInContext(c, userId, agentId, limit));
+  const { limit, includeArchived } = page;
+  return withUserContext(pool, userId, (c) =>
+    listThreadsInContext(c, userId, agentId, limit, includeArchived),
+  );
 }

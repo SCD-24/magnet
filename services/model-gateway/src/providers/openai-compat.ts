@@ -223,6 +223,18 @@ function systemMessages(req: ProviderRequest, plan: CachePlan | undefined): OaiM
   return out;
 }
 
+/**
+ * The flavour's effort control: `reasoning_effort` for OpenAI (and OpenAI-compatible bases),
+ * `reasoning: { effort }` for OpenRouter. The gateway sets `req.effort` only for a model the
+ * catalogue marks as supporting it, so an unset effort sends nothing.
+ */
+function effortParams(flavour: Flavour, req: ProviderRequest): Record<string, unknown> {
+  if (req.effort === undefined) return {};
+  return flavour === 'openai'
+    ? { reasoning_effort: req.effort }
+    : { reasoning: { effort: req.effort } };
+}
+
 function toolDefs(req: ProviderRequest): unknown[] {
   return req.tools.map((t) => ({
     type: 'function',
@@ -249,6 +261,7 @@ export function buildOaiParams(
     model: req.model,
     messages: [...systemMessages(req, plan), ...conversation],
     stream_options: { include_usage: true },
+    ...effortParams(flavour, req),
   };
   if (req.tools.length > 0) params.tools = toolDefs(req);
   if (flavour === 'openai') {

@@ -704,6 +704,9 @@ importers:
       '@magnet/guard-proto':
         specifier: workspace:^
         version: link:../../packages/guard-proto
+      '@magnet/runtime-contracts':
+        specifier: workspace:^
+        version: link:../../packages/runtime-contracts
       '@magnet/service-kit':
         specifier: workspace:*
         version: link:../../packages/service-kit

@@ -1,3 +1,4 @@
+import { EFFORT_LEVELS } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { Zod3Int } from './errors.js';
 
@@ -14,6 +15,11 @@ export const ModelPricing = z.object({
 /** Inferred type of {@link ModelPricing}. */
 export type ModelPricing = z.infer<typeof ModelPricing>;
 
+/** Provider-neutral reasoning effort level. */
+export const AgentEffort = z.enum(EFFORT_LEVELS);
+/** Inferred type of {@link AgentEffort}. */
+export type AgentEffort = z.infer<typeof AgentEffort>;
+
 /** One selectable model offered by a provider; context_length and pricing are omitted when unknown. */
 export const ModelOption = z.object({
   provider: z.string().min(1),
@@ -22,6 +28,7 @@ export const ModelOption = z.object({
   default_for: z.array(TaskClass),
   context_length: z.number().int().min(1).optional(),
   pricing: ModelPricing.optional(),
+  supports_effort: z.boolean().optional(),
 });
 /** Inferred type of {@link ModelOption}. */
 export type ModelOption = z.infer<typeof ModelOption>;
@@ -64,6 +71,16 @@ export const SetAgentModelRequest = SetAgentModelFields.superRefine((value, ctx)
 export type SetAgentModelRequest = z.infer<typeof SetAgentModelRequest>;
 
 /**
+ * Request body for PUT /v1/agents/{id}/effort; a null effort restores the model's default.
+ * `expected_version` is an integer >= 1. Strict.
+ */
+export const SetAgentEffort = z
+  .object({ effort: AgentEffort.nullable(), expected_version: Zod3Int.min(1) })
+  .strict();
+/** Inferred type of {@link SetAgentEffort}. */
+export type SetAgentEffort = z.infer<typeof SetAgentEffort>;
+
+/**
  * Agent as the platform API returns it; unpinned or unversioned fields are null. `title`,
  * `description` and `instructions` are the active definition's name, description and
  * instructions (empty strings when absent).
@@ -79,6 +96,7 @@ export const Agent = z.object({
   version: z.number().int().min(1).nullable(),
   model_provider: z.string().min(1).nullable(),
   model_id: z.string().min(1).nullable(),
+  effort: AgentEffort.nullable().optional(),
 });
 /** Inferred type of {@link Agent}. */
 export type Agent = z.infer<typeof Agent>;

@@ -11,6 +11,7 @@ import type { SpawnCall, SubAgentActivities } from './sub-agent.js';
 import type { RunContext } from './run-context.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue, StepState } from './step-state.js';
+import { ulid } from './ulid.js';
 
 export * from './action-hash.js';
 export * from './agent-message.js';
@@ -60,7 +61,9 @@ export const EVENT_TYPES = {
   roomWakeCapped: 'room.wake_capped',
   roomMentionIgnored: 'room.mention_ignored',
   roomNoTarget: 'room.no_target',
+  roomPaused: 'room.paused',
   roomPauseResumed: 'room.pause_resumed',
+  roomWakeHeld: 'room.wake_held',
   roomLeadChanged: 'room.lead_changed',
   agentWakeEventAbandoned: 'agent_wake.event_abandoned',
   toolOutcome: 'tool.outcome',
@@ -73,6 +76,8 @@ export const EVENT_TYPES = {
   questionAnswered: 'question.answered',
   questionExpired: 'question.expired',
   workItemTransitioned: 'work_item.transitioned',
+  threadCompactRequested: 'thread.compact_requested',
+  threadCompacted: 'thread.compacted',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */
@@ -100,6 +105,31 @@ export const approvalResolvedSignalSchema = z.object({
 
 /** Payload of the approvalResolved signal. */
 export type ApprovalResolvedSignal = z.infer<typeof approvalResolvedSignalSchema>;
+
+/** Zod schema of the thread.compact_requested payload; a room request may name no agent. */
+export const threadCompactRequestedPayloadSchema = z.object({
+  threadId: ulid,
+  agentId: ulid.optional(),
+});
+
+/** Payload of thread.compact_requested. */
+export type ThreadCompactRequestedPayload = z.infer<typeof threadCompactRequestedPayloadSchema>;
+
+/** Zod schema of the thread.compacted payload; turns up to `summaryUntil` are summarised. */
+export const threadCompactedPayloadSchema = z.object({
+  threadId: ulid,
+  summaryUntil: z.iso.datetime({ offset: true }),
+  turnCount: z.number().int().nonnegative(),
+});
+
+/** Payload of thread.compacted. */
+export type ThreadCompactedPayload = z.infer<typeof threadCompactedPayloadSchema>;
+
+/** Provider-neutral reasoning effort levels; the model gateway maps them per provider. */
+export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
+
+/** A provider-neutral reasoning effort level. */
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 /** A tool exposed to the model for an agent. */
 export interface AgentTool {
@@ -194,6 +224,8 @@ export interface TaskWorkflowInput {
   attachments?: AttachmentRef[];
   /** Other members the waking room message named but did not wake (handles as written); absent = none. */
   alsoNamed?: string[];
+  /** A side question (message.received side): it waits for no turn; optional for replay. */
+  side?: boolean;
 }
 
 /** Input of the sendAgentMessage activity. */
@@ -262,6 +294,8 @@ export interface RuntimeActivities extends SubAgentActivities {
     definitionVersion: string;
     /** Pinned provider/model of the agent definition; absent when the definition sets none. */
     model?: { provider: string; id: string };
+    /** The agent definition's reasoning effort; absent when it sets none. */
+    effort?: EffortLevel;
   }>;
   appendTaskEvent(input: {
     taskId: string;
@@ -295,11 +329,36 @@ export interface RunAgentStepInput {
   attachments?: AttachmentRef[];
   /** Members the waking message also named but did not wake; optional so in-flight workflows replay. */
   alsoNamed?: string[];
+  /** The agent's reasoning effort; unset leaves the model's default. Optional for replay. */
+  effort?: EffortLevel;
+  /** A side question: its turns stay out of the thread history. Optional for replay. */
+  side?: boolean;
+}
+
+/** Input of the summariseThread activity (thread compaction). */
+export interface SummariseThreadInput {
+  userId: string;
+  agentId: string;
+  threadId: string;
+}
+
+/** Result of the summariseThread activity. */
+export interface SummariseThreadResult {
+  /** Empty when there was no turn to summarise (none at all, or none after an older summary). */
+  summary: string;
+  /** ISO time of the newest summarised turn; null when there was none: nothing is to be stored. */
+  summaryUntil: string | null;
+  turnCount: number;
 }
 
 /** Activities implemented by agent-worker. */
 export interface WorkerActivities {
   runAgentStep(input: RunAgentStepInput): Promise<StepResult>;
+  /**
+   * Summarise a thread's older turns (compaction). Optional so other implementers of this type
+   * need not serve it.
+   */
+  summariseThread?(input: SummariseThreadInput): Promise<SummariseThreadResult>;
 }
 
 /** Deterministic workflow id for a task. */

@@ -27,6 +27,12 @@ import { needsLead } from './roomMembersModel';
 import { useRoomMembership, type RoomMembership } from './useRoomMembership';
 import { useRoomMembers } from './useRooms';
 import { taskFacts } from './statusSnapshot';
+import { withNotices } from './commands/CommandNotices';
+import type { PaneLinks } from './commands/paneContext';
+import type { CommandHost } from './commands/useCommandHost';
+import { PaneCommandExtras, useRoomCommands, type PaneCommands } from './commands/usePaneCommands';
+import { GoalChip } from './ThreadMetaBar';
+import { useThreadMeta, type ThreadMeta } from './useThreadMeta';
 
 /** Hint shown while a draft would wake nobody. */
 const EVERYONE_HANDLE = 'everyone';
@@ -34,8 +40,8 @@ const MIN_FOR_EVERYONE = 2;
 export const NO_WAKE_HINT = 'No one will be woken. Name an agent by handle or set a lead';
 const ARCHIVED_REASON = 'This room is archived and read-only';
 
-/** Props of RoomPane. */
-export interface RoomPaneProps {
+/** Props of RoomPane; the PaneLinks (spread in by ChatView) are what slash commands navigate with. */
+export interface RoomPaneProps extends PaneLinks {
   room: Room;
   agents: Agent[];
   /** Any known agent; required by useChat but unused for rooms. */
@@ -105,10 +111,14 @@ function sendProps(active: boolean, chat: Chat) {
   };
 }
 
-function RoomThread(
-  props: Pick<ConversationProps, 'room' | 'agents' | 'api' | 'onOpenAgentChat'> & { chat: Chat },
-) {
-  const { room, agents, api, chat } = props;
+type RoomThreadProps = Pick<ConversationProps, 'room' | 'agents' | 'api' | 'onOpenAgentChat'> & {
+  chat: Chat;
+  /** Slash command notices, shown in the thread (or under the empty line). */
+  notices: CommandHost;
+};
+
+function RoomThread(props: RoomThreadProps) {
+  const { room, agents, api, chat, notices } = props;
   const active = room.archived_at === null;
   return (
     <Thread
@@ -119,13 +129,15 @@ function RoomThread(
       {...historyProps(chat)}
       errorMessage="Could not load this room."
       {...sendProps(active, chat)}
-      preflight={<PreflightCards state={chat.state} />}
+      {...withNotices(notices, {
+        preflight: <PreflightCards state={chat.state} />,
+        empty: <p className="room-empty">No messages yet. Name a member by handle to start.</p>,
+      })}
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
       {...readsOf(api)}
       onOpenAgentChat={props.onOpenAgentChat}
-      empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />
   );
 }
@@ -178,21 +190,25 @@ function MembersControl(props: WithMembership) {
 
 const NO_UNREAD: ReadonlySet<string> = new Set();
 
-function RoomComposer(props: ConversationProps & { chat: Chat }) {
-  const { room, members, chat, focusComposer } = props;
+function RoomComposer(props: ConversationProps & { chat: Chat; commands: PaneCommands }) {
+  const { room, members, chat, focusComposer, commands } = props;
   const noWake = room.lead_agent_id === null && members.length === 0;
   return (
-    <Composer
-      busy={chat.posting}
-      onSend={chat.send}
-      attachments={{ threadId: chat.threadId, onUnauthorized: props.onUnauthorized }}
-      handle={room.title}
-      mentionHandles={mentionHandles(members)}
-      noMentionHint={noWake ? NO_WAKE_HINT : undefined}
-      disabled={room.archived_at !== null}
-      disabledReason={ARCHIVED_REASON}
-      focusOnMount={focusComposer}
-    />
+    <>
+      <Composer
+        commands={commands.host.composer}
+        busy={chat.posting}
+        onSend={chat.send}
+        attachments={{ threadId: chat.threadId, onUnauthorized: props.onUnauthorized }}
+        handle={room.title}
+        mentionHandles={mentionHandles(members)}
+        noMentionHint={noWake ? NO_WAKE_HINT : undefined}
+        disabled={room.archived_at !== null}
+        disabledReason={ARCHIVED_REASON}
+        focusOnMount={focusComposer}
+      />
+      <PaneCommandExtras commands={commands} />
+    </>
   );
 }
 
@@ -201,12 +217,35 @@ function useConversation(props: ConversationProps) {
   const { room, agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
-  return { chat, membership: useMembership(props) };
+  const meta = useThreadMeta(api, chat.threadId);
+  const commands = useCommands(props, chat, meta.setState);
+  return { chat, membership: useMembership(props), commands, meta };
+}
+
+/** The room's slash commands; a room change also reloads the members it shows. */
+function useCommands(props: ConversationProps, chat: Chat, onThreadState: ThreadMeta['setState']) {
+  const { agents, api, members, detail, loaded, onUnauthorized } = props;
+  const onRoomChange = (room: Room): void => {
+    props.onRoomChange?.(room);
+    loaded.refresh();
+  };
+  const links = props;
+  return useRoomCommands({
+    agents,
+    api,
+    onUnauthorized,
+    members,
+    onRoomChange,
+    links,
+    chat,
+    room: detail,
+    onThreadState,
+  });
 }
 
 function RoomConversation(props: ConversationProps) {
   const { room, members, detail, mobile, drawer } = props;
-  const { chat, membership } = useConversation(props);
+  const { chat, membership, commands, meta } = useConversation(props);
   return (
     <div className="chat-main">
       <RoomHeader
@@ -217,13 +256,14 @@ function RoomConversation(props: ConversationProps) {
         control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
-        <RoomThreadWithSubAgents {...props} chat={chat} />
+        <GoalChip goal={meta.state?.goal} />
+        <RoomThreadWithSubAgents {...props} chat={chat} notices={commands.host} />
         <SecretRequests {...props} state={chat.state} threadId={room.id} />
         {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
         <div className="status" aria-live="polite">
           {showsWorking(chat.state) && <p>Members are working…</p>}
         </div>
-        <RoomComposer {...props} chat={chat} />
+        <RoomComposer {...props} chat={chat} commands={commands} />
       </section>
     </div>
   );

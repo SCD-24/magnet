@@ -1,6 +1,8 @@
 import {
+  CreateRoomPauseResult,
   ResumeRoomPauseResult,
   Room,
+  RoomDetail,
   RoomMember,
   type CreateRoom,
   type RoomWake,
@@ -9,10 +11,11 @@ import {
 import { z } from 'zod';
 import { ApiError, send, type ApiConfig } from './api';
 
-/** A room with its agent members, as GET /v1/rooms/:id and POST /v1/rooms return it. */
-export const RoomDetail = Room.extend({ members: z.array(RoomMember) });
-/** Inferred type of {@link RoomDetail}. */
-export type RoomDetail = z.infer<typeof RoomDetail>;
+/**
+ * A room with its agent members, as GET /v1/rooms/:id and POST /v1/rooms return it; GET also
+ * carries `active_pause`, the user pause in force (null or absent when none).
+ */
+export { RoomDetail };
 
 export const RoomsPage = z.object({ rooms: z.array(Room), nextPageToken: z.string() });
 
@@ -52,7 +55,9 @@ export interface RoomsApi {
   removeRoomMember(roomId: string, agentId: string): Promise<void>;
   /** Permanently deletes an archived room with its messages; 409 `not_archived` otherwise. */
   deleteRoom(roomId: string): Promise<void>;
-  /** Wakes the agents a hop_limit pause held; 404 for an unknown room or pause. */
+  /** Pauses the room for the user (once: a paused room answers `alreadyPaused`); 409 `room_archived`. */
+  pauseRoom(roomId: string): Promise<CreateRoomPauseResult>;
+  /** Ends a user or hop_limit pause, waking the agents it held; 404 for an unknown room or pause. */
   resumeRoomPause(roomId: string, correlationId: string): Promise<ResumeRoomPauseResult>;
 }
 
@@ -80,6 +85,11 @@ function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
 
 async function del(config: ApiConfig, url: string): Promise<void> {
   await send<unknown>(config, url, undefined, 'DELETE');
+}
+
+async function pause(config: ApiConfig, roomId: string): Promise<CreateRoomPauseResult> {
+  const url = `${roomUrl(config, roomId)}/pauses`;
+  return CreateRoomPauseResult.parse(await send<unknown>(config, url, undefined, 'POST'));
 }
 
 async function resume(config: ApiConfig, roomId: string, correlationId: string) {
@@ -112,6 +122,7 @@ export function roomsApi(config: ApiConfig): RoomsApi {
     },
     removeRoomMember: (roomId, agentId) => del(config, memberUrl(config, roomId, agentId)),
     deleteRoom: (roomId) => del(config, roomUrl(config, roomId)),
+    pauseRoom: (roomId) => pause(config, roomId),
     resumeRoomPause: (roomId, correlationId) => resume(config, roomId, correlationId),
   };
 }

@@ -19,4 +19,6 @@ export interface PostMessageInput {
   text: string;
   targetAgentId?: string;
   attachments?: AttachmentRef[];
+  /** A side question (`/btw`): answered apart from the thread. Refused with 409 `thread_archived`. */
+  side?: boolean;
 }

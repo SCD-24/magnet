@@ -33,13 +33,17 @@ export interface AgentRow {
   handle: string | null;
   status: string | null;
   active_definition_version: number | null;
+  /** spec.effort of the active definition. */
+  effort?: string | null;
 }
 
 /** Agent message init. */
 export type AgentInit = MessageInitShape<typeof AgentSchema>;
 type ListInit = MessageInitShape<typeof ListAgentsResponseSchema>;
 
-const COLUMNS = 'id, owner_id, handle, status, active_definition_version';
+const COLUMNS = `id, owner_id, handle, status, active_definition_version,
+  (SELECT d.spec->>'effort' FROM registry.agent_definition d
+    WHERE d.agent_id = agent.id AND d.version = agent.active_definition_version) AS effort`;
 const INITIAL_VERSION = 1;
 const ARCHIVED = 'archived';
 /** Hides archived agents from the runtime view unless the request opts in. */
@@ -57,6 +61,7 @@ export function toAgent(row: AgentRow): AgentInit {
     handle: row.handle ?? '',
     status: row.status ?? '',
     activeDefinitionVersion: row.active_definition_version ?? 0,
+    effort: row.effort ?? '',
   };
 }
 

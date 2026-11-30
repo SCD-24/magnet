@@ -7,6 +7,8 @@ export interface TaskCreatedPayload {
   taskId: string;
   ownerAgentId: string;
   threadId: string;
+  /** Set on a side question's task; absent otherwise. */
+  side?: boolean;
 }
 
 /** Payload of task.completed. */
@@ -229,6 +231,7 @@ export const stepCallLogEntrySchema = z
 
 /** Payload of step.model_call (summary only). */
 export interface StepModelCallPayload {
+  /** Empty for a call made outside a task (thread compaction). */
   taskId: string;
   model: string;
   inputTokens: number;
@@ -257,6 +260,10 @@ export interface StepModelCallPayload {
    * agent turn or agent.reply was written. A retried step finds it and stays silent. Absent otherwise.
    */
   silent?: true;
+  /** True for a side question's step, which writes no turns; absent otherwise. */
+  side?: true;
+  /** The agent.reply of a side question's step (what a retry finds); absent otherwise and when silent. */
+  replyEventId?: string;
   /**
    * Character counts of the parts of the attempt's first request (characters, not tokens);
    * absent when the step did not measure it and on older events.
@@ -346,6 +353,8 @@ export interface AgentReplyPayload {
   taint?: string[];
   /** Where the replying round read its content; display only, absent on old events. */
   origin?: OriginEntry[];
+  /** Set on the answer to a side question: it wakes nobody; absent otherwise. */
+  side?: boolean;
   /**
    * Set on a message a task posted to a room on its way: it is shown and routed in the room, but
    * it is not the task's answer and does not end the task. Absent on a task's own reply.

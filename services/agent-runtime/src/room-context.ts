@@ -26,6 +26,7 @@ export interface RosterRow {
 const SELECT_ROOM_REPLIES = `SELECT payload->>'agentId' AS agent_id, payload->>'text' AS text,
     payload->'taint' AS taint, payload->'origin' AS origin
   FROM event_log.event WHERE type = 'agent.reply' AND payload->>'threadId' = $1
+    AND payload->>'side' IS DISTINCT FROM 'true'
   ORDER BY id DESC LIMIT $2`;
 /** agent.reply rows read per transcript turn: more than one, as replies need not map 1:1. */
 const REPLIES_PER_TURN = 2;

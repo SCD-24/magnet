@@ -8,6 +8,7 @@ import {
   waitingPhrase,
   type Turn,
 } from './chatState';
+import { USER_PAUSE_REASON } from './droppedNotes';
 import { formatHandle } from './handle';
 import {
   namesBothAgents,
@@ -47,14 +48,20 @@ function agentHandle(id: string, agents: Agent[]): string {
   return agent ? formatHandle(agent.handle) : 'An agent';
 }
 
-function pauseText(turn: Turn, agents: Agent[]): string {
+/** Who a pause holds: their handles, or a count when one is unknown; undefined for nobody. */
+function heldPhrase(turn: Turn, agents: Agent[]): string | undefined {
   const held = turn.droppedAgentIds ?? [];
-  if (held.length === 0) return turn.text;
+  if (held.length === 0) return undefined;
   const found = held.flatMap((id) => agents.filter((candidate) => candidate.id === id));
-  const phrase =
-    found.length === held.length
-      ? waitingPhrase(found.map((a) => formatHandle(a.handle)))
-      : waitingPhrase([], held.length);
+  return found.length === held.length
+    ? waitingPhrase(found.map((a) => formatHandle(a.handle)))
+    : waitingPhrase([], held.length);
+}
+
+function pauseText(turn: Turn, agents: Agent[]): string {
+  const phrase = heldPhrase(turn, agents);
+  if (phrase === undefined) return turn.text;
+  if (turn.reason === USER_PAUSE_REASON) return `${turn.text} ${phrase}`;
   const reason = turn.reason === 'wake_limit' ? 'wake_limit' : 'hop_limit';
   return pauseNoteText(reason, pauseLimit(reason, turn.limit), phrase);
 }
@@ -67,7 +74,9 @@ function pauseText(turn: Turn, agents: Agent[]): string {
  */
 export function noteBody(turn: Turn, agents: Agent[]): string {
   if (turn.roomEvent) return roomNoteText(turn, agents);
-  if (isPauseReason(turn.reason)) return pauseText(turn, agents);
+  if (isPauseReason(turn.reason) || turn.reason === USER_PAUSE_REASON) {
+    return pauseText(turn, agents);
+  }
   if (namesBothAgents(turn.reason) && turn.senderAgentId && turn.recipientAgentId) {
     const recipient = agentHandle(turn.recipientAgentId, agents);
     const sender = agentHandle(turn.senderAgentId, agents);

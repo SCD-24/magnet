@@ -23,7 +23,8 @@ export const UNFINISHED_LIST = UNFINISHED_STATUSES.map((s) => `'${s}'`).join(', 
 
 /**
  * A user-started root task waits while an earlier unfinished user-started task of the same agent
- * exists in the same thread. The thread id lives in the payload of each task's task.created event.
+ * exists in the same thread. The thread id lives in the payload of each task's task.created event,
+ * as does the side flag: a side question's task neither waits nor holds another task back.
  */
 const SELECT_MUST_WAIT = `SELECT EXISTS (
   SELECT 1
@@ -34,8 +35,10 @@ const SELECT_MUST_WAIT = `SELECT EXISTS (
      AND e.requested_by = '${USER_REQUESTER}' AND e.routine_id IS NULL
     JOIN event_log.event ee ON ee.task_id = e.id AND ee.type = '${TASK_CREATED_EVENT}'
      AND ee.payload->>'threadId' = te.payload->>'threadId'
+     AND ee.payload->>'side' IS DISTINCT FROM 'true'
    WHERE t.id = $1
      AND t.requested_by = '${USER_REQUESTER}' AND t.routine_id IS NULL AND t.parent_task_id IS NULL
+     AND te.payload->>'side' IS DISTINCT FROM 'true'
 ) AS must_wait`;
 
 const SEND_TASK_ALIVE = `SELECT pg_notify('${TASK_ALIVE_CHANNEL}', $1)`;

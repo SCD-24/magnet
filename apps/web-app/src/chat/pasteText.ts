@@ -64,10 +64,11 @@ interface Paster {
   say: (text: string, refused?: boolean) => void;
 }
 
-function attach({ files, names, say }: Paster, text: string): void {
+function attach({ files, names, say }: Paster, text: string, draft: string): void {
   const name = pastedTextName(new Date(), names);
   names.add(name);
-  files.tray.addPaste(new File([text], name, { type: PASTE_MEDIA_TYPE }), statsOf(text));
+  const stats = { ...statsOf(text), intoCommand: draft.trimStart().startsWith('/') };
+  files.tray.addPaste(new File([text], name, { type: PASTE_MEDIA_TYPE }), stats);
   say(`Long paste added as the file ${name}.`);
 }
 
@@ -83,7 +84,7 @@ function takeText(paster: Paster, event: ClipboardEvent<HTMLTextAreaElement>): v
   const why = whyNoFile(paster.files);
   if (why !== undefined) return paster.say(why);
   event.preventDefault();
-  attach(paster, text);
+  attach(paster, text, event.currentTarget.value);
 }
 
 /**

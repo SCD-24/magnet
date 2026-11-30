@@ -34,6 +34,8 @@ import { formatHandle } from './handle';
 import { noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { UserTurn } from './UserTurn';
+import { SideAnswerTurn } from './SideAnswer';
+import { ErrorTurn } from './ErrorTurn';
 import { ReplyActions } from './ReplyActions';
 import { AgentReplyBody } from './RoutineLine';
 import { FailureTurnWithMarkers, ReplyMarkers } from './ReplyMarkers';
@@ -161,6 +163,7 @@ function AgentActions({ turns, index, onVote }: Omit<AgentTurnProps, 'agents'>) 
   return (
     <ReplyActions
       text={turn.text}
+      messageId={turn.inherited ? undefined : turn.id}
       latest={latest}
       taskId={vote ? taskId : undefined}
       finished={turn.finished}
@@ -175,7 +178,11 @@ function AgentTurn(props: AgentTurnProps) {
   const turn = turns[index];
   const agent = turnAgent(turn, agents);
   return (
-    <li className="turn turn-agent" id={agentMessageDomId(turn.id)} tabIndex={-1}>
+    <li
+      className={`turn turn-agent${turn.inherited ? ' turn-inherited' : ''}`}
+      id={agentMessageDomId(turn.id)}
+      tabIndex={-1}
+    >
       {agent && <AgentAvatar agent={agent} />}
       <div className="turn-main">
         <AuthorLine name={authorOf(turn, agents)} at={turn.at} />
@@ -184,32 +191,6 @@ function AgentTurn(props: AgentTurnProps) {
         <ReplyMarkers turn={turn} />
         <ReplySubAgents turns={turns} index={index} />
         <AgentActions {...props} />
-      </div>
-    </li>
-  );
-}
-
-interface ErrorTurnProps {
-  turn: Turn;
-  /** Sends the previous user text again; undefined hides Retry. */
-  resend?: () => void;
-  disabled?: boolean;
-}
-
-function ErrorTurn({ turn, resend, disabled }: ErrorTurnProps) {
-  return (
-    <li className="turn turn-error status-error">
-      <div className="turn-main">
-        <div className="turn-bubble" role="alert">
-          <p className="turn-text">{turn.text}</p>
-        </div>
-        {resend && (
-          <p className="turn-meta">
-            <button type="button" className="turn-retry" disabled={disabled} onClick={resend}>
-              Retry
-            </button>
-          </p>
-        )}
       </div>
     </li>
   );
@@ -273,9 +254,8 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   const { turns, index, agents, onResend, resendDisabled } = props;
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
-  if (turn.role === 'agent') {
-    return <AgentTurn {...props} />;
-  }
+  if (turn.role === 'agent' && turn.side) return <SideAnswerTurn turn={turn} agents={agents} />;
+  if (turn.role === 'agent') return <AgentTurn {...props} />;
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurnWithMarkers turn={turn} {...props} />;
   const previous = previousUser(turns, index);

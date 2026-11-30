@@ -17,6 +17,7 @@
         "id": { "type": "string", "minLength": 1 }
       }
     },
+    "effort": { "type": "string", "enum": ["low", "medium", "high"] },
     "tools": {
       "type": "array",
       "items": {

@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { VersionLookup } from './routing.js';
+import type { EventRow, RoutingDeps, VersionLookup } from './routing.js';
 
 /** The owner agent has no readable active definition version, so no task can be created for it yet. */
 export class MissingActiveVersionError extends Error {
@@ -57,4 +57,27 @@ export async function pinnableVersionOf(
   const version = Number.parseInt(agent.definitionVersion ?? '', 10);
   if (!Number.isSafeInteger(version)) throw new MissingActiveVersionError(agentId);
   return version;
+}
+
+/**
+ * {@link pinnableVersionOf}, except that an agent with no active version is handed to
+ * `deps.onMissingVersion` (when set) instead of thrown.
+ * @param deps - the registry and the optional skip hook.
+ * @param row - the wake's source event.
+ * @param agentId - the task's owner agent.
+ * @returns the version; undefined for an archived or deleted agent; null when skipped by the hook.
+ */
+export async function versionOrSkipped(
+  deps: Pick<RoutingDeps, 'agents' | 'onMissingVersion'>,
+  row: EventRow,
+  agentId: string,
+): Promise<number | undefined | null> {
+  try {
+    return await pinnableVersionOf(deps, row.user_id, agentId);
+  } catch (error) {
+    const skip = deps.onMissingVersion;
+    if (skip === undefined || !(error instanceof MissingActiveVersionError)) throw error;
+    await skip(row, error);
+    return null;
+  }
 }

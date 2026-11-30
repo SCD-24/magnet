@@ -25,7 +25,7 @@ export interface RenameRoomDialogProps {
 }
 
 /** The text that blocks a save, or '' when the title can be sent. */
-function titleProblem(title: string): string {
+export function titleProblem(title: string): string {
   if (title === '') return EMPTY_TITLE_TEXT;
   return title.length > ROOM_TITLE_MAX ? LONG_TITLE_TEXT : '';
 }

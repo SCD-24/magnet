@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { SetAgentModelFields } from '@magnet/api-contract';
+import { AgentEffort, SetAgentModelFields } from '@magnet/api-contract';
 import type { Agent, AgentDetail, EffectiveModel } from '@magnet/api-contract';
 import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
@@ -34,6 +34,8 @@ export interface AgentLike {
   definitionVersion: string;
   modelProvider: string;
   modelId: string;
+  /** spec.effort of the active definition; empty when unset. */
+  effort?: string;
 }
 
 /** Public JSON shape of an agent; the contract's Agent type. */
@@ -80,7 +82,14 @@ export function toAgentJson(a: AgentLike): AgentJson {
     version: a.definitionVersion === '' ? null : Number(a.definitionVersion),
     model_provider: a.modelProvider === '' ? null : a.modelProvider,
     model_id: a.modelId === '' ? null : a.modelId,
+    ...effortField(a.effort),
   };
+}
+
+/** `effort` of an agent that has a known level; omitted otherwise (the model's default). */
+function effortField(raw: string | undefined): Pick<AgentJson, 'effort'> {
+  const parsed = AgentEffort.safeParse(raw);
+  return parsed.success ? { effort: parsed.data } : {};
 }
 
 /** Deadline for the ResolveModel call behind GET /v1/agents/:id, in milliseconds. */

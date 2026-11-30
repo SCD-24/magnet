@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { ObjectStoreError, type SharedFilesStore } from '@magnet/db';
 import { originEntrySchema, originField, stepUsageSchema } from '@magnet/runtime-contracts';
 import { RETRY_REASONS, UPSTREAM_STATUS_MAX, UPSTREAM_STATUS_MIN } from '@magnet/runtime-contracts';
 import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
@@ -7,7 +5,16 @@ import { Context } from '@temporalio/activity';
 import { z } from 'zod';
 import { detachImages } from './detach-images.js';
 import { fitHeartbeat } from './heartbeat-fit.js';
+import { memoryResultStore, unavailableResultStore, type ResultStore } from './result-store.js';
 import type { ToolResultBlock } from './tools.js';
+
+export {
+  CHECKPOINT_OBJECT_PREFIX,
+  memoryResultStore,
+  sharedFilesResultStore,
+  unavailableResultStore,
+} from './result-store.js';
+export type { ResultStore } from './result-store.js';
 
 const BYTES_PER_KIB = 1024;
 const INLINE_LIMIT_KIB = 16;
@@ -16,13 +23,12 @@ export const CHECKPOINT_INLINE_LIMIT_BYTES = INLINE_LIMIT_KIB * BYTES_PER_KIB;
 /** How often a running step heartbeats so a lost worker is noticed before the activity times out. */
 export const KEEP_ALIVE_INTERVAL_MS = 10_000;
 const FORMAT_VERSION = 1;
-const REF_PATTERN = /^[0-9a-f]{64}$/;
-const HTTP_NOT_FOUND = 404;
-/** Object-key prefix of checkpointed tool results in the shared-files bucket. */
-export const CHECKPOINT_OBJECT_PREFIX = 'step-checkpoints';
-const RESULT_CONTENT_TYPE = 'text/plain; charset=utf-8';
 
-/** One completed model round: the assistant message and the tool results it produced. */
+/**
+ * One completed model round: the assistant message and the tool results it produced. Its reasoning
+ * is not kept: a restored round reads back changed (images detached), which unbinds the reasoning
+ * after it, and reasoning has no size bound the heartbeat details could hold.
+ */
 export interface CheckpointRound {
   /** Zero-based index of the round within the step. */
   roundIndex: number;
@@ -38,24 +44,6 @@ export interface CheckpointState {
   rounds: CheckpointRound[];
   /** Usage of the model calls behind `rounds`, made by earlier attempts and not yet recorded. */
   usage: StepUsage;
-}
-
-/**
- * Durable home of tool results too large to travel inside the heartbeat details. It must be
- * reachable from every worker: a retried activity may run on another host than the one that saved.
- */
-export interface ResultStore {
-  /** Store `content` under `key`; returns the reference to read it back with. */
-  put(key: string, content: string): Promise<string>;
-  /** The stored content, or undefined when the reference no longer resolves. */
-  get(ref: string): Promise<string | undefined>;
-  /** Forget a stored result; a missing reference is not an error. */
-  remove(ref: string): Promise<void>;
-  /**
-   * The reference `put(key, …)` returns, so content is found again by its key alone (a retry has
-   * nothing else to go by). Undefined when the store keeps nothing.
-   */
-  refOf(key: string): string | undefined;
 }
 
 /** Progress of one running step attempt that survives the attempt (a retry reads it back). */
@@ -134,7 +122,8 @@ async function toStoredRound(
     const ref = await store.put(`${key}/${String(round.roundIndex)}/${toolUseId}`, content);
     results.push({ toolUseId, isError, ref, ...labels });
   }
-  return { roundIndex: round.roundIndex, assistant: round.assistant, results };
+  const { roundIndex, assistant } = round;
+  return { roundIndex, assistant, results };
 }
 
 /** Rebuild a round with every reference resolved; undefined when one no longer resolves. */
@@ -267,81 +256,6 @@ function createCheckpoint(backend: Backend, store: ResultStore, key: string): St
     noteRetry: (retry) =>
       backend.write({ ...(current ?? { version: FORMAT_VERSION, key }), retry }),
     lastRetry: () => readRetry(backend.read(), key),
-  };
-}
-
-/** Result store keeping results in the process memory (the test double; lost on restart). */
-export function memoryResultStore(): ResultStore & { size(): number } {
-  const items = new Map<string, string>();
-  return {
-    put: (key, content) => {
-      items.set(key, content);
-      return Promise.resolve(key);
-    },
-    get: (ref) => Promise.resolve(items.get(ref)),
-    remove: (ref) => {
-      items.delete(ref);
-      return Promise.resolve();
-    },
-    refOf: (key) => key,
-    size: () => items.size,
-  };
-}
-
-async function readText(store: SharedFilesStore, objectKey: string): Promise<string | undefined> {
-  try {
-    const chunks: Buffer[] = [];
-    for await (const chunk of await store.get(objectKey)) chunks.push(Buffer.from(chunk as Buffer));
-    return Buffer.concat(chunks).toString('utf8');
-  } catch (error) {
-    // A missing object means the checkpoint is unusable; any other failure is worth a retry.
-    if (error instanceof ObjectStoreError && error.status === HTTP_NOT_FOUND) return undefined;
-    throw error;
-  }
-}
-
-/**
- * Result store in the shared-files object store (the `magnet-shared` bucket, the same S3 client
- * platform-api uses), under `step-checkpoints/<sha256 of the key>`. Every worker reaches the same
- * bucket, so a retry that lands on another worker resolves the reference.
- * @param store - the shared-files object store.
- */
-export function sharedFilesResultStore(store: SharedFilesStore): ResultStore {
-  const objectKey = (ref: string): string | undefined =>
-    REF_PATTERN.test(ref) ? `${CHECKPOINT_OBJECT_PREFIX}/${ref}` : undefined;
-  const refOf = (key: string): string => createHash('sha256').update(key).digest('hex');
-  return {
-    refOf,
-    async put(key, content) {
-      const ref = refOf(key);
-      await store.put(
-        `${CHECKPOINT_OBJECT_PREFIX}/${ref}`,
-        Buffer.from(content, 'utf8'),
-        RESULT_CONTENT_TYPE,
-      );
-      return ref;
-    },
-    async get(ref) {
-      const path = objectKey(ref);
-      return path === undefined ? undefined : readText(store, path);
-    },
-    async remove(ref) {
-      const path = objectKey(ref);
-      if (path !== undefined) await store.delete(path);
-    },
-  };
-}
-
-/**
- * Result store used when no shared-files store is configured: results over the inline limit cannot
- * be checkpointed, so the save of such a round fails and a retry redoes the round instead.
- */
-export function unavailableResultStore(): ResultStore {
-  return {
-    put: () => Promise.reject(new Error('step checkpoint: no shared-files store is configured')),
-    get: () => Promise.resolve(undefined),
-    remove: () => Promise.resolve(),
-    refOf: () => undefined,
   };
 }
 

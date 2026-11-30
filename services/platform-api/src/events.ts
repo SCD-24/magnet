@@ -16,6 +16,9 @@ const LESSON_SERVED_EVENT = 'brain.lesson_served';
 /** Event type of a wake abandoned for good (e.g. an agent with no active version); shown in the thread. */
 const WAKE_ABANDONED_EVENT = 'agent_wake.event_abandoned';
 
+/** Event type of a thread's older turns summarised by /compact; shown as a divider in the thread. */
+const THREAD_COMPACTED_EVENT = 'thread.compacted';
+
 /**
  * Event type of a policy-guard decision. Its payload has no threadId, so history returns only a
  * judge-stage block, found through the thread of its task's task.created event.
@@ -193,7 +196,7 @@ const THREAD_EVENTS_SQL = `${JOINED_SELECT}
   WHERE (
       (e.payload->>'threadId' = $1 AND (
         e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}',
-          '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}')
+          '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}','${THREAD_COMPACTED_EVENT}')
         OR e.type LIKE 'task.%'
       ))
       OR (e.type IN ${QUESTION_TYPES_SQL} AND e.payload->>'threadId' = $1)

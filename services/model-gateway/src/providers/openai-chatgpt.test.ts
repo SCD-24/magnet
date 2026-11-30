@@ -196,6 +196,84 @@ describe('chatgpt adapter', () => {
     ]);
   });
 
+  it('sends reasoning.effort and asks for encrypted reasoning only when effort is set', () => {
+    expect(buildResponsesBody(req({ effort: 'medium' }))).toMatchObject({
+      reasoning: { effort: 'medium' },
+      include: ['reasoning.encrypted_content'],
+    });
+    const plain = buildResponsesBody(req());
+    expect(Object.keys(plain).sort()).toEqual(
+      ['input', 'instructions', 'model', 'prompt_cache_key', 'store', 'stream', 'tools'].sort(),
+    );
+  });
+
+  it('keeps an encrypted reasoning item as a reasoning block; drops one without state', async () => {
+    const { adapter } = setup(
+      sse(
+        {
+          type: 'response.output_item.done',
+          item: {
+            type: 'reasoning',
+            id: 'rs_1',
+            summary: [
+              { type: 'summary_text', text: 'a' },
+              { type: 'summary_text', text: 'b' },
+            ],
+            encrypted_content: 'ENC',
+          },
+        },
+        { type: 'response.output_item.done', item: { type: 'reasoning', id: 'rs_2', summary: [] } },
+        {
+          type: 'response.output_item.done',
+          item: { type: 'function_call', call_id: 'c1', name: 'fs', arguments: '{}' },
+        },
+      ),
+    );
+    const out = await adapter.generate(auth, req({ effort: 'high' }));
+    expect(out.content).toEqual([
+      {
+        type: 'reasoning',
+        text: 'a\nb',
+        opaque_state: JSON.stringify({ id: 'rs_1', encrypted_content: 'ENC', summary: ['a', 'b'] }),
+      },
+      { type: 'tool_use', id: 'c1', name: 'fs', input: {} },
+    ]);
+    expect(out.stopReason).toBe('tool_use');
+  });
+
+  it('sends reasoning back unchanged before the message and calls it produced', () => {
+    const opaque_state = JSON.stringify({ id: 'rs_1', encrypted_content: 'ENC', summary: ['a'] });
+    const body = buildResponsesBody(
+      req({
+        messages: [
+          {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'let me look' },
+              { type: 'reasoning', provider: 'openai', text: 'a', opaque_state },
+              { type: 'reasoning', provider: 'openai', text: 'x', opaque_state: 'bad' },
+              { type: 'tool_use', id: 'c', name: 'n', input: {} },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(body.input).toEqual([
+      {
+        type: 'reasoning',
+        id: 'rs_1',
+        summary: [{ type: 'summary_text', text: 'a' }],
+        encrypted_content: 'ENC',
+      },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'let me look' }],
+      },
+      { type: 'function_call', call_id: 'c', name: 'n', arguments: '{}' },
+    ]);
+  });
+
   it.each([401, 429, 503])('maps HTTP %i to an error with status', async (status) => {
     const { adapter } = setup('nope', status);
     await expect(adapter.generate(auth, req())).rejects.toMatchObject({ status });

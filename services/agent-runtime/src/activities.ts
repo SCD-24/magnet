@@ -32,6 +32,8 @@ import type { ModelRouter, SubAgentLimits } from './sub-agent.js';
 import { questionActivities } from './question-answer.js';
 import type { QuestionActivities } from './question-answer.js';
 import { taskCancelActivities } from './task-cancel-record.js';
+import { threadCompactActivities } from './thread-compact-record.js';
+import type { ThreadCompactActivities } from './thread-compact-record.js';
 import { closeOpenQuestions, questionExpiryActivities } from './question-expiry.js';
 import type { QuestionExpiryActivities } from './question-expiry.js';
 import type { TaskCancelActivities } from './task-cancel-record.js';
@@ -75,6 +77,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       tools?: ToolRef[];
       modelProvider?: string;
       modelId?: string;
+      /** 'low' | 'medium' | 'high'; empty or unset = the model's default. */
+      effort?: string;
       handle?: string;
       name?: string;
       description?: string;
@@ -280,7 +284,13 @@ type ServedActivities = RuntimeActivities &
   TaskCancelActivities &
   QuestionActivities &
   QuestionExpiryActivities &
+  ThreadCompactActivities &
   PlanRunActivities;
+
+/** The activities that append events with their own ids: question expiry and thread compaction. */
+function eventWritingActivities(deps: { pool: pg.Pool; newId: () => string }) {
+  return { ...questionExpiryActivities(deps), ...threadCompactActivities(deps) };
+}
 
 /**
  * Create the activities served on the agent-runtime task queue.
@@ -295,7 +305,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): ServedActivi
     ...threadTurnActivities(deps),
     ...taskCancelActivities(deps),
     ...questionActivities(deps),
-    ...questionExpiryActivities({ pool: deps.pool, newId: deps.newId ?? ulid }),
+    ...eventWritingActivities({ pool: deps.pool, newId: deps.newId ?? ulid }),
     ...subAgentActivities(deps, messaging),
     ...planRunActivities(deps),
     sendAgentMessage:

@@ -9,6 +9,7 @@ import { monotonicFactory } from 'ulid';
 import type { GuardClient } from './agent-message-guard.js';
 import { EVENT_ABANDONED_ALERT } from './guard-error.js';
 import type { ChannelTaskInput } from './delivery-types.js';
+import { handlePauseResumed } from './room-pause-resume.js';
 import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
 import { checkWorkItemWakeBudget } from './work-item-budget.js';
 import { createWorkItemSubscriber, handleWorkItemTransition } from './work-item-subscriber.js';
@@ -189,6 +190,34 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       const input = await wakeIn(origin);
       expect(input?.threadId).not.toBe(origin);
       expect(input?.userText).toContain(`created in another conversation (thread ${origin})`);
+    });
+
+    it('holds a wake into a paused room before the budget and the Guard; the resume asks them', async () => {
+      const origin = await room([alice, bob]);
+      const [pause, resume] = [ulid(), ulid()];
+      const userEvent = (id: string, type: string, payload: object) =>
+        withUserContext(admin, userId, (c) =>
+          c.query(
+            `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+             VALUES ($1, NULL, NULL, $2, $3, now(), $4, 'platform-api', 'user')`,
+            [id, type, JSON.stringify(payload), userId],
+          ),
+        );
+      const scope = { roomId: origin, threadId: origin };
+      await userEvent(pause, 'room.paused', { ...scope, correlationId: pause, source: 'user' });
+      const eventId = await appendTransition({ threadId: origin });
+      const proposeAction = vi.fn(allowAll.proposeAction);
+      const budget = vi.fn<WorkItemWakeBudget>(() => Promise.resolve('allowed'));
+      const d = deps({ guard: { proposeAction } });
+      await createWorkItemSubscriber({ ...d.base, budget }).drain();
+      expect([proposeAction.mock.calls.length, budget.mock.calls.length]).toEqual([0, 0]);
+      expect(await tasksOf(eventId)).toEqual([]);
+      const resumed = { ...scope, correlationId: pause, resumedAgentIds: [], skippedAgentIds: [] };
+      await userEvent(resume, 'room.pause_resumed', resumed);
+      const row = { id: resume, user_id: userId, payload: resumed };
+      await handlePauseResumed({ ...d.base, newId: ulid }, row);
+      expect(await tasksOf(eventId)).toEqual([{ owner_agent_id: bob }]);
+      expect(proposeAction).toHaveBeenCalledTimes(1);
     });
 
     it('uses a fresh thread and the origin line when the origin room is archived', async () => {

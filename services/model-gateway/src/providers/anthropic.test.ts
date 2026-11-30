@@ -230,12 +230,14 @@ describe('buildAnthropicParams tool_result images', () => {
 });
 
 describe('createAnthropicAdapter', () => {
-  it('maps usage with cached tokens included in inputTokens', async () => {
+  it('maps usage with cached tokens included in inputTokens; keeps thinking when effort is set', async () => {
     const reply: AnthropicReply = {
       content: [
+        { type: 'thinking', thinking: 'hmm', signature: 'sig' },
+        { type: 'redacted_thinking', data: 'enc' },
+        { type: 'thinking' },
         { type: 'text', text: 'ok' },
         { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
-        { type: 'thinking' },
       ],
       stop_reason: 'tool_use',
       usage: {
@@ -256,7 +258,7 @@ describe('createAnthropicAdapter', () => {
     const adapter = createAnthropicAdapter({
       createClient: () => ({ messages: { stream }, models }),
     });
-    const out = await adapter.generate(auth, req());
+    const out = await adapter.generate(auth, req({ effort: 'high' }));
     expect(stream).toHaveBeenCalledTimes(1);
     expect(out.usage).toEqual({
       inputTokens: 60,
@@ -266,10 +268,16 @@ describe('createAnthropicAdapter', () => {
       cacheWrite1hTokens: 8,
     });
     expect(out.stopReason).toBe('tool_use');
+    // A thinking block without a signature cannot go back, so it is dropped.
     expect(out.content).toEqual([
+      { type: 'reasoning', text: 'hmm', opaque_state: '{"signature":"sig"}' },
+      { type: 'reasoning', text: '', opaque_state: '{"data":"enc"}' },
       { type: 'text', text: 'ok' },
       { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
     ]);
+    // Effort unset: a model that thinks by default returns no reasoning, as before effort existed.
+    const plain = await adapter.generate(auth, req());
+    expect(plain.content.map((b) => b.type)).toEqual(['text', 'tool_use']);
   });
 
   it('sends the stable ttl on system and the conversation ttl on the last message', async () => {

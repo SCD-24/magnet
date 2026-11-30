@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { recordDropped } from './agent-message-dropped.js';
+import { holdIfPaused } from './room-pause-state.js';
 import type { RoutingDeps, TaskSeed } from './routing.js';
 
 /** The insert's params with the sender task id as $13 when the task continues one's run. */
@@ -73,13 +74,33 @@ async function admitted(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
   return own.rows.length > 0 || (await seed.admit(c));
 }
 
-/** Whether no task is created: the conversation is at its wake cap (recorded), or the gate refuses. */
+/**
+ * Whether the seed's room is paused by the user: the wake is held (recorded) instead of creating a
+ * task. A task that exists (a replay) is never held. Runs before the wake cap and the gate, so a
+ * held wake charges no wake budget.
+ */
+async function heldByPause(c: pg.PoolClient, deps: RoutingDeps, seed: TaskSeed): Promise<boolean> {
+  const own = await c.query(SELECT_TASK, [seed.row.id, seed.agentId]);
+  if (own.rows.length > 0) return false;
+  const { row, agentId } = seed;
+  const wake = { userId: row.user_id, roomId: seed.input.threadId, sourceEventId: row.id, agentId };
+  return holdIfPaused(c, deps, wake);
+}
+
+/** Why no task is created: the room is paused (held), the wake cap is reached, or the gate refuses. */
+export type Refusal = 'paused' | 'capped' | 'gated';
+
+/**
+ * Why no task is created for the seed, undefined when one may be: the room is paused (the wake is
+ * held, recorded), the conversation is at its wake cap (recorded), or the gate refuses.
+ */
 export async function refused(
   c: pg.PoolClient,
   deps: RoutingDeps,
   seed: TaskSeed,
-): Promise<boolean> {
-  if (!(await wakeCapped(c, seed))) return !(await admitted(c, seed));
+): Promise<Refusal | undefined> {
+  if (await heldByPause(c, deps, seed)) return 'paused';
+  if (!(await wakeCapped(c, seed))) return (await admitted(c, seed)) ? undefined : 'gated';
   if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
-  return true;
+  return 'capped';
 }

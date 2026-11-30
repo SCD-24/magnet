@@ -145,6 +145,25 @@ describe('api', () => {
     expect(JSON.parse(init.body)).toEqual({ approve: true, actionHash: 'h', alwaysAllow: true });
   });
 
+  it('posts side questions with side:true and keeps the thread_archived reason', async () => {
+    reply(409, { code: 'thread_archived', message: 'thread is archived' });
+    const error = await api
+      .postMessage({ threadId: 'T', text: 'why?', side: true })
+      .catch((e: unknown) => e);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      threadId: 'T',
+      text: 'why?',
+      side: true,
+    });
+    expect(error).toMatchObject({ status: 409, code: 'conflict', reason: 'thread_archived' });
+  });
+
+  it('lists agent threads with include_archived', async () => {
+    reply(200, { threads: [] });
+    await api.listAgentThreads('A', { include_archived: true });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://api/v1/agents/A/threads?include_archived=true');
+  });
+
   it('keeps the reason of a conflict', async () => {
     reply(409, { code: 'already_decided', message: 'm' });
     const input = { approve: false, actionHash: 'h' };

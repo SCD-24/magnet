@@ -39,6 +39,7 @@ import { waitForTurn } from './turn-wait.js';
 
 export type { ChannelTaskInput } from '../delivery-types.js';
 export { notificationDigestWorkflow } from './notification-digest.js';
+export { compactThread } from './compact-thread.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
 const MS_PER_SECOND = 1000;

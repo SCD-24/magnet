@@ -175,7 +175,7 @@ const SELECT_MESSAGES = selectEventsSql(MESSAGE_TYPE, 'user');
  * @returns whether the event is complete: every addressed agent resolved and each task's workflow
  *   start awaited. No target or a miss (resolveTargets) is not: the lookback re-handles it.
  */
-async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<boolean> {
+export async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<boolean> {
   const parsed = messageReceivedSchema.safeParse(row.payload);
   if (!parsed.success) {
     deps.logger.warn({ event: 'message.invalid', eventId: row.id }, 'skipping invalid event');
@@ -195,6 +195,24 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<boolean>
     createTask(deps, row, parsed.data, agentId, correlationId, alsoNamed),
   );
   return targets.length > 0 && !missed;
+}
+
+/**
+ * Run the spec's abandon. When it throws, it gave nothing up (or only part: a room pause resume
+ * gives up one held wake, then tries the next), so the event's attempts start over: what is
+ * retried next gets a full round of attempts, never an abandon on its first failure.
+ */
+async function abandonOrRestart(
+  ctx: { deps: RoutingDeps; spec: EventSubscriberSpec; tried: Map<string, Attempts> },
+  row: EventRow,
+  error: unknown,
+): Promise<void> {
+  try {
+    await ctx.spec.abandon?.(ctx.deps, row, error);
+  } catch (abandonError) {
+    ctx.tried.delete(row.id);
+    throw abandonError;
+  }
 }
 
 /**
@@ -218,7 +236,7 @@ async function abandoned(
   if (attempts.count < limits.maxAttempts && now - attempts.firstAt < limits.maxAgeMs) {
     return false;
   }
-  if (!noVersion) await spec.abandon?.(deps, row, error);
+  if (!noVersion) await abandonOrRestart(ctx, row, error);
   alertsOf(deps).record(EVENT_ABANDONED_ALERT, {
     ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id, userId: row.user_id },
     ...{ attempts: attempts.count, ageMs: now - attempts.firstAt },

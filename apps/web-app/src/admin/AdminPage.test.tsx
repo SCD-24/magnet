@@ -19,6 +19,7 @@ function makeAdmin(pending: unknown[] = [USER], rejected: unknown[] = []) {
       .fn()
       .mockImplementation((s: string) => Promise.resolve(s === 'pending' ? pending : rejected)),
     fetchDecisions: jest.fn().mockResolvedValue({ decisions: [], nextCursor: null }),
+    listFeedback: jest.fn().mockResolvedValue({ reports: [], nextBefore: null }),
     approveUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'approved' }),
     rejectUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'rejected' }),
   };
@@ -47,6 +48,14 @@ async function openAdmin(admin: ReturnType<typeof makeAdmin>) {
 
 describe('Admin page', () => {
   afterEach(() => window.history.pushState({}, '', '/'));
+
+  it('lists feedback under its own heading', async () => {
+    const admin = makeAdmin();
+    await openAdmin(admin);
+    expect(await screen.findByRole('heading', { name: 'Feedback', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByText('No feedback yet.')).toBeInTheDocument();
+    expect(admin.listFeedback).toHaveBeenCalledWith(undefined);
+  });
 
   it('offers the nav entry to admins and approves', async () => {
     const admin = makeAdmin();

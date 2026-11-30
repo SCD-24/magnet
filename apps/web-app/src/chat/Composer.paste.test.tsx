@@ -13,6 +13,8 @@ import {
   pick,
   resetAttachmentMocks,
 } from './composerAttachments-harness';
+import type { CommandRun, ComposerIO } from './commands/composerCommands';
+import { createRegistry } from './commands/registry';
 
 describe('Composer long text pastes', () => {
   const TOO_BIG =
@@ -84,6 +86,26 @@ describe('Composer long text pastes', () => {
     expect(trayNames()).toEqual([CHIP, 'pasted-text-20250102-030405-2.txt']);
     fireEvent.click(send());
     expect(onSend.mock.calls[0]?.[0]).toBe('see this');
+  });
+
+  it.each([
+    ['while the command was being typed', ['type', 'paste'], 1],
+    ['before the command was typed', ['paste', 'type'], 0],
+  ])('tells a command about a long paste added %s', async (_name, steps, commandPastes) => {
+    const goal = { name: 'goal', argsHint: '[text]', description: 'Goal', run: jest.fn() };
+    const execute = jest.fn<void, [CommandRun]>();
+    const connect = jest.fn<void, [ComposerIO]>();
+    const registry = createRegistry([{ ...goal, surfaces: ['chat'] }]);
+    renderTray({ commands: { surface: 'chat', registry, execute, connect } });
+    for (const step of steps) {
+      if (step === 'type') type('/goal fix:');
+      else paste('p'.repeat(8001));
+    }
+    await settle();
+    fireEvent.click(send());
+    const counts = { files: 1, commandPastes };
+    expect(execute.mock.calls[0]?.[0].io.attached()).toEqual(counts);
+    expect(connect.mock.lastCall?.[0].attached()).toEqual(counts);
   });
 
   it('does not mark a picked text file as a paste', async () => {

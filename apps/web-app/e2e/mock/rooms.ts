@@ -13,6 +13,7 @@ import {
   sendJson,
 } from './http.js';
 import { clearsRequiredLead, earliestMember, fillLead, leadOf } from './roomLead.js';
+import { activePauseOf, handlePauseRoutes, resetRoomPauses, type RoomEvent } from './roomPauses.js';
 
 interface MockRoom {
   id: string;
@@ -83,14 +84,6 @@ function seedLeadless(req: IncomingMessage, res: ServerResponse, url: URL): bool
   return true;
 }
 
-/** One event of a room thread's history, as GET /v1/threads/:id/events serves it. */
-interface RoomEvent {
-  id: string;
-  type: string;
-  payload: Record<string, unknown>;
-  occurred_at?: string;
-}
-
 /** History of each room thread (thread id = room id) that a spec seeded, plus resume events. */
 let roomEvents = new Map<string, RoomEvent[]>();
 
@@ -98,6 +91,7 @@ let roomEvents = new Map<string, RoomEvent[]>();
 export function resetRooms(): void {
   rooms = seedRooms();
   roomEvents = new Map();
+  resetRoomPauses();
 }
 
 /**
@@ -204,7 +198,8 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, id?: strin
 function handleRead(res: ServerResponse, url: URL, id?: string): void {
   if (id) {
     const room = rooms.find((candidate) => candidate.id === id);
-    if (room) sendJson(res, STATUS_OK, room);
+    const pause = activePauseOf(roomEvents.get(id) ?? []);
+    if (room) sendJson(res, STATUS_OK, { ...room, active_pause: pause });
     else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
     return;
   }
@@ -283,7 +278,6 @@ async function handleMember(
   else dropMember(res, room, agentId);
 }
 
-const RESUME_PATH = /^\/v1\/rooms\/([^/]+)\/pauses\/([^/]+)\/resume$/;
 const SEED_EVENTS_PATH = /^\/v1\/__mock\/rooms\/([^/]+)\/events$/;
 const ROOM_THREAD_EVENTS = /^\/v1\/threads\/([^/]+)\/events$/;
 
@@ -291,38 +285,6 @@ function historyOf(roomId: string): RoomEvent[] {
   const events = roomEvents.get(roomId) ?? [];
   roomEvents.set(roomId, events);
   return events;
-}
-
-/** The agents the hop_limit drops of one chain held: each recipient plus its heldAgentIds. */
-function heldBy(events: RoomEvent[], correlationId: string): string[] {
-  const held = events
-    .filter((e) => e.type === 'agent.message.dropped' && e.payload.reason === 'hop_limit')
-    .filter((e) => e.payload.correlationId === correlationId)
-    .flatMap((e) => [e.payload.recipientAgentId, ...((e.payload.heldAgentIds as unknown[]) ?? [])]);
-  return [...new Set(held.filter((id): id is string => typeof id === 'string' && id !== ''))];
-}
-
-/** Resumes a hop_limit pause like the Platform: once, appending room.pause_resumed to history. */
-function resumePause(res: ServerResponse, roomId: string, correlationId: string): void {
-  const room = rooms.find((candidate) => candidate.id === roomId);
-  const events = historyOf(roomId);
-  const held = heldBy(events, correlationId);
-  if (!room || held.length === 0) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
-  const done = (e: RoomEvent) =>
-    e.type === 'room.pause_resumed' && e.payload.correlationId === correlationId;
-  if (events.some(done)) {
-    return sendJson(res, STATUS_OK, {
-      resumedAgentIds: [],
-      skippedAgentIds: [],
-      alreadyResumed: true,
-    });
-  }
-  const inRoom = (id: string) => room.members.some((m) => m.agent_id === id);
-  const resumedAgentIds = held.filter(inRoom);
-  const skippedAgentIds = held.filter((id) => !inRoom(id));
-  const payload = { roomId, threadId: roomId, correlationId, resumedAgentIds, skippedAgentIds };
-  events.push({ id: `e2e-z-resumed-${correlationId}`, type: 'room.pause_resumed', payload });
-  sendJson(res, STATUS_OK, { resumedAgentIds, skippedAgentIds, alreadyResumed: false });
 }
 
 /** Mock only: appends `{ event }` to a room thread's history (the Platform records it itself). */
@@ -335,20 +297,24 @@ async function seedEvent(req: IncomingMessage, res: ServerResponse, roomId: stri
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
+const pauseStore = {
+  room: (id: string) => rooms.find((candidate) => candidate.id === id),
+  history: historyOf,
+};
+
 /**
- * The room pause routes: POST /v1/rooms/:id/pauses/:correlationId/resume, GET of a room thread's
- * history once it has events, and the mock-only POST /v1/__mock/rooms/:id/events that seeds it.
+ * The room pause routes (see handlePauseRoutes), GET of a room thread's history once it has
+ * events, and the mock-only POST /v1/__mock/rooms/:id/events that seeds it.
  */
 function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  if (handlePauseRoutes(req.method, url.pathname, res, pauseStore)) return true;
   const ids = (match: RegExpExecArray | null) => match?.slice(1).map(decodeURIComponent);
-  const resume = req.method === 'POST' ? ids(RESUME_PATH.exec(url.pathname)) : undefined;
-  if (resume) resumePause(res, resume[0] ?? '', resume[1] ?? '');
   const seed = req.method === 'POST' ? ids(SEED_EVENTS_PATH.exec(url.pathname)) : undefined;
   if (seed) void seedEvent(req, res, seed[0] ?? '');
   const thread = req.method === 'GET' ? ids(ROOM_THREAD_EVENTS.exec(url.pathname)) : undefined;
   const history = thread ? roomEvents.get(thread[0] ?? '') : undefined;
   if (history?.length) sendJson(res, STATUS_OK, historyBody(history, url));
-  return Boolean(resume ?? seed ?? history?.length);
+  return Boolean(seed ?? history?.length);
 }
 
 /**

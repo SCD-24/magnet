@@ -27,6 +27,7 @@ import {
   deployDefinitionTx,
   getDefinitionTx,
   rollbackDeploymentTx,
+  setAgentEffortTx,
   setAgentModelTx,
   updateAgentProfileTx,
 } from './definitions.js';
@@ -56,6 +57,7 @@ export const ALLOWED_CALLERS = {
   deployDefinition: PLATFORM,
   rollbackDeployment: PLATFORM,
   setAgentModel: PLATFORM,
+  setAgentEffort: PLATFORM,
   setAgentTools: PLATFORM,
   setAgentSetup: PLATFORM,
   getToolPermissions: PLATFORM,
@@ -137,6 +139,15 @@ function toolPermissionHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
+/** SetAgentModel and SetAgentEffort handlers. */
+function modelHandlers(scoped: ReturnType<typeof scopedFor>) {
+  const a = ALLOWED_CALLERS;
+  return {
+    setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
+    setAgentEffort: scoped(a.setAgentEffort, setAgentEffortTx),
+  };
+}
+
 /**
  * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
  * @param pool - pg pool.
@@ -155,7 +166,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     getDefinition: scoped(a.getDefinition, getDefinitionTx),
     deployDefinition: scoped(a.deployDefinition, deployDefinitionTx),
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
-    setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
+    ...modelHandlers(scoped),
     setAgentTools: scoped(a.setAgentTools, setAgentToolsTx),
     setAgentSetup: scoped(a.setAgentSetup, setAgentSetupTx),
     ...toolPermissionHandlers(scoped),

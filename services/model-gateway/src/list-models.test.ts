@@ -62,22 +62,30 @@ const names = (res: { models: { provider: string; model: string }[] }): string[]
 describe('ListModels', () => {
   it('lists defaults first, tagged, then the allowlist in order', async () => {
     const res = await createListModels(deps().d)(reqOf());
-    expect(res.models).toEqual([
-      {
-        provider: 'anthropic',
-        model: 'big',
-        displayName: 'big',
-        defaultFor: [TaskClass.COORDINATOR],
-      },
-      { provider: 'openai', model: 'small', displayName: 'small', defaultFor: [TaskClass.TRIAGE] },
-      { provider: 'openai', model: 'gpt-5', displayName: 'gpt-5', defaultFor: [] },
-      {
-        provider: 'openrouter',
-        model: 'meta/llama:free',
-        displayName: 'meta/llama:free',
-        defaultFor: [],
-      },
-    ]);
+    const noEffort = (m: object) => ({ ...m, supportsEffort: false });
+    expect(res.models).toEqual(
+      [
+        {
+          provider: 'anthropic',
+          model: 'big',
+          displayName: 'big',
+          defaultFor: [TaskClass.COORDINATOR],
+        },
+        {
+          provider: 'openai',
+          model: 'small',
+          displayName: 'small',
+          defaultFor: [TaskClass.TRIAGE],
+        },
+        { provider: 'openai', model: 'gpt-5', displayName: 'gpt-5', defaultFor: [] },
+        {
+          provider: 'openrouter',
+          model: 'meta/llama:free',
+          displayName: 'meta/llama:free',
+          defaultFor: [],
+        },
+      ].map(noEffort),
+    );
   });
 
   it('removes duplicates between the allowlist and the defaults', async () => {
@@ -102,6 +110,7 @@ describe('ListModels', () => {
         model: 'big',
         displayName: 'big',
         defaultFor: [TaskClass.COORDINATOR, TaskClass.TRIAGE],
+        supportsEffort: false,
       },
     ]);
   });
@@ -154,6 +163,8 @@ describe('ListModels', () => {
         list: vi.fn(async (p: string) => per[p] ?? { models: [], degraded: false }),
         has: vi.fn(),
         priceOf: vi.fn(),
+        supportsEffortOf: vi.fn(() => false),
+        contextLengthOf: vi.fn(),
       }) as unknown as GenerateDeps['catalog'];
 
     it('lists defaults, then allowlist, then catalogue models, de-duplicated and enriched', async () => {
@@ -187,6 +198,7 @@ describe('ListModels', () => {
         defaultFor: [TaskClass.COORDINATOR],
         contextLength: 200000,
         pricing,
+        supportsEffort: false,
       });
       expect(res.models[1]?.defaultFor).toEqual([TaskClass.TRIAGE]);
     });
@@ -220,6 +232,8 @@ describe('ListModels', () => {
           list,
           has: vi.fn(),
           priceOf: vi.fn(),
+          supportsEffortOf: vi.fn(() => false),
+          contextLengthOf: vi.fn(),
         } as unknown as GenerateDeps['catalog'];
         const over = {
           catalog,
@@ -291,6 +305,8 @@ describe('ListModels', () => {
       list: vi.fn(async () => ({ models: [], degraded: false })),
       has: vi.fn(),
       priceOf,
+      supportsEffortOf: vi.fn(() => false),
+      contextLengthOf: vi.fn(),
     } as unknown as GenerateDeps['catalog'];
     const defaults = {
       frontier: [{ provider: 'anthropic' as const, model: 'claude-haiku-4-5' }],

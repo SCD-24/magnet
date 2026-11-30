@@ -30,6 +30,7 @@ import {
   touchTask,
 } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
+import { lastThreadUser } from './turnHelpers';
 import {
   CANCELLED_TEXT,
   parseFailureCode,
@@ -90,10 +91,6 @@ export function workingAgentIds(state: ChatState): string[] {
   return [...new Set(ids)];
 }
 
-function lastUserTurnId(turns: Turn[]): string | undefined {
-  return [...turns].reverse().find((turn) => turn.role === 'user')?.id;
-}
-
 /** Where and by whom a failure was reported, when the event says. */
 interface FailureMeta extends FailureFacts {
   at?: string;
@@ -101,7 +98,7 @@ interface FailureMeta extends FailureFacts {
 }
 
 function failureTurn(state: ChatState, taskId: string, code: FailureCode, meta: FailureMeta): Turn {
-  const userTurnId = lastUserTurnId(state.turns);
+  const userTurnId = lastThreadUser(state.turns)?.id;
   const turn: Turn = {
     id: `${TASK_ERROR_PREFIX}${taskId}`,
     role: 'failure',
@@ -208,7 +205,7 @@ export function retryTurn(state: ChatState, id: string): Turn | undefined {
   const failure = state.turns.find((turn) => turn.id === id && turn.role === 'failure');
   if (id !== STALLED_ID && !failure) return undefined;
   if (id === STALLED_ID && !(state.working && state.phase === 'stalled')) return undefined;
-  const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);
+  const userId = failure?.userTurnId ?? lastThreadUser(state.turns)?.id;
   return state.turns.find((turn) => turn.id === userId);
 }
 
@@ -216,7 +213,7 @@ function retry(state: ChatState, id: string, quiet: boolean): ChatState {
   if (retryTurn(state, id) === undefined) return state;
   const failure = state.turns.find((turn) => turn.id === id);
   const base = failure ? state : abandon(state);
-  const userId = failure?.userTurnId ?? lastUserTurnId(state.turns);
+  const userId = failure?.userTurnId ?? lastThreadUser(state.turns)?.id;
   const retries = userId
     ? { ...base.retries, [userId]: (base.retries[userId] ?? 0) + 1 }
     : base.retries;
@@ -390,7 +387,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
  */
 export function pendingView(state: ChatState, waiting: boolean, asking = false) {
   if (!state.working) return undefined;
-  const userId = lastUserTurnId(state.turns);
+  const userId = lastThreadUser(state.turns)?.id;
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
   const extra = { ...pendingTools(state), ...pendingStop(state), ...pendingFacts(state) };
   const hold = viewPhase(state, waiting, asking);

@@ -2,7 +2,7 @@
 # Interaction: Ingress Gateway → Postgres
 
 - **Participants:** `event-ingestion` → `operational-store`
-- **Transport:** `event_log: SQL append`
+- **Transport:** `event_log: SQL append · SQL read runtime.thread_state (archived check; 409 thread_archived)`
 <!-- generated:end edge:event-ingestion→operational-store -->
 
 ## Contract

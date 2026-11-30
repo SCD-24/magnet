@@ -88,6 +88,13 @@ describe('a resumed step', () => {
   });
 });
 
+describe('buildGenerateRequest effort', () => {
+  it("sends the step's effort, and no effort field when the input sets none", () => {
+    expect(buildGenerateRequest({ ...input, effort: 'high' }).effort).toBe('high');
+    expect('effort' in buildGenerateRequest(input)).toBe(false);
+  });
+});
+
 describe('promptSizeOf', () => {
   const req = {
     system: 'sys',

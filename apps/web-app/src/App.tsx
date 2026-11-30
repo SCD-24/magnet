@@ -40,6 +40,7 @@ import { useSession, type Session, type SessionControl } from './useSession';
 import type { AccountPhase, Phase } from './useSession';
 import { LicenseNotice } from './license/LicenseNotice';
 import { VersionBanner } from './version/VersionBanner';
+import { SignOutProvider } from './chat/commands/signOutContext';
 
 /** Injected dependencies of the app. */
 export interface AppProps {
@@ -121,7 +122,12 @@ function Chat(props: BodyProps) {
       onSignOut={() => void auth.signOut()}
     />
   );
-  return <ChatGate {...props} menu={menu} />;
+  // The chat's /logout command signs out through this.
+  return (
+    <SignOutProvider value={auth.signOut}>
+      <ChatGate {...props} menu={menu} />
+    </SignOutProvider>
+  );
 }
 
 /** True once the welcome panel has been shown, so the first agent's composer can take focus. */

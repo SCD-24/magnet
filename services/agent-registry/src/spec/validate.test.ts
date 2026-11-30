@@ -58,6 +58,14 @@ describe('validateSpec', () => {
     );
     expect(codeOf(() => validateSpec({ ...base, model: { id: 'm' } }))).toBe(Code.InvalidArgument);
   });
+  it('accepts a low, medium or high effort and rejects any other', () => {
+    for (const effort of ['low', 'medium', 'high']) {
+      expect(validateSpec({ ...base, effort }).effort).toBe(effort);
+    }
+    for (const effort of ['', 'max', 2]) {
+      expect(codeOf(() => validateSpec({ ...base, effort }))).toBe(Code.InvalidArgument);
+    }
+  });
   it('rejects a name over 80 chars', () => {
     expect(codeOf(() => validateSpec({ ...base, name: 'n'.repeat(81) }))).toBe(
       Code.InvalidArgument,
@@ -164,6 +172,9 @@ describe('isRisky', () => {
     expect(isRisky(base, unpinned)).toBe(true);
     expect(isRisky(unpinned, base)).toBe(true);
     expect(isRisky(unpinned, unpinned)).toBe(false);
+  });
+  it('an effort change is not risky', () => {
+    expect(isRisky(base, { ...base, effort: 'high' })).toBe(false);
   });
   it('model change is risky', () => {
     expect(isRisky(base, { ...base, model: { provider: 'anthropic', id: 'm2' } })).toBe(true);

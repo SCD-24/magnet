@@ -24,11 +24,25 @@ import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 import { setupsApi, type SetupsApi } from './agents/setupsApi';
 import { plansApi, type PlansApi } from './plans/plansApi';
 import { knowledgeApi, type KnowledgeApi } from './knowledge/knowledgeApi';
-import type { AgentsPage, EventsPage, Me } from './apiTypes';
+import type {
+  AgentsPage,
+  AgentsQuery,
+  AgentThreadsQuery,
+  EventsPage,
+  EventsQuery,
+  Me,
+} from './apiTypes';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
 import { getTaskStatus } from './chat/taskStatusApi';
 import { cancelTasks } from './taskCancelApi';
+import { agentMemoryApi, type AgentMemoryApi } from './chat/agentMemoryApi';
+import type { ThreadsApi } from './chat/threadsApi';
+import type { FeedbackApi } from './feedbackApi';
+import type { AgentEffortApi } from './agentEffortApi';
+import { chatClientsApi } from './chatClientsApi';
+import { brainApi, type BrainSettingsApi } from './brain/brainApi';
 import { answerQuestion } from './questionsApi';
+import { withQuery } from './withQuery';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -91,6 +105,9 @@ export type {
   ThreadItem,
   EventsPage,
   Me,
+  AgentsQuery,
+  EventsQuery,
+  AgentThreadsQuery,
 } from './apiTypes';
 
 export type { AttachmentRef, PostMessageInput } from './messageInput';
@@ -98,25 +115,6 @@ export type { AttachmentRef, PostMessageInput } from './messageInput';
 export type { HistoryPage, HistoryQuery, LatestHistoryPage } from './threadPagesApi';
 
 export type { CreateAgentInput, NewAgentRole } from './agentsApi';
-
-/** Paging options of GET /v1/agents. */
-export interface AgentsQuery {
-  pageToken?: string;
-  limit?: number;
-  /** Also lists archived agents (`status: "archived"`). */
-  includeArchived?: boolean;
-}
-
-/** Paging options of GET /v1/threads/:id/events. */
-export interface EventsQuery {
-  after?: string;
-  limit?: number;
-}
-
-/** Options of GET /v1/agents/:id/threads. */
-export interface AgentThreadsQuery {
-  limit?: number;
-}
 
 export type {
   Approval,
@@ -184,6 +182,16 @@ export interface Api
   secrets?: SecretsApi;
   /** Always set by createApi; without it the destination gate reads as off. */
   gate?: GateApi;
+  /** Always set by createApi; optional so partial Api fakes need no memory client. */
+  memories?: AgentMemoryApi;
+  /** Always set by createApi; optional so partial Api fakes need no effort client. */
+  agentEffort?: AgentEffortApi;
+  /** Always set by createApi; optional so partial Api fakes need no thread client. */
+  threads?: ThreadsApi;
+  /** Always set by createApi; optional so partial Api fakes need no feedback client. */
+  feedback?: FeedbackApi;
+  /** Always set by createApi; optional so partial Api fakes need no brain client. */
+  brain?: Pick<BrainSettingsApi, 'getAgentMode' | 'setAgentMode'>;
 }
 
 /** Where to reach the backends and how to get the bearer token. */
@@ -259,20 +267,7 @@ export async function send<T>(
   return (await res.json()) as T;
 }
 
-/**
- * Appends the defined params to a URL as a query string.
- * @param base - URL without a query.
- * @param params - query values; undefined ones are skipped.
- * @returns the URL with its query.
- */
-export function withQuery(base: string, params: object): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) query.set(key, String(value));
-  }
-  const text = query.toString();
-  return text ? `${base}?${text}` : base;
-}
+export { withQuery };
 
 type Split = AgentsApi &
   AgentSkillsApi &
@@ -350,6 +345,9 @@ export function createApi(config: ApiConfig): Api {
     answerQuestion: (id, optionIds) => answerQuestion(config, id, optionIds),
     secrets: secretsApi(config),
     gate: gateApi(config),
+    memories: agentMemoryApi(config),
+    ...chatClientsApi(config),
+    brain: brainApi(config),
   };
 }
 

@@ -25,6 +25,9 @@ service AgentAdmin {
   // SetAgentModel creates and deploys a new definition version with only spec.model replaced;
   // caller is platform-api.
   rpc SetAgentModel(SetAgentModelRequest) returns (SetAgentModelResponse);
+  // SetAgentEffort creates and deploys a new definition version with only spec.effort replaced;
+  // caller is platform-api.
+  rpc SetAgentEffort(SetAgentEffortRequest) returns (Agent);
   // SetAgentTools creates and deploys a new definition version with only spec.tools replaced
   // (the per-agent tool allowlist); caller is platform-api.
   rpc SetAgentTools(SetAgentToolsRequest) returns (SetAgentToolsResponse);
@@ -223,6 +226,16 @@ message SetAgentModelResponse {
   bool changed = 4;
 }
 
+// SetAgentEffortRequest sets or clears the agent's reasoning effort.
+message SetAgentEffortRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // 'low' | 'medium' | 'high'. Empty = remove spec.effort (the model's default).
+  string effort = 3;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 4;
+}
+
 // AgentToolGrant is one tool version and the actions of it the agent may call.
 message AgentToolGrant {
   string tool_id = 1;
@@ -411,6 +424,8 @@ message Agent {
   string handle = 3;
   string status = 4;
   int32 active_definition_version = 5;
+  // spec.effort of the active definition: 'low' | 'medium' | 'high'; empty = not set.
+  string effort = 6;
 }
 
 message Definition {

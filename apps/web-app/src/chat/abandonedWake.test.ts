@@ -1,5 +1,6 @@
 import type { ThreadItem } from '../api';
-import { chatReducer, initialChatState, retryTurn, type ChatState } from './chatState';
+import { STALLED_ID, chatReducer, initialChatState, retryTurn, type ChatState } from './chatState';
+import { applyThreadItem } from './sideTurns';
 import { failureAnnouncement, failureCopy } from './failureCopy';
 import { roomAnnouncement } from './roomAnnouncement';
 
@@ -65,6 +66,34 @@ describe('agent_wake.event_abandoned reducer', () => {
     expect(next.awaiting).toBe(0);
     expect(next.working).toBe(false);
     expect(next.turns.at(-1)).toMatchObject({ code: 'no_active_version', userTurnId: 'u1' });
+  });
+
+  describe('beside a side question (/btw)', () => {
+    const sent = chatReducer(initialChatState, {
+      type: 'sent',
+      turn: { id: 'u1', role: 'user', text: 'main' },
+    });
+    const sideMessage = (id: string): ThreadItem => ({
+      id,
+      type: 'message.received',
+      payload: { threadId: THREAD, text: 'why?', side: true },
+    });
+    const withSide = applyThreadItem(sent, sideMessage('M1'), THREAD);
+
+    it("settles no send for the side question's card and retries it as a side one", () => {
+      const next = apply(abandoned(), withSide);
+      expect(next.awaiting).toBe(1);
+      expect(next.turns.at(-1)).toMatchObject({ side: true, userTurnId: 'user-event-M1' });
+      expect(retryTurn(next, 'abandoned-M1-a1')?.text).toBe('why?');
+    });
+
+    it('never takes the side question for the latest thread message', () => {
+      const next = apply(abandoned({ eventId: 'GONE' }), withSide);
+      expect(next.turns.at(-1)).toMatchObject({ userTurnId: 'u1' });
+      expect(next.turns.at(-1)?.side).toBeUndefined();
+      const stalled = chatReducer(withSide, { type: 'phase', phase: 'stalled' });
+      expect(retryTurn(stalled, STALLED_ID)?.id).toBe('u1');
+    });
   });
 
   it('gives one card per agent in a room', () => {

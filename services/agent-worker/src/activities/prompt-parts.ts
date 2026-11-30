@@ -107,6 +107,8 @@ type Message = GenerateRequest['messages'][number];
 function blockChars({ block }: BlockInit): number {
   if (block.case === 'text') return block.value.length;
   if (block.case === 'toolUse') return block.value.name.length + block.value.inputJson.length;
+  // Carried reasoning is the provider's own state, not history text; it is not counted.
+  if (block.case === 'reasoning') return 0;
   return block.value.content.length;
 }
 

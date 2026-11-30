@@ -13,8 +13,20 @@ import { namesBothAgents } from './workItemNote';
 const NOTE_PREFIX = 'dropped-note-';
 
 const TYPE_DROPPED = 'agent.message.dropped';
-/** A room's hop_limit pause was resumed (POST /v1/rooms/:id/pauses/:correlationId/resume). */
+/** A room's user or hop_limit pause was resumed (POST /v1/rooms/:id/pauses/:correlationId/resume). */
 const TYPE_ROOM_PAUSE_RESUMED = 'room.pause_resumed';
+/** The user paused a room (POST /v1/rooms/:id/pauses); correlationId is the pause's own id. */
+const TYPE_ROOM_PAUSED = 'room.paused';
+/** A user pause held an agent's wake: no task was created; it replays on resume. */
+const TYPE_ROOM_WAKE_HELD = 'room.wake_held';
+
+/** Reason of the note a user's pause of a room shows. */
+export const USER_PAUSE_REASON = 'user_pause';
+/** What a user pause does, said by /pause and by the pause note. */
+export const PAUSE_EFFECT_TEXT =
+  'Running work finishes and may still ask for approval; new messages wait until /resume.';
+/** Copy of the user pause note. */
+export const USER_PAUSE_TEXT = `Room paused. ${PAUSE_EFFECT_TEXT}`;
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -103,11 +115,55 @@ function noteTurn(id: string, event: ApiEvent, held: string[]): Turn {
 }
 
 /**
- * True for a hop_limit pause note that names its chain, the note a room can resume.
+ * True for a hop_limit or user pause note that names its pause, the note a room can resume.
  * @param turn - any turn.
  */
 export function isContinuablePause(turn: Turn): boolean {
-  return turn.role === 'note' && turn.reason === 'hop_limit' && Boolean(turn.correlationId);
+  const resumable = turn.reason === 'hop_limit' || turn.reason === USER_PAUSE_REASON;
+  return turn.role === 'note' && resumable && Boolean(turn.correlationId);
+}
+
+/**
+ * True for a note of a pause: a loop guard's (hop or wake limit) or the user's.
+ * @param turn - any turn, or none.
+ */
+export function isPauseNote(turn: Turn | undefined): boolean {
+  if (turn?.role !== 'note') return false;
+  return isPauseReason(turn.reason) || turn.reason === USER_PAUSE_REASON;
+}
+
+/** The user's pause note of a correlation, added once; the agents it held merge into it. */
+function withUserPause(
+  state: ChatState,
+  correlationId: string,
+  held: string[],
+  at?: string,
+): ChatState {
+  const id = `${NOTE_PREFIX}user-${correlationId}`;
+  if (state.turns.some((turn) => turn.id === id)) return mergePause(state, id, held);
+  const turn: Turn = { id, role: 'note', text: USER_PAUSE_TEXT, reason: USER_PAUSE_REASON };
+  turn.correlationId = correlationId;
+  if (held.length > 0) turn.droppedAgentIds = held;
+  if (at) turn.at = at;
+  return { ...state, turns: [...state.turns, turn] };
+}
+
+/** A room.paused of this room: its pause note, shown once (Continue resumes it). */
+export function applyRoomPaused(state: ChatState, event: ApiEvent, threadId: string): ChatState {
+  const correlationId = text(event.payload, 'correlationId');
+  if (text(event.payload, 'threadId') !== threadId || correlationId === '') return state;
+  return withUserPause(state, correlationId, [], event.occurred_at);
+}
+
+/**
+ * A room.wake_held of this room: the pause note names the held agent as waiting. A held wake never
+ * creates a task, so nothing is pending; the replay's task.created shows the agent working again.
+ */
+export function applyWakeHeld(state: ChatState, event: ApiEvent, threadId: string): ChatState {
+  const pauseId = text(event.payload, 'pauseId');
+  if (text(event.payload, 'roomId') !== threadId || pauseId === '') return state;
+  const agentId = text(event.payload, 'agentId');
+  return withUserPause(state, pauseId, agentId === '' ? [] : [agentId], event.occurred_at);
 }
 
 /**
@@ -121,8 +177,8 @@ export function resumedTurn(turn: Turn, skipped: string[]): Turn {
 }
 
 /**
- * Marks this thread's hop_limit pause note of the event's correlation resumed (live or from
- * history), with the held agents the resume skipped because they had left the room.
+ * Marks this thread's hop_limit or user pause note of the event's correlation resumed (live or
+ * from history), with the held agents the resume skipped because they had left the room.
  */
 export function applyPauseResumed(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   const { payload } = event;
@@ -139,8 +195,10 @@ export function applyPauseResumed(state: ChatState, event: ApiEvent, threadId: s
 
 type ApplyEvent = (state: ChatState, event: ApiEvent, threadId: string) => ChatState;
 
-/** The reducers of the loop-guard events (dropped messages and resumed pauses), by event type. */
+/** The reducers of the pause events (dropped messages, user pauses, held wakes, resumes), by type. */
 export const PAUSE_EVENTS: ReadonlyMap<string, ApplyEvent> = new Map([
   [TYPE_DROPPED, applyDropped],
+  [TYPE_ROOM_PAUSED, applyRoomPaused],
+  [TYPE_ROOM_WAKE_HELD, applyWakeHeld],
   [TYPE_ROOM_PAUSE_RESUMED, applyPauseResumed],
 ]);
