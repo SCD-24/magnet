@@ -3,6 +3,7 @@ import { AGENT_MESSAGE_TOOL_NAME } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
   AgentTool,
+  AttachmentRef,
   DelegateCall,
   ModelBlock,
   ModelMessage,
@@ -104,6 +105,8 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   logger?: { warn(obj: object, msg: string): void };
   /** Tells whether the workflow cancelled the step; absent = never cancelled. */
   cancel?: CancelSource;
+  /** Paste references of the task's own message: a view of one exactly as pinned is trusted. */
+  pasteRefs?: readonly AttachmentRef[];
 }
 
 /** Outcome of running a batch of tool uses. */
@@ -222,7 +225,7 @@ function settleView(
   a: ComputerAllow,
   res: ExecuteResult,
 ): Promise<Settled> | Settled {
-  if (!res.alreadyExecuted) return { result: viewResult(a.call, res.result) };
+  if (!res.alreadyExecuted) return { result: viewResult(a.call, res.result, ctx.pasteRefs) };
   if (a.retried) return { result: errorResult(a.call.toolUseId, VIEW_REPLAYED_TEXT) };
   return repropose(ctx, a, ctx.newRequestId());
 }

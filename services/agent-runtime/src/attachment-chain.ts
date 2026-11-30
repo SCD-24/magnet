@@ -22,7 +22,8 @@ export function userTextOfMessage(text: string): string {
 
 /**
  * Workflow-input fragment for pinned references: the `attachments` key only when there are some,
- * so an input without attachments stays byte-identical (in-flight workflows replay).
+ * so an input without attachments stays byte-identical (in-flight workflows replay). References
+ * pass as given, `source` included: callers pass a task's own message, or {@link attachmentsOfChain}.
  * @param attachments - the message's references, if any.
  */
 export function attachmentsInput(attachments: readonly AttachmentRef[] | undefined): {
@@ -39,10 +40,19 @@ const SELECT_SOURCE_MESSAGE = `SELECT payload FROM event_log.event
 
 const sourcePayloadSchema = z.object({ attachments: attachmentsSchema.optional() });
 
+/** A reference without its `source`: a paste is trusted only on the task its own message started. */
+function withoutSource(ref: AttachmentRef): AttachmentRef {
+  const copy = { ...ref };
+  delete copy.source;
+  return copy;
+}
+
 /**
  * The pinned references of a conversation's source message: the message.received event at
  * `correlationId` (the id of the room message that started the chain), trust 'user'. Read from the
  * event, never from an agent's text. A database error throws, so the caller's drain retries.
+ * Every reference loses its `source`: the woken task did not start from that message, so a paste
+ * among them is not its user's own words and is viewed like any other attachment.
  * @param deps - routing dependencies.
  * @param userId - owner of the conversation.
  * @param correlationId - the chain's correlation id.
@@ -57,5 +67,5 @@ export async function attachmentsOfChain(
     c.query<{ payload: unknown }>(SELECT_SOURCE_MESSAGE, [correlationId]),
   );
   const parsed = sourcePayloadSchema.safeParse(res.rows[0]?.payload);
-  return parsed.success ? (parsed.data.attachments ?? []) : [];
+  return parsed.success ? (parsed.data.attachments ?? []).map(withoutSource) : [];
 }

@@ -29,10 +29,10 @@ describe('message length limit', () => {
     const attach = lengthNote('a'.repeat(8042), true);
     expect(attach).toMatchObject({ level: 'over', counter: '8,042 / 8,000' });
     expect(attach?.sentence).toBe(
-      'That message is over 8,000 characters. Shorten it or attach it as a .txt file.',
+      'That message is over 8,000 characters. Shorten it or attach it as a .txt file; a long paste that does not fit becomes a file.',
     );
     expect(attach?.announcement).toBe(
-      'Message is over the limit by 42 characters. That message is over 8,000 characters. Shorten it or attach it as a .txt file.',
+      'Message is over the limit by 42 characters. That message is over 8,000 characters. Shorten it or attach it as a .txt file; a long paste that does not fit becomes a file.',
     );
     expect(lengthNote('a'.repeat(8042), false)?.sentence).toBe(
       'That message is over 8,000 characters. Shorten it or split it into two messages.',

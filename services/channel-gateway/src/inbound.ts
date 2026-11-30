@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { MAX_TEXT_LENGTH } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type { ApprovalAction, ChannelAdapter, InboundMessage } from './adapters/types.js';
 import { TtlSet } from './adapters/ttl-set.js';
@@ -145,14 +146,22 @@ async function resolveSender(
   }
 }
 
+function tooLongReply(length: number): string {
+  const limit = MAX_TEXT_LENGTH.toLocaleString('en-US');
+  return `That message is ${length.toLocaleString('en-US')} characters; the limit is ${limit}. Send it in parts, or attach it as a file in the Web App.`;
+}
+
 async function handleMessage(
   deps: InboundDeps,
+  adapter: ChannelAdapter,
   event: InboundMessage,
   userId: string,
   threadId: string,
 ): Promise<void> {
   const { ingestion } = deps.clients;
   if (ingestion === undefined) throw new Error('ingestion not configured');
+  const length = event.text.trim().length;
+  if (length > MAX_TEXT_LENGTH) return reply(adapter, event, tooLongReply(length));
   await ingestion.postChannelMessage({
     userId,
     threadId,
@@ -181,7 +190,7 @@ export function createInboundHandler(deps: InboundDeps): InboundHandler {
     if (sender === undefined) return;
     if (!sender.linked) return unlinked(adapter, event);
     if (event.type === 'approval') return handleApproval(deps, adapter, event, sender.userId);
-    return handleMessage(deps, event, sender.userId, sender.threadId);
+    return handleMessage(deps, adapter, event, sender.userId, sender.threadId);
   };
 }
 

@@ -162,6 +162,13 @@ describe('subscriber routing', () => {
       expect(JSON.stringify(t.taskGoals())).not.toContain('secret-plan');
     });
 
+    it("keeps a paste's source on the task its own message starts", async () => {
+      const paste = { ...ref, mediaType: 'text/plain', source: 'paste' as const };
+      const t = setup({ threadId: THREAD, text: 'see paste', attachments: [paste] });
+      await t.sub.drain();
+      expect(startedInput(t).attachments).toEqual([paste]);
+    });
+
     it('omits the attachments key when the message has none', async () => {
       const t = setup({ threadId: THREAD, text: 'hi', attachments: [] });
       await t.sub.drain();

@@ -43,6 +43,8 @@ const PAST_UPLOADS: &str = "uploads/\u{10FFFF}";
 /// Content type of a PDF, and the bytes every PDF starts with.
 const PDF_TYPE: &str = "application/pdf";
 const PDF_MAGIC: &[u8] = b"%PDF-";
+/// The declared type whose bytes are never sniffed.
+const PLAIN_TEXT_TYPE: &str = "text/plain";
 
 /// Image types a model can take.
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -102,9 +104,14 @@ pub trait AttachmentSource: Send + Sync {
     ) -> Result<Vec<PinnedRef>, SharedError>;
 }
 
+/// `content_type` without parameters and surrounding whitespace.
+fn base_type(content_type: &str) -> &str {
+    content_type.split(';').next().unwrap_or_default().trim()
+}
+
 /// The media type a model can take for `content_type`, without parameters.
 fn image_type(content_type: &str) -> Option<&'static str> {
-    let base = content_type.split(';').next().unwrap_or_default().trim();
+    let base = base_type(content_type);
     IMAGE_TYPES
         .into_iter()
         .find(|t| t.eq_ignore_ascii_case(base))
@@ -112,8 +119,7 @@ fn image_type(content_type: &str) -> Option<&'static str> {
 
 /// Whether `content_type`, without parameters, is `application/pdf`.
 fn declared_pdf(content_type: &str) -> bool {
-    let base = content_type.split(';').next().unwrap_or_default().trim();
-    base.eq_ignore_ascii_case(PDF_TYPE)
+    base_type(content_type).eq_ignore_ascii_case(PDF_TYPE)
 }
 
 /// How many bytes of the non-image `file` to fetch: [`MAX_PDF_BYTES`], or the
@@ -129,14 +135,17 @@ pub(super) fn pdf_limit(file: &SharedFile) -> Result<usize, Fail> {
 }
 
 /// The result for fetched `bytes` of `file` showing `path`: a PDF's bytes as base64 (never
-/// parsed here), else a text read. An image type is never sniffed: it stays an image.
+/// parsed here), else a text read. An image type is never sniffed: it stays an image. Nor is
+/// [`PLAIN_TEXT_TYPE`]: it stays text.
 pub(super) fn pdf_or_text(
     path: &str,
     file: &SharedFile,
     bytes: Vec<u8>,
     (offset, max_chars): (usize, usize),
 ) -> Result<Value, Fail> {
-    let sniffed = image_type(&file.content_type).is_none() && bytes.starts_with(PDF_MAGIC);
+    let plain = base_type(&file.content_type).eq_ignore_ascii_case(PLAIN_TEXT_TYPE);
+    let may_sniff = !plain && image_type(&file.content_type).is_none();
+    let sniffed = may_sniff && bytes.starts_with(PDF_MAGIC);
     if declared_pdf(&file.content_type) || sniffed {
         return Ok(json!({
             "path": path,

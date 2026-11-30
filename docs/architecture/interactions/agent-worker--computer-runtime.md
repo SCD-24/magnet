@@ -2,7 +2,7 @@
 # Interaction: Agent Execution → Agent VMs
 
 - **Participants:** `agent-worker` → `computer-runtime`
-- **Transport:** `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`
+- **Transport:** `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted, except a files view of a source 'paste' reference of the task's own message, viewed exactly as pinned (path, version, sha256) and within the text cap, which is shown unwrapped and untainted as the user's own words; replay returns the redacted summary only)`
 <!-- generated:end edge:agent-worker→computer-runtime -->
 
 ## Contract

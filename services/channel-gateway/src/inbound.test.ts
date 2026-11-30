@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { MAX_TEXT_LENGTH } from '@magnet/runtime-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApprovalAction, ChannelAdapter, InboundMessage } from './adapters/types.js';
 import type { Clients } from './clients.js';
@@ -83,6 +84,29 @@ describe('inbound', () => {
       text: 'do it',
       channel: { kind: 'sms', conversationRef: '+1555', externalUserId: '+1555' },
     });
+  });
+
+  it('posts text of exactly the limit after trimming', async () => {
+    const { clients, handler } = setup(true);
+    send.mockClear();
+    await handler(adapter, message(` ${'x'.repeat(MAX_TEXT_LENGTH)} `));
+    expect(clients.ingestion.postChannelMessage).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('replies in the same conversation instead of posting text over the limit', async () => {
+    const { clients, handler } = setup(true);
+    send.mockClear();
+    await handler(adapter, message(`  ${'x'.repeat(MAX_TEXT_LENGTH + 1)}  `));
+    expect(clients.ingestion.postChannelMessage).not.toHaveBeenCalled();
+    expect((send.mock.calls.at(-1) as unknown as unknown[])[0]).toEqual({
+      kind: 'sms',
+      conversationRef: '+1555',
+      externalUserId: '+1555',
+    });
+    expect(replyText()).toContain(
+      'That message is 8,001 characters; the limit is 8,000. Send it in parts, or attach it as a file in the Web App.',
+    );
   });
 
   it('maps guard outcomes for approvals', async () => {

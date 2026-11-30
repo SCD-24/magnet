@@ -18,6 +18,7 @@ pub mod mcp;
 mod memory;
 #[cfg(test)]
 mod memory_tests;
+mod paste_view;
 mod plan;
 #[cfg(test)]
 mod plan_tests;
@@ -88,6 +89,7 @@ pub use job::{job_minutes, job_over_cap, REASON_RUN_JOB_OVER_SETTING, RUN_JOB_MI
 pub use memory::{
     is_memory_tool, MEMORY_DESTINATION as INTERNAL_MEMORY_DESTINATION, MEMORY_PREFIX,
 };
+pub use paste_view::{labels_after_paste_view, paste_lookup_path, ViewCall};
 pub use plan::{
     is_plan_action, is_plan_tool, plan_check, PlanCaller, INTERNAL_PLAN_DESTINATION,
     PLAN_TOOL_PREFIX,

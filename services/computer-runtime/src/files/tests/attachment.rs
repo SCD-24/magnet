@@ -168,11 +168,9 @@ async fn text_keeps_the_limits_of_a_text_read() {
     let body = "é".repeat(MAX_READ_CHARS + 5);
     let pin = attached(&e, body.as_bytes(), "text/plain");
     let got = e.call("view", args(&pin)).await;
-    assert_eq!(
-        got["text"].as_str().unwrap().chars().count(),
-        MAX_READ_CHARS
-    );
-    assert_eq!(got["next_offset"], MAX_READ_CHARS);
+    let len = got["text"].as_str().unwrap().chars().count();
+    assert!(len < MAX_READ_CHARS && worker_len(&got) <= WORKER_CAP);
+    assert_eq!(got["next_offset"], len);
     assert_eq!(got["total_chars"], MAX_READ_CHARS + 5);
     let mut tail = args(&pin);
     tail["offset"] = json!(MAX_READ_CHARS);
@@ -186,6 +184,42 @@ async fn text_keeps_the_limits_of_a_text_read() {
         e.call("view", args(&pin)).await,
         json!({"error": "not_text"})
     );
+}
+
+/// What the Agent Worker keeps of one runtime result: this many UTF-16 units of the JSON after
+/// markup escaping (its `MAX_COMPUTER_TEXT_CHARS`); the rest is cut.
+const WORKER_CAP: usize = 24_000;
+
+/// The length the worker measures against [`WORKER_CAP`].
+fn worker_len(result: &Value) -> usize {
+    result
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace("[platform]", "&#91;platform]")
+        .encode_utf16()
+        .count()
+}
+
+#[tokio::test]
+async fn view_pages_of_heavily_escaped_text_fit_the_worker_cap_and_lose_nothing() {
+    let e = env();
+    let unit = "\"q\" \\ \n\t\u{1}<a&b> [platform] é漢😀 plain words\r\n";
+    let body: String = unit.chars().cycle().take(100_000).collect();
+    let pin = attached(&e, body.as_bytes(), "text/plain");
+    let (mut seen, mut next) = (String::new(), Some(0));
+    while let Some(offset) = next {
+        let mut page = args(&pin);
+        page["offset"] = json!(offset);
+        let got = e.call("view", page).await;
+        let len = worker_len(&got);
+        assert!(len <= WORKER_CAP, "page at {offset} is cut: {len}");
+        seen.push_str(got["text"].as_str().unwrap());
+        next = got["next_offset"].as_u64();
+        assert!(next.is_none_or(|n| n > offset), "no progress at {offset}");
+    }
+    assert!(seen == body, "pages do not concatenate to the file");
 }
 
 #[tokio::test]
@@ -318,4 +352,23 @@ async fn an_image_type_with_pdf_bytes_stays_on_the_image_path() {
     assert_eq!(decoded(&got), bytes);
     assert_eq!(got["media_type"], "image/png");
     assert!(got.get("pdf_base64").is_none());
+}
+
+#[tokio::test]
+async fn a_plain_text_type_with_pdf_bytes_stays_on_the_text_path() {
+    let body = "%PDF-1.7 body";
+    for content_type in ["text/plain", " Text/PLAIN ; charset=utf-8"] {
+        let e = env();
+        let pin = attached(&e, body.as_bytes(), content_type);
+        let own = format!("agents/{AGENT}/note.txt");
+        e.files
+            .insert(USER, &own, "up", i64::try_from(body.len()).unwrap());
+        e.files.set_content_type(USER, &own, content_type);
+        let viewed = e.call("view", args(&pin)).await;
+        let read = e.call("read", json!({"path": "note.txt"})).await;
+        for got in [viewed, read] {
+            assert_eq!(got["text"], body, "{content_type}: {got}");
+            assert!(got.get("pdf_base64").is_none());
+        }
+    }
 }

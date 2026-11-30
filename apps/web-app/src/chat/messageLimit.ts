@@ -8,7 +8,9 @@ const LIMIT_LABEL = format(MAX_TEXT_LENGTH);
 const OVER_PREFIX = 'That message is over ' + LIMIT_LABEL + ' characters. ';
 
 /** Over-limit note where the composer has an attach button. */
-export const OVER_LIMIT_ATTACH_TEXT = OVER_PREFIX + 'Shorten it or attach it as a .txt file.';
+export const OVER_LIMIT_ATTACH_TEXT =
+  OVER_PREFIX +
+  'Shorten it or attach it as a .txt file; a long paste that does not fit becomes a file.';
 
 /**
  * Over-limit note that points to no control: the composer without an attach button, and the

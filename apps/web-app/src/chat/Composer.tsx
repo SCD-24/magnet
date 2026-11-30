@@ -12,6 +12,7 @@ import { AttachButton, AttachmentTray, LIMITS_ID } from './AttachmentTray';
 import { autosize } from './autosize';
 import { isOverLimit, lengthNote, type LengthNote } from './messageLimit';
 import { useMentions, MentionList, hasMention, type MentionControl } from './mentions';
+import { usePasteText, type PasteNote } from './pasteText';
 import { useComposerTray, type AttachmentTarget, type Tray } from './useAttachments';
 
 /** Text to place in the composer; a new nonce applies it again. */
@@ -158,9 +159,13 @@ function useComposer(props: ComposerProps) {
   useEffect(() => {
     if (focusOnMount) input.current?.focus();
   }, [focusOnMount]);
-  const clear = (): void => setValue('');
+  const paste = usePasteText(files);
+  const clear = (): void => {
+    setValue('');
+    paste.reset();
+  };
   const send = useSend({ value, busy, props, clear, mentions, tray: files.tray });
-  return { value, setValue, input, mentions, files, ...send };
+  return { value, setValue, input, mentions, files, paste, ...send };
 }
 
 interface InputProps {
@@ -171,7 +176,7 @@ interface InputProps {
 }
 
 function MessageInput({ composer, placeholder, disabled, describedBy }: InputProps) {
-  const { value, setValue, input, mentions, onKeyDown, files, over } = composer;
+  const { value, setValue, input, mentions, onKeyDown, paste, over } = composer;
   return (
     <textarea
       ref={input}
@@ -189,7 +194,7 @@ function MessageInput({ composer, placeholder, disabled, describedBy }: InputPro
       }}
       onClick={(event) => mentions.onCaret(value, event.currentTarget.selectionStart)}
       onKeyDown={onKeyDown}
-      onPaste={files.onPaste}
+      onPaste={paste.onPaste}
     />
   );
 }
@@ -272,6 +277,27 @@ function useLimitAnnouncement(note: LengthNote | undefined, blocked: number): st
   return text;
 }
 
+/**
+ * What a screen reader hears: the length note and what became of a paste, the paste in its own span so
+ * one changing does not repeat the other. A refused paste also shows, as an alert.
+ */
+function Announcements({ limit, paste }: { limit: string; paste?: PasteNote }) {
+  const refusal = paste?.refused ? paste : undefined;
+  return (
+    <>
+      {refusal && (
+        <div key={refusal.id} className="composer-notice" role="alert">
+          <p>{refusal.text}</p>
+        </div>
+      )}
+      <p className="visually-hidden" role="status" aria-atomic="false">
+        {limit}
+        {paste && !refusal && <span key={paste.id}> {paste.text}</span>}
+      </p>
+    </>
+  );
+}
+
 interface BoxProps {
   composer: ReturnType<typeof useComposer>;
   placeholder: string;
@@ -285,7 +311,7 @@ function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps)
   const boxClass = 'composer-box' + dragClass + (composer.over ? ' composer-box-over' : '');
   return (
     <div className={boxClass} {...files.dropHandlers}>
-      {files.enabled && <AttachmentTray tray={files.tray} />}
+      {files.enabled && <AttachmentTray tray={files.tray} messageBox={composer.input} />}
       <MessageInput {...{ composer, placeholder, disabled, describedBy }} />
       <MentionList control={composer.mentions} />
       {files.enabled && <AttachButton onFiles={files.tray.add} disabled={!files.tray.ready} />}
@@ -329,9 +355,7 @@ export function Composer(props: ComposerProps) {
       ) : (
         <Hint warning={warning} sendNow={composer.submitNow !== undefined} />
       )}
-      <p className="visually-hidden" role="status">
-        {announcement}
-      </p>
+      <Announcements limit={announcement} paste={composer.paste.note} />
     </form>
   );
 }

@@ -58,6 +58,34 @@ describe('message attachments', () => {
     }
   });
 
+  it('accepts source paste only on a text/plain reference under uploads/', () => {
+    const paste = {
+      ...ref,
+      path: 'uploads/2026/note.txt',
+      name: 'note.txt',
+      mediaType: 'text/plain',
+    };
+    expect(attachmentRefSchema.parse({ ...paste, source: 'paste' })).toEqual({
+      ...paste,
+      source: 'paste',
+    });
+    expect(attachmentRefSchema.safeParse({ ...ref, source: 'paste' }).success).toBe(false);
+    expect(
+      attachmentRefSchema.safeParse({ ...paste, source: 'paste', path: 'other/note.txt' }).success,
+    ).toBe(false);
+  });
+
+  it('refuses any source value other than paste', () => {
+    for (const source of ['web', 'PASTE', '', null]) {
+      expect(attachmentRefSchema.safeParse({ ...ref, source }).success).toBe(false);
+    }
+  });
+
+  it('leaves a reference without source unchanged', () => {
+    expect(attachmentRefSchema.parse(ref)).toEqual(ref);
+    expect('source' in attachmentRefSchema.parse(ref)).toBe(false);
+  });
+
   it('caps a message at the maximum number of references', () => {
     const many = (n: number) => Array.from({ length: n }, () => ref);
     const send = (n: number) =>

@@ -32,12 +32,12 @@ const MAX_ATTACHMENT_PATH_LENGTH = 1024;
 const MAX_ATTACHMENT_NAME_LENGTH = 255;
 const MAX_MEDIA_TYPE_LENGTH = 255;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+/** Source label of a pasted-text attachment: the only source value a reference may carry. */
+const PASTE_SOURCE = 'paste';
+/** Media type a pasted-text attachment must have. */
+const PASTE_MEDIA_TYPE = 'text/plain';
 
-/**
- * Zod schema of a pinned reference to an uploaded shared file: the exact version and content
- * hash the sender attached. Bytes never travel in events; readers fetch them by reference.
- */
-export const attachmentRefSchema = z.object({
+const attachmentRefBase = z.object({
   path: z
     .string()
     .max(MAX_ATTACHMENT_PATH_LENGTH)
@@ -53,7 +53,19 @@ export const attachmentRefSchema = z.object({
   name: z.string().min(1).max(MAX_ATTACHMENT_NAME_LENGTH),
   mediaType: z.string().min(1).max(MAX_MEDIA_TYPE_LENGTH),
   size: z.number().int().nonnegative(),
+  /** Set only on pasted-text attachments sent from the web app. */
+  source: z.literal(PASTE_SOURCE).optional(),
 });
+
+/**
+ * Zod schema of a pinned reference to an uploaded shared file: the exact version and content
+ * hash the sender attached. Bytes never travel in events; readers fetch them by reference.
+ * A pasted-text reference (source 'paste') must be text/plain.
+ */
+export const attachmentRefSchema = attachmentRefBase.refine(
+  (ref) => ref.source !== PASTE_SOURCE || ref.mediaType === PASTE_MEDIA_TYPE,
+  { error: `a pasted attachment must be ${PASTE_MEDIA_TYPE}`, path: ['mediaType'] },
+);
 
 /** Pinned reference to an uploaded shared file attached to a message. */
 export type AttachmentRef = z.infer<typeof attachmentRefSchema>;

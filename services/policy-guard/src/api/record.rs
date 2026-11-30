@@ -287,6 +287,7 @@ impl Call<'_> {
         ev: &Evaluated,
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
+        let labels = self.paste_view_labels(self.taint_labels(ev)).await;
         let did = new_ulid();
         let mut tx = self
             .d
@@ -298,7 +299,8 @@ impl Call<'_> {
             drop(tx);
             return self.consume_lost().await;
         }
-        let decided_at = match self.persist_allow_runtime(&mut tx, &did, ev).await {
+        let persisted = self.persist_allow_runtime(&mut tx, (&did, &labels), ev);
+        let decided_at = match persisted.await {
             Ok(at) => at,
             Err(e) if is_unique_violation(&e) => {
                 drop(tx);
@@ -323,27 +325,27 @@ impl Call<'_> {
         }
     }
 
-    /// Raises the task's taint floor by this ALLOW's labels in `tx`, so it commits (or rolls back)
-    /// with the decision. No call when there are none (outside Enforce, only an MCP tool has any).
-    /// Idempotent, so an approved retry, a supersede or a resume that records the ALLOW again is a
-    /// no-op.
-    async fn write_taint(&self, tx: &mut Tx, ev: &Evaluated) -> Result<(), sqlx::Error> {
-        let labels = self.taint_labels(ev);
+    /// Raises the task's taint floor by this ALLOW's `labels` in `tx`, so it commits (or rolls
+    /// back) with the decision. No call when there are none (outside Enforce, only an MCP tool has
+    /// any). Idempotent, so an approved retry, a supersede or a resume that records the ALLOW again
+    /// is a no-op.
+    async fn write_taint(&self, tx: &mut Tx, labels: &[String]) -> Result<(), sqlx::Error> {
         if labels.is_empty() {
             return Ok(());
         }
-        store::taint_task(tx, &self.req.task_id, &labels).await
+        store::taint_task(tx, &self.req.task_id, labels).await
     }
 
-    /// The decision of an ALLOW that is not dispatched, with its taint; returns its `decided_at`.
+    /// The decision `did` of an ALLOW that is not dispatched, with its taint `labels`; returns its
+    /// `decided_at`.
     async fn persist_allow_runtime(
         &self,
         tx: &mut Tx,
-        did: &str,
+        (did, labels): (&str, &[String]),
         ev: &Evaluated,
     ) -> Result<i64, sqlx::Error> {
         let decided_at = self.persist_decision(tx, did, &ev.decision, None).await?;
-        self.write_taint(tx, ev).await?;
+        self.write_taint(tx, labels).await?;
         Ok(decided_at)
     }
 
@@ -355,7 +357,7 @@ impl Call<'_> {
         ev: &Evaluated,
     ) -> Result<(), sqlx::Error> {
         self.persist_decision(tx, did, &ev.decision, None).await?;
-        self.write_taint(tx, ev).await?;
+        self.write_taint(tx, &self.taint_labels(ev)).await?;
         let exp = i64::try_from(now + MAX_TOKEN_TTL_SECS).unwrap_or(i64::MAX);
         let row = NewToken {
             jti,

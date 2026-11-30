@@ -27,6 +27,7 @@ mod judge_context;
 pub mod legacy_grant;
 mod list_approvals;
 mod origin;
+mod paste_taint;
 mod pr_probe;
 mod pr_settings;
 mod pr_settings_audit;

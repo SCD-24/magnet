@@ -1,71 +1,30 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ApiError } from '../api';
-import type { SharedFilesApi } from '../sharedFilesApi';
-import { Composer, type ComposerProps } from './Composer';
-import { SharedImageProvider } from './sharedImageContext';
-
-function area(): HTMLTextAreaElement {
-  return screen.getByRole('textbox') as HTMLTextAreaElement;
-}
-
-function type(text: string): void {
-  fireEvent.change(area(), { target: { value: text } });
-}
+import { Composer } from './Composer';
+import {
+  area,
+  type,
+  MIB,
+  rowFor,
+  png,
+  uploadMock,
+  deleteMock,
+  onUnauthorized,
+  renderTray,
+  settle,
+  send,
+  SHA,
+  trayNames,
+  pick,
+  resetAttachmentMocks,
+} from './composerAttachments-harness';
 
 describe('Composer attachments', () => {
-  const MIB = 1024 * 1024;
-  const SHA = 'a'.repeat(64);
-  const rowFor = (file: File, threadId: string) => ({
-    path: `uploads/${threadId}/01JAAAAAAAAAAAAAAAAAAAAAAA-${file.name}`,
-    size: file.size,
-    sha256: SHA,
-    version: 1,
-    updated_at: '2025-01-02T03:04:05.000Z',
-    last_actor: { kind: 'user' as const, id: 'u1' },
-  });
-  const png = (name = 'a.png') => new File(['bytes'], name, { type: 'image/png' });
   const sized = (name: string, size: number, type = 'text/plain') => {
     const file = new File(['x'], name, { type });
     Object.defineProperty(file, 'size', { value: size });
     return file;
   };
-  const uploadMock = jest.fn();
-  const deleteMock = jest.fn();
-  const onUnauthorized = jest.fn();
-  const access = {
-    api: {
-      uploadChatAttachment: uploadMock,
-      deleteSharedFile: deleteMock,
-    } as unknown as SharedFilesApi,
-    openFiles: jest.fn(),
-  };
-
-  function renderTray(over: Partial<ComposerProps> = {}) {
-    const onSend = jest.fn();
-    const view = render(
-      <SharedImageProvider value={access}>
-        <Composer
-          busy={false}
-          onSend={onSend}
-          attachments={{ threadId: 'T1', onUnauthorized }}
-          {...over}
-        />
-      </SharedImageProvider>,
-    );
-    return { onSend, ...view };
-  }
-
-  const settle = () => act(async () => undefined);
-  const send = () => screen.getByRole('button', { name: 'Send' });
-  const trayNames = () =>
-    within(screen.getByRole('list', { name: 'Attached files' }))
-      .getAllByRole('listitem')
-      .map((item) => item.querySelector('.composer-file-name')?.textContent);
-
-  async function pick(...files: File[]) {
-    fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files } });
-    await settle();
-  }
 
   /** Uploads that stay in flight until the test settles them. */
   function holdUploads() {
@@ -78,13 +37,7 @@ describe('Composer attachments', () => {
     return held;
   }
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    uploadMock.mockImplementation(async (threadId: string, file: File) => rowFor(file, threadId));
-    deleteMock.mockResolvedValue(undefined);
-    URL.createObjectURL = jest.fn((blob: Blob) => `blob:${(blob as File).name}`);
-    URL.revokeObjectURL = jest.fn();
-  });
+  beforeEach(resetAttachmentMocks);
 
   it('offers no attach control without a shared-files client or target', () => {
     render(<Composer busy={false} onSend={jest.fn()} />);
@@ -148,7 +101,8 @@ describe('Composer attachments', () => {
 
   it('leaves a paste with no files to the textarea', () => {
     renderTray();
-    const event = { clipboardData: { types: ['text/plain'], files: [] } };
+    const clipboardData = { types: ['text/plain'], files: [], getData: () => 'short' };
+    const event = { clipboardData };
     expect(fireEvent.paste(area(), event)).toBe(true);
     expect(uploadMock).not.toHaveBeenCalled();
   });

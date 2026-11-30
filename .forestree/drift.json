@@ -178,7 +178,10 @@
     "ed81ce66",
     "a3e2022c:325e6d6a",
     "cba45834",
-    "5fa83d61"
+    "5fa83d61",
+    "2fc0e5e2",
+    "f9366ad4",
+    "ac023090"
   ],
   "dismissals": [],
   "decisions": [
@@ -2104,6 +2107,39 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-28T14:25:01.771Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "2fc0e5e2",
+      "title": "Fresh files view of the user's own paste is shown unwrapped and untainted, not as untrusted",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T16:09:17.099Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "f9366ad4",
+      "title": "Policy Guard drops the web taint label for a files@1:view of the user's own pasted text",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T16:09:17.766Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ac023090",
+      "title": "Policy Guard reads runtime.task, event_log.event and computer.shared_file for the paste-view taint check",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-30T16:09:18.278Z",
         "verified": false
       }
     }
@@ -4234,6 +4270,48 @@
           "name": "License Server",
           "type": "custom"
         }
+      }
+    },
+    {
+      "id": "2fc0e5e2",
+      "title": "Fresh files view of the user's own paste is shown unwrapped and untainted, not as untrusted",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "computer-runtime",
+          "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted, except a files view of a source 'paste' reference of the task's own message, viewed exactly as pinned (path, version, sha256) and within the text cap, which is shown unwrapped and untainted as the user's own words; replay returns the redacted summary only)"
+        }
+      }
+    },
+    {
+      "id": "f9366ad4",
+      "title": "Policy Guard drops the web taint label for a files@1:view of the user's own pasted text",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "ac023090",
+      "title": "Policy Guard reads runtime.task, event_log.event and computer.shared_file for the paste-view taint check",
+      "target": {
+        "type": "connection",
+        "from": "policy-engine",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

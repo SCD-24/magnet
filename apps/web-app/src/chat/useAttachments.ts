@@ -14,6 +14,7 @@ import {
   hasPreview,
   MAX_FILES,
   namePasted,
+  PASTE_MEDIA_TYPE,
   screenFiles,
   uploadFailureText,
 } from './attachmentLimits';
@@ -34,6 +35,14 @@ export interface AttachmentTarget {
   onUnauthorized: () => void;
 }
 
+/** The text behind a pasted-text file, and its size. */
+export interface PasteStats {
+  /** The pasted text, kept so it can be shown before, during and after the upload. */
+  text: string;
+  characters: number;
+  lines: number;
+}
+
 /** One file of the tray. */
 export interface TrayItem {
   id: number;
@@ -45,6 +54,8 @@ export interface TrayItem {
   previewUrl?: string;
   /** Set once the upload finished: the reference the message will carry. */
   ref?: AttachmentRef;
+  /** Set only on a file made from pasted text. */
+  paste?: PasteStats;
 }
 
 /** The files waiting to go with the next message. */
@@ -58,6 +69,8 @@ export interface Tray {
   /** References of the finished uploads. */
   refs: AttachmentRef[];
   add: (files: readonly File[]) => void;
+  /** Adds the file made from pasted text; its reference is marked as a paste. */
+  addPaste: (file: File, stats: PasteStats) => void;
   /** Takes a file out and best-effort deletes its upload, so it stops using quota. */
   remove: (id: number) => void;
   /** Empties the tray after a send; the uploads stay, as the message refers to them. */
@@ -68,6 +81,7 @@ interface Job {
   id: number;
   file: File;
   threadId: string;
+  paste?: PasteStats;
 }
 
 /** Bookkeeping that outlives renders and must not cause them. */
@@ -103,8 +117,8 @@ function newLive(): Live {
   };
 }
 
-function refOf(file: File, row: SharedFile): AttachmentRef {
-  return {
+function refOf({ file, paste }: Job, row: SharedFile): AttachmentRef {
+  const ref: AttachmentRef = {
     path: row.path,
     version: row.version,
     sha256: row.sha256,
@@ -112,6 +126,7 @@ function refOf(file: File, row: SharedFile): AttachmentRef {
     mediaType: (file.type || OCTET_STREAM).slice(0, MAX_REF_TEXT),
     size: row.size,
   };
+  return paste ? { ...ref, mediaType: PASTE_MEDIA_TYPE, source: 'paste' } : ref;
 }
 
 function discard(api: UploadClient, row: Pick<SharedFile, 'path' | 'version'>): void {
@@ -136,7 +151,7 @@ function finished(ctx: Ctx, job: Job, row: SharedFile): void {
     discard(ctx.api, row);
     return;
   }
-  patch(ctx, job.id, { loaded: job.file.size, ref: refOf(job.file, row) });
+  patch(ctx, job.id, { loaded: job.file.size, ref: refOf(job, row) });
 }
 
 function failed(ctx: Ctx, job: Job, error: unknown): void {
@@ -175,21 +190,22 @@ function pump(ctx: Ctx): void {
   }
 }
 
-function enqueue(ctx: Ctx, file: File, threadId: string): TrayItem {
+function enqueue(ctx: Ctx, file: File, threadId: string, paste?: PasteStats): TrayItem {
   const { live } = ctx;
   const id = live.next++;
   const previewUrl = hasPreview(file.type) ? URL.createObjectURL(file) : undefined;
   if (previewUrl) live.urls.set(id, previewUrl);
   live.held.add(id);
-  live.queue.push({ id, file, threadId });
+  live.queue.push({ id, file, threadId, paste });
   const { name, type, size } = file;
-  return { id, name, type, size, loaded: 0, ...(previewUrl ? { previewUrl } : {}) };
+  const extra = { ...(previewUrl ? { previewUrl } : {}), ...(paste ? { paste } : {}) };
+  return { id, name, type, size, loaded: 0, ...extra };
 }
 
-function addFiles(ctx: Ctx, files: readonly File[], threadId: string): void {
+function addFiles(ctx: Ctx, files: readonly File[], threadId: string, paste?: PasteStats): void {
   const room = MAX_FILES - ctx.live.held.size;
   const { accepted, refused } = screenFiles(files, room);
-  const added = accepted.map((file) => enqueue(ctx, file, threadId));
+  const added = accepted.map((file) => enqueue(ctx, file, threadId, paste));
   ctx.setNotices(refused);
   ctx.setItems((items) => [...items, ...added]);
   pump(ctx);
@@ -225,19 +241,22 @@ function progressOf(items: readonly TrayItem[]): Pick<Tray, 'refs' | 'uploading'
   return { refs, uploading: refs.length < items.length };
 }
 
-const NO_ACTIONS: Pick<Tray, 'add' | 'remove' | 'clear'> = {
+const NO_ACTIONS: Pick<Tray, 'add' | 'addPaste' | 'remove' | 'clear'> = {
   add: () => undefined,
+  addPaste: () => undefined,
   remove: () => undefined,
   clear: () => undefined,
 };
 
 function actionsOf(ctx: Ctx | undefined, threadId: string | undefined, items: TrayItem[]) {
   if (!ctx) return NO_ACTIONS;
+  const add = (files: readonly File[], paste?: PasteStats): void => {
+    if (threadId === undefined) ctx.setNotices([NOT_READY]);
+    else addFiles(ctx, files, threadId, paste);
+  };
   return {
-    add: (files: readonly File[]): void => {
-      if (threadId === undefined) ctx.setNotices([NOT_READY]);
-      else addFiles(ctx, files, threadId);
-    },
+    add: (files: readonly File[]): void => add(files),
+    addPaste: (file: File, stats: PasteStats): void => add([file], stats),
     remove: (id: number): void => {
       const item = items.find((candidate) => candidate.id === id);
       if (item) removeFile(ctx, item);

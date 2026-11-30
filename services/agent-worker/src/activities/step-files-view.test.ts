@@ -248,6 +248,25 @@ describe('files@1 view of a chat attachment', () => {
     expect(h.proposed[1]?.taint).toEqual(['web']);
   });
 
+  it("trusts a paste of the task's own message, and not the same view from a later task", async () => {
+    const paste = { ...REF, mediaType: 'text/plain', source: 'paste' as const };
+    const body = { path: `/${REF.path}`, version: 1, content_type: 'text/plain', text: 'mine' };
+    const run = async (attachments: (typeof paste)[]) => {
+      const { client } = fake(JSON.stringify(body));
+      const h = harness(
+        [useWith('files__view', VIEW_ARGS), useRes('files_write'), textRes('done')],
+        [decided('g'), decided('h')],
+        client,
+      );
+      await h.acts.runAgentStep({ ...viewInput, attachments });
+      return h;
+    };
+    const own = await run([paste]);
+    expect(toolResult(own).content).not.toContain('<untrusted_tool_output');
+    expect(own.proposed[1]?.taint).toEqual([]);
+    expect((await run([])).proposed[1]?.taint).toEqual(['web']);
+  });
+
   it('lists the attachments in the prompt on every round', async () => {
     const { client } = fake(IMAGE);
     const h = harness([useWith('files__view', VIEW_ARGS), textRes('done')], [decided('g')], client);

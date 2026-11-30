@@ -9,6 +9,7 @@ mod destinations;
 mod dev;
 mod dev_settings;
 mod gate_switches;
+mod paste_view;
 mod placement;
 mod programs;
 mod room_chain;
@@ -40,6 +41,7 @@ pub use gate_switches::{
     agent_override_in, agent_skip_all_in, clear_agent_run_grants, clear_user_run_grants,
     set_agent_override_in, set_agent_skip_all_in, set_skip_all_in, skip_all_in,
 };
+pub use paste_view::{PasteViewRow, PastedFileRow};
 pub use placement::Placed;
 pub use programs::RecordedProgram;
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};

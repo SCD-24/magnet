@@ -60,7 +60,7 @@ pub const TOOL_PREFIX: &str = "files@1:";
 pub const MAX_WRITE_BYTES: usize = 256 * 1024;
 /// Largest object a read fetches (1 MiB).
 pub const MAX_FETCH_BYTES: usize = 1024 * 1024;
-/// Most characters one read returns.
+/// Most characters one read returns; a page is shorter when escaping would not fit the model.
 pub const MAX_READ_CHARS: usize = 24_000;
 /// Most entries one list returns.
 pub const LIST_PAGE: usize = 100;

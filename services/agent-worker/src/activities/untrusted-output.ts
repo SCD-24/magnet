@@ -1,7 +1,8 @@
 /** Untrusted tool output: the model-facing wrapper and the mapping of fresh VM and attachment results. */
 import { escapeMarkup, MAX_TOOL_RESULT_CHARS } from '@magnet/runtime-contracts';
-import type { PendingToolUse } from '@magnet/runtime-contracts';
+import type { AttachmentRef, PendingToolUse } from '@magnet/runtime-contracts';
 import { formatComputerResult, isComputerTool, isFilesTool } from '../computer/client.js';
+import { pastedText } from './paste-view.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import type { ToolResultBlock } from './tools.js';
 
@@ -159,12 +160,19 @@ function viewImage(call: UntrustedCall, body: { [key: string]: unknown }): ToolR
  * image part the worker can detach and the gateway can omit; its bytes never reach text. Text comes
  * back wrapped, in the shape of a read. Either carries the `web` taint here, so {@link taintFiles}
  * does not apply: an attachment is outside content whatever its path. An {error} body is a worded
- * error: no content, no taint.
+ * error: no content, no taint. The one exception is a text page of a paste reference of the task's
+ * own message, viewed exactly as pinned ({@link pastedText}): the user's own words, shown unwrapped
+ * and untainted, unless it is over the cap, which only the wrapped path cuts.
  * @param call - the tool call.
  * @param bytes - the runtime result; never a replay's recorded summary.
+ * @param pasteRefs - the paste references of the task's own message; none by default.
  * @returns the tool result.
  */
-export function viewResult(call: UntrustedCall, bytes: Uint8Array): ToolResultBlock {
+export function viewResult(
+  call: UntrustedCall & { input?: unknown },
+  bytes: Uint8Array,
+  pasteRefs: readonly AttachmentRef[] = [],
+): ToolResultBlock {
   const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId };
   const body = jsonObject(bytes);
   if (typeof body?.['error'] === 'string') {
@@ -174,6 +182,10 @@ export function viewResult(call: UntrustedCall, bytes: Uint8Array): ToolResultBl
   }
   if (body !== undefined && 'data_base64' in body) return viewImage(call, body);
   const text = new TextDecoder().decode(bytes);
+  const pasted = pastedText(pasteRefs, call.input, body, text);
+  if (pasted !== undefined && pasted.length <= MAX_COMPUTER_TEXT_CHARS) {
+    return { ...fields, content: pasted, isError: false };
+  }
   const content = wrapUntrusted(call.modelName, text, MAX_COMPUTER_TEXT_CHARS);
   return { ...fields, content, isError: false, taint: [VM_OUTPUT_TAINT] };
 }

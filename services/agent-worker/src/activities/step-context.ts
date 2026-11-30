@@ -3,6 +3,7 @@ import { ulid } from 'ulid';
 import type { GateCache } from '../guard/gate-mode.js';
 import type { PlanStep } from '../plan/executor.js';
 import { guardNotConfigured } from './guard-availability.js';
+import { pasteRefsOf } from './paste-view.js';
 import type { ActivityDeps } from './step.js';
 import type { ToolContext } from './tools.js';
 
@@ -64,6 +65,7 @@ export function toolContext(
     unattended: input.unattended === true,
     ...grantedSkills(input.context),
     skillKeys: skillKeys(input.context),
+    pasteRefs: pasteRefsOf(input.attachments),
     ...{ pool: deps.pool, routines: deps.routinesClient },
     ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };

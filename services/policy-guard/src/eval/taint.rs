@@ -30,7 +30,8 @@ const WEB_FETCH_PREFIX: &str = "web_fetch@";
 const WEB_SEARCH_PREFIX: &str = "web_search@";
 const RESOLVE_LINK_PREFIX: &str = "resolve_link@";
 const LINKEDIN_JOBS_PREFIX: &str = "linkedin_jobs@";
-const FILES_VIEW_TOOL_REF: &str = "files@1:view";
+/// The exact tool ref of a pinned view of an attachment.
+pub(super) const FILES_VIEW_TOOL_REF: &str = "files@1:view";
 
 /// Reason of a tainted hand-off allowed because the destination gate enforces.
 pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";

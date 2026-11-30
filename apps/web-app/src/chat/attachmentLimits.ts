@@ -21,6 +21,16 @@ const GENERIC_CLIPBOARD_NAME = /^(image\.[a-z0-9]+)?$/i;
 export const MAX_FILE_BYTES = MAX_FILE_MIB * MIB;
 /** Most files one message may carry. */
 export const MAX_FILES = 10;
+/** Shortest paste, in characters, that may become a file. */
+export const PASTE_FILE_MIN_CHARS = 1000;
+/** Most UTF-8 bytes one paste of text may hold. */
+export const MAX_PASTE_BYTES = MIB;
+/** Width of a month, day, hour, minute or second in a pasted-text name. */
+const DATE_PART_WIDTH = 2;
+/** First suffix of a pasted-text name that is already taken. */
+const SECOND_COPY = 2;
+/** Media type of a pasted-text file; the server accepts a paste reference with exactly this. */
+export const PASTE_MEDIA_TYPE = 'text/plain';
 /** Line that states the limits before anything is uploaded. */
 export const LIMITS_TEXT = `Up to ${String(MAX_FILES)} files per message, ${String(MAX_FILE_MIB)} MB each. Images over ${String(MODEL_IMAGE_MAX_MIB)} MB will not reach the model.`;
 
@@ -100,4 +110,21 @@ export function namePasted(files: readonly File[], now: number): File[] {
     const name = `pasted-image-${String(now)}${suffix}.${extension}`;
     return new File([file], name, { type: file.type });
   });
+}
+
+/**
+ * Name of a pasted-text file, `pasted-text-<yyyyMMdd-HHmmss>.txt` in local time. A name already
+ * taken gets -2, -3 and so on.
+ * @param now - when the text was pasted.
+ * @param taken - names already given out.
+ * @returns a name that is not in `taken`.
+ */
+export function pastedTextName(now: Date, taken: ReadonlySet<string>): string {
+  const two = (n: number): string => String(n).padStart(DATE_PART_WIDTH, '0');
+  const day = `${String(now.getFullYear())}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+  const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+  const stem = `pasted-text-${day}-${time}`;
+  let name = `${stem}.txt`;
+  for (let n = SECOND_COPY; taken.has(name); n += 1) name = `${stem}-${String(n)}.txt`;
+  return name;
 }

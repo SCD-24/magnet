@@ -1,6 +1,8 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { FileIcon } from '../files/icons';
 import { overModelLimit } from './attachmentLimits';
+import { pasteLabel, PasteViewer, ViewPasteButton } from './PasteViewer';
 import type { Tray, TrayItem } from './useAttachments';
 
 const PAPERCLIP =
@@ -59,20 +61,29 @@ export function AttachButton({ onFiles, disabled }: AttachButtonProps) {
   );
 }
 
-function TrayFile({ item, onRemove }: { item: TrayItem; onRemove: () => void }) {
-  const { name, previewUrl, ref, size, loaded } = item;
+function Thumb({ name, url }: { name: string; url?: string }) {
+  if (!url) return <FileIcon />;
+  return <img className="composer-file-thumb" src={url} alt={`Preview of ${name}`} />;
+}
+
+interface TrayFileProps {
+  item: TrayItem;
+  onRemove: () => void;
+  /** Opens the text of a paste chip. */
+  onView: () => void;
+}
+
+function TrayFile({ item, onRemove, onView }: TrayFileProps) {
+  const { name, previewUrl, ref, size, loaded, paste } = item;
   return (
-    <li className="composer-file">
-      {previewUrl ? (
-        <img className="composer-file-thumb" src={previewUrl} alt={`Preview of ${name}`} />
-      ) : (
-        <FileIcon />
-      )}
+    <li className="composer-file" aria-label={paste && pasteLabel(paste)}>
+      <Thumb name={name} url={previewUrl} />
       <span className="composer-file-name">{name}</span>
       {overModelLimit(item) && (
         <span className="composer-file-note">Too large for the model to see</span>
       )}
       {!ref && <progress max={size || 1} value={loaded} aria-label={`Uploading ${name}`} />}
+      {paste && <ViewPasteButton paste={paste} onView={onView} />}
       <button
         type="button"
         className="composer-file-remove"
@@ -85,29 +96,64 @@ function TrayFile({ item, onRemove }: { item: TrayItem; onRemove: () => void }) 
   );
 }
 
+/** Which paste is open, and how to open and close it. */
+function usePasteViewing(tray: Tray, messageBox: RefObject<HTMLTextAreaElement | null>) {
+  const [viewed, setViewed] = useState<TrayItem>();
+  const close = (): void => {
+    // The dialog restores focus as it unmounts; a chip that failed meanwhile cannot take it.
+    flushSync(() => setViewed(undefined));
+    if (!tray.items.some((item) => item.id === viewed?.id)) messageBox.current?.focus();
+  };
+  const remove = (item: TrayItem): void => {
+    tray.remove(item.id);
+    if (item.paste) messageBox.current?.focus();
+  };
+  return { viewed, view: setViewed, close, remove };
+}
+
+/** Props of AttachmentTray. */
+export interface AttachmentTrayProps {
+  tray: Tray;
+  /** The message box, which takes focus when a paste chip is removed. */
+  messageBox: RefObject<HTMLTextAreaElement | null>;
+}
+
+function Notices({ notices }: { notices: string[] }) {
+  if (notices.length === 0) return null;
+  return (
+    <div className="composer-notice" role="alert">
+      {notices.map((notice) => (
+        <p key={notice}>{notice}</p>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The files going with the next message, and why any were refused. Only allowlisted raster images
- * get a thumbnail, and a thumbnail is never a link: every other file is a name chip.
- * @param props - the tray.
- * @returns the list and notices, or nothing while both are empty.
+ * get a thumbnail, and a thumbnail is never a link: every other file is a name chip. A paste chip
+ * can also open its text.
+ * @param props - the tray and the message box.
+ * @returns the list, notices and open paste, or nothing while all are empty.
  */
-export function AttachmentTray({ tray }: { tray: Tray }) {
+export function AttachmentTray({ tray, messageBox }: AttachmentTrayProps) {
+  const { viewed, view, close, remove } = usePasteViewing(tray, messageBox);
   return (
     <>
-      {tray.notices.length > 0 && (
-        <div className="composer-notice" role="alert">
-          {tray.notices.map((notice) => (
-            <p key={notice}>{notice}</p>
-          ))}
-        </div>
-      )}
+      <Notices notices={tray.notices} />
       {tray.items.length > 0 && (
         <ul className="composer-tray" aria-label="Attached files">
           {tray.items.map((item) => (
-            <TrayFile key={item.id} item={item} onRemove={() => tray.remove(item.id)} />
+            <TrayFile
+              key={item.id}
+              item={item}
+              onRemove={() => remove(item)}
+              onView={() => view(item)}
+            />
           ))}
         </ul>
       )}
+      {viewed?.paste && <PasteViewer paste={viewed.paste} onClose={close} />}
     </>
   );
 }

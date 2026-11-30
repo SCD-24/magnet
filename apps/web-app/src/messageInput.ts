@@ -9,6 +9,8 @@ export interface AttachmentRef {
   name: string;
   mediaType: string;
   size: number;
+  /** Set only on pasted-text attachments; the media type is then exactly 'text/plain'. */
+  source?: 'paste';
 }
 
 /** Body of POST /v1/messages. `text` may be empty when `attachments` holds at least one file. */

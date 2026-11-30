@@ -156,12 +156,23 @@ describe('POST /v1/messages attachments', () => {
     const parsed = messageReceivedSchema.parse(JSON.parse(inserts.at(-1)?.[2] as string));
     expect(parsed.attachments).toEqual([ATTACHMENT]);
   });
-  it('400 with neither text nor attachments, outside uploads/, or 11 references', async () => {
+  it('stores the paste flag on a pasted text reference', async () => {
+    const paste = { ...ATTACHMENT, name: 'note.txt', mediaType: 'text/plain', source: 'paste' };
+    const res = await post(server, { threadId, attachments: [paste] });
+    expect(res.status).toBe(202);
+    const stored = JSON.parse(inserts.at(-1)?.[2] as string);
+    expect(stored.attachments).toEqual([paste]);
+    expect(messageReceivedSchema.parse(stored).attachments).toEqual([paste]);
+  });
+  it('400 with neither text nor attachments, outside uploads/, 11 references, or a bad paste ref', async () => {
     const before = inserts.length;
+    const paste = { ...ATTACHMENT, source: 'paste' };
     const bad = [
       { threadId, attachments: [] },
       { threadId, attachments: [{ ...ATTACHMENT, path: 'files/a.png' }] },
       { threadId, attachments: Array.from({ length: 11 }, () => ATTACHMENT) },
+      { threadId, attachments: [{ ...paste, path: 'files/note.txt' }] },
+      { threadId, attachments: [paste] },
     ];
     for (const body of bad) expect((await post(server, body)).status).toBe(400);
     expect(inserts.length).toBe(before);
