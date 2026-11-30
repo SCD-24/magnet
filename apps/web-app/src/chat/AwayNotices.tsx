@@ -115,7 +115,8 @@ export function AwayNotices({ onOpen }: { onOpen: (link: AgentChatLink) => void 
   return (
     <>
       <div className="visually-hidden" role="status" aria-live="polite">
-        {announcement}
+        {/* Keyed on the newest notice: the same sentence twice is a new node, so it is spoken again. */}
+        {announcement !== '' && <span key={notices[0]?.id}>{announcement}</span>}
       </div>
       <div ref={list} className="away-notices">
         {notices.map((notice) => (

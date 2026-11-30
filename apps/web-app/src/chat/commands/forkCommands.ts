@@ -78,7 +78,7 @@ async function titleOf(threads: ThreadsApi, threadId: string): Promise<string> {
 async function tellAway(
   ctx: ChatCommandContext,
   threads: ThreadsApi,
-  outcome: { kind: AwayKind; failed: boolean; link: AgentChatLink },
+  outcome: { kind: AwayKind; failed: boolean; link: AgentChatLink; partial?: boolean },
 ): Promise<void> {
   const { link, failed } = outcome;
   const [source, fresh] = await Promise.all([
@@ -89,9 +89,15 @@ async function tellAway(
 }
 
 /** Opens the new chat, or, when the user has gone to another chat, says it is ready. */
-function arrive(ctx: ChatCommandContext, threads: ThreadsApi, kind: AwayKind, link: AgentChatLink) {
+function arrive(
+  ctx: ChatCommandContext,
+  threads: ThreadsApi,
+  kind: AwayKind,
+  link: AgentChatLink,
+  partial = false,
+) {
   if (watching(ctx.isOpen)) return ctx.navigation.openAgentChat(link);
-  void tellAway(ctx, threads, { kind, failed: false, link });
+  void tellAway(ctx, threads, { kind, failed: false, link, partial });
 }
 
 /** Runs the work; a failure while the user is in another chat is also told there. */
@@ -140,7 +146,7 @@ async function rewindTo(ctx: ChatCommandContext, threads: ThreadsApi, point: For
     ctx.onThreadState?.(await saveThread(threads, ctx.threadId, { archived: true }));
   } catch (error) {
     reportFailure(ctx, "The new chat is ready, but this chat couldn't be archived", error);
-    if (!watching(ctx.isOpen)) return arrive(ctx, threads, 'fork', link);
+    if (!watching(ctx.isOpen)) return arrive(ctx, threads, 'fork', link, true);
     const open = { label: 'Open the new chat', run: () => openChat(ctx, link) };
     return ctx.notify({ title: 'Open the new chat?', actions: [open] });
   }

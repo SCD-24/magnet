@@ -127,4 +127,24 @@ describe('AwayNotices', () => {
     act(() => publishAway(outcome()));
     expect(screen.getByRole('status')).not.toBeEmptyDOMElement();
   });
+
+  it('speaks the same sentence again while the first notice is still shown', () => {
+    show();
+    act(() => publishAway(outcome()));
+    const first = screen.getByRole('status').firstElementChild;
+    act(() => publishAway(outcome()));
+    const second = screen.getByRole('status').firstElementChild;
+    expect(screen.getAllByRole('group')).toHaveLength(2);
+    expect(second).not.toBe(first);
+    expect(second).toHaveTextContent(first?.textContent ?? 'missing');
+  });
+
+  it('says the original is still active when a rewind could not archive it', () => {
+    show();
+    act(() => publishAway(outcome({ partial: true })));
+    expect(screen.getByRole('group', { name: 'Notice' })).toHaveTextContent(
+      'Forked from \u201CPlan\u201D. The original is still active.',
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('The original is still active.');
+  });
 });

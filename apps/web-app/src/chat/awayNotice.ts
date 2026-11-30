@@ -19,6 +19,8 @@ export interface AwayOutcome {
   source: string;
   /** The chat that Open chat opens: the new one, or the source when the command failed. */
   link: AgentChatLink;
+  /** True when a /rewind made the fork but could not archive the original, which stays active. */
+  partial?: boolean;
 }
 
 /** An outcome waiting to be seen, with the id that keys it. */
@@ -34,6 +36,8 @@ export interface AwayState {
   announcement: string;
 }
 
+/** Said when a rewind made the fork but could not archive the original. */
+const STILL_ACTIVE = 'The original is still active.';
 const EMPTY: AwayState = { notices: [], announcement: '' };
 const VERB = { fork: 'fork', rewind: 'rewind' } as const;
 const FROM = { fork: 'forked', rewind: 'rewound' } as const;
@@ -72,18 +76,22 @@ export function headline(notice: AwayOutcome): string {
 /**
  * The second line of a notice.
  * @param notice - the outcome.
- * @returns the line; empty when a success has no source title to name.
+ * @returns the line; empty when a success has no source title to name and nothing else to say.
  */
 export function detail(notice: AwayOutcome): string {
   if (notice.failed) return 'Nothing was changed. Open the chat to try again.';
-  if (notice.source === '') return '';
-  return `${notice.kind === 'fork' ? 'Forked' : 'Rewound'} from ${quoted(notice.source)}.`;
+  const from =
+    notice.source === ''
+      ? ''
+      : `${notice.kind === 'fork' ? 'Forked' : 'Rewound'} from ${quoted(notice.source)}.`;
+  return [from, notice.partial === true ? STILL_ACTIVE : ''].filter((l) => l !== '').join(' ');
 }
 
 function spoken(notice: AwayOutcome): string {
   if (notice.failed) return `${headline(notice)} Nothing was changed.`;
   const from = notice.source === '' ? '' : `, ${FROM[notice.kind]} from ${quoted(notice.source)}`;
-  return `New chat ${quoted(titleOrNew(notice.title))} is ready${from}.`;
+  const rest = notice.partial === true ? ` ${STILL_ACTIVE}` : '';
+  return `New chat ${quoted(titleOrNew(notice.title))} is ready${from}.${rest}`;
 }
 
 /**

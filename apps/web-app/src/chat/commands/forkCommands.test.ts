@@ -228,6 +228,21 @@ describe('when the user switched away', () => {
     expect(getAway().notices).toMatchObject([{ kind: 'rewind', title: 'Plan B', link: FORK_LINK }]);
   });
 
+  it('/rewind whose archive failed while away says the original is still active', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    named(threads);
+    threads.patchThread.mockRejectedValue(new ApiError(500, 'unknown'));
+    await run(forkCommands, 'rewind', ctx);
+    lastCard(ctx).items?.[2]?.run?.();
+    away(ctx);
+    press(lastCard(ctx), 'Rewind');
+    await settle();
+    await settle();
+    expect(getAway().notices).toMatchObject([
+      { kind: 'fork', title: 'Plan B', link: FORK_LINK, partial: true },
+    ]);
+  });
+
   it('a failed /fork leaves a failure notice that opens the source chat', async () => {
     const { ctx, threads } = withPage(PAGE);
     named(threads);
