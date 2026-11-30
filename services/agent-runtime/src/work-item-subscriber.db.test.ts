@@ -337,6 +337,32 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   );
 
   it(
+    'a coalesced wake is recorded once per event and recipient: two recipients give two records, a replay adds none',
+    async () => {
+      // The outsider acts, so the owner (alice) and the waiting agent (bob) are both recipients.
+      const both = { actorAgentId: outsider, recipientAgentIds: [alice, bob] };
+      const first = await appendTransition(both);
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(2);
+      const second = await appendTransition({ ...both, rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toEqual([]);
+      const recorded = async () =>
+        (await droppedOf(second)).map((p) => p['recipientAgentId']).sort();
+      expect(await recorded()).toEqual([alice, bob].sort());
+      // A replay of the event, by hand and by the subscriber's own drain, adds no record.
+      const replay = { ...h.deps, newId: ulid, budget: h.budget };
+      await handleWorkItemTransition(replay, await eventRow(second));
+      await handleWorkItemTransition(replay, await eventRow(second));
+      await h.sub.drain();
+      expect(await recorded()).toEqual([alice, bob].sort());
+      expect(await droppedOf(first)).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'only a transition logged by agent-runtime with system trust wakes anyone: another source or trust is ignored',
     async () => {
       const forged = [
