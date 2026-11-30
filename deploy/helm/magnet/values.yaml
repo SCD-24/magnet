@@ -745,6 +745,9 @@ services:
       LOG_LEVEL: 'info'
       SHARED_FILES_S3_BUCKET: 'magnet-shared'
       SHARED_SYNC_WRITE_SCOPE: 'off'
+      WAKE_MAX_PENDING_PER_AGENT: '5'
+      WAKE_MAX_PENDING_PER_USER: '30'
+      WAKE_MAX_PER_AGENT_PER_DAY: '48'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/computer-runtime/db'

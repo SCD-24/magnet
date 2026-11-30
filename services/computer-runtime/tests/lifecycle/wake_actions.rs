@@ -131,9 +131,10 @@ async fn the_timeout_defaults_to_an_hour_and_is_capped() {
 }
 
 #[tokio::test]
-async fn a_fourth_pending_wake_of_an_agent_is_refused_with_a_clear_message() {
+async fn a_pending_wake_past_the_agent_cap_is_refused_with_a_clear_message() {
     let (e, wakes) = wake_env();
-    for _ in 0..3 {
+    let cap = WakeLimits::default().agent_pending;
+    for _ in 0..cap {
         register(&e, json!({ "note": "n" })).await;
     }
     let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
@@ -141,8 +142,8 @@ async fn a_fourth_pending_wake_of_an_agent_is_refused_with_a_clear_message() {
         .unwrap_err();
     assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
     assert!(refused.message().contains("per-agent cap"), "{refused:?}");
-    assert!(refused.message().contains("3 pending wakes"));
-    assert_eq!(wakes.wakes().len(), 3);
+    assert!(refused.message().contains(&format!("{cap} pending wakes")));
+    assert_eq!(wakes.wakes().len(), usize::try_from(cap).unwrap());
 }
 
 #[tokio::test]

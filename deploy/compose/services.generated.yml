@@ -818,6 +818,9 @@ services:
       VM_IMAGE_VERSION: '${VM_IMAGE_VERSION:-dev}'
       VM_ISSUER_CA_CERT: '/var/run/magnet/vm-issuer/vm-issuer.crt'
       VM_ISSUER_CA_KEY: '/var/run/magnet/vm-issuer/vm-issuer.key'
+      WAKE_MAX_PENDING_PER_AGENT: '${WAKE_MAX_PENDING_PER_AGENT:-5}'
+      WAKE_MAX_PENDING_PER_USER: '${WAKE_MAX_PENDING_PER_USER:-30}'
+      WAKE_MAX_PER_AGENT_PER_DAY: '${WAKE_MAX_PER_AGENT_PER_DAY:-48}'
     ports:
       - '${MAGNET_BIND_ADDR:-127.0.0.1}:4240:4240'
     volumes:
