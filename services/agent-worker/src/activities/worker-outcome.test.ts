@@ -59,6 +59,12 @@ describe('settle', () => {
     expect(text).not.toMatch(/github|gitlab|bitbucket|jenkins/i);
   });
 
+  it('tells the model to send the pull request number as a JSON integer when a merge names it unreadably', () => {
+    expect(settled(Outcome.BLOCK, 'pr_args_unreadable')).toContain(
+      'send the pull request number as a JSON integer',
+    );
+  });
+
   it('tells the model to ask for fewer minutes when the job cap of the user is exceeded', () => {
     expect(settled(Outcome.BLOCK, 'run_job_minutes_over_setting')).toContain(
       'ask for fewer minutes, or split the work',

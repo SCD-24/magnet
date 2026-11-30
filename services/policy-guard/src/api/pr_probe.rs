@@ -201,8 +201,9 @@ impl Call<'_> {
         let any = self.d.store.dev_any_gate(user).await;
         let any = any.map_err(|e| store_err(&e))?;
         let Linked::Refs(pinned) = self.linked_refs(mark).await? else {
-            // The pull request cannot be told, so no link can be ruled out: fail closed.
-            return Ok(Verdict::Block(REASON_GATE_PROBE_FAILED));
+            // The pull request cannot be told, so no link can be ruled out: fail closed. The
+            // reason says the call is malformed; a retry of the same call can never pass.
+            return Ok(Verdict::Block(pr::REASON_PR_ARGS_UNREADABLE));
         };
         if !any && pinned.is_empty() {
             return Ok(Verdict::Go);

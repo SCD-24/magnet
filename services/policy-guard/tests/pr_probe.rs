@@ -530,7 +530,7 @@ async fn a_merge_that_does_not_name_its_pull_request_readably_is_blocked_for_a_l
             .to_string()
             .into_bytes();
         rec.sent.lock().unwrap().clear();
-        assert_block(&approved(&f, &req).await, "gate_probe_failed");
+        assert_block(&approved(&f, &req).await, "pr_args_unreadable");
         assert!(rec.names().is_empty(), "{number}");
     }
     f.seed.cleanup_dev().await;
