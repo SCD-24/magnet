@@ -10,6 +10,7 @@ import { createTaskFromSeed, orSkip } from './routing.js';
 import type { EventRow, RoutingDeps, TaskSeed } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { isThreadArchived } from './thread-archived.js';
 
 /** Default cursor name of the programs-restored router. */
 export const PROGRAMS_RESTORED_CURSOR_NAME = 'programs-restored-router';
@@ -123,7 +124,7 @@ function continuationSeed(row: EventRow, restored: ProgramsRestored, threadId: s
 /**
  * Start the agent's unattended continuation task, in the thread of its previous task and on that
  * task's run and taint, when computer-runtime reports the programs a cold boot replayed.
- * Idempotent per event: one task per (vm, agent, restart).
+ * Idempotent per event: one task per (vm, agent, restart). An archived thread starts no task.
  * @param deps - routing dependencies.
  * @param row - the computer.programs_restored event.
  * @returns true: the event is complete, so a replay of it is skipped (skipHandledReplays).
@@ -139,6 +140,10 @@ export async function handleProgramsRestored(deps: RoutingDeps, row: EventRow): 
     deps.agents.getAgent({ userId: row.user_id, agentId: restored.agent_id }),
   );
   if (agentId === undefined) return skip(deps, 'programs_restored.no_agent', row);
+  // /archive and /rewind archive the chat: no new task runs in it (#1214).
+  if (await isThreadArchived(deps.pool, row.user_id, threadId)) {
+    return skip(deps, 'programs_restored.thread_archived', row);
+  }
   await createTaskFromSeed(deps, continuationSeed(row, restored, threadId));
   return true;
 }

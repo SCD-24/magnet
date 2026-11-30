@@ -53,13 +53,17 @@ interface Agent {
 }
 
 /** A pool answering the previous task's thread and run, with ON CONFLICT on the task insert. */
-function fakePool() {
+function fakePool(archivedThreads: string[] = []) {
   const tasks = new Map<string, string>();
   const inserts: unknown[][] = [];
   const query = (sql: string, params: unknown[] = []) => {
     if (sql.includes("'task.created'")) {
       const visible = params[0] === TASK && params[1] === AGENT;
       return { rows: visible ? [{ thread_id: THREAD }] : [] };
+    }
+    if (sql.includes('FROM runtime.thread_state')) {
+      const archived = archivedThreads.includes(params[0] as string);
+      return { rows: [{ archived_at: archived ? new Date() : null }] };
     }
     if (sql.startsWith('SELECT run_id FROM runtime.task')) return { rows: [{ run_id: RUN }] };
     if (sql.startsWith('INSERT INTO runtime.task')) {
@@ -81,8 +85,8 @@ function fakePool() {
   return { pool: { connect } as unknown as pg.Pool, inserts };
 }
 
-function setup(agent: Agent | null = {}) {
-  const { pool, inserts } = fakePool();
+function setup(agent: Agent | null = {}, archivedThreads: string[] = []) {
+  const { pool, inserts } = fakePool(archivedThreads);
   const getAgent = vi.fn(() =>
     agent === null || agent.archived === true
       ? Promise.reject(new ConnectError('agent not found', Code.NotFound))
@@ -182,6 +186,13 @@ describe('programs restored subscriber', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
+  it('still starts the task when the thread has a state row that is not archived', async () => {
+    const t = setup({}, ['another-thread']);
+    expect(await handleProgramsRestored(t.deps, row())).toBe(true);
+    expect(t.inserts).toHaveLength(1);
+    expect(t.start).toHaveBeenCalledTimes(1);
+  });
+
   it('subscribes to computer.programs_restored and skips replays it already handled', () => {
     createProgramsRestoredSubscriber({} as SubscriberDeps);
     const spec = specs.at(-1);
@@ -195,6 +206,7 @@ describe('programs restored subscriber', () => {
     ['an unknown previous task', setup(), row({ previous_task_id: VM })],
     ['an archived agent', setup({ archived: true }), row()],
     ['a deleted agent', setup(null), row()],
+    ['an archived thread (/archive, /rewind)', setup({}, [THREAD]), row()],
   ])('skips %s without creating a task', async (_label, t, r) => {
     expect(await handleProgramsRestored(t.deps, r)).toBe(true);
     expect(t.inserts).toHaveLength(0);
