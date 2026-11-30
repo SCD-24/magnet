@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { AgentsClient } from './routing.js';
 import { recipientOptedOut } from './work-item-opt-out.js';
 
-const lookup = (answer: () => Promise<{ id: string; tools?: { toolId: string }[] }>) => ({
+const lookup = (
+  answer: () => Promise<{ id: string; definitionVersion?: string; tools?: { toolId: string }[] }>,
+) => ({
   agents: { getAgent: answer } as unknown as AgentsClient,
 });
 const check = (deps: ReturnType<typeof lookup>) => recipientOptedOut(deps, 'U1', 'A1');
@@ -23,6 +25,16 @@ describe('recipientOptedOut', () => {
 
   it('is false when the registry reports no tools (it is not an opt-out)', async () => {
     expect(await check(lookup(() => Promise.resolve({ id: 'A1' })))).toBe(false);
+  });
+
+  it('is false for an agent with no active definition, so no_active_version stays the reason', async () => {
+    const none = () => Promise.resolve({ id: 'A1', definitionVersion: '', tools: [] });
+    expect(await check(lookup(none))).toBe(false);
+  });
+
+  it('is true for an empty tool list of an active definition', async () => {
+    const empty = () => Promise.resolve({ id: 'A1', definitionVersion: '3', tools: [] });
+    expect(await check(lookup(empty))).toBe(true);
   });
 
   it('is false for an agent the registry does not know (the wake path skips it as before)', async () => {
