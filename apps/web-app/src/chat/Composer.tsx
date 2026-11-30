@@ -10,6 +10,7 @@ import type { AttachmentRef } from '../api';
 import { LIMITS_TEXT } from './attachmentLimits';
 import { AttachButton, AttachmentTray, LIMITS_ID } from './AttachmentTray';
 import { autosize } from './autosize';
+import { isOverLimit, lengthNote, type LengthNote } from './messageLimit';
 import { useMentions, MentionList, hasMention, type MentionControl } from './mentions';
 import { useComposerTray, type AttachmentTarget, type Tray } from './useAttachments';
 
@@ -65,6 +66,11 @@ function useDraft(
   }, [nonce]);
 }
 
+const HINT_ID = 'composer-no-mention';
+const LIMIT_ID = 'composer-limit';
+/** Pause that makes a screen reader read the same live text again. */
+const REANNOUNCE_MS = 50;
+
 /** Tooltip and accessible description of Send now. */
 export const SEND_NOW_HELP = 'Stops what the agent is doing and sends this now';
 
@@ -105,26 +111,38 @@ function sendNowOf(
   };
 }
 
+/** Counts Enter presses that were refused for length, so the live region can say why again. */
+function useRefusals(over: boolean) {
+  const [blocked, setBlocked] = useState(0);
+  const refuse = (): void => setBlocked((n) => n + 1);
+  return { blocked, whenOver: (go: () => void) => (): void => (over ? refuse() : go()) };
+}
+
 function useSend({ value, busy, props, clear, mentions, tray }: SendArgs) {
   const { refs } = tray;
   const { onSend, onSendNow } = props;
-  const canSend = (value.trim().length > 0 || refs.length > 0) && !busy && !tray.uploading;
+  const over = isOverLimit(value);
+  const { blocked, whenOver } = useRefusals(over);
+  const canSend = (value.trim().length > 0 || refs.length > 0) && !busy && !tray.uploading && !over;
   const done = (): void => {
     clear();
     tray.clear();
   };
-  const submit = (): void => {
-    if (!canSend) return;
+  const send = (): void => {
     if (refs.length > 0) onSend(value.trim(), refs);
     else onSend(value.trim());
     done();
   };
+  // Enter on a draft that is too long changes nothing; the live region says why, again.
+  const submit = canSend ? send : whenOver(() => undefined);
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
     submit();
   };
-  const now = sendNowOf(onSendNow, canSend ? value.trim() : null, refs, done);
-  return { canSend, onSubmit, submitNow: now, onKeyDown: enterSends(mentions, submit, now) };
+  const sendNow = sendNowOf(onSendNow, canSend ? value.trim() : null, refs, done);
+  const now = sendNow && whenOver(sendNow);
+  const onKeyDown = enterSends(mentions, submit, now);
+  return { canSend, over, blocked, onSubmit, submitNow: now, onKeyDown };
 }
 
 function useComposer(props: ComposerProps) {
@@ -153,7 +171,7 @@ interface InputProps {
 }
 
 function MessageInput({ composer, placeholder, disabled, describedBy }: InputProps) {
-  const { value, setValue, input, mentions, onKeyDown, files } = composer;
+  const { value, setValue, input, mentions, onKeyDown, files, over } = composer;
   return (
     <textarea
       ref={input}
@@ -163,6 +181,7 @@ function MessageInput({ composer, placeholder, disabled, describedBy }: InputPro
       value={value}
       disabled={disabled}
       aria-describedby={describedBy}
+      aria-invalid={over ? true : undefined}
       {...mentions.inputProps}
       onChange={(event) => {
         setValue(event.target.value);
@@ -206,13 +225,51 @@ function SendNowButton({ disabled, onClick }: { disabled: boolean; onClick: () =
 function Hint({ warning, sendNow }: { warning?: string; sendNow: boolean }) {
   if (warning === undefined) {
     const now = sendNow ? ', Ctrl+Enter to send now' : '';
-    return <p className="composer-hint">{`Enter to send, Shift+Enter for newline${now}`}</p>;
+    const text = 'Enter to send, Shift+Enter for newline' + now;
+    return <p className="composer-hint">{text}</p>;
   }
   return (
-    <p id="composer-no-mention" className="composer-hint composer-hint-warn" role="status">
+    <p id={HINT_ID} className="composer-hint composer-hint-warn" role="status">
       {warning}
     </p>
   );
+}
+
+/** Counter (and reason when over) in place of the keyboard hint; not a live region. */
+function LimitHint({ note }: { note: LengthNote }) {
+  const className =
+    'composer-hint composer-hint-limit' + (note.level === 'over' ? ' composer-hint-over' : '');
+  return (
+    <p id={LIMIT_ID} className={className}>
+      {note.sentence !== undefined && <span className="composer-hint-text">{note.sentence}</span>}
+      <span className="composer-hint-counter" aria-hidden="true">
+        {note.counter}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Text of the hidden live region: set when the draft crosses into near or over (or back), never
+ * per keystroke, and set again after a blocked Enter.
+ */
+function useLimitAnnouncement(note: LengthNote | undefined, blocked: number): string {
+  const [text, setText] = useState('');
+  const latest = useRef(note);
+  const level = note?.level;
+  useEffect(() => {
+    latest.current = note;
+  });
+  useEffect(() => {
+    setText(latest.current?.announcement ?? '');
+  }, [level]);
+  useEffect(() => {
+    if (blocked === 0) return undefined;
+    setText('');
+    const timer = setTimeout(() => setText(latest.current?.announcement ?? ''), REANNOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [blocked]);
+  return text;
 }
 
 interface BoxProps {
@@ -224,7 +281,8 @@ interface BoxProps {
 
 function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps) {
   const { files } = composer;
-  const boxClass = files.dragging ? 'composer-box composer-box-dragging' : 'composer-box';
+  const dragClass = files.dragging ? ' composer-box-dragging' : '';
+  const boxClass = 'composer-box' + dragClass + (composer.over ? ' composer-box-over' : '');
   return (
     <div className={boxClass} {...files.dropHandlers}>
       {files.enabled && <AttachmentTray tray={files.tray} />}
@@ -257,17 +315,23 @@ export function Composer(props: ComposerProps) {
   const composer = useComposer(props);
   const { disabled = false, noMentionHint, handle, disabledReason } = props;
   const placeholder = placeholderFor(handle, disabled ? disabledReason : undefined);
+  const limit = lengthNote(composer.value, composer.files.enabled);
   const text = composer.value.trim();
-  const warn = noMentionHint !== undefined && text !== '' && !hasMention(text);
+  const noMention = noMentionHint !== undefined && text !== '' && !hasMention(text);
+  const warning = noMention ? noMentionHint : undefined;
+  const announcement = useLimitAnnouncement(limit, composer.blocked);
+  const describedBy = limit ? limit.sentence && LIMIT_ID : warning && HINT_ID;
   return (
-    <form className="composer" onSubmit={composer.onSubmit}>
-      <ComposerBox
-        composer={composer}
-        placeholder={placeholder}
-        disabled={disabled}
-        describedBy={warn ? 'composer-no-mention' : undefined}
-      />
-      <Hint warning={warn ? noMentionHint : undefined} sendNow={composer.submitNow !== undefined} />
+    <form className={limit ? 'composer composer-limit' : 'composer'} onSubmit={composer.onSubmit}>
+      <ComposerBox {...{ composer, placeholder, disabled, describedBy }} />
+      {limit ? (
+        <LimitHint note={limit} />
+      ) : (
+        <Hint warning={warning} sendNow={composer.submitNow !== undefined} />
+      )}
+      <p className="visually-hidden" role="status">
+        {announcement}
+      </p>
     </form>
   );
 }

@@ -170,6 +170,38 @@ describe('api', () => {
     expect(describeApiError(error)).not.toBe('');
   });
 
+  it('names the length limit for a 400 invalid_body on the message text', async () => {
+    reply(400, {
+      code: 'invalid_body',
+      message: 'invalid request body',
+      fields: { text: ['Too big: expected string to have <=8000 characters'] },
+    });
+    const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 400, code: 'validation', reason: 'invalid_body' });
+    expect(describeApiError(error)).toBe(
+      'That message is over 8,000 characters. Shorten it or split it into two messages.',
+    );
+  });
+
+  it('uses the same sentence for a 413 on a message', async () => {
+    reply(413, { code: 'payload_too_large', message: 'm' });
+    const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    expect(describeApiError(error)).toBe(
+      'That message is over 8,000 characters. Shorten it or split it into two messages.',
+    );
+  });
+
+  it.each([
+    [{ code: 'invalid_body', message: 'm', fields: { threadId: ['Invalid'] } }],
+    [{ code: 'invalid_body', message: 'm', fields: {} }],
+    [{ code: 'invalid_body', message: 'm' }],
+    [{ code: 'other', message: 'm', fields: { text: ['x'] } }],
+  ])('keeps the generic rejection for a 400 without a text field error %j', async (body) => {
+    reply(400, body);
+    const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    expect(describeApiError(error)).toBe('That message was rejected. Check it and try again.');
+  });
+
   it('reports a 503 auth_unavailable as temporary, not as a sign-out', async () => {
     reply(503, { code: 'auth_unavailable', message: 'm' });
     const error = await api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);

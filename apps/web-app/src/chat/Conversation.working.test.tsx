@@ -120,7 +120,7 @@ describe('Conversation working status', () => {
     await send();
     emit(created);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' })));
-    expect(screen.getByRole('status')).toHaveTextContent('Stopping…');
+    expect(screen.getByText('Stopping…').closest('[role="status"]')).not.toBeNull();
     expect(screen.getByText(WORKING)).toBeInTheDocument();
     emit(cancelled);
     expect(screen.queryByText(WORKING)).not.toBeInTheDocument();

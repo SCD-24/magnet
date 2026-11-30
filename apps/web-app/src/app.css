@@ -851,6 +851,40 @@ samp {
   }
 }
 
+/* The length note is the one hint that stays on phones: in flow, so a wrapped sentence cannot overlap the box. */
+.composer-limit .composer-box {
+  margin-bottom: 0;
+}
+
+.composer-limit .composer-hint {
+  position: static;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 var(--space-5) 6px calc(var(--space-5) + var(--space-4));
+}
+
+.composer-hint-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-hint-counter {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.composer-hint-over {
+  color: var(--color-destructive);
+}
+
+.composer-box-over,
+.composer-box-over:focus-within {
+  border-color: var(--color-destructive);
+}
+
 .turn-approval {
   padding-left: var(--turn-indent);
 }

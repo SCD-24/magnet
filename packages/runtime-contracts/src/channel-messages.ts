@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ulid, userUlid } from './ulid.js';
 
-const MAX_TEXT_LENGTH = 8000;
+/** Most characters (after trimming) the text of one message may hold. */
+export const MAX_TEXT_LENGTH = 8000;
 const MAX_CONVERSATION_REF_LENGTH = 2048;
 const MAX_EXTERNAL_USER_ID_LENGTH = 256;
 /** Max items in one channel-gateway notify call. */

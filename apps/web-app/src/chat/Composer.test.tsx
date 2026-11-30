@@ -145,3 +145,81 @@ describe('Composer focus', () => {
     expect(screen.getByLabelText('Message')).toHaveFocus();
   });
 });
+
+describe('Composer length limit', () => {
+  const live = () => screen.getByRole('status');
+  const SPLIT = 'Shorten it or split it into two messages.';
+
+  it('shows the keyboard hint and an empty live region for a short draft', () => {
+    render(<Composer busy={false} onSend={jest.fn()} />);
+    type('a'.repeat(100));
+    expect(live()).toBeEmptyDOMElement();
+    expect(screen.getByText(/Enter to send/)).toBeInTheDocument();
+    expect(area()).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('counts near the limit and still sends at exactly the limit', () => {
+    const onSend = jest.fn();
+    render(<Composer busy={false} onSend={onSend} />);
+    type('a'.repeat(8000));
+    expect(screen.getByText('8,000 / 8,000')).toBeInTheDocument();
+    expect(live()).toHaveTextContent('Close to the limit. 8,000 of 8,000 characters.');
+    expect(area()).not.toHaveAttribute('aria-invalid');
+    fireEvent.keyDown(area(), { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('a'.repeat(8000));
+  });
+
+  it('announces on a level change only, not on every keystroke', () => {
+    render(<Composer busy={false} onSend={jest.fn()} />);
+    type('a'.repeat(7200));
+    const region = live();
+    const watch = new MutationObserver(() => undefined);
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+    type('a'.repeat(7300));
+    type('a'.repeat(7400));
+    expect(watch.takeRecords()).toHaveLength(0);
+    expect(region).toHaveTextContent('Close to the limit. 7,200 of 8,000 characters.');
+    type('a'.repeat(7000));
+    expect(region).toBeEmptyDOMElement();
+    watch.disconnect();
+  });
+
+  it('over the limit explains it, marks the box invalid and blocks Send, Enter and Send now', () => {
+    const onSend = jest.fn();
+    const onSendNow = jest.fn().mockResolvedValue(true);
+    render(<Composer busy={false} onSend={onSend} onSendNow={onSendNow} />);
+    type('a'.repeat(8042));
+    expect(screen.getByText('8,042 / 8,000')).toBeInTheDocument();
+    expect(area()).toHaveAttribute('aria-invalid', 'true');
+    expect(area()).toHaveAccessibleDescription('That message is over 8,000 characters. ' + SPLIT);
+    expect(live()).toHaveTextContent(
+      'Message is over the limit by 42 characters. That message is over 8,000 characters. ' + SPLIT,
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
+    fireEvent.keyDown(area(), { key: 'Enter' });
+    fireEvent.keyDown(area(), { key: 'Enter', ctrlKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onSendNow).not.toHaveBeenCalled();
+    expect(area().value).toHaveLength(8042);
+    type('short');
+    expect(area()).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('says it again when Enter is blocked', () => {
+    jest.useFakeTimers();
+    try {
+      render(<Composer busy={false} onSend={jest.fn()} />);
+      type('a'.repeat(8001));
+      fireEvent.keyDown(area(), { key: 'Enter' });
+      expect(live()).toBeEmptyDOMElement();
+      act(() => {
+        jest.runAllTimers();
+      });
+      expect(live()).toHaveTextContent('Message is over the limit by 1 characters.');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

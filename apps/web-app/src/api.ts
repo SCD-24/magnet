@@ -6,6 +6,7 @@ import type {
 } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
+import { OVER_LIMIT_TEXT } from './chat/messageLimit';
 import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
 import { gateApi, type GateApi } from './gateApi';
@@ -356,7 +357,7 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   unauthorized: 'Your session expired. Sign in again.',
   not_provisioned: 'Your account is not set up yet.',
   validation: 'That message was rejected. Check it and try again.',
-  too_large: 'That message is too long.',
+  too_large: OVER_LIMIT_TEXT,
   step_up_required: 'Confirm it is you to continue.',
   conflict: 'That request was already handled.',
   not_found: 'That request no longer exists.',
@@ -368,6 +369,16 @@ const ERROR_TEXT: Record<ApiCode, string> = {
 };
 
 /**
+ * True for a 400 invalid_body that names the message text (`fields.text`). The composer stops
+ * empty drafts, so for a chat message the remaining cause is a text over the length limit.
+ */
+function isTextRejected(error: ApiError): boolean {
+  if (error.status !== HTTP_BAD_REQUEST || error.reason !== 'invalid_body') return false;
+  const fields = (error.body as { fields?: { text?: unknown } } | null)?.fields;
+  return Array.isArray(fields?.text) && fields.text.length > 0;
+}
+
+/**
  * Turns a failure into a user-facing sentence.
  * @param error - the thrown value.
  * @returns text safe to show in the UI.
@@ -375,5 +386,6 @@ const ERROR_TEXT: Record<ApiCode, string> = {
 export function describeApiError(error: unknown): string {
   const unsupported = error instanceof ApiError && isUnsupportedNow(error.status, error.body);
   if (unsupported) return UNSUPPORTED_TEXT;
+  if (error instanceof ApiError && isTextRejected(error)) return OVER_LIMIT_TEXT;
   return ERROR_TEXT[error instanceof ApiError ? error.code : 'unknown'];
 }

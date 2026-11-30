@@ -266,7 +266,11 @@ describe('App', () => {
     api.postMessage.mockRejectedValueOnce(new ApiError(413, 'too_large'));
     renderApp(api);
     await typeAndEnter('big');
-    expect(await screen.findByText('Error: That message is too long.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Error: That message is over 8,000 characters. Shorten it or split it into two messages.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('starts a new thread when another agent is selected', async () => {
