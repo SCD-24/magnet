@@ -40,11 +40,13 @@ const ASSIGNMENT = String.raw`(?<!\w|--)(?=\w{0,128}?(?:TOKEN|KEY|SECRET|PASS|AU
 /** Well-known opaque tokens, recognised by prefix at the start of a word. */
 const OPAQUE_TOKEN = String.raw`(?<![A-Za-z0-9])(?=(?:gh[opusr]_|github_pat_)\w|sk-[\w-]{8}|xox[abposr]-[A-Za-z0-9-]|AKIA[0-9A-Z]{12}|eyJ[\w-]{6}|[sr]k_live_[A-Za-z0-9]{8}|glpat-[\w-]{16}|hf_[A-Za-z0-9]{30}|npm_[A-Za-z0-9]{30}|hvs\.[\w-]{20}|xapp-[\w-]{8})`;
 /**
- * A short flag that carries a secret as its next word, for the commands that use it so: sshpass
- * -p, docker login -p, redis-cli -a, openssl enc -k. Other commands use these flags for ports
- * and the like, so each flag is tied to its command.
+ * A short flag that carries a secret, for the commands that use it so: sshpass -p, docker login
+ * -p, redis-cli -a, openssl enc -k. Other commands use these flags for ports and the like, so
+ * each flag is tied to its command. The value is the next word; `-a` and `-k` may also carry it
+ * attached (`-aVALUE`). The match ends where the value starts, and the rest of the command is
+ * masked with it.
  */
-const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p|redis-cli[^;|&\n]{0,256}?\s-a|openssl\s+enc[^;|&\n]{0,256}?\s-k)\s+`;
+const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p)\s+|(?:redis-cli[^;|&\n]{0,256}?\s-a|openssl\s+enc[^;|&\n]{0,256}?\s-k)(?:\s+|(?=[^\s;|&<>)])))`;
 /** A quoted key naming a secret in a JSON or dictionary body, up to its colon. */
 const SECRET_BODY_KEY = String.raw`\\?["'][\w-]{0,64}?(?:password|passwd|secret|token|api[-_]?key|access[-_]?key)\\?["']\s*:`;
 /** A curl cookie flag whose value is a `name=value` pair, up to the value. */

@@ -112,9 +112,34 @@ describe('maskSecrets', () => {
     `sk-${BODY}`,
     ...['a', 'b', 'p', 'r'].map((kind) => `xox${kind}-${BODY}`),
     `AKIA${'X'.repeat(16)}`,
+    `sk_live_${BODY}`,
+    `rk_live_${BODY}`,
+    `glpat-${BODY}`,
+    `hvs.${BODY}`,
+    `xapp-${BODY}`,
+    `hf_${BODY}${BODY}`,
+    `npm_${BODY}${BODY}`,
     `eyJ${BODY}.${BODY}.${BODY}`,
   ])('masks the opaque token %s', (token) => {
     expect(maskSecrets(`echo "${token}" done`)).toBe('echo "***');
+  });
+
+  it.each([
+    [`sshpass -p ${S} ssh h`, 'sshpass -p ***'],
+    [`sshpass -p${S} ssh h`, 'sshpass -p***'],
+    [`docker login -u me -p ${S} reg`, 'docker login -u me -p ***'],
+    [`redis-cli -h h -a ${S} ping`, 'redis-cli -h h -a ***'],
+    [`redis-cli -a${S} ping`, 'redis-cli -a***'],
+    [`redis-cli -a"${S}" ping`, 'redis-cli -a***'],
+    [`openssl enc -aes-256-cbc -k ${S} -in f`, 'openssl enc -aes-256-cbc -k ***'],
+    [`openssl enc -k${S} -in f`, 'openssl enc -k***'],
+    [`curl -d '{"password":"${S}"}' u`, `curl -d '{"password":***`],
+    [`curl -d '{"client_secret": "${S}"}' u`, `curl -d '{"client_secret":***`],
+    [`curl -b 'sid=${S}' u`, 'curl -b ***'],
+    [`curl --cookie 'sid=${S}' u`, 'curl --cookie ***'],
+    [`http u X-Api-Key:${S}`, 'http u X-Api-Key:***'],
+  ])('masks %j', (command, expected) => {
+    expect(maskSecrets(command)).toBe(expected);
   });
 
   it.each([
