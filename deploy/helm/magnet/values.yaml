@@ -26,7 +26,7 @@ cleanup:
     pullPolicy: 'IfNotPresent'
 realmSecurity:
   enabled: true
-  activeDeadlineSeconds: 900
+  activeDeadlineSeconds: 1500
   keycloakUrl: ''
   image:
     repository: 'quay.io/keycloak/keycloak'

@@ -67,7 +67,8 @@ cleanup:
 # "Keycloak TLS listener").
 realmSecurity:
   enabled: true
-  activeDeadlineSeconds: 900
+  # Above the hook's retry window (240 attempts x 5 s = 1200 s, which outlasts the 900 s admin lockout, #933).
+  activeDeadlineSeconds: 1500
   keycloakUrl: ''
   image:
     repository: quay.io/keycloak/keycloak

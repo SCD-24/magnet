@@ -276,23 +276,24 @@ environment variables, never as arguments.
   A stranger can pause the admin login for up to 15 minutes by guessing wrongly (the accepted trade-off;
   the realm is not locked permanently). `KC_REALMS` (space-separated) overrides the realm list when you run the
   script by hand.
-- Exit 1 (Keycloak not ready yet, realm not found) is retried for about 10 minutes.
+- Exit 1 (Keycloak not ready yet, realm not found) is retried for 20 minutes (longer than the 15-minute admin lockout, #933).
 - Exit 3 (the realm is stricter than the script's values) and 4 (the realm's values cannot be read)
   change nothing and fail the Job, and so the install/upgrade. The failed Job is kept: read its logs with
   `kubectl logs job/<release>-keycloak-realm-security -n <namespace>`.
 - A wrong `magnet-keycloak-admin` credential most likely also exits 1, so the Job retries it up to 120
   times (failed master-realm logins). Once the master realm has the lockout (after the first run of this
   Job), those failures also lock the admin user out for up to 15 minutes, and a later upgrade with a stale
-  Secret keeps it locked while the Job retries. Fix the Secret first. A lockout (up to 15 minutes) can
-  outlast the Job's retry window (about 10 minutes; Compose: 5), so with the right Secret the Job can still
-  fail while the admin is locked: wait for the lock to end (or clear it in the admin console, Users, the
-  admin user) and re-run `helm upgrade`. Making the Job tell a lockout from "not ready" is open on #933.
+  Secret keeps it locked while the Job retries. Fix the Secret first. The Job's retry window
+  (240 attempts 5 s apart, 20 minutes; Compose: the same default) is longer than the lockout (up to 15 minutes), so with
+  the right Secret the Job outlasts a lock someone else started. A wrong Secret still fails it, after the window. To
+  skip the wait, clear the lock in the admin console (Users, the admin user). Making the Job tell a lockout from
+  "not ready" is open on #933.
 - By default (`keycloakTls.enabled=false`) the Job sends the admin password to `http://keycloak-http/auth` over the pod
   network in plain HTTP. Set `keycloakTls.enabled=true` and it uses an https listener and a CA it trusts instead
   (next section). Otherwise use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the
   script inside the Keycloak pod.
-- The Job can retry for about 10 minutes (`activeDeadlineSeconds` 900) but `helm install/upgrade` waits
-  5 minutes for a hook by default: pass `--timeout 15m` on a slow first install. With `--atomic`, a
+- The Job can retry for 20 minutes (`activeDeadlineSeconds` 1500) but `helm install/upgrade` waits
+  5 minutes for a hook by default: pass `--timeout 25m` on a slow first install or while the admin is locked. With `--atomic`, a
   refused realm (exit 3) rolls the upgrade back.
 - To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
   the hook, set `realmSecurity.enabled=false`.

@@ -6,7 +6,7 @@ through its retry wrapper after every install and upgrade, once Keycloak answers
 byte-identical copies under files/keycloak (infra/keycloak-realm-security-wiring.test.ts checks).
 The admin credentials come from the magnet-keycloak-admin Secret as environment variables, never as
 arguments. Exit 3 (realm is stricter) and 4 (realm unreadable) fail the Job and so the Helm release;
-set realmSecurity.enabled=false to skip the Job. backoffLimit 0: the wrapper does the retrying and
+set realmSecurity.enabled=false to skip the Job. backoffLimit 0 and an activeDeadlineSeconds above the wrapper's window: the wrapper does the retrying and
 exits 3 and 4 are final. A failed Job is kept (only a successful one is deleted) so its logs stay.
 */ -}}
 {{- $name := include "magnet.releaseScopedName" (dict "root" $ "suffix" "keycloak-realm-security") }}
@@ -78,9 +78,10 @@ spec:
           env:
             - name: HOME
               value: /tmp
-            # Keycloak and its database may still be starting after the install: retry up to ~10 min.
+            # Keycloak and its database may still be starting after the install, and the admin may be
+            # locked out for up to 900 s (maxFailureWaitSeconds): retry 240 x 5 s = 20 min (#933).
             - name: KC_WAIT_ATTEMPTS
-              value: "120"
+              value: "240"
             - name: KC_URL
               value: {{ $kcUrl | quote }}
             {{- if $tlsOn }}

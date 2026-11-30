@@ -270,4 +270,52 @@ describe('Helm post-install/post-upgrade hook keycloak-realm-security', () => {
     expect(values.realmSecurity.image.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(read('docker-compose.yml')).toContain(`keycloak:${values.keycloak.image.tag}`);
   });
+
+  // #933: the admin lockout the script sets lasts up to maxFailureWaitSeconds. Anyone who can reach
+  // the master login can trigger it, so a retry window that is not longer fails the install.
+  describe('retry window against the admin lockout (#933)', () => {
+    const lockout = Number(/-s maxFailureWaitSeconds=(\d+)/.exec(read(SCRIPT))?.[1]);
+    const wrapperDefault = (rel: string): { attempts: number; interval: number } => {
+      const src = read(rel);
+      return {
+        attempts: Number(/ATTEMPTS="\$\{KC_WAIT_ATTEMPTS:-(\d+)\}"/.exec(src)?.[1]),
+        interval: Number(/INTERVAL="\$\{KC_WAIT_INTERVAL:-(\d+)\}"/.exec(src)?.[1]),
+      };
+    };
+
+    it('reads the lockout from the script', () => {
+      expect(lockout).toBeGreaterThan(0);
+    });
+
+    it.each([WRAPPER, 'deploy/helm/magnet/files/keycloak/apply-realm-security-retry.sh'])(
+      'the default window of %s is longer than the lockout',
+      (rel) => {
+        const { attempts, interval } = wrapperDefault(rel);
+        expect(attempts * interval).toBeGreaterThan(lockout);
+      },
+    );
+
+    it('the Helm hook sets attempts that outlast the lockout, and its deadline outlasts the retries', () => {
+      const job = read('deploy/helm/magnet/templates/hooks/keycloak-realm-security-job.yaml');
+      const attempts = Number(/name: KC_WAIT_ATTEMPTS\s+value: "(\d+)"/.exec(job)?.[1]);
+      const { interval } = wrapperDefault(WRAPPER);
+      expect(attempts * interval).toBeGreaterThan(lockout);
+      // The Job dies at the deadline, whatever the wrapper still has left to retry.
+      for (const rel of ['deploy/helm/magnet/values.yaml', 'deploy/helm/values.base.yaml']) {
+        const values = parse(read(rel)) as { realmSecurity: { activeDeadlineSeconds: number } };
+        expect(values.realmSecurity.activeDeadlineSeconds).toBeGreaterThan(attempts * interval);
+      }
+    });
+
+    it('the Compose services that run the wrapper do not shorten the window', () => {
+      for (const rel of ['docker-compose.yml', 'deploy/compose/proxy.yml']) {
+        const compose = read(rel);
+        const set = [...compose.matchAll(/KC_WAIT_(ATTEMPTS|INTERVAL):\s*['"]?(\d+)/g)];
+        const { attempts, interval } = wrapperDefault(WRAPPER);
+        const a = Number(set.find((m) => m[1] === 'ATTEMPTS')?.[2] ?? attempts);
+        const i = Number(set.find((m) => m[1] === 'INTERVAL')?.[2] ?? interval);
+        expect(a * i).toBeGreaterThan(lockout);
+      }
+    });
+  });
 });

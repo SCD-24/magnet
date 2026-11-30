@@ -4,7 +4,10 @@
 #
 # Keycloak may still be starting (or still importing the realm) when this runs, and kcadm exits 1 for
 # "cannot connect", "not logged in" and "realm not found" alike. So exit code 1 is retried, up to
-# KC_WAIT_ATTEMPTS times (default 60), KC_WAIT_INTERVAL seconds apart (default 5).
+# KC_WAIT_ATTEMPTS times (default 240), KC_WAIT_INTERVAL seconds apart (default 5): a window of 20 min.
+# The window must outlast the admin lockout the script itself sets (maxFailureWaitSeconds=900, 15 min):
+# anyone who can reach the master login can keep the admin locked for that long, and a shorter window
+# lets them fail the install or upgrade (#933). infra/keycloak-realm-security-wiring.test.ts checks it.
 #
 # Every other non-zero code is final and passed on unchanged, never retried and never turned into 0:
 #   2  missing admin credentials or a bad argument
@@ -22,7 +25,7 @@
 set -u
 
 DIR="$(dirname "$0")"
-ATTEMPTS="${KC_WAIT_ATTEMPTS:-60}"
+ATTEMPTS="${KC_WAIT_ATTEMPTS:-240}"
 INTERVAL="${KC_WAIT_INTERVAL:-5}"
 case "$ATTEMPTS" in '' | *[!0-9]* | ?????* | 0*)
   echo "KC_WAIT_ATTEMPTS must be a positive integer of at most 4 digits" >&2
