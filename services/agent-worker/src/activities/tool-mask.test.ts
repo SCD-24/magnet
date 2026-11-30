@@ -126,6 +126,13 @@ describe('maskSecrets', () => {
     'curl -H "Accept: application/json" http://localhost:4873/@types/node',
     'curl https://h/p?page=2',
     'curl "http://h:80" a@b',
+    'sshpass --help',
+    'docker login reg && docker run -p 80:80 img',
+    'redis-cli -h h -p 6379 ping',
+    'openssl enc -d -in f',
+    'curl -d \'{"name":"x"}\' u',
+    'curl -b cookies.txt u',
+    'curl -H "X-Request-Id: 1" u',
   ])('leaves %s unchanged', (command) => {
     expect(maskSecrets(command)).toBe(command);
   });
