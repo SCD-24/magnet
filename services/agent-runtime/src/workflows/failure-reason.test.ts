@@ -87,6 +87,17 @@ describe('failureReason', () => {
     });
   });
 
+  it('maps a context-too-long failure to context_too_long and keeps the cause message', () => {
+    const tooLong = ApplicationFailure.nonRetryable(
+      'model provider rejected the request (HTTP 400)',
+      WORKER_FAILURE_TYPES.modelContextTooLong,
+    );
+    expect(failureReason(activityFailure(tooLong))).toEqual({
+      code: 'context_too_long',
+      message: 'model provider rejected the request (HTTP 400)',
+    });
+  });
+
   it('maps an agent budget stop to budget and names the period and limit', () => {
     // The details shape agent-worker throws: period, limit and spent in micro-dollars.
     const exceeded = ApplicationFailure.nonRetryable(

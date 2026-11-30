@@ -27,6 +27,8 @@ export interface TaskCompletedPayload {
  * - `auth`: the user has no usable model connection (none connected, or it needs a new sign-in).
  * - `output_limit`: the model used its whole output allowance without producing a reply.
  * - `budget`: the agent's daily or monthly spend limit is reached.
+ * - `context_too_long`: the provider refused the request because the conversation is past the
+ *   model's context window (#844); a retry sends the same request, so only a shorter one helps.
  * - `unknown`: anything else.
  */
 export const TASK_FAILURE_CODES = [
@@ -36,6 +38,7 @@ export const TASK_FAILURE_CODES = [
   'unknown',
   'output_limit',
   'budget',
+  'context_too_long',
 ] as const;
 
 /** Zod schema of a task.failed reason code. */
@@ -55,6 +58,8 @@ export const WORKER_FAILURE_TYPES = {
   modelGateway: 'ModelGatewayError',
   /** The model used its whole output allowance (stop reason max_tokens) without any reply text. */
   modelOutputLimit: 'ModelOutputLimit',
+  /** The provider refused the request as past the model's context window (#844). */
+  modelContextTooLong: 'ModelContextTooLong',
   /** The agent's daily or monthly spend limit is reached; details `{ period, limit, spent }`. */
   agentBudgetExceeded: 'AgentBudgetExceeded',
   /** A budget is set but a call could not be priced or estimated; details `{ model }`. */
@@ -78,6 +83,12 @@ export const UPSTREAM_STATUS_DETAIL = 'upstreamStatus';
 
 /** Metadata header of a model gateway ConnectError that carries the provider's HTTP status. */
 export const UPSTREAM_STATUS_HEADER = 'x-magnet-upstream-status';
+
+/**
+ * Metadata header of a model gateway ConnectError whose provider refused the request as past the
+ * model's context window (#844). The value is always `1`; no provider text travels with it.
+ */
+export const CONTEXT_TOO_LONG_HEADER = 'x-magnet-context-too-long';
 
 /** Lowest and highest HTTP status an `upstreamStatus` may hold. */
 export const UPSTREAM_STATUS_MIN = 100;

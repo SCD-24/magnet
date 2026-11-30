@@ -71,6 +71,7 @@ describe('failureCopy', () => {
     output_limit: '@atlas ran out of room before replying.',
     no_active_version: '@atlas has no active version, so it did not get your message.',
     budget: 'This agent reached its spending limit.',
+    context_too_long: 'This conversation is too long for the model.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {
@@ -79,10 +80,11 @@ describe('failureCopy', () => {
     expect(copy.message).not.toMatch(/temporal|workflow|activity|exception/i);
   });
 
-  it('offers Settings instead of Retry only for auth, and the budget link for budget', () => {
+  it('offers Settings instead of Retry only for auth, the budget link for budget, and no Retry when a resend would fail again', () => {
     const special: Partial<Record<OutcomeKind, string>> = {
       auth: 'settings',
       budget: 'agent-budget',
+      context_too_long: 'none',
     };
     for (const kind of kinds) {
       expect(failureCopy(kind, '@atlas').action).toBe(special[kind] ?? 'retry');

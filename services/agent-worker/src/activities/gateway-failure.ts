@@ -1,4 +1,5 @@
 import {
+  CONTEXT_TOO_LONG_HEADER,
   MODEL_GATEWAY_CODE_DETAIL,
   parseUpstreamStatus,
   UPSTREAM_STATUS_DETAIL,
@@ -31,7 +32,10 @@ function upstreamStatusDetail(err: ConnectError): { [UPSTREAM_STATUS_DETAIL]?: n
 export function gatewayFailure(err: ConnectError): ApplicationFailure {
   return ApplicationFailure.create({
     message: err.message,
-    type: WORKER_FAILURE_TYPES.modelGateway,
+    type:
+      err.metadata.get(CONTEXT_TOO_LONG_HEADER) === '1'
+        ? WORKER_FAILURE_TYPES.modelContextTooLong
+        : WORKER_FAILURE_TYPES.modelGateway,
     nonRetryable: NON_RETRYABLE_GATEWAY_CODES.has(err.code),
     details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code], ...upstreamStatusDetail(err) }],
     cause: err,

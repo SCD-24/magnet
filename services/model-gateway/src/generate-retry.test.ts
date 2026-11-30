@@ -1,5 +1,5 @@
 import { Code } from '@connectrpc/connect';
-import { UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
+import { CONTEXT_TOO_LONG_HEADER, UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { BACKOFF_BASE_MS, MAX_RETRIES } from './generate.js';
 import { codeOf, errOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
@@ -90,6 +90,35 @@ describe('Generate retries of transient provider failures', () => {
     const err = await errOf(setup(vi.fn().mockRejectedValue(dropped)).handler(explicit));
     expect(err.metadata.has(UPSTREAM_STATUS_HEADER)).toBe(false);
   });
+
+  it.each([
+    [413, new Error('x')],
+    [400, Object.assign(new Error('prompt is too long: 250000 tokens > 200000 maximum'))],
+    [400, Object.assign(new Error('x'), { code: 'context_length_exceeded' })],
+    [422, new Error("This model's maximum context length is 128000 tokens")],
+  ])('flags a provider %i refusal for a prompt past the context window', async (status, base) => {
+    const explicit = req({ provider: 'anthropic', model: 'big' });
+    const failure = Object.assign(base, { status });
+    const { handler, sleep } = setup(vi.fn().mockRejectedValue(failure));
+    const err = await errOf(handler(explicit));
+    expect(err.code).toBe(Code.InvalidArgument);
+    expect(err.metadata.get(CONTEXT_TOO_LONG_HEADER)).toBe('1');
+    // Fixed message: nothing of the provider's text is copied.
+    expect(err.rawMessage).toBe(
+      'model provider rejected the request (HTTP ' + String(status) + ')',
+    );
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each([400, 422, 429, 500])(
+    'does not flag a provider %i that does not name the context',
+    async (status) => {
+      const explicit = req({ provider: 'anthropic', model: 'big' });
+      const failure = Object.assign(new Error('invalid tool schema'), { status });
+      const err = await errOf(setup(vi.fn().mockRejectedValue(failure)).handler(explicit));
+      expect(err.metadata.has(CONTEXT_TOO_LONG_HEADER)).toBe(false);
+    },
+  );
 
   it.each([400, 413, 422])(
     'reports a provider %i as a rejected request (InvalidArgument), not an outage',

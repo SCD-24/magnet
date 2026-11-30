@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
+import { CONTEXT_TOO_LONG_HEADER, UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
 import type { ModelRef } from './config.js';
 import {
   freshCredential,
@@ -93,14 +93,38 @@ function statusSuffix(status: number | undefined): string {
 }
 
 /** Metadata that gives callers the provider's HTTP status as a number (none without a status). */
-function statusMetadata(status: number | undefined): Headers {
+function statusMetadata(status: number | undefined, tooLong = false): Headers {
   const headers = new Headers();
   if (status !== undefined) headers.set(UPSTREAM_STATUS_HEADER, String(status));
+  if (tooLong) headers.set(CONTEXT_TOO_LONG_HEADER, '1');
   return headers;
 }
 
-function toConnectError(status: number | undefined): ConnectError {
-  const metadata = statusMetadata(status);
+/** The provider's own error code for a prompt past the context window (OpenAI and compatibles). */
+const CONTEXT_LENGTH_CODE = 'context_length_exceeded';
+
+/**
+ * Provider wording for a prompt past the context window: Anthropic "prompt is too long", OpenAI
+ * "maximum context length", compatibles "too many tokens" or "input token count ... exceeds".
+ */
+const CONTEXT_TOO_LONG_TEXT =
+  /prompt is too long|maximum context length|context (?:length|window)|too many tokens|input token count.*exceeds|request too large/i;
+
+/**
+ * Whether the provider refused `err` because the conversation is past the model's context window:
+ * always for a 413; for a 400 or 422 only when the SDK error's code or message says so. The text
+ * is only matched here, never copied: the failure the caller sees carries a fixed message.
+ */
+function isContextTooLong(status: number | undefined, err: unknown): boolean {
+  if (status === HTTP_PAYLOAD_TOO_LARGE) return true;
+  if (status !== HTTP_BAD_REQUEST && status !== HTTP_UNPROCESSABLE) return false;
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (e?.code === CONTEXT_LENGTH_CODE) return true;
+  return typeof e?.message === 'string' && CONTEXT_TOO_LONG_TEXT.test(e.message);
+}
+
+function toConnectError(status: number | undefined, tooLong = false): ConnectError {
+  const metadata = statusMetadata(status, tooLong);
   if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
     return new ConnectError(UNAUTHENTICATED_MESSAGE, Code.Unauthenticated, metadata);
   }
@@ -163,7 +187,7 @@ function logFields(ctx: FailureCtx, err: unknown): Record<string, unknown> {
 /** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
 function failProvider(ctx: FailureCtx, err: unknown, status: number | undefined): ConnectError {
   ctx.deps.logger.warn({ ...logFields(ctx, err), status }, 'model provider call failed');
-  return toConnectError(status);
+  return toConnectError(status, isContextTooLong(status, err));
 }
 
 function toAuth(cred: Credential): ProviderAuth {

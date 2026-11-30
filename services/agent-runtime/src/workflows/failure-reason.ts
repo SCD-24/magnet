@@ -95,6 +95,7 @@ function failureCode(error: unknown): TaskFailureCode {
   if (failure === undefined) return 'unknown';
   if (failure.type === WORKER_FAILURE_TYPES.modelProviderNotConnected) return 'auth';
   if (failure.type === WORKER_FAILURE_TYPES.modelOutputLimit) return 'output_limit';
+  if (failure.type === WORKER_FAILURE_TYPES.modelContextTooLong) return 'context_too_long';
   if (failure.type === WORKER_FAILURE_TYPES.agentBudgetExceeded) return 'budget';
   const code = gatewayCode(failure);
   if (code === undefined) return 'unknown';

@@ -200,6 +200,16 @@ describe('Thread pending states', () => {
     );
   });
 
+  it('shows the context card with no Retry and no link: a resend would fail the same way', () => {
+    renderThread({ turns: [USER, failure('context_too_long')] });
+    expect(screen.getByRole('group')).toHaveAccessibleName(
+      'This conversation is too long for the model.',
+    );
+    expect(document.querySelector('.failure-body')).toHaveTextContent('Start a new chat');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
+  });
+
   it('says the provider rate limits for upstream status 429 and keeps the old copy otherwise', () => {
     const view = renderThread({ turns: [USER, { ...failure('provider'), upstreamStatus: 429 }] });
     expect(screen.getByRole('group')).toHaveAccessibleName(

@@ -37,7 +37,7 @@ const AGENT_BUDGET_HREF = `${SETTINGS_BASE}#agent-budget`;
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget' or 'stalled'). */
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget', 'context_too_long' or 'stalled'). */
   reason: OutcomeKind;
   /** ISO time of the failure. */
   at?: string;
@@ -131,7 +131,7 @@ function RetryAction(props: RetryProps & { action: FailureAction }) {
   if (action === 'agent-budget')
     return <SettingsLink href={AGENT_BUDGET_HREF} label="Budget settings" />;
   if (action === 'settings') return <SettingsLink href={PROVIDERS_HREF} label="Settings" />;
-  if (!onRetry) return null;
+  if (action === 'none' || !onRetry) return null;
   return (
     <button
       type="button"

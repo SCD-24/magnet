@@ -9,6 +9,7 @@ export const FAILURE_CODES = [
   'output_limit',
   'no_active_version',
   'budget',
+  'context_too_long',
 ] as const;
 
 /** Why a task failed, as the Platform reports it. */
@@ -18,7 +19,7 @@ export type FailureCode = (typeof FAILURE_CODES)[number];
 export type OutcomeKind = FailureCode | 'stalled';
 
 /** What the card offers as its primary action. */
-export type FailureAction = 'retry' | 'settings' | 'agent-budget';
+export type FailureAction = 'retry' | 'settings' | 'agent-budget' | 'none';
 
 /** Copy of one failure card. */
 export interface FailureCopy {
@@ -28,7 +29,8 @@ export interface FailureCopy {
   hint?: string;
   /**
    * 'settings' replaces Retry with a link to the model provider Settings, 'agent-budget' with a
-   * link to the agent budget Settings (the fix is not a resend).
+   * link to the agent budget Settings (the fix is not a resend), 'none' shows no primary action
+   * (a resend fails the same way).
    */
   action: FailureAction;
 }
@@ -226,6 +228,11 @@ const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => Failure
     message: 'This agent reached its spending limit.',
     hint: budgetHint(facts.message),
     action: 'agent-budget',
+  }),
+  context_too_long: () => ({
+    message: 'This conversation is too long for the model.',
+    hint: 'Start a new chat or ask for a summary. Sending the same message again would fail the same way.',
+    action: 'none',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
   unknown: (handle) => ({
