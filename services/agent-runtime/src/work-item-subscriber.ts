@@ -98,7 +98,11 @@ async function snapshotOf(deps: RoutingDeps, w: Wake): Promise<WorkItemSnapshot 
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Whether the recipient already has an unfinished wake task for the item (another event's). */
+/**
+ * Whether the recipient already has an unfinished wake task for the item (another event's). Any
+ * unfinished status counts, a queued task too: its prompt already holds the snapshot read at its
+ * wake, so coalescing only while it is queued would not give it the later state either.
+ */
 async function hasOpenWake(deps: RoutingDeps, w: Wake): Promise<boolean> {
   const { row, payload, recipientAgentId } = w;
   const res = await withUserContext(deps.pool, row.user_id, (c) =>
@@ -189,12 +193,12 @@ function proposeWake(
   );
 }
 
-/** Record a wake the Guard did not clear: nobody is woken and the state the agent set is kept. */
+/** Record a wake that did not run (the Guard did not clear it, or a coalesced or versionless recipient): nobody is woken and the state the agent set is kept. */
 async function holdWake(
   deps: RoutingDeps,
   w: Wake,
   verdict: {
-    reason: WakeHoldReason | 'guard_unavailable' | 'no_active_version';
+    reason: WakeHoldReason | 'guard_unavailable' | 'no_active_version' | 'wake_coalesced';
     outcome?: ActionOutcome | undefined;
   },
 ): Promise<void> {
@@ -280,8 +284,10 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
   if (await alreadyWoken(deps, w.row, w.recipientAgentId)) return;
   const snapshot = await snapshotOf(deps, w);
   if (snapshot === undefined) return skip(deps, 'work_item_wake.no_snapshot', w.row);
-  // The running task read the item at its own wake; a second wake of the same item is redundant.
-  if (await hasOpenWake(deps, w)) return skip(deps, 'work_item_wake.coalesced', w.row);
+  // The open task was shown the item at its own wake (the snapshot is in its prompt, also while it
+  // is still queued) and never sees this change, so the skipped wake is recorded, not only logged:
+  // the chat note tells the user, and a task stuck in awaiting_approval cannot hide the loss.
+  if (await hasOpenWake(deps, w)) return holdWake(deps, w, { reason: 'wake_coalesced' });
   if (!(await budgetAllows(deps, w, snapshot))) return;
   try {
     await wakeOne(deps, w, snapshot);

@@ -115,6 +115,13 @@ describe('noteBody work-item guard notes', () => {
     );
   });
 
+  it('names the recipient whose earlier wake for the item is still open', () => {
+    expect(noteBody(held({ workItemId: 'W1', reason: 'wake_coalesced' }), agents)).toBe(
+      "@atlas's change to a work item did not wake @borea: @borea is still working on an earlier wake for it and was not shown this change. " +
+        'Ask @borea to read the item again, or ask the owner to re-run the transition once it has finished.',
+    );
+  });
+
   it('reads the work item from the stored dropped event', () => {
     const event = droppedEvent('taint_held');
     event.payload = { ...event.payload, threadId: 'th', workItemId: 'W1' };

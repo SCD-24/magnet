@@ -16,6 +16,8 @@ export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
  * fails closed (the recipient is never woken) and the reply stays posted. `no_active_version` is a
  * work-item wake whose recipient has no readable active definition version: no task can be
  * created for it, so that one recipient is skipped and the others are still woken.
+ * `wake_coalesced` is a work-item wake skipped because the recipient still has an unfinished wake
+ * task for the item: that task was shown the item at its own wake and does not see this change.
  */
 export const AGENT_MESSAGE_DROP_REASONS = [
   'hop_limit',
@@ -26,6 +28,7 @@ export const AGENT_MESSAGE_DROP_REASONS = [
   'guard_denied',
   'guard_unavailable',
   'no_active_version',
+  'wake_coalesced',
 ] as const;
 
 /** Tunable caps on agent messaging (runtime config overrides each; see agent-runtime config). */

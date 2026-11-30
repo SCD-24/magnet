@@ -74,6 +74,8 @@ export const DROP_NOTE_TEXT: Record<DropReason, string> = {
   guard_denied: 'A message to another agent was blocked by policy.',
   guard_unavailable: `A message to another agent was not delivered because the policy check was unavailable. ${GUARD_UNAVAILABLE_HINT}`,
   no_active_version: 'An agent was not woken because it has no active version.',
+  wake_coalesced:
+    'An agent was not woken because it is still working on an earlier wake for the same work item.',
 };
 
 /** True when the string is a reason the platform records (mirrors AGENT_MESSAGE_DROP_REASONS). */

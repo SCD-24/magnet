@@ -99,6 +99,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   async function appendTransition(
     over: Record<string, unknown> = {},
     id: string = ulid(),
+    from: { source: string; trust: string } = { source: 'agent-runtime', trust: 'system' },
   ): Promise<string> {
     const payload = {
       ...{ itemId, userId, rev: 2, from: 'open', to: 'waiting', actorAgentId: alice },
@@ -109,8 +110,8 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     await withUserContext(admin, userId, (c) =>
       c.query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-         VALUES ($1, NULL, NULL, 'work_item.transitioned', $2, now(), $3, 'agent-runtime', 'system')`,
-        [id, JSON.stringify(payload), userId],
+         VALUES ($1, NULL, NULL, 'work_item.transitioned', $2, now(), $3, $4, $5)`,
+        [id, JSON.stringify(payload), userId, from.source, from.trust],
       ),
     );
     return id;
@@ -131,6 +132,15 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     withUserContext(admin, userId, (c) =>
       c.query(`UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`, [eventId]),
     );
+
+  const eventRow = (id: string) =>
+    withUserContext(admin, userId, async (c) => {
+      const r = await c.query<{ id: string; user_id: string; payload: unknown }>(
+        'SELECT id, user_id, payload FROM event_log.event WHERE id = $1',
+        [id],
+      );
+      return r.rows[0] as { id: string; user_id: string; payload: unknown };
+    });
 
   const droppedOf = (eventId: string): Promise<Record<string, unknown>[]> =>
     withUserContext(admin, userId, async (c) => {
@@ -302,10 +312,46 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const second = await appendTransition({ rev: 3 });
       await h.sub.drain();
       expect(await tasksOf(second)).toEqual([]);
+      // Not silent: the skipped wake is recorded for the recipient and names the item.
+      const [note, ...rest] = await droppedOf(second);
+      expect(rest).toEqual([]);
+      expect(note).toMatchObject({
+        reason: 'wake_coalesced',
+        recipientAgentId: bob,
+        workItemId: itemId,
+        senderAgentId: alice,
+      });
+      expect(await droppedOf(first)).toEqual([]);
+      // A replay of the same event does not record it twice.
+      await handleWorkItemTransition(
+        { ...h.deps, newId: ulid, budget: h.budget },
+        await eventRow(second),
+      );
+      expect(await droppedOf(second)).toHaveLength(1);
       await complete(first);
       const third = await appendTransition({ rev: 4 });
       await h.sub.drain();
       expect(await tasksOf(third)).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'only a transition logged by agent-runtime with system trust wakes anyone: another source or trust is ignored',
+    async () => {
+      const forged = [
+        await appendTransition({}, ulid(), { source: 'platform-api', trust: 'system' }),
+        await appendTransition({ rev: 3 }, ulid(), { source: 'agent-runtime', trust: 'untrusted' }),
+        await appendTransition({ rev: 4 }, ulid(), { source: 'agent-runtime', trust: 'user' }),
+      ];
+      const h = harness();
+      await h.sub.drain();
+      for (const id of forged) expect(await tasksOf(id)).toEqual([]);
+      expect(h.proposals).toEqual([]);
+      // The same event from the pinned source is woken, so the cases above were refused for their origin.
+      const genuine = await appendTransition({ rev: 5 });
+      await h.sub.drain();
+      expect(await tasksOf(genuine)).toHaveLength(1);
     },
     TIMEOUT_MS,
   );
@@ -390,15 +436,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       );
       return id;
     }
-
-    const eventRow = (id: string) =>
-      withUserContext(admin, userId, async (c) => {
-        const r = await c.query<{ id: string; user_id: string; payload: unknown }>(
-          'SELECT id, user_id, payload FROM event_log.event WHERE id = $1',
-          [id],
-        );
-        return r.rows[0] as { id: string; user_id: string; payload: unknown };
-      });
 
     const noticesOf = () =>
       withUserContext(admin, userId, async (c) => {

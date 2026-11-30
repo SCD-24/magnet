@@ -34,7 +34,16 @@ export function noActiveVersionNoteText(sender: string, recipient: string): stri
   return `${sender}'s change to a work item did not wake ${recipient}: ${recipient} has no active version. Fix the agent, then ask the owner to re-run the transition.`;
 }
 
-/** The reasons whose note names the sender and the recipient: the Guard's, and a recipient with no active version. */
+/**
+ * Copy of the note for a work-item wake skipped because the recipient still has an unfinished wake
+ * for the item. That earlier task was shown the item at its own wake, so it does not see this
+ * change: the note says so and what to do, instead of implying nothing was lost.
+ */
+export function wakeCoalescedNoteText(sender: string, recipient: string): string {
+  return `${sender}'s change to a work item did not wake ${recipient}: ${recipient} is still working on an earlier wake for it and was not shown this change. Ask ${recipient} to read the item again, or ask the owner to re-run the transition once it has finished.`;
+}
+
+/** The reasons whose note names the sender and the recipient: the Guard's, no active version, and a coalesced wake. */
 export function namesBothAgents(reason: string | undefined): boolean {
-  return isGuardReason(reason) || reason === 'no_active_version';
+  return isGuardReason(reason) || reason === 'no_active_version' || reason === 'wake_coalesced';
 }
