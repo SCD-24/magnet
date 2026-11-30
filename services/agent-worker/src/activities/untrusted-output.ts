@@ -1,7 +1,7 @@
 /** Untrusted tool output: the model-facing wrapper and the mapping of fresh VM and attachment results. */
 import { escapeMarkup, MAX_TOOL_RESULT_CHARS } from '@magnet/runtime-contracts';
 import type { PendingToolUse } from '@magnet/runtime-contracts';
-import { formatComputerResult, isFilesTool } from '../computer/client.js';
+import { formatComputerResult, isComputerTool, isFilesTool } from '../computer/client.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import type { ToolResultBlock } from './tools.js';
 
@@ -236,13 +236,28 @@ function isErrorBody(action: string, bytes: Uint8Array): boolean {
 }
 
 /**
+ * True when a computer list_wakes result lists the wakes of another agent. The Computer Runtime
+ * adds a top-level `agent_id` to that list only (an own list has none), and the notes in it were
+ * written by that agent, perhaps from web text. Read from the result, not from the model's input,
+ * so it is what the runtime answered.
+ */
+function listsOtherAgentWakes(
+  tool: { toolRef: string; action: string },
+  bytes: Uint8Array,
+): boolean {
+  if (!isComputerTool(tool.toolRef) || tool.action !== 'list_wakes') return false;
+  return typeof jsonObject(bytes)?.['agent_id'] === 'string';
+}
+
+/**
  * Taint a settled files@1 result that read the shared root. The shared root holds web text other
  * agents saved, so a successful read, list, grep, glob or edit of a path or prefix starting with '/' carries the web
  * taint, as does one of a '~/' path in the computer home (an edit only when it errors with file lines).
  * An {error} body is not content, except an edit's `edit_not_found` and `edit_ambiguous`,
  * which show lines of the file. A computer result that reaches here has an empty content
  * type: it comes from the VM all the same, so it carries the taint when the Guard's gate is in
- * enforce only.
+ * enforce only. A list of another agent's wakes carries it in every gate mode: its notes are
+ * another agent's text.
  * Every other call keeps its result unchanged.
  * @param settled - the settled outcome of the call.
  * @param a - the allowed call: its tool and its model input.
@@ -258,6 +273,9 @@ export async function taintFiles(
 ): Promise<Settled> {
   if (!('result' in settled)) return settled;
   const fromVm = !isFilesTool(a.tool.toolRef) && !settled.result.isError;
+  if (fromVm && listsOtherAgentWakes(a.tool, bytes)) {
+    return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
+  }
   if (fromVm && (await gate.gateEnforced())) {
     return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
   }
