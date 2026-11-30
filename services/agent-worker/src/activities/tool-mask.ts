@@ -47,7 +47,7 @@ const OPAQUE_TOKEN = String.raw`(?<![A-Za-z0-9])(?=(?:gh[opusr]_|github_pat_)\w|
  * (`-aVALUE`). The match ends where the value starts, and the rest of the command is masked with
  * it.
  */
-const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p)\s+|redis-cli[^;|&\n]{0,256}?\s--pass(?:=|\s+)|(?:redis-cli[^;|&\n]{0,256}?\s-a|openssl\s+(?:enc|aes|aria|bf|camellia|cast|chacha|des|idea|rc|seed|sm4)[^;|&\n]{0,256}?\s-[kK])(?:\s+|(?=[^\s;|&<>)])))`;
+const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p)\s+|redis-cli[^;|&\n]{0,256}?\s(?:--pass(?:=|\s+)|-a(?:\s+|(?=[^\s;|&<>)])))|openssl\s+(?:enc|aes|aria|bf|camellia|cast|chacha|des|idea|rc|seed|sm4)[^;|&\n]{0,256}?\s-[kK](?:\s+|(?=[^\s;|&<>)])))`;
 /** A quoted key naming a secret in a JSON or dictionary body, up to its colon. */
 const SECRET_BODY_KEY = String.raw`\\?["'][\w-]{0,64}?(?:password|passwd|secret|token|api[-_]?key|access[-_]?key)\\?["']\s*:`;
 /** A curl cookie flag whose value is a `name=value` pair, up to the value. */

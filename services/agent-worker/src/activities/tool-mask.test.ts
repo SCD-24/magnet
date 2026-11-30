@@ -135,6 +135,8 @@ describe('maskSecrets', () => {
     [`openssl enc -k${S} -in f`, 'openssl enc -k***'],
     [`redis-cli --pass ${S} ping`, 'redis-cli --pass ***'],
     [`redis-cli -h h --pass=${S} ping`, 'redis-cli -h h --pass=***'],
+    [`redis-cli -a ${S} --pass x`, 'redis-cli -a ***'],
+    [`redis-cli --pass ${S} -a x`, 'redis-cli --pass ***'],
     [`openssl aes-256-cbc -k ${S} -in f`, 'openssl aes-256-cbc -k ***'],
     [`openssl enc -aes-256-cbc -K ${S} -iv 00 -in f`, 'openssl enc -aes-256-cbc -K ***'],
     [`openssl enc -K${S} -in f`, 'openssl enc -K***'],
