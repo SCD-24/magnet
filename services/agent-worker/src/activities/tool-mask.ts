@@ -38,7 +38,19 @@ const USER = String.raw`(?<![\w-])(?:-u\s*|--(?:proxy-)?user(?:=|\s+))(?=["']?[^
 /** `NAME=value` or `NAME[0]=value` where NAME names a secret. */
 const ASSIGNMENT = String.raw`(?<!\w|--)(?=\w{0,128}?(?:TOKEN|KEY|SECRET|PASS|AUTH))\w+(?:\[[^\]\s]{0,64}\])?\+?=`;
 /** Well-known opaque tokens, recognised by prefix at the start of a word. */
-const OPAQUE_TOKEN = String.raw`(?<![A-Za-z0-9])(?=(?:gh[opusr]_|github_pat_)\w|sk-[\w-]{8}|xox[abposr]-[A-Za-z0-9-]|AKIA[0-9A-Z]{12}|eyJ[\w-]{6})`;
+const OPAQUE_TOKEN = String.raw`(?<![A-Za-z0-9])(?=(?:gh[opusr]_|github_pat_)\w|sk-[\w-]{8}|xox[abposr]-[A-Za-z0-9-]|AKIA[0-9A-Z]{12}|eyJ[\w-]{6}|[sr]k_live_[A-Za-z0-9]{8}|glpat-[\w-]{16}|hf_[A-Za-z0-9]{30}|npm_[A-Za-z0-9]{30}|hvs\.[\w-]{20}|xapp-[\w-]{8})`;
+/**
+ * A short flag that carries a secret as its next word, for the commands that use it so: sshpass
+ * -p, docker login -p, redis-cli -a, openssl enc -k. Other commands use these flags for ports
+ * and the like, so each flag is tied to its command.
+ */
+const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p|redis-cli[^;|&\n]{0,256}?\s-a|openssl\s+enc[^;|&\n]{0,256}?\s-k)\s+`;
+/** A quoted key naming a secret in a JSON or dictionary body, up to its colon. */
+const SECRET_BODY_KEY = String.raw`\\?["'][\w-]{0,64}?(?:password|passwd|secret|token|api[-_]?key|access[-_]?key)\\?["']\s*:`;
+/** A curl cookie flag whose value is a `name=value` pair, up to the value. */
+const COOKIE_FLAG = String.raw`(?<![\w-])(?:-[A-Za-z]{0,8}b|--cookie)(?:=|\s+)(?=["']?[^\s"']*=)`;
+/** An HTTPie-style secret header item, `X-Api-Key:value`, up to its colon. */
+const BARE_HEADER = String.raw`(?<![\w-])X-[\w-]{0,64}?(?:key|token|secret|auth)[\w-]{0,32}:`;
 
 /** Rules whose match ends where a secret starts. */
 const SECRET_STARTS: readonly RegExp[] = [
@@ -51,6 +63,10 @@ const SECRET_STARTS: readonly RegExp[] = [
   new RegExp(USER),
   new RegExp(ASSIGNMENT, 'i'),
   new RegExp(OPAQUE_TOKEN),
+  new RegExp(COMMAND_SECRET_FLAG),
+  new RegExp(SECRET_BODY_KEY, 'i'),
+  new RegExp(COOKIE_FLAG),
+  new RegExp(BARE_HEADER, 'i'),
 ];
 
 /** Index where the first secret of a text starts, or -1 when it has none. */
