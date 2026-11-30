@@ -152,6 +152,28 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return r.rows.map((row) => row.payload);
     });
 
+  /** The facts on the item, as the item's reader sees them. */
+  const factsOf = (): Promise<
+    { claim: string; source: string; observer_agent_id: string; tainted: boolean }[]
+  > =>
+    withUserContext(admin, userId, async (c) => {
+      const r = await c.query(
+        `SELECT claim, source, observer_agent_id, tainted FROM runtime.work_item_fact
+          WHERE item_id = $1 ORDER BY claim`,
+        [itemId],
+      );
+      return r.rows;
+    });
+
+  const itemVersion = (): Promise<{ rev: number; updated_at: Date; tainted: boolean }> =>
+    withUserContext(admin, userId, async (c) => {
+      const r = await c.query(
+        'SELECT rev, updated_at, tainted FROM runtime.work_item WHERE id = $1',
+        [itemId],
+      );
+      return r.rows[0];
+    });
+
   function harness(
     over: {
       guard?: GuardClient;
@@ -457,6 +479,140 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const third = await appendTransition({ rev: 4 });
       await h.sub.drain();
       expect(await tasksOf(third)).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a missed wake leaves a runtime fact on the item with a fixed text, once, and moves nothing',
+    async () => {
+      const first = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      const before = await itemVersion();
+      const second = await appendTransition({ rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toEqual([]);
+      expect(await factsOf()).toEqual([
+        {
+          claim: 'runtime: not woken for rev 3: it already has an open wake for this item',
+          source: 'runtime',
+          observer_agent_id: bob,
+          tainted: false,
+        },
+      ]);
+      // A fact moves nothing: same rev, same updated_at, still untainted.
+      expect(await itemVersion()).toEqual(before);
+      // A replay of the event adds no second fact.
+      await handleWorkItemTransition(
+        { ...h.deps, newId: ulid, budget: h.budget },
+        await eventRow(second),
+      );
+      expect(await factsOf()).toHaveLength(1);
+      // The first, woken, transition left none.
+      expect(await droppedOf(first)).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a held (Guard ASK) wake leaves a runtime fact whose text carries no item text',
+    async () => {
+      const asked = await appendTransition({ taint: ['web'] });
+      const guard: GuardClient = {
+        proposeAction: () => Promise.resolve(outcome(Outcome.ASK, ulid())),
+      };
+      await harness({ guard }).sub.drain();
+      expect(await tasksOf(asked)).toEqual([]);
+      const claims = (await factsOf()).map((f) => f.claim);
+      expect(claims).toEqual([
+        "runtime: not woken for rev 2: the wake is held for the owner's approval",
+      ]);
+      expect(claims.join(' ')).not.toContain(SECRET_TITLE);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a budget refusal leaves its own runtime fact for the revision',
+    async () => {
+      await appendTransition({ rev: 4 });
+      await harness({ budget: () => 'dropped' }).sub.drain();
+      expect((await factsOf()).map((f) => f.claim)).toEqual([
+        'runtime: not woken for rev 4: the wake limit for this item or agent is reached',
+      ]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'work_item_runtime_fact refuses an unknown code, ignores another tenant, a missing item and an agent that is no party, and is closed to the worker',
+    async () => {
+      const call = (item: string, code: string, rev = 2) =>
+        withUserContext(runtime, userId, (c) =>
+          c.query('SELECT runtime.work_item_runtime_fact($1, $2, $3, $4) AS ok', [
+            item,
+            bob,
+            code,
+            rev,
+          ]),
+        );
+      await expect(call(itemId, 'free text')).rejects.toThrow('work_item_invalid');
+      await expect(call(itemId, 'wake_coalesced', 0)).rejects.toThrow('work_item_invalid');
+      expect((await call(ulid(), 'wake_coalesced')).rows).toEqual([{ ok: false }]);
+      const stranger = ulid();
+      await withUserContext(admin, stranger, (c) =>
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          stranger,
+          'wis-' + stranger,
+        ]),
+      );
+      const outside = await withUserContext(runtime, stranger, (c) =>
+        c.query('SELECT runtime.work_item_runtime_fact($1, $2, $3, $4) AS ok', [
+          itemId,
+          bob,
+          'wake_coalesced',
+          2,
+        ]),
+      );
+      expect(outside.rows).toEqual([{ ok: false }]);
+      expect(await factsOf()).toEqual([]);
+      // An agent that is no party to the item (a live agent of the user with no part in it) is refused.
+      const outsider = ulid();
+      await withUserContext(admin, userId, (c) =>
+        c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
+          outsider,
+          userId,
+        ]),
+      );
+      const notParty = await withUserContext(runtime, userId, (c) =>
+        c.query('SELECT runtime.work_item_runtime_fact($1, $2, $3, $4) AS ok', [
+          itemId,
+          outsider,
+          'wake_coalesced',
+          2,
+        ]),
+      );
+      expect(notParty.rows).toEqual([{ ok: false }]);
+      expect(await factsOf()).toEqual([]);
+      expect((await call(itemId, 'wake_coalesced')).rows).toEqual([{ ok: true }]);
+      expect((await call(itemId, 'wake_coalesced')).rows).toEqual([{ ok: false }]);
+      const worker = new pg.Pool({ connectionString: DATABASE_URL });
+      worker.on('connect', (c) => void c.query('SET ROLE agent_worker_work_item'));
+      try {
+        await expect(
+          withUserContext(worker, userId, (c) =>
+            c.query('SELECT runtime.work_item_runtime_fact($1, $2, $3, $4)', [
+              itemId,
+              bob,
+              'wake_coalesced',
+              3,
+            ]),
+          ),
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        await worker.end();
+      }
     },
     TIMEOUT_MS,
   );

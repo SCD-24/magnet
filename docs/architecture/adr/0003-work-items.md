@@ -100,7 +100,7 @@ The notice says that approving the Guard's approval does not wake the agent. `se
 ### Rollout
 
 - The tool ships to every catalogue (a global catalogue row, in `FIRST_PARTY_TOOL_IDS`) but was granted only to the owner's four dev agents during the dev-team trial.
-- **Default-on (WP6).** PR1: `work_item` is a new-agent default with all seven actions (it leaves `SETUP_ONLY_TOOL_IDS`), is not part of a sub-agent's default grants (deleting a sub-agent purges its items), and `WORK_ITEM_WAKES_ENABLED` defaults to on in code (`false` or `0` turns it off; any other value is off with a warning). PR2: a migration with a backfill gives every existing agent the tool. Channel integration is deferred to WP6b.
+- **Default-on (WP6).** PR1: `work_item` is a new-agent default with all seven actions (it leaves `SETUP_ONLY_TOOL_IDS`), is not part of a sub-agent's default grants (deleting a sub-agent purges its items), and `WORK_ITEM_WAKES_ENABLED` defaults to on in code (`false` or `0` turns it off; any other value is off with a warning). PR2: a migration with a backfill gives every existing agent the tool. Channel integration is deferred to WP6b. PR5: a wake that does not run (coalesced, held, denied, Guard unavailable, no active version, wake limit; opted out once PR3 lands) leaves a fact with source `runtime` on the item through `runtime.work_item_runtime_fact` (0286), with a fixed text per code and no agent text.
 
 ## Deferred, not lost
 

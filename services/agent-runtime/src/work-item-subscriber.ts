@@ -24,6 +24,7 @@ import { UNFINISHED_LIST } from './thread-turn.js';
 import { MissingActiveVersionError } from './routing-version.js';
 import { ownerRoom } from './work-item-notice.js';
 import { recipientOptedOut } from './work-item-opt-out.js';
+import { recordRuntimeFact } from './work-item-runtime-fact.js';
 import {
   frameWorkItem,
   workItemAgentIds,
@@ -229,6 +230,7 @@ async function holdWake(
     workItemId: payload.itemId,
   };
   await recordWakeHeld(deps, dropped);
+  await recordRuntimeFact(deps, w, verdict.reason);
 }
 
 /**
@@ -331,15 +333,13 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
   if (await alreadyWoken(deps, w.row, w.recipientAgentId)) return;
   const snapshot = await snapshotOf(deps, w);
   if (snapshot === undefined) return skip(deps, 'work_item_wake.no_snapshot', w.row);
-  // First, so no budget or Guard call is spent on an agent that is not woken; the state is kept.
+  // First, so no budget or Guard call is spent on an agent that is not woken.
   const optedOut = await recipientOptedOut(deps, w.row.user_id, w.recipientAgentId);
   if (optedOut) return holdWake(deps, w, { reason: 'recipient_opted_out' });
-  // The open task was shown the item at its own wake (the snapshot is in its prompt, also while it
-  // is still queued) and never sees this change, so the skipped wake is recorded, not only logged:
-  // the chat note tells the user, and a task stuck in awaiting_approval cannot hide the loss.
+  // The open task never sees this change: record the skipped wake (note, event, fact), not only log it.
   if (await hasOpenWake(deps, w)) return holdWake(deps, w, { reason: 'wake_coalesced' });
   if (await heldByPause(deps, w)) return;
-  if (!(await budgetAllows(deps, w, snapshot))) return;
+  if (!(await budgetAllows(deps, w, snapshot))) return recordRuntimeFact(deps, w, 'wake_limit');
   try {
     await wakeOne(deps, w, snapshot);
   } catch (error) {
