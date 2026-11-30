@@ -98,6 +98,13 @@ describe.skipIf(!dbUrl)('work_item_purge_users (0285, integration)', () => {
       ).toEqual([{ v: '' }]);
       await asRole(c, 'runtime_owner', A);
       expect((await c.query(own, [[open, old]])).rows).toEqual([]);
+      // A value the caller had set is put back as it was, not cleared (and not left on).
+      await c.query("SELECT set_config('runtime.work_item_sweep', 'caller', true)");
+      await c.query("SELECT user_id FROM runtime.work_item_purge_users('30 days', 500, NULL)");
+      expect(
+        (await c.query("SELECT current_setting('runtime.work_item_sweep', true) AS v")).rows,
+      ).toEqual([{ v: 'caller' }]);
+      await c.query("SELECT set_config('runtime.work_item_sweep', '', true)");
       const policies = await c.query(
         `SELECT cmd, roles::text[] AS roles FROM pg_policies
           WHERE schemaname = 'runtime' AND tablename = 'work_item' AND policyname = 'done_sweep_read'`,

@@ -97,6 +97,13 @@ describe('migration SQL (static)', () => {
     expect(all).toContain('REVOKE UPDATE, DELETE, TRUNCATE ON event_log.event FROM PUBLIC');
   });
 
+  it('sets no custom parameter in a function SET clause', () => {
+    // A function-level `SET some.name = ...` needs superuser or GRANT SET ON PARAMETER at CREATE
+    // time; the migrator is a plain role, so 0285 failed with "permission denied to set
+    // parameter". Use set_config(name, value, true) in the body instead.
+    expect(all).not.toMatch(/^\s*SET [a-z_]+\.[a-z_]+\s*(=|TO)/m);
+  });
+
   it('has no passwords or login roles', () => {
     expect(all).not.toMatch(/PASSWORD/i);
     expect(all.replace(/NOLOGIN/g, '')).not.toMatch(/\bLOGIN\b/i);
