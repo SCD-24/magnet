@@ -120,7 +120,12 @@
       "riskClass": "write-irreversible",
       "description": "Merges an open pull request into its base branch. The merge changes the target branch.",
       "devRole": "merge_pr",
-      "devArgs": { "owner": "owner", "repo": "repo", "number": "pullNumber" },
+      "devArgs": {
+        "owner": "owner",
+        "repo": "repo",
+        "number": "pullNumber",
+        "head_sha": "expectedHeadSha"
+      },
       "headProbe": {
         "tool": "get_pull_request",
         "args": { "owner": "$owner", "repo": "$repo", "pullNumber": "$number" },

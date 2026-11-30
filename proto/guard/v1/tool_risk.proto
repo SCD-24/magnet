@@ -78,7 +78,8 @@ message ToolRiskInfo {
   string credential_handle = 10;
   // Role of the tool in shipping code: 'open_pr' or 'merge_pr'; empty for any other tool.
   string dev_role = 11;
-  // Maps the keys owner, repo, head, base, number to the tool's argument names.
+  // Maps the keys owner, repo, head, base, number and (optional, merge only) head_sha to the
+  // tool's argument names.
   map<string, string> dev_args = 12;
   // Web host of the code host the tool's connection serves; empty when dev_role is empty.
   string code_web_host = 13;

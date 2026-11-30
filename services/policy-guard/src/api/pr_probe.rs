@@ -35,13 +35,34 @@ pub const REASON_GATE_PROBE_FAILED: &str = "gate_probe_failed";
 pub const REASON_GATE_BASE_MISMATCH: &str = "gate_base_mismatch";
 /// Reason: the base branch moved since the gate was computed.
 pub const REASON_GATE_BASE_STALE: &str = "gate_base_stale";
+/// Registry `dev_args` key of the merge tool's optional argument naming the head it may merge.
+const HEAD_SHA_KEY: &str = "head_sha";
 /// Method of every probe: an MCP `tools/call` POST.
 const METHOD: &str = "POST";
 
+/// The head commit a merge's probe verified, and the argument that makes the code host refuse the
+/// merge if its head is another commit by then (the registry's `head_sha`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct HeadPin {
+    /// Name of the merge tool's argument.
+    pub arg: String,
+    /// The verified head commit.
+    pub sha: String,
+}
+
+/// What `pr_head_stop` decided.
+pub(super) enum HeadCheck {
+    /// The call is stopped; this is its recorded outcome.
+    Stop(ActionOutcome),
+    /// The call may leave, with the verified head to send along when the catalogue names the
+    /// argument for it.
+    Go(Option<HeadPin>),
+}
+
 /// What the check decided.
 enum Verdict {
-    /// The call may leave.
-    Go,
+    /// The call may leave; `Some` for a merge whose verified head is sent along.
+    Go(Option<HeadPin>),
     /// The call is blocked for this reason.
     Block(&'static str),
     /// The call allowed by `auto` asks instead.
@@ -76,6 +97,25 @@ fn call_values(dev: &DevInfo, args: &Value) -> HashMap<&'static str, Value> {
         .collect()
 }
 
+/// The head to send along with a merge verified at `head`: `None` when the catalogue names no
+/// argument for it (nothing is injected). An argument the agent already sent must be the verified
+/// head as a string: anything else is the agent merging another commit than the one checked, a
+/// BLOCK, never overwritten silently.
+fn head_pin(dev: &DevInfo, args: &Value, head: &str) -> Result<Option<HeadPin>, &'static str> {
+    let Some(arg) = dev.dev_args.get(HEAD_SHA_KEY) else {
+        return Ok(None);
+    };
+    match args.get(arg.as_str()) {
+        None => {}
+        Some(sent) if sent.as_str() == Some(head) => {}
+        Some(_) => return Err(pr::REASON_PR_EXPECTED_HEAD_MISMATCH),
+    }
+    Ok(Some(HeadPin {
+        arg: arg.clone(),
+        sha: head.to_string(),
+    }))
+}
+
 /// What a merge call is linked to: the pinned refs of the user's work items on the pull request,
 /// or that the call does not name its pull request in a form the Guard reads (no lookup is made).
 enum Linked {
@@ -94,23 +134,20 @@ impl Call<'_> {
     /// Runs the last check on a dispatched ALLOW of a pull-request call. A BLOCK is recorded at
     /// the hard-rules stage, an `auto` ALLOW the head does not confirm is recorded as the
     /// stage's ASK; either is returned instead of the ALLOW and the real call never leaves.
-    pub(super) async fn pr_head_stop(
-        &self,
-        ev: &Evaluated,
-    ) -> Result<Option<ActionOutcome>, Status> {
+    pub(super) async fn pr_head_stop(&self, ev: &Evaluated) -> Result<HeadCheck, Status> {
         let Some(mark) = ev
             .pr
             .as_ref()
             .filter(|_| ev.decision.outcome == Outcome::Allow)
         else {
-            return Ok(None);
+            return Ok(HeadCheck::Go(None));
         };
         let verdict = match mark.role {
             PrRole::OpenPr => self.open_check(mark).await,
             PrRole::MergePr => self.merge_check(mark).await?,
         };
         let decision = match verdict {
-            Verdict::Go => return Ok(None),
+            Verdict::Go(pin) => return Ok(HeadCheck::Go(pin)),
             Verdict::Block(reason) => Decision::block(STAGE_HARD, reason),
             Verdict::Ask => Decision::ask(pr::STAGE_PR, pr::REASON_PR_APPROVAL),
         };
@@ -123,11 +160,11 @@ impl Call<'_> {
             judge_reason: None,
         };
         if stopped.decision.outcome == Outcome::Ask {
-            return self.record_ask(&stopped).await.map(Some);
+            return self.record_ask(&stopped).await.map(HeadCheck::Stop);
         }
         let out = self.record_block(&stopped.decision).await?;
         self.note_pr_block(&stopped).await;
-        Ok(Some(out))
+        Ok(HeadCheck::Stop(out))
     }
 
     /// The head probe of a merge recorded as an ASK, for a user with any gated agent: the
@@ -149,7 +186,7 @@ impl Call<'_> {
     async fn open_check(&self, mark: &PrMark) -> Verdict {
         let facts = &mark.facts;
         if !facts.required && !mark.auto_allowed {
-            return Verdict::Go;
+            return Verdict::Go(None);
         }
         let values = call_values(&mark.dev, &self.args);
         let head = self.run_probe(mark.dev.head_probe.as_ref(), &values).await;
@@ -158,7 +195,7 @@ impl Call<'_> {
             .as_ref()
             .is_ok_and(|p| gate_commit == Some(p.sha.as_str()));
         match (facts.required, head.is_ok(), equal) {
-            (false, _, true) => return Verdict::Go,
+            (false, _, true) => return Verdict::Go(None),
             (false, _, false) => return Verdict::Ask,
             (true, false, _) => return Verdict::Block(REASON_GATE_PROBE_FAILED),
             (true, true, false) => return Verdict::Block(REASON_GATE_HEAD_MISMATCH),
@@ -206,7 +243,8 @@ impl Call<'_> {
             return Ok(Verdict::Block(pr::REASON_PR_ARGS_UNREADABLE));
         };
         if !any && pinned.is_empty() {
-            return Ok(Verdict::Go);
+            // Nothing the Guard verifies: sent exactly as the agent proposed it, with no probe.
+            return Ok(Verdict::Go(None));
         }
         let values = call_values(&mark.dev, &self.args);
         let probed = self.run_probe(mark.dev.head_probe.as_ref(), &values).await;
@@ -216,8 +254,13 @@ impl Call<'_> {
         if pinned.iter().any(|r| *r != head.sha) {
             return Ok(Verdict::Block(pr::REASON_WORK_ITEM_REF_MISMATCH));
         }
+        // The merge goes out as the agent wrote it, or the code host is told which head it may merge.
+        let pin = match head_pin(&mark.dev, &self.args, &head.sha) {
+            Ok(pin) => pin,
+            Err(reason) => return Ok(Verdict::Block(reason)),
+        };
         if !any {
-            return Ok(Verdict::Go);
+            return Ok(Verdict::Go(pin));
         }
         let stored = self.d.store.approval_pr(user, &self.req.request_id).await;
         let stored = stored
@@ -245,9 +288,13 @@ impl Call<'_> {
         } else {
             false
         };
-        Ok(self
+        let gate = self
             .merge_gate(&mark.dev, &facts, (&head, pushed), values)
-            .await)
+            .await;
+        Ok(match gate {
+            Verdict::Go(_) => Verdict::Go(pin),
+            other => other,
+        })
     }
 
     /// The gate of a merged branch, with the probed head and whether that head was seen pushed to
@@ -260,7 +307,7 @@ impl Call<'_> {
         values: HashMap<&'static str, Value>,
     ) -> Verdict {
         let reason = if !facts.required {
-            return Verdict::Go;
+            return Verdict::Go(None);
         } else if facts.plan_id.is_none() {
             pr::REASON_GATE_NO_PLAN
         } else if !facts.passed() {
@@ -294,7 +341,7 @@ impl Call<'_> {
         values.insert("$base", Value::String(base.to_string()));
         match self.run_probe(dev.base_probe.as_ref(), &values).await {
             Err(ProbeError) => Verdict::Block(REASON_GATE_PROBE_FAILED),
-            Ok(p) if facts.gate_remote_base.as_deref() == Some(p.sha.as_str()) => Verdict::Go,
+            Ok(p) if facts.gate_remote_base.as_deref() == Some(p.sha.as_str()) => Verdict::Go(None),
             Ok(_) => Verdict::Block(REASON_GATE_BASE_STALE),
         }
     }

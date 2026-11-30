@@ -584,3 +584,196 @@ async fn a_gated_merge_with_a_matching_linked_item_is_decided_by_the_gate_as_bef
     );
     f.seed.cleanup_dev().await;
 }
+
+// ---- the verified head is sent as the merge's expected head ----
+
+const HEAD_ARG: &str = "expectedHeadSha";
+
+/// A merge by the gated user, approved at `COMMIT_A`, on a catalogue that names `HEAD_ARG`.
+async fn gated_merge(f: &Fixture, rec: &RecordingExec, req: &ActionRequest) -> ActionOutcome {
+    gated_plan(f).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    rec.commit(BASE_PROBE, BASE_1);
+    approved(f, req).await
+}
+
+/// The last request the executor got, which is the merge.
+fn merge_sent(rec: &RecordingExec) -> guard_proto::guard::v1::ExecuteRequest {
+    let sent = rec.sent.lock().unwrap().clone();
+    let last = sent.last().unwrap().clone();
+    assert_eq!(envelope(&last)["params"]["name"], MERGE_TOOL);
+    last
+}
+
+fn claims_of(token: &str) -> exec_token::Claims {
+    let key = exec_token::SigningKey::from_secret_bytes("test", &[5u8; 32]).unwrap();
+    let mut keys = exec_token::KeySet::new();
+    assert!(keys.insert("test", &key.public_key_bytes(), 0, 4_000_000_000));
+    exec_token::verify(token, &keys, policy_guard::token::unix_now()).unwrap()
+}
+
+fn sent_arguments(sent: &guard_proto::guard::v1::ExecuteRequest) -> serde_json::Value {
+    envelope(sent)["params"]["arguments"].clone()
+}
+
+#[tokio::test]
+async fn a_gated_merge_sends_the_probed_head_as_the_expected_head_under_the_bodys_own_hash() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    let req = merge_call(&f);
+    let out = gated_merge(&f, &rec, &req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    let sent = merge_sent(&rec);
+    assert_eq!(
+        sent_arguments(&sent),
+        json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
+    );
+    // The token binds the body that was sent; the action hash is the agent's call as proposed.
+    let claims = claims_of(&sent.execution_token);
+    assert_eq!(
+        claims.bh.as_deref(),
+        Some(exec_token::body_hash(&sent.request_body).as_str())
+    );
+    assert_eq!(sent.arguments, req.arguments);
+    // The note of the outcome says which head was sent; the agent's arguments are not rewritten.
+    let notes = f.seed.task_events("tool.outcome").await;
+    let note = notes.last().unwrap();
+    assert_eq!(note["expectedHeadSha"], COMMIT_A);
+    assert_eq!(
+        note["callShape"]["names"],
+        json!(["number", "owner", "repo"])
+    );
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn the_expected_head_leaves_the_action_hash_and_the_agents_arguments_as_they_were() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    let mut seen = Vec::new();
+    for arg in [None, Some(HEAD_ARG)] {
+        f.h.risk.dev_roles.set_head_sha_arg(arg);
+        let out = merged(&f).await;
+        assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+        seen.push(merge_sent(&rec));
+    }
+    let (plain, pinned) = (&seen[0], &seen[1]);
+    assert_eq!(
+        sent_arguments(plain),
+        json!({"number": 7, "owner": OWNER, "repo": REPO})
+    );
+    assert_eq!(
+        sent_arguments(pinned),
+        json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
+    );
+    let (a, b) = (
+        claims_of(&plain.execution_token),
+        claims_of(&pinned.execution_token),
+    );
+    assert_eq!(a.ah, b.ah);
+    assert_ne!(a.bh, b.bh);
+    assert_eq!(plain.arguments, pinned.arguments);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_merge_linked_to_a_pinned_item_sends_the_probed_head_for_a_user_with_no_gate() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    let out = merged(&f).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(rec.names(), [PULL_PROBE, MERGE_TOOL]);
+    assert_eq!(sent_arguments(&merge_sent(&rec))[HEAD_ARG], json!(COMMIT_A));
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_merge_with_no_gate_and_no_pinned_item_is_sent_exactly_as_proposed() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    // A linked item with no pinned ref does not make the Guard verify anything either.
+    f.seed.add_linked_item(&item(&f, None)).await;
+    let req = merge_call(&f);
+    let out = approved(&f, &req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(rec.names(), [MERGE_TOOL]);
+    let sent = merge_sent(&rec);
+    assert_eq!(
+        sent_arguments(&sent),
+        json!({"number": 7, "owner": OWNER, "repo": REPO})
+    );
+    let notes = f.seed.task_events("tool.outcome").await;
+    assert!(notes.last().unwrap().get("expectedHeadSha").is_none());
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn an_expected_head_the_agent_sent_equal_to_the_probed_head_is_left_alone() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    let mut req = merge_call(&f);
+    req.arguments = json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
+        .to_string()
+        .into_bytes();
+    let out = gated_merge(&f, &rec, &req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    let sent = merge_sent(&rec);
+    assert_eq!(
+        sent_arguments(&sent),
+        json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
+    );
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn another_expected_head_than_the_probed_one_is_blocked_and_nothing_is_sent() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    for sent_head in [json!(COMMIT_B), json!(""), json!(7), json!(null)] {
+        let mut req = merge_call(&f);
+        req.arguments =
+            json!({"expectedHeadSha": sent_head, "number": 7, "owner": OWNER, "repo": REPO})
+                .to_string()
+                .into_bytes();
+        rec.sent.lock().unwrap().clear();
+        assert_block(&approved(&f, &req).await, "pr_expected_head_mismatch");
+        assert_eq!(rec.names(), [PULL_PROBE], "{sent_head}");
+    }
+    assert_eq!(f.seed.count_rows("policy.execution_token").await, 0);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_catalogue_without_the_head_entry_injects_nothing_and_blocks_nothing() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    let out = merged(&f).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(
+        sent_arguments(&merge_sent(&rec)),
+        json!({"number": 7, "owner": OWNER, "repo": REPO})
+    );
+    let notes = f.seed.task_events("tool.outcome").await;
+    assert!(notes.last().unwrap().get("expectedHeadSha").is_none());
+    f.seed.cleanup_dev().await;
+}

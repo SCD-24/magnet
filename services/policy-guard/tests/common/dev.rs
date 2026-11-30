@@ -29,18 +29,27 @@ pub const COMMIT_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 /// Registry roles reported for `mcp_` tools, by tool id: `(dev_role, code_web_host)`.
 #[derive(Default)]
-pub struct DevRoles(Mutex<HashMap<String, (String, String)>>);
+pub struct DevRoles {
+    roles: Mutex<HashMap<String, (String, String)>>,
+    head_sha_arg: Mutex<Option<String>>,
+}
 
 impl DevRoles {
     /// Gives `tool_id` the registry role `role`, with the usual argument names.
     pub fn set(&self, tool_id: &str, role: &str) {
         let entry = (role.to_string(), CODE_HOST.to_string());
-        self.0.lock().unwrap().insert(tool_id.into(), entry);
+        self.roles.lock().unwrap().insert(tool_id.into(), entry);
+    }
+
+    /// Names the merge tools' argument for the head they may merge (the catalogue's `head_sha`
+    /// entry); `None` leaves the entry out, as a catalogue without it does.
+    pub fn set_head_sha_arg(&self, name: Option<&str>) {
+        *self.head_sha_arg.lock().unwrap() = name.map(str::to_string);
     }
 
     /// `info` with the role of its tool, when it has one.
     pub fn apply(&self, mut info: ToolRiskInfo) -> ToolRiskInfo {
-        if let Some((role, host)) = self.0.lock().unwrap().get(&info.tool_id) {
+        if let Some((role, host)) = self.roles.lock().unwrap().get(&info.tool_id) {
             info.dev_role.clone_from(role);
             info.code_web_host.clone_from(host);
             let names = [("owner", "owner"), ("repo", "repo"), ("head", "head")];
@@ -49,6 +58,10 @@ impl DevRoles {
                 .chain([("base", "base"), ("number", "number")])
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
+            let pinned_arg = self.head_sha_arg.lock().unwrap().clone();
+            if let Some(name) = pinned_arg.filter(|_| role == "merge_pr") {
+                info.dev_args.insert("head_sha".into(), name);
+            }
             info.head_probe = Some(if role == "merge_pr" {
                 probe(
                     PULL_PROBE,

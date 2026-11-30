@@ -12,6 +12,7 @@ use super::convert::{
     INVALID_TOOL_ARGUMENTS,
 };
 use super::decide::Evaluated;
+use super::pr_probe::{HeadCheck, HeadPin};
 use super::propose::Call;
 use crate::clients::ClientError;
 use crate::eval::mcp::mcp_envelope;
@@ -218,11 +219,12 @@ impl Call<'_> {
         if !self.is_dispatched() {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
-        if let Some(stopped) = self.pr_head_stop(ev).await? {
-            return Ok(stopped);
-        }
+        let pin = match self.pr_head_stop(ev).await? {
+            HeadCheck::Stop(stopped) => return Ok(stopped),
+            HeadCheck::Go(pin) => pin,
+        };
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
-        let (method, body) = self.wire(&did, ev);
+        let (method, body) = self.wire(&did, ev, pin.as_ref());
         let wire = (method, body.as_deref());
         let minted = self.mint(&jti, now, wire, ev.redirects)?;
         let mut tx = self
@@ -248,14 +250,27 @@ impl Call<'_> {
             }
             Err(e) => return Err(store_err(&e)),
         }
-        self.dispatch(&did, (&minted, wire), &ev.decision).await
+        let head = pin.map(|p| p.sha);
+        self.dispatch(&did, (&minted, wire), (&ev.decision, head))
+            .await
     }
 
     /// Method and guard-built body of decision `did`'s dispatch: an MCP tool always POSTs its
-    /// JSON-RPC envelope; any other tool GETs for a read and POSTs its arguments otherwise.
-    fn wire(&self, did: &str, ev: &Evaluated) -> (&'static str, Option<Vec<u8>>) {
+    /// JSON-RPC envelope; any other tool GETs for a read and POSTs its arguments otherwise. A
+    /// verified `pin` is added to the envelope's arguments only: the agent's own arguments, the
+    /// action hash and the approval stay as proposed, and the token's body hash covers what is sent.
+    fn wire(
+        &self,
+        did: &str,
+        ev: &Evaluated,
+        pin: Option<&HeadPin>,
+    ) -> (&'static str, Option<Vec<u8>>) {
         if let Some(tool) = ev.mcp_tool.as_deref() {
-            return ("POST", Some(mcp_envelope(did, tool, &self.args)));
+            let mut args = self.args.clone();
+            if let (Some(pin), Some(map)) = (pin, args.as_object_mut()) {
+                map.insert(pin.arg.clone(), json!(pin.sha));
+            }
+            return ("POST", Some(mcp_envelope(did, tool, &args)));
         }
         let method = if ev.risk == Some(RiskClass::Read) {
             "GET"
@@ -460,6 +475,9 @@ impl Call<'_> {
         if let Some(bytes) = o.result_bytes {
             payload["resultBytes"] = json!(bytes);
         }
+        if let Some(sha) = &o.expected_head_sha {
+            payload["expectedHeadSha"] = json!(sha);
+        }
         payload
     }
 
@@ -467,7 +485,7 @@ impl Call<'_> {
         &self,
         did: &str,
         (minted, (method, body)): (&Minted, Wire<'_>),
-        d: &Decision,
+        (d, head): (&Decision, Option<String>),
     ) -> Result<ActionOutcome, Status> {
         let exec = ExecuteRequest {
             decision_id: did.to_string(),
@@ -494,6 +512,7 @@ impl Call<'_> {
                 }
                 let class = format!("dispatch:{}", client_error_name(&e));
                 let failed = CallOutcome::new("error", class, Some(duration_ms), None);
+                let failed = failed.with_head(head);
                 self.note_outcome(did, failed).await;
                 return Err(dispatch_err(&e));
             }
@@ -501,6 +520,7 @@ impl Call<'_> {
         let class = result_error_class(&result);
         let status = if class == "ok" { "ok" } else { "error" };
         let done = CallOutcome::new(status, class, Some(duration_ms), Some(result.len()));
+        let done = done.with_head(head);
         let mut out = action_outcome(did, PbOutcome::Allow, (&d.stage, &d.reason), "");
         out.result = result;
         self.note_outcome(did, done).await;
@@ -514,6 +534,8 @@ struct CallOutcome {
     error_class: String,
     duration_ms: Option<u64>,
     result_bytes: Option<usize>,
+    /// The head commit the Guard verified and sent as the merge's expected head, if it did.
+    expected_head_sha: Option<String>,
 }
 
 impl CallOutcome {
@@ -528,7 +550,13 @@ impl CallOutcome {
             error_class,
             duration_ms,
             result_bytes,
+            expected_head_sha: None,
         }
+    }
+
+    fn with_head(mut self, head: Option<String>) -> Self {
+        self.expected_head_sha = head;
+        self
     }
 }
 

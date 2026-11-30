@@ -76,6 +76,28 @@ describe('code host and dev roles', () => {
     expect(merge?.headProbe?.baseRefPointer).toBe('/base/ref');
   });
 
+  it('names the merge tool argument for the head it may merge, in the release copy and the helm copy', async () => {
+    const copy = join(
+      RELEASE_CONNECTORS_DIR,
+      '../../../deploy/helm/magnet/files/listed-connectors',
+    );
+    for (const dirPath of [RELEASE_CONNECTORS_DIR, copy]) {
+      const raw = await readFile(join(dirPath, 'github.json'), 'utf8');
+      const github = listedConnectorSchema.parse(JSON.parse(raw));
+      const merge = github.tools.find((t) => t.name === 'merge_pull_request');
+      expect(merge?.devArgs?.head_sha, dirPath).toBe('expectedHeadSha');
+      const open = github.tools.find((t) => t.name === 'create_pull_request');
+      expect(open?.devArgs).not.toHaveProperty('head_sha');
+    }
+  });
+
+  it('keeps head_sha optional: a merge tool without it still parses', async () => {
+    const result = await broken((_c, tool) => {
+      delete (tool('merge_pull_request').devArgs as Record<string, string>).head_sha;
+    });
+    expect(result.success).toBe(true);
+  });
+
   it('still parses a catalogue without the new keys', async () => {
     const result = await broken((c) => {
       delete c.codeHost;

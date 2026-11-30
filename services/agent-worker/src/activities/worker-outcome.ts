@@ -50,6 +50,8 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
   gate_probe_failed: 'the code host could not be asked for the branch head; try again',
   work_item_ref_mismatch:
     'a work item linked to this pull request pins another commit than its head: check the head, then update the item or push, and propose the merge again',
+  pr_expected_head_mismatch:
+    'the merge names another head commit than the pull request has now: do not send expectedHeadSha, or send the current head, then propose the merge again',
   pr_args_unreadable:
     'give owner, repo and the head branch as plain names; to merge, send the pull request number as a JSON integer',
   run_job_minutes_over_setting:

@@ -221,7 +221,8 @@ export type ToolRiskInfo = Message<"guard.v1.ToolRiskInfo"> & {
   devRole: string;
 
   /**
-   * Maps the keys owner, repo, head, base, number to the tool's argument names.
+   * Maps the keys owner, repo, head, base, number and (optional, merge only) head_sha to the
+   * tool's argument names.
    *
    * @generated from field: map<string, string> dev_args = 12;
    */

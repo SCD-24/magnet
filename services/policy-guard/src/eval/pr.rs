@@ -22,6 +22,9 @@ pub const REASON_PR_NEEDS_USER: &str = "pr_needs_user";
 pub const REASON_PR_APPROVAL_STALE: &str = "pr_approval_stale";
 /// Reason of the BLOCK of a gated call whose repository or branch could not be read.
 pub const REASON_PR_ARGS_UNREADABLE: &str = "pr_args_unreadable";
+/// Reason of the BLOCK of a merge that names another head commit than the one the Guard's probe
+/// read: the agent would merge a commit the Guard did not check.
+pub const REASON_PR_EXPECTED_HEAD_MISMATCH: &str = "pr_expected_head_mismatch";
 /// Reason of the BLOCK of a gated call on a branch no plan owns.
 pub const REASON_GATE_NO_PLAN: &str = "gate_no_plan";
 /// Reason of the BLOCK of a gated call whose plan's gate has not passed.
@@ -113,7 +116,8 @@ pub struct ProbeSpec {
 pub struct DevInfo {
     /// The tool's role.
     pub role: PrRole,
-    /// The keys `owner`, `repo`, `head`, `base`, `number` mapped to the tool's argument names.
+    /// The keys `owner`, `repo`, `head`, `base`, `number` and `head_sha` (a merge's optional argument
+    /// naming the head it may merge) mapped to the tool's argument names.
     pub dev_args: HashMap<String, String>,
     /// Web host of the code host the tool's connection serves.
     pub code_web_host: String,

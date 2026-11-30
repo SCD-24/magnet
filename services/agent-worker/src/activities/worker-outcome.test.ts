@@ -52,6 +52,7 @@ describe('settle', () => {
     'gate_probe_failed',
     'work_item_ref_mismatch',
     'pr_args_unreadable',
+    'pr_expected_head_mismatch',
     'run_job_minutes_over_setting',
   ])('gives the Guard refusal %s a hint that names no product', (reason) => {
     const text = settled(Outcome.BLOCK, reason) ?? '';
