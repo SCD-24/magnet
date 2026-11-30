@@ -20,9 +20,11 @@ const ROW_COLUMNS: &str = "id::text AS id, vm_id::text AS vm_id, agent_id::text 
 /// Serializes registrations of one user, so the cap counts and the insert are one decision.
 const REGISTER_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('computer.agent_wake:' || $1, 0))";
-/// `(pending of the agent, pending of the user, registered by the agent since $3)`.
-const COUNTS: &str = "SELECT count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0), \
-     count(*) FILTER (WHERE fired_at = 0), \
+/// `(pending of the agent, pending of the user, registered by the agent since $3)`; the wakes
+/// whose ids are in `$4` (a program that exited) are not pending for the first two.
+const COUNTS: &str = "SELECT \
+     count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0 AND id::text <> ALL($4::text[])), \
+     count(*) FILTER (WHERE fired_at = 0 AND id::text <> ALL($4::text[])), \
      count(*) FILTER (WHERE agent_id = $2::text AND created_at > $3::text::bigint) \
      FROM computer.agent_wake WHERE user_id = $1::text";
 const INSERT: &str = "INSERT INTO computer.agent_wake (id, vm_id, agent_id, user_id, task_id, \
@@ -133,6 +135,7 @@ impl PgStore {
         tx: &mut Tx,
         row: &WakeRow,
         since: i64,
+        released: &[String],
     ) -> Result<(i64, i64, i64), sqlx::Error> {
         sqlx::query(REGISTER_LOCK)
             .bind(&row.user_id)
@@ -142,6 +145,7 @@ impl PgStore {
             .bind(&row.user_id)
             .bind(&row.agent_id)
             .bind(since.to_string())
+            .bind(released)
             .fetch_one(&mut **tx)
             .await
     }
@@ -231,14 +235,15 @@ impl PgStore {
 
 #[async_trait]
 impl WakeStore for PgStore {
-    async fn register_wake(
+    async fn register_wake_releasing(
         &self,
         row: &WakeRow,
         limits: &WakeLimits,
+        released: &[String],
     ) -> Result<Registered, StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
         let since = row.created_at - limits.window_secs;
-        let counts = Self::wake_counts(&mut tx, row, since).await;
+        let counts = Self::wake_counts(&mut tx, row, since, released).await;
         let found = verdict(counts.map_err(|e| backend(&e))?, limits);
         if found != Registered::Stored {
             return Ok(found);

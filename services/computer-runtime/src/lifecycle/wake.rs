@@ -10,7 +10,10 @@
 //! whether the caller may delegate to that agent and binds the argument into the action token, so
 //! the runtime only applies the named agent (`wake_target_not_allowed` is the Guard's refusal; the
 //! runtime has no delegation facts). A cancel stays limited to a pending wake of the named agent
-//! and of the request's user. The note is never logged.
+//! and of the request's user. The note is never logged. A registration the pending caps refuse
+//! is retried once with the wakes of programs that exited left out of the counts
+//! ([`Lifecycle::exited_program_wakes`]): such a wake only waits for the sweep to fire it, so it
+//! holds no slot.
 
 use std::time::Duration;
 
@@ -190,7 +193,22 @@ impl Lifecycle {
         let minutes = minutes.ok_or_else(|| Status::invalid_argument(TIMEOUT_OUT_OF_RANGE))?;
         let vm = self.wake_vm(key, &req.agent_id, program_of(input)).await?;
         let row = self.new_wake(req, &vm, input, minutes);
-        let verdict = self.wakes.register_wake(&row, &self.wake_limits).await?;
+        let mut verdict = self.wakes.register_wake(&row, &self.wake_limits).await?;
+        if matches!(
+            verdict,
+            Registered::AgentPendingFull | Registered::UserPendingFull
+        ) {
+            // A wake whose program exited only waits for the sweep to fire it: it holds no slot.
+            let released = self.exited_program_wakes(&vm.user_id).await;
+            if !released.is_empty() {
+                tracing::info!(vm_id = %vm.id, agent_id = %row.agent_id, released = released.len(),
+                    "wakes of exited programs not counted toward the pending caps");
+                let limits = &self.wake_limits;
+                verdict = (self.wakes)
+                    .register_wake_releasing(&row, limits, &released)
+                    .await?;
+            }
+        }
         if verdict != Registered::Stored {
             return Err(refusal(verdict, &self.wake_limits));
         }

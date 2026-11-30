@@ -3,8 +3,11 @@
 //! Why a wake fires (the `reason` of `computer.wake_fired`): `condition` when a timer reaches its
 //! deadline or a waited-on program exits; `timeout` only when a program wake's deadline passes
 //! before its program exits; `vm_restarted` when the VM of a pending program wake cold-boots, which
-//! ends the program. A cancelled wake (by the agent, the user, a Stop of its task, or its agent
-//! leaving the VM) appends no event.
+//! ends the program. A pending wake counts toward the pending caps until it fires or is cancelled,
+//! except that a program wake whose program has exited is left out of the counts when a
+//! registration the caps would refuse is retried (`Lifecycle::exited_program_wakes`). A cancelled
+//! wake (by the agent, the user, a Stop of its task, or its agent leaving the VM) appends no
+//! event.
 
 /// Minutes a wake waits when `wake_when` names no `timeout_minutes` (an hour).
 pub const DEFAULT_WAKE_TIMEOUT_MINUTES: i64 = 60;

@@ -81,6 +81,7 @@ pub async fn behaves_as_a_wake_store(
     caps_a_day_of_registrations(store, vm, a, task).await;
     fires_once(store, vm, &a_program, &a_timer).await;
     marks_program_wakes_on_a_restart(store, vm, (a, b), task).await;
+    releases_wakes_of_exited_programs(store, vm, a, task).await;
 }
 
 /// `a`'s `a_timer` is cancelled by `a` only, once.
@@ -196,5 +197,47 @@ async fn marks_program_wakes_on_a_restart(
         .await
         .unwrap();
     assert_eq!(dropped, 1);
+    assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
+}
+
+/// `a` holds its whole pending cap (2) with program wakes. A registration naming one of them as
+/// released passes, an id that is no pending wake releases nothing, and a released wake stays
+/// pending and still counts toward the daily cap (3 a window). Ends by dropping `a`'s wakes.
+async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a: &str, task: &str) {
+    let at = |n: i64| CREATED + n * LIMITS.window_secs;
+    let at_row = |program: bool, n: i64| WakeRow {
+        created_at: at(n),
+        ..wake(vm, a, task, program, CREATED + 900)
+    };
+    let (p1, p2) = (at_row(true, 10), at_row(true, 10));
+    for row in [&p1, &p2] {
+        let stored = store.register_wake(row, &LIMITS).await.unwrap();
+        assert_eq!(stored, Registered::Stored);
+    }
+    let timer = at_row(false, 10);
+    let full = store.register_wake(&timer, &LIMITS).await.unwrap();
+    assert_eq!(full, Registered::AgentPendingFull);
+    let unknown = ["no-such-wake".to_owned()];
+    let full = store.register_wake_releasing(&timer, &LIMITS, &unknown);
+    assert_eq!(full.await.unwrap(), Registered::AgentPendingFull);
+    let first = [p1.id.clone()];
+    let freed = store.register_wake_releasing(&timer, &LIMITS, &first);
+    assert_eq!(freed.await.unwrap(), Registered::Stored);
+    let pending = store.vm_pending_wakes(vm).await.unwrap();
+    assert_eq!(pending.len(), 3, "a released wake stays pending");
+
+    let released = [p1.id.clone(), p2.id.clone()];
+    let next = at_row(false, 10);
+    let daily = store.register_wake_releasing(&next, &LIMITS, &released);
+    assert_eq!(
+        daily.await.unwrap(),
+        Registered::AgentDailyFull,
+        "released wakes still count toward the daily cap"
+    );
+    let later = at_row(false, 12);
+    let stored = store.register_wake_releasing(&later, &LIMITS, &released);
+    assert_eq!(stored.await.unwrap(), Registered::Stored);
+    let dropped = store.cancel_agent_wakes(&vm.user_id, &vm.id, a, NOW);
+    assert_eq!(dropped.await.unwrap(), 4);
     assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
 }

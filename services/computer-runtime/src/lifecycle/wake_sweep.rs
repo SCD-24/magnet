@@ -13,7 +13,7 @@
 //! scan. Every fire is one guarded update plus its event, so a wake fires exactly once; a read or
 //! fire that fails is retried by the next scan.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::stream::{self, StreamExt};
 
@@ -128,7 +128,7 @@ impl Lifecycle {
 
     /// The program wakes among `waiting` whose program no longer runs. Only a RUNNING, unclaimed
     /// `vm` is asked (a frozen program cannot end); none when the daemon does not answer in time.
-    async fn ended_program_wakes(
+    pub(super) async fn ended_program_wakes(
         &self,
         vm: &VmRow,
         agent_id: &str,
@@ -144,6 +144,41 @@ impl Lifecycle {
         };
         let ended = |r: &WakeRow| r.program_name.as_ref().is_none_or(|n| !names.contains(n));
         programs.into_iter().filter(|r| ended(r)).collect()
+    }
+
+    /// The ids of `user_id`'s pending program wakes whose program no longer runs, for a
+    /// registration the pending caps refused: those wakes only wait for the sweep to fire them
+    /// (it defers while their agent has an unfinished task), so they must not hold a slot. The
+    /// wakes are asked per VM and agent, concurrently, as [`Self::ended_program_wakes`] does; one
+    /// not asked (the VM is not RUNNING or claimed, the daemon is silent, a read fails) is not
+    /// released. Nothing is changed or fired here.
+    pub(super) async fn exited_program_wakes(&self, user_id: &str) -> Vec<String> {
+        let pending = match self.wakes.pending_wakes(user_id, None).await {
+            Ok(pending) => pending,
+            Err(e) => {
+                tracing::warn!(error = %e, user_id, "pending wakes unreadable; none released");
+                return Vec::new();
+            }
+        };
+        let mut groups: BTreeMap<(String, String), Vec<WakeRow>> = BTreeMap::new();
+        for row in pending.into_iter().filter(|r| r.kind == WakeKind::Program) {
+            let key = (row.vm_id.clone(), row.agent_id.clone());
+            groups.entry(key).or_default().push(row);
+        }
+        let asked = groups
+            .into_iter()
+            .map(|((vm_id, agent_id), rows)| async move {
+                match self.store.get_by_id(user_id, &vm_id).await {
+                    Ok(Some(vm)) => self.ended_program_wakes(&vm, &agent_id, rows).await,
+                    Ok(None) => Vec::new(),
+                    Err(e) => {
+                        tracing::warn!(error = %e, vm_id, "wake vm unreadable; none released");
+                        Vec::new()
+                    }
+                }
+            });
+        let ended = futures_util::future::join_all(asked).await;
+        ended.into_iter().flatten().map(|r| r.id).collect()
     }
 
     /// Whether `agent_id` may no longer be on `vm`: archived, deleted or placed elsewhere.
