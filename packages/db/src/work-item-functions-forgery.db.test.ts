@@ -169,6 +169,7 @@ describe.skipIf(!dbUrl)('work-item functions: EXECUTE on the 0262 functions (int
         'work_item_list',
         'work_item_show',
         'work_load',
+        'work_pr_arg_ok',
         'work_ref_arg_ok',
         'work_ref_ok',
         'work_rev_ok',

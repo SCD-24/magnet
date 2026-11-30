@@ -98,6 +98,20 @@ describe('work_item executor', () => {
     expect(fnCall()).toBeUndefined();
   });
 
+  it('passes the pull request link of an update through to the store unchanged', async () => {
+    answer({ item: { id: ITEM } });
+    const pr = { repo: 'github.com/acme/app', number: 7 };
+    await executeWorkItem(step(), 'update', { item: ITEM, pr });
+    expect(fnCall()?.[1]).toEqual(['t1', JSON.stringify({ item: ITEM, pr }), false]);
+    mocks.query.mockClear();
+    await executeWorkItem(step(), 'update', { item: ITEM, pr: null });
+    expect(fnCall()?.[1]).toEqual(['t1', JSON.stringify({ item: ITEM, pr: null }), false]);
+    mocks.query.mockClear();
+    const out = await executeWorkItem(step(), 'create', { title: 't', pr });
+    expect(out).toEqual({ ok: false, text: 'invalid: pr is not a field of create' });
+    expect(fnCall()).toBeUndefined();
+  });
+
   it('refuses an unknown action without touching the store', async () => {
     const out = await executeWorkItem(step(), 'purge', {});
     expect(out).toEqual({ ok: false, text: 'invalid: unknown work_item action' });

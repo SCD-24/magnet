@@ -314,6 +314,10 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The Guard's role has no read on runtime.task run_id, requested_by or parent, so it gets the user's original request of a run as this one answer instead (0230)."
+      'policy.work_item_pr_refs(text,integer)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard's merge check reads the pinned refs of the user's not done work items linked to one pull request; its role has no read on runtime.work_item, so it gets this one answer instead, in the caller's tenant only (0267)."
       'policy.taint_task(ulid,text[])':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -610,7 +614,7 @@ schemas:
       'runtime.work_item_update(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
-        reason: 'The agent worker has no table access to the work-item store; only the owner sets or clears the pinned ref of an item that is not done, and the function appends work_item.transitioned with refChanged true (0262).'
+        reason: 'The agent worker has no table access to the work-item store; only the owner sets or clears the pinned ref and the linked pull request of an item that is not done, and the function appends work_item.transitioned with refChanged true (0262, 0267).'
       'runtime.work_item_snapshot(ulid,ulid)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]

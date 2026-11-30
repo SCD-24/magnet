@@ -6,8 +6,8 @@ mod common;
 use std::sync::Arc;
 
 use common::dev::{
-    envelope, RecordingExec, BASE_PROBE, BRANCH, BRANCH_PROBE, CODE_HOST, COMMIT_A, COMMIT_B,
-    OWNER, PULL_PROBE, REPO, REPO_KEY,
+    envelope, LinkedItem, RecordingExec, BASE_PROBE, BRANCH, BRANCH_PROBE, CODE_HOST, COMMIT_A,
+    COMMIT_B, OTHER_TENANT, OWNER, PULL_PROBE, REPO, REPO_KEY,
 };
 use common::gate::Fixture;
 use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome, RefUpdate};
@@ -374,5 +374,188 @@ async fn a_merge_is_blocked_on_a_newer_head_another_base_or_a_head_other_than_ap
         assert_block(&f.propose(req).await, reason);
         assert_eq!(rec.names(), [PULL_PROBE, PULL_PROBE], "{reason}");
     }
+    f.seed.cleanup_dev().await;
+}
+
+// ---- work items linked to the pull request (migration 0267) ----
+
+const PR_NUMBER: i32 = 7;
+
+/// A not done item of the fixture's user, pinned to `pinned`, linked to the call's pull request.
+fn item(f: &Fixture, pinned: Option<&'static str>) -> LinkedItem {
+    LinkedItem {
+        user: f.seed.user.clone(),
+        state: "open",
+        pinned,
+        pr: (REPO_KEY, PR_NUMBER),
+    }
+}
+
+/// The merge `merge_call` names, approved: the merge is allowed unless a check stops it.
+async fn merged(f: &Fixture) -> ActionOutcome {
+    approved(f, &merge_call(f)).await
+}
+
+#[tokio::test]
+async fn a_merge_whose_head_is_not_the_commit_a_linked_item_pins_is_blocked_and_never_sent() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_B, BRANCH, "main");
+    let out = merged(&f).await;
+    assert_block(&out, "work_item_ref_mismatch");
+    assert_eq!(rec.names(), [PULL_PROBE]);
+    assert!(!rec.names().iter().any(|n| n == MERGE_TOOL));
+    assert_eq!(f.seed.count_rows("policy.execution_token").await, 0);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_merge_whose_head_is_the_pinned_commit_is_sent() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    let out = merged(&f).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(rec.names(), [PULL_PROBE, MERGE_TOOL]);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_failed_or_unreadable_head_probe_blocks_a_linked_merge_and_sends_nothing() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    let not_json = Ok(br#"{"isError":false,"text":"<html>","droppedParts":0}"#.to_vec());
+    for answer in [Err(ClientError::Unavailable("down".into())), not_json] {
+        rec.sent.lock().unwrap().clear();
+        rec.answer(PULL_PROBE, answer);
+        assert_block(&merged(&f).await, "gate_probe_failed");
+        assert_eq!(rec.names(), [PULL_PROBE]);
+    }
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_linked_item_makes_the_probe_run_for_a_user_with_no_gated_agent() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    // No require_gate: this is the user `a_merge_for_a_user_without_a_gated_agent_sends_no_probe`
+    // covers, and without a linked item that test still sees no probe.
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.pull(COMMIT_B, BRANCH, "main");
+    assert_block(&merged(&f).await, "work_item_ref_mismatch");
+    assert_eq!(rec.names(), [PULL_PROBE]);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn an_item_that_does_not_apply_leaves_the_merge_as_it_was() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    let others = [
+        // No pinned ref.
+        LinkedItem {
+            pinned: None,
+            ..item(&f, None)
+        },
+        // Done.
+        LinkedItem {
+            state: "done",
+            ..item(&f, Some(COMMIT_A))
+        },
+        // Another tenant's item on the same pull request.
+        LinkedItem {
+            user: OTHER_TENANT.into(),
+            ..item(&f, Some(COMMIT_A))
+        },
+        // Another pull request number, and another repository.
+        LinkedItem {
+            pr: (REPO_KEY, PR_NUMBER + 1),
+            ..item(&f, Some(COMMIT_A))
+        },
+        LinkedItem {
+            pr: ("code.example.org/team/other", PR_NUMBER),
+            ..item(&f, Some(COMMIT_A))
+        },
+    ];
+    for other in &others {
+        f.seed.add_linked_item(other).await;
+    }
+    rec.pull(COMMIT_B, BRANCH, "main");
+    let out = merged(&f).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    // No probe: nothing applied, and no gated agent either.
+    assert_eq!(rec.names(), [MERGE_TOOL]);
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn every_linked_item_must_pin_the_head() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_B))).await;
+    for head in [COMMIT_A, COMMIT_B] {
+        rec.sent.lock().unwrap().clear();
+        rec.pull(head, BRANCH, "main");
+        assert_block(&merged(&f).await, "work_item_ref_mismatch");
+        assert_eq!(rec.names(), [PULL_PROBE], "{head}");
+    }
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_merge_that_does_not_name_its_pull_request_readably_is_blocked_for_a_linked_user_only() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    for number in [
+        json!(0),
+        json!("7"),
+        json!(7.5),
+        json!(2_147_483_648_i64),
+        json!(null),
+    ] {
+        let mut req = merge_call(&f);
+        req.arguments = json!({"number": number, "owner": OWNER, "repo": REPO})
+            .to_string()
+            .into_bytes();
+        rec.sent.lock().unwrap().clear();
+        assert_block(&approved(&f, &req).await, "gate_probe_failed");
+        assert!(rec.names().is_empty(), "{number}");
+    }
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_gated_merge_with_a_matching_linked_item_is_decided_by_the_gate_as_before() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    gated_plan(&f).await;
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    rec.commit(BASE_PROBE, BASE_1);
+    // The item and the gate agree: sent, with the one head probe at dispatch (and one at the ask).
+    rec.pull(COMMIT_A, BRANCH, "main");
+    let req = merge_call(&f);
+    assert_ask(&f.propose(req.clone()).await);
+    f.seed
+        .set_approval_status(&req.request_id, "approved")
+        .await;
+    let out = f.propose(req).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
+    assert_eq!(
+        rec.names(),
+        [PULL_PROBE, PULL_PROBE, BASE_PROBE, MERGE_TOOL]
+    );
     f.seed.cleanup_dev().await;
 }

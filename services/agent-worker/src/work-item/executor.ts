@@ -44,7 +44,7 @@ const FIELDS: Readonly<Record<WorkItemAction, readonly string[]>> = {
   fact: ['item', 'claim', 'ref', 'source', 'relayed_from'],
   state: ['item', 'to', 'waiting_on', 'expect_rev'],
   handoff: ['item', 'agent', 'state', 'expect_rev'],
-  update: ['item', 'ref', 'expect_rev'],
+  update: ['item', 'ref', 'pr', 'expect_rev'],
 };
 /** Input fields that name an agent by handle; the store gets its id instead. */
 const HANDLE_FIELDS: ReadonlySet<string> = new Set(['relayed_from', 'waiting_on', 'agent']);

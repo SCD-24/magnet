@@ -29,6 +29,9 @@ pub const REASON_GATE_NOT_PASSED: &str = "gate_not_passed";
 /// Reason of the BLOCK of a gated call whose passed gate's commit was never seen pushed to the
 /// plan's branch.
 pub const REASON_GATE_PUSH_MISSING: &str = "gate_push_missing";
+/// Reason of the BLOCK of a merge whose pull request is linked to a work item that pins another
+/// commit than the head the Guard's own probe read.
+pub const REASON_WORK_ITEM_REF_MISMATCH: &str = "work_item_ref_mismatch";
 /// Gate state that counts as passed; `stale` and every other state do not.
 const GATE_PASSED: &str = "passed";
 /// Longest owner, repository or branch name read from a call's arguments.

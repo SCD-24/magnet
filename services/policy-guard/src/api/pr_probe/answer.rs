@@ -91,6 +91,14 @@ pub(super) fn read_answer(answer: &[u8], spec: &ProbeSpec) -> Result<Probe, Prob
     })
 }
 
+/// The pull request number of a call's argument: a JSON integer from 1 to 2^31 - 1. A string, a
+/// float, zero, a negative or a larger number is not one (the Guard never guesses what the code
+/// host would make of it).
+pub(super) fn pr_number(value: Option<&Value>) -> Option<i32> {
+    let n = value?.as_i64()?;
+    i32::try_from(n).ok().filter(|n| *n >= 1)
+}
+
 /// The branch a ref names: a leading `refs/heads/` or `origin/` dropped.
 pub(super) fn branch_of(r: &str) -> &str {
     r.strip_prefix("refs/heads/")
@@ -125,6 +133,27 @@ mod tests {
         json!({"isError": false, "text": body.to_string(), "droppedParts": 0})
             .to_string()
             .into_bytes()
+    }
+
+    #[test]
+    fn a_pull_request_number_is_a_json_integer_in_the_database_range() {
+        let ok = |v: Value| pr_number(Some(&v));
+        assert_eq!(ok(json!(7)), Some(7));
+        assert_eq!(ok(json!(2_147_483_647)), Some(i32::MAX));
+        for v in [
+            json!(0),
+            json!(-1),
+            json!(2_147_483_648_i64),
+            json!(7.0),
+            json!(7.5),
+            json!("7"),
+            json!(null),
+            json!([7]),
+            json!(18_446_744_073_709_551_615_u64),
+        ] {
+            assert_eq!(ok(v.clone()), None, "{v}");
+        }
+        assert_eq!(pr_number(None), None);
     }
 
     #[test]

@@ -25,6 +25,17 @@ export const WORK_ITEM_TITLE_MAX = 200;
 export const WORK_ITEM_CLAIM_MAX = 300;
 /** Longest ref value (a git commit is 40; `work_ref_ok` allows 200 for kinds to come). */
 export const WORK_ITEM_REF_VALUE_MAX = 200;
+/** Longest linked repository key (`host/owner/repo`), as the check of migration 0267. */
+export const WORK_ITEM_PR_REPO_MAX = 300;
+/** Largest pull request number: a Postgres integer, as the check of migration 0267. */
+export const WORK_ITEM_PR_NUMBER_MAX = 2_147_483_647;
+/**
+ * A repository key as the Guard builds it: `host[:port]/owner/repo`. Upper case is accepted and
+ * folded to lower case when stored. A trailing `.git` is refused by the store (migration 0267), not
+ * here: a pattern for it would need a look-ahead, which not every schema reader supports.
+ */
+export const WORK_ITEM_PR_REPO_PATTERN =
+  '^[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$';
 /** A ULID, as `public.ulid`. */
 export const WORK_ITEM_ID_PATTERN = '^[0-7][0-9A-HJKMNP-TV-Z]{25}$';
 /** An agent handle, with or without its `@` (the registry stores it with one, lowercase). */
@@ -83,6 +94,27 @@ const REF = {
   },
   required: ['kind', 'value'],
   additionalProperties: false,
+};
+const PR = {
+  type: ['object', 'null'],
+  properties: {
+    repo: {
+      type: 'string',
+      maxLength: WORK_ITEM_PR_REPO_MAX,
+      pattern: WORK_ITEM_PR_REPO_PATTERN,
+      description: 'The repository key host/owner/repo, for example github.com/acme/app.',
+    },
+    number: {
+      type: 'integer',
+      minimum: 1,
+      maximum: WORK_ITEM_PR_NUMBER_MAX,
+      description: 'The pull request number.',
+    },
+  },
+  required: ['repo', 'number'],
+  additionalProperties: false,
+  description:
+    'The pull request this item is about, or null to clear it. A merge of it is refused unless its head is the pinned ref of the item.',
 };
 const EXPECT_REV = {
   type: 'integer',
@@ -177,13 +209,14 @@ export const WORK_ITEM_SCHEMA: Record<string, unknown> = {
       ['item', 'agent'],
     ),
     update: action(
-      'Owner only: set or clear the pinned ref of an item that is not done. ref null clears it.',
+      'Owner only: set or clear the pinned ref and the linked pull request of an item that is not done. Give ref, pr or both; null clears one, and a field you leave out stays as it is. While a pull request is linked, a merge of it is refused unless its head is the pinned ref.',
       {
         item: ITEM,
         ref: { ...REF, type: ['object', 'null'], description: 'The new ref, or null to clear.' },
+        pr: PR,
         expect_rev: EXPECT_REV,
       },
-      ['item', 'ref'],
+      ['item'],
     ),
   },
 };

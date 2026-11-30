@@ -14,7 +14,7 @@ describe('work_item input schemas', () => {
     ['fact', { item: ITEM }],
     ['state', { item: ITEM }],
     ['handoff', { item: ITEM }],
-    ['update', { item: ITEM }],
+    ['update', { item: ITEM, ref: 'x' }],
     ['show', { item: 'not-an-id' }],
     ['create', { title: '' }],
     ['create', { title: 'x'.repeat(201) }],
@@ -25,6 +25,17 @@ describe('work_item input schemas', () => {
     ['state', { item: ITEM, to: 'open', waiting_on: 'not a handle' }],
     ['state', { item: ITEM, to: 'open', expect_rev: 0 }],
     ['handoff', { item: ITEM, agent: '@a', state: 'done' }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app' } }],
+    ['update', { item: ITEM, pr: { number: 7 } }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app', number: 0 } }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app', number: 2147483648 } }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app', number: 1.5 } }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app', number: '7' } }],
+    ['update', { item: ITEM, pr: { repo: 'acme/app', number: 7 } }],
+    ['update', { item: ITEM, pr: { repo: 'https://github.com/acme/app', number: 7 } }],
+    ['update', { item: ITEM, pr: { repo: 'github.com/acme/app', number: 7, extra: 1 } }],
+    ['update', { item: ITEM, pr: 'github.com/acme/app#7' }],
+    ['create', { title: 't', pr: { repo: 'github.com/acme/app', number: 7 } }],
     ['list', { tainted: false }],
     ['create', { title: 't', tainted: true }],
     ['show', { item: ITEM, taint: ['web'] }],
@@ -45,5 +56,16 @@ describe('work_item input schemas', () => {
     expect(ok('handoff', { item: ITEM, agent: 'dev-one' })).toBe(true);
     expect(ok('handoff', { item: ITEM, agent: '@dev-one' })).toBe(true);
     expect(ok('update', { item: ITEM, ref: null })).toBe(true);
+  });
+
+  it('accepts a pull request link, mixed case, a port and the largest number, and null to clear it', () => {
+    const ok = (input: unknown) =>
+      inputProblem(actions['update']?.input_schema, input) === undefined;
+    expect(ok({ item: ITEM, pr: { repo: 'github.com/Acme/app', number: 7 } })).toBe(true);
+    expect(ok({ item: ITEM, pr: { repo: 'git.example.org:8443/a/b.c', number: 2147483647 } })).toBe(
+      true,
+    );
+    expect(ok({ item: ITEM, pr: null })).toBe(true);
+    expect(ok({ item: ITEM, ref: null, pr: null })).toBe(true);
   });
 });

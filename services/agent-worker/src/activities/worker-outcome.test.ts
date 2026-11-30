@@ -50,6 +50,7 @@ describe('settle', () => {
     'pr_approval_stale',
     'gate_base_mismatch',
     'gate_probe_failed',
+    'work_item_ref_mismatch',
     'pr_args_unreadable',
     'run_job_minutes_over_setting',
   ])('gives the Guard refusal %s a hint that names no product', (reason) => {

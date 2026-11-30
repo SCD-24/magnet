@@ -23,7 +23,7 @@ use crate::eval::mcp::mcp_envelope;
 use crate::eval::pr::{self, BranchGate, DevInfo, PrRole, ProbeSpec};
 use crate::eval::{parse_destination, Decision, Outcome, STAGE_HARD};
 use crate::token;
-use answer::{branch_of, probe_args, read_answer, refs_differ, Probe, ProbeError};
+use answer::{branch_of, pr_number, probe_args, read_answer, refs_differ, Probe, ProbeError};
 
 mod answer;
 
@@ -74,6 +74,15 @@ fn call_values(dev: &DevInfo, args: &Value) -> HashMap<&'static str, Value> {
     let value = |key: &str| args.get(dev.dev_args.get(key)?.as_str()).cloned();
     keys.filter_map(|(key, name)| Some((name, value(key)?)))
         .collect()
+}
+
+/// What a merge call is linked to: the pinned refs of the user's work items on the pull request,
+/// or that the call does not name its pull request in a form the Guard reads (no lookup is made).
+enum Linked {
+    /// The pinned refs of the linked, not done items; empty for no linked item.
+    Refs(Vec<String>),
+    /// The repository or the number could not be read from the call's arguments.
+    Unreadable,
 }
 
 /// The call's string argument for `key`.
@@ -167,12 +176,35 @@ impl Call<'_> {
         self.base_check(&mark.dev, facts, base, values).await
     }
 
-    /// Merging (always through an approval): probed only for a user with any gated agent. The
-    /// probed head must be the approval's commit, then the gate of the head's branch applies.
+    /// The pinned refs of the work items linked to the pull request a merge names.
+    async fn linked_refs(&self, mark: &PrMark) -> Result<Linked, Status> {
+        let number = self
+            .args
+            .get(mark.dev.dev_args.get("number").map_or("", String::as_str));
+        let (Some(key), Some(number)) = (mark.repo_key.as_deref(), pr_number(number)) else {
+            return Ok(Linked::Unreadable);
+        };
+        let read = self
+            .d
+            .store
+            .work_item_pr_refs(&self.tp.user_id, key, number);
+        read.await.map(Linked::Refs).map_err(|e| store_err(&e))
+    }
+
+    /// Merging (always through an approval): probed for a user with any gated agent, and for any
+    /// user whose work item is linked to the pull request with a pinned ref (or whose call does not
+    /// name its pull request readably, so no link can be ruled out). Every linked item's pinned ref
+    /// must be the probed head. For a gated user the probed head must also be the approval's
+    /// commit, then the gate of the head's branch applies. The item check only adds blocks.
     async fn merge_check(&self, mark: &PrMark) -> Result<Verdict, Status> {
         let user = &self.tp.user_id;
         let any = self.d.store.dev_any_gate(user).await;
-        if !any.map_err(|e| store_err(&e))? {
+        let any = any.map_err(|e| store_err(&e))?;
+        let Linked::Refs(pinned) = self.linked_refs(mark).await? else {
+            // The pull request cannot be told, so no link can be ruled out: fail closed.
+            return Ok(Verdict::Block(REASON_GATE_PROBE_FAILED));
+        };
+        if !any && pinned.is_empty() {
             return Ok(Verdict::Go);
         }
         let values = call_values(&mark.dev, &self.args);
@@ -180,6 +212,12 @@ impl Call<'_> {
         let Ok(head) = probed else {
             return Ok(Verdict::Block(REASON_GATE_PROBE_FAILED));
         };
+        if pinned.iter().any(|r| *r != head.sha) {
+            return Ok(Verdict::Block(pr::REASON_WORK_ITEM_REF_MISMATCH));
+        }
+        if !any {
+            return Ok(Verdict::Go);
+        }
         let stored = self.d.store.approval_pr(user, &self.req.request_id).await;
         let stored = stored
             .map_err(|e| store_err(&e))?

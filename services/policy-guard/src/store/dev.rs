@@ -154,6 +154,27 @@ impl Store {
         any.ok_or_else(no_answer)
     }
 
+    /// The pinned refs of the user's work items linked to pull request `number` of `repo_key`
+    /// (`policy.work_item_pr_refs`, migration 0267): not done, with a pinned git commit, in the
+    /// user's tenant. The key folds to lower case in the function. Empty for no such item; an
+    /// error is never an empty answer.
+    pub async fn work_item_pr_refs(
+        &self,
+        user_id: &str,
+        repo_key: &str,
+        number: i32,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let refs =
+            sqlx::query_scalar("SELECT * FROM policy.work_item_pr_refs($1::text, $2::integer)")
+                .bind(repo_key)
+                .bind(number)
+                .fetch_all(&mut *tx)
+                .await;
+        tx.rollback().await?;
+        refs
+    }
+
     /// The user's pull-request approval setting; no row is both unset.
     pub async fn pr_approval(&self, user_id: &str) -> Result<PrApproval, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;

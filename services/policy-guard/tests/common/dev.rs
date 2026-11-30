@@ -149,6 +149,21 @@ impl Executor for RecordingExec {
     }
 }
 
+/// A tenant other than the seed's, for work items the Guard must not see.
+pub const OTHER_TENANT: &str = "01J00000000000000000000099";
+
+/// A work item of the dev tests: its tenant, state, pinned commit and linked pull request.
+pub struct LinkedItem {
+    /// The item's tenant.
+    pub user: String,
+    /// The item's state.
+    pub state: &'static str,
+    /// The pinned `git_commit`, when the item has one.
+    pub pinned: Option<&'static str>,
+    /// The linked pull request's repository key, as stored (folded) and number.
+    pub pr: (&'static str, i32),
+}
+
 /// Arguments of a pull-request call on `REPO_KEY` from `BRANCH`.
 #[must_use]
 pub fn pr_arguments() -> Vec<u8> {
@@ -156,6 +171,42 @@ pub fn pr_arguments() -> Vec<u8> {
 }
 
 impl Seed {
+    /// Writes a work item linked to a pull request, as the owner of the work-item store. The item
+    /// belongs to `item.user`, which may be another tenant than this seed's.
+    pub async fn add_linked_item(&self, item: &LinkedItem) -> String {
+        let id = new_id();
+        let mut tx = self.tx().await;
+        sqlx::query("SELECT set_config('app.user_id', $1, true)")
+            .bind(&item.user)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET LOCAL ROLE runtime_owner")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO runtime.work_item (id, user_id, title, state, owner_agent_id, \
+             ref_kind, ref_value, ref_source, pr_repo_key, pr_number, done_at) \
+             VALUES ($1::text, $2::text, 't', $3, $4::text, \
+             CASE WHEN $5::text IS NULL THEN NULL ELSE 'git_commit' END, $5, \
+             CASE WHEN $5::text IS NULL THEN NULL ELSE 'self' END, $6, $7, \
+             CASE WHEN $3 = 'done' THEN now() END)",
+        )
+        .bind(&id)
+        .bind(&item.user)
+        .bind(item.state)
+        .bind(&self.agent)
+        .bind(item.pinned)
+        .bind(item.pr.0)
+        .bind(item.pr.1)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
     /// The agent's dev setting.
     pub async fn require_gate(&self, required: bool) {
         let mut tx = self.tx().await;
@@ -338,6 +389,25 @@ impl Seed {
         ] {
             let mut tx = self.tx().await;
             sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+        // Work items, of this tenant and of the other one the tests write for.
+        for user in [self.user.as_str(), OTHER_TENANT] {
+            let mut tx = self.tx().await;
+            sqlx::query("SELECT set_config('app.user_id', $1, true)")
+                .bind(user)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("SET LOCAL ROLE runtime_owner")
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM runtime.work_item WHERE owner_agent_id = $1::text")
+                .bind(&self.agent)
                 .execute(&mut *tx)
                 .await
                 .unwrap();
