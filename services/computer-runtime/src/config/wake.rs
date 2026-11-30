@@ -3,8 +3,13 @@
 //! Why a wake fires (the `reason` of `computer.wake_fired`): `condition` when a timer reaches its
 //! deadline or a waited-on program exits; `timeout` only when a program wake's deadline passes
 //! before its program exits; `vm_restarted` when the VM of a pending program wake cold-boots, which
-//! ends the program. A cancelled wake (by the agent, the user, a Stop of its task, or its agent
-//! leaving the VM) appends no event.
+//! ends the program. A pending wake counts toward the pending caps until it fires or is cancelled,
+//! except that a program wake whose program has exited is left out of the counts when a
+//! registration the caps would refuse is retried (`Lifecycle::exited_program_wakes`); the raw
+//! count, those wakes included, stays under twice each cap ([`WakeLimits::agent_pending_ceiling`],
+//! [`WakeLimits::user_pending_ceiling`]). A cancelled
+//! wake (by the agent, the user, a Stop of its task, or its agent leaving the VM) appends no
+//! event.
 
 /// Minutes a wake waits when `wake_when` names no `timeout_minutes` (an hour).
 pub const DEFAULT_WAKE_TIMEOUT_MINUTES: i64 = 60;
@@ -70,7 +75,26 @@ fn positive_or(get: &impl Fn(&str) -> Option<String>, key: &str, default: i64) -
     }
 }
 
+/// How many times a pending cap the raw pending count (released wakes included) may reach.
+pub const RAW_PENDING_CEILING_FACTOR: i64 = 2;
+
 impl WakeLimits {
+    /// Most pending wakes one agent may hold, those of exited programs included: a registration
+    /// the agent cap refuses leaves such wakes out of the count (they wait for the sweep, which
+    /// defers while the agent's task is unfinished), and without this bound one task could
+    /// start and exit program after program and pile up wakes without limit (up to the daily cap).
+    #[must_use]
+    pub const fn agent_pending_ceiling(&self) -> i64 {
+        self.agent_pending
+            .saturating_mul(RAW_PENDING_CEILING_FACTOR)
+    }
+
+    /// [`Self::agent_pending_ceiling`] for all the agents of one user.
+    #[must_use]
+    pub const fn user_pending_ceiling(&self) -> i64 {
+        self.user_pending.saturating_mul(RAW_PENDING_CEILING_FACTOR)
+    }
+
     /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER`, `WAKE_MAX_PENDING_PER_AGENT` and
     /// `WAKE_MAX_PER_AGENT_PER_DAY` read through `get` (an environment lookup). A value that is
     /// unset keeps its default; one that is empty, zero, negative or not a whole number does too,

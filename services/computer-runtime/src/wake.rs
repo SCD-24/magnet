@@ -207,6 +207,18 @@ pub trait WakeStore: Send + Sync {
         &self,
         row: &WakeRow,
         limits: &WakeLimits,
+    ) -> Result<Registered, StoreError> {
+        self.register_wake_releasing(row, limits, &[]).await
+    }
+    /// [`Self::register_wake`], where the pending wakes `released` names (by id) do not count
+    /// toward the two pending caps: their program has exited, so they only wait for the sweep to
+    /// fire them. They stay pending and still count in the agent's registrations of the window.
+    /// An id that names no pending wake of the user changes nothing.
+    async fn register_wake_releasing(
+        &self,
+        row: &WakeRow,
+        limits: &WakeLimits,
+        released: &[String],
     ) -> Result<Registered, StoreError>;
     /// The user's pending wakes, of `agent_id` only when given, by deadline then id.
     async fn pending_wakes(

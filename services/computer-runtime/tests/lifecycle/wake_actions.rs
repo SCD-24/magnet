@@ -146,6 +146,124 @@ async fn a_pending_wake_past_the_agent_cap_is_refused_with_a_clear_message() {
     assert_eq!(wakes.wakes().len(), usize::try_from(cap).unwrap());
 }
 
+/// Registers a program wake on `web` until the agent cap refuses; the ids of the stored ones.
+async fn fill_agent_cap_with_program_wakes(e: &Env<Fixture>) -> Vec<String> {
+    start_web(e).await;
+    let mut ids = Vec::new();
+    for _ in 0..WakeLimits::default().agent_pending {
+        ids.push(register(e, json!({ "note": "n", "program": "web" })).await);
+    }
+    ids
+}
+
+#[tokio::test]
+async fn a_running_programs_wakes_keep_counting_toward_the_agent_cap() {
+    let (e, wakes) = wake_env();
+    let ids = fill_agent_cap_with_program_wakes(&e).await;
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+    assert!(refused.message().contains("per-agent cap"), "{refused:?}");
+    assert_eq!(wakes.wakes().len(), ids.len());
+}
+
+#[tokio::test]
+async fn an_exited_programs_wakes_free_their_slots_and_stay_pending_for_the_sweep() {
+    let (e, wakes) = wake_env();
+    let ids = fill_agent_cap_with_program_wakes(&e).await;
+    e.desktops.exit_programs(AGENT);
+    let fresh = register(&e, json!({ "note": "n" })).await;
+    let all = wakes.wakes();
+    assert_eq!(all.len(), ids.len() + 1);
+    assert!(
+        all.iter().all(|(_, ended)| ended.is_none()),
+        "nothing was cancelled or fired by the registration"
+    );
+    let pending = answer(&e, LIST, json!({})).await.unwrap();
+    assert_eq!(pending["wakes"].as_array().unwrap().len(), ids.len() + 1);
+    assert!(pending["wakes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w["wake_id"] == json!(fresh)));
+}
+
+#[tokio::test]
+async fn a_program_that_cannot_be_asked_about_frees_nothing() {
+    let (e, wakes) = wake_env();
+    let ids = fill_agent_cap_with_program_wakes(&e).await;
+    e.desktops.exit_programs(AGENT);
+    e.desktops.fail_on("running_program_names");
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+    assert_eq!(wakes.wakes().len(), ids.len());
+}
+
+#[tokio::test]
+async fn cycling_programs_cannot_hold_more_than_twice_the_agent_cap() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let cap = usize::try_from(WakeLimits::default().agent_pending).unwrap();
+    let mut stored = 0;
+    // Programs A, B, C, ...: register up to the cap, let the program exit, start the next one.
+    for n in 0..4 {
+        let name = format!("program-{n}");
+        e.desktops.run_program(&vm.id, AGENT, &name);
+        loop {
+            match answer(&e, WAKE_WHEN, json!({ "note": "n", "program": name })).await {
+                Ok(_) => stored += 1,
+                Err(refused) => {
+                    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+                    break;
+                }
+            }
+        }
+        e.desktops.exit_programs(AGENT);
+    }
+    assert_eq!(
+        stored,
+        2 * cap,
+        "released wakes still count toward twice the cap"
+    );
+    assert_eq!(wakes.wakes().len(), 2 * cap);
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert!(refused.message().contains("per-agent cap"), "{refused:?}");
+}
+
+#[tokio::test]
+async fn an_exited_program_of_another_agent_frees_a_slot_of_the_user_cap() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let user_pending = WakeLimits::default().user_pending;
+    let lifted = WakeLimits {
+        agent_pending: user_pending,
+        ..WakeLimits::default()
+    };
+    e.desktops.run_program(&vm.id, OTHER_AGENT, "web");
+    for _ in 0..user_pending {
+        let theirs = wake(&vm, OTHER_AGENT, TASK, true, i64::MAX);
+        let stored = wakes.register_wake(&theirs, &lifted).await;
+        assert_eq!(stored.unwrap(), Registered::Stored);
+    }
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert!(refused.message().contains("per-user cap"), "{refused:?}");
+    e.desktops.exit_programs(OTHER_AGENT);
+    register(&e, json!({ "note": "n" })).await;
+    assert_eq!(
+        wakes.wakes().len(),
+        usize::try_from(user_pending).unwrap() + 1
+    );
+}
+
 #[tokio::test]
 async fn the_user_cap_refusal_names_the_per_user_cap_and_the_wakes_the_agent_cannot_see() {
     let (e, wakes) = wake_env();

@@ -141,20 +141,36 @@ impl MemWakes {
 }
 
 /// Which cap of `limits`, if any, refuses `row` among the stored `wakes`.
-fn refusal(wakes: &BTreeMap<String, Stored>, row: &WakeRow, limits: &WakeLimits) -> Registered {
+fn refusal(
+    wakes: &BTreeMap<String, Stored>,
+    row: &WakeRow,
+    limits: &WakeLimits,
+    released: &[String],
+) -> Registered {
     let mine = wakes.values().filter(|w| w.row.user_id == row.user_id);
     let mine: Vec<&Stored> = mine.collect();
     let agent = |w: &&&Stored| w.row.agent_id == row.agent_id;
-    let pending_agent = mine.iter().filter(|w| w.ended.is_none()).filter(agent);
+    let counts = |w: &&&Stored| w.ended.is_none() && !released.contains(&w.row.id);
+    let pending_agent = mine.iter().filter(counts).filter(agent);
+    let raw_agent = mine
+        .iter()
+        .filter(|w| w.ended.is_none())
+        .filter(agent)
+        .count();
+    let raw_user = mine.iter().filter(|w| w.ended.is_none()).count();
     let since = row.created_at - limits.window_secs;
     let recent = mine
         .iter()
         .filter(agent)
         .filter(|w| w.row.created_at > since);
     let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
-    if count(pending_agent.count()) >= limits.agent_pending {
+    let agent_full = count(pending_agent.count()) >= limits.agent_pending
+        || count(raw_agent) >= limits.agent_pending_ceiling();
+    let user_full = count(mine.iter().filter(counts).count()) >= limits.user_pending
+        || count(raw_user) >= limits.user_pending_ceiling();
+    if agent_full {
         Registered::AgentPendingFull
-    } else if count(mine.iter().filter(|w| w.ended.is_none()).count()) >= limits.user_pending {
+    } else if user_full {
         Registered::UserPendingFull
     } else if count(recent.count()) >= limits.agent_daily {
         Registered::AgentDailyFull
@@ -165,13 +181,14 @@ fn refusal(wakes: &BTreeMap<String, Stored>, row: &WakeRow, limits: &WakeLimits)
 
 #[async_trait]
 impl WakeStore for MemWakes {
-    async fn register_wake(
+    async fn register_wake_releasing(
         &self,
         row: &WakeRow,
         limits: &WakeLimits,
+        released: &[String],
     ) -> Result<Registered, StoreError> {
         let mut s = self.state()?;
-        let verdict = refusal(&s.wakes, row, limits);
+        let verdict = refusal(&s.wakes, row, limits, released);
         if verdict == Registered::Stored {
             let stored = Stored {
                 row: row.clone(),
