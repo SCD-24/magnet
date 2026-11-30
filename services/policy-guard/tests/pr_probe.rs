@@ -537,6 +537,31 @@ async fn a_merge_that_does_not_name_its_pull_request_readably_is_blocked_for_a_l
 }
 
 #[tokio::test]
+async fn a_merge_that_does_not_name_its_repository_readably_is_blocked_for_a_linked_user_only() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
+    // The number is fine; the owner or the repository is missing, not a string, or not a name.
+    for args in [
+        json!({"number": 7, "repo": REPO}),
+        json!({"number": 7, "owner": OWNER}),
+        json!({"number": 7, "owner": null, "repo": REPO}),
+        json!({"number": 7, "owner": OWNER, "repo": 5}),
+        json!({"number": 7, "owner": "", "repo": REPO}),
+        json!({"number": 7, "owner": OWNER, "repo": ""}),
+        json!({"number": 7, "owner": "a b", "repo": REPO}),
+    ] {
+        let mut req = merge_call(&f);
+        req.arguments = args.to_string().into_bytes();
+        rec.sent.lock().unwrap().clear();
+        assert_block(&approved(&f, &req).await, "pr_args_unreadable");
+        assert!(rec.names().is_empty(), "{args}");
+    }
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
 async fn a_gated_merge_with_a_matching_linked_item_is_decided_by_the_gate_as_before() {
     let Some((f, rec)) = fixture().await else {
         return;
