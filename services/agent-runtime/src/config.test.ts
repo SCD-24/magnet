@@ -11,6 +11,7 @@ import {
   subAgentLimits,
   workItemWakeLimits,
   workItemWakesEnabled,
+  workItemWakesWarning,
 } from './config.js';
 
 /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
@@ -173,14 +174,25 @@ describe('configSchema', () => {
     }
   });
 
-  it('keeps work-item wakes off unless WORK_ITEM_WAKES_ENABLED is true or 1', () => {
-    expect(workItemWakesEnabled(configSchema.parse({}))).toBe(false);
-    for (const on of ['true', '1', ' TRUE ']) {
-      expect(workItemWakesEnabled(configSchema.parse({ WORK_ITEM_WAKES_ENABLED: on }))).toBe(true);
+  it('turns work-item wakes off only for WORK_ITEM_WAKES_ENABLED false or 0', () => {
+    expect(workItemWakesEnabled(configSchema.parse({}))).toBe(true);
+    for (const on of ['true', '1', ' TRUE ', '', '  ']) {
+      const parsed = configSchema.parse({ WORK_ITEM_WAKES_ENABLED: on });
+      expect(workItemWakesEnabled(parsed), on).toBe(true);
+      expect(workItemWakesWarning(parsed), on).toBeUndefined();
     }
-    for (const off of ['false', '0', '', 'yes']) {
+    for (const off of ['false', '0', ' False ', 'FALSE', ' 0 ']) {
       const parsed = configSchema.parse({ WORK_ITEM_WAKES_ENABLED: off });
       expect(workItemWakesEnabled(parsed), off).toBe(false);
+      expect(workItemWakesWarning(parsed), off).toBeUndefined();
+    }
+  });
+
+  it('treats any other WORK_ITEM_WAKES_ENABLED value as off and warns', () => {
+    for (const odd of ['yes', 'no', 'off', 'tru', '2']) {
+      const parsed = configSchema.parse({ WORK_ITEM_WAKES_ENABLED: odd });
+      expect(workItemWakesEnabled(parsed), odd).toBe(false);
+      expect(workItemWakesWarning(parsed), odd).toContain('WORK_ITEM_WAKES_ENABLED');
     }
   });
 

@@ -133,19 +133,15 @@ describe('newFlaggedTools', () => {
     expect(newFlaggedTools([FILES_GRANT], [FILES_GRANT, PLAN_GRANT])).toEqual(['plan']);
     expect(newFlaggedTools([PLAN_GRANT], [FILES_GRANT, PLAN_GRANT])).toEqual([]);
     expect(newFlaggedTools([PLAN_GRANT], [FILES_GRANT])).toEqual([]);
-    expect(newFlaggedTools([FILES_GRANT], [FILES_GRANT, WORK_ITEM_GRANT])).toEqual(['work_item']);
+    expect(newFlaggedTools([FILES_GRANT], [FILES_GRANT, WORK_ITEM_GRANT])).toEqual([]);
   });
 });
 
 describe('while NATIVE_DEVELOPMENT is off', () => {
-  it('PUT /v1/agents/:id/tools adding work_item answers 422 tool_not_available and writes nothing', async () => {
+  it('PUT /v1/agents/:id/tools adding work_item saves it: work_item is a default tool, not flagged', async () => {
     const res = await putTools(baseUrl(), [FILES_GRANT, WORK_ITEM_GRANT]);
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({
-      code: 'tool_not_available',
-      message: 'the work_item tool is not available in this deployment',
-    });
-    expect(setAgentTools).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(setAgentTools).toHaveBeenCalledOnce();
   });
 
   it('PUT /v1/agents/:id/tools adding plan answers 422 tool_not_available and writes nothing', async () => {

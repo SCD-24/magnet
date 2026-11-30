@@ -10,10 +10,10 @@ function tool(toolId: string, action: string): AgentTool {
 }
 
 describe('environment tool lines', () => {
-  it('never lists a setup-only tool as not available', () => {
+  it('never lists a setup-only tool as not available, but lists work_item (a default)', () => {
     expect(missingLines([])).toEqual([
       'You have no computer.',
-      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory, resolve_link, linkedin_jobs.',
+      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory, resolve_link, linkedin_jobs, work_item.',
     ]);
   });
 

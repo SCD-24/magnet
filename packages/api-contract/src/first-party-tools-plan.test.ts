@@ -159,7 +159,7 @@ describe('plan tool seed', () => {
   });
 
   it('names only first-party tools no default grants as setup-only', () => {
-    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan', 'ask_user', 'work_item']);
+    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan', 'ask_user']);
     const defaults = DEFAULT_AGENT_TOOLS.map((t) => t.tool_id);
     for (const id of SETUP_ONLY_TOOL_IDS) {
       expect(FIRST_PARTY_TOOL_IDS).toContain(id);
@@ -167,5 +167,16 @@ describe('plan tool seed', () => {
       expect(isSetupOnlyTool(id)).toBe(true);
     }
     expect(isSetupOnlyTool('files')).toBe(false);
+  });
+
+  it('makes work_item a new-agent default after memory, with every action (ADR 0003, WP6)', () => {
+    const ids = DEFAULT_AGENT_TOOLS.map((t) => t.tool_id);
+    expect(ids.indexOf('work_item')).toBe(ids.indexOf('memory') + 1);
+    expect(DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'work_item')).toEqual({
+      tool_id: 'work_item',
+      version: 1,
+      actions: ['create', 'show', 'list', 'fact', 'state', 'handoff', 'update'],
+    });
+    expect(isSetupOnlyTool('work_item')).toBe(false);
   });
 });

@@ -405,8 +405,8 @@ services:
       WEB_APP_URL: http://localhost:5173
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
-      # Work-item wakes (ADR 0003): 'true' or '1' starts the subscriber that wakes the agents a
-      # work_item.transitioned event names. The code default is off; this manifest turns it on for the trial.
+      # Work-item wakes (ADR 0003): the subscriber that wakes the agents a work_item.transitioned
+      # event names. Default on; set false (or 0) to stop item wakes.
       WORK_ITEM_WAKES_ENABLED: 'true'
       # Their budget (each an integer >= 1): wakes all recipients of one item may get per window,
       # wakes one agent may get from all items per window, and the rolling window in hours.
@@ -472,7 +472,7 @@ services:
         # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
-        # Work-item wakes (ADR 0003); on for the trial (code default off); set WORK_ITEM_WAKES_ENABLED=false in .env to turn it off.
+        # Work-item wakes (ADR 0003); default on; set false (or 0) to stop item wakes (WORK_ITEM_WAKES_ENABLED in .env).
         WORK_ITEM_WAKES_ENABLED: '${WORK_ITEM_WAKES_ENABLED:-true}'
         WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-12}'
         WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '${WORK_ITEM_MAX_WAKES_PER_RECIPIENT:-6}'

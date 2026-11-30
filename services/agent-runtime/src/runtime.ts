@@ -22,6 +22,7 @@ import {
   wakeRetryLimits,
   workItemWakeLimits,
   workItemWakesEnabled,
+  workItemWakesWarning,
 } from './config.js';
 import type { Config } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
@@ -329,8 +330,8 @@ export const SUBSCRIBERS = [
 
 /**
  * The subscribers to run: all of SUBSCRIBERS, except the work-item wake subscriber while
- * WORK_ITEM_WAKES_ENABLED is off (the default), so a deploy does not start waking agents on
- * work-item transitions until the switch is turned on.
+ * WORK_ITEM_WAKES_ENABLED is off ('false', '0' or an unrecognised value; unset is on), so an
+ * operator can stop agents being woken on work-item transitions.
  * @param config - configuration.
  */
 export function runtimeSubscribers(config: RuntimeConfig) {
@@ -377,6 +378,9 @@ export async function startRuntime(
   overrides: RuntimeOverrides = {},
 ): Promise<RuntimeHandle> {
   const clients = checkedClients(config, logger, overrides);
+  const wakesWarning = workItemWakesWarning(config);
+  if (wakesWarning !== undefined)
+    logger.warn({ event: 'config.work_item_wakes_invalid' }, wakesWarning);
   const pool = createPool(config.DATABASE_URL);
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);

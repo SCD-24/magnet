@@ -12,6 +12,11 @@ import { SKILLS_READ_ACTION, SKILLS_TOOL_ID } from './sub-agent-types.js';
 
 /** The built-in tool id (the spawn, delegate and message tools); never granted to a sub-agent. */
 const BUILTIN_TOOL = 'magnet';
+/**
+ * The work-item tool: never in a DEFAULT grant, as deleting a sub-agent purges the items it owns
+ * (ADR 0003). An explicit request may still list it.
+ */
+const WORK_ITEM_TOOL = 'work_item';
 const COMPUTER_TOOL = 'computer';
 
 /** Whether a default grant may include the action: not never-grantable, not a desktop input. */
@@ -29,7 +34,12 @@ function defaultAction(toolId: string, action: string): boolean {
 function defaultTools(grants: Map<string, Set<string>>, inRoom: boolean): SpawnToolGrant[] {
   const tools: SpawnToolGrant[] = [];
   for (const [toolId, held] of grants) {
-    if (toolId === BUILTIN_TOOL || (inRoom && toolId === ROOMS_TOOL_ID)) continue;
+    if (
+      toolId === BUILTIN_TOOL ||
+      toolId === WORK_ITEM_TOOL ||
+      (inRoom && toolId === ROOMS_TOOL_ID)
+    )
+      continue;
     const allowed = [...held].filter((a) => defaultAction(toolId, a)).sort();
     const actions = allowed.slice(0, MAX_SUB_AGENT_LIST_ITEMS);
     if (actions.length > 0) tools.push({ tool_id: toolId, actions });

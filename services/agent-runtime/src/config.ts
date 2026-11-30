@@ -67,6 +67,19 @@ export function partialRuntimeTls(env: Partial<Record<string, unknown>>): string
   return unset.length === RUNTIME_TLS_KEYS.length ? [] : unset;
 }
 
+/**
+ * Reads WORK_ITEM_WAKES_ENABLED: 'on' when unset, empty, 'true' or '1'; 'off' for 'false' or '0';
+ * 'invalid' (treated as off) for anything else.
+ * @param v - the raw value.
+ */
+function workItemWakesSetting(v: unknown): unknown {
+  if (v === undefined) return 'on';
+  if (typeof v !== 'string') return v;
+  const value = v.trim().toLowerCase();
+  if (value === '' || value === 'true' || value === '1') return 'on';
+  return value === 'false' || value === '0' ? 'off' : 'invalid';
+}
+
 /** Environment schema for agent-runtime. */
 export const configSchema = z
   .object({
@@ -133,14 +146,12 @@ export const configSchema = z
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
     /**
-     * 'true' or '1' registers the work-item wake subscriber (ADR 0003): a work_item.transitioned
-     * event then wakes the agents it names. Off by default (unset, empty or anything else is off),
-     * so a deployment does not change behaviour until it is turned on.
+     * Registers the work-item wake subscriber (ADR 0003): a work_item.transitioned event then
+     * wakes the agents it names. On by default: unset or empty is on, 'false' or '0' (trimmed, any
+     * case) is off, 'true' or '1' is on. Any other value is off, and startRuntime logs one warning
+     * (see {@link workItemWakesWarning}), so a typo never turns wakes on by accident.
      */
-    WORK_ITEM_WAKES_ENABLED: z.preprocess(
-      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
-      z.boolean().default(false),
-    ),
+    WORK_ITEM_WAKES_ENABLED: z.preprocess(workItemWakesSetting, z.enum(['on', 'off', 'invalid'])),
     /** Max wakes the transitions of one work item may cause per window. */
     WORK_ITEM_MAX_WAKES_PER_ITEM: z.coerce
       .number()
@@ -303,11 +314,23 @@ export function agentMessageLimits(config: Config): AgentMessageLimits {
 }
 
 /**
- * Whether work-item transitions wake agents (WORK_ITEM_WAKES_ENABLED is 'true' or '1').
+ * Whether work-item transitions wake agents: on unless WORK_ITEM_WAKES_ENABLED is 'false' or '0'
+ * (or an unrecognised value, which is off).
  * @param config - parsed configuration.
  */
 export function workItemWakesEnabled(config: Config): boolean {
-  return config.WORK_ITEM_WAKES_ENABLED;
+  return config.WORK_ITEM_WAKES_ENABLED === 'on';
+}
+
+/**
+ * The startup warning for a WORK_ITEM_WAKES_ENABLED value that is none of true, 1, false or 0.
+ * @param config - parsed configuration.
+ * @returns the message, or undefined when the value was recognised.
+ */
+export function workItemWakesWarning(config: Config): string | undefined {
+  return config.WORK_ITEM_WAKES_ENABLED === 'invalid'
+    ? 'WORK_ITEM_WAKES_ENABLED is not one of true, 1, false or 0: work-item wakes are off'
+    : undefined;
 }
 
 /**

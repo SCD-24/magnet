@@ -99,8 +99,8 @@ The notice says that approving the Guard's approval does not wake the agent. `se
 
 ### Rollout
 
-- The tool ships to every catalogue (a global catalogue row, in `FIRST_PARTY_TOOL_IDS`) but is granted only to the owner's four dev agents until the dev-team trial passes.
-- Default-on for all agents is a later migration with a backfill, in the channels package.
+- The tool ships to every catalogue (a global catalogue row, in `FIRST_PARTY_TOOL_IDS`) but was granted only to the owner's four dev agents during the dev-team trial.
+- **Default-on (WP6).** PR1: `work_item` is a new-agent default with all seven actions (it leaves `SETUP_ONLY_TOOL_IDS`), is not part of a sub-agent's default grants (deleting a sub-agent purges its items), and `WORK_ITEM_WAKES_ENABLED` defaults to on in code (`false` or `0` turns it off; any other value is off with a warning). PR2: a migration with a backfill gives every existing agent the tool. Channel integration is deferred to WP6b.
 
 ## Deferred, not lost
 
@@ -245,7 +245,7 @@ Each work package is one pull request, in this order.
   - **Built as a hand grant, with no migration.** A migration cannot name the owner's four agents, and a backfill would grant every tenant's agents. The owner grants the tool agent by agent with `PUT /v1/agents/:id/tools`, listing `{ tool_id: 'work_item', version: 1, actions: [...] }`. The registry's allowlist sync writes one `allow` grant with exactly those actions and no always-ask rule. Because `work_item` is in `SETUP_ONLY_TOOL_IDS`, platform-api refuses a new grant with 422 `tool_not_available` while `NATIVE_DEVELOPMENT` is off; an agent that already holds it keeps it. No setup, no new-agent default and no existing agent gets it. Dropping the tool from the allowlist removes the grant. `services/agent-registry/src/first-party-grants-work-item.db.test.ts` pins the sync (all seven actions, a read-only subset, one agent and no other, removal and re-add, an unknown action refused); `flagged-tools.test.ts` pins the flag.
   - **What the grant does not do.** The wake subscriber stays off until the operator sets `WORK_ITEM_WAKES_ENABLED` (WP4b), so a granted agent can read and write items but no transition wakes anyone. Nothing here was run against a deployed database, and the four agents were not granted by this change.
   - **5b. Ref check against GitHub.** Compare the pinned ref with what GitHub reports at merge. Scheduled straight after the trial.
-- **WP6. Channels and default-on.** Channel integration for `send_agent_message`, room posts and `delegate_task`; default-on for all agents through a migration with a backfill.
+- **WP6. Default-on.** PR1: new-agent default, wake switch default on, no sub-agent default grant. PR2: backfill migration for existing agents. Channel integration for `send_agent_message`, room posts and `delegate_task` is deferred to WP6b (not built; no design yet).
 - **WP7. Docs and UI.** Architecture docs, and the board UI.
 
 ## Consequences

@@ -173,6 +173,20 @@ describe('omitted tools', () => {
     expect(w.asked().tools).toEqual([{ actions: ['read'], tool_id: 'files' }]);
   });
 
+  it('leave out work_item, as deleting a sub-agent purges the items it owns', async () => {
+    const w = world([ref('work_item', 'create', 'show', 'list'), ref('files', 'read')]);
+    await w.prepare(request(input()));
+    expect(w.asked().tools).toEqual([{ actions: ['read'], tool_id: 'files' }]);
+    expect(w.stored().ceiling).toEqual([{ actions: ['read'], tool_id: 'files' }]);
+  });
+
+  it('keep work_item when the request lists it and the parent holds it', async () => {
+    const w = world([ref('work_item', 'create', 'show'), ref('files', 'read')]);
+    const tools = [{ tool_id: 'work_item', actions: ['show'] }];
+    await w.prepare(request(input({ tools })));
+    expect(w.asked().tools).toEqual(tools);
+  });
+
   it("stay inside a sub-agent parent's own ceiling", async () => {
     const ceiling = [
       { tool_id: 'files', actions: ['read'] },

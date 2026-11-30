@@ -174,19 +174,36 @@ describe('startRuntime work-item wake switch', () => {
       ...(value === undefined ? {} : { WORK_ITEM_WAKES_ENABLED: value }),
     }) as RuntimeConfig;
 
-  it('does not start the work-item wake subscriber unless WORK_ITEM_WAKES_ENABLED is true or 1', async () => {
-    for (const off of [undefined, '', 'false', '0', 'yes']) {
+  /** The startup warnings about WORK_ITEM_WAKES_ENABLED (other warnings are not this switch's). */
+  const wakesWarnings = () =>
+    vi
+      .mocked(logger.warn)
+      .mock.calls.filter(
+        (c) => (c[0] as { event?: string }).event === 'config.work_item_wakes_invalid',
+      );
+
+  it('does not start the work-item wake subscriber when WORK_ITEM_WAKES_ENABLED is false or 0', async () => {
+    for (const off of ['false', '0', ' FALSE ']) {
       const runtime = await startRuntime(withSwitch(off), logger);
-      expect(createWorkItemWakeSubscriber, String(off)).not.toHaveBeenCalled();
+      expect(createWorkItemWakeSubscriber, off).not.toHaveBeenCalled();
+      expect(wakesWarnings(), off).toHaveLength(0);
       await runtime.close();
       vi.clearAllMocks();
     }
   });
 
-  it('starts the work-item wake subscriber, with the caps, when the switch is on', async () => {
-    for (const on of ['true', '1']) {
+  it('keeps the subscriber off for any other value, with one warning at startup', async () => {
+    const runtime = await startRuntime(withSwitch('yes'), logger);
+    expect(createWorkItemWakeSubscriber).not.toHaveBeenCalled();
+    expect(wakesWarnings()).toHaveLength(1);
+    expect(wakesWarnings()[0]?.[1]).toContain('WORK_ITEM_WAKES_ENABLED');
+    await runtime.close();
+  });
+
+  it('starts the work-item wake subscriber, with the caps, unless the switch is false or 0', async () => {
+    for (const on of [undefined, '', 'true', '1']) {
       const runtime = await startRuntime(withSwitch(on), logger);
-      expect(createWorkItemWakeSubscriber, on).toHaveBeenCalledTimes(1);
+      expect(createWorkItemWakeSubscriber, String(on)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(createWorkItemWakeSubscriber).mock.calls[0]?.[0]).toMatchObject({
         workItemWakeLimits: { maxWakesPerItem: 12, maxWakesPerRecipient: 6, wakeWindowHours: 24 },
       });
@@ -196,7 +213,7 @@ describe('startRuntime work-item wake switch', () => {
   });
 
   it('starts every other subscriber either way', async () => {
-    const off = await startRuntime(withSwitch(), logger);
+    const off = await startRuntime(withSwitch('false'), logger);
     const startsOff = fakes.subscriber.start.mock.calls.length;
     await off.close();
     vi.clearAllMocks();
