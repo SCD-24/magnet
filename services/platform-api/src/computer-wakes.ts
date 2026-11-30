@@ -15,7 +15,7 @@ export const WAKE_CANCEL_PATH = /^\/v1\/computer\/wakes\/([^/]+)\/cancel$/;
 
 /**
  * Most wakes one list answers. ListWakes has no cursor: the runtime caps pending wakes per user
- * (`MAX_PENDING_WAKES_PER_USER`, 10 by default, services/computer-runtime/src/config/wake.rs), so
+ * (`WAKE_MAX_PENDING_PER_USER`, 30 by default, services/computer-runtime/src/config/wake.rs), so
  * the whole list is one page. This hard cap only bounds the answer should that config be raised.
  */
 export const MAX_LISTED_WAKES = 50;

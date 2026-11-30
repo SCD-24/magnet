@@ -28,6 +28,7 @@ const MIN_QUOTED_LENGTH = 2;
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  * BRAIN_JOB_INTERVAL_MS may be empty or absent.
+ * WAKE_MAX_* (computer-runtime wake caps) may be empty: empty keeps the manifest default (30, 5, 48).
  * OIDC_ALLOW_INSECURE_HTTP may be empty (empty refuses a plaintext OIDC URL in production).
  * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
  * MAGNET_LICENSE_KEY may be empty (empty means no key: unregistered, 1 account; #977).
@@ -69,6 +70,9 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'WORK_ITEM_MAX_WAKES_PER_ITEM',
   'WORK_ITEM_MAX_WAKES_PER_RECIPIENT',
   'WORK_ITEM_WAKE_WINDOW_HOURS',
+  'WAKE_MAX_PENDING_PER_USER',
+  'WAKE_MAX_PENDING_PER_AGENT',
+  'WAKE_MAX_PER_AGENT_PER_DAY',
   'VM_IMAGE_VERSION',
   'AGENT_VM_IMAGE_DIR',
   'SHARED_FILES_S3_ENDPOINT',

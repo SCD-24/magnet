@@ -361,3 +361,75 @@ fn bad_keep_awake_limits_are_refused() {
     let err = parse(&[("DATABASE_URL", "postgres://x"), (min, "1441")]).unwrap_err();
     assert_eq!(err.0, min, "min above the default max");
 }
+
+#[test]
+fn wake_limits_default_to_the_documented_caps() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.wake, WakeLimits::default());
+    assert_eq!(cfg.wake.user_pending, 30);
+    assert_eq!(cfg.wake.agent_pending, 5);
+    assert_eq!(cfg.wake.agent_daily, 48);
+    assert_eq!(
+        cfg.wake.default_timeout_minutes,
+        DEFAULT_WAKE_TIMEOUT_MINUTES
+    );
+    assert_eq!(cfg.wake.max_timeout_minutes, MAX_WAKE_TIMEOUT_MINUTES);
+    assert_eq!(cfg.wake.window_secs, WAKE_DAILY_WINDOW_SECS);
+}
+
+#[test]
+fn wake_limits_follow_the_environment() {
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("WAKE_MAX_PENDING_PER_USER", "100"),
+        ("WAKE_MAX_PENDING_PER_AGENT", "8"),
+        ("WAKE_MAX_PER_AGENT_PER_DAY", "200"),
+    ])
+    .unwrap();
+    let set = WakeLimits {
+        user_pending: 100,
+        agent_pending: 8,
+        agent_daily: 200,
+        ..WakeLimits::default()
+    };
+    assert_eq!(cfg.wake, set);
+    // One variable alone leaves the others at their defaults.
+    let one = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("WAKE_MAX_PENDING_PER_AGENT", "2"),
+    ])
+    .unwrap();
+    let expected = WakeLimits {
+        agent_pending: 2,
+        ..WakeLimits::default()
+    };
+    assert_eq!(one.wake, expected);
+}
+
+#[test]
+fn an_invalid_wake_limit_falls_back_to_its_default_without_failing_startup() {
+    let keys = [
+        "WAKE_MAX_PENDING_PER_USER",
+        "WAKE_MAX_PENDING_PER_AGENT",
+        "WAKE_MAX_PER_AGENT_PER_DAY",
+    ];
+    for bad in ["", " ", "0", "-3", "many", "1.5", "99999999999999999999"] {
+        for key in keys {
+            let cfg = parse(&[("DATABASE_URL", "postgres://x"), (key, bad)])
+                .unwrap_or_else(|e| panic!("{key}={bad:?} must not fail startup: {e}"));
+            assert_eq!(cfg.wake, WakeLimits::default(), "{key}={bad:?}");
+        }
+    }
+    // A bad value does not spoil a good one next to it.
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("WAKE_MAX_PENDING_PER_USER", "0"),
+        ("WAKE_MAX_PENDING_PER_AGENT", "7"),
+    ])
+    .unwrap();
+    let expected = WakeLimits {
+        agent_pending: 7,
+        ..WakeLimits::default()
+    };
+    assert_eq!(cfg.wake, expected);
+}

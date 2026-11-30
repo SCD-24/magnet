@@ -163,6 +163,8 @@ pub struct Config {
     /// Bounds of a background program's keep-awake time and the grace of an unanswered check
     /// (`PROGRAM_KEEP_AWAKE_*`).
     pub keep_awake: KeepAwakeLimits,
+    /// Caps of `wake_when` (`WAKE_MAX_*`); an invalid value falls back to its default.
+    pub wake: WakeLimits,
     /// How long the shutdown hibernate may take (`SHUTDOWN_HIBERNATE_DEADLINE_SECS`); zero
     /// turns it off.
     pub shutdown_hibernate_deadline: Duration,
@@ -294,6 +296,7 @@ impl Config {
             claim_timeout,
             vm_ready_timeout,
             keep_awake: KeepAwakeLimits::from_lookup(&get)?,
+            wake: WakeLimits::from_lookup(&get),
             shutdown_hibernate_deadline: shutdown_hibernate_deadline(&get)?,
         })
     }

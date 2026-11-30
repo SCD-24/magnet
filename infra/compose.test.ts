@@ -357,6 +357,9 @@ describe('docker-compose.yml', () => {
       'LOG_LEVEL',
       'SHARED_FILES_S3_BUCKET',
       'SHARED_SYNC_WRITE_SCOPE',
+      'WAKE_MAX_PENDING_PER_AGENT',
+      'WAKE_MAX_PENDING_PER_USER',
+      'WAKE_MAX_PER_AGENT_PER_DAY',
     ]);
   });
 

@@ -80,7 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_vm_programs(pg.clone())
         .with_keep_awake(pg.clone())
         .with_wakes(pg.clone())
-        .with_keep_awake_limits(cfg.keep_awake),
+        .with_keep_awake_limits(cfg.keep_awake)
+        .with_wake_limits(cfg.wake),
     );
     let lost = lifecycle.reconcile_lost_vmms().await;
     tracing::info!(failed = lost.len(), "reconciled vms against the driver");

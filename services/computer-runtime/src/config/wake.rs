@@ -10,16 +10,22 @@
 pub const DEFAULT_WAKE_TIMEOUT_MINUTES: i64 = 60;
 /// Most minutes a `wake_when` may wait (four hours); the codec alone would allow a day.
 pub const MAX_WAKE_TIMEOUT_MINUTES: i64 = 240;
-/// Most pending wakes one agent may have.
-pub const MAX_PENDING_WAKES_PER_AGENT: i64 = 3;
-/// Most pending wakes one user may have across all their agents.
-pub const MAX_PENDING_WAKES_PER_USER: i64 = 10;
-/// Most wakes one agent may register in [`WAKE_DAILY_WINDOW_SECS`]. It counts registrations (rows
+/// Most pending wakes one agent may have when `WAKE_MAX_PENDING_PER_AGENT` is unset.
+pub const MAX_PENDING_WAKES_PER_AGENT: i64 = 5;
+/// Most pending wakes one user may have across all their agents when `WAKE_MAX_PENDING_PER_USER`
+/// is unset.
+pub const MAX_PENDING_WAKES_PER_USER: i64 = 30;
+/// Most wakes one agent may register in [`WAKE_DAILY_WINDOW_SECS`] when
+/// `WAKE_MAX_PER_AGENT_PER_DAY` is unset. It counts registrations (rows
 /// whose `created_at` lies in the window), whether or not they fired: that bounds how many woken
 /// tasks an agent can cause and can be checked when the next one is registered.
 pub const MAX_WAKES_PER_AGENT_PER_DAY: i64 = 48;
 /// The rolling window of [`MAX_WAKES_PER_AGENT_PER_DAY`]: 24 hours.
 pub const WAKE_DAILY_WINDOW_SECS: i64 = 86_400;
+
+const AGENT_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_AGENT";
+const USER_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_USER";
+const AGENT_DAILY_KEY: &str = "WAKE_MAX_PER_AGENT_PER_DAY";
 
 /// The deployment's `wake_when` bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +53,35 @@ impl Default for WakeLimits {
             user_pending: MAX_PENDING_WAKES_PER_USER,
             agent_daily: MAX_WAKES_PER_AGENT_PER_DAY,
             window_secs: WAKE_DAILY_WINDOW_SECS,
+        }
+    }
+}
+
+/// `key` as a positive whole number, else `default`. A set value that is empty, not a number or
+/// not above zero is ignored with a warning: a typo in a cap must not stop the runtime.
+fn positive_or(get: &impl Fn(&str) -> Option<String>, key: &str, default: i64) -> i64 {
+    let Some(raw) = get(key) else { return default };
+    match raw.trim().parse::<i64>() {
+        Ok(n) if n > 0 => n,
+        _ => {
+            tracing::warn!(key, value = %raw, default, "invalid wake limit; using the default");
+            default
+        }
+    }
+}
+
+impl WakeLimits {
+    /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER`, `WAKE_MAX_PENDING_PER_AGENT` and
+    /// `WAKE_MAX_PER_AGENT_PER_DAY` read through `get` (an environment lookup). A value that is
+    /// unset keeps its default; one that is empty, zero, negative or not a whole number does too,
+    /// and logs a warning. The timeouts and the window are not configurable.
+    pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
+        let defaults = Self::default();
+        Self {
+            agent_pending: positive_or(get, AGENT_PENDING_KEY, defaults.agent_pending),
+            user_pending: positive_or(get, USER_PENDING_KEY, defaults.user_pending),
+            agent_daily: positive_or(get, AGENT_DAILY_KEY, defaults.agent_daily),
+            ..defaults
         }
     }
 }
