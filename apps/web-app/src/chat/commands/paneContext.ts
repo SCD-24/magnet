@@ -142,6 +142,7 @@ export function sharedContext(input: PaneInput, bound: HostBindings): SharedCont
     attachedFiles: bound.attachedFiles,
     setComposerText: bound.setComposerText,
     openFilePicker: bound.openFilePicker,
+    beginLeaving: bound.beginLeaving,
     lastAgentReply: input.lastAgentReply,
     navigation: navigationOf(input, bound),
     sendSide: input.sendSide,

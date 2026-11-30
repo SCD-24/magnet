@@ -29,7 +29,8 @@ import {
   useRefusals,
 } from './ComposerNotes';
 import { useComposerIO } from './composerIO';
-import { isOverLimit, lengthNote } from './messageLimit';
+import { useFilesBlock } from './filesBlock';
+import { isOverLimit, lengthNote, type LengthNote } from './messageLimit';
 import { useMentions, MentionList, hasMention, type MentionControl } from './mentions';
 import { usePasteText } from './pasteText';
 import { useComposerTray, type AttachmentTarget, type Tray } from './useAttachments';
@@ -196,7 +197,8 @@ function useSend({ value, props, clear, tray, io }: SendArgs) {
 function useBox(props: ComposerProps) {
   const { draft, focusOnMount, mentionHandles, attachments, disabled, commands } = props;
   const [value, setValue] = useState('');
-  const files = useComposerTray(attachments, disabled === true);
+  const block = useFilesBlock(commands?.leaving);
+  const files = useComposerTray(attachments, disabled === true, block);
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const mentions = useMentions(mentionHandles, value, setValue, input);
@@ -220,7 +222,7 @@ function useComposer(props: ComposerProps) {
     slash.close();
     paste.reset();
   };
-  const io = useComposerIO(setValue, { input, form }, box.files.tray, props.commands);
+  const io = useComposerIO(setValue, { input, form }, box.files, props.commands);
   const send = useSend({ value: box.value, props, clear, tray: box.files.tray, io });
   const pick = (command: SlashCommand, mode: PickMode): void => {
     if (mode === 'complete' || needsArgs(command)) slash.complete(command);
@@ -262,6 +264,7 @@ function MessageInput({ composer, placeholder, disabled, describedBy }: InputPro
       aria-invalid={over ? true : undefined}
       {...popupInputProps(composer)}
       onChange={(event) => {
+        composer.files.block.dismiss();
         setValue(event.target.value);
         onCaret(event.target.value, event.target.selectionStart);
       }}
@@ -307,17 +310,26 @@ interface BoxProps {
   describedBy?: string;
 }
 
+/** The box's classes: no drag highlight while files are refused. */
+function boxClassOf({ files, over }: ReturnType<typeof useComposer>): string {
+  const dragging = files.dragging && files.block.command === undefined;
+  return (
+    'composer-box' + (dragging ? ' composer-box-dragging' : '') + (over ? ' composer-box-over' : '')
+  );
+}
+
 function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps) {
   const { files } = composer;
-  const dragClass = files.dragging ? ' composer-box-dragging' : '';
-  const boxClass = 'composer-box' + dragClass + (composer.over ? ' composer-box-over' : '');
+  const boxClass = boxClassOf(composer);
   return (
     <div className={boxClass} {...files.dropHandlers}>
       {files.enabled && <AttachmentTray tray={files.tray} messageBox={composer.input} />}
       <MessageInput {...{ composer, placeholder, disabled, describedBy }} />
       <MentionList control={composer.mentions} />
       <SlashList control={composer.slash} onPick={composer.pick} />
-      {files.enabled && <AttachButton onFiles={files.tray.add} disabled={!files.tray.ready} />}
+      {files.enabled && (
+        <AttachButton onFiles={files.tray.add} disabled={!files.tray.ready} block={files.block} />
+      )}
       {composer.submitNow && (
         <SendNowButton disabled={!composer.canSend || disabled} onClick={composer.submitNow} />
       )}
@@ -339,6 +351,11 @@ function notesOf(composer: ReturnType<typeof useComposer>, noMentionHint: string
   const warning = noMention ? noMentionHint : undefined;
   const describedBy = limit ? limit.sentence && LIMIT_ID : warning && HINT_ID;
   return { limit, warning, describedBy };
+}
+
+function Hints(props: { limit?: LengthNote; warning?: string; sendNow: boolean }) {
+  if (props.limit) return <LimitHint note={props.limit} />;
+  return <Hint warning={props.warning} sendNow={props.sendNow} />;
 }
 
 /**
@@ -364,12 +381,12 @@ export function Composer(props: ComposerProps) {
       onSubmit={composer.onSubmit}
     >
       <ComposerBox {...{ composer, placeholder, disabled, describedBy }} />
-      {limit ? (
-        <LimitHint note={limit} />
-      ) : (
-        <Hint warning={warning} sendNow={composer.submitNow !== undefined} />
-      )}
-      <Announcements limit={announcement} paste={composer.paste.note} />
+      <Hints {...{ limit, warning }} sendNow={composer.submitNow !== undefined} />
+      <Announcements
+        limit={announcement}
+        paste={composer.paste.note}
+        filesBlocked={composer.files.block.note}
+      />
     </form>
   );
 }

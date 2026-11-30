@@ -209,6 +209,39 @@ describe('useCommandHost', () => {
     expect(bound().attachedFiles()).toBe(2);
   });
 
+  it('marks the thread as leaving from begin to end, and a later mark outlives an earlier end', () => {
+    const { command } = deferredCommand();
+    const { view, send, bound } = setup([command]);
+    send('/slow');
+    expect(view.result.current.composer.leaving).toBeUndefined();
+    let end = (): void => undefined;
+    act(() => {
+      end = bound().beginLeaving('fork');
+    });
+    expect(view.result.current.composer.leaving).toBe('fork');
+    let later = (): void => undefined;
+    act(() => {
+      later = bound().beginLeaving('rewind');
+    });
+    act(end);
+    expect(view.result.current.composer.leaving).toBe('rewind');
+    act(later);
+    expect(view.result.current.composer.leaving).toBeUndefined();
+  });
+
+  it('shows the leaving command only in its own thread', () => {
+    const { command } = deferredCommand();
+    const { view, send, bound } = setup([command]);
+    send('/slow');
+    act(() => {
+      bound().beginLeaving('fork');
+    });
+    view.rerender({ thread: 'T2' });
+    expect(view.result.current.composer.leaving).toBeUndefined();
+    view.rerender({ thread: 'T1' });
+    expect(view.result.current.composer.leaving).toBe('fork');
+  });
+
   it('withdraws a card a run posted', async () => {
     const { command, runs } = deferredCommand();
     const { send, titles, bound } = setup([command]);

@@ -100,6 +100,26 @@ export async function attemptThread(
 }
 
 /**
+ * Runs a command's work that opens another chat: the composer takes no files until it settles.
+ * @param ctx - the command context.
+ * @param command - the command's name, without the '/'.
+ * @param work - the work, which may open the new chat.
+ * @returns what the work returns.
+ */
+export async function whileLeaving<T>(
+  ctx: CommandContext,
+  command: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const end = ctx.beginLeaving(command);
+  try {
+    return await work();
+  } finally {
+    end();
+  }
+}
+
+/**
  * Refuses to open another chat while the composer holds files: leaving remounts it without them.
  * @param ctx - the command context.
  * @returns true when it refused (and said why).
@@ -126,8 +146,11 @@ export interface ThreadConfirmation {
   label: string;
   failTitle: string;
   apply: () => Promise<void>;
-  /** The change opens another chat, so it is refused while files are attached. */
-  leavesChat?: boolean;
+  /**
+   * Set when the change opens another chat (this is the command's name): it is refused while
+   * files are attached, and the composer takes no files while it runs.
+   */
+  leaves?: string;
 }
 
 /**
@@ -136,12 +159,13 @@ export interface ThreadConfirmation {
  * @param confirmation - the card's copy and the change.
  */
 export function confirmThread(ctx: CommandContext, confirmation: ThreadConfirmation): void {
-  const { title, body, label, failTitle, apply, leavesChat } = confirmation;
+  const { title, body, label, failTitle, apply, leaves } = confirmation;
   let sent = false;
   const run = (): void => {
-    if (sent || (leavesChat === true && refuseWithFiles(ctx))) return;
+    if (sent || (leaves !== undefined && refuseWithFiles(ctx))) return;
     sent = true;
-    void attemptThread(ctx, failTitle, apply).then((done) => {
+    const work = leaves === undefined ? apply : () => whileLeaving(ctx, leaves, apply);
+    void attemptThread(ctx, failTitle, work).then((done) => {
       sent = done;
     });
   };

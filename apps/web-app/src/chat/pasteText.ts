@@ -44,7 +44,8 @@ function belongsInFile(area: HTMLTextAreaElement, text: string): boolean {
 }
 
 /** Why no file can be made now, or undefined when one can. */
-function whyNoFile({ enabled, tray }: ComposerTray): string | undefined {
+function whyNoFile({ enabled, tray, block }: ComposerTray): string | undefined {
+  if (block.command !== undefined) return `Files cannot be added while a command runs, ${AS_USUAL}`;
   if (!enabled) return `Files cannot be attached here, ${AS_USUAL}`;
   if (!tray.ready) return `This conversation is not ready for files yet, ${AS_USUAL}`;
   if (tray.items.length < MAX_FILES) return undefined;

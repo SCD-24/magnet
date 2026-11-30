@@ -24,6 +24,8 @@ export interface HostBindings {
   setComposerText: (text: string) => void;
   /** Does nothing once the user left that thread. */
   openFilePicker: () => void;
+  /** Marks this thread as leaving through the command; the returned function ends it. */
+  beginLeaving: (command: string) => () => void;
 }
 
 /** Props of useCommandHost. */
@@ -111,8 +113,33 @@ function useAlive() {
   return alive;
 }
 
+/** The leaving command that is running and the thread it runs in. */
+interface Leaving {
+  threadId: string;
+  command: string;
+}
+
+/** Tracks the command that opens another chat while it runs, to refuse files in the meantime. */
+function useLeaving(alive: { current: boolean }) {
+  const [leaving, setLeaving] = useState<Leaving>();
+  const begin = (threadId: string) => (command: string) => {
+    const mine = { threadId, command };
+    setLeaving(mine);
+    return (): void => {
+      // A later command's mark stays; a host that unmounted has nothing to update.
+      if (alive.current) setLeaving((now) => (now === mine ? undefined : now));
+    };
+  };
+  const on = (threadId: string | undefined): string | undefined =>
+    leaving?.threadId === threadId ? leaving?.command : undefined;
+  return { on, begin };
+}
+
+type Leaves = ReturnType<typeof useLeaving>;
+
 interface BindDeps {
   notices: Notices;
+  beginLeaving: (command: string) => () => void;
   /** The composer the run was sent from. */
   io: ComposerIO;
   isOpen: () => boolean;
@@ -120,7 +147,10 @@ interface BindDeps {
   screen: () => ComposerIO | null;
 }
 
-function bind(threadId: string, { notices, io, isOpen, screen }: BindDeps): HostBindings {
+function bind(
+  threadId: string,
+  { notices, io, isOpen, screen, beginLeaving }: BindDeps,
+): HostBindings {
   return {
     threadId,
     notify: (card: NoticeCard) => notices.post(threadId, card),
@@ -133,6 +163,7 @@ function bind(threadId: string, { notices, io, isOpen, screen }: BindDeps): Host
     openFilePicker: () => {
       if (isOpen() && !io.openFilePicker()) notices.post(threadId, NO_FILES_NOTICE);
     },
+    beginLeaving,
   };
 }
 
@@ -153,6 +184,7 @@ function runGuarded(
 
 interface ExecuteDeps {
   args: CommandHostArgs;
+  leaving: Leaves;
   notices: Notices;
   alive: { current: boolean };
   screen: () => ComposerIO | null;
@@ -199,7 +231,8 @@ type Known = Extract<Resolution, { kind: 'command' }>;
 function start(deps: ExecuteDeps, run: CommandRun, threadId: string, resolution: Known): void {
   const { args, notices, alive, screen } = deps;
   const isOpen = (): boolean => alive.current && notices.open.current === threadId;
-  const bound = bind(threadId, { notices, io: run.io, isOpen, screen });
+  const beginLeaving = deps.leaving.begin(threadId);
+  const bound = bind(threadId, { notices, io: run.io, isOpen, screen, beginLeaving });
   const refusal = pasteRefusal(run, resolution);
   if (refusal) {
     bound.notify(refusal);
@@ -238,12 +271,14 @@ function executeOf(deps: ExecuteDeps) {
 export function useCommandHost(args: CommandHostArgs): CommandHost {
   const notices = useNotices(args.threadId ?? NO_THREAD);
   const alive = useAlive();
+  const leaving = useLeaving(alive);
   const lastIO = useRef<ComposerIO | null>(null);
   const connected = useRef<ComposerIO | null>(null);
-  const execute = executeOf({ args, notices, alive, screen: () => connected.current });
+  const execute = executeOf({ args, notices, alive, leaving, screen: () => connected.current });
   const composer: ComposerCommands = {
     surface: args.surface,
     registry: args.registry,
+    leaving: leaving.on(args.threadId),
     execute: (run) => {
       lastIO.current = run.io;
       execute(run);

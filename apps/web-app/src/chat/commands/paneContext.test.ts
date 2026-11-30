@@ -17,6 +17,7 @@ function setup(links: PaneLinks, extra: Partial<PaneInput> = {}) {
   };
   const bound = {
     ...{ threadId: 'TH', notify, setComposerText: jest.fn(), openFilePicker: jest.fn() },
+    ...{ beginLeaving: jest.fn(() => jest.fn()) },
     ...{ withdraw: jest.fn(), isOpen: jest.fn(() => true), attachedFiles: jest.fn(() => 0) },
   };
   return { ctx: sharedContext(input, bound), notify, input, bound };

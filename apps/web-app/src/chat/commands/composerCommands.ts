@@ -36,6 +36,8 @@ export interface ComposerCommands extends SlashSource {
   execute: (run: CommandRun) => void;
   /** Tells the commands which composer is on screen, so a run from elsewhere sees its files. */
   connect?: (io: ComposerIO) => void;
+  /** The command of this thread that opens another chat and is still running, if any. */
+  leaving?: string;
 }
 
 /** What one send does: post this text, or run a command (or report an unknown one) instead. */

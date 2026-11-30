@@ -18,6 +18,7 @@ import {
   screenFiles,
   uploadFailureText,
 } from './attachmentLimits';
+import { type FilesBlock } from './filesBlock';
 import { useSharedImageAccess } from './sharedImageContext';
 
 /** The server allows 4 uploads per user at once and answers 429 beyond; the rest wait here. */
@@ -295,6 +296,8 @@ export interface ComposerTray {
   enabled: boolean;
   tray: Tray;
   dragging: boolean;
+  /** While a command that opens another chat runs: files are refused, with a message. */
+  block: FilesBlock;
   dropHandlers?: DropZone['handlers'];
   onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
@@ -308,18 +311,21 @@ export interface ComposerTray {
 export function useComposerTray(
   target: AttachmentTarget | undefined,
   disabled: boolean,
+  block: FilesBlock,
 ): ComposerTray {
   const access = useSharedImageAccess();
   const tray = useAttachments(access?.api, target);
-  const drop = useDropZone(tray.add);
+  const refusal = { active: block.command !== undefined, refuse: block.refuse };
+  const drop = useDropZone(tray.add, refusal);
   const enabled = access !== undefined && target !== undefined && !disabled;
-  if (!enabled) return { enabled, tray, dragging: false };
+  if (!enabled) return { enabled, tray, block, dragging: false };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
     // Rich copies carry text and an image of it: keep the text, the image can be removed.
     if (!event.clipboardData.types.includes('text/plain')) event.preventDefault();
+    if (block.command !== undefined) return block.refuse();
     tray.add(namePasted(files, Date.now()));
   };
-  return { enabled, tray, dragging: drop.dragging, dropHandlers: drop.handlers, onPaste };
+  return { enabled, tray, block, dragging: drop.dragging, dropHandlers: drop.handlers, onPaste };
 }

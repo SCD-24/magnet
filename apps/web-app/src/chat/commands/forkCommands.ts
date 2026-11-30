@@ -12,6 +12,7 @@ import {
   reportFailure,
   saveThread,
   threadsOf,
+  whileLeaving,
 } from './threadCommandSupport';
 import type { ChatCommandContext, CommandArgs, NoticeItem, SlashCommand } from './types';
 
@@ -72,11 +73,13 @@ async function forkAndOpen(ctx: ChatCommandContext, threads: ThreadsApi, at: str
 async function fork(ctx: ChatCommandContext, args: CommandArgs): Promise<void> {
   const threads = threadsOf(ctx);
   if (!threads || refuseWithFiles(ctx)) return;
-  await attemptThread(ctx, "Couldn't fork this chat", async () => {
-    const at = args.text || (await forkPoints(ctx))[0]?.id;
-    if (at === undefined) return ctx.notify({ title: NO_FORK_POINT_TEXT });
-    ctx.navigation.openAgentChat(await forkAndOpen(ctx, threads, at));
-  });
+  await whileLeaving(ctx, 'fork', () =>
+    attemptThread(ctx, "Couldn't fork this chat", async () => {
+      const at = args.text || (await forkPoints(ctx))[0]?.id;
+      if (at === undefined) return ctx.notify({ title: NO_FORK_POINT_TEXT });
+      ctx.navigation.openAgentChat(await forkAndOpen(ctx, threads, at));
+    }),
+  );
 }
 
 /** Forks, archives this chat and opens the fork; a failed archive still offers the fork. */
@@ -100,7 +103,7 @@ function confirmRewind(ctx: ChatCommandContext, threads: ThreadsApi, point: Fork
     label: 'Rewind',
     failTitle: "Couldn't rewind this chat",
     apply: () => rewindTo(ctx, threads, point),
-    leavesChat: true,
+    leaves: 'rewind',
   });
 }
 

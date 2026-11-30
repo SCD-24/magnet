@@ -242,3 +242,21 @@
     min-height: 44px;
   }
 }
+
+.composer-attach[aria-disabled='true'] {
+  cursor: not-allowed;
+  /* 0.5, not the 0.4 of --opacity-disabled: the icon stays at 3:1 contrast in both themes. */
+  opacity: 0.5;
+}
+
+.button.composer-attach[aria-disabled='true']:hover,
+.button.composer-attach[aria-disabled='true']:active {
+  background: var(--color-surface);
+  transform: none;
+}
+
+@media (max-width: 639px) {
+  .composer-notice {
+    font-size: var(--font-size-sm);
+  }
+}

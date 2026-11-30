@@ -30,6 +30,7 @@ function base() {
     attachedFiles: jest.fn(() => 0),
     setComposerText: jest.fn(),
     openFilePicker: jest.fn(),
+    beginLeaving: jest.fn(() => jest.fn()),
     lastAgentReply: jest.fn<string | undefined, []>(),
     navigation: {
       newChat: jest.fn(),

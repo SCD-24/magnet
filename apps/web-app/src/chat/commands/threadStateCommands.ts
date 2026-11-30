@@ -61,7 +61,7 @@ function archive(ctx: ChatCommandContext): void {
     apply: async () => {
       if (await save(ctx, { archived: true })) ctx.navigation.newChat();
     },
-    leavesChat: true,
+    leaves: 'archive',
   });
 }
 

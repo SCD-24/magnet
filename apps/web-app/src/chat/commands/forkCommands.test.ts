@@ -73,6 +73,26 @@ describe('/fork', () => {
     expect(ctx.navigation.openAgentChat).not.toHaveBeenCalled();
   });
 
+  it('marks the chat as leaving from the start of /fork until it settles', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    const end = jest.fn();
+    ctx.beginLeaving.mockReturnValue(end);
+    threads.forkThread.mockImplementation(() => {
+      expect(end).not.toHaveBeenCalled();
+      return Promise.resolve({ threadId: 'FORK' });
+    });
+    await run(forkCommands, 'fork', ctx);
+    expect(ctx.beginLeaving).toHaveBeenCalledWith('fork');
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mark the chat as leaving when files are attached and nothing runs', async () => {
+    const { ctx } = withPage(PAGE);
+    ctx.attachedFiles.mockReturnValue(1);
+    await run(forkCommands, 'fork', ctx);
+    expect(ctx.beginLeaving).not.toHaveBeenCalled();
+  });
+
   it('refuses while files are attached: the new chat would not have them', async () => {
     const { ctx, threads } = withPage(PAGE);
     ctx.attachedFiles.mockReturnValue(1);
@@ -120,6 +140,20 @@ describe('/rewind', () => {
       expected_version: 1,
     });
     expect(ctx.navigation.openAgentChat).toHaveBeenCalledWith(FORK_LINK);
+  });
+
+  it('marks the chat as leaving while /rewind applies, and ends the mark when it fails', async () => {
+    const { ctx, threads } = withPage(PAGE);
+    const end = jest.fn();
+    ctx.beginLeaving.mockReturnValue(end);
+    threads.forkThread.mockRejectedValueOnce(new ApiError(404, 'not_found'));
+    await run(forkCommands, 'rewind', ctx);
+    lastCard(ctx).items?.[0]?.run?.();
+    press(lastCard(ctx), 'Rewind');
+    expect(ctx.beginLeaving).toHaveBeenCalledWith('rewind');
+    expect(end).not.toHaveBeenCalled();
+    await settle();
+    expect(end).toHaveBeenCalledTimes(1);
   });
 
   it('refuses while files are attached, when run and when confirmed', async () => {

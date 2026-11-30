@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { FILES_BLOCKED_ID, type FilesBlockNote } from './filesBlock';
 import type { LengthNote } from './messageLimit';
 import type { PasteNote } from './pasteText';
 
@@ -82,16 +83,28 @@ export function useLimitAnnouncement(note: LengthNote | undefined, blocked: numb
   return text;
 }
 
+interface AnnouncementsProps {
+  limit: string;
+  paste?: PasteNote;
+  /** Files refused while a command opens another chat. */
+  filesBlocked?: FilesBlockNote;
+}
+
 /**
  * What a screen reader hears: the length note and what became of a paste, the paste in its own span so
  * one changing does not repeat the other. A refused paste also shows, as an alert.
  * @param props - the length announcement and the note about the last paste.
  * @returns the live regions.
  */
-export function Announcements({ limit, paste }: { limit: string; paste?: PasteNote }) {
+export function Announcements({ limit, paste, filesBlocked }: AnnouncementsProps) {
   const refusal = paste?.refused ? paste : undefined;
   return (
     <>
+      {filesBlocked && (
+        <div key={filesBlocked.id} id={FILES_BLOCKED_ID} className="composer-notice" role="alert">
+          <p>{filesBlocked.text}</p>
+        </div>
+      )}
       {refusal && (
         <div key={refusal.id} className="composer-notice" role="alert">
           <p>{refusal.text}</p>

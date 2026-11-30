@@ -87,6 +87,11 @@ interface BaseContext {
   attachedFiles: () => number;
   setComposerText: (text: string) => void;
   openFilePicker: () => void;
+  /**
+   * Says a command that opens another chat is running: the composer takes no files until the
+   * returned function is called (when the command settled, whether it left or failed).
+   */
+  beginLeaving: (command: string) => () => void;
   /** Text of the latest agent reply in this thread; undefined when there is none. */
   lastAgentReply: () => string | undefined;
   navigation: CommandNavigation;

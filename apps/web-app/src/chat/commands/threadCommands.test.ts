@@ -197,6 +197,20 @@ describe('/archive', () => {
     expect(ctx.navigation.newChat).toHaveBeenCalled();
   });
 
+  it('marks the chat as leaving until archiving settles, also when it fails', async () => {
+    const { ctx, threads } = chatWithThreads();
+    const end = jest.fn();
+    ctx.beginLeaving.mockReturnValue(end);
+    threads.patchThread.mockRejectedValue(new ApiError(404, 'not_found'));
+    await run(threadCommands, 'archive', ctx);
+    expect(ctx.beginLeaving).not.toHaveBeenCalled();
+    press(lastCard(ctx), 'Archive chat');
+    expect(ctx.beginLeaving).toHaveBeenCalledWith('archive');
+    expect(end).not.toHaveBeenCalled();
+    await new Promise(process.nextTick);
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses while files are attached, when run and when confirmed', async () => {
     const { ctx, threads } = chatWithThreads();
     ctx.attachedFiles.mockReturnValue(1);

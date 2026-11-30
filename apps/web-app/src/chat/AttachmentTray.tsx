@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { FileIcon } from '../files/icons';
+import { FILES_BLOCKED_ID, type FilesBlock } from './filesBlock';
 import { overModelLimit } from './attachmentLimits';
 import { pasteLabel, PasteViewer, ViewPasteButton } from './PasteViewer';
 import type { Tray, TrayItem } from './useAttachments';
@@ -15,6 +16,8 @@ export const LIMITS_ID = 'composer-limits';
 export interface AttachButtonProps {
   onFiles: (files: File[]) => void;
   disabled: boolean;
+  /** Says files are refused now; the button stays focusable (aria-disabled) and opens no picker. */
+  block?: Pick<FilesBlock, 'command' | 'refuse' | 'note'>;
 }
 
 function Paperclip() {
@@ -30,12 +33,18 @@ function takeFiles(event: ChangeEvent<HTMLInputElement>, onFiles: (files: File[]
   event.currentTarget.value = '';
 }
 
+/** The button's description (the limits, and the refusal while one shows) and its refused state. */
+function stateOf(block: AttachButtonProps['block']) {
+  const described = block?.note ? LIMITS_ID + ' ' + FILES_BLOCKED_ID : LIMITS_ID;
+  return { 'aria-describedby': described, 'aria-disabled': block?.command ? true : undefined };
+}
+
 /**
  * Button that opens the file picker; the keyboard equivalent of dropping files on the composer.
  * @param props - callback and disabled flag.
  * @returns the button and its hidden input.
  */
-export function AttachButton({ onFiles, disabled }: AttachButtonProps) {
+export function AttachButton({ onFiles, disabled, block }: AttachButtonProps) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -43,9 +52,9 @@ export function AttachButton({ onFiles, disabled }: AttachButtonProps) {
         type="button"
         className="button composer-attach"
         aria-label="Attach files"
-        aria-describedby={LIMITS_ID}
+        {...stateOf(block)}
         disabled={disabled}
-        onClick={() => input.current?.click()}
+        onClick={() => (block?.command ? block.refuse() : input.current?.click())}
       >
         <Paperclip />
       </button>
