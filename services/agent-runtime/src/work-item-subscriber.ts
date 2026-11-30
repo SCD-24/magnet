@@ -22,7 +22,12 @@ import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 import { MissingActiveVersionError } from './routing-version.js';
 import { ownerRoom } from './work-item-notice.js';
-import { frameWorkItem, workItemSnapshotSchema, workItemWakeTainted } from './work-item-frame.js';
+import {
+  frameWorkItem,
+  workItemAgentIds,
+  workItemSnapshotSchema,
+  workItemWakeTainted,
+} from './work-item-frame.js';
 import type { WorkItemFrameInput, WorkItemSnapshot } from './work-item-frame.js';
 
 /** Default cursor name of the work-item wake router. */
@@ -141,11 +146,17 @@ const admitted =
     (await deps.budget(c, budgetRequest(w, snapshot))) === 'allowed';
 
 /** What the frame needs: the snapshot, the transition (already checked against the state schema) and the actor. */
-function frameInput(w: Wake, snapshot: WorkItemSnapshot, actorHandle?: string): WorkItemFrameInput {
+function frameInput(
+  w: Wake,
+  snapshot: WorkItemSnapshot,
+  actorHandle: string | undefined,
+  handles: Record<string, string>,
+): WorkItemFrameInput {
   const { payload } = w;
   return {
     ...{ snapshot, from: payload.from, to: payload.to, actorAgentId: payload.actorAgentId },
     ...(actorHandle === undefined ? {} : { actorHandle }),
+    handles,
     taint: payload.taint,
   };
 }
@@ -255,10 +266,29 @@ const originLine = (origin: string | undefined): string =>
     ? ''
     : `\n\nThe item was created in another conversation (thread ${origin}).`;
 
+/**
+ * The handles of the agents the state block names, from the owner-scoped agent directory (the same
+ * lookup as the actor's handle), never from item text. A miss or a failed lookup leaves the id out.
+ */
+async function handlesOf(
+  deps: RoutingDeps,
+  row: EventRow,
+  snapshot: WorkItemSnapshot,
+): Promise<Record<string, string>> {
+  const found = await Promise.all(
+    workItemAgentIds(snapshot).map(
+      async (id) => [id, await senderHandleOf(deps, row, id)] as const,
+    ),
+  );
+  const handles: Record<string, string> = {};
+  for (const [id, handle] of found) if (handle !== undefined && handle !== '') handles[id] = handle;
+  return handles;
+}
+
 async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Promise<void> {
   const { row, payload } = w;
   const handle = await senderHandleOf(deps, row, payload.actorAgentId);
-  const input = frameInput(w, snapshot, handle);
+  const input = frameInput(w, snapshot, handle, await handlesOf(deps, row, snapshot));
   const taint = taintOf(input);
   const text = guardText(w);
   const verdict = await proposeWake(deps, w, text, taint, await actorVersionOf(deps, w));

@@ -68,6 +68,12 @@ export interface WorkItemFrameInput {
   /** The agent that made the change; the frame falls back to its id when the handle is unset. */
   actorAgentId: string;
   actorHandle?: string;
+  /**
+   * Handles by agent id, resolved by the runtime from the agent directory (never from item text).
+   * The owner, assigner, waiting_on and each fact's observer and relayed_from show as `@handle`;
+   * an id with no entry (not found, lookup failed, or nothing usable left of the handle) shows raw.
+   */
+  handles?: Readonly<Record<string, string>>;
   /** Taint labels of the acting round, from the transition event. */
   taint?: readonly string[];
 }
@@ -91,11 +97,29 @@ function refText(ref: { kind: string; value: string } | null | undefined): strin
   return ref === null || ref === undefined ? 'none' : `${data(ref.kind)}:${data(ref.value)}`;
 }
 
-function factLine(fact: WorkItemSnapshot['facts'][number]): string {
-  const from = fact.relayed_from_agent_id ? ` from ${data(fact.relayed_from_agent_id)}` : '';
+/** Every agent id the state block names, for the runtime to resolve to handles. */
+export function workItemAgentIds(snapshot: WorkItemSnapshot): string[] {
+  const ids = [snapshot.owner_agent_id, snapshot.assigner_agent_id, snapshot.waiting_on_agent_id];
+  for (const fact of snapshot.facts) {
+    ids.push(fact.observer_agent_id, fact.relayed_from_agent_id ?? null);
+  }
+  return [...new Set(ids.filter((id): id is string => id !== null))];
+}
+
+/** An agent as `@handle` when the runtime resolved one, else its escaped id. */
+function agentRef(input: WorkItemFrameInput, id: string): string {
+  const handles = input.handles ?? {};
+  const handle = Object.hasOwn(handles, id) ? plainName(handles[id] ?? '') : '';
+  return handle === '' ? data(id) : `@${handle}`;
+}
+
+function factLine(input: WorkItemFrameInput, fact: WorkItemSnapshot['facts'][number]): string {
+  const from = fact.relayed_from_agent_id
+    ? ` from ${agentRef(input, fact.relayed_from_agent_id)}`
+    : '';
   const flags = `${fact.stale ? ' stale' : ''}${fact.tainted ? ' tainted' : ''}`;
   return (
-    `- [${fact.source}${from}] observer ${data(fact.observer_agent_id)} at ${data(fact.at)}, ` +
+    `- [${fact.source}${from}] observer ${agentRef(input, fact.observer_agent_id)} at ${data(fact.at)}, ` +
     `ref ${refText(fact.ref)}${flags}: ${data(fact.claim)}`
   );
 }
@@ -123,12 +147,12 @@ function body(input: WorkItemFrameInput): string {
   const lines = [
     `title: ${data(s.title)}`,
     `state: ${s.state}`,
-    `owner: ${data(s.owner_agent_id)}`,
-    `assigner: ${s.assigner_agent_id === null ? 'none' : data(s.assigner_agent_id)}`,
-    `waiting_on: ${s.waiting_on_agent_id === null ? 'none' : data(s.waiting_on_agent_id)}`,
+    `owner: ${agentRef(input, s.owner_agent_id)}`,
+    `assigner: ${s.assigner_agent_id === null ? 'none' : agentRef(input, s.assigner_agent_id)}`,
+    `waiting_on: ${s.waiting_on_agent_id === null ? 'none' : agentRef(input, s.waiting_on_agent_id)}`,
     `ref: ${s.ref === null ? 'none' : `${refText(s.ref)} (set by ${data(s.ref.source)})`}`,
     shown === 0 ? 'facts: none' : heading,
-    ...s.facts.map(factLine),
+    ...s.facts.map((fact) => factLine(input, fact)),
   ];
   return lines.join('\n');
 }

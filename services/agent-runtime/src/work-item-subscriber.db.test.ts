@@ -158,6 +158,8 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       budget?: () => WorkItemBudgetVerdict;
       /** Run the real budget and notice (the runtime's wiring) with these caps instead of `budget`. */
       limits?: WorkItemWakeLimits;
+      /** The directory's handle for an agent id (undefined: none set); default: `alice` for all. */
+      handleOf?: (agentId: string) => string | undefined;
     } = {},
   ) {
     const inputs: ChannelTaskInput[] = [];
@@ -173,6 +175,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return Promise.resolve({});
     });
     const budget = vi.fn(() => Promise.resolve((over.budget ?? (() => 'allowed'))()));
+    const handleOf = over.handleOf ?? (() => 'alice');
     const name = `wis-${ulid()}`;
     cursors.push(name);
     const deps = {
@@ -180,7 +183,11 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       listenClientFactory: () => Promise.reject(new Error('unused')),
       agents: scopeAgentsToTenant(userId, {
         getAgent: (r: { agentId: string }) =>
-          Promise.resolve({ id: r.agentId, definitionVersion: '4', handle: 'alice' }),
+          Promise.resolve({
+            id: r.agentId,
+            definitionVersion: '4',
+            ...(handleOf(r.agentId) === undefined ? {} : { handle: handleOf(r.agentId) }),
+          }),
         resolveHandle: vi.fn(),
         getDefaultAgent: vi.fn(),
       }),
@@ -219,8 +226,26 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const [input] = h.inputs;
       expect(input?.userText).toContain('&lt;b&gt;now&lt;/b&gt;');
       expect(input?.userText).toContain('Your role on it: assigner.');
+      // The state block names agents by the directory's handle, not by id.
+      expect(input?.userText).toMatch(/\nowner: @alice\n/);
+      expect(input?.userText).not.toContain(`owner: ${alice}`);
       expect(input?.taint).toBeUndefined();
       expect(input?.threadId).not.toBe(originThread);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'shows the raw id in the state block for an agent the directory does not know',
+    async () => {
+      const eventId = await appendTransition();
+      const h = harness({ handleOf: (id) => (id === alice ? undefined : 'carol') });
+      await h.sub.drain();
+      expect(await tasksOf(eventId)).toHaveLength(1);
+      const text = h.inputs[0]?.userText ?? '';
+      expect(text).toContain(`\nowner: ${alice}\n`);
+      expect(text).toContain('\nassigner: @carol\n');
+      expect(text).toContain('by @' + alice + '.');
     },
     TIMEOUT_MS,
   );
