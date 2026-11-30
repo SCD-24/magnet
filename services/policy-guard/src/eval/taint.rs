@@ -13,6 +13,7 @@ use super::plan::plan_shows_content;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::shared_root::reads_shared_root;
 use super::vm_home::{shows_vm_home_content, writes_vm_home};
+use super::wake::cancels_other_agents_wake;
 use super::work_item::{is_work_item_write, shows_work_item_content};
 use super::{
     is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
@@ -51,8 +52,14 @@ const REASON_TAINTED_INPUT: &str = "tainted_input";
 /// `internal:work_item` is deliberately not in this list (ADR 0003, Taint): an item is shared with
 /// other agents and its writes can wake them, so a tainted item write asks, typed fields (state,
 /// ref) included. Only [`lift_room_post`] lifts that ASK, and only when the gate enforces.
+///
+/// A `computer@1:cancel_wake` naming another agent's wakes (`agent_id` present and not the caller)
+/// is not exempt in any gate mode: it acts on another agent, so tainted content must not silently
+/// cancel that agent's wake-ups. No lift applies to it either ([`taint_lift_host`]).
 fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> bool {
-    if ctx.risk != RiskClass::WriteReversible {
+    if ctx.risk != RiskClass::WriteReversible
+        || cancels_other_agents_wake(ctx.tool_ref, ctx.arguments, ctx.agent_id)
+    {
         return false;
     }
     let computer = gate_mode == GateMode::Enforce && vm_gate == GateMode::Enforce;
@@ -150,6 +157,7 @@ pub fn taint_lift_host(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: &Decision) -> 
     let liftable = gate_mode == GateMode::Enforce
         && is_liftable_taint_ask(d)
         && !is_mcp_tool(ctx.tool_ref)
+        && !cancels_other_agents_wake(ctx.tool_ref, ctx.arguments, ctx.agent_id)
         && ctx.risk == RiskClass::WriteReversible;
     ctx.host.filter(|_| liftable).map(str::to_owned)
 }

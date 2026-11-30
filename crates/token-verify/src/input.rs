@@ -14,7 +14,7 @@ use crate::input_page::read_page_args;
 use crate::input_program::{
     keep_program_awake_args, program_logs_args, start_program_args, stop_program_args,
 };
-use crate::input_wake::{cancel_wake_args, wake_when_args};
+use crate::input_wake::{cancel_wake_args, list_wakes_args, wake_when_args};
 
 pub use crate::input_exec::EXEC_NET_REGISTRIES;
 pub use crate::input_home::{is_home_file, is_home_read, HOME_FILE_KINDS};
@@ -237,6 +237,7 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "stop_program" => Some(("stop_program", stop_program_args)),
         "keep_program_awake" => Some(("keep_program_awake", keep_program_awake_args)),
         "wake_when" => Some(("wake_when", wake_when_args)),
+        "list_wakes" => Some(("list_wakes", list_wakes_args)),
         "cancel_wake" => Some(("cancel_wake", cancel_wake_args)),
         "run_job" => Some(("run_job", run_job_args)),
         "read_page" => Some(("read_page", read_page_args)),
@@ -294,7 +295,6 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
         "list_programs" => ("list_programs", &[]),
-        "list_wakes" => ("list_wakes", &[]),
         _ => return None,
     };
     if obj.len() != keys.len() {

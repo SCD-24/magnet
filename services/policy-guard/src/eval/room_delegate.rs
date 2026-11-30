@@ -33,6 +33,33 @@ pub struct RoomDelegationFacts<'a> {
     pub parent_in_room: bool,
 }
 
+/// The room rule, the one source of truth for [`room_targets`] and [`may_delegate_to`]: `Err` is
+/// the reason of a terminal block; `Ok(Some(members))` means the room's members replace the
+/// sender's `can_delegate_to` (the target is then another current member); `Ok(None)` leaves the
+/// delegation as 1:1. `target` is `None` when the recipient is not one of the user's agents.
+fn room_rule<'a>(
+    sender: &str,
+    target: Option<&str>,
+    facts: &RoomDelegationFacts<'a>,
+) -> Result<Option<&'a [String]>, &'static str> {
+    let Some(room) = facts.room else {
+        let too_deep = facts.parent_in_room
+            && DELEGATED_FROM_ROOM_DEPTH.saturating_add(1) > MAX_ROOM_DELEGATION_DEPTH;
+        if too_deep {
+            return Err(REASON_ROOM_DELEGATION_DEPTH_EXCEEDED);
+        }
+        return Ok(None);
+    };
+    if room.lead != Some(sender) {
+        return Err(REASON_ROOM_DELEGATE_NOT_LEAD);
+    }
+    let member = target.is_some_and(|to| to != sender && room.members.iter().any(|m| m == to));
+    if !member {
+        return Err(REASON_ROOM_DELEGATE_NOT_MEMBER);
+    }
+    Ok(Some(room.members))
+}
+
 /// The room rule of a delegation: `Err` is a terminal block; `Ok(Some(members))` replaces the
 /// sender's `can_delegate_to` with the room's members; `Ok(None)` leaves the delegation as 1:1.
 fn room_targets<'a>(
@@ -40,26 +67,30 @@ fn room_targets<'a>(
     recipient: &Recipient<'_>,
     facts: &RoomDelegationFacts<'a>,
 ) -> Result<Option<&'a [String]>, Decision> {
-    let Some(room) = facts.room else {
-        let too_deep = facts.parent_in_room
-            && DELEGATED_FROM_ROOM_DEPTH.saturating_add(1) > MAX_ROOM_DELEGATION_DEPTH;
-        if too_deep {
-            return Err(Decision::block(
-                STAGE_HARD,
-                REASON_ROOM_DELEGATION_DEPTH_EXCEEDED,
-            ));
-        }
-        return Ok(None);
+    let target = match recipient {
+        Recipient::Owned(to) => Some(*to),
+        Recipient::NotOwned(_) | Recipient::Invalid => None,
     };
-    if room.lead != Some(sender) {
-        return Err(Decision::block(STAGE_HARD, REASON_ROOM_DELEGATE_NOT_LEAD));
+    room_rule(sender, target, facts).map_err(|reason| Decision::block(STAGE_HARD, reason))
+}
+
+/// Whether `sender`, in a task with room facts `facts`, may delegate to `target`: in a room only
+/// the current lead may, to another current member; outside a room `target` must be in the
+/// sender's `can_delegate_to`, except that a task delegated out of a room may not delegate at all.
+/// Never to itself. Pure and shared with [`evaluate_room_delegate`]'s room rule; it does not check
+/// the delegation depth or that `target` exists, so its answer depends only on these inputs.
+#[must_use]
+pub fn may_delegate_to(
+    sender: &str,
+    target: &str,
+    can_delegate_to: &[String],
+    facts: &RoomDelegationFacts<'_>,
+) -> bool {
+    match room_rule(sender, Some(target), facts) {
+        Err(_) => false,
+        Ok(Some(_)) => true,
+        Ok(None) => target != sender && can_delegate_to.iter().any(|t| t == target),
     }
-    let member = matches!(recipient, Recipient::Owned(to)
-        if *to != sender && room.members.iter().any(|m| m == to));
-    if !member {
-        return Err(Decision::block(STAGE_HARD, REASON_ROOM_DELEGATE_NOT_MEMBER));
-    }
-    Ok(Some(room.members))
 }
 
 /// Evaluates a delegation under the room rule, then as [`evaluate_delegate`]: a room task's lead

@@ -47,12 +47,49 @@ pub(crate) fn wake_when_args(arguments: &Value) -> Option<Vec<String>> {
     })
 }
 
-/// `cancel_wake` is `[wake_id]`: [`WAKE_TEXT_MIN_CHARS`] to [`WAKE_ID_MAX_CHARS`] ASCII letters and
-/// digits, the alphabet of the ULIDs the platform gives wakes.
+/// Characters of an agent ULID.
+const AGENT_ID_CHARS: usize = 26;
+
+/// Whether `id` is a canonical ULID: 26 characters of Crockford base32, upper case.
+fn agent_id_ok(id: &str) -> bool {
+    id.len() == AGENT_ID_CHARS
+        && id.bytes().all(|b| {
+            b.is_ascii_digit()
+                || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
+        })
+}
+
+/// The optional `agent_id` of `arguments`: `Ok(None)` when absent, `Ok(Some(id))` for a ULID,
+/// `Err` for anything else (a non-string, a malformed id).
+fn agent_id_arg(arguments: &Value) -> Result<Option<&str>, ()> {
+    match arguments.get("agent_id") {
+        None => Ok(None),
+        Some(v) => v.as_str().filter(|id| agent_id_ok(id)).map(Some).ok_or(()),
+    }
+}
+
+/// `list_wakes` is `[]` for the caller's own wakes, or `[agent_id]`: the ULID of another agent
+/// whose pending wakes to list. The Policy Guard decides whether the caller may name it; the
+/// mapping only checks the shape.
+pub(crate) fn list_wakes_args(arguments: &Value) -> Option<Vec<String>> {
+    let named = agent_id_arg(arguments).ok()?;
+    let keys = usize::from(named.is_some());
+    (arguments.as_object()?.len() == keys).then(|| named.map(str::to_owned).into_iter().collect())
+}
+
+/// `cancel_wake` is `[wake_id]` or `[wake_id, agent_id]`: [`WAKE_TEXT_MIN_CHARS`] to
+/// [`WAKE_ID_MAX_CHARS`] ASCII letters and digits, the alphabet of the ULIDs the platform gives
+/// wakes, and optionally the ULID of the agent that owns the wake when it is not the caller's.
 pub(crate) fn cancel_wake_args(arguments: &Value) -> Option<Vec<String>> {
     let id = arguments.get("wake_id")?.as_str().filter(|id| {
         (WAKE_TEXT_MIN_CHARS..=WAKE_ID_MAX_CHARS).contains(&id.len())
             && id.bytes().all(|b| b.is_ascii_alphanumeric())
     })?;
-    (arguments.as_object()?.len() == 1).then(|| vec![id.to_owned()])
+    let named = agent_id_arg(arguments).ok()?;
+    let keys = 1 + usize::from(named.is_some());
+    (arguments.as_object()?.len() == keys).then(|| {
+        let mut args = vec![id.to_owned()];
+        args.extend(named.map(str::to_owned));
+        args
+    })
 }

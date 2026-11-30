@@ -21,6 +21,7 @@ use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TO
 use crate::eval::pr::DevInfo;
 use crate::eval::spawn::{self, Ceiling};
 use crate::eval::switches::{lift_hand_off, GateSwitches};
+use crate::eval::wake;
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
     GrantMode, JudgeResult, Recipient, RestartFacts, RiskClass,
@@ -396,6 +397,52 @@ impl Call<'_> {
             AgentMode::Proactive
         } else {
             AgentMode::Normal
+        }
+    }
+
+    /// The wake-target rule of `computer@1:list_wakes` and `computer@1:cancel_wake`: an `agent_id`
+    /// naming another agent is a BLOCK `wake_target_not_allowed` unless the caller may delegate to
+    /// that agent in this task ([`eval::room_delegate::may_delegate_to`]). The answer depends only
+    /// on the caller, the named id and the task's room facts, never on whether any wake exists; a
+    /// delegatable id that is not one of the user's agents is refused with the same reason, and
+    /// is looked up only after the rule passed, so no existence oracle opens. `None` for every other action and for the caller's own wakes. The caller must
+    /// be active as for a delegation; a failed principal or store read fails the proposal.
+    pub(super) async fn wake_gate(&self) -> Result<Option<Decision>, Status> {
+        let is_call = self.req.kind == guard_proto::guard::v1::ActionKind::ToolCall as i32;
+        if !is_call || !wake::is_wake_target_ref(&self.req.tool_ref) {
+            return Ok(None);
+        }
+        let Some(target) = wake::other_wake_target(&self.args, &self.req.agent_id) else {
+            return Ok(None);
+        };
+        let sender = match self.check_principal().await {
+            Ok(p) => p,
+            Err(Early::Done(d)) => return Ok(Some(d)),
+            Err(Early::Fail(s)) => return Err(s),
+        };
+        let found = self
+            .d
+            .store
+            .room_delegation(&self.tp.user_id, &self.req.task_id);
+        let room = found.await.map_err(|e| store_err(&e))?;
+        let (caller, targets) = (&self.req.agent_id, &sender.can_delegate_to);
+        let target = target
+            .filter(|t| eval::room_delegate::may_delegate_to(caller, t, targets, &room.facts()));
+        let refused = || Decision::block(eval::STAGE_HARD, wake::REASON_WAKE_TARGET_NOT_ALLOWED);
+        let Some(target) = target else {
+            return Ok(Some(refused()));
+        };
+        // A delegatable target must also be one of the user's agents, as a delegation's recipient
+        // must. Looked up only once the caller may name it, so the lookup reveals nothing about an
+        // id the caller may not name.
+        let lookup = GetAgentPrincipalRequest {
+            user_id: self.tp.user_id.clone(),
+            agent_id: target.to_string(),
+        };
+        match self.d.principals.get_agent_principal(lookup).await {
+            Ok(_) => Ok(None),
+            Err(e) if e.is_unavailable() => Err(client_err(&e)),
+            Err(_) => Ok(Some(refused())),
         }
     }
 

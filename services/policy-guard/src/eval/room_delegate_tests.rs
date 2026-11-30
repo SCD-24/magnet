@@ -163,3 +163,62 @@ fn one_to_one_delegation_is_unchanged() {
     c.depth = MAX_DELEGATION_DEPTH - 1;
     assert_eq!(c.eval(&Recipient::Owned(MEMBER)).outcome, Outcome::Allow);
 }
+
+impl Case {
+    /// [`may_delegate_to`] of this case's sender, targets and room facts.
+    fn may(&self, target: &str) -> bool {
+        let room = DelegationRoom {
+            lead: self.lead,
+            members: &self.members,
+        };
+        let facts = RoomDelegationFacts {
+            room: self.in_room.then_some(room),
+            parent_in_room: self.parent_in_room,
+        };
+        may_delegate_to(self.sender, target, &self.targets, &facts)
+    }
+}
+
+#[test]
+fn may_delegate_to_follows_the_room_rule() {
+    let mut c = Case::room();
+    assert!(c.may(MEMBER), "lead -> member");
+    assert!(!c.may(OUTSIDER), "lead -> non-member");
+    assert!(!c.may(LEAD), "lead -> self");
+    // `can_delegate_to` does not widen a room.
+    c.targets = vec![OUTSIDER.to_string()];
+    assert!(!c.may(OUTSIDER), "room ignores can_delegate_to");
+    c.sender = MEMBER;
+    c.targets = vec![LEAD.to_string(), MEMBER.to_string()];
+    assert!(!c.may(LEAD), "non-lead member -> lead");
+    assert!(!c.may(MEMBER), "non-lead member -> self");
+    let mut c = Case::room();
+    c.lead = None;
+    assert!(!c.may(MEMBER), "room without a lead");
+}
+
+#[test]
+fn may_delegate_to_outside_a_room_uses_can_delegate_to() {
+    let mut c = Case::one_to_one();
+    assert!(c.may(MEMBER), "can_delegate_to hit");
+    assert!(!c.may(OUTSIDER), "can_delegate_to miss");
+    c.targets.push(LEAD.to_string());
+    assert!(!c.may(LEAD), "self, even when listed");
+    c.parent_in_room = true;
+    assert!(!c.may(MEMBER), "delegated out of a room");
+}
+
+#[test]
+fn may_delegate_to_agrees_with_the_room_rule_of_a_delegation() {
+    let room = Case::room();
+    let mut non_lead = Case::room();
+    non_lead.sender = MEMBER;
+    let mut out_of_room = Case::one_to_one();
+    out_of_room.parent_in_room = true;
+    for c in [room, non_lead, Case::one_to_one(), out_of_room] {
+        for to in [LEAD, MEMBER, OUTSIDER] {
+            let allowed = c.eval(&Recipient::Owned(to)).outcome == Outcome::Allow;
+            assert_eq!(c.may(to), allowed, "{} -> {to}", c.sender);
+        }
+    }
+}

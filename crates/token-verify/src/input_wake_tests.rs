@@ -86,7 +86,7 @@ fn invalid_wake_when_arguments_map_to_nothing() {
 }
 
 #[test]
-fn list_wakes_takes_no_arguments() {
+fn list_wakes_takes_no_arguments_or_an_agent_id() {
     assert_eq!(
         wake_input("list_wakes", json!({})),
         Some(Input {
@@ -95,6 +95,49 @@ fn list_wakes_takes_no_arguments() {
         })
     );
     assert_eq!(wake_input("list_wakes", json!({"extra": 1})), None);
+    assert_eq!(
+        wake_input("list_wakes", json!({"agent_id": AGENT})),
+        Some(Input {
+            kind: "list_wakes",
+            args: vec![AGENT.to_owned()]
+        })
+    );
+    for bad in BAD_AGENT_IDS {
+        let args = json!({"agent_id": bad});
+        assert_eq!(wake_input("list_wakes", args.clone()), None, "{args}");
+    }
+    let extra = json!({"agent_id": AGENT, "extra": 1});
+    assert_eq!(wake_input("list_wakes", extra), None);
+}
+
+/// A canonical agent ULID.
+const AGENT: &str = "01JC00000000000000000000AA";
+/// Values that are not one.
+const BAD_AGENT_IDS: [&str; 6] = [
+    "",
+    "01jc00000000000000000000aa",
+    "01JC0000000000000000000IAA",
+    "01JC0000000000000000AA",
+    "01JC00000000000000000000AAA",
+    "01JC-0000000000000000000AA",
+];
+
+#[test]
+fn cancel_wake_maps_an_optional_agent_id() {
+    let named = json!({"wake_id": "01JC0000000000000000000000", "agent_id": AGENT});
+    assert_eq!(
+        wake_input("cancel_wake", named),
+        Some(Input {
+            kind: "cancel_wake",
+            args: vec!["01JC0000000000000000000000".to_owned(), AGENT.to_owned()]
+        })
+    );
+    for bad in BAD_AGENT_IDS {
+        let args = json!({"wake_id": "01JC", "agent_id": bad});
+        assert_eq!(wake_input("cancel_wake", args.clone()), None, "{args}");
+    }
+    let null = json!({"wake_id": "01JC", "agent_id": null});
+    assert_eq!(wake_input("cancel_wake", null), None);
 }
 
 #[test]

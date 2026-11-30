@@ -61,6 +61,7 @@ pub(crate) use types::every_test_actions;
 mod vm_home;
 #[cfg(test)]
 mod vm_home_tests;
+pub mod wake;
 mod work_item;
 #[cfg(test)]
 mod work_item_tests;

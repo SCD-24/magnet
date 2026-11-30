@@ -322,6 +322,101 @@ fn labels_to_write_leaves_everything_else_untainted() {
     }
 }
 
+/// A `computer@1:cancel_wake` by agent `A` with `args`, tainted by `taint`.
+fn cancel_wake<'a>(args: &'a Value, taint: &'a [String]) -> EvalCtx<'a> {
+    EvalCtx {
+        tool_ref: "computer@1:cancel_wake",
+        arguments: args,
+        ..reversible(INTERNAL_COMPUTER_DESTINATION, taint)
+    }
+}
+
+const ALL_MODES: [GateMode; 3] = [GateMode::Off, GateMode::Shadow, GateMode::Enforce];
+
+#[test]
+fn a_tainted_cancel_of_another_agents_wake_asks_in_every_mode() {
+    let labels = vec!["web".to_string()];
+    let args = json!({"agent_id": "B", "wake_id": "w"});
+    let c = cancel_wake(&args, &labels);
+    let allow = Decision::allow(STAGE_GRANT, "computer_write");
+    for gate in ALL_MODES {
+        for vm in ALL_MODES {
+            assert!(!is_taint_exempt(gate, vm, &c), "{gate:?} {vm:?}");
+            let d = apply_taint_in(gate, vm, &c, allow.clone());
+            assert_eq!(d, Decision::ask(STAGE_TAINT, "tainted_input"), "{gate:?}");
+        }
+    }
+    // A malformed agent_id is not the caller's own either.
+    let args = json!({"agent_id": null, "wake_id": "w"});
+    let c = cancel_wake(&args, &labels);
+    assert!(!is_taint_exempt(GateMode::Enforce, GateMode::Enforce, &c));
+}
+
+#[test]
+fn no_lift_applies_to_a_cancel_of_another_agents_wake() {
+    let labels = vec!["web".to_string()];
+    let args = json!({"agent_id": "B", "wake_id": "w"});
+    let c = EvalCtx {
+        host: HOST,
+        ..cancel_wake(&args, &labels)
+    };
+    let e = GateMode::Enforce;
+    assert_eq!(lift_room_post(e, &c, taint_ask()), taint_ask());
+    assert_eq!(taint_lift_host(e, &c, &taint_ask()), None);
+    for facts in [ALLOWLISTED, GRANTED] {
+        assert_eq!(lift_approved_host(e, &c, &facts, taint_ask()), taint_ask());
+    }
+    // A tool call reaches lift_handoff only through lift_room_post (above): lift_handoff itself is
+    // applied to agent hand-offs (message, delegate, spawn) alone, which a cancel_wake never is.
+}
+
+#[test]
+fn a_cancel_of_the_callers_own_wake_keeps_todays_taint_rule() {
+    let labels = vec!["web".to_string()];
+    let allow = Decision::allow(STAGE_GRANT, "computer_write");
+    for args in [
+        json!({"wake_id": "w"}),
+        json!({"agent_id": "A", "wake_id": "w"}),
+    ] {
+        let c = cancel_wake(&args, &labels);
+        let kept = apply_taint_in(GateMode::Enforce, GateMode::Enforce, &c, allow.clone());
+        assert_eq!(kept, allow, "{args}");
+        let asked = apply_taint_in(GateMode::Enforce, GateMode::Shadow, &c, allow.clone());
+        assert_eq!(asked, Decision::ask(STAGE_TAINT, "tainted_input"), "{args}");
+    }
+}
+
+#[test]
+fn an_untainted_or_approved_cancel_of_another_agents_wake_passes() {
+    let args = json!({"agent_id": "B", "wake_id": "w"});
+    let allow = Decision::allow(STAGE_GRANT, "computer_write");
+    let untainted = cancel_wake(&args, &[]);
+    let labels = vec!["web".to_string()];
+    let approved = EvalCtx {
+        approved: true,
+        ..cancel_wake(&args, &labels)
+    };
+    for gate in ALL_MODES {
+        assert_eq!(apply_taint_in(gate, gate, &untainted, allow.clone()), allow);
+        assert_eq!(apply_taint_in(gate, gate, &approved, allow.clone()), allow);
+    }
+}
+
+#[test]
+fn a_tainted_list_wakes_naming_another_agent_is_unchanged() {
+    let labels = vec!["web".to_string()];
+    let args = json!({"agent_id": "B"});
+    let list = EvalCtx {
+        tool_ref: "computer@1:list_wakes",
+        risk: RiskClass::Read,
+        ..cancel_wake(&args, &labels)
+    };
+    let allow = Decision::allow(STAGE_GRANT, "computer_read");
+    for gate in ALL_MODES {
+        assert_eq!(apply_taint_in(gate, gate, &list, allow.clone()), allow);
+    }
+}
+
 #[test]
 fn labels_to_write_is_empty_outside_enforce() {
     let args = json!({"path": "/shared/a"});

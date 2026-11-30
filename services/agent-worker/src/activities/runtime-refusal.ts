@@ -35,7 +35,7 @@ export const WAKE_LIMIT_REASON = 'wake_limit_reached';
 
 /** What the model is told when a pending-wake cap (per agent or per user) refused a `wake_when`. */
 export const WAKE_LIMIT_PENDING_HINT =
-  "list_wakes / cancel_wake your own wakes, or ask the user to cancel other agents' wakes in the Pending wakes panel";
+  "list_wakes / cancel_wake your own wakes (or, with agent_id, those of an agent you may delegate tasks to), or ask the user to cancel other agents' wakes in the Pending wakes panel";
 
 /** What the model is told when the daily registration cap refused a `wake_when`. */
 export const WAKE_LIMIT_DAILY_HINT =

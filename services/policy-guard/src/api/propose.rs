@@ -205,6 +205,13 @@ pub(super) async fn process(
         Some(blocked) => Some(blocked),
         None => job_gate(&call).await?,
     };
+    // The wake-target rule (`computer@1:list_wakes`, `computer@1:cancel_wake` naming another
+    // agent): after the working-folder rule, so a workspace sub-agent's cancel_wake is still
+    // `workspace_refused`, and before any decision is computed or recorded.
+    let gated = match gated {
+        Some(blocked) => Some(blocked),
+        None => call.wake_gate().await?,
+    };
     if let Some(blocked) = gated {
         return call.record_block(&blocked).await;
     }

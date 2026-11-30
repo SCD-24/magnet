@@ -11,13 +11,14 @@ use computer_runtime::execute::{ActionStore, Outcome};
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::VmState;
 use computer_runtime::memory::MemWakes;
-use computer_runtime::wake::{Registered, WakeStore};
+use computer_runtime::store::VmRow;
+use computer_runtime::wake::{FiredReason, Registered, WakeStore};
 use serde_json::{json, Value};
 use tonic::{Code, Status};
 
 use crate::common::actions::{env, run_tool, start_web, Env, OTHER_USER, TASK};
 use crate::common::wake::wake;
-use crate::common::{shared, Fixture, IMAGE, USER};
+use crate::common::{shared, Fixture, AGENT, IMAGE, USER};
 
 /// A second agent of `USER`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
@@ -209,6 +210,108 @@ async fn an_agent_neither_lists_nor_cancels_another_agents_wake() {
     );
     let refused = answer(&e, CANCEL, json!({ "wake_id": theirs.id })).await;
     assert_refused(&refused.unwrap_err(), Code::NotFound, "wake_not_found");
+}
+
+/// `OTHER_AGENT` has a pending timer wake on `e`'s VM; the Guard's allowance for naming it is
+/// not the runtime's to check (the action hash binds `agent_id`), so these run as an allowed call.
+async fn their_wake(e: &Env<Fixture>, wakes: &MemWakes) -> String {
+    start_web(e).await;
+    let vm = e.f.store.rows().remove(0);
+    let theirs = wake(&vm, OTHER_AGENT, TASK, false, i64::MAX);
+    let stored = wakes.register_wake(&theirs, &WakeLimits::default()).await;
+    assert_eq!(stored.unwrap(), Registered::Stored);
+    theirs.id
+}
+
+#[tokio::test]
+async fn an_allowed_call_lists_and_cancels_the_named_agents_pending_wake_only() {
+    let (e, wakes) = wake_env();
+    let id = their_wake(&e, &wakes).await;
+    let mine = register(&e, json!({ "note": "mine" })).await;
+    let listed = answer(&e, LIST, json!({ "agent_id": OTHER_AGENT }))
+        .await
+        .unwrap();
+    assert_eq!(listed["agent_id"], json!(OTHER_AGENT));
+    assert!(listed["notes"].as_str().unwrap().contains("untrusted"));
+    let ids: Vec<&str> = listed["wakes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["wake_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [id.as_str()]);
+    let own = answer(&e, LIST, json!({ "agent_id": AGENT }))
+        .await
+        .unwrap();
+    assert_eq!(
+        own["wakes"][0]["wake_id"],
+        json!(mine),
+        "naming itself is its own list"
+    );
+    assert!(own.get("notes").is_none());
+    // The named agent's id does not open the caller's own wake, nor another id the agent's wake.
+    let wrong = json!({ "wake_id": mine, "agent_id": OTHER_AGENT });
+    let refused = answer(&e, CANCEL, wrong).await.unwrap_err();
+    assert_refused(&refused, Code::NotFound, "wake_not_found");
+    let cancelled = json!({ "wake_id": id, "agent_id": OTHER_AGENT });
+    let done = answer(&e, CANCEL, cancelled).await.unwrap();
+    assert_eq!(
+        done,
+        json!({ "wake_id": id, "agent_id": OTHER_AGENT, "cancelled": true })
+    );
+    let ended = wakes
+        .wakes()
+        .into_iter()
+        .find(|(w, _)| w.id == id)
+        .unwrap()
+        .1;
+    assert_eq!(ended.unwrap().1, "cancelled");
+    assert_eq!(wakes.events(), [], "a cancel appends no wake_fired event");
+    assert_eq!(wakes.wakes().iter().filter(|(_, e)| e.is_none()).count(), 1);
+}
+
+#[tokio::test]
+async fn a_cancel_of_a_wake_that_already_fired_or_ended_is_not_found() {
+    let (e, wakes) = wake_env();
+    let id = their_wake(&e, &wakes).await;
+    let fired = wakes.fire_wake(USER, &id, FiredReason::Condition, 1).await;
+    assert!(fired.unwrap());
+    let args = json!({ "wake_id": id, "agent_id": OTHER_AGENT });
+    let refused = answer(&e, CANCEL, args).await.unwrap_err();
+    assert_refused(&refused, Code::NotFound, "wake_not_found");
+    assert_eq!(wakes.events().len(), 1, "firing is untouched");
+    let again = answer(&e, CANCEL, json!({ "wake_id": id }))
+        .await
+        .unwrap_err();
+    assert_refused(&again, Code::NotFound, "wake_not_found");
+}
+
+#[tokio::test]
+async fn a_named_agent_of_another_user_has_no_wake_to_list_or_cancel() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let foreign_vm = VmRow {
+        user_id: OTHER_USER.into(),
+        ..vm.clone()
+    };
+    let theirs = wake(&foreign_vm, OTHER_AGENT, TASK, false, i64::MAX);
+    let stored = wakes.register_wake(&theirs, &WakeLimits::default()).await;
+    assert_eq!(stored.unwrap(), Registered::Stored);
+    let listed = answer(&e, LIST, json!({ "agent_id": OTHER_AGENT }))
+        .await
+        .unwrap();
+    assert_eq!(listed["wakes"], json!([]));
+    let args = json!({ "wake_id": theirs.id, "agent_id": OTHER_AGENT });
+    let refused = answer(&e, CANCEL, args).await.unwrap_err();
+    assert_refused(&refused, Code::NotFound, "wake_not_found");
+    let ended = wakes
+        .wakes()
+        .into_iter()
+        .find(|(w, _)| w.id == theirs.id)
+        .unwrap()
+        .1;
+    assert_eq!(ended, None, "still pending");
 }
 
 #[tokio::test]
