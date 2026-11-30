@@ -406,8 +406,8 @@ services:
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
       # Work-item wakes (ADR 0003): 'true' or '1' starts the subscriber that wakes the agents a
-      # work_item.transitioned event names. Off by default: a deploy changes nothing until it is on.
-      WORK_ITEM_WAKES_ENABLED: 'false'
+      # work_item.transitioned event names. The code default is off; this manifest turns it on for the trial.
+      WORK_ITEM_WAKES_ENABLED: 'true'
       # Their budget (each an integer >= 1): wakes all recipients of one item may get per window,
       # wakes one agent may get from all items per window, and the rolling window in hours.
       WORK_ITEM_MAX_WAKES_PER_ITEM: '12'
@@ -472,8 +472,8 @@ services:
         # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
-        # Work-item wakes (ADR 0003); off until WORK_ITEM_WAKES_ENABLED is 'true' or '1'.
-        WORK_ITEM_WAKES_ENABLED: '${WORK_ITEM_WAKES_ENABLED:-false}'
+        # Work-item wakes (ADR 0003); on for the trial (code default off); set WORK_ITEM_WAKES_ENABLED=false in .env to turn it off.
+        WORK_ITEM_WAKES_ENABLED: '${WORK_ITEM_WAKES_ENABLED:-true}'
         WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-12}'
         WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '${WORK_ITEM_MAX_WAKES_PER_RECIPIENT:-6}'
         WORK_ITEM_WAKE_WINDOW_HOURS: '${WORK_ITEM_WAKE_WINDOW_HOURS:-24}'
