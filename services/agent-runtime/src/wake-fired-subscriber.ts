@@ -5,6 +5,7 @@ import { createTaskFromSeed, orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { isThreadArchived } from './thread-archived.js';
 
 /** Default cursor name of the wake_when router. */
 export const WAKE_FIRED_CURSOR_NAME = 'wake-fired-router';
@@ -85,7 +86,7 @@ function skip(deps: RoutingDeps, event: string, row: EventRow): true {
 /**
  * Start the agent's unattended woken task, in the thread of the task that registered the wake
  * and on that task's run and taint, when computer-runtime reports a wake fired. Idempotent per
- * event.
+ * event. A wake whose thread is archived starts no task.
  * @param deps - routing dependencies.
  * @param row - the computer.wake_fired event.
  * @returns true: the event is complete, so a replay of it is skipped (skipHandledReplays).
@@ -101,6 +102,10 @@ export async function handleWakeFired(deps: RoutingDeps, row: EventRow): Promise
     deps.agents.getAgent({ userId: row.user_id, agentId: wake.agentId }),
   );
   if (agentId === undefined) return skip(deps, 'wake_fired.no_agent', row);
+  // /archive and /rewind archive the chat: no new task runs in it (#1214).
+  if (await isThreadArchived(deps.pool, row.user_id, threadId)) {
+    return skip(deps, 'wake_fired.thread_archived', row);
+  }
   await createTaskFromSeed(deps, {
     row,
     agentId: wake.agentId,

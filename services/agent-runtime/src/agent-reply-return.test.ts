@@ -53,6 +53,8 @@ interface Opts {
   guard?: GuardClient;
   /** The task already sent a message in reply to the source. */
   answered?: boolean;
+  /** Thread ids whose state row is archived (/archive, /rewind). */
+  archived?: string[];
   drains?: number;
   /** A's registry handle; an Error makes the lookup fail. */
   handle?: string | Error;
@@ -126,6 +128,10 @@ async function run(opts: Opts = {}) {
     const rows = (r: unknown[], rowCount = r.length) => Promise.resolve({ rows: r, rowCount });
     if (sql.startsWith('SELECT id, user_id, payload')) {
       return rows(sql.includes(`'${type}'`) ? [row] : []);
+    }
+    if (sql.includes('FROM runtime.thread_state')) {
+      const hit = (opts.archived ?? []).includes(params[0] as string);
+      return rows([{ archived_at: hit ? new Date() : null }]);
     }
     if (sql.includes('JOIN event_log.event')) return rows(sourceRows(opts, params));
     if (sql.includes('in_reply_to = $2')) {
@@ -207,6 +213,32 @@ describe('agent reply return', () => {
   it('falls back to the message thread when the message names no sender thread', async () => {
     const r = await run({ source: { senderThreadId: undefined } });
     expect(r.messages.map((m) => m.threadId)).toEqual([DM_THREAD]);
+  });
+
+  it.each<[string, Opts]>([
+    ['a reply', {}],
+    ['a failure notice', { kind: 'failed' }],
+  ])('writes nothing into an archived sender thread for %s', async (_what, opts) => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ ...opts, guard: g.guard, archived: [SENDER_THREAD] });
+    expect(r.messages).toEqual([]);
+    expect(r.events).toEqual([]);
+    // Archived is checked before the Guard is asked: nothing is proposed for a write that is refused.
+    expect(g.proposals).toEqual([]);
+  });
+
+  it('writes nothing for an approved held return when the sender thread was archived since', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ guard: g.guard, archived: [SENDER_THREAD], drains: 0 });
+    expect(await returnApprovedAnswer(r.deps as never, r.row)).toBe(true);
+    expect(r.messages).toEqual([]);
+    expect(g.proposals).toEqual([]);
+  });
+
+  it('still returns to a sender thread whose state row is not archived (another thread is)', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ guard: g.guard, archived: [DM_THREAD] });
+    expect(r.messages.map((m) => m.threadId)).toEqual([SENDER_THREAD]);
   });
 
   it('carries the reply taint to the Guard and onto the returned message', async () => {

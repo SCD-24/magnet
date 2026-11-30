@@ -25,7 +25,7 @@ interface Agent {
 }
 
 /** A pool emulating tenant RLS on the task.created read and ON CONFLICT on the task insert. */
-function setup(agent: Agent | null = {}) {
+function setup(agent: Agent | null = {}, archivedThreads: string[] = []) {
   const tasks = new Map<string, string>();
   const inserts: unknown[][] = [];
   const query = (ctx: { user?: string }, sql: string, params: unknown[] = []) => {
@@ -33,6 +33,10 @@ function setup(agent: Agent | null = {}) {
     if (sql.includes("'task.created'")) {
       const visible = ctx.user === OWNER && params[0] === TASK && params[1] === AGENT;
       return { rows: visible ? [{ thread_id: THREAD }] : [] };
+    }
+    if (sql.includes('FROM runtime.thread_state')) {
+      const archived = ctx.user === OWNER && archivedThreads.includes(params[0] as string);
+      return { rows: archived ? [{ archived_at: new Date() }] : [{ archived_at: null }] };
     }
     if (sql.startsWith('INSERT INTO runtime.task')) {
       const key = `${String(params[5])}/${String(params[1])}`;
@@ -123,12 +127,20 @@ describe('keep-awake check subscriber', () => {
     expect(KEEP_AWAKE_CHECK_GOAL).not.toContain('do evil');
   });
 
+  it('still starts the task when the thread has a state row that is not archived', async () => {
+    const t = setup({}, ['another-thread']);
+    await handleKeepAwakeCheck(t.deps, row());
+    expect(t.inserts).toHaveLength(1);
+    expect(t.start).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['an invalid payload', setup(), row({ agent_id: 'nope' })],
     ['an unknown task_id', setup(), row({ task_id: VM })],
     ['an archived agent', setup({ archived: true }), row()],
     ['a deleted agent', setup(null), row()],
     ["another tenant's event naming this tenant's task", setup(), row({}, OTHER)],
+    ['an archived thread (/archive, /rewind)', setup({}, [THREAD]), row()],
   ])('skips %s without creating a task', async (_label, t, r) => {
     await handleKeepAwakeCheck(t.deps, r);
     expect(t.inserts).toHaveLength(0);

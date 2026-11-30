@@ -9,6 +9,7 @@ import { createTaskFromSeed, orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { isThreadArchived } from './thread-archived.js';
 
 /** Default cursor name of the keep-awake check router. */
 export const KEEP_AWAKE_CHECK_CURSOR_NAME = 'keep-awake-check-router';
@@ -73,7 +74,8 @@ function skip(deps: RoutingDeps, event: string, row: EventRow): void {
 
 /**
  * Start the agent's unattended check-in task, in the thread of the task that started the
- * program, when computer-runtime reports a keep-awake check is due. Idempotent per event.
+ * program, when computer-runtime reports a keep-awake check is due. Idempotent per event. A check
+ * whose thread is archived starts no task.
  * @param deps - routing dependencies.
  * @param row - the computer.keep_awake_check_due event.
  */
@@ -88,6 +90,10 @@ export async function handleKeepAwakeCheck(deps: RoutingDeps, row: EventRow): Pr
     deps.agents.getAgent({ userId: row.user_id, agentId: check.agent_id }),
   );
   if (agentId === undefined) return skip(deps, 'keep_awake_check.no_agent', row);
+  // /archive and /rewind archive the chat: no new task runs in it (#1214).
+  if (await isThreadArchived(deps.pool, row.user_id, threadId)) {
+    return skip(deps, 'keep_awake_check.thread_archived', row);
+  }
   await createTaskFromSeed(deps, {
     row,
     agentId: check.agent_id,

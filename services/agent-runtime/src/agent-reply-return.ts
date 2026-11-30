@@ -23,6 +23,7 @@ import { replySchema } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { EventSubscriberSpec, Subscriber, SubscriberDeps } from './subscriber.js';
+import { isThreadArchived } from './thread-archived.js';
 
 /** Default cursor name of the agent.reply return router. */
 export const AGENT_REPLY_RETURN_CURSOR_NAME = 'agent-reply-return';
@@ -263,12 +264,26 @@ async function writeReturn(deps: RoutingDeps, r: Return): Promise<void> {
 
 /**
  * Return one answer: over the hop limit it is recorded as dropped; the Guard decides the rest (a
- * held or denied return is recorded); a cleared one is written. An unreachable Guard throws, so
- * the drain retries the event.
+ * held or denied return is recorded); a cleared one is written; one for an archived sender thread
+ * is not written at all (and the Guard is not asked). An unreachable Guard throws, so the drain
+ * retries the event.
  */
 async function returnAnswer(deps: RoutingDeps, row: EventRow, answer: Answer): Promise<void> {
   const r = await returnOf(deps, row, answer);
   if (r === undefined) return;
+  // The sender archived that chat (/archive, /rewind): nothing is written into it (#1214).
+  const { threadId } = lineageOf(r);
+  if (await isThreadArchived(deps.pool, row.user_id, threadId)) {
+    deps.logger.info(
+      {
+        event: 'agent_reply.thread_archived',
+        eventId: row.id,
+        senderAgentId: r.source.senderAgentId,
+      },
+      'answer not returned: the sender thread is archived',
+    );
+    return;
+  }
   const limit = hopOver(deps, r);
   if (limit !== undefined) {
     await recordWakeHeld(deps, droppedOf(r, { reason: 'hop_limit', limit }));
