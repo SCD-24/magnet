@@ -13,6 +13,7 @@ import { formatHandle } from './handle';
 import {
   namesBothAgents,
   noActiveVersionNoteText,
+  recipientOptedOutNoteText,
   wakeCoalescedNoteText,
   workItemGuardNoteText,
 } from './workItemNote';
@@ -82,6 +83,7 @@ export function noteBody(turn: Turn, agents: Agent[]): string {
     const sender = agentHandle(turn.senderAgentId, agents);
     if (turn.reason === 'no_active_version') return noActiveVersionNoteText(sender, recipient);
     if (turn.reason === 'wake_coalesced') return wakeCoalescedNoteText(sender, recipient);
+    if (turn.reason === 'recipient_opted_out') return recipientOptedOutNoteText(sender, recipient);
     if (!isGuardReason(turn.reason)) return turn.text;
     if (turn.workItemId !== undefined) return workItemGuardNoteText(turn.reason, sender, recipient);
     return guardNoteText(turn.reason, sender, recipient);

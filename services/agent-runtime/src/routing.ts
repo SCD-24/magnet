@@ -48,6 +48,8 @@ export interface AgentsClient {
     definitionVersion?: string;
     handle?: string;
     canDelegateTo?: string[];
+    /** The tools of the active definition; absent when the lookup does not report them. */
+    tools?: { toolId: string }[];
   }>;
   resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }>;
   getDefaultAgent(req: { userId: string }): Promise<{ id: string }>;

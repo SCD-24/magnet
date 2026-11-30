@@ -26,13 +26,14 @@ const SELECT_DROPPED = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'messageId' = $2
     AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3) LIMIT 1`;
 
-/** Reasons of a wake that did not run (the Guard did not clear it, could not be asked, the recipient has no version, or it is still busy with an earlier wake for the item): recorded per recipient. */
+/** Reasons of a wake that did not run (the Guard did not clear it, could not be asked, the recipient has no version, it is still busy with an earlier wake for the item, or it has no work_item tool): recorded per recipient. */
 const HELD_REASONS: ReadonlySet<string> = new Set([
   'taint_held',
   'guard_denied',
   'guard_unavailable',
   'no_active_version',
   'wake_coalesced',
+  'recipient_opted_out',
 ]);
 
 /** Reasons that pause a conversation: recorded once per chain, triggering message and recipient (hop_limit: one row per reply; wake_limit: one per held recipient). */

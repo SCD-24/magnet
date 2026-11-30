@@ -43,7 +43,22 @@ export function wakeCoalescedNoteText(sender: string, recipient: string): string
   return `${sender}'s change to a work item did not wake ${recipient}: ${recipient} is still working on an earlier wake for it and was not shown this change. Ask ${recipient} to read the item again, or ask the owner to re-run the transition once it has finished.`;
 }
 
-/** The reasons whose note names the sender and the recipient: the Guard's, no active version, and a coalesced wake. */
+/**
+ * Copy of the note for a work-item wake skipped because the recipient has no `work_item` tool (the
+ * owner removed it, which is how an agent opts out of being woken). Nothing was asked of the
+ * Guard; the state the sender set is kept.
+ */
+export function recipientOptedOutNoteText(sender: string, recipient: string): string {
+  return `${sender}'s change to a work item did not wake ${recipient}: ${recipient} does not have the work item tool. Turn the tool on for ${recipient} to let it be woken, then ask the owner to re-run the transition.`;
+}
+
+const NAMES_BOTH: ReadonlySet<string> = new Set([
+  'no_active_version',
+  'wake_coalesced',
+  'recipient_opted_out',
+]);
+
+/** The reasons whose note names the sender and the recipient: the Guard's, no active version, a coalesced wake and an opted-out recipient. */
 export function namesBothAgents(reason: string | undefined): boolean {
-  return isGuardReason(reason) || reason === 'no_active_version' || reason === 'wake_coalesced';
+  return isGuardReason(reason) || (reason !== undefined && NAMES_BOTH.has(reason));
 }

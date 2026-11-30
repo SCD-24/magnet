@@ -122,6 +122,13 @@ describe('noteBody work-item guard notes', () => {
     );
   });
 
+  it('names the recipient that does not have the work item tool', () => {
+    expect(noteBody(held({ workItemId: 'W1', reason: 'recipient_opted_out' }), agents)).toBe(
+      "@atlas's change to a work item did not wake @borea: @borea does not have the work item tool. " +
+        'Turn the tool on for @borea to let it be woken, then ask the owner to re-run the transition.',
+    );
+  });
+
   it('reads the work item from the stored dropped event', () => {
     const event = droppedEvent('taint_held');
     event.payload = { ...event.payload, threadId: 'th', workItemId: 'W1' };

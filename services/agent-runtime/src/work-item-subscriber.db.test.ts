@@ -160,6 +160,8 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       limits?: WorkItemWakeLimits;
       /** The directory's handle for an agent id (undefined: none set); default: `alice` for all. */
       handleOf?: (agentId: string) => string | undefined;
+      /** The tool ids of an agent's active definition (undefined: the lookup reports no tools); default: undefined. */
+      toolsOf?: (agentId: string) => string[] | undefined;
     } = {},
   ) {
     const inputs: ChannelTaskInput[] = [];
@@ -176,6 +178,7 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     });
     const budget = vi.fn(() => Promise.resolve((over.budget ?? (() => 'allowed'))()));
     const handleOf = over.handleOf ?? (() => 'alice');
+    const toolsOf = over.toolsOf ?? (() => undefined);
     const name = `wis-${ulid()}`;
     cursors.push(name);
     const deps = {
@@ -187,6 +190,9 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
             id: r.agentId,
             definitionVersion: '4',
             ...(handleOf(r.agentId) === undefined ? {} : { handle: handleOf(r.agentId) }),
+            ...(toolsOf(r.agentId) === undefined
+              ? {}
+              : { tools: (toolsOf(r.agentId) ?? []).map((toolId) => ({ toolId })) }),
           }),
         resolveHandle: vi.fn(),
         getDefaultAgent: vi.fn(),
@@ -326,6 +332,100 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     },
     TIMEOUT_MS,
   );
+
+  describe('a recipient whose active definition has no work_item tool', () => {
+    const without = (id: string): string[] | undefined => (id === bob ? ['memory'] : ['work_item']);
+
+    it(
+      'is not woken or asked about, and the note names the item (recipient_opted_out)',
+      async () => {
+        const eventId = await appendTransition();
+        const h = harness({ toolsOf: without });
+        await h.sub.drain();
+        expect(await tasksOf(eventId)).toEqual([]);
+        expect(h.proposals).toEqual([]);
+        expect(h.budget).not.toHaveBeenCalled();
+        const [note, ...rest] = await droppedOf(eventId);
+        expect(rest).toEqual([]);
+        expect(note).toMatchObject({
+          reason: 'recipient_opted_out',
+          recipientAgentId: bob,
+          workItemId: itemId,
+          senderAgentId: alice,
+        });
+        // Ids only: nothing of the item or the agent's definition is in the record.
+        expect(JSON.stringify(note)).not.toContain('memory');
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'keeps the state the actor set and records the note once on a replay',
+      async () => {
+        const eventId = await appendTransition();
+        const h = harness({ toolsOf: without });
+        await h.sub.drain();
+        await handleWorkItemTransition(
+          { ...h.deps, newId: ulid, budget: h.budget },
+          await eventRow(eventId),
+        );
+        expect(await droppedOf(eventId)).toHaveLength(1);
+        const item = await withUserContext(admin, userId, (c) =>
+          c.query<{ state: string }>('SELECT state FROM runtime.work_item WHERE id = $1', [itemId]),
+        );
+        expect(item.rows[0]?.state).toBe('waiting');
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'skips only that recipient: another one with the tool is woken',
+      async () => {
+        await withUserContext(admin, userId, (c) =>
+          c.query(
+            'INSERT INTO runtime.work_item_access (item_id, user_id, agent_id, via) VALUES ($1, $2, $3, $4)',
+            [itemId, userId, outsider, 'handoff'],
+          ),
+        );
+        const eventId = await appendTransition({ recipientAgentIds: [bob, outsider] });
+        const h = harness({ toolsOf: without });
+        await h.sub.drain();
+        expect((await tasksOf(eventId)).map((t) => t.owner_agent_id)).toEqual([outsider]);
+        const [note, ...rest] = await droppedOf(eventId);
+        expect(rest).toEqual([]);
+        expect(note).toMatchObject({ reason: 'recipient_opted_out', recipientAgentId: bob });
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'is woken again once the tool is back, and an empty tool list counts as opted out',
+      async () => {
+        let tools: string[] = [];
+        const first = await appendTransition();
+        const h = harness({ toolsOf: () => tools });
+        await h.sub.drain();
+        expect(await tasksOf(first)).toEqual([]);
+        tools = ['work_item'];
+        const second = await appendTransition({ rev: 3 });
+        await h.sub.drain();
+        expect(await tasksOf(second)).toHaveLength(1);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'is woken when the registry reports no tools at all (not an opt-out)',
+      async () => {
+        const eventId = await appendTransition();
+        const h = harness();
+        await h.sub.drain();
+        expect(await tasksOf(eventId)).toHaveLength(1);
+        expect(await droppedOf(eventId)).toEqual([]);
+      },
+      TIMEOUT_MS,
+    );
+  });
 
   it(
     'a second transition while the recipient still has an unfinished wake for the item is coalesced',

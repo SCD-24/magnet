@@ -23,6 +23,7 @@ import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 import { MissingActiveVersionError } from './routing-version.js';
 import { ownerRoom } from './work-item-notice.js';
+import { recipientOptedOut } from './work-item-opt-out.js';
 import {
   frameWorkItem,
   workItemAgentIds,
@@ -205,12 +206,15 @@ function proposeWake(
   );
 }
 
-/** Record a wake that did not run (the Guard did not clear it, or a coalesced or versionless recipient): nobody is woken and the state the agent set is kept. */
+type WorkItemHoldReason =
+  'guard_unavailable' | 'no_active_version' | 'wake_coalesced' | 'recipient_opted_out';
+
+/** Record a wake that did not run (the Guard did not clear it, a coalesced, versionless or opted-out recipient): nobody is woken and the state the agent set is kept. */
 async function holdWake(
   deps: RoutingDeps,
   w: Wake,
   verdict: {
-    reason: WakeHoldReason | 'guard_unavailable' | 'no_active_version' | 'wake_coalesced';
+    reason: WakeHoldReason | WorkItemHoldReason;
     outcome?: ActionOutcome | undefined;
   },
 ): Promise<void> {
@@ -327,6 +331,9 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
   if (await alreadyWoken(deps, w.row, w.recipientAgentId)) return;
   const snapshot = await snapshotOf(deps, w);
   if (snapshot === undefined) return skip(deps, 'work_item_wake.no_snapshot', w.row);
+  // First, so no budget or Guard call is spent on an agent that is not woken; the state is kept.
+  const optedOut = await recipientOptedOut(deps, w.row.user_id, w.recipientAgentId);
+  if (optedOut) return holdWake(deps, w, { reason: 'recipient_opted_out' });
   // The open task was shown the item at its own wake (the snapshot is in its prompt, also while it
   // is still queued) and never sees this change, so the skipped wake is recorded, not only logged:
   // the chat note tells the user, and a task stuck in awaiting_approval cannot hide the loss.

@@ -44,4 +44,5 @@ export const DROPPED_FIXTURES: Record<DropReason, ApiEvent> = {
   guard_unavailable: droppedEvent('guard_unavailable'),
   no_active_version: droppedEvent('no_active_version'),
   wake_coalesced: droppedEvent('wake_coalesced'),
+  recipient_opted_out: droppedEvent('recipient_opted_out'),
 };

@@ -18,6 +18,8 @@ export const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
  * created for it, so that one recipient is skipped and the others are still woken.
  * `wake_coalesced` is a work-item wake skipped because the recipient still has an unfinished wake
  * task for the item: that task was shown the item at its own wake and does not see this change.
+ * `recipient_opted_out` is a work-item wake skipped because the recipient's active definition has
+ * no `work_item` tool (the owner removed it): the agent is not woken, the state the actor set is kept.
  */
 export const AGENT_MESSAGE_DROP_REASONS = [
   'hop_limit',
@@ -29,6 +31,7 @@ export const AGENT_MESSAGE_DROP_REASONS = [
   'guard_unavailable',
   'no_active_version',
   'wake_coalesced',
+  'recipient_opted_out',
 ] as const;
 
 /** Tunable caps on agent messaging (runtime config overrides each; see agent-runtime config). */
