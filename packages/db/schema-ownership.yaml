@@ -625,7 +625,11 @@ schemas:
       'runtime.purge_done_work_items(interval)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
-        reason: 'Removes done work items whose done_at is older than the interval in the current tenant; not scheduled yet, runtime_service holds no privilege on the work-item store (0260).'
+        reason: 'Removes done work items whose done_at is older than the interval in the current tenant; agent-runtime runs it hourly per user (0285); runtime_service holds no privilege on the work-item store (0260).'
+      'runtime.work_item_purge_users(interval,integer,ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "The hourly done-item purge must find the users that have a done item older than the retention across tenants; returns user ids only, in id order, a page at a time. Its read of runtime.work_item is admitted by the done_sweep_read policy: only done items older than 30 days, only for runtime_owner, only while this function holds its transaction-local setting; runtime_service holds no privilege on the work-item store (0285)."
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]

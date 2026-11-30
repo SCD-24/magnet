@@ -26,6 +26,8 @@ import {
 } from './config.js';
 import type { Config } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
+import { workItemPurgeSettings, workItemPurgeWarning } from './work-item-purge-config.js';
+import { startWorkItemPurge } from './work-item-purge.js';
 import { logAlerts } from './guard-error.js';
 import { createDeliveryActivities } from './delivery-activities.js';
 import type { DeliveryDeps } from './delivery-activities.js';
@@ -44,7 +46,7 @@ import { createKeepAwakeCheckSubscriber } from './keep-awake-check-subscriber.js
 import { grpcClients, peerTls, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
 import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
-import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
+import type { PollerProbe } from './poller-monitor.js';
 import { createProgramsRestoredSubscriber } from './programs-restored-subscriber.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
@@ -258,16 +260,25 @@ function checkedClients(config: RuntimeConfig, logger: Logger, overrides: Runtim
   return grpcClients(config, logger, overrides);
 }
 
-/** Watch agent-worker's queue for pollers (logs only). */
-function startPollerMonitor(temporal: Client, config: RuntimeConfig, logger: Logger) {
+/** Start the timers: the poller watch on agent-worker's queue (logs only) and the done-item purge. */
+function startTimers(p: {
+  temporal: Client;
+  config: RuntimeConfig;
+  logger: Logger;
+  pool: pg.Pool;
+}) {
+  const { temporal, config, logger, pool } = p;
   const probe = pollerProbe(temporal, config.TEMPORAL_NAMESPACE);
   const monitor = createPollerMonitor({ probe, queues: [AGENT_WORKER_QUEUE], logger });
   monitor.start();
-  return monitor;
+  const purgeWarning = workItemPurgeWarning(config);
+  if (purgeWarning !== undefined)
+    logger.warn({ event: 'config.work_item_purge_invalid' }, purgeWarning);
+  return [monitor, startWorkItemPurge(pool, logger, workItemPurgeSettings(config))];
 }
 
 interface Parts {
-  monitor: PollerMonitor;
+  timers: { stop(): void }[];
   subscribers: { stop(): Promise<void> }[];
   worker: Worker;
   running: Promise<void>;
@@ -277,10 +288,10 @@ interface Parts {
 }
 
 function handleOf(parts: Parts): RuntimeHandle {
-  const { monitor, subscribers, worker, running, clientConn, connection, pool } = parts;
+  const { timers, subscribers, worker, running, clientConn, connection, pool } = parts;
   return {
     async close() {
-      monitor.stop();
+      for (const timer of timers) timer.stop();
       await Promise.all(subscribers.map((s) => s.stop()));
       worker.shutdown();
       await running;
@@ -396,7 +407,7 @@ export async function startRuntime(
   const subscribers = runtimeSubscribers(config).map((create) => create(deps));
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));
-  const monitor = startPollerMonitor(temporal, config, logger);
+  const timers = startTimers(parts);
   logger.info({ event: 'runtime.started' }, 'routing messages and running tasks');
-  return handleOf({ monitor, subscribers, worker, running, clientConn, connection, pool });
+  return handleOf({ timers, subscribers, worker, running, clientConn, connection, pool });
 }

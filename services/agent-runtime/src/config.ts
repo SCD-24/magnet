@@ -18,6 +18,7 @@ import {
   MAX_SUB_AGENT_WAVE_WIDTH,
 } from './sub-agent-limits.js';
 import type { SubAgentLimits } from './sub-agent-types.js';
+import { workItemPurgeShape } from './work-item-purge-config.js';
 
 /** Supported WEB_SEARCH_PROVIDER values (unset or empty disables web_search). */
 export const SEARCH_PROVIDERS = ['brave'] as const;
@@ -170,6 +171,7 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.wakeWindowHours),
+    ...workItemPurgeShape,
     /** Max sub-agents running at once per root task (the Guard reads the same name). */
     SUB_AGENT_MAX_CONCURRENT: z.coerce
       .number()

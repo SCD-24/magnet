@@ -413,6 +413,12 @@ services:
       WORK_ITEM_MAX_WAKES_PER_ITEM: '12'
       WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '6'
       WORK_ITEM_WAKE_WINDOW_HOURS: '24'
+      # Purge of done work items (ADR 0003 WP6): an hourly pass deletes items done more than
+      # RETENTION_DAYS ago. Default on; set false (or 0) to stop it. INTERVAL_MINUTES >= 1;
+      # RETENTION_DAYS >= 30 (the database shows the purge nothing younger).
+      WORK_ITEM_PURGE_ENABLED: 'true'
+      WORK_ITEM_PURGE_INTERVAL_MINUTES: '60'
+      WORK_ITEM_PURGE_RETENTION_DAYS: '30'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
       # the dev skills and the engineering pattern skills, stops new grants of the plan tool, pauses
       # retrieval, sub-agent folders and runtime-run checks, and never switches a safeguard off.
@@ -477,6 +483,10 @@ services:
         WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-12}'
         WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '${WORK_ITEM_MAX_WAKES_PER_RECIPIENT:-6}'
         WORK_ITEM_WAKE_WINDOW_HOURS: '${WORK_ITEM_WAKE_WINDOW_HOURS:-24}'
+        # Done work-item purge (ADR 0003 WP6); default on; false (or 0) stops it (WORK_ITEM_PURGE_* in .env).
+        WORK_ITEM_PURGE_ENABLED: '${WORK_ITEM_PURGE_ENABLED:-true}'
+        WORK_ITEM_PURGE_INTERVAL_MINUTES: '${WORK_ITEM_PURGE_INTERVAL_MINUTES:-60}'
+        WORK_ITEM_PURGE_RETENTION_DAYS: '${WORK_ITEM_PURGE_RETENTION_DAYS:-30}'
       tls:
         prefix: RUNTIME
         mountPath: /var/run/magnet/tls

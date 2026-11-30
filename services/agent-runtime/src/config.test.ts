@@ -13,6 +13,7 @@ import {
   workItemWakesEnabled,
   workItemWakesWarning,
 } from './config.js';
+import { workItemPurgeSettings, workItemPurgeWarning } from './work-item-purge-config.js';
 
 /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
 const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -194,6 +195,37 @@ describe('configSchema', () => {
       expect(workItemWakesEnabled(parsed), odd).toBe(false);
       expect(workItemWakesWarning(parsed), odd).toContain('WORK_ITEM_WAKES_ENABLED');
     }
+  });
+
+  it('defaults the done work-item purge to on, hourly, 30 days', () => {
+    const parsed = configSchema.parse({});
+    expect(workItemPurgeSettings(parsed)).toEqual({
+      enabled: true,
+      intervalMinutes: 60,
+      retentionDays: 30,
+    });
+    expect(workItemPurgeWarning(parsed)).toBeUndefined();
+  });
+
+  it('switches the purge off for false or 0, and for an odd value with a warning', () => {
+    for (const off of ['false', '0', ' False ']) {
+      const parsed = configSchema.parse({ WORK_ITEM_PURGE_ENABLED: off });
+      expect(workItemPurgeSettings(parsed).enabled, off).toBe(false);
+      expect(workItemPurgeWarning(parsed), off).toBeUndefined();
+    }
+    const odd = configSchema.parse({ WORK_ITEM_PURGE_ENABLED: 'nope' });
+    expect(workItemPurgeSettings(odd).enabled).toBe(false);
+    expect(workItemPurgeWarning(odd)).toContain('WORK_ITEM_PURGE_ENABLED');
+  });
+
+  it('reads the purge interval and retention, and refuses values the database would not honour', () => {
+    const parsed = configSchema.parse({
+      WORK_ITEM_PURGE_INTERVAL_MINUTES: '15',
+      WORK_ITEM_PURGE_RETENTION_DAYS: '90',
+    });
+    expect(workItemPurgeSettings(parsed)).toMatchObject({ intervalMinutes: 15, retentionDays: 90 });
+    expect(configSchema.safeParse({ WORK_ITEM_PURGE_INTERVAL_MINUTES: '0' }).success).toBe(false);
+    expect(configSchema.safeParse({ WORK_ITEM_PURGE_RETENTION_DAYS: '29' }).success).toBe(false);
   });
 
   it('rejects AGENT_MESSAGE_MAX_HOPS of 0 or an empty string with a clear error', () => {
