@@ -1,12 +1,17 @@
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
 import { taskCancelActivities } from './task-cancel-record.js';
 import { questionExpiryActivities } from './question-expiry.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
+
+// eventTypes() reads in id order. A plain ulid() is random inside one millisecond, so two events
+// written in the same ms (an answer right after its ask) can sort the wrong way round. One
+// monotonic factory keeps the ids in the order the events were written.
+const ulid = monotonicFactory();
 
 describe.skipIf(!DATABASE_URL)('question expiry against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
