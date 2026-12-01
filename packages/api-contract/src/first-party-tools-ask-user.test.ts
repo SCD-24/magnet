@@ -42,6 +42,17 @@ const wordingSchema = (): unknown => {
   return JSON.parse(match[1] ?? '') as unknown;
 };
 
+// 0297 rewrites only the description of that row (the #958 help line).
+const HELP_SQL = readFileSync(
+  new URL('../../../db/migrations/0297_ask_user_help_line_958.sql', import.meta.url),
+  'utf8',
+);
+const helpLine = (): string => {
+  const match = /new_description constant text := \$desc\$([\s\S]*?)\$desc\$;/.exec(HELP_SQL);
+  if (!match) throw new Error('no description in migration 0297');
+  return match[1] ?? '';
+};
+
 const migrationSeed = (): Record<string, unknown> => {
   const match = SEED_ROW.exec(SQL);
   if (!match) throw new Error('no seed row in migration 0241');
@@ -184,8 +195,14 @@ describe('ask_user tool seed', () => {
     );
   });
 
-  it('deep-equals the ask_user@1 seed in migration 0241, with the schema of 0293', () => {
-    expect({ ...migrationSeed(), schema: wordingSchema() }).toEqual(seed);
+  it('deep-equals the ask_user@1 seed in migration 0241, with the schema of 0293 and the description of 0297', () => {
+    expect({ ...migrationSeed(), schema: wordingSchema(), description: helpLine() }).toEqual(seed);
+  });
+
+  it('has the help line of the design spec as its description, one short sentence pair', () => {
+    expect(ASK_USER_DESCRIPTION).toBe(
+      'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires.',
+    );
   });
 
   it('has a 0241 schema that differs from the seed only in the ask description (0293)', () => {

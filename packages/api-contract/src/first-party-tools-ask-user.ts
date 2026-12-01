@@ -88,9 +88,12 @@ export const ASK_USER_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `ask_user` tool. */
+/**
+ * Description of the `ask_user` tool, shown as the help line of its switch on the tools pages
+ * (design-mag-958-spec, section 1). The wording for the model is the `ask` action description.
+ */
 export const ASK_USER_DESCRIPTION =
-  'Ask the user a question with options and wait for the answer (ask).';
+  'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires.';
 
 /** Risk class per `ask_user` action. */
 export const ASK_USER_RISK_CLASSES: Record<string, string> = {
