@@ -129,6 +129,7 @@ export interface TaskSeed {
    * tasks aside (and none is this seed's own, idempotent one), no task is created and `dropped` is recorded instead.
    */
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
+  skipIfArchived?: boolean; // no task when the thread or room is archived at the insert (#1214 R2)
   /** Gate run on the insert's own transaction before the task row: false creates no task. */
   admit?: (c: pg.PoolClient) => Promise<boolean>;
   /** The work item a wake is for and its revision then: stored in work_item_id and work_item_rev. */
@@ -337,9 +338,9 @@ export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Pro
   if (version === undefined) return void deps.logger.warn({ event: 'task.no_agent' }, 'no agent');
   const found = await insertOrFind(deps, seed, version);
   if (typeof found === 'string') {
-    // A held wake was logged where it was recorded (room-pause-state.ts).
-    const { wakeCap } = seed;
-    if (found !== 'paused' && wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);
+    // A held wake or an archived thread was logged where found (room-pause-state.ts, routing-task-sql.ts).
+    const logged = found === 'paused' || found === 'archived';
+    if (!logged && seed.wakeCap) logCapped(deps.logger, seed.wakeCap.dropped);
     return;
   }
   const { taskId, inserted, unattended } = found;

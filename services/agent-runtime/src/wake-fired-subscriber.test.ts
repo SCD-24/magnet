@@ -85,7 +85,8 @@ function fakePool(archivedThreads: string[] = [], archivedRooms: string[] = []) 
       return { rows: [{ id: params[0] }] };
     }
     if (sql.startsWith('SELECT id, unattended FROM runtime.task')) {
-      return { rows: [{ id: tasks.get(`${String(params[0])}/${String(params[1])}`) }] };
+      const id = tasks.get(`${String(params[0])}/${String(params[1])}`);
+      return { rows: id === undefined ? [] : [{ id }] };
     }
     return { rows: [] };
   };
@@ -186,6 +187,17 @@ describe('wake fired subscriber', () => {
     const t = setup({}, [], ['another-room']);
     expect(await handleWakeFired(t.deps, row())).toBe(true);
     expect(t.inserts).toHaveLength(1);
+  });
+
+  it('starts no task when the thread is archived between the early check and the insert (#1214 R2)', async () => {
+    // The first read of the thread state (the early check) sees it live, every later one archived.
+    let reads = 0;
+    const archivesAfterFirstRead = { includes: () => (reads += 1) > 1 } as unknown as string[];
+    const t = setup({}, archivesAfterFirstRead);
+    expect(await handleWakeFired(t.deps, row())).toBe(true);
+    expect(reads).toBe(2);
+    expect(t.inserts).toHaveLength(0);
+    expect(t.start).not.toHaveBeenCalled();
   });
 
   it('reports an archived-thread wake complete, so a replay is skipped', async () => {

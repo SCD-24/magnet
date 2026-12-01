@@ -108,6 +108,7 @@ function continuationSeed(row: EventRow, restored: ProgramsRestored, threadId: s
     row,
     agentId: restored.agent_id,
     goal: PROGRAMS_RESTORED_GOAL,
+    skipIfArchived: true,
     requestedBy: RESTART_REQUESTED_BY,
     hop: 0,
     correlationId: null,

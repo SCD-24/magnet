@@ -54,7 +54,8 @@ function setup(
       return { rows: [{ id: params[0] }] };
     }
     if (sql.startsWith('SELECT id, unattended FROM runtime.task')) {
-      return { rows: [{ id: tasks.get(`${String(params[0])}/${String(params[1])}`) }] };
+      const id = tasks.get(`${String(params[0])}/${String(params[1])}`);
+      return { rows: id === undefined ? [] : [{ id }] };
     }
     return { rows: [] };
   };

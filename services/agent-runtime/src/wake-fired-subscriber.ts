@@ -2,7 +2,7 @@ import { withUserContext } from '@magnet/db';
 import { escapeMarkup, WAKE_FIRED_EVENT, wakeFiredSchema } from '@magnet/runtime-contracts';
 import type { WakeFired } from '@magnet/runtime-contracts';
 import { createTaskFromSeed, orSkip } from './routing.js';
-import type { EventRow, RoutingDeps } from './routing.js';
+import type { EventRow, RoutingDeps, TaskSeed } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { isThreadArchived } from './thread-archived.js';
@@ -106,17 +106,23 @@ export async function handleWakeFired(deps: RoutingDeps, row: EventRow): Promise
   if (await isThreadArchived(deps.pool, row.user_id, threadId)) {
     return skip(deps, 'wake_fired.thread_archived', row);
   }
-  await createTaskFromSeed(deps, {
+  await createTaskFromSeed(deps, wakeSeed(row, wake, threadId));
+  return true;
+}
+
+/** The unattended task a fired wake starts, in the thread of the task that registered it. */
+function wakeSeed(row: EventRow, wake: WakeFired, threadId: string): TaskSeed {
+  return {
     row,
     agentId: wake.agentId,
     goal: WAKE_FIRED_GOAL,
+    skipIfArchived: true,
     requestedBy: REQUESTED_BY,
     hop: 0,
     correlationId: null,
     run: { parentTaskId: wake.taskId },
     input: { threadId, mode: 'normal', unattended: true, userText: wakeFiredUserText(wake) },
-  });
-  return true;
+  };
 }
 
 /**

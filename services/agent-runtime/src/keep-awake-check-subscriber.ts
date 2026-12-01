@@ -101,6 +101,7 @@ export async function handleKeepAwakeCheck(deps: RoutingDeps, row: EventRow): Pr
     row,
     agentId: check.agent_id,
     goal: KEEP_AWAKE_CHECK_GOAL,
+    skipIfArchived: true,
     requestedBy: REQUESTED_BY,
     hop: 0,
     correlationId: null,

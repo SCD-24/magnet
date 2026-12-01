@@ -196,6 +196,8 @@ export interface AgentWake {
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
   /** The item a work-item wake is for and its revision then; stored on the task. */
   workItem?: { id: string; rev: number };
+  /** No task when the thread is archived by the time of the insert (see TaskSeed.skipIfArchived). */
+  skipIfArchived?: boolean;
   /** Gate run on the task insert's transaction; false creates no task (see TaskSeed.admit). */
   admit?: (c: pg.PoolClient) => Promise<boolean>;
 }
@@ -249,6 +251,7 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     ...(w.wakeCap === undefined ? {} : { wakeCap: w.wakeCap }),
     ...(w.workItem === undefined ? {} : { workItem: w.workItem }),
     ...(w.admit === undefined ? {} : { admit: w.admit }),
+    ...(w.skipIfArchived === true ? { skipIfArchived: true } : {}),
     run: { parentTaskId: w.senderTaskId },
     input: {
       threadId: w.threadId,

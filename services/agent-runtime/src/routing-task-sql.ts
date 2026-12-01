@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { recordDropped } from './agent-message-dropped.js';
 import { holdIfPaused } from './room-pause-state.js';
+import { archivedOn } from './thread-archived.js';
 import type { RoutingDeps, TaskSeed } from './routing.js';
 
 /** The insert's params with the sender task id as $13 when the task continues one's run. */
@@ -87,11 +88,28 @@ async function heldByPause(c: pg.PoolClient, deps: RoutingDeps, seed: TaskSeed):
   return holdIfPaused(c, deps, wake);
 }
 
+/**
+ * Whether the seed asks for no task in an archived thread (`skipIfArchived`) and its thread, or room,
+ * is archived now: read on the insert's own transaction, so a chat archived after the subscriber's
+ * early check, before the insert, still gets no task. A task that exists (a replay) is never refused.
+ */
+async function archivedAtInsert(c: pg.PoolClient, deps: RoutingDeps, seed: TaskSeed) {
+  if (seed.skipIfArchived !== true) return false;
+  const own = await c.query(SELECT_TASK, [seed.row.id, seed.agentId]);
+  if (own.rows.length > 0 || !(await archivedOn(c, seed.row.user_id, seed.input.threadId))) {
+    return false;
+  }
+  const what = { event: 'task.thread_archived', eventId: seed.row.id, agentId: seed.agentId };
+  deps.logger.info(what, 'no task: the thread was archived before the insert');
+  return true;
+}
+
 /** Why no task is created: the room is paused (held), the wake cap is reached, or the gate refuses. */
-export type Refusal = 'paused' | 'capped' | 'gated';
+export type Refusal = 'paused' | 'capped' | 'gated' | 'archived';
 
 /**
- * Why no task is created for the seed, undefined when one may be: the room is paused (the wake is
+ * Why no task is created for the seed, undefined when one may be: the thread is archived (when
+ * the seed asks for that check), the room is paused (the wake is
  * held, recorded), the conversation is at its wake cap (recorded), or the gate refuses.
  */
 export async function refused(
@@ -99,6 +117,7 @@ export async function refused(
   deps: RoutingDeps,
   seed: TaskSeed,
 ): Promise<Refusal | undefined> {
+  if (await archivedAtInsert(c, deps, seed)) return 'archived';
   if (await heldByPause(c, deps, seed)) return 'paused';
   if (!(await wakeCapped(c, seed))) return (await admitted(c, seed)) ? undefined : 'gated';
   if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);

@@ -32,10 +32,24 @@ export async function isThreadArchived(
   userId: string,
   threadId: string,
 ): Promise<boolean> {
-  return withUserContext(pool, userId, async (c) => {
-    const state = await c.query<ArchivedRow>(SELECT_ARCHIVED, [threadId, userId]);
-    if (isSet(state.rows)) return true;
-    const room = await c.query<ArchivedRow>(SELECT_ROOM_ARCHIVED, [threadId, userId]);
-    return isSet(room.rows);
-  });
+  return withUserContext(pool, userId, (c) => archivedOn(c, userId, threadId));
+}
+
+/**
+ * {@link isThreadArchived} on the caller's own user-scoped transaction, so a task insert can check
+ * it in the transaction that inserts (#1214 R2).
+ * @param c - a client inside a user-scoped transaction (withUserContext) of `userId`.
+ * @param userId - the thread's owner.
+ * @param threadId - the thread to check.
+ * @returns true when the thread's state row, or the room with that id, has archived_at set.
+ */
+export async function archivedOn(
+  c: pg.PoolClient,
+  userId: string,
+  threadId: string,
+): Promise<boolean> {
+  const state = await c.query<ArchivedRow>(SELECT_ARCHIVED, [threadId, userId]);
+  if (isSet(state.rows)) return true;
+  const room = await c.query<ArchivedRow>(SELECT_ROOM_ARCHIVED, [threadId, userId]);
+  return isSet(room.rows);
 }
