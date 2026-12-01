@@ -8,7 +8,9 @@ import { Context } from '@temporalio/activity';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeActivities } from './activities.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
+import { createControlSubscriber } from './control-subscriber.js';
 import { configSchema } from './config.js';
+import { createSubscriber } from './subscriber.js';
 import { spireEntriesFromConfig } from './spire-entries.js';
 import type { SpireEntries } from './spire-entries.js';
 import { startRuntime } from './runtime.js';
@@ -34,7 +36,9 @@ vi.mock('@magnet/service-kit', async (importOriginal) => {
 });
 vi.mock('@magnet/db', () => ({ createPool: vi.fn(() => fakes.pool) }));
 vi.mock('@temporalio/client', () => ({
-  Client: class {},
+  Client: class {
+    constructor(readonly options: { dataConverter?: { payloadCodecs?: unknown[] } }) {}
+  },
   Connection: { connect: vi.fn(async () => fakes.connection) },
 }));
 vi.mock('@temporalio/activity', () => ({
@@ -148,6 +152,37 @@ describe('startRuntime ChannelLinks transport', () => {
     const runtime = await startRuntime(deliveryConfig('https://agent-registry:4101'), logger);
 
     expect(channelLinksOptions()?.tls).toMatchObject({ cert: expect.any(Buffer) });
+    await runtime.close();
+  });
+});
+
+describe('startRuntime Temporal payload codec (#946)', () => {
+  /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
+  const KEY = 'test:' + Buffer.alloc(32).toString('base64');
+  const withKey = configSchema.parse({
+    DATABASE_URL: 'postgres://db',
+    REGISTRY_URL: 'http://registry:4001',
+    MEMORY_ENGINE_URL: 'http://memory-engine:4002',
+    TEMPORAL_PAYLOAD_KEY: KEY,
+  }) as RuntimeConfig;
+  type Built = { options: { dataConverter?: { payloadCodecs?: unknown[] } } };
+
+  it('hands the one Client built with the payload codec to task routing and the control subscriber', async () => {
+    const runtime = await startRuntime(withKey, logger);
+
+    const routing = vi.mocked(createSubscriber).mock.calls[0]?.[0].temporal as unknown as Built;
+    const control = vi.mocked(createControlSubscriber).mock.calls[0]?.[0]
+      .temporal as unknown as Built;
+    expect(routing.options.dataConverter?.payloadCodecs).toHaveLength(1);
+    expect(control).toBe(routing);
+    await runtime.close();
+  });
+
+  it('builds that Client without a data converter only when no key is set (dev and Compose)', async () => {
+    const runtime = await startRuntime(config, logger);
+
+    const routing = vi.mocked(createSubscriber).mock.calls[0]?.[0].temporal as unknown as Built;
+    expect(routing.options.dataConverter).toBeUndefined();
     await runtime.close();
   });
 });
