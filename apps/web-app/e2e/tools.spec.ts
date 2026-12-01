@@ -41,3 +41,17 @@ test('turns a tool off and resets it to its default', async ({ page }) => {
   await expect(reset).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('lists Ask the user off by default, as an opt-in tool', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await signIn(page);
+  await openSettingsPage(page, 'Tools', 'tools');
+  const ask = page.getByRole('region', { name: 'Ask the user', exact: true });
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('switch', { name: SWITCH_NAME })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(ask.getByRole('button', { name: 'Reset to default' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,8 @@
-import { FIRST_PARTY_TOOL_SEEDS, type FirstPartyToolSeed } from '@magnet/api-contract';
+import {
+  DEFAULT_AGENT_TOOLS,
+  FIRST_PARTY_TOOL_SEEDS,
+  type FirstPartyToolSeed,
+} from '@magnet/api-contract';
 import { SETUP_ONLY_TOOL_IDS } from '@magnet/api-contract/setups';
 import {
   PutToolDefault,
@@ -41,6 +45,11 @@ function actionsOf(seed: FirstPartyToolSeed): ToolCatalogEntry['actions'] {
   }));
 }
 
+/** Whether the tool is on for a new agent with no saved choice: only DEFAULT_AGENT_TOOLS, as the API. */
+function isDefault(seed: FirstPartyToolSeed): boolean {
+  return DEFAULT_AGENT_TOOLS.some((t) => t.tool_id === seed.id);
+}
+
 function entryOf(seed: FirstPartyToolSeed): ToolCatalogEntry {
   return {
     id: seed.id,
@@ -48,8 +57,8 @@ function entryOf(seed: FirstPartyToolSeed): ToolCatalogEntry {
     displayName: TOOL_DISPLAY_NAMES[seed.id],
     description: seed.description,
     actions: actionsOf(seed),
-    includeInNewAgents: overrides.get(seed.id) ?? true,
-    default: true,
+    includeInNewAgents: overrides.get(seed.id) ?? isDefault(seed),
+    default: isDefault(seed),
   };
 }
 
@@ -72,7 +81,7 @@ async function put(req: IncomingMessage, res: ServerResponse, seed: FirstPartyTo
 
 /**
  * Serves GET /v1/me/tools, PUT /v1/me/tools/:id (stores the choice) and DELETE /v1/me/tools/:id
- * (clears it, 204), with every first-party tool included by default.
+ * (clears it, 204). A tool is on by default only when DEFAULT_AGENT_TOOLS holds it, as the API.
  * @param req - the request.
  * @param res - the response.
  * @param pathname - request path.

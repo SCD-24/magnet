@@ -3,6 +3,16 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Agents can ask you a question with options: opt-in (#958)
+
+**Who:** every user; nothing changes for an agent unless you switch it on. **Nothing to do on upgrade; deploy `platform-api`, `agent-worker` and `web-app`.**
+
+- Agents can now pause a task and ask you one question with options (`ask_user`). It is **off**: it is not in the default tools, existing agents are not changed, and an agent that does not have it is not told it is missing.
+- Switch it on for one agent with the **Questions** switch in that agent's Overview tab (after Notifications), or for new agents with **Ask the user** on the Tools page (Settings).
+- It asks only where you can see the question: in a chat or room where you started the task. It does not ask in a routine, in a task another agent started, from a sub-agent, or on a Slack, Teams, email or SMS turn.
+- The task waits until you answer or the question expires (1 day unless the agent sets a shorter time, at most 7 days).
+- It no longer needs `NATIVE_DEVELOPMENT` (#1314). That removes the flag as a way to roll it back; the way back is to switch it off, or revert.
+
 ## A sub-agent never holds `ask_user` (#958)
 
 **Who:** agents that have the `ask_user` tool and start sub-agents. **Behaviour change, nothing to do on upgrade; deploy `policy-guard` and `agent-runtime`.**
