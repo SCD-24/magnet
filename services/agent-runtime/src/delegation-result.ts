@@ -86,6 +86,7 @@ const FAILURE_PHRASES: ReadonlyMap<unknown, string> = new Map<TaskFailureCode, s
   ['too_many_tools', 'it has more tools than one model call allows'],
   ['provider', 'the model provider did not answer'],
   ['auth', 'the model provider rejected its credentials'],
+  ['budget', 'it reached its spending limit'],
 ]);
 
 /**
