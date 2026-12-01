@@ -23,6 +23,10 @@ const START_PROGRAM_ACTION: &str = "start_program";
 /// Action name of the computer tool's page read; matched for any tool version.
 const READ_PAGE_ACTION: &str = "read_page";
 
+/// Action names of the computer tool's desktop input that acts on what is on screen: it can submit,
+/// send or post in a signed-in browser that stays open. `move` and `scroll` change nothing.
+const DESKTOP_INPUT_ACTIONS: [&str; 4] = ["click", "type", "key", "set_value"];
+
 /// Action names of the computer tool's shell commands; matched for any tool version.
 const SHELL_ACTIONS: [&str; 2] = ["exec", "run_job"];
 
@@ -40,6 +44,9 @@ const BROWSER_PROFILE_MARKS: [&str; 3] = [
 
 /// Reason code of the block on a signed-in page read of an unattended task.
 const REASON_UNATTENDED_LOGIN_READ: &str = "unattended_login_read";
+
+/// Reason code of the block on desktop mouse or keyboard input of an unattended task (#860 F2).
+const REASON_UNATTENDED_DESKTOP_INPUT: &str = "unattended_desktop_input";
 
 /// Reason code of a built-in always-ask ASK.
 const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
@@ -82,6 +89,14 @@ pub(crate) fn is_login_read_page(tool_ref: &str, arguments: &Value) -> bool {
         && arguments
             .pointer("/use_login")
             .is_some_and(|v| v.as_bool() != Some(false))
+}
+
+/// Whether the call is the computer tool's `click`, `type`, `key` or `set_value`, at any version.
+pub(crate) fn is_desktop_input(tool_ref: &str) -> bool {
+    tool_ref
+        .strip_prefix(COMPUTER_TOOL_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_version, action)| DESKTOP_INPUT_ACTIONS.contains(&action))
 }
 
 /// Whether the call is a computer `exec` or `run_job` whose command or working folder names the
@@ -140,6 +155,8 @@ pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
 }
 
 /// Stage 1 for a desktop program start or a signed-in page read, run before the other always-asks.
+/// An unattended desktop `click`, `type`, `key` or `set_value` is blocked: a browser a user signed
+/// in to earlier may still be open, and nobody is there to see what the input submits (#860 F2).
 /// An unattended `exec` or `run_job` that names the browser profile is blocked like a signed-in read.
 /// A restart continuation of the recorded desktop program skips the start's
 /// ([`super::hard::restart_desktop_lifted`]). A signed-in page read is blocked for an unattended
@@ -148,7 +165,10 @@ pub(super) fn desktop_always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if is_login_read_page(ctx.tool_ref, ctx.arguments) {
         return login_read_ask(ctx);
     }
-    // Attended, the user is there: only an unattended run is held off the profile.
+    // Attended, the user is there: only an unattended run is held off the desktop and the profile.
+    if ctx.unattended && is_desktop_input(ctx.tool_ref) {
+        return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_DESKTOP_INPUT));
+    }
     if ctx.unattended && is_browser_profile_shell(ctx.tool_ref, ctx.arguments) {
         return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_LOGIN_READ));
     }

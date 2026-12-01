@@ -399,3 +399,72 @@ fn only_exec_and_run_job_are_matched_and_a_non_string_argument_is_ignored() {
         assert_ne!(d.reason, "unattended_login_read", "{args}");
     }
 }
+
+const DESKTOP_INPUT: [&str; 4] = [
+    "computer@1:click",
+    "computer@1:type",
+    "computer@1:key",
+    "computer@1:set_value",
+];
+
+fn input_call(
+    tool_ref: &'static str,
+    edit: impl FnOnce(&mut EvalCtx<'_>),
+    switches: GateSwitches,
+) -> Decision {
+    let args = json!({"x": 10, "y": 20, "text": "hello", "combo": "Return", "value": "v"});
+    shell_call(tool_ref, &args, edit, switches)
+}
+
+#[test]
+fn desktop_input_is_blocked_unattended_whatever_the_switches_and_the_approval_say() {
+    let block = Decision::block("hard_rules", "unattended_desktop_input");
+    for tool_ref in DESKTOP_INPUT {
+        for switches in [SKIP_ALL, AGENT_SKIP_ALL, GateSwitches::default()] {
+            for approved in [false, true] {
+                let edit = |c: &mut EvalCtx<'_>| {
+                    c.unattended = true;
+                    c.approved = approved;
+                };
+                assert_eq!(input_call(tool_ref, edit, switches), block, "{tool_ref}");
+            }
+        }
+    }
+}
+
+#[test]
+fn desktop_input_is_blocked_unattended_whatever_the_tool_version_or_a_user_allow_rule() {
+    let block = Decision::block("hard_rules", "unattended_desktop_input");
+    let mut allow = rule(RuleMode::Allow, Scope::Agent, Some("AGENT"));
+    allow.conditions = json!({"tool_ref": "computer@*:click"});
+    let args = json!({"x": 1, "y": 2});
+    for tool_ref in ["computer@1:click", "computer@7:click"] {
+        let edit = |c: &mut EvalCtx<'_>| {
+            c.tool_ref = tool_ref;
+            c.risk = RiskClass::WriteReversible;
+            c.unattended = true;
+        };
+        let d = desktop_with(&args, &[allow.clone()], edit, GateSwitches::default());
+        assert_eq!(d, block, "{tool_ref}");
+    }
+}
+
+#[test]
+fn attended_desktop_input_and_other_unattended_computer_actions_are_not_held() {
+    for tool_ref in DESKTOP_INPUT {
+        let d = input_call(tool_ref, |_| {}, GateSwitches::default());
+        assert_eq!(d, Decision::allow("grant", "computer_write"), "{tool_ref}");
+    }
+    for tool_ref in [
+        "computer@1:move",
+        "computer@1:scroll",
+        "computer@1:screenshot",
+        "computer@1:ui_tree",
+        "computer@1:exec",
+        "files@1:click",
+        "mcp_01HZX_github@1:click",
+    ] {
+        let d = input_call(tool_ref, |c| c.unattended = true, GateSwitches::default());
+        assert_ne!(d.reason, "unattended_desktop_input", "{tool_ref}");
+    }
+}

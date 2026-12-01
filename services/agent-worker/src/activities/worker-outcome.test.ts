@@ -32,6 +32,10 @@ describe('settle', () => {
       'no user is present, so the signed-in browser profile cannot be used in this task, by read_page use_login or by a command that touches the profile; do not retry: read the page without it, or report what needs a login',
     ],
     [
+      'unattended_desktop_input',
+      'no user is present, so the desktop mouse and keyboard (click, type, key, set_value) cannot be used in this task, because a signed-in browser may still be open; do not retry: use exec or read_page without a login instead, or report what needs a screen',
+    ],
+    [
       'skill_proposal_needs_attended_task',
       'skills can only be proposed in a task the user gave you directly; continue without it',
     ],
