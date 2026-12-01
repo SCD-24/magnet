@@ -6,12 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-const MIGRATION_FILE = '0297_ask_user_help_line_958.sql';
+const MIGRATION_FILE = '0302_ask_user_help_line_channels_958.sql';
 const SYSTEM_USER = '00000000000000000000000000';
 const ROW = `SELECT description, schema, risk_classes FROM tools.tool_version
   WHERE tool_id = 'ask_user' AND version = 1 AND user_id IS NULL`;
 
-describe.skipIf(!dbUrl)('ask_user help line migration 0297 (integration, Refs #958)', () => {
+describe.skipIf(!dbUrl)('ask_user help line migration 0302 (integration, Refs #958)', () => {
   let c: pg.Client;
 
   beforeAll(async () => {

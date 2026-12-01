@@ -42,14 +42,14 @@ const wordingSchema = (): unknown => {
   return JSON.parse(match[1] ?? '') as unknown;
 };
 
-// 0297 rewrites only the description of that row (the #958 help line).
+// 0302 rewrites only the description of that row (the #958 help line; 0297 was the first version).
 const HELP_SQL = readFileSync(
-  new URL('../../../db/migrations/0297_ask_user_help_line_958.sql', import.meta.url),
+  new URL('../../../db/migrations/0302_ask_user_help_line_channels_958.sql', import.meta.url),
   'utf8',
 );
 const helpLine = (): string => {
   const match = /new_description constant text := \$desc\$([\s\S]*?)\$desc\$;/.exec(HELP_SQL);
-  if (!match) throw new Error('no description in migration 0297');
+  if (!match) throw new Error('no description in migration 0302');
   return match[1] ?? '';
 };
 
@@ -195,13 +195,13 @@ describe('ask_user tool seed', () => {
     );
   });
 
-  it('deep-equals the ask_user@1 seed in migration 0241, with the schema of 0293 and the description of 0297', () => {
+  it('deep-equals the ask_user@1 seed in migration 0241, with the schema of 0293 and the description of 0302', () => {
     expect({ ...migrationSeed(), schema: wordingSchema(), description: helpLine() }).toEqual(seed);
   });
 
   it('has the help line of the design spec as its description, one short sentence pair', () => {
     expect(ASK_USER_DESCRIPTION).toBe(
-      'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires.',
+      'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires. Questions show in the app. In Slack, Teams, email and text the agent asks in its reply instead.',
     );
   });
 

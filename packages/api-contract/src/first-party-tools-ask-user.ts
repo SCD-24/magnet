@@ -93,7 +93,7 @@ export const ASK_USER_SCHEMA: Record<string, unknown> = {
  * (design-mag-958-spec, section 1). The wording for the model is the `ask` action description.
  */
 export const ASK_USER_DESCRIPTION =
-  'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires.';
+  'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires. Questions show in the app. In Slack, Teams, email and text the agent asks in its reply instead.';
 
 /** Risk class per `ask_user` action. */
 export const ASK_USER_RISK_CLASSES: Record<string, string> = {
