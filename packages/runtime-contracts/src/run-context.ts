@@ -96,6 +96,13 @@ export interface RunContext {
    * Optional for replay.
    */
   routineDelivery?: RoutineDeliveryContext;
+  /**
+   * Where the user reads this turn's reply, from the task's source event: 'web' for a user's
+   * message from the web app (not unattended, not a routine), 'channel' for one from Slack, Teams,
+   * email or SMS. Unset for agent messages, wakes, routines, sub-agents and unknown sources. Only
+   * 'web' offers the magnet://upload link. Optional for replay.
+   */
+  replySurface?: 'web' | 'channel';
   /** Set only on a sub-agent's turn: its depth and the tools it was granted. Optional for replay. */
   subAgent?: {
     depth: number;

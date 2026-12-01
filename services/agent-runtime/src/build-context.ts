@@ -7,6 +7,7 @@ import type { RuntimeActivityDeps } from './activities.js';
 import { readCancelledContext, withCancelled } from './cancelled-context.js';
 import { contextFlags } from './context-flags.js';
 import { environmentFacts, hasSkillsTool, sharedComputerSettings } from './context-environment.js';
+import { replySurface } from './context-reply-surface.js';
 import { memberRooms } from './context-rooms.js';
 import { routineDelivery } from './context-routine-delivery.js';
 import { threadGoalField } from './context-thread-goal.js';
@@ -273,15 +274,21 @@ function perTurnDeps(deps: RuntimeActivityDeps): RuntimeActivityDeps {
 
 type First = Awaited<ReturnType<typeof firstReads>>;
 
-/** The context fields read last: a routine run's delivery, then the thread's goal. */
+/**
+ * The context fields read last: a routine run's delivery, then the thread's goal, then where the
+ * reply is read (an agent's own turn only; a sub-agent answers its parent, not the user).
+ */
 async function standingFields(
   deps: RuntimeActivityDeps,
-  { userId, agentId, threadId }: ThreadReq,
+  { userId, agentId, threadId, taskId }: ThreadReq & { taskId: string | undefined },
   routineId: string | undefined,
+  own: boolean,
 ) {
   const delivery =
     routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
-  return { ...delivery, ...(await threadGoalField(deps, userId, threadId)) };
+  const goal = await threadGoalField(deps, userId, threadId);
+  const surface = own ? await replySurface(deps.pool, { userId, taskId }) : {};
+  return { ...delivery, ...goal, ...surface };
 }
 
 /**
@@ -335,9 +342,10 @@ export function buildContextActivity(
     const [thread, agent, page, , sub, routineId] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;
-    const standing = await standingFields(deps, { userId, agentId, threadId }, routineId);
     // A sub-agent has no memory and no teammates (it only answers its parent); it keeps its identity.
     const own = sub === undefined;
+    const ask = { userId, agentId, threadId, taskId };
+    const standing = await standingFields(deps, ask, routineId, own);
     const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {
