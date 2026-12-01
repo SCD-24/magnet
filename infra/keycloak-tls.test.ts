@@ -221,6 +221,29 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(jobEnv(docs)['KC_URL']).toBe('https://kc.example.internal/auth');
   });
 
+  // NOTES.txt is printed by install/upgrade only, not by `helm template`. #919: an install that leaves Keycloak
+  // on plain HTTP says so; the default render stays valid, so this is a warning and not a refusal (an allowPlaintext opt-out defaulting false would fail it).
+  const notes = (args: string[]): string => {
+    const res = spawnSync(
+      'helm',
+      ['install', 'magnet', chart, '--namespace', 'magnet', '--dry-run=client', ...args],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    expect(res.status, res.stderr).toBe(0);
+    return res.stdout.slice(res.stdout.indexOf('NOTES:'));
+  };
+  const WARNING = 'WARNING: Keycloak serves plain HTTP in the cluster';
+
+  it('NOTES.txt warns that Keycloak is plain HTTP by default, and not with keycloakTls.enabled', () => {
+    expect(notes(SELFHOST)).toContain(WARNING);
+    expect(notes(SELFHOST)).toContain('keycloakTls.enabled=true');
+    expect(notes([...SELFHOST, '--set', 'keycloakTls.enabled=true'])).not.toContain(WARNING);
+  });
+
+  it('NOTES.txt has no Keycloak warning when the chart runs no Keycloak', () => {
+    expect(notes([...SELFHOST, '--set', 'keycloak.enabled=false'])).not.toContain(WARNING);
+  });
+
   it('follows the release namespace and keycloak.fullnameOverride in the default https URL', () => {
     const res = spawnSync(
       'helm',

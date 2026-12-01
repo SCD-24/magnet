@@ -342,6 +342,8 @@ What this does not do: the plain HTTP listener stays on (the ingress controller 
 #905/#915); it does not rotate the certificate (Keycloak re-reads the files hourly, ExternalSecret refreshes with
 `secrets.refreshInterval`); a pod with access to the Secret or to Vault can read the key.
 
+`helm install`/`upgrade` prints a WARNING in NOTES.txt while `keycloak.enabled` and `keycloakTls.enabled=false`. It is a warning, not a refusal: a refusal (a `keycloakTls.allowPlaintext` opt-out defaulting to false) would fail the default self-host render, which has no TLS Secret to point at (#919).
+
 Without `keycloakTls.enabled` the table below applies: `realmSecurity.keycloakUrl` is the one value that sets `KC_URL`.
 
 | `realmSecurity.keycloakUrl`        | `KC_URL` in the Job                                                                                                                                         |
