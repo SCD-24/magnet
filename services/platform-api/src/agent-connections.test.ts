@@ -191,6 +191,17 @@ describe('PUT /v1/agents/:id/connections/:connId', () => {
     expect((await put(CONN, {}))[0]).toBe(400);
   });
 
+  it.each([
+    [119, 200, undefined],
+    [120, 400, 'an agent can hold at most 120 tool actions; this change would give it 121'],
+  ])('holding %i actions, answers a one-action grant with %i', async (held, want, message) => {
+    const actions = Array.from({ length: held }, (_, i) => `a${i}`);
+    spec = { tools: [{ tool_id: 'files', version: 1, actions }] };
+    const [status, body] = await put(CONN, {});
+    expect([status, body.message]).toEqual([want, message]);
+    expect(setAgentTools).toHaveBeenCalledTimes(want === 200 ? 1 : 0);
+  });
+
   it('answers 409 when the definition changed under it', async () => {
     setAgentTools.mockRejectedValue(new ConnectError('stale', Code.Aborted));
     expect((await put(CONN, {}))[0]).toBe(409);

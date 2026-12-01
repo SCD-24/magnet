@@ -12,7 +12,7 @@ import type {
 } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
-import { specTools } from './agent-tools.js';
+import { actionsWithinLimit, specTools } from './agent-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the agent connection grant (PUT); captures: agent id, connection id. */
@@ -182,6 +182,7 @@ async function save(c: Call, app: App): Promise<void> {
     const message = `an agent can be granted at most ${AGENT_TOOLS_MAX_TOOLS} tools`;
     return sendError(c.res, HTTP_UNPROCESSABLE, 'too_many_tools', message);
   }
+  if (!actionsWithinLimit(next, c.res)) return;
   const tools = next.map((t) => ({ toolId: t.tool_id, version: t.version, actions: t.actions }));
   const set = { ...idsOf(c), tools, expectedVersion: cur.version, acknowledge: false };
   const r = await c.admin.setAgentTools(set);
@@ -215,7 +216,7 @@ async function put(c: Call): Promise<void> {
  * grant (so dropping `write` takes the write tools back). Other tools are kept. Each action is
  * granted at the registry's default level; levels are changed with the tool permissions route.
  * 404 for an agent or connection that is not the caller's, 422 `connection_unbound` (no server) or
- * `too_many_tools`, 409 `version_conflict`, 400 bad id or body, 503 when a registry is not
+ * `too_many_tools`, 409 `version_conflict`, 400 bad id or body or `too_many_actions`, 503 when a registry is not
  * configured.
  * @param deps - registry clients.
  * @param userId - authenticated caller.

@@ -304,6 +304,17 @@ describe('PUT /v1/agents/:id/setup', () => {
     expect((await put('dev'))[1]).toMatchObject({ code: 'tool_admin_unavailable' });
   });
 
+  it.each([
+    [117, 200, undefined],
+    [118, 400, 'an agent can hold at most 120 tool actions; this change would give it 121'],
+  ])('holding %i actions, answers a three-action setup with %i', async (held, want, message) => {
+    const actions = Array.from({ length: held }, (_, i) => `a${i}`);
+    active.spec.tools = [{ tool_id: ulid(), version: 1, actions }];
+    const [status, body] = await put('dev');
+    expect([status, body['message']]).toEqual([want, message]);
+    expect(setAgentSetup).toHaveBeenCalledTimes(want === 200 ? 1 : 0);
+  });
+
   it('answers 502 when the skill rows fail, shows them pending, and converges on a repeat', async () => {
     failRowWrite = true;
     expect(await put('dev')).toEqual([

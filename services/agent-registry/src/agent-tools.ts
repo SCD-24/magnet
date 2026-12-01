@@ -4,7 +4,7 @@ import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
-import { setupKey } from './agent-setup.js';
+import { checkActionTotal, setupKey } from './agent-setup.js';
 import { parseInput, ulidSchema, userIdSchema } from './common.js';
 import {
   activate,
@@ -61,7 +61,9 @@ export function reconcileAdded(
 
 function withTools(spec: AgentSpec, tools: AgentSpec['tools']): AgentSpec {
   const next = { ...spec, tools, setup: reconcileAdded(spec.setup, tools) };
-  return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
+  const parsed = parseSpec(new TextEncoder().encode(JSON.stringify(next)));
+  checkActionTotal(parsed.tools);
+  return parsed;
 }
 
 /**
@@ -70,10 +72,10 @@ function withTools(spec: AgentSpec, tools: AgentSpec['tools']): AgentSpec {
  * keeps per tool only the actions the new allowlist still grants (an addition left with no action
  * is dropped). The new spec is re-validated
  * (duplicate tool_id, version >= 1 and at least one action per grant are InvalidArgument; at most
- * 20 grants and 32 actions each). Any change to the set of tool_id@version:action is risky and
- * deploys with eval status not_required; a change to setup.added alone writes a version that is
- * not risky. The same set in any order with setup.added unchanged is a no-op (changed=false,
- * nothing written).
+ * 20 grants and 32 actions each, and AGENT_TOOL_ACTIONS_MAX actions in total). Any change to the
+ * set of tool_id@version:action is risky and deploys with eval status not_required; a change to
+ * setup.added alone writes a version that is not risky. The same set in any order with
+ * setup.added unchanged is a no-op (changed=false, nothing written).
  * @param client - scoped client.
  * @param req - request.
  * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).

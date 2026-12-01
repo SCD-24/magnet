@@ -103,15 +103,9 @@ function SkillBadges({ skill }: { skill: AgentSkillItem }) {
 }
 
 function SkillRowHead({ skill, open, onOpen, onToggle }: SkillRowProps) {
-  const missing = skill.missing ?? [];
   return (
     <div className="skill-row-head">
-      <Switch
-        checked={skill.enabled}
-        label={'Use ' + skill.name}
-        disabled={!skill.enabled && missing.length > 0}
-        onChange={onToggle}
-      />
+      <Switch checked={skill.enabled} label={'Use ' + skill.name} onChange={onToggle} />
       <button
         type="button"
         className="skill-row-toggle"
@@ -145,8 +139,8 @@ function SkillRow(props: SkillRowProps) {
 }
 
 /**
- * Why a skill cannot work: the tool actions it needs that the agent's grants lack. Its switch is
- * disabled only while the skill is off; an on skill can always be switched off.
+ * Why a skill cannot work: the tool actions it needs that the agent's grants lack. Its switch
+ * stays enabled either way, so a limited skill can be switched on or off.
  * Runtime availability, such as the computer being off, is not reflected.
  */
 function missingText(missing: string[]): string {

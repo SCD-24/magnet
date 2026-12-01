@@ -8,6 +8,7 @@ import type {
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { clipped } from './agent-reply-return.js';
+import { failureDetail } from './delegation-result.js';
 import { progressOf } from './delegation-progress.js';
 import { replySchema } from './room-reply-subscriber.js';
 import { workspaceNote } from './sub-agent-workspace.js';
@@ -96,8 +97,8 @@ const END_TREE = `WITH RECURSIVE tree AS (
   DELETE FROM runtime.sub_agent_desktop_hold h
   WHERE h.sub_agent_id IN (SELECT id FROM tree)`;
 
-const FAILED_TEXT = (name: string): string =>
-  `sub-agent ${name} could not complete the task (failed)`;
+const FAILED_TEXT = (name: string, detail: string): string =>
+  `sub-agent ${name} could not complete the task (failed${detail})`;
 const TIMED_OUT_TEXT = (name: string, asked: boolean): string =>
   `sub-agent ${name} did not finish in time; ${asked ? 'it was asked to wrap up first, then cancelled' : 'it was cancelled'}`;
 
@@ -223,8 +224,9 @@ async function completedText(
 /**
  * Build the collectSubAgentResult activity: record the child's outcome on its sub_agent row
  * (releasing any desktop hold), and return its final answer framed as untrusted data carrying
- * the reply's taint. A child that did not complete returns a fixed error text. A reviewer that
- * completed without recording its review has that said after its answer.
+ * the reply's taint. A child that did not complete returns a fixed error text (a failed one may add
+ * a fixed phrase for its failure code). A reviewer that completed without recording its review has
+ * that said after its answer.
  */
 export function collectSubAgentResult(
   deps: SubAgentLifecycleDeps,
@@ -240,7 +242,14 @@ export function collectSubAgentResult(
       const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
       return { content: `${TIMED_OUT_TEXT(input.name, asked)}${progress}${note}`, isError: true };
     }
-    if (reply === undefined) return { content: `${FAILED_TEXT(input.name)}${note}`, isError: true };
+    if (reply === undefined) {
+      // A child that completed without a reply has no task.failed to read.
+      const detail =
+        input.outcome === 'failed'
+          ? await failureDetail(deps.pool, input.userId, input.childTaskId)
+          : '';
+      return { content: `${FAILED_TEXT(input.name, detail)}${note}`, isError: true };
+    }
     const content = await completedText(deps, input, reply, { note, unrecorded });
     return { content, isError: false, taint: reply.taint ?? [], ...originField(reply.origin) };
   };

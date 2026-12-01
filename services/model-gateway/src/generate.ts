@@ -6,6 +6,7 @@ import {
   ProviderConnections,
   UserSecrets,
 } from '@magnet/guard-proto';
+import { MODEL_CALL_TOOLS_MAX } from '@magnet/api-contract';
 import type {
   ChatMessage,
   ContentBlock,
@@ -57,7 +58,7 @@ export const DEFAULT_MAX_TOKENS = 8192;
 export const MAX_TOKENS_CEILING = 65536;
 
 /** Max tools accepted per request (raised from 64: the Developer setup alone needs 70 actions, #1374). */
-export const MAX_TOOLS = 128;
+export const MAX_TOOLS = MODEL_CALL_TOOLS_MAX;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function parseJson(raw: string, what: string): unknown {

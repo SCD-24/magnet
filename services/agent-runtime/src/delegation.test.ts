@@ -277,6 +277,11 @@ describe('prepareDelegation Guard', () => {
 });
 
 describe('collectDelegationResult', () => {
+  // All a failed child costs: the read of its failure code; no write and no progress read.
+  const set = expect.stringContaining('set_config') as unknown;
+  const read = expect.stringContaining("type = 'task.failed'") as unknown;
+  const REASON_READ_ONLY = ['BEGIN', set, read, 'COMMIT'];
+
   const base: CollectDelegationResultInput = {
     ...{ userId: USER, taskId: TASK, senderAgentId: LEAD, messageId: MESSAGE },
     ...{ childTaskId: CHILD, recipientAgentId: WORKER, recipientHandle: '@worker' },
@@ -300,7 +305,7 @@ describe('collectDelegationResult', () => {
     const c = collector({ taskId: CHILD, threadId: MESSAGE, agentId: WORKER, text: ERROR_TEXT });
     const res = await c.collect({ ...base, outcome: 'failed' });
     expect(res).toEqual({ content: '@worker could not complete the task (failed)', isError: true });
-    expect(c.sql).toEqual([]);
+    expect(c.sql).toEqual(REASON_READ_ONLY);
   });
 
   it('a timed-out child returns the fixed cancel text; the handle comes from the registry when unnamed', async () => {
@@ -372,7 +377,7 @@ describe('collectDelegationResult', () => {
     it('does not read progress for a failed child', async () => {
       const c = withProgress([{ tool_ref: 'a', action: 'b', status: 'ok', total: 1, ok: 1 }]);
       await c.collect({ ...base, outcome: 'failed' });
-      expect(c.sql).toEqual([]);
+      expect(c.sql).toEqual(REASON_READ_ONLY);
     });
   });
 

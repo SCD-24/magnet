@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
+import { AGENT_TOOL_ACTIONS_MAX, AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { createAgentTx, getAgentTx } from './agents.js';
@@ -139,9 +139,18 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     expect(await codeOf(setTools(id, [grant('t1', actions)], { acknowledge: true }))).toBe(
       Code.InvalidArgument,
     );
-    const atLimit = Array.from({ length: MAX_TOOLS }, (_, i) =>
-      grant(`x${i}`, actions.slice(0, MAX_ACTIONS)),
-    );
+    // 20 grants holding exactly the agent's budget: 3 at 32 actions, 7 at 2 and 10 at 1.
+    const sizes = [...Array(3).fill(MAX_ACTIONS), ...Array(7).fill(2), ...Array(10).fill(1)];
+    const atLimit = sizes.map((n: number, i) => grant(`x${i}`, actions.slice(0, n)));
+    expect(atLimit).toHaveLength(MAX_TOOLS);
+    expect(sizes.reduce((a: number, b: number) => a + b)).toBe(AGENT_TOOL_ACTIONS_MAX);
+    const overBudget = [...atLimit.slice(0, -1), grant(`x${MAX_TOOLS - 1}`, ['a0', 'a1'])];
+    const err = await errOf(setTools(id, overBudget, { acknowledge: true }));
+    expect(err).toMatchObject({
+      code: Code.InvalidArgument,
+      rawMessage: 'an agent can hold at most 120 tool actions; this change would give it 121',
+    });
+    await expectUntouched(id);
     expect((await setTools(id, atLimit, { acknowledge: true })).changed).toBe(true);
   });
 

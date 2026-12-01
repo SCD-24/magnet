@@ -18,9 +18,9 @@ import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
 import { createStepBudget, type DefaultBudget, type StepBudget } from './budget.js';
 import { checkSpawnBudget } from './step-spawn-budget.js';
-import { buildGenerateRequest } from './step-request.js';
-import type { GenerateRequest, GenerateResult } from './step-request.js';
+import { buildGenerateRequest, type GenerateRequest, type GenerateResult } from './step-request.js';
 import { sideSafeInput } from './side-tools.js';
+import { assertToolLimit } from './tool-limit.js';
 import { summariseThread } from './thread-summary.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
@@ -33,8 +33,7 @@ import {
   modelTurn,
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
-import { priorResult, startTaskAlive, trackModelCalls } from './step-events.js';
-import type { AliveState } from './step-events.js';
+import { priorResult, startTaskAlive, trackModelCalls, type AliveState } from './step-events.js';
 import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
@@ -367,6 +366,7 @@ async function runStep(
   const outOfTime = attemptClock(deps);
   const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
   if (prior !== undefined) return prior;
+  assertToolLimit(input);
   const ctx = { ...toolContext(deps, input, gate), cancel: cancelSourceOf(deps) };
   const checkpoint = checkpointFor(deps, input);
   return guarded(ctx, async () =>

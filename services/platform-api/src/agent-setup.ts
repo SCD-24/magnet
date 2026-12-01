@@ -19,7 +19,7 @@ import { skillSettingRows, withUserContext } from '@magnet/db';
 import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
-import { grantsValid } from './agent-tools.js';
+import { actionsWithinLimit, grantsValid } from './agent-tools.js';
 import { defaultDevGate } from './dev-gate-default.js';
 import { flaggedToolsAllowed } from './flagged-tools.js';
 import { switchSetup } from './setup-apply.js';
@@ -304,6 +304,7 @@ async function applyChange(c: Ctx, change: Change): Promise<void> {
   if (active === undefined) return;
   const next = switchSetup(active.tools, active.setup, target && targetOf(target));
   if (!flaggedToolsAllowed(c.deps, active.tools, next.tools, res)) return;
+  if (!actionsWithinLimit(next.tools, res)) return;
   if (validateWith && !(await grantsValid(validateWith, userId, addedGrants(next), res))) return;
   if (!(await registrySaved(c, change, next)) || !(await skillRowsWritten(c))) return;
   await defaultDevGate(c.deps, userId, agentId, target?.key);
@@ -355,7 +356,8 @@ async function deleteSetup(c: Ctx): Promise<void> {
  * the tools and setup saved in one registry write (409 `version_conflict`), then the setup's
  * skill rows written (502 `setup_skills_failed` when that fails after the registry write).
  * `DELETE /v1/agents/:id/setup?expected_version=N` removes the setup the same way. 400 for a bad
- * id, body or query value, 404 `unknown_setup` for a key that is not listed or saved, 404 for an
+ * id, body or query value, or (`too_many_actions`) a resulting allowlist over the agent's action
+ * limit (PUT and DELETE), 404 `unknown_setup` for a key that is not listed or saved, 404 for an
  * unknown or another user's agent, 503 when the registry admin or (PUT) the tool registry is not
  * configured.
  * @param deps - route dependencies.

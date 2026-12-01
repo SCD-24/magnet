@@ -4,13 +4,16 @@ import {
   AGENT_TOOLS_MAX_ACTIONS,
   AGENT_TOOLS_MAX_TOOLS,
   AGENT_TOOLS_PUT_FIXTURE,
+  AGENT_TOOL_ACTIONS_MAX,
   DEFAULT_AGENT_TOOLS,
   FIRST_PARTY_TOOL_SEEDS,
   GetAgentToolsResponse,
+  MODEL_CALL_TOOLS_MAX,
   OPT_IN_AGENT_TOOLS,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
   PutToolPermissionsRequest,
+  countAgentToolActions,
 } from './index.js';
 
 const grant = (tool_id: string, actions = ['a']): object => ({ tool_id, version: 1, actions });
@@ -103,6 +106,24 @@ describe('agent tools contract', () => {
     for (const tool of DEFAULT_AGENT_TOOLS) {
       expect(tool.actions.length, tool.tool_id).toBeLessThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
     }
+  });
+
+  it('counts each distinct tool version action once, as the tool catalog describes them', () => {
+    const files = { tool_id: 'files', version: 1, actions: ['read', 'list', 'read'] };
+    const mcp = { tool_id: 'mcp_s_search', version: 3, actions: ['call'] };
+    const again = { tool_id: 'files', version: 1, actions: ['list', 'write'] };
+    expect(countAgentToolActions([])).toBe(0);
+    expect(countAgentToolActions([files, mcp, again])).toBe(4);
+    expect(countAgentToolActions([files, { ...files, version: 2 }])).toBe(4);
+  });
+
+  it('leaves room in one model call for the runtime tools on top of a full agent', () => {
+    // send_agent_message, delegate_task and spawn_subagent
+    const runtimeTools = 3;
+    expect(AGENT_TOOL_ACTIONS_MAX + runtimeTools).toBeLessThanOrEqual(MODEL_CALL_TOOLS_MAX);
+    const all = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS];
+    expect(countAgentToolActions(DEFAULT_AGENT_TOOLS)).toBeLessThanOrEqual(AGENT_TOOL_ACTIONS_MAX);
+    expect(countAgentToolActions(all)).toBeLessThanOrEqual(AGENT_TOOL_ACTIONS_MAX);
   });
 
   it('keeps each opt-in grant to a seeded tool that is not a default, over all its seed actions', () => {

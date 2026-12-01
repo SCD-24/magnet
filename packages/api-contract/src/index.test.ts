@@ -300,6 +300,8 @@ describe('main entry is browser-safe', () => {
       'AGENT_TOOLS_MAX_TOOLS',
       'AGENT_TOOLS_MAX_ACTIONS',
       'AGENT_TOOLS_MAX_VERSION',
+      'MODEL_CALL_TOOLS_MAX',
+      'AGENT_TOOL_ACTIONS_MAX',
       'AGENT_TOOLS_GET_FIXTURE',
       'AGENT_TOOLS_PUT_FIXTURE',
       'AGENT_THREADS_DEFAULT_LIMIT',
@@ -348,6 +350,7 @@ describe('main entry is browser-safe', () => {
       'selectRoute',
       'renameFirstPartyActions',
       'defaultBudgetLimit',
+      'countAgentToolActions',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {

@@ -72,6 +72,7 @@ describe('failureCopy', () => {
     no_active_version: '@atlas has no active version, so it did not get your message.',
     budget: 'This agent reached its spending limit.',
     context_too_long: 'This chat is too long for the model.',
+    too_many_tools: 'Too many tools for one model call',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {
@@ -85,6 +86,7 @@ describe('failureCopy', () => {
       auth: 'settings',
       budget: 'agent-budget',
       context_too_long: 'none',
+      too_many_tools: 'none',
     };
     for (const kind of kinds) {
       expect(failureCopy(kind, '@atlas').action).toBe(special[kind] ?? 'retry');
@@ -117,6 +119,14 @@ describe('failureCopy', () => {
     expect(failureCopy('unknown', '@atlas', { upstreamStatus: 429 }).message).toBe(
       'Something went wrong and @atlas stopped.',
     );
+  });
+
+  it('explains a too_many_tools stop and points at the agent settings, not a resend', () => {
+    expect(failureCopy('too_many_tools', '@atlas')).toEqual({
+      message: 'Too many tools for one model call',
+      hint: "This agent has more tools than a model call allows. Remove a setup or turn off tools it does not need in the agent's settings.",
+      action: 'none',
+    });
   });
 
   it('uses the handle', () => {

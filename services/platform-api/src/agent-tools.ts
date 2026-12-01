@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { PutAgentToolsRequest } from '@magnet/api-contract';
+import {
+  AGENT_TOOL_ACTIONS_MAX,
+  countAgentToolActions,
+  PutAgentToolsRequest,
+} from '@magnet/api-contract';
 import type {
   AgentToolEntry,
   AgentToolGrant,
@@ -198,6 +202,19 @@ export async function grantsValid(
   return false;
 }
 
+/**
+ * Whether `grants`, an agent's whole resulting allowlist, is within
+ * {@link AGENT_TOOL_ACTIONS_MAX}; answers 400 `too_many_actions` when it is not.
+ */
+export function actionsWithinLimit(grants: AgentToolGrant[], res: ServerResponse): boolean {
+  const total = countAgentToolActions(grants);
+  if (total <= AGENT_TOOL_ACTIONS_MAX) return true;
+  const limit = `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions`;
+  const message = `${limit}; this change would give it ${total}`;
+  sendError(res, HTTP_BAD_REQUEST, 'too_many_actions', message);
+  return false;
+}
+
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
@@ -279,6 +296,7 @@ async function putTools(
   const input = await parsePut(req, res);
   if (input === undefined) return;
   if (!(await ownAgent(deps, userId, agentId, res))) return;
+  if (!actionsWithinLimit(input.tools, res)) return;
   if (!(await putAllowed(deps, { userId, agentId, res }, input.tools))) return;
   if (!(await grantsValid(tools, userId, input.tools, res))) return;
   try {
@@ -332,7 +350,7 @@ function toPutResponse(
  * whose write is off; nothing is written), refuses a setup-only tool the agent does not hold while
  * NATIVE_DEVELOPMENT is off (422 `tool_not_available`), and then saves
  * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
- * or body, 503 when the tool registry or registry admin is not configured.
+ * or body, or (`too_many_actions`) a list over the agent's action limit, 503 when the tool registry or registry admin is not configured.
  * @param deps - registry and tool registry clients.
  * @param userId - authenticated caller.
  * @param req - request.

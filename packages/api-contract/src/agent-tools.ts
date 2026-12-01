@@ -7,6 +7,20 @@ export const AGENT_TOOLS_MAX_TOOLS = 20;
 /** Most actions one grant can list. */
 export const AGENT_TOOLS_MAX_ACTIONS = 32;
 
+/**
+ * Most tools sent to a model in one call. Equal to OpenAI's documented maximum, the strictest of
+ * the providers, so a call within it is accepted by each of them.
+ */
+export const MODEL_CALL_TOOLS_MAX = 128;
+
+/**
+ * Most actions one agent may hold across all its grants, as {@link countAgentToolActions} counts
+ * them. Each action is one model tool, and the margin under {@link MODEL_CALL_TOOLS_MAX} is for
+ * the up to 3 tools the runtime adds to a turn (send_agent_message, delegate_task,
+ * spawn_subagent).
+ */
+export const AGENT_TOOL_ACTIONS_MAX = 120;
+
 /** Largest `expected_version` a client may send; the version is a Postgres int4. */
 export const AGENT_TOOLS_MAX_VERSION = 2_147_483_647;
 
@@ -18,6 +32,19 @@ export const AgentToolGrant = z.object({
 });
 /** Inferred type of {@link AgentToolGrant}. */
 export type AgentToolGrant = z.infer<typeof AgentToolGrant>;
+
+/**
+ * The number of model tools a list of grants asks the tool catalog for: one per distinct action
+ * of a tool version, so an action listed twice counts once. An MCP grant counts the same way (an
+ * MCP tool is pinned with the single action `call`). The catalog skips actions it does not know,
+ * so a turn can be offered fewer tools than this.
+ * @param grants - an agent's allowlist, or several grant lists concatenated.
+ * @returns the action total.
+ */
+export function countAgentToolActions(grants: readonly AgentToolGrant[]): number {
+  const keys = grants.flatMap((g) => g.actions.map((a) => `${g.tool_id}@${g.version}:${a}`));
+  return new Set(keys).size;
+}
 
 /**
  * One grant as `GET /v1/agents/{id}/tools` lists it, with the tool's name and description. A

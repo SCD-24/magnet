@@ -126,6 +126,16 @@ function tool(over: Partial<FakeTool> = {}): FakeTool {
   };
 }
 
+/** Grants of `n` actions in all, at most 30 to a tool, each tool registered. */
+function grantsOf(n: number) {
+  return Array.from({ length: Math.ceil(n / 30) }, (_, i) => {
+    const actions = Array.from({ length: Math.min(30, n - i * 30) }, (_, j) => `a${j}`);
+    const riskClasses = Object.fromEntries(actions.map((a) => [a, 'low']));
+    tools.set(`T${i}@1`, tool({ riskClasses }));
+    return grant(`T${i}`, 1, actions);
+  });
+}
+
 beforeAll(async () => {
   server = await start(true);
   off = await start(false);
@@ -241,11 +251,6 @@ describe('PUT /v1/agents/{id}/tools', () => {
     expect(getTool).not.toHaveBeenCalled();
   });
 
-  it('lets the owner grant their own private tool', async () => {
-    const [status] = await call('PUT', path(), put([grant(PRIVATE_TOOL, 1)]));
-    expect(status).toBe(200);
-  });
-
   it.each([
     ['unknown tool', () => grant(ulid(), 1), 'unknown_tool'],
     ['unknown version', () => grant(TOOL, 9), 'unknown_tool'],
@@ -257,22 +262,25 @@ describe('PUT /v1/agents/{id}/tools', () => {
   });
 
   it.each([
-    ['pending approval', { status: 'pending_approval' }],
-    ['revoked', { status: 'revoked' }],
-    ['lint failed', { lintStatus: 'failed' }],
-    ['lint pending', { lintStatus: 'pending' }],
-  ])('answers 422 tool_not_approved when %s', async (_n, over) => {
+    ['pending approval', { status: 'pending_approval' }, 'tool_not_approved'],
+    ['revoked', { status: 'revoked' }, 'tool_not_approved'],
+    ['lint failed', { lintStatus: 'failed' }, 'tool_not_approved'],
+    ['lint pending', { lintStatus: 'pending' }, 'tool_not_approved'],
+    ['a code tool', { kind: 'code' }, 'tool_kind_unsupported'],
+  ])('answers 422 for %s', async (_n, over, code) => {
     tools.set(`${TOOL}@2`, tool(over));
     const [status, body] = await call('PUT', path(), put([grant()]));
-    expect([status, body.code]).toEqual([422, 'tool_not_approved']);
+    expect([status, body.code]).toEqual([422, code]);
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 
-  it('answers 422 tool_kind_unsupported for a code tool', async () => {
-    tools.set(`${TOOL}@2`, tool({ kind: 'code' }));
-    const [status, body] = await call('PUT', path(), put([grant()]));
-    expect([status, body.code]).toEqual([422, 'tool_kind_unsupported']);
-    expect(setAgentTools).not.toHaveBeenCalled();
+  it.each([
+    [120, 200, undefined],
+    [121, 400, 'an agent can hold at most 120 tool actions; this change would give it 121'],
+  ])('answers a save of %i tool actions with %i', async (n, want, message) => {
+    const [status, body] = await call('PUT', path(), put(grantsOf(n)));
+    expect([status, body.message]).toEqual([want, message]);
+    expect(setAgentTools).toHaveBeenCalledTimes(want === 200 ? 1 : 0);
   });
 
   it('grants an mcp tool and passes its actions to the registry unchanged', async () => {
@@ -283,6 +291,10 @@ describe('PUT /v1/agents/{id}/tools', () => {
     expect(setAgentTools.mock.calls[0]?.[0]).toMatchObject({
       tools: [{ toolId: TOOL, version: 2, actions: ['read', 'write'] }],
     });
+    setAgentTools.mockClear();
+    const [refused, body] = await call('PUT', path(), put([grant(TOOL, 2, ['delete'])]));
+    expect([refused, body.code]).toEqual([422, 'unknown_action']);
+    expect(setAgentTools).not.toHaveBeenCalled();
   });
 
   describe('write actions on a listed connection', () => {
@@ -326,14 +338,9 @@ describe('PUT /v1/agents/{id}/tools', () => {
     });
   });
 
-  it('answers 422 unknown_action for an mcp action the tool lacks', async () => {
-    tools.set(`${TOOL}@2`, tool({ kind: 'mcp' }));
-    const [status, body] = await call('PUT', path(), put([grant(TOOL, 2, ['delete'])]));
-    expect([status, body.code]).toEqual([422, 'unknown_action']);
-    expect(setAgentTools).not.toHaveBeenCalled();
-  });
-
-  it("cannot grant another user's private tool", async () => {
+  it('lets only the owner grant a private tool', async () => {
+    expect((await call('PUT', path(), put([grant(PRIVATE_TOOL, 1)])))[0]).toBe(200);
+    setAgentTools.mockClear();
     const [status, body] = await call('PUT', path(AGENT_B), put([grant(PRIVATE_TOOL, 1)]), {
       as: 'b',
     });

@@ -117,22 +117,23 @@ describe('AgentSkillsSection', () => {
     expect(within(section()).queryByText('from setup')).toBeNull();
   });
 
-  it('disables the switch of an off skill that needs tool actions the agent is not granted', async () => {
-    const { api } = renderSection([
-      { ...NOTES, missing: ['files:write', 'web_fetch:fetch'] },
-      RESEARCH,
-    ]);
+  it('lets an off skill that needs tool actions the agent is not granted be switched on', async () => {
+    const missing = ['files:write', 'web_fetch:fetch'];
+    const { api } = renderSection([{ ...NOTES, missing }, RESEARCH]);
     const notes = await screen.findByRole('switch', { name: 'Use Release notes' });
-    expect(notes).toBeDisabled();
+    expect(notes).toBeEnabled();
+    expect(within(section()).getByText('Limited')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Use web-research' })).toBeEnabled();
+    api.setAgentSkill.mockResolvedValue({ ...NOTES, enabled: true, missing });
+    await act(async () => fireEvent.click(notes));
+    expect(api.setAgentSkill).toHaveBeenCalledWith('A1', 'release-notes', true);
+    expect(notes).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByRole('button', { name: /details of Release notes/ }));
     expect(
       within(section()).getByText(
         'Needs tool actions this agent is not granted: files:write, web_fetch:fetch',
       ),
     ).toBeVisible();
-    fireEvent.click(notes);
-    expect(api.setAgentSkill).not.toHaveBeenCalled();
   });
 
   it('lets a skill that is on but misses tool actions be switched off', async () => {

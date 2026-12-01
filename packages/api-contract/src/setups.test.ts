@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_TOOLS_MAX_ACTIONS } from './agent-tools.js';
-import { FIRST_PARTY_TOOL_SEEDS } from './first-party-tools.js';
+import {
+  AGENT_TOOLS_MAX_ACTIONS,
+  AGENT_TOOL_ACTIONS_MAX,
+  countAgentToolActions,
+} from './agent-tools.js';
+import {
+  DEFAULT_AGENT_TOOLS,
+  FIRST_PARTY_TOOL_SEEDS,
+  OPT_IN_AGENT_TOOLS,
+} from './first-party-tools.js';
 import { PLAN_ACTION_NAMES, PLAN_LEAD_ONLY_ACTIONS, PLAN_TOOL_ID } from './plan.js';
 import {
   AgentSetupState,
@@ -91,6 +99,22 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
       .map((r) => r.split(':')[0]);
     for (const id of SETUP_ONLY_TOOL_IDS.filter((t) => needed.includes(t)))
       expect(ids).toContain(id);
+  });
+});
+
+describe('the action total of an agent on built-in setups', () => {
+  // Applying a setup adds the actions the agent lacks (platform-api `addSetup`). Every built-in
+  // grant is version 1, so the distinct actions of the concatenated grants are that union.
+  const base = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS];
+
+  it.each(BUILTIN_SETUPS)('fits with the defaults and opt-ins plus $key', ({ tools }) => {
+    const added = tools === 'user-defaults' ? [] : tools;
+    expect(countAgentToolActions([...base, ...added])).toBeLessThanOrEqual(AGENT_TOOL_ACTIONS_MAX);
+  });
+
+  it('fits even with every built-in setup at once', () => {
+    const every = GRANTING.flatMap((s) => s.grants);
+    expect(countAgentToolActions([...base, ...every])).toBeLessThanOrEqual(AGENT_TOOL_ACTIONS_MAX);
   });
 });
 

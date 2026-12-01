@@ -205,6 +205,44 @@ describe('collectSubAgentResult of a timed-out sub-agent: progress', () => {
   });
 });
 
+describe('collectSubAgentResult of a failed sub-agent: the reason', () => {
+  const PLAIN = 'sub-agent researcher could not complete the task (failed)';
+  const failed = { ...base, outcome: 'failed' as const };
+  /** A pool whose task.failed read answers `row`. */
+  function failedSetup(row: Record<string, unknown>) {
+    const query = vi.fn<Query>((text) =>
+      Promise.resolve({ rows: text.includes('task.failed') ? [row] : [] }),
+    );
+    return { query, pool: { client: { query } } as never };
+  }
+
+  it.each([
+    ['too_many_tools', 'it has more tools than one model call allows'],
+    ['provider', 'the model provider did not answer'],
+    ['auth', 'the model provider rejected its credentials'],
+  ])('says the fixed phrase of %s, never the error', async (code, phrase) => {
+    const { query, pool } = failedSetup({ code, error: 'secret stack trace' });
+    const out = await collectSubAgentResult({ pool })(failed);
+    expect(out).toEqual({
+      content: `sub-agent researcher could not complete the task (failed: ${phrase})`,
+      isError: true,
+    });
+    const reads = query.mock.calls.filter(([text]) => text.includes('task.failed'));
+    expect(reads.map(([, params]) => params)).toEqual([['c1', 'u1']]);
+  });
+
+  it('keeps the plain text for another code', async () => {
+    const { pool } = failedSetup({ code: 'unknown', error: 'secret stack trace' });
+    expect((await collectSubAgentResult({ pool })(failed)).content).toBe(PLAIN);
+  });
+
+  it('does not look for a reason when the child completed without a reply', async () => {
+    const { query, pool } = failedSetup({ code: 'auth' });
+    expect((await collectSubAgentResult({ pool })(base)).content).toBe(PLAIN);
+    expect(query.mock.calls.some(([text]) => text.includes('task.failed'))).toBe(false);
+  });
+});
+
 describe('isolated workspaces', () => {
   const BASE = 'a'.repeat(40);
   const HEAD = 'b'.repeat(40);

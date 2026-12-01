@@ -32,6 +32,7 @@ describe('taskFailedPayloadSchema', () => {
       'output_limit',
       'budget',
       'context_too_long',
+      'too_many_tools',
     ]);
   });
 

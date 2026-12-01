@@ -10,6 +10,7 @@ export const FAILURE_CODES = [
   'no_active_version',
   'budget',
   'context_too_long',
+  'too_many_tools',
 ] as const;
 
 /** Why a task failed, as the Platform reports it. */
@@ -232,6 +233,11 @@ const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => Failure
   context_too_long: () => ({
     message: 'This chat is too long for the model.',
     hint: 'Type /compact to summarise older messages, or start a new chat. Sending the same message again would fail the same way.',
+    action: 'none',
+  }),
+  too_many_tools: () => ({
+    message: 'Too many tools for one model call',
+    hint: "This agent has more tools than a model call allows. Remove a setup or turn off tools it does not need in the agent's settings.",
     action: 'none',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),

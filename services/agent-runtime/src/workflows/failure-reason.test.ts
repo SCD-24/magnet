@@ -1,3 +1,4 @@
+import { Code, ConnectError } from '@connectrpc/connect';
 import { ActivityFailure, ApplicationFailure, TimeoutFailure } from '@temporalio/workflow';
 import {
   MODEL_GATEWAY_CODE_DETAIL,
@@ -111,6 +112,45 @@ describe('failureReason', () => {
       code: 'context_too_long',
       message: 'model provider rejected the request (HTTP 400)',
     });
+  });
+
+  it('maps a too-many-tools stop to too_many_tools and keeps the cause message', () => {
+    const tooMany = ApplicationFailure.nonRetryable(
+      'This agent has 129 tools for one model call',
+      WORKER_FAILURE_TYPES.tooManyTools,
+    );
+    expect(failureReason(activityFailure(tooMany))).toEqual({
+      code: 'too_many_tools',
+      message: 'This agent has 129 tools for one model call',
+    });
+  });
+
+  /** A gateway refusal as agent-worker throws it: the message carries Connect's code prefix. */
+  function refusal(text: string, code: Code = Code.InvalidArgument) {
+    const { message } = new ConnectError(text, code);
+    return activityFailure(
+      ApplicationFailure.create({
+        message,
+        type: WORKER_FAILURE_TYPES.modelGateway,
+        nonRetryable: true,
+        details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[code] }],
+      }),
+    );
+  }
+
+  it("maps the gateway's tool cap refusal to too_many_tools", () => {
+    expect(failureReason(refusal('at most 128 tools allowed'))).toEqual({
+      code: 'too_many_tools',
+      message: '[invalid_argument] at most 128 tools allowed',
+    });
+  });
+
+  it.each([
+    ['at most 100 messages allowed', Code.InvalidArgument],
+    ['request refused: at most 128 tools allowed', Code.InvalidArgument],
+    ['at most 128 tools allowed', Code.Internal],
+  ])('leaves the gateway refusal %j (code %s) unknown', (text, code) => {
+    expect(failureReason(refusal(text, code)).code).toBe('unknown');
   });
 
   it('maps an agent budget stop to budget and names the period and limit', () => {

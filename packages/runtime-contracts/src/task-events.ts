@@ -30,6 +30,8 @@ export interface TaskCompletedPayload {
  * - `budget`: the agent's daily or monthly spend limit is reached.
  * - `context_too_long`: the provider refused the request because the conversation is past the
  *   model's context window (#844); a retry sends the same request, so only a shorter one helps.
+ * - `too_many_tools`: the turn has more tools than one model call accepts (#1374); only a change
+ *   to the agent's setups or tools helps.
  * - `unknown`: anything else.
  */
 export const TASK_FAILURE_CODES = [
@@ -40,6 +42,7 @@ export const TASK_FAILURE_CODES = [
   'output_limit',
   'budget',
   'context_too_long',
+  'too_many_tools',
 ] as const;
 
 /** Zod schema of a task.failed reason code. */
@@ -61,6 +64,8 @@ export const WORKER_FAILURE_TYPES = {
   modelOutputLimit: 'ModelOutputLimit',
   /** The provider refused the request as past the model's context window (#844). */
   modelContextTooLong: 'ModelContextTooLong',
+  /** The turn has more tools than one model call accepts (#1374). */
+  tooManyTools: 'TooManyTools',
   /** The agent's daily or monthly spend limit is reached; details `{ period, limit, spent }`. */
   agentBudgetExceeded: 'AgentBudgetExceeded',
   /** A budget is set but a call could not be priced or estimated; details `{ model }`. */

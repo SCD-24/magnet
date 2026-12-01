@@ -54,6 +54,11 @@ const PROVIDER_GATEWAY_CODES: ReadonlySet<string> = new Set([
 ]);
 /** Model gateway Connect codes that mean the credential was rejected. */
 const AUTH_GATEWAY_CODES: ReadonlySet<string> = new Set(['Unauthenticated']);
+/**
+ * The model gateway's InvalidArgument message for a call over its tool cap, behind the code
+ * prefix ConnectError puts on every message.
+ */
+const TOOL_CAP_REFUSAL = /^\[invalid_argument\] at most .* tools allowed/;
 
 /** Whether `error` is an activity that timed out waiting in its task queue. */
 function isScheduleToStartTimeout(error: unknown): boolean {
@@ -107,7 +112,10 @@ const DOLLAR_DECIMALS = 2;
 /** Under one dollar, show more digits so small limits stay distinguishable. */
 const SUB_DOLLAR_DECIMALS = 4;
 
-/** Classify from structured fields only (failure type, timeout type, gateway code). */
+/**
+ * Classify from structured fields (failure type, timeout type, gateway code), with one exception:
+ * a gateway `InvalidArgument` whose message matches TOOL_CAP_REFUSAL is `too_many_tools`.
+ */
 function failureCode(error: unknown): TaskFailureCode {
   if (isScheduleToStartTimeout(error)) return 'no_worker';
   const failure = applicationFailure(error);
@@ -116,8 +124,10 @@ function failureCode(error: unknown): TaskFailureCode {
   if (failure.type === WORKER_FAILURE_TYPES.modelOutputLimit) return 'output_limit';
   if (failure.type === WORKER_FAILURE_TYPES.modelContextTooLong) return 'context_too_long';
   if (failure.type === WORKER_FAILURE_TYPES.agentBudgetExceeded) return 'budget';
+  if (failure.type === WORKER_FAILURE_TYPES.tooManyTools) return 'too_many_tools';
   const code = gatewayCode(failure);
   if (code === undefined) return 'unknown';
+  if (code === 'InvalidArgument' && TOOL_CAP_REFUSAL.test(failure.message)) return 'too_many_tools';
   if (AUTH_GATEWAY_CODES.has(code)) return 'auth';
   return PROVIDER_GATEWAY_CODES.has(code) ? 'provider' : 'unknown';
 }

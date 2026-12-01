@@ -3,6 +3,7 @@ import {
   DELEGATE_TOOL_REF,
   SPAWN_SUBAGENT_TOOL_REF,
 } from '@magnet/runtime-contracts';
+import { MODEL_CALL_TOOLS_MAX } from '@magnet/api-contract';
 import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { FIRST_PARTY_TOOL_SEEDS } from '../../../../packages/api-contract/src/first-party-tools.js';
@@ -99,6 +100,17 @@ describe('side question tools', () => {
     const results = h.requests[1]?.messages.at(-1)?.blocks ?? [];
     expect(results).toHaveLength(names.length);
     for (const b of results) expect(b.block).toMatchObject({ value: { isError: true } });
+  });
+
+  it('runs when only the tools it drops put the agent over the tool limit', async () => {
+    const many = Array.from({ length: MODEL_CALL_TOOLS_MAX }, (_, i) => ({
+      ...byName('rooms__post'),
+      modelName: `post${i}`,
+    }));
+    const h = harness([textRes('ok')], []);
+    const res = await h.acts.runAgentStep({ ...input, side: true, tools: [...many, ...readers] });
+    expect(res.kind).toBe('replied');
+    expect(h.requests[0]?.tools).toHaveLength(readers.length);
   });
 
   it('leaves an ordinary step its tools', async () => {

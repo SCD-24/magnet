@@ -4,6 +4,7 @@ import type {
   CollectDelegationResultInput,
   CollectDelegationResultResult,
   OriginEntry,
+  TaskFailureCode,
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
@@ -80,11 +81,52 @@ async function handleOf(
   }
 }
 
-/** The fixed error result for a child that did not complete (never its error text). */
+// runtime_service reads task.failed across tenants (runtime_subscriber_read), so the user is
+// filtered here too. Only the code is selected: the error text never leaves the database.
+const SELECT_FAILURE_CODE = `SELECT payload->>'code' AS code FROM event_log.event
+  WHERE task_id = $1 AND user_id = $2 AND type = '${EVENT_TYPES.taskFailed}' AND trust = 'system'
+  ORDER BY id DESC LIMIT 1`;
+
+// The only words a failure code adds to the parent's text; a Map, so no other string matches.
+const FAILURE_PHRASES: ReadonlyMap<unknown, string> = new Map<TaskFailureCode, string>([
+  ['too_many_tools', 'it has more tools than one model call allows'],
+  ['provider', 'the model provider did not answer'],
+  ['auth', 'the model provider rejected its credentials'],
+]);
+
+/**
+ * What follows "failed" for a failed child: `: <fixed phrase>` chosen by its task.failed code.
+ * Empty for any other code, without such an event, or when the read fails: the text is then as
+ * before and collecting the result never fails here.
+ * @param pool - the pool (read under the user's context).
+ * @param userId - the owner of the task.
+ * @param childTaskId - the child's task.
+ */
+export async function failureDetail(
+  pool: pg.Pool,
+  userId: string,
+  childTaskId: string,
+): Promise<string> {
+  try {
+    const code = await withUserContext(pool, userId, async (c) => {
+      const res = await c.query<{ code: unknown }>(SELECT_FAILURE_CODE, [childTaskId, userId]);
+      return res.rows[0]?.code;
+    });
+    const phrase = FAILURE_PHRASES.get(code);
+    return phrase === undefined ? '' : `: ${phrase}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The fixed error result for a child that did not complete (never its error text). `detail` is the
+ * failureDetail of a failed child, or the progress sentence of a timed-out one.
+ */
 function failure(
   handle: string,
   outcome: 'failed' | 'timed_out',
-  progress = '',
+  detail = '',
   asked = false,
 ): CollectDelegationResultResult {
   const cancelled = asked
@@ -92,8 +134,8 @@ function failure(
     : 'the task was cancelled';
   const content =
     outcome === 'failed'
-      ? `@${handle} could not complete the task (failed)`
-      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; ${cancelled}${progress}`;
+      ? `@${handle} could not complete the task (failed${detail})`
+      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; ${cancelled}${detail}`;
   return { content, isError: true };
 }
 
@@ -235,7 +277,8 @@ async function timedOutResult(
 
 /**
  * Build the collectDelegationResult activity. A failed or timed-out child returns a fixed error
- * text (never the child's error). A completed child's last agent.reply must name the child task
+ * text (never the child's error); a failed one may add a fixed phrase for its failure code. A
+ * completed child's last agent.reply must name the child task
  * and delegate (otherwise it is refused as a failure); its text is written once as the
  * delegation_result row (sender the delegate, recipient the coordinator, in the coordinator's
  * thread, in reply to the delegation; no caps and no wake) and returned framed as untrusted
@@ -253,7 +296,8 @@ export function collectDelegationResult(
   return async (input) => {
     const handle = await handleOf(deps, input);
     if (input.outcome === 'timed_out') return timedOutResult(deps, input, handle);
-    if (input.outcome !== 'completed') return failure(handle, input.outcome);
-    return completedResult(deps, input, handle);
+    if (input.outcome === 'completed') return completedResult(deps, input, handle);
+    const detail = await failureDetail(deps.pool, input.userId, input.childTaskId);
+    return failure(handle, input.outcome, detail);
   };
 }

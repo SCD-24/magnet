@@ -1,3 +1,4 @@
+import { MODEL_CALL_TOOLS_MAX } from '@magnet/api-contract';
 import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import type { GenerateRequest } from '@magnet/guard-proto';
 import { Code } from '@connectrpc/connect';
@@ -5,6 +6,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { codeOf, lastRequest, okReply, req, setup } from './generate.test.helpers.js';
 
 describe('Generate tools and validation', () => {
+  it('accepts up to MODEL_CALL_TOOLS_MAX tools', async () => {
+    const generate = vi.fn(async () => okReply);
+    const { handler, adapters } = setup(generate);
+    const tools = Array.from({ length: MODEL_CALL_TOOLS_MAX }, (_, i) => ({
+      name: `t${i}`,
+      description: '',
+      inputSchemaJson: '{"type":"object"}',
+    }));
+    await handler(req({ tools } as Partial<GenerateRequest>));
+    expect(lastRequest(adapters.anthropic.generate).tools).toHaveLength(MODEL_CALL_TOOLS_MAX);
+  });
+
   it('maps tools and returns tool_use blocks with stop_reason', async () => {
     const generate = vi.fn(async () => ({
       ...okReply,
@@ -110,7 +123,7 @@ describe('Generate tools and validation', () => {
   it('rejects bad tool schema, bad tool name, too many tools, bad input_json', async () => {
     const { handler } = setup(vi.fn());
     const tool = (name: string, s = '{}') => ({ name, description: '', inputSchemaJson: s });
-    const many = Array.from({ length: 129 }, (_, i) => tool(`t${i}`));
+    const many = Array.from({ length: MODEL_CALL_TOOLS_MAX + 1 }, (_, i) => tool(`t${i}`));
     const badUse = {
       role: MessageRole.USER,
       text: '',
