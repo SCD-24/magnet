@@ -126,7 +126,7 @@ export function markOpenChat(threadId: string): void {
   openThread = threadId;
   if (threadId === '') return;
   const rest = state.notices.filter((notice) => notice.link.threadId !== threadId);
-  if (rest.length !== state.notices.length) set({ ...state, notices: rest });
+  if (rest.length !== state.notices.length) set({ ...state, notices: rest, announcement: '' });
 }
 
 /**

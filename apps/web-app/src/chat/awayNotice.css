@@ -76,6 +76,11 @@
   outline-offset: var(--focus-width);
 }
 
+/* Inside the box: the button sits on the scroll box's top and right edge, where an outside ring is clipped. */
+.away-notice-dismiss:focus-visible {
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
 @media (max-width: 720px) {
   .away-notice {
     position: relative;

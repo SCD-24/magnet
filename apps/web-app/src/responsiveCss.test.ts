@@ -89,4 +89,11 @@ describe('responsive layout CSS', () => {
       expect(page).toMatch(/\swidth="form"/);
     });
   });
+
+  it('draws the away-notice dismiss focus ring inside its box, where the scroll box cannot clip it', () => {
+    const css = read('chat/awayNotice.css');
+    expect(css).toMatch(
+      /\.away-notice-dismiss:focus-visible \{[^}]*outline-offset: calc\(var\(--focus-width\) \* -1\);/,
+    );
+  });
 });

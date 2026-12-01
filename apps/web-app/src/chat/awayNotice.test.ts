@@ -69,6 +69,20 @@ describe('away notice store', () => {
     expect(getAway().notices.map((notice) => notice.link.threadId)).toEqual(['T3']);
   });
 
+  it('clears the announcement when an opened chat removes a notice', () => {
+    publishAway(outcome());
+    expect(getAway().announcement).not.toBe('');
+    markOpenChat('T2');
+    expect(getAway().announcement).toBe('');
+  });
+
+  it('keeps the announcement when an opened chat matches no notice', () => {
+    publishAway(outcome());
+    const announcement = getAway().announcement;
+    markOpenChat('T9');
+    expect(getAway().announcement).toBe(announcement);
+  });
+
   it('shows no notice for the chat that is already open, unless a page covers it', () => {
     markOpenChat('T2');
     publishAway(outcome());
