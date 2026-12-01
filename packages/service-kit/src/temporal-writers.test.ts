@@ -30,12 +30,14 @@ const WRITE_CALLS: Record<string, RegExp> = {
 };
 
 /**
- * A line that imports (or re-exports, or dynamically imports) the Temporal client or worker SDK. The
+ * A line that imports (or re-exports, or dynamically imports) the Temporal client, worker or testing
+ * SDK (`@temporalio/testing` starts a whole server with its own Client). The
  * call patterns above are a regex over names, so an aliased Client, a destructured `workflow`, or a
  * new write method would slip past them. A file that is not listed in SDK_IMPORTERS fails the
  * import test instead, whatever it calls.
  */
-const SDK_IMPORT = /(?:from|import\s*\(|require\s*\()\s*['"]@temporalio\/(?:client|worker)['"]/;
+const SDK_IMPORT =
+  /(?:from|import\s*\(|require\s*\()\s*['"]@temporalio\/(?:client|worker|testing)['"]/;
 
 /**
  * Every production file in services/*\/src and packages/*\/src that imports the Temporal client or
@@ -87,9 +89,13 @@ const RUST_WRITERS = ['services/policy-guard/src/clients/temporal.rs'];
 
 /** Test files, test harnesses and fixtures: not production writers. */
 const NOT_PRODUCTION =
-  /(\.test\.ts|-harness\.ts|\.d\.ts)$|[\\/](__fixtures__|node_modules|dist|tests)[\\/]/;
+  /(\.test\.[cm]?[jt]sx?|-harness\.[cm]?[jt]sx?|\.d\.[cm]?ts)$|[\\/](__fixtures__|node_modules|dist|tests)[\\/]/;
 
-function sourceFiles(dir: string, extension: string): string[] {
+/** Every extension a JavaScript or TypeScript source file can have: a writer is not only `.ts`. */
+const JS_TS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+
+function sourceFiles(dir: string, extension: string | string[]): string[] {
+  const extensions = [extension].flat();
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -97,12 +103,12 @@ function sourceFiles(dir: string, extension: string): string[] {
         ? []
         : sourceFiles(path, extension);
     }
-    return path.endsWith(extension) && !NOT_PRODUCTION.test(path) ? [path] : [];
+    return extensions.some((e) => path.endsWith(e)) && !NOT_PRODUCTION.test(path) ? [path] : [];
   });
 }
 
 /** The `src` folder of every workspace in `top` (services or packages). */
-function workspaceSources(top: string, extension: string): string[] {
+function workspaceSources(top: string, extension: string | string[]): string[] {
   const base = join(ROOT, top);
   return readdirSync(base, { withFileTypes: true })
     .filter((e) => e.isDirectory())
@@ -116,7 +122,7 @@ function workspaceSources(top: string, extension: string): string[] {
 }
 
 /** services/*\/src and packages/*\/src: a Temporal writer may sit in a shared package too. */
-function serviceSources(extension: string): string[] {
+function serviceSources(extension: string | string[]): string[] {
   return [...workspaceSources('services', extension), ...workspaceSources('packages', extension)];
 }
 
@@ -125,7 +131,7 @@ const rel = (path: string): string => relative(ROOT, path).split('\\').join('/')
 describe('Temporal writers (#946 step 1)', () => {
   it('lists every production TypeScript file that writes to Temporal, and how', () => {
     const found: Record<string, string[]> = {};
-    for (const path of serviceSources('.ts')) {
+    for (const path of serviceSources(JS_TS)) {
       const text = readFileSync(path, 'utf8');
       const kinds = Object.entries(WRITE_CALLS)
         .filter(([, pattern]) => pattern.test(text))
@@ -140,7 +146,7 @@ describe('Temporal writers (#946 step 1)', () => {
   });
 
   it('imports the Temporal client or worker SDK only in the files listed, in services and packages', () => {
-    const importers = serviceSources('.ts')
+    const importers = serviceSources(JS_TS)
       .filter((path) => SDK_IMPORT.test(readFileSync(path, 'utf8')))
       .map(rel)
       .sort();
@@ -167,7 +173,7 @@ describe('Temporal writers (#946 step 1)', () => {
   });
 
   it('constructs a Client nowhere else, so the other writers take the converted one', () => {
-    const makers = serviceSources('.ts')
+    const makers = serviceSources(JS_TS)
       .filter((path) => WRITE_CALLS['client']?.test(readFileSync(path, 'utf8')))
       .map(rel)
       .sort();
