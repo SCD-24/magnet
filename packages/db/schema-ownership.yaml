@@ -859,7 +859,7 @@ schemas:
       'scheduling.plan_follow_up_ensure(ulid,ulid,text,integer,integer)':
         owner: scheduling_owner
         execute: [runtime_owner, scheduling_owner]
-        reason: "runtime_owner has no write on scheduling.routine; a plan shipped with a pull request files or re-enables its one follow-up routine at the user's cadence only here, under createRoutine's per-user lock and cap, never moving its end time (0212)."
+        reason: "runtime_owner has no write on scheduling.routine; a plan shipped with a pull request files or re-enables its one follow-up routine at the user's cadence only here, under createRoutine's per-user lock and cap, never moving its end time (0212). When it changes the schedule it also revokes the routine's active grant, as routines-store does (0300)."
       'scheduling.plan_follow_up_stop(ulid)':
         owner: scheduling_owner
         execute: [runtime_owner, scheduling_owner]

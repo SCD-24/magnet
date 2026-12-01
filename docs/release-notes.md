@@ -28,6 +28,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - A grant is bound to the routine's `spec_hash` (agent, kind, event filter, prompt). A routine update that changes the schedule, timezone or delivery revokes the active grant.
 - `GET`, `PUT` and `DELETE /v1/routines/{rid}/grant` store the per-routine grant of #860 section 1. `PUT` needs a fresh step-up. The grant is **not enforced**: nothing reads it to allow an unattended `exec`, `run_job` or `start_program`, which stay blocked or allowed exactly as before.
 - Rollback: the table is new and unread, so dropping `platform-api` to the previous version is safe; the table can stay.
+- Migration `0300_follow_up_ensure_revokes_grant` replaces `scheduling.plan_follow_up_ensure`: when it switches an off plan follow-up routine back on with a different schedule, it also revokes that routine's active grant, as a user edit of the schedule does. Additive; a second run changes nothing.
 
 ## `ask_user` is refused on a Slack, Teams, email or SMS turn (#958)
 
