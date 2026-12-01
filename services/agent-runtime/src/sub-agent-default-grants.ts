@@ -14,7 +14,8 @@ import { SKILLS_READ_ACTION, SKILLS_TOOL_ID } from './sub-agent-types.js';
 const BUILTIN_TOOL = 'magnet';
 /**
  * The work-item tool: never in a DEFAULT grant, as deleting a sub-agent purges the items it owns
- * (ADR 0003). An explicit request may still list it.
+ * (ADR 0003). It is also never-grantable now, so an explicit request that lists it is refused by
+ * the Guard; the skip here keeps the default from naming it at all.
  */
 const WORK_ITEM_TOOL = 'work_item';
 const COMPUTER_TOOL = 'computer';

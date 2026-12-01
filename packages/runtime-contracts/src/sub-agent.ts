@@ -87,6 +87,7 @@ export const NEVER_GRANTABLE_TO_SUB_AGENTS: readonly string[] = [
   'plan:checks',
   'plan:ship',
   'plan:state',
+  'work_item:*',
   DELEGATE_TOOL_REF,
   AGENT_MESSAGE_TOOL_REF,
 ];

@@ -53,6 +53,13 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("resolve_link", "resolve", true),
     ("linkedin_jobs", "search", true),
     ("linkedin_jobs", "read", true),
+    ("work_item", "create", false),
+    ("work_item", "show", false),
+    ("work_item", "list", false),
+    ("work_item", "fact", false),
+    ("work_item", "state", false),
+    ("work_item", "handoff", false),
+    ("work_item", "update", false),
 ];
 
 /// `(tool, action)` pairs of `DEFAULT_AGENT_TOOLS` in the TypeScript catalogue.

@@ -31,7 +31,9 @@ pub const DEFAULT_SUB_AGENT_MAX_TOTAL: i32 = 50;
 /// (message, `request_review`, handoff, broadcast, `agent_request`, delegate) is refused from a
 /// sub-agent task separately. Approval-requiring actions are grantable and still ask the user.
 /// The `plan:*` entries are the lead's plan actions: a sub-agent reads its plan, reports on its
-/// own task and writes notes, and never changes the plan itself.
+/// own task and writes notes, and never changes the plan itself. `work_item:*` is the lead's
+/// work-item tool: only the lead of a task works items (`work_item_lead_only`, migration 0261), and
+/// deleting a sub-agent purges the items it owns, so the Guard refuses the grant too.
 pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "secrets:*",
     "routines:*",
@@ -47,6 +49,7 @@ pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "plan:checks",
     "plan:ship",
     "plan:state",
+    "work_item:*",
     DELEGATE_TOOL_REF,
     AGENT_MESSAGE_TOOL_REF,
 ];

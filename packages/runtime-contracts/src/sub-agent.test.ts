@@ -243,6 +243,12 @@ describe('neverGrantableToSubAgents', () => {
     expect(neverGrantableToSubAgents('plan', 'task')).toBe(false);
     expect(neverGrantableToSubAgents('plan', 'record_review')).toBe(false);
   });
+
+  it('refuses every work_item action: only the lead of a task works items', () => {
+    for (const action of ['create', 'show', 'list', 'fact', 'state', 'handoff', 'update']) {
+      expect(neverGrantableToSubAgents('work_item', action), action).toBe(true);
+    }
+  });
 });
 
 /** The Guard's list, read from its source: string literals, and constants resolved by name. */

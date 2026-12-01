@@ -180,7 +180,7 @@ describe('omitted tools', () => {
     expect(w.stored().ceiling).toEqual([{ actions: ['read'], tool_id: 'files' }]);
   });
 
-  it('keep work_item when the request lists it and the parent holds it', async () => {
+  it('pass an explicit work_item request on to the Guard, which refuses it', async () => {
     const w = world([ref('work_item', 'create', 'show'), ref('files', 'read')]);
     const tools = [{ tool_id: 'work_item', actions: ['show'] }];
     await w.prepare(request(input({ tools })));
