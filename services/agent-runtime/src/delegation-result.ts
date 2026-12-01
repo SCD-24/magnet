@@ -14,6 +14,8 @@ import { clipped } from './agent-reply-return.js';
 import type { DelegationAgents } from './delegation.js';
 import { replySchema } from './room-reply-subscriber.js';
 
+const MAX_NAME_LENGTH = 64;
+
 /** Dependencies of the collectDelegationResult activity. */
 export interface DelegationResultDeps {
   pool: pg.Pool;
@@ -44,6 +46,16 @@ const SELECT_REPLY = `SELECT payload FROM event_log.event
     AND payload->>'via' IS NULL
   ORDER BY id DESC LIMIT 1`;
 
+// What a child that was cancelled at the wait limit had done: its tool.outcome rows carry only the
+// tool, the action and a status (never an input or a result), so nothing a page or a file said
+// can ride along. The last row and the counts come from one scan of the child's own rows.
+const SELECT_PROGRESS = `SELECT payload->>'toolRef' AS tool_ref, payload->>'action' AS action,
+    payload->>'status' AS status, count(*) OVER () AS total,
+    count(*) FILTER (WHERE payload->>'status' = 'ok') OVER () AS ok
+  FROM event_log.event
+  WHERE task_id = $1 AND type = '${EVENT_TYPES.toolOutcome}'
+  ORDER BY id DESC LIMIT 1`;
+
 const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderThreadId' AS sender_thread_id
   FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
   WHERE m.id = $1 AND m.sender_agent_id = $2 AND m.recipient_agent_id = $3
@@ -68,12 +80,51 @@ async function handleOf(
 }
 
 /** The fixed error result for a child that did not complete (never its error text). */
-function failure(handle: string, outcome: 'failed' | 'timed_out'): CollectDelegationResultResult {
+function failure(
+  handle: string,
+  outcome: 'failed' | 'timed_out',
+  progress = '',
+): CollectDelegationResultResult {
   const content =
     outcome === 'failed'
       ? `@${handle} could not complete the task (failed)`
-      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; the task was cancelled`;
+      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; the task was cancelled${progress}`;
   return { content, isError: true };
+}
+
+interface ProgressRow {
+  tool_ref: string | null;
+  action: string | null;
+  status: string | null;
+  total: string | number;
+  ok: string | number;
+}
+
+/** A tool name kept to the characters a tool ref and action use, so it cannot carry a sentence. */
+function plainName(value: string | null): string {
+  const name = (value ?? '').replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, MAX_NAME_LENGTH);
+  return name === '' ? 'unknown' : name;
+}
+
+/**
+ * One sentence on how far a cancelled child got, from its tool.outcome rows: how many tool calls
+ * finished, how many of those succeeded and which was the last. Empty when it finished none or
+ * the rows cannot be read: the fixed text alone is then the answer, as before.
+ */
+async function progressOf(pool: pg.Pool, input: CollectDelegationResultInput): Promise<string> {
+  try {
+    const row = await withUserContext(pool, input.userId, async (c) => {
+      const res = await c.query<ProgressRow>(SELECT_PROGRESS, [input.childTaskId]);
+      return res.rows[0];
+    });
+    if (row === undefined) return '';
+    const [total, ok] = [Number(row.total), Number(row.ok)];
+    if (!Number.isSafeInteger(total) || !Number.isSafeInteger(ok)) return '';
+    const last = `${plainName(row.tool_ref)} ${plainName(row.action)} (${plainName(row.status)})`;
+    return `. Before it was cancelled it finished ${String(total)} tool calls (${String(ok)} ok); the last was ${last}. Its own words and results are not returned.`;
+  } catch {
+    return '';
+  }
 }
 
 /** The child's final reply; undefined when it has none or it names another task or agent. */
@@ -153,7 +204,8 @@ function writeArgsOf(
  * and delegate (otherwise it is refused as a failure); its text is written once as the
  * delegation_result row (sender the delegate, recipient the coordinator, in the coordinator's
  * thread, in reply to the delegation; no caps and no wake) and returned framed as untrusted
- * data, carrying the reply's taint.
+ * data, carrying the reply's taint. A timed-out child's text adds one fixed-format sentence of
+ * progress (tool call counts and the last tool and action, from tool.outcome rows only).
  * @param deps - pool, registry and id generator.
  */
 export function collectDelegationResult(
@@ -161,6 +213,9 @@ export function collectDelegationResult(
 ): (input: CollectDelegationResultInput) => Promise<CollectDelegationResultResult> {
   return async (input) => {
     const handle = await handleOf(deps, input);
+    if (input.outcome === 'timed_out') {
+      return failure(handle, input.outcome, await progressOf(deps.pool, input));
+    }
     if (input.outcome !== 'completed') return failure(handle, input.outcome);
     const reply = await loadReply(deps.pool, input);
     const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
