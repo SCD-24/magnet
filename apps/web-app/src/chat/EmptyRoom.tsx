@@ -141,7 +141,7 @@ interface FailedAdd {
 function NewAgentPrompt({ onNewAgent }: { onNewAgent: () => void }) {
   return (
     <div className="empty-room-add">
-      <p className="empty-room-help">You&apos;ll add the new agent to this room from Members.</p>
+      <p className="empty-room-help">The new agent joins this room.</p>
       <button type="button" className="button button-primary" onClick={onNewAgent}>
         New agent
       </button>

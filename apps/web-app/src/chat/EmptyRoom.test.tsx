@@ -173,7 +173,7 @@ describe('EmptyRoom', () => {
 
   it('offers New agent when no agent is left to add', () => {
     const props = setup({ members: [atlas], agents: [atlas] });
-    expect(screen.getByText("You'll add the new agent to this room from Members.")).toBeTruthy();
+    expect(screen.getByText('The new agent joins this room.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
     expect(props.onNewAgent).toHaveBeenCalled();
   });

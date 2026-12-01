@@ -76,6 +76,8 @@ export interface ChatViewProps extends PanelConnections {
   storageScope?: string;
   /** Opens the New agent modal; shows the '+ New agent' button at the top of the rail. */
   onNewAgent?: () => void;
+  /** Opens the New agent modal and hands the created agent to `onCreated` (a room's "New agent"). */
+  onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
   /** Opens Settings (where model providers are connected); the Overview tab's provider action uses it. */
   onOpenSettings?: () => void;
   /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */

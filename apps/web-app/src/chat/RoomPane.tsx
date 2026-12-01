@@ -1,5 +1,5 @@
 import { PreflightCards } from '../gate/PreflightCards';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { RoomDetail } from '../roomsApi';
 import type { Agent, Api } from '../api';
@@ -62,6 +62,11 @@ export interface RoomPaneProps extends PaneLinks {
   onOpenAgent?: (agentId: string) => void;
   /** Opens the New agent modal (the member list has no agent left to add). */
   onNewAgent?: () => void;
+  /**
+   * Opens the New agent modal so that `onCreated` runs with the new agent instead of opening its
+   * chat. With it, "New agent" inside the room adds the agent to the room and stays in it.
+   */
+  onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
   /** Called with the room the Platform returned after a lead change. */
   onRoomChange?: (room: Room) => void;
   /** Opens an agent's chat at a thread and message (a routine delivery's "View run"). */
@@ -304,20 +309,44 @@ function RoomBody(props: ConversationProps & BodyParts) {
   );
 }
 
+/**
+ * "New agent" from inside a room: the created agent joins this room and the user stays in it, with
+ * the composer focused. Without `onNewAgentThen` the plain `onNewAgent` is kept. The add runs in an
+ * effect, once the session lists the agent, so the announcement can name its handle; the modal
+ * has handed focus back by then, and the button that opened it may be gone, so the composer takes it.
+ */
+function useNewAgentInRoom(props: ConversationProps, membership: RoomMembership) {
+  const { agents, onNewAgentThen } = props;
+  const main = useRef<HTMLDivElement>(null);
+  const [joining, setJoining] = useState<string | null>(null);
+  useEffect(() => {
+    if (joining === null || !agents.some((agent) => agent.id === joining)) return;
+    setJoining(null);
+    void membership.add([joining]);
+    main.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
+  }, [joining, agents, membership]);
+  const onNewAgent = onNewAgentThen
+    ? (): void => onNewAgentThen((agent) => setJoining(agent.id))
+    : props.onNewAgent;
+  return { main, onNewAgent };
+}
+
 function RoomConversation(props: ConversationProps) {
   const { room, members, detail, mobile, drawer } = props;
   const parts = useConversation(props);
   const { chat, membership } = parts;
+  const { main, onNewAgent } = useNewAgentInRoom(props, membership);
+  const shown = { ...props, onNewAgent };
   return (
-    <div className="chat-main">
+    <div className="chat-main" ref={main}>
       <RoomHeader
         room={room}
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
         lead={headerLead(detail, members)}
-        control={<MembersControl {...props} chat={chat} membership={membership} />}
+        control={<MembersControl {...shown} chat={chat} membership={membership} />}
       />
-      <RoomBody {...props} {...parts} />
+      <RoomBody {...shown} {...parts} />
     </div>
   );
 }
