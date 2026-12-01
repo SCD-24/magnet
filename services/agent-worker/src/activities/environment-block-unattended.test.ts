@@ -28,3 +28,22 @@ describe('unattendedBlock routine create note', () => {
     expect(text).toContain(ROUTINE_NOTE);
   });
 });
+
+describe('unattendedBlock desktop input (#860 F2)', () => {
+  const INPUTS = ['click', 'type', 'key', 'scroll', 'set_value', 'move'];
+  const NAMING = 'mouse and keyboard input (click, type, key, scroll, set_value, move)';
+
+  it('names mouse and keyboard input once when any input action is granted', () => {
+    const text = unattendedBlock(unattended, [
+      ...INPUTS.map((a) => tool('computer', a)),
+      tool('computer', 'screenshot'),
+    ]);
+    expect(text).toContain('Refused outright here: ' + NAMING + ', and requests to hosts');
+    expect(text.split(NAMING)).toHaveLength(2);
+  });
+
+  it('leaves it out when no input action is granted', () => {
+    const text = unattendedBlock(unattended, [tool('computer', 'exec')]);
+    expect(text).not.toContain('mouse and keyboard');
+  });
+});

@@ -97,11 +97,14 @@ export const UNATTENDED_ROUTINE_CREATE =
 export const NO_ROOT_FACT_START = 'You have no root';
 /** Start of the VM fact that says only install_packages installs system packages; dropped with exec_root. */
 export const INSTALL_ONLY_FACT_START = 'System packages can only be installed';
+/** How the unattended block names the desktop input actions (`unattended_desktop_input`, #860 F2). */
+const DESKTOP_INPUT_NAME = 'mouse and keyboard input (click, type, key, scroll, set_value, move)';
 /**
  * Actions the Guard refuses in an unattended run, each with how the unattended block names it:
- * write-irreversible ones (policy-guard eval/hard.rs `unattended`), skills propose
- * (eval/skills_propose.rs). A routine create is not here: in an unattended run it asks a human
- * (eval/builtin.rs `always_ask_unattended_routine_create`, #544) and resume is allowed.
+ * write-irreversible ones (policy-guard eval/hard.rs `unattended`), the desktop input actions
+ * (eval/hard.rs `desktop_input_unattended`), skills propose (eval/skills_propose.rs). A routine
+ * create is not here: in an unattended run it asks a human (eval/builtin.rs
+ * `always_ask_unattended_routine_create`, #544) and resume is allowed.
  */
 export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[] = [
   ['computer', 'install_packages', 'install_packages'],
@@ -111,6 +114,9 @@ export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[]
     'start_program (so no browser or desktop apps; the one exception: in the task the platform wakes you with after a computer restart, you may start again a program you had running before the restart, unchanged (same name, command, desktop and keep-awake))',
   ],
   ['computer', 'exec_root', 'exec_root'],
+  ...['click', 'type', 'key', 'scroll', 'set_value', 'move'].map(
+    (a): readonly [string, string, string] => ['computer', a, DESKTOP_INPUT_NAME],
+  ),
   ['files', 'delete', 'deleting files'],
   ['routines', 'delete', 'deleting routines'],
   ['skills', 'propose', 'proposing skills'],

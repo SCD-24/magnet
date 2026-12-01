@@ -33,7 +33,7 @@ describe('settle', () => {
     ],
     [
       'unattended_desktop_input',
-      'no user is present, so the desktop mouse and keyboard (click, type, key, set_value) cannot be used in this task, because a signed-in browser may still be open; do not retry: use exec or read_page without a login instead, or report what needs a screen',
+      'no user is present, so the desktop cannot be driven in this task (no mouse or keyboard input, and no exec of xdotool or a browser debugging port); do not retry and do not work around it: report what needs doing on the screen',
     ],
     [
       'skill_proposal_needs_attended_task',

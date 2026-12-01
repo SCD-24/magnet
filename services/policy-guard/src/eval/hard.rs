@@ -2,8 +2,9 @@
 
 use serde_json::Value;
 
-use super::builtin::is_desktop_start_program;
+use super::builtin::{is_desktop_input_shell, is_desktop_start_program};
 use super::matcher::strip_root_dot;
+use super::spawn::DESKTOP_HELD_ACTIONS;
 use super::{
     is_ask_user_tool, is_computer_tool, AgentMode, Decision, EvalCtx, GrantMode, Outcome,
     Recipient, RiskClass, Stage, STAGE_HARD,
@@ -217,12 +218,33 @@ pub(super) fn unattended(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if ask_user_unattended(ctx) {
         return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_ASK_USER));
     }
+    if desktop_input_unattended(ctx) {
+        return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_DESKTOP_INPUT));
+    }
     (unattended_blocks(ctx) && !restart_lifted(ctx))
         .then(|| Decision::block(STAGE_HARD, "unattended_high_risk"))
 }
 
 /// Reason: an unattended run asked the user a question; nobody is there to answer it.
 pub const REASON_UNATTENDED_ASK_USER: &str = "unattended_ask_user";
+
+/// Reason: an unattended run tried to drive the desktop with the mouse or keyboard (#860 F2).
+pub const REASON_UNATTENDED_DESKTOP_INPUT: &str = "unattended_desktop_input";
+
+/// Whether `ctx` is mouse or keyboard input on the desktop (a `computer` input action at any
+/// version) or a shell command that drives it (`xdotool` and the like) in an unattended run. No
+/// user is there to watch the screen, and a browser a user signed in to earlier may still be
+/// open on it. Reads (`screenshot`, `ui_tree`, `wait_for`) are not input. The shell part is a text
+/// match, advisory only, as for the profile match (#860 F1): `exec` is a general shell.
+fn desktop_input_unattended(ctx: &EvalCtx<'_>) -> bool {
+    if !ctx.unattended {
+        return false;
+    }
+    let is_input = super::parse_tool_ref(ctx.tool_ref).is_some_and(|(tool, _version, action)| {
+        tool == "computer" && DESKTOP_HELD_ACTIONS.contains(&action)
+    });
+    is_input || is_desktop_input_shell(ctx.tool_ref, ctx.arguments)
+}
 
 /// Whether `ctx` is an ask-user call of an unattended run (a routine). Any `ask_user@` ref counts,
 /// whatever its risk class: a question needs a user, and an unattended task would wait on it.

@@ -400,13 +400,17 @@ fn only_exec_and_run_job_are_matched_and_a_non_string_argument_is_ignored() {
     }
 }
 
-const DESKTOP_INPUT: [&str; 4] = [
+/// What an unattended run may not do on the desktop: every action that drives the mouse or keyboard.
+const DESKTOP_INPUT: [&str; 6] = [
+    "computer@1:move",
     "computer@1:click",
     "computer@1:type",
     "computer@1:key",
+    "computer@1:scroll",
     "computer@1:set_value",
 ];
 
+/// A call on `tool_ref` the way the catalogue classes the computer input actions (reversible write).
 fn input_call(
     tool_ref: &'static str,
     edit: impl FnOnce(&mut EvalCtx<'_>),
@@ -433,12 +437,16 @@ fn desktop_input_is_blocked_unattended_whatever_the_switches_and_the_approval_sa
 }
 
 #[test]
-fn desktop_input_is_blocked_unattended_whatever_the_tool_version_or_a_user_allow_rule() {
+fn desktop_input_is_blocked_unattended_at_any_tool_version_and_against_a_user_allow_rule() {
     let block = Decision::block("hard_rules", "unattended_desktop_input");
     let mut allow = rule(RuleMode::Allow, Scope::Agent, Some("AGENT"));
     allow.conditions = json!({"tool_ref": "computer@*:click"});
     let args = json!({"x": 1, "y": 2});
-    for tool_ref in ["computer@1:click", "computer@7:click"] {
+    for tool_ref in [
+        "computer@1:click",
+        "computer@2:click",
+        "computer@7:set_value",
+    ] {
         let edit = |c: &mut EvalCtx<'_>| {
             c.tool_ref = tool_ref;
             c.risk = RiskClass::WriteReversible;
@@ -450,21 +458,138 @@ fn desktop_input_is_blocked_unattended_whatever_the_tool_version_or_a_user_allow
 }
 
 #[test]
-fn attended_desktop_input_and_other_unattended_computer_actions_are_not_held() {
+fn attended_desktop_input_is_unchanged() {
     for tool_ref in DESKTOP_INPUT {
         let d = input_call(tool_ref, |_| {}, GateSwitches::default());
         assert_eq!(d, Decision::allow("grant", "computer_write"), "{tool_ref}");
     }
+}
+
+#[test]
+fn unattended_reads_and_other_computer_or_tool_actions_are_not_held_as_input() {
     for tool_ref in [
-        "computer@1:move",
-        "computer@1:scroll",
         "computer@1:screenshot",
         "computer@1:ui_tree",
+        "computer@1:wait_for",
         "computer@1:exec",
+        "computer@1:stop_program",
         "files@1:click",
+        "computerx@1:click",
         "mcp_01HZX_github@1:click",
+        "computer@1:click:x",
+        "computer@click",
     ] {
         let d = input_call(tool_ref, |c| c.unattended = true, GateSwitches::default());
         assert_ne!(d.reason, "unattended_desktop_input", "{tool_ref}");
+    }
+}
+
+#[test]
+fn an_unattended_shell_command_that_drives_the_desktop_is_blocked() {
+    let block = Decision::block("hard_rules", "unattended_desktop_input");
+    for tool_ref in [EXEC, RUN_JOB] {
+        for command in [
+            "xdotool mousemove 10 20 click 1",
+            "DISPLAY=:9 xdotool type 'hello'",
+            "cd /tmp && ydotool key 28:1",
+            "wmctrl -a Chromium",
+            "echo hi | xte 'key Return'",
+            "XDO\"\"TOOL key Return",
+            "xdo\\tool key Return",
+            "chromium --remote-debugging-port=9222 https://example.com",
+            "chromium --remote-debugging-pipe",
+            "chromium --auto-open-devtools-for-tabs",
+        ] {
+            let args = json!({"command": command, "timeout_s": 5});
+            let d = shell_call(tool_ref, &args, |c| c.unattended = true, SKIP_ALL);
+            assert_eq!(d, block, "{tool_ref}: {command}");
+            let d = shell_call(
+                tool_ref,
+                &args,
+                |c| c.unattended = true,
+                GateSwitches::default(),
+            );
+            assert_eq!(d, block, "{tool_ref}: {command}");
+        }
+    }
+}
+
+#[test]
+fn a_shell_command_that_only_looks_like_a_desktop_tool_is_not_blocked() {
+    for command in [
+        "cat text.txt",
+        "echo xtend",
+        "ls xdotool-notes",
+        "grep -r 'remote' .",
+        "echo remote-debugging",
+        "chromium --headless=new --dump-dom https://example.com",
+    ] {
+        let args = json!({"command": command, "timeout_s": 5});
+        let d = shell_call(
+            EXEC,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_ne!(d.reason, "unattended_desktop_input", "{command}");
+    }
+    // Attended, the user is there: the same commands run.
+    for command in [
+        "xdotool key Return",
+        "chromium --remote-debugging-port=9222",
+    ] {
+        let args = json!({"command": command, "timeout_s": 5});
+        let d = shell_call(EXEC, &args, |_| {}, GateSwitches::default());
+        assert_ne!(d.reason, "unattended_desktop_input", "{command}");
+    }
+    for command in [json!(["xdotool"]), json!(7), Value::Null] {
+        let args = json!({"command": command, "timeout_s": 5});
+        let d = shell_call(
+            EXEC,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_ne!(d.reason, "unattended_desktop_input", "{args}");
+    }
+}
+
+/// Computer actions that are reversible writes and are not mouse or keyboard input; an unattended
+/// run may still use them. A new reversible computer action fails the catalogue test below until
+/// it is listed here or in `DESKTOP_HELD_ACTIONS`, so it cannot slip past the block (#860 F2).
+const UNATTENDED_OK: [&str; 6] = [
+    "exec",
+    "run_job",
+    "stop_program",
+    "keep_program_awake",
+    "wake_when",
+    "cancel_wake",
+];
+
+#[test]
+fn every_reversible_computer_action_is_either_held_as_input_or_listed_as_ok_unattended() {
+    let src = include_str!("../../../../../packages/api-contract/src/first-party-actions-ever.ts");
+    let start = src.find("  computer: {").expect("computer block");
+    let block = &src[start..start + src[start..].find("  },").expect("end of block")];
+    let reversible: Vec<&str> = block
+        .lines()
+        .filter_map(|l| l.trim().strip_suffix(": 'write-reversible',"))
+        .collect();
+    assert!(
+        reversible.contains(&"click") && reversible.contains(&"exec"),
+        "{reversible:?}"
+    );
+    for action in &reversible {
+        let held = crate::eval::spawn::DESKTOP_HELD_ACTIONS.contains(action);
+        assert!(
+            held || UNATTENDED_OK.contains(action),
+            "computer:{action} is a reversible write: add it to DESKTOP_HELD_ACTIONS or UNATTENDED_OK"
+        );
+    }
+    for action in UNATTENDED_OK {
+        assert!(
+            reversible.contains(&action),
+            "{action} is not a reversible computer action"
+        );
     }
 }

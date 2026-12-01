@@ -325,7 +325,7 @@ describe('unattendedBlock', () => {
   });
 
   it('names only unknown hosts when no refused action is granted', () => {
-    const text = unattendedBlock(unattended, [...COMPUTER, ...ROUTINES]);
+    const text = unattendedBlock(unattended, [tool('computer', 'exec'), ...ROUTINES]);
     expect(text).toContain(
       'Refused outright here: requests to hosts the user has not allowed before.',
     );
