@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { A, B, asTenant, dbUrl, randomUlid, reapplyMigrationSql } from './__fixtures__/db.js';
-import { planTx } from './__fixtures__/plan.js';
+import { planTx, seedTask } from './__fixtures__/plan.js';
+import { callWork, expectWorkRefused } from './__fixtures__/work-item-fn.js';
 import { migrationsDir } from './migrate.js';
 
 const MIGRATION = readFileSync(resolve(migrationsDir, '0284_work_item_tool_backfill.sql'), 'utf8');
@@ -327,6 +328,26 @@ describe.skipIf(!dbUrl)('work_item tool backfill migration 0284 (integration)', 
         expect(after.active).toBe(2);
         expect(after.deployments).toEqual([deployment(1, 2, owner)]);
         expect(after.grants).toEqual([workItemAllow(owner)]);
+      }
+    }));
+
+  it("keeps a backfilled agent from handing to, or waiting on, another tenant's agent", () =>
+    planTx(async (c) => {
+      const ofA = await seed(c, { specs: [{ ...BASE, tools: [FILES] }], active: 1 });
+      const ofB = await seed(c, { owner: B, specs: [{ ...BASE, tools: [FILES] }], active: 1 });
+      await apply(c);
+      const task = await seedTask(c, A, ofA);
+      const { item } = await callWork(c, 'create', task, { title: 'Backfilled' }, { user: A });
+      const calls = [
+        { fn: 'handoff' as const, taskId: task, args: { item: item.id, agent: ofB } },
+        {
+          fn: 'state' as const,
+          taskId: task,
+          args: { item: item.id, to: 'waiting', waiting_on: ofB },
+        },
+      ];
+      for (const call of calls) {
+        await expectWorkRefused(c, call, 'work_item_agent_unknown', { user: A });
       }
     }));
 
