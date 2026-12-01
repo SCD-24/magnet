@@ -2,8 +2,10 @@
 mod common;
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
-use common::{connect, lazy_store, Harness, Seed};
+use common::sub_agent::{cleanup, tool_entry, tool_list, SubAgent};
+use common::{connect, lazy_store, DbPrincipals, Harness, Seed};
 use guard_proto::guard::v1::action_result::Result as Item;
 use guard_proto::guard::v1::{ActionBatch, ActionBatchOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_actions;
@@ -149,4 +151,113 @@ async fn malformed_batches_are_rejected_whole() {
     let e = rejected(vec![ok(1)], &"3".repeat(26)).await;
     assert_eq!(e.code(), tonic::Code::PermissionDenied);
     assert_eq!(e.message(), "agent_mismatch");
+}
+
+/// The grant-gate reason of an action the agent's grant does not list.
+const ACTION_NOT_GRANTED: &str = "action_not_granted";
+/// The sub-agent gate's reason for a call outside the ceiling.
+const SUB_AGENT_NOT_GRANTED: &str = "sub_agent_tool_not_granted";
+const SEND: &str = "mail@1:send";
+const READ: &str = "mail@1:read";
+const DELETE: &str = "mail@1:delete";
+
+/// A harness whose grants are the real `policy."grant"` rows, with a `mail` grant listing
+/// `actions` (NULL = legacy) for a seeded agent.
+async fn setup_grant(actions: Option<&[&str]>) -> Option<(Seed, Harness)> {
+    let pool = connect().await?;
+    let seed = Seed::new(pool.clone()).await;
+    seed.add_grant("mail").await;
+    seed.set_grant_actions("mail", actions).await;
+    let mut h = Harness::new(Store::from_pool(pool.clone()));
+    h.deps.principals = Arc::new(DbPrincipals { pool });
+    Some((seed, h))
+}
+
+fn requests(seed: &Seed, tool_refs: &[&str]) -> Vec<ActionRequest> {
+    tool_refs
+        .iter()
+        .map(|t| with_tool(seed.request(), t))
+        .collect()
+}
+
+/// `(outcome, reason)` of every item.
+fn verdicts(out: &ActionBatchOutcome) -> Vec<(Outcome, String)> {
+    out.results
+        .iter()
+        .map(|r| match r.result.as_ref().unwrap() {
+            Item::Outcome(o) => (o.outcome(), o.reason.clone()),
+            Item::Error(e) => panic!("unexpected item error {}", e.message),
+        })
+        .collect()
+}
+
+fn blocked(reason: &str) -> (Outcome, String) {
+    (Outcome::Block, reason.into())
+}
+
+/// #804: the grant list is read once per batch but applied per item's action, not per tool: the
+/// granted action passes and the ungranted one of the same tool is blocked, in either order, and
+/// the blocked item dispatches nothing.
+#[tokio::test]
+async fn batch_applies_the_action_list_per_item_in_any_order() {
+    let Some((seed, h)) = setup_grant(Some(&["send"])).await else {
+        return;
+    };
+    let out = send(&h, &seed, requests(&seed, &[SEND, READ])).await;
+    let v = verdicts(&out);
+    assert_eq!(v[0].0, Outcome::Allow, "{}", v[0].1);
+    assert_eq!(v[1], blocked(ACTION_NOT_GRANTED));
+    assert_eq!(h.dispatches(), 1, "only the granted action dispatches");
+
+    // The ungranted action first, and the same pair twice: no verdict is cached per tool.
+    let out = send(&h, &seed, requests(&seed, &[READ, SEND, READ, SEND])).await;
+    let v = verdicts(&out);
+    assert_eq!(v[0], blocked(ACTION_NOT_GRANTED));
+    assert_eq!(v[1].0, Outcome::Allow, "{}", v[1].1);
+    assert_eq!(v[2], blocked(ACTION_NOT_GRANTED));
+    assert_eq!(v[3].0, Outcome::Allow, "{}", v[3].1);
+    assert_eq!(
+        h.dispatches(),
+        3,
+        "each granted item dispatches, no blocked one"
+    );
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// #804 / #830: a legacy grant without an action list covers no action, so every item of the
+/// tool is blocked.
+#[tokio::test]
+async fn batch_with_a_legacy_null_action_list_blocks_every_item() {
+    let Some((seed, h)) = setup_grant(None).await else {
+        return;
+    };
+    let out = send(&h, &seed, requests(&seed, &[SEND, READ])).await;
+    assert_eq!(
+        verdicts(&out),
+        vec![blocked(ACTION_NOT_GRANTED), blocked(ACTION_NOT_GRANTED)]
+    );
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// #804: a batch from a sub-agent task gets both gates per item: the call outside the ceiling is
+/// `sub_agent_tool_not_granted`, and the call the ceiling lists but the parent's grant does not is
+/// `action_not_granted`.
+#[tokio::test]
+async fn sub_agent_batch_applies_the_ceiling_and_the_parents_action_list_per_item() {
+    let Some((top, h)) = setup_grant(Some(&["send", "delete"])).await else {
+        return;
+    };
+    let ceiling = tool_list(&[tool_entry("mail", &["send", "read"])]);
+    let sub = SubAgent::spawned(&top, None, &ceiling).await;
+    let out = send(&h, &sub.task, requests(&sub.task, &[SEND, READ, DELETE])).await;
+    let v = verdicts(&out);
+    assert_eq!(v[0].0, Outcome::Allow, "{}", v[0].1);
+    assert_eq!(v[1], blocked(ACTION_NOT_GRANTED));
+    assert_eq!(v[2], blocked(SUB_AGENT_NOT_GRANTED));
+    assert_eq!(h.dispatches(), 1);
+    cleanup(&top).await;
+    top.cleanup_grants().await;
 }

@@ -8,12 +8,14 @@ mod common;
 
 use common::room::delegation;
 use common::sub_agent::{cleanup, spawn_request, tool_entry, tool_list, SubAgent};
-use common::{connect, Harness, Seed};
+use common::{connect, DbPrincipals, Harness, Seed};
 use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::store::Store;
+use std::sync::Arc;
 
 const HARD_RULES: &str = "hard_rules";
+const ACTION_NOT_GRANTED: &str = "action_not_granted";
 const NOT_GRANTED: &str = "sub_agent_tool_not_granted";
 const NEVER_GRANTABLE: &str = "sub_agent_never_grantable";
 const ACTION_NOT_ALLOWED: &str = "sub_agent_action_not_allowed";
@@ -222,4 +224,71 @@ async fn a_root_at_its_total_spawns_no_more_even_when_every_sub_agent_has_ended(
     let out = spawn(&h, &other_root, CEILING_TOOL, CEILING_ACTION).await;
     assert_eq!(verdict(&out), allowed(SPAWN_ALLOW));
     cleanup(&top).await;
+}
+
+/// A harness whose grants are the real `policy."grant"` rows (so the parent's grant can list
+/// fewer actions than the ceiling), and a user's task whose agent holds a `mail` grant listing
+/// `actions` (NULL = legacy).
+async fn setup_grant(actions: Option<&[&str]>) -> Option<(Harness, Seed)> {
+    let pool = connect().await?;
+    let top = Seed::new(pool.clone()).await;
+    top.add_grant("mail").await;
+    top.set_grant_actions("mail", actions).await;
+    let mut h = Harness::new(Store::from_pool(pool.clone()));
+    h.deps.principals = Arc::new(DbPrincipals { pool });
+    Some((h, top))
+}
+
+async fn cleanup_all(top: &Seed) {
+    cleanup(top).await;
+    top.cleanup_grants().await;
+}
+
+/// #804: the ceiling lists `mail:read` but the parent's grant lists only `send`. The ceiling check
+/// and the "grant is held" check both pass, so only the grant gate that follows refuses it.
+#[tokio::test]
+async fn a_call_the_ceiling_lists_but_the_parents_grant_does_not_is_blocked_by_the_grant_gate() {
+    let Some((h, top)) = setup_grant(Some(&[CEILING_ACTION])).await else {
+        return;
+    };
+    let ceiling = tool_list(&[tool_entry(CEILING_TOOL, &[CEILING_ACTION, OTHER_ACTION])]);
+    let sub = SubAgent::spawned(&top, None, &ceiling).await;
+    let out = call(&h, &sub.task, IN_CEILING).await;
+    assert_eq!(verdict(&out), allowed(STAGED_ALLOW));
+    let out = call(&h, &sub.task, OTHER_ACTION_REF).await;
+    assert_eq!(verdict(&out), blocked(ACTION_NOT_GRANTED));
+    cleanup_all(&top).await;
+}
+
+/// #804: the parent's grant is read on every call ("the parent's current grants"): narrowing it
+/// after the spawn, with the frozen ceiling unchanged, refuses the next call.
+#[tokio::test]
+async fn narrowing_the_parents_grant_after_the_spawn_refuses_the_next_call() {
+    let Some((h, top)) = setup_grant(Some(&[CEILING_ACTION, OTHER_ACTION])).await else {
+        return;
+    };
+    let ceiling = tool_list(&[tool_entry(CEILING_TOOL, &[CEILING_ACTION, OTHER_ACTION])]);
+    let sub = SubAgent::spawned(&top, None, &ceiling).await;
+    let out = call(&h, &sub.task, OTHER_ACTION_REF).await;
+    assert_eq!(verdict(&out), allowed(STAGED_ALLOW));
+    top.set_grant_actions(CEILING_TOOL, Some(&[CEILING_ACTION]))
+        .await;
+    let out = call(&h, &sub.task, OTHER_ACTION_REF).await;
+    assert_eq!(verdict(&out), blocked(ACTION_NOT_GRANTED));
+    let out = call(&h, &sub.task, IN_CEILING).await;
+    assert_eq!(verdict(&out), allowed(STAGED_ALLOW));
+    cleanup_all(&top).await;
+}
+
+/// #804 / #830: a legacy parent grant without an action list covers nothing, even for an action
+/// the ceiling lists.
+#[tokio::test]
+async fn a_legacy_null_parent_grant_refuses_a_call_the_ceiling_lists() {
+    let Some((h, top)) = setup_grant(None).await else {
+        return;
+    };
+    let sub = SubAgent::spawned(&top, None, &mail_send()).await;
+    let out = call(&h, &sub.task, IN_CEILING).await;
+    assert_eq!(verdict(&out), blocked(ACTION_NOT_GRANTED));
+    cleanup_all(&top).await;
 }
