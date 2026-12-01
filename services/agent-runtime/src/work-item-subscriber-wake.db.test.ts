@@ -115,6 +115,17 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       return r.rows.map((row) => row.payload);
     });
 
+  /** The runtime-sourced facts on the item: the claim and the agent that was not woken. */
+  const factsOf = (): Promise<{ claim: string; agent: string }[]> =>
+    withUserContext(admin, userId, async (c) => {
+      const r = await c.query(
+        `SELECT claim, observer_agent_id AS agent FROM runtime.work_item_fact
+          WHERE item_id = $1 AND source = 'runtime' ORDER BY claim`,
+        [itemId],
+      );
+      return r.rows;
+    });
+
   const allowAll: GuardClient = { proposeAction: () => Promise.resolve(outcome(Outcome.ALLOW)) };
 
   function deps(over: { guard?: GuardClient; wakeRetry?: { maxAttempts: number } } = {}) {
@@ -302,6 +313,9 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       const [note, ...rest] = await droppedOf(bad);
       expect(rest).toEqual([]);
       expect(note).toMatchObject({ reason: 'guard_unavailable', workItemId: itemId });
+      expect((await factsOf()).map((f) => f.claim)).toContain(
+        'runtime: not woken for rev 2: the Guard was unavailable',
+      );
       expect(await tasksOf(good)).toHaveLength(1);
     });
 
@@ -327,7 +341,30 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
         recipientAgentId: carol,
         workItemId: itemId,
       });
+      expect(await factsOf()).toEqual([
+        { claim: 'runtime: not woken for rev 2: it has no active definition', agent: carol },
+      ]);
       expect(d.alerts.record).not.toHaveBeenCalledWith(EVENT_ABANDONED_ALERT, expect.anything());
+    });
+
+    it('notes a Guard DENY and leaves the fact for the recipient that was not woken', async () => {
+      const eventId = await appendTransition();
+      const deny: GuardClient = {
+        proposeAction: () => Promise.resolve(outcome(Outcome.DENY)),
+      };
+      const sub = createWorkItemSubscriber({
+        ...deps({ guard: deny }).base,
+        budget: () => Promise.resolve('allowed'),
+      });
+      await sub.drain();
+      await sub.stop();
+      expect(await tasksOf(eventId)).toEqual([]);
+      const [note, ...rest] = await droppedOf(eventId);
+      expect(rest).toHaveLength(0);
+      expect(note).toMatchObject({ reason: 'guard_denied', recipientAgentId: bob });
+      expect(await factsOf()).toEqual([
+        { claim: 'runtime: not woken for rev 2: the Guard denied the wake', agent: bob },
+      ]);
     });
   });
 
