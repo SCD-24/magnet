@@ -6,6 +6,8 @@ import type { RoomDetail } from '../roomsApi';
 /** The signed-in user's rooms, archived ones included, and the ways to change the list. */
 export interface RoomList {
   rooms: Room[];
+  /** True once the first load succeeded; before that, and after a failed load, `rooms` is not known. */
+  loaded: boolean;
   /** Adds a freshly created room to the front of the list. */
   add: (room: Room) => void;
   /** Replaces a room (after an archive or lead change). */
@@ -34,13 +36,16 @@ async function loadAll(api: Api): Promise<Room[]> {
  */
 export function useRooms(api: Api, onUnauthorized: () => void): RoomList {
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let active = true;
     // Promise.resolve().then also turns a missing method (a partial client) into a rejection.
     Promise.resolve()
       .then(() => loadAll(api))
-      .then((loaded) => {
-        if (active) setRooms((current) => merge(loaded, current));
+      .then((fetched) => {
+        if (!active) return;
+        setRooms((current) => merge(fetched, current));
+        setLoaded(true);
       })
       .catch((error: unknown) => {
         if (active && isUnauthorized(error)) onUnauthorized();
@@ -49,7 +54,7 @@ export function useRooms(api: Api, onUnauthorized: () => void): RoomList {
       active = false;
     };
   }, [api, onUnauthorized]);
-  return { rooms, ...useUpdaters(setRooms) };
+  return { rooms, loaded, ...useUpdaters(setRooms) };
 }
 
 function useUpdaters(setRooms: Dispatch<SetStateAction<Room[]>>) {

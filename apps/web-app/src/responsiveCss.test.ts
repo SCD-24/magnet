@@ -25,6 +25,12 @@ describe('responsive layout CSS', () => {
     expect(sheet).toMatch(/\.agent-panel \{[^}]*position: fixed;[^}]*right: 0;/);
   });
 
+  it('hides the first-room hint on the tablet icon rail, whatever the import order', () => {
+    const sheet = read('iconRail.css').split(TABLET)[1];
+    // rooms.css (imported after iconRail.css) sets display: flex on .rail-rooms-hint at 0,1,0.
+    expect(sheet).toMatch(/\.rail \.rail-rooms-hint \{\s*display: none;/);
+  });
+
   it('sizes the drawer and menu button from tokens', () => {
     const css = read('railDrawer.css');
     expect(css).toContain('width: var(--drawer-width)');

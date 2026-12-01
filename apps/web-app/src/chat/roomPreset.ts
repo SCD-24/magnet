@@ -29,3 +29,16 @@ export function firstRoomPreset(agents: Agent[], rooms: Room[]): RoomPreset | un
     agentIds: active.slice(0, PRESET_MEMBERS_MAX).map((agent) => agent.id),
   };
 }
+
+/**
+ * The label of the rail hint's button: it names what the dialog will start with.
+ * @param preset - the preset the dialog will open with.
+ * @param agents - the agents in rail order.
+ * @returns "New room with all agents", or "New room with 8 agents" when more than 8 do not fit.
+ */
+export function firstRoomLabel(preset: RoomPreset, agents: Agent[]): string {
+  const active = agents.filter((agent) => agent.status !== 'archived').length;
+  return preset.agentIds.length < active
+    ? 'New room with ' + String(preset.agentIds.length) + ' agents'
+    : 'New room with all agents';
+}

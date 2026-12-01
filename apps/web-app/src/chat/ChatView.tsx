@@ -183,7 +183,7 @@ function railNode({ props, selection, rooms, drawer, menu, jump }: RailNodeArgs)
       footer={props.railFooter}
       onJumpTo={jump.onJumpTo}
       jumpOpen={jump.jumpOpen}
-      rooms={railRooms(rooms, drawer)}
+      rooms={railRooms(rooms, drawer, props.agents)}
     />
   );
 }

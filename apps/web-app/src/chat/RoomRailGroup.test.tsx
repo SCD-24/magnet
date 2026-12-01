@@ -94,3 +94,34 @@ describe('RoomRailGroup', () => {
     expect(screen.queryByRole('menuitem', { name: 'Rename room…' })).toBeNull();
   });
 });
+
+describe('RoomRailGroup first-room hint', () => {
+  const HINT = 'Put your agents in one room so they can work together.';
+
+  it('says why and offers the prefilled dialog from the button', () => {
+    const onNewRoom = jest.fn();
+    render(
+      <RoomRailGroup
+        rooms={[]}
+        onSelect={jest.fn()}
+        onNewRoom={onNewRoom}
+        firstRoomLabel="New room with all agents"
+      />,
+    );
+    expect(screen.getByText(HINT)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New room with all agents' }));
+    expect(onNewRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no hint without the label, without New room, or as an empty list', () => {
+    const { rerender } = render(
+      <RoomRailGroup rooms={[]} onSelect={jest.fn()} onNewRoom={jest.fn()} />,
+    );
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Rooms' })).toBeNull();
+    rerender(
+      <RoomRailGroup rooms={[]} onSelect={jest.fn()} firstRoomLabel="New room with all agents" />,
+    );
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+});

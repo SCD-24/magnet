@@ -59,6 +59,11 @@
     display: none;
   }
 
+  /* ...or the first-room hint. `.rail` raises specificity: rooms.css loads after this file. */
+  .rail .rail-rooms-hint {
+    display: none;
+  }
+
   /* The Hidden group collapses to its chevron icon with a count badge; the text stays the name. */
   .rail-hidden-toggle {
     position: relative;

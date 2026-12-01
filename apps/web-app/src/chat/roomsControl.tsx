@@ -5,7 +5,7 @@ import { isUnauthorized } from '../api';
 import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
-import { firstRoomPreset } from './roomPreset';
+import { firstRoomLabel, firstRoomPreset } from './roomPreset';
 import { RenameRoomDialog } from './RenameRoomDialog';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
@@ -102,11 +102,13 @@ export function useRoomsControl(
 }
 
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
-export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
+export function railRooms(control: RoomsControl, drawer: RailDrawerState, agents: Agent[] = []) {
   const { list, roomId, selectRoom, onNewRoom, onToggleArchive } = control;
   const notice = control.archiveNotice;
+  const preset = list.loaded ? firstRoomPreset(agents, list.rooms) : undefined;
   return {
     rooms: list.rooms,
+    firstRoomLabel: preset && firstRoomLabel(preset, agents),
     selectedRoomId: roomId,
     onSelect: (id: string): void => {
       selectRoom(id);
@@ -192,7 +194,7 @@ export function CreateRoomSlot(props: CreateSlotProps) {
       api={api}
       agents={agents}
       defaultAgentId={defaultAgentId}
-      preset={firstRoomPreset(agents, control.list.rooms)}
+      preset={control.list.loaded ? firstRoomPreset(agents, control.list.rooms) : undefined}
       onNewAgent={onNewAgent}
       onUnauthorized={onUnauthorized}
       onClose={close}

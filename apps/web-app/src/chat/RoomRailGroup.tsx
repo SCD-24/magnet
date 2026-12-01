@@ -22,7 +22,12 @@ export interface RoomRailGroupProps {
   onDelete?: (room: Room) => void;
   /** Failure of the last archive or unarchive; shown and announced as an alert. */
   notice?: string;
+  /** Label of the first-room hint's button; the hint shows only with this and `onNewRoom`. */
+  firstRoomLabel?: string;
 }
+
+/** Said under New room to a user with several agents and no room. */
+const FIRST_ROOM_HINT = 'Put your agents in one room so they can work together.';
 
 /** Closes the menu; after Escape the row it came from gets focus back. */
 function closeMenu(close: () => void, group: RefObject<HTMLDivElement | null>, roomId: string) {
@@ -90,6 +95,29 @@ function NewRoomButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Offers the prefilled New room; opening the dialog creates nothing. Gone once a room exists. */
+function FirstRoomHint({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <div className="rail-rooms-hint">
+      <p className="rail-rooms-hint-text">{FIRST_ROOM_HINT}</p>
+      <button type="button" className="button button-sm rail-rooms-hint-button" onClick={onClick}>
+        {label}
+      </button>
+    </div>
+  );
+}
+
+/** The New room button and, for a user with several agents and no room, the hint under it. */
+function NewRoomControls(props: { onNewRoom: () => void; hint?: string }) {
+  const { onNewRoom, hint } = props;
+  return (
+    <>
+      <NewRoomButton onClick={onNewRoom} />
+      {hint && <FirstRoomHint label={hint} onClick={onNewRoom} />}
+    </>
+  );
+}
+
 interface RowProps {
   room: Room;
   selected: boolean;
@@ -133,6 +161,8 @@ function RoomRow({ room, selected, onSelect, menuProps }: RowProps) {
 
 function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMenuProps }) {
   const { rooms, selectedRoomId, onSelect, rowProps } = props;
+  // An empty list would be announced as a list of nothing.
+  if (rooms.length === 0) return null;
   return (
     <ul className="room-list" aria-label="Rooms">
       {rooms.map((room) => (
@@ -163,7 +193,7 @@ export function RoomRailGroup(props: RoomRailGroupProps) {
   return (
     <div ref={group} className="rail-rooms">
       <p className="rail-label">{ROOMS_LABEL}</p>
-      {onNewRoom && <NewRoomButton onClick={onNewRoom} />}
+      {onNewRoom && <NewRoomControls onNewRoom={onNewRoom} hint={props.firstRoomLabel} />}
       <RoomNotice text={notice} />
       <RoomList {...props} rowProps={onToggleArchive ? rowProps : undefined} />
       {onToggleArchive && target && menuRoom && (

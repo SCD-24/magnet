@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Room } from '@magnet/api-contract';
-import { ApiError, type Api } from '../api';
+import { ApiError, type Agent, type Api } from '../api';
 import { RoomRailGroup } from './RoomRailGroup';
 import { RoomDialogs, railRooms, useRoomsControl } from './roomsControl';
 import type { RailDrawer } from './useRailDrawer';
@@ -54,6 +54,54 @@ async function choose(row: HTMLElement, label: string): Promise<void> {
   fireEvent.contextMenu(row);
   fireEvent.click(await screen.findByRole('menuitem', { name: label }));
 }
+
+describe('first-room hint in the rail', () => {
+  const agent = (id: string, handle: string): Agent => ({
+    id,
+    handle,
+    status: 'active',
+    version: 1,
+  });
+
+  function HintHarness({ api, agents }: { api: Api; agents: Agent[] }) {
+    const [props] = useState(() => ({ agents, api, onUnauthorized: noop }));
+    const rooms = useRoomsControl(props, undefined, noop);
+    const rail = railRooms(rooms.control, { open: false } as RailDrawer, agents);
+    return (
+      <>
+        <RoomRailGroup {...rail} />
+        <RoomDialogs {...props} {...rooms} />
+      </>
+    );
+  }
+
+  const two = [agent('a1', 'atlas'), agent('a2', 'bolt')];
+  const mount = (agents: Agent[], rooms: Room[]) => {
+    const api = { listRooms: async () => ({ rooms, nextPageToken: '' }) } as unknown as Api;
+    render(<HintHarness api={api} agents={agents} />);
+  };
+  const HINT = 'Put your agents in one room so they can work together.';
+
+  it('opens the prefilled dialog from the hint button', async () => {
+    mount(two, []);
+    fireEvent.click(await screen.findByRole('button', { name: 'New room with all agents' }));
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Team');
+    expect(screen.getByRole('checkbox', { name: '@bolt' })).toBeChecked();
+  });
+
+  it('is absent with one agent, and once a room exists', async () => {
+    mount([two[0]], []);
+    await screen.findByRole('button', { name: /New room/ });
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('is absent while the rooms have not loaded, and for a user with a room', async () => {
+    mount(two, [room(1)]);
+    expect(screen.queryByText(HINT)).toBeNull();
+    await screen.findByRole('button', { name: /Launch/ });
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+});
 
 describe('room archive toggle', () => {
   it('reports and announces a refused archive', async () => {

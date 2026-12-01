@@ -1,6 +1,6 @@
 import type { Room } from '@magnet/api-contract';
 import type { Agent } from '../api';
-import { firstRoomPreset } from './roomPreset';
+import { firstRoomLabel, firstRoomPreset } from './roomPreset';
 
 const agent = (n: number, status = 'active'): Agent => ({
   id: 'A' + String(n),
@@ -48,5 +48,16 @@ describe('firstRoomPreset', () => {
   it('is absent once a room exists, and an archived room does not count', () => {
     expect(firstRoomPreset([agent(1), agent(2)], [room(false)])).toBeUndefined();
     expect(firstRoomPreset([agent(1), agent(2)], [room(true)])).toBeDefined();
+  });
+});
+
+describe('firstRoomLabel', () => {
+  const agents = (count: number): Agent[] => Array.from({ length: count }, (_, n) => agent(n + 1));
+
+  it('says all agents when they all fit, else the count that does', () => {
+    const eight = agents(8);
+    expect(firstRoomLabel(firstRoomPreset(eight, [])!, eight)).toBe('New room with all agents');
+    const nine = agents(9);
+    expect(firstRoomLabel(firstRoomPreset(nine, [])!, nine)).toBe('New room with 8 agents');
   });
 });
