@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
+import { countAgentToolActions, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
+import type { AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -77,6 +78,19 @@ export const specBytes = (spec: unknown): Uint8Array =>
 export const emptyPool = {
   connect: () => Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: vi.fn() }),
 } as unknown as pg.Pool;
+
+/**
+ * Pads DEFAULT_AGENT_TOOLS so a new agent without preferences starts with `total` tool actions.
+ * @param total - the action total to reach.
+ * @returns the undo, which the caller must run.
+ */
+export function padDefaultTools(total: number): () => void {
+  const defaults = DEFAULT_AGENT_TOOLS as AgentToolGrant[];
+  const length = total - countAgentToolActions(defaults);
+  const actions = Array.from({ length }, (_, i) => `a${i}`);
+  defaults.push({ tool_id: 'bulk', version: 1, actions });
+  return () => void defaults.pop();
+}
 
 let server: HttpServer;
 let base = '';

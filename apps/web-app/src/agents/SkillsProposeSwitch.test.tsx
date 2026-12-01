@@ -92,6 +92,20 @@ describe('SkillsProposeSwitch', () => {
     expect(toggle()).not.toBeDisabled();
   });
 
+  it('says the agent would have too many tool actions, without a retry', async () => {
+    const { putAgentTools } = setup([WEB]);
+    await settle();
+    putAgentTools.mockRejectedValueOnce(
+      new ApiError(400, 'validation', 'too_many_actions', { message: 'server text' }),
+    );
+    fireEvent.click(toggle());
+    await settle();
+    expect(putAgentTools).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This would give the agent more than 120 tool actions. Turn off tools it does not need or remove a setup first.',
+    );
+  });
+
   it('reports an ended session', async () => {
     const { putAgentTools, onUnauthorized } = setup([WEB]);
     await settle();

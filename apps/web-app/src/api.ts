@@ -225,6 +225,17 @@ function reasonOf(status: number, body: { code?: unknown; error?: unknown } | nu
   return !auth && typeof body?.error === 'string' ? body.error : '';
 }
 
+const TOO_MANY_ACTIONS = {
+  agent:
+    'This would give the agent more than 120 tool actions. Turn off tools it does not need or remove a setup first.',
+  defaults: 'New agents can start with at most 120 tool actions. Turn another tool off first.',
+};
+/** The client copy for a `too_many_actions` error, else undefined; never the server's text. */
+export function tooManyActionsCopy(error: unknown, of: keyof typeof TOO_MANY_ACTIONS = 'agent') {
+  const refused = error instanceof ApiError && error.reason === 'too_many_actions';
+  return refused ? TOO_MANY_ACTIONS[of] : undefined;
+}
+
 /** Converts a status and parsed JSON error body (or null) into an ApiError; `code` is the reason. */
 export function errorOf(status: number, parsed: unknown): ApiError {
   const body = parsed as { code?: unknown; error?: unknown } | null;

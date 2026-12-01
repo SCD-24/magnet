@@ -170,6 +170,30 @@ describe('SetupSection', () => {
     expect(api.applySetup).toHaveBeenLastCalledWith('A1', WRITER, 6);
   });
 
+  it('says the agent would have too many tool actions, without reloading', async () => {
+    const { api, onChanged } = await renderSection();
+    api.applySetup.mockRejectedValue(
+      new ApiError(400, 'validation', 'too_many_actions', { message: 'server text' }),
+    );
+    await pickWriter();
+    await click('Apply');
+    expect(within(section()).getByRole('alert').textContent).toBe(
+      'This would give the agent more than 120 tool actions. Turn off tools it does not need or remove a setup first.',
+    );
+    expect(api.getAgentSetup).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('keeps the general text for another refused apply', async () => {
+    const { api } = await renderSection();
+    api.applySetup.mockRejectedValue(new ApiError(400, 'validation', 'bad_request'));
+    await pickWriter();
+    await click('Apply');
+    expect(within(section()).getByRole('alert')).toHaveTextContent(
+      'Could not change the setup. Try again.',
+    );
+  });
+
   it.each([
     [502, 'setup_skills_failed', 'the setup was saved but its skills were not; apply it again'],
     [422, 'tool_not_approved', 'the tool files is not approved'],

@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { CreateAgentRequest } from '@magnet/api-contract';
 import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { buildCreateSpec } from './agent-create.js';
 import {
   AGENT,
@@ -16,7 +16,10 @@ import {
   getDefinition,
   installHarness,
   listModels,
+  padDefaultTools,
   post,
+  resolveHandle,
+  specBytes,
   sentSpec,
   start,
   USER,
@@ -167,6 +170,55 @@ describe('POST /v1/agents', () => {
     expect(((await res.json()) as { code: string }).code).toBe('unavailable');
     expect(createAgent).not.toHaveBeenCalled();
   });
+});
+
+describe('POST /v1/agents and the tool action limit', () => {
+  let undo = (): void => undefined;
+  afterEach(() => undo());
+  const replay = () => post(body, { 'idempotency-key': 'k1' });
+
+  it('creates an agent that starts with 120 actions', async () => {
+    undo = padDefaultTools(120);
+    expect((await post(body)).status).toBe(201);
+  });
+
+  it('answers 400 too_many_actions for 121 and creates nothing', async () => {
+    undo = padDefaultTools(121);
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      code: 'too_many_actions',
+      message: 'an agent can hold at most 120 tool actions; this change would give it 121',
+    });
+    expect(createAgent).not.toHaveBeenCalled();
+    expect(resolveHandle).not.toHaveBeenCalled();
+  });
+
+  it('still answers a replay of an agent already made with such a spec', async () => {
+    undo = padDefaultTools(121);
+    const spec = buildCreateSpec(CreateAgentRequest.parse(body), DEFAULT_MODEL);
+    resolveHandle.mockResolvedValue({ agentId: AGENT, redirected: false });
+    getDefinition.mockResolvedValue({ version: 1, specJson: specBytes(spec) });
+    const res = await replay();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(agentJson);
+    expect(createAgent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [Code.NotFound, 400, 'too_many_actions'],
+    [Code.Unavailable, 503, 'registry_unavailable'],
+  ])(
+    'answers an over-limit keyed create whose lookup fails (%s) with %i',
+    async (rpc, want, code) => {
+      undo = padDefaultTools(121);
+      resolveHandle.mockRejectedValue(new ConnectError('x', rpc));
+      const res = await replay();
+      expect(res.status).toBe(want);
+      expect(await res.json()).toMatchObject({ code });
+      expect(createAgent).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('POST /v1/agents validation', () => {

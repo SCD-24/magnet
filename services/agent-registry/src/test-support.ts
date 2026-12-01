@@ -2,6 +2,7 @@ import { createClient, Code, ConnectError, createContextValues } from '@connectr
 import type { Client, HandlerContext } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import type { DescService } from '@bufbuild/protobuf';
+import { AGENT_TOOL_ACTIONS_MAX, AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { createLogger, peerSpiffeId, spiffeId, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -80,3 +81,49 @@ export async function asRegistry<T>(
     client.release();
   }
 }
+
+/** Wire grants holding `total` actions, at most the per-tool maximum each. */
+export const grantsOf = (total: number) =>
+  Array.from({ length: Math.ceil(total / AGENT_TOOLS_MAX_ACTIONS) }, (_, t) => ({
+    toolId: `t${t}`,
+    version: 1,
+    actions: Array.from(
+      { length: Math.min(AGENT_TOOLS_MAX_ACTIONS, total - t * AGENT_TOOLS_MAX_ACTIONS) },
+      (_, i) => `a${i}`,
+    ),
+  }));
+
+/** A definition spec whose tools hold `total` actions. */
+export const specOfTotal = (total: number) => ({
+  name: 'a',
+  instructions: 'x',
+  tools: grantsOf(total).map(({ toolId, ...g }) => ({ tool_id: toolId, ...g })),
+});
+
+/**
+ * A client that serves only the agent and its active definition holding `total` actions; any other
+ * query (such as the first one of a write) rejects with `unexpected query: <sql>`.
+ */
+export function readOnlyClient(
+  ids: { userId: string; agentId: string },
+  total: number,
+): pg.PoolClient {
+  const agent = { id: ids.agentId, owner_id: ids.userId, active_definition_version: 1 };
+  const spec = specOfTotal(total);
+  const definition = { agent_id: ids.agentId, version: 1, spec, risky: false, created_at: null };
+  const query = (sql: string): Promise<unknown> => {
+    if (sql.startsWith('SELECT id, owner_id')) return Promise.resolve({ rows: [agent] });
+    if (sql.startsWith('SELECT agent_id, version')) return Promise.resolve({ rows: [definition] });
+    return Promise.reject(new Error(`unexpected query: ${sql}`));
+  };
+  return { query } as unknown as pg.PoolClient;
+}
+
+/** The first query of a definition write: seeing it means every check before the write passed. */
+export const WRITE_REACHED = /unexpected query: SELECT max\(version\)/;
+
+/** The refusal of a change that would give an agent `total` tool actions. */
+export const overLimit = (total: number) => ({
+  code: Code.InvalidArgument,
+  rawMessage: `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions; this change would give it ${total}`,
+});

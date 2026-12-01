@@ -152,6 +152,18 @@ describe('AgentConnectionsSection', () => {
     expect((await writeSwitch()).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('says the agent would have too many tool actions when the grant is refused', async () => {
+    const { api } = setup({ held: ['srv_a_find'] });
+    api.grantAgentConnection.mockRejectedValue(
+      new ApiError(400, 'validation', 'too_many_actions', { message: 'server text' }),
+    );
+    fireEvent.click(await writeSwitch());
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'This would give the agent more than 120 tool actions. Turn off tools it does not need or remove a setup first.',
+    );
+    expect((await writeSwitch()).getAttribute('aria-checked')).toBe('false');
+  });
+
   it('reports an expired session on save', async () => {
     const { api, onUnauthorized } = setup({ held: ['srv_a_find'] });
     api.grantAgentConnection.mockRejectedValue(new ApiError(401, 'unauthorized', 'expired'));

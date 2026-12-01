@@ -1,7 +1,9 @@
+import { AGENT_TOOL_ACTIONS_MAX } from '@magnet/api-contract';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
-import { isRisky, parseSpec, validateSpec } from './validate.js';
+import { checkActionTotal, isRisky, parseSpec, validateSpec } from './validate.js';
 import type { AgentSpec } from './validate.js';
+import { specOfTotal } from '../test-support.js';
 
 const base: AgentSpec = {
   name: 'a',
@@ -178,5 +180,31 @@ describe('isRisky', () => {
   });
   it('model change is risky', () => {
     expect(isRisky(base, { ...base, model: { provider: 'anthropic', id: 'm2' } })).toBe(true);
+  });
+});
+
+describe('checkActionTotal', () => {
+  const max = AGENT_TOOL_ACTIONS_MAX;
+  const check = (next: number, prev?: number): Code | undefined =>
+    codeOf(() =>
+      checkActionTotal(
+        specOfTotal(next).tools,
+        prev === undefined ? undefined : specOfTotal(prev).tools,
+      ),
+    );
+
+  it('accepts a total at the limit and refuses one over it without previous tools', () => {
+    expect(check(max)).toBeUndefined();
+    expect(check(max + 1)).toBe(Code.InvalidArgument);
+  });
+  it('refuses an over-limit total only when it raises the previous one', () => {
+    expect(check(max + 1, max)).toBe(Code.InvalidArgument);
+    expect(check(max + 6, max + 5)).toBe(Code.InvalidArgument);
+    expect(check(max + 5, max + 5)).toBeUndefined();
+    expect(check(max + 2, max + 5)).toBeUndefined();
+  });
+  it('does not make validateSpec or parseSpec refuse an over-limit spec', () => {
+    const spec = specOfTotal(max + 1);
+    expect(parseSpec(new TextEncoder().encode(JSON.stringify(spec)))).toEqual(spec);
   });
 });

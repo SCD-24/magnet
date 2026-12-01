@@ -19,7 +19,7 @@ import {
   toDeployment,
 } from './definition-store.js';
 import type { DefinitionInit, DeploymentInit, DeploymentRow } from './definition-store.js';
-import { isRisky, parseSpec } from './spec/validate.js';
+import { checkActionTotal, isRisky, parseSpec } from './spec/validate.js';
 import type { AgentSpec } from './spec/validate.js';
 
 type SetModelInit = MessageInitShape<typeof SetAgentModelResponseSchema>;
@@ -88,6 +88,7 @@ export async function createDefinitionVersionTx(
   const active = agent.active_definition_version;
   const activeSpec =
     active === null ? undefined : (await findDefinition(client, agentId, active)).spec;
+  checkActionTotal(spec.tools, activeSpec?.tools);
   const risky = isRisky(activeSpec, spec);
   return toDefinition(await insertNextVersion(client, agentId, userId, spec, risky));
 }

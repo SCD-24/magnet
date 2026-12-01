@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { DEFAULT_AGENT_TOOLS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import {
+  AGENT_TOOL_ACTIONS_MAX,
+  DEFAULT_AGENT_TOOLS,
+  FIRST_PARTY_TOOL_SEEDS,
+} from '@magnet/api-contract';
 import type { AgentToolGrant, FirstPartyToolSeed } from '@magnet/api-contract';
 import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { PutToolDefault, TOOL_DISPLAY_NAMES, ToolRisk } from '@magnet/api-contract/tool-catalog';
@@ -7,6 +11,7 @@ import type { ToolCatalogAction, ToolCatalogEntry } from '@magnet/api-contract/t
 import { withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
+import { totalPastLimit } from './agent-tools.js';
 import { dispatchSystemGuidance } from './system-guidance.js';
 
 /** Path of the tool list (GET). */
@@ -162,6 +167,22 @@ function unknownTool(res: ServerResponse): void {
   sendError(res, HTTP_NOT_FOUND, 'unknown_tool', 'unknown tool');
 }
 
+/**
+ * Store one include choice, unless the resulting starting tools would be over the action limit
+ * and larger than before; then nothing is written and their action total is returned.
+ */
+async function storeChoice(
+  client: pg.PoolClient,
+  toolId: string,
+  include: boolean,
+): Promise<number | undefined> {
+  const before = await readOverrides(client);
+  const after = new Map(before).set(toolId, include);
+  const total = totalPastLimit(effectiveToolGrants(after), effectiveToolGrants(before));
+  if (total === undefined) await client.query(UPSERT_SQL, [toolId, include]);
+  return total;
+}
+
 async function putTool(
   deps: ToolDefaultsDeps,
   userId: string,
@@ -172,9 +193,14 @@ async function putTool(
   const body = await parseBody(req, res);
   if (body === undefined) return;
   const { includeInNewAgents } = body;
-  await withUserContext(deps.pool, userId, (c) =>
-    c.query(UPSERT_SQL, [seed.id, includeInNewAgents]),
+  const total = await withUserContext(deps.pool, userId, (c) =>
+    storeChoice(c, seed.id, includeInNewAgents),
   );
+  if (total !== undefined) {
+    const limit = `new agents can start with at most ${AGENT_TOOL_ACTIONS_MAX} tool actions`;
+    const message = `${limit}; this change would give them ${total}`;
+    return sendError(res, HTTP_BAD_REQUEST, 'too_many_actions', message);
+  }
   sendJson(res, HTTP_OK, toEntry(seed, includeInNewAgents));
 }
 
@@ -191,7 +217,8 @@ async function deleteTool(
 /**
  * Handle `GET /v1/me/tools` (every first-party tool but the setup-only ones, with the caller's
  * include choice),
- * `PUT /v1/me/tools/:id` (store the choice for new agents) and `DELETE /v1/me/tools/:id` (reset
+ * `PUT /v1/me/tools/:id` (store the choice for new agents; 400 `too_many_actions` when it would
+ * raise their starting tools over the action limit) and `DELETE /v1/me/tools/:id` (reset
  * it to the default; idempotent). Rows are per user under row-level security.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.

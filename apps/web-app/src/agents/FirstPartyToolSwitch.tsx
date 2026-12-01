@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { DEFAULT_AGENT_TOOLS, OPT_IN_AGENT_TOOLS, type AgentToolGrant } from '@magnet/api-contract';
-import { ApiError, isUnauthorized, type Api } from '../api';
+import { ApiError, isUnauthorized, tooManyActionsCopy, type Api } from '../api';
 import { useLoad } from './useLoad';
 
 /** Props of FirstPartyToolSwitch: the backend and agent, plus which tool it grants and how it reads. */
@@ -69,7 +69,8 @@ function useSave(props: FirstPartyToolSwitchProps, onSaved: () => void) {
       if (isUnauthorized(error)) props.onUnauthorized();
       const stale = error instanceof ApiError && error.status === HTTP_CONFLICT;
       if (stale) onSaved();
-      setMessage(stale ? STALE : `Could not change ${props.description}. Try again.`);
+      const failed = `Could not change ${props.description}. Try again.`;
+      setMessage(stale ? STALE : (tooManyActionsCopy(error) ?? failed));
     } finally {
       setSaving(false);
     }

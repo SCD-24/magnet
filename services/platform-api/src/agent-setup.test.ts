@@ -304,13 +304,18 @@ describe('PUT /v1/agents/:id/setup', () => {
     expect((await put('dev'))[1]).toMatchObject({ code: 'tool_admin_unavailable' });
   });
 
+  const overLimit = (n: number): string =>
+    `an agent can hold at most 120 tool actions; this change would give it ${n}`;
+
   it.each([
-    [117, 200, undefined],
-    [118, 400, 'an agent can hold at most 120 tool actions; this change would give it 121'],
-  ])('holding %i actions, answers a three-action setup with %i', async (held, want, message) => {
+    [117, 'dev', 200, undefined],
+    [118, 'dev', 400, overLimit(121)],
+    [130, 'dev', 400, overLimit(133)],
+    [130, 'solo', 200, undefined],
+  ])('holding %i actions, answers setup %s with %i', async (held, key, want, message) => {
     const actions = Array.from({ length: held }, (_, i) => `a${i}`);
     active.spec.tools = [{ tool_id: ulid(), version: 1, actions }];
-    const [status, body] = await put('dev');
+    const [status, body] = await put(key);
     expect([status, body['message']]).toEqual([want, message]);
     expect(setAgentSetup).toHaveBeenCalledTimes(want === 200 ? 1 : 0);
   });
@@ -348,6 +353,14 @@ describe('DELETE /v1/agents/:id/setup', () => {
       ]);
     }
     expect(setAgentSetup).not.toHaveBeenCalled();
+  });
+
+  it('removes a setup from an agent still over the action limit', async () => {
+    await put('dev');
+    const actions = Array.from({ length: 130 }, (_, i) => `a${i}`);
+    active.spec.tools.push({ tool_id: ulid(), version: 1, actions });
+    expect((await call('DELETE', `?expected_version=${active.version}`))[0]).toBe(200);
+    expect(setAgentSetup).toHaveBeenCalledTimes(2);
   });
 
   it('subtracts exactly what the setup added and keeps the user rows', async () => {

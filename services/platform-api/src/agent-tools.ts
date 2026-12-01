@@ -202,13 +202,19 @@ export async function grantsValid(
   return false;
 }
 
-/**
- * Whether `grants`, an agent's whole resulting allowlist, is within
- * {@link AGENT_TOOL_ACTIONS_MAX}; answers 400 `too_many_actions` when it is not.
- */
-export function actionsWithinLimit(grants: AgentToolGrant[], res: ServerResponse): boolean {
-  const total = countAgentToolActions(grants);
-  if (total <= AGENT_TOOL_ACTIONS_MAX) return true;
+type Grants = AgentToolGrant[];
+
+/** `next`'s action total when it is over {@link AGENT_TOOL_ACTIONS_MAX} and above `current`'s. */
+export function totalPastLimit(next: Grants, current: Grants): number | undefined {
+  const total = countAgentToolActions(next);
+  const floor = Math.max(AGENT_TOOL_ACTIONS_MAX, countAgentToolActions(current));
+  return total > floor ? total : undefined;
+}
+
+/** Whether `next` may replace `current` ({@link totalPastLimit}); else answers 400 `too_many_actions`. */
+export function actionsWithinLimit(next: Grants, current: Grants, res: ServerResponse): boolean {
+  const total = totalPastLimit(next, current);
+  if (total === undefined) return true;
   const limit = `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions`;
   const message = `${limit}; this change would give it ${total}`;
   sendError(res, HTTP_BAD_REQUEST, 'too_many_actions', message);
@@ -264,23 +270,20 @@ function failDefinitionRead(res: ServerResponse, err: unknown): void {
   sendUpstreamError(res, err, 'registry_unavailable');
 }
 
-/**
- * Whether the PUT may save `next`: while NATIVE_DEVELOPMENT is off, a body that names a
- * setup-only tool is checked against the active definition's tools; any other body makes no read.
- */
+/** Whether the PUT may save `next` (limit, then flag); reads the definition only when needed. */
 async function putAllowed(
   deps: AgentToolsDeps & { agentAdmin: Client<typeof AgentAdmin> },
   c: { userId: string; agentId: string; res: ServerResponse },
   next: AgentToolGrant[],
 ): Promise<boolean> {
-  if (deps.nativeDevelopment === true || !next.some((t) => isSetupOnlyTool(t.tool_id))) {
-    return true;
-  }
+  const flagged = deps.nativeDevelopment !== true && next.some((t) => isSetupOnlyTool(t.tool_id));
+  if (!flagged && totalPastLimit(next, []) === undefined) return true;
   const { userId, agentId, res } = c;
   try {
     const def = await deps.agentAdmin.getDefinition({ userId, agentId, version: 0 });
     const spec = specTools.parse(JSON.parse(new TextDecoder().decode(def.specJson)));
-    return flaggedToolsAllowed(deps, spec.tools, next, res);
+    const within = actionsWithinLimit(next, spec.tools, res);
+    return within && flaggedToolsAllowed(deps, spec.tools, next, res);
   } catch (err) {
     failDefinitionRead(res, err);
     return false;
@@ -296,7 +299,6 @@ async function putTools(
   const input = await parsePut(req, res);
   if (input === undefined) return;
   if (!(await ownAgent(deps, userId, agentId, res))) return;
-  if (!actionsWithinLimit(input.tools, res)) return;
   if (!(await putAllowed(deps, { userId, agentId, res }, input.tools))) return;
   if (!(await grantsValid(tools, userId, input.tools, res))) return;
   try {
@@ -350,7 +352,7 @@ function toPutResponse(
  * whose write is off; nothing is written), refuses a setup-only tool the agent does not hold while
  * NATIVE_DEVELOPMENT is off (422 `tool_not_available`), and then saves
  * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
- * or body, or (`too_many_actions`) a list over the agent's action limit, 503 when the tool registry or registry admin is not configured.
+ * or body, or (`too_many_actions`) a list over the agent's action limit and larger than the active one, 503 when the tool registry or registry admin is not configured.
  * @param deps - registry and tool registry clients.
  * @param userId - authenticated caller.
  * @param req - request.

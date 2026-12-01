@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, isUnauthorized, type Agent, type Api, type CreateAgentInput } from '../api';
+import {
+  ApiError,
+  isUnauthorized,
+  tooManyActionsCopy,
+  type Agent,
+  type Api,
+  type CreateAgentInput,
+} from '../api';
 import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPicker';
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
@@ -162,7 +169,7 @@ function onCreateFailed(handle: string, patch: Patch, onUnauthorized: () => void
     if (error instanceof ApiError && error.reason === 'handle_taken') {
       return patch({ submitting: false, serverTaken: handle });
     }
-    patch({ submitting: false, error: FAILED });
+    patch({ submitting: false, error: tooManyActionsCopy(error) ?? FAILED });
   };
 }
 

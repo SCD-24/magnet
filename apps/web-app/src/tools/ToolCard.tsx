@@ -1,6 +1,7 @@
 import type { ToolCatalogAction } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { tooManyActionsCopy } from '../api';
 import { SettingRow } from '../settings/SettingRow';
 import { Switch } from '../routines/Switch';
 import type { ToolItem } from './toolsApi';
@@ -37,8 +38,8 @@ function useRunner() {
     try {
       await action();
       setNotice({ text: ok, failed: false });
-    } catch {
-      setNotice({ text: fail, failed: true });
+    } catch (error) {
+      setNotice({ text: tooManyActionsCopy(error, 'defaults') ?? fail, failed: true });
     }
     setBusy(false);
   };

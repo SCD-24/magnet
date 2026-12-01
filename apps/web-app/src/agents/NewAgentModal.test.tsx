@@ -266,6 +266,9 @@ describe('NewAgentModal', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
     await act(async () => fireEvent.click(create()));
     expect(screen.getByText(/Could not create the agent/)).toBeVisible();
+    createAgent.mockRejectedValueOnce(new ApiError(400, 'validation', 'too_many_actions'));
+    await act(async () => fireEvent.click(create()));
+    expect(screen.getByText(/more than 120 tool actions/)).toBeVisible();
     createAgent.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
     await act(async () => fireEvent.click(create()));
     expect(onUnauthorized).toHaveBeenCalledTimes(1);

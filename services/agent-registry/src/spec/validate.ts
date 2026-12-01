@@ -1,3 +1,4 @@
+import { AGENT_TOOL_ACTIONS_MAX, countAgentToolActions } from '@magnet/api-contract';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import schema from './agent-definition.schema.json' with { type: 'json' };
@@ -101,6 +102,24 @@ export function parseSpec(bytes: Uint8Array): AgentSpec {
     throw new ConnectError('spec_json is not valid JSON', Code.InvalidArgument);
   }
   return validateSpec(parsed);
+}
+
+/**
+ * Refuse a change that leaves an allowlist over the actions one agent can hold and, when there are
+ * previous tools, raises their total; an over-limit agent may keep or lower its total.
+ * Deliberately not part of validateSpec/parseSpec, activate, rollback, deploy or the writers that
+ * copy the current tools unchanged: stored specs stay usable, and rollback is the escape hatch for
+ * a bad deploy.
+ * @param next - the whole resulting allowlist.
+ * @param prev - the agent's current allowlist; omitted when there is none.
+ * @throws ConnectError InvalidArgument naming the limit and the resulting total.
+ */
+export function checkActionTotal(next: AgentToolSpec[], prev?: AgentToolSpec[]): void {
+  const total = countAgentToolActions(next);
+  if (total <= AGENT_TOOL_ACTIONS_MAX) return;
+  if (prev !== undefined && total <= countAgentToolActions(prev)) return;
+  const limit = `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions`;
+  throw new ConnectError(`${limit}; this change would give it ${total}`, Code.InvalidArgument);
 }
 
 /** The sorted `tool_id@version:action` set of a spec. */

@@ -24,7 +24,7 @@ import { requireActive } from './definition-store.js';
 import { syncFirstPartyGrants } from './first-party-grants.js';
 import { claimHandle, normalizeHandle, renameHandle } from './handles.js';
 import { decodeToken, encodeToken, pageSizeOf } from './runtime-paging.js';
-import { parseSpec } from './spec/validate.js';
+import { checkActionTotal, parseSpec } from './spec/validate.js';
 
 /** Agent row as stored. */
 export interface AgentRow {
@@ -129,6 +129,7 @@ export async function createAgentTx(
 ): Promise<AgentRow> {
   const handle = normalizeHandle(input.handle);
   const spec = parseSpec(input.specJson);
+  checkActionTotal(spec.tools);
   await requireUser(client, input.userId);
   const id = newId();
   await client.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [

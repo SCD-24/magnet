@@ -16,6 +16,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { actionsWithinLimit, totalPastLimit } from './agent-tools.js';
 import { defaultDevGate } from './dev-gate-default.js';
 import { builtinTexts, setupSkillsWritten, startingPoint } from './agent-create-start.js';
 import type { StartDeps, StartingTexts } from './agent-create-start.js';
@@ -248,7 +249,26 @@ async function skillWarning(c: Ctx, spec: CreateSpec, agentId: string): Promise<
   return {};
 }
 
+/**
+ * Answer a create whose spec is over the action limit: a replay of the agent already made under
+ * the Idempotency-Key reads it back like any replay, else 400 `too_many_actions`.
+ */
+async function overLimit(c: Ctx, handle: string, spec: CreateSpec, key?: string): Promise<void> {
+  let agentId: string | undefined;
+  try {
+    if (key !== undefined) agentId = await replayTarget(c, handle, spec);
+  } catch (err) {
+    return registryFailure(c.res, err);
+  }
+  if (agentId === undefined) {
+    actionsWithinLimit(spec.tools, [], c.res);
+    return;
+  }
+  await readBack(c, agentId, HTTP_OK, await skillWarning(c, spec, agentId));
+}
+
 async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Promise<void> {
+  if (totalPastLimit(spec.tools, []) !== undefined) return overLimit(c, req.handle, spec, key);
   const specJson = new TextEncoder().encode(JSON.stringify(spec));
   try {
     const agent = await c.admin.createAgent({ userId: c.userId, handle: req.handle, specJson });
@@ -284,7 +304,8 @@ async function startedSpec(c: Ctx, req: Parsed): Promise<CreateSpec | null> {
  * written after the create, retried once, and a second failure answers 201 with
  * `warning: 'setup_skills_failed'`. A create replayed under the same Idempotency-Key writes the
  * rows again before it answers 200, with the same warning when they fail. A failed setup read
- * answers 503 `setups_unavailable`.
+ * answers 503 `setups_unavailable`. A new spec over the agent's action limit answers 400
+ * `too_many_actions` and creates nothing; a replay of an agent already made still answers 200.
  * @param deps - registry, gateway and tool registry clients, pool, flag and logger.
  * @param userId - authenticated caller (always the owner; the body cannot name one).
  * @param req - request.

@@ -1,10 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { SetAgentSetupResponseSchema } from '@magnet/guard-proto';
-import {
-  AGENT_TOOL_ACTIONS_MAX,
-  AGENT_TOOLS_MAX_ACTIONS,
-  countAgentToolActions,
-} from '@magnet/api-contract';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -17,7 +13,7 @@ import {
   requireActive,
   toDefinition,
 } from './definition-store.js';
-import { isRisky, parseSpec } from './spec/validate.js';
+import { checkActionTotal, isRisky, parseSpec } from './spec/validate.js';
 import type { AgentSetupSpec, AgentSpec } from './spec/validate.js';
 
 type SetSetupInit = MessageInitShape<typeof SetAgentSetupResponseSchema>;
@@ -52,18 +48,6 @@ function toSetupSpec(setup: SetupInput): AgentSetupSpec | undefined {
   return { key: setup.key, sub_agents: setup.subAgents, added };
 }
 
-/**
- * Refuse an allowlist holding more actions than one agent can hold.
- * @param tools - the whole resulting allowlist.
- * @throws ConnectError InvalidArgument when its action total is over AGENT_TOOL_ACTIONS_MAX.
- */
-export function checkActionTotal(tools: AgentSpec['tools']): void {
-  const total = countAgentToolActions(tools);
-  if (total <= AGENT_TOOL_ACTIONS_MAX) return;
-  const limit = `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions`;
-  throw new ConnectError(`${limit}; this change would give it ${total}`, Code.InvalidArgument);
-}
-
 /** The active spec with tools replaced and setup set (or removed when absent), re-validated. */
 function nextSpec(
   active: AgentSpec,
@@ -73,7 +57,7 @@ function nextSpec(
   const next: AgentSpec = { ...active, tools, setup };
   if (setup === undefined) delete next.setup;
   const spec = parseSpec(new TextEncoder().encode(JSON.stringify(next)));
-  checkActionTotal(spec.tools);
+  checkActionTotal(spec.tools, active.tools);
   return spec;
 }
 
@@ -107,7 +91,7 @@ export function setupKey(setup: AgentSetupSpec | undefined): string {
  * together: create one next version and deploy it with eval status not_required, leaving every
  * other spec field as it was. An unset setup removes spec.setup. The new spec is re-validated; an
  * added action that the new tools do not grant, or tools over AGENT_TOOL_ACTIONS_MAX actions in
- * total, are InvalidArgument. When the set of
+ * total that also raise the current total, are InvalidArgument. When the set of
  * tool_id@version:action and the setup are both unchanged nothing is written (changed=false); a
  * setup-only change still writes a version.
  * @param client - scoped client.

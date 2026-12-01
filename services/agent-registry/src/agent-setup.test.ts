@@ -5,7 +5,16 @@ import { spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
 import { ALLOWED_CALLERS, createAdminHandlers } from './admin.js';
 import { setAgentSetupTx } from './agent-setup.js';
-import { codeOf, ctxFor, later, unique } from './test-support.js';
+import {
+  WRITE_REACHED,
+  codeOf,
+  ctxFor,
+  grantsOf,
+  later,
+  overLimit,
+  readOnlyClient,
+  unique,
+} from './test-support.js';
 
 const MAX_TOOLS = 20;
 // Input is refused before the client is used, so no database is needed.
@@ -44,34 +53,9 @@ describe('setAgentSetupTx input', () => {
   });
 });
 
-/** Wire grants holding `total` actions, at most the per-tool maximum each. */
-const grantsOf = (total: number) =>
-  Array.from({ length: Math.ceil(total / AGENT_TOOLS_MAX_ACTIONS) }, (_, t) => ({
-    toolId: `t${t}`,
-    version: 1,
-    actions: Array.from(
-      { length: Math.min(AGENT_TOOLS_MAX_ACTIONS, total - t * AGENT_TOOLS_MAX_ACTIONS) },
-      (_, i) => `a${i}`,
-    ),
-  }));
-
-/** A client that serves only the agent and its active definition holding `total` actions. */
-function readOnlyClient(total: number): pg.PoolClient {
-  const tools = grantsOf(total).map(({ toolId, ...g }) => ({ tool_id: toolId, ...g }));
-  const spec = { name: 'a', instructions: 'x', tools };
-  const agent = { id: valid.agentId, owner_id: valid.userId, active_definition_version: 1 };
-  const definition = { agent_id: valid.agentId, version: 1, spec, risky: false, created_at: null };
-  const query = (sql: string): Promise<unknown> => {
-    if (sql.startsWith('SELECT id, owner_id')) return Promise.resolve({ rows: [agent] });
-    if (sql.startsWith('SELECT agent_id, version')) return Promise.resolve({ rows: [definition] });
-    return Promise.reject(new Error(`unexpected query: ${sql}`));
-  };
-  return { query } as unknown as pg.PoolClient;
-}
-
 describe('setAgentSetupTx action total', () => {
   const apply = (active: number, requested: number) =>
-    setAgentSetupTx(readOnlyClient(active), {
+    setAgentSetupTx(readOnlyClient(valid, active), {
       ...valid,
       setup: undefined,
       tools: grantsOf(requested),
@@ -84,10 +68,13 @@ describe('setAgentSetupTx action total', () => {
 
   it('refuses one action more and writes nothing', async () => {
     const total = AGENT_TOOL_ACTIONS_MAX + 1;
-    await expect(apply(1, total)).rejects.toMatchObject({
-      code: Code.InvalidArgument,
-      rawMessage: `an agent can hold at most ${AGENT_TOOL_ACTIONS_MAX} tool actions; this change would give it ${total}`,
-    });
+    await expect(apply(1, total)).rejects.toMatchObject(overLimit(total));
+  });
+
+  it('lets an agent over the limit save fewer actions but not more', async () => {
+    const over = AGENT_TOOL_ACTIONS_MAX + 5;
+    await expect(apply(over, over - 3)).rejects.toThrow(WRITE_REACHED);
+    await expect(apply(over, over + 1)).rejects.toMatchObject(overLimit(over + 1));
   });
 });
 

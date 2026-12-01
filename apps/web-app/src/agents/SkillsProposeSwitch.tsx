@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, isUnauthorized, type Api } from '../api';
+import { ApiError, isUnauthorized, tooManyActionsCopy, type Api } from '../api';
 import { Switch } from '../routines/Switch';
 import { isProposeOn, withPropose } from './skillsProposeTools';
 import { useLoad } from './useLoad';
@@ -51,7 +51,7 @@ function useProposeToggle({ api, agentId, onUnauthorized }: SkillsProposeSwitchP
       await save(api, agentId, next);
     } catch (error) {
       if (isUnauthorized(error)) onUnauthorized();
-      setMessage(FAILED);
+      setMessage(tooManyActionsCopy(error) ?? FAILED);
     } finally {
       load.retry();
       setSaving(false);

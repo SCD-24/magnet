@@ -91,6 +91,19 @@ describe('first-party tool switch', () => {
     expect(toggle().tagName).toBe('BUTTON');
   });
 
+  it('says the agent would have too many tool actions when the API refuses for that', async () => {
+    const { putAgentTools } = setup(false);
+    putAgentTools.mockRejectedValueOnce(
+      new ApiError(400, 'validation', 'too_many_actions', { message: 'server text' }),
+    );
+    await settle();
+    fireEvent.click(toggle());
+    await settle();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This would give the agent more than 120 tool actions. Turn off tools it does not need or remove a setup first.',
+    );
+  });
+
   it('turns ask_user on with its opt-in grant, which new agents do not get by default (#958)', async () => {
     const { putAgentTools } = setup(false, 'ask_user');
     await settle();

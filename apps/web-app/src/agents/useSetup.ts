@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, isUnauthorized, type Agent } from '../api';
+import { ApiError, isUnauthorized, tooManyActionsCopy, type Agent } from '../api';
 import type { AgentSetupState, SetupItem, SetupPreview, SetupsApi } from './setupsApi';
 import { useLoad } from './useLoad';
 
@@ -54,6 +54,8 @@ function serverMessage(body: unknown): string {
 function failureOf(error: unknown): { text: string; reload: boolean; changed: boolean } {
   if (!(error instanceof ApiError)) return { text: CHANGE_FAILED, reload: false, changed: false };
   if (error.status === HTTP_CONFLICT) return { text: SETUP_CHANGED, reload: true, changed: false };
+  const refused = tooManyActionsCopy(error);
+  if (refused) return { text: refused, reload: false, changed: false };
   if (!RELOAD_CODES.has(error.reason))
     return { text: CHANGE_FAILED, reload: false, changed: false };
   return { text: serverMessage(error.body) || CHANGE_FAILED, reload: true, changed: true };

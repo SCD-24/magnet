@@ -10,13 +10,14 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   admin,
   agents,
   body,
   createAgent,
   getAgent,
+  padDefaultTools,
   registryAgent,
 } from './agent-create-harness.js';
 import { ensureFirstAgent } from './agent-bootstrap.js';
@@ -107,6 +108,11 @@ describe('tool default routes', () => {
     base = `http://127.0.0.1:${server.port}`;
   });
   afterAll(() => server.close());
+  let undo = (): void => undefined;
+  afterEach(() => {
+    undo();
+    undo = () => undefined;
+  });
   beforeEach(() => {
     store.clear();
     db.down = false;
@@ -173,6 +179,42 @@ describe('tool default routes', () => {
       message: 'request body too large',
     });
     expect(store.size).toBe(0);
+  });
+
+  it.each([
+    ['ask_user', true, 119, HTTP_OK],
+    ['ask_user', true, 120, HTTP_BAD_REQUEST],
+    [COMPUTER, false, 130, HTTP_OK],
+    [COMPUTER, true, 130, HTTP_OK],
+    ['ask_user', true, 130, HTTP_BAD_REQUEST],
+  ])('PUT %s=%s with %i starting actions answers %i', async (id, include, held, want) => {
+    undo = padDefaultTools(held);
+    const res = await put(id, include);
+    expect(res.status).toBe(want);
+    expect(store.get(id)).toBe(want === HTTP_OK ? include : undefined);
+    if (want === HTTP_OK) return;
+    const limit = 'new agents can start with at most 120 tool actions';
+    expect(await res.json()).toEqual({
+      code: 'too_many_actions',
+      message: `${limit}; this change would give them ${held + 1}`,
+    });
+  });
+
+  it.each([
+    [120, HTTP_OK, 1],
+    [121, HTTP_BAD_REQUEST, 0],
+  ])('bootstrap with %i starting actions answers %i', async (held, want, creates) => {
+    undo = padDefaultTools(held);
+    vi.mocked(agents.listAgents).mockResolvedValue({ agents: [] } as never);
+    const res = await fetch(`${base}/v1/agents:bootstrap`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer good-a' },
+    });
+    expect(res.status).toBe(want);
+    expect(await res.json()).toMatchObject(
+      creates === 1 ? { status: 'created' } : { code: 'too_many_actions' },
+    );
+    expect(createAgent).toHaveBeenCalledTimes(creates);
   });
 
   it('POST /v1/agents starts the agent with only the included tools', async () => {

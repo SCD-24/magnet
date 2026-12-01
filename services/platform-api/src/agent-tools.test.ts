@@ -7,6 +7,7 @@ import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { grant, grantsOf, tool, tools } from './agent-tools-harness.js';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -18,18 +19,6 @@ const TOOL = ulid();
 const PRIVATE_TOOL = ulid();
 const TOO_MANY_ACTIONS = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, (_, i) => `a${i}`);
 
-interface FakeTool {
-  owner: string | null;
-  kind: string;
-  status: string;
-  lintStatus: string;
-  name: string;
-  description: string;
-  riskClasses: Record<string, string>;
-}
-
-/** Tools by `${id}@${version}`; a null owner is the shared catalogue. */
-const tools = new Map<string, FakeTool>();
 const specs = new Map<string, unknown>();
 const owners = new Map<string, string>([
   [AGENT_A, USER_A],
@@ -102,39 +91,11 @@ async function call(
 }
 
 const path = (id = AGENT_A): string => `/v1/agents/${id}/tools`;
-const grant = (toolId = TOOL, version = 2, actions = ['read']) => ({
-  tool_id: toolId,
-  version,
-  actions,
-});
 const put = (tl: unknown[], extra: Record<string, unknown> = {}) => ({
   tools: tl,
   expected_version: 3,
   ...extra,
 });
-
-function tool(over: Partial<FakeTool> = {}): FakeTool {
-  return {
-    owner: null,
-    kind: 'http',
-    status: 'approved',
-    lintStatus: 'passed',
-    name: 'Mailer',
-    description: 'Send email',
-    riskClasses: { read: 'low', send: 'high' },
-    ...over,
-  };
-}
-
-/** Grants of `n` actions in all, at most 30 to a tool, each tool registered. */
-function grantsOf(n: number) {
-  return Array.from({ length: Math.ceil(n / 30) }, (_, i) => {
-    const actions = Array.from({ length: Math.min(30, n - i * 30) }, (_, j) => `a${j}`);
-    const riskClasses = Object.fromEntries(actions.map((a) => [a, 'low']));
-    tools.set(`T${i}@1`, tool({ riskClasses }));
-    return grant(`T${i}`, 1, actions);
-  });
-}
 
 beforeAll(async () => {
   server = await start(true);
@@ -210,7 +171,7 @@ describe('GET /v1/agents/{id}/tools', () => {
   });
 
   it('answers 503 when the tool registry is down', async () => {
-    specs.set(AGENT_A, { tools: [grant()] });
+    specs.set(AGENT_A, { tools: [grant(TOOL)] });
     getTool.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
     expect((await call('GET', path()))[0]).toBe(503);
   });
@@ -223,7 +184,7 @@ describe('GET /v1/agents/{id}/tools', () => {
 
 describe('PUT /v1/agents/{id}/tools', () => {
   it('saves the allowlist through SetAgentTools', async () => {
-    const [status, body] = await call('PUT', path(), put([grant()], { acknowledge: true }));
+    const [status, body] = await call('PUT', path(), put([grant(TOOL)], { acknowledge: true }));
     expect(status).toBe(200);
     expect(body).toEqual({
       agent: { id: AGENT_A, handle: 'ada', status: 'active', version: 4 },
@@ -269,19 +230,44 @@ describe('PUT /v1/agents/{id}/tools', () => {
     ['a code tool', { kind: 'code' }, 'tool_kind_unsupported'],
   ])('answers 422 for %s', async (_n, over, code) => {
     tools.set(`${TOOL}@2`, tool(over));
-    const [status, body] = await call('PUT', path(), put([grant()]));
+    const [status, body] = await call('PUT', path(), put([grant(TOOL)]));
     expect([status, body.code]).toEqual([422, code]);
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 
+  const overLimit = (n: number): string =>
+    `an agent can hold at most 120 tool actions; this change would give it ${n}`;
+
   it.each([
-    [120, 200, undefined],
-    [121, 400, 'an agent can hold at most 120 tool actions; this change would give it 121'],
-  ])('answers a save of %i tool actions with %i', async (n, want, message) => {
+    [0, 120, 200, undefined],
+    [0, 121, 400, overLimit(121)],
+    [130, 125, 200, undefined],
+    [130, 130, 200, undefined],
+    [130, 131, 400, overLimit(131)],
+  ])('holding %i actions, answers a save of %i with %i', async (held, n, want, message) => {
+    specs.set(AGENT_A, { tools: held === 0 ? [] : grantsOf(held) });
     const [status, body] = await call('PUT', path(), put(grantsOf(n)));
     expect([status, body.message]).toEqual([want, message]);
     expect(setAgentTools).toHaveBeenCalledTimes(want === 200 ? 1 : 0);
   });
+
+  it('reads no definition for a save within the limit', async () => {
+    expect((await call('PUT', path(), put(grantsOf(120))))[0]).toBe(200);
+    expect(getDefinition).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [Code.Unavailable, 503, 'registry_unavailable'],
+    [Code.NotFound, 404, 'not_found'],
+  ])(
+    'writes nothing when the definition read of an over-limit save fails (%s)',
+    async (rpc, want, code) => {
+      getDefinition.mockRejectedValueOnce(new ConnectError('x', rpc));
+      const [status, body] = await call('PUT', path(), put(grantsOf(121)));
+      expect([status, body.code]).toEqual([want, code]);
+      expect(setAgentTools).not.toHaveBeenCalled();
+    },
+  );
 
   it('grants an mcp tool and passes its actions to the registry unchanged', async () => {
     const riskClasses = { read: 'read', write: 'write-irreversible' };
@@ -349,7 +335,7 @@ describe('PUT /v1/agents/{id}/tools', () => {
   });
 
   it("answers 404 for another user's agent before checking tools", async () => {
-    const [status, body] = await call('PUT', path(AGENT_B), put([grant()]));
+    const [status, body] = await call('PUT', path(AGENT_B), put([grant(TOOL)]));
     expect([status, body.code]).toEqual([404, 'not_found']);
     expect(getTool).not.toHaveBeenCalled();
     expect(setAgentTools).not.toHaveBeenCalled();
@@ -362,7 +348,7 @@ describe('PUT /v1/agents/{id}/tools', () => {
     ['unknown key', put([], { extra: 1 })],
     ['empty actions', put([grant(TOOL, 2, [])])],
     ['version 0', put([grant(TOOL, 0)])],
-    ['duplicate tool_id', put([grant(), grant()])],
+    ['duplicate tool_id', put([grant(TOOL), grant(TOOL)])],
     ['too many tools', put(Array.from({ length: 21 }, () => grant(ulid())))],
     ['too many actions', put([grant(TOOL, 2, TOO_MANY_ACTIONS)])],
   ])('answers 400 invalid_body for %s', async (_n, body) => {
@@ -377,14 +363,14 @@ describe('PUT /v1/agents/{id}/tools', () => {
 
   it('answers 409 version_conflict with the current agent', async () => {
     setAgentTools.mockRejectedValue(new ConnectError('stale', Code.Aborted));
-    const [status, body] = await call('PUT', path(), put([grant()]));
+    const [status, body] = await call('PUT', path(), put([grant(TOOL)]));
     expect([status, body.code]).toEqual([409, 'version_conflict']);
     expect(body.agent).toMatchObject({ id: AGENT_A });
   });
 
   it('answers 404 when the registry no longer finds the agent', async () => {
     setAgentTools.mockRejectedValue(new ConnectError('nf', Code.NotFound));
-    expect((await call('PUT', path(), put([grant()])))[0]).toBe(404);
+    expect((await call('PUT', path(), put([grant(TOOL)])))[0]).toBe(404);
   });
 
   it('answers 503 tool_admin_unavailable without a tool registry', async () => {
@@ -394,7 +380,7 @@ describe('PUT /v1/agents/{id}/tools', () => {
 
   it('answers 503 when the tool registry is down', async () => {
     getTool.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
-    expect((await call('PUT', path(), put([grant()])))[0]).toBe(503);
+    expect((await call('PUT', path(), put([grant(TOOL)])))[0]).toBe(503);
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 });

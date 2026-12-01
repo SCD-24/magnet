@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { isUnauthorized, type Agent } from '../api';
+import { isUnauthorized, tooManyActionsCopy, type Agent } from '../api';
 import { formatHandle } from '../chat/handle';
 import type { ConnectionsApi } from '../connections/connectionsApi';
 import { Switch } from '../routines/Switch';
@@ -36,12 +36,14 @@ function accessText(row: ConnectionRow): string {
   return row.write ? 'Can read and change data' : 'Read only';
 }
 
+/** Saves one grant; a failed save resolves with its error (an expired session is reported). */
 async function grant(props: AgentConnectionsSectionProps, row: ConnectionRow, write: boolean) {
   try {
-    return await props.api.grantAgentConnection(props.agent.id, row.connection.id, { write });
+    const id = row.connection.id;
+    return { result: await props.api.grantAgentConnection(props.agent.id, id, { write }) };
   } catch (error) {
     if (isUnauthorized(error)) props.onUnauthorized();
-    return null;
+    return { error };
   }
 }
 
@@ -63,13 +65,13 @@ function useAgentConnections(props: AgentConnectionsSectionProps) {
   const change = async (row: ConnectionRow, write: boolean): Promise<void> => {
     if (saving.current) return;
     saving.current = true;
-    const result = await grant(props, row, write);
+    const { result, error } = await grant(props, row, write);
     const own = { [row.connection.id]: { granted: true, write: result?.write ?? write } };
     if (result) {
       const replaced = replacedAccess(result.replaced_connection_ids);
       setSaved((all) => ({ ...all, ...replaced, ...own }));
     }
-    setNotice(result ? savedNotice(row, result.write) : failedNotice(row));
+    setNotice(result ? savedNotice(row, result.write) : failedNotice(row, error));
     saving.current = false;
   };
   return { load, rows: load.data ? applied(load.data, saved) : null, notice, change };
@@ -80,8 +82,9 @@ function savedNotice(row: ConnectionRow, write: boolean): Notice {
   return { text: `${row.connection.name} is set to ${state}.`, failed: false };
 }
 
-function failedNotice(row: ConnectionRow): Notice {
-  return { text: `Could not change ${row.connection.name}. Try again.`, failed: true };
+function failedNotice(row: ConnectionRow, error: unknown): Notice {
+  const failed = `Could not change ${row.connection.name}. Try again.`;
+  return { text: tooManyActionsCopy(error) ?? failed, failed: true };
 }
 
 type State = ReturnType<typeof useAgentConnections>;

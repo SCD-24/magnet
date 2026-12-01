@@ -1,4 +1,4 @@
-import { ApiError, createApi, describeApiError, isUnauthorized } from './api';
+import { ApiError, createApi, describeApiError, isUnauthorized, tooManyActionsCopy } from './api';
 import { resetSkewState, setSkew } from './version/skewState';
 
 const fetchMock = jest.fn();
@@ -297,5 +297,21 @@ describe('api', () => {
     expect(isUnauthorized(new Error('unauthorized'))).toBe(false);
     expect(isUnauthorized({ code: 'unauthorized' })).toBe(false);
     expect(isUnauthorized(undefined)).toBe(false);
+  });
+});
+
+describe('tooManyActionsCopy', () => {
+  const refused = new ApiError(400, 'validation', 'too_many_actions');
+
+  it('words the refusal for an agent or for the new-agent defaults', () => {
+    expect(tooManyActionsCopy(refused)).toMatch(/^This would give the agent more than 120 /);
+    expect(tooManyActionsCopy(refused, 'defaults')).toBe(
+      'New agents can start with at most 120 tool actions. Turn another tool off first.',
+    );
+  });
+
+  it('is undefined for every other error', () => {
+    expect(tooManyActionsCopy(new ApiError(400, 'validation', 'other'))).toBeUndefined();
+    expect(tooManyActionsCopy(new Error('too_many_actions'))).toBeUndefined();
   });
 });

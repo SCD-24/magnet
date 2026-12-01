@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
-import { ApiError } from '../api';
+import { ApiError, errorOf } from '../api';
 import { makeApi } from '../test/appApi-harness';
 import { makeAuth } from '../test/appHarness';
 import { ToolsPage } from './ToolsPage';
@@ -105,6 +105,28 @@ describe('ToolsPage', () => {
     fireEvent.click(toggle);
     expect(await within(card).findByRole('alert')).toHaveTextContent(/Could not save/);
     expect(toggle).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('explains a toggle refused for too many actions, without the server text', async () => {
+    const { api, card, toggle } = await renderPage();
+    api.setIncluded.mockRejectedValue(
+      errorOf(400, { code: 'too_many_actions', error: 'server text' }),
+    );
+    fireEvent.click(toggle);
+    const alert = await within(card).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'New agents can start with at most 120 tool actions. Turn another tool off first.',
+    );
+    expect(alert).not.toHaveTextContent('server text');
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('keeps the save text for other refusals', async () => {
+    const { api, card, toggle } = await renderPage();
+    api.setIncluded.mockRejectedValue(errorOf(400, { code: 'validation', error: 'server text' }));
+    fireEvent.click(toggle);
+    expect(await within(card).findByRole('alert')).toHaveTextContent(/Could not save/);
+    expect(within(card).queryByText(/server text/)).toBeNull();
   });
 
   it('resets to the default and returns focus to the switch', async () => {

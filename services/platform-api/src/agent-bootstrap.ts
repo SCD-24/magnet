@@ -8,11 +8,13 @@ import {
 import { withUserContext } from '@magnet/db';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
+import type { AgentToolGrant } from '@magnet/api-contract';
 import { sendError, sendJson } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { PROVIDERS } from './agent-model.js';
+import { actionsWithinLimit, totalPastLimit } from './agent-tools.js';
 import { readTemplate } from './agent-templates-store.js';
 import type { ModelPick } from './agent-create.js';
 import { clientToolGrants } from './tool-defaults.js';
@@ -43,6 +45,16 @@ export interface BootstrapOutcome {
   status: BootstrapStatus;
   /** The new agent's id when `status` is `created`, else null. */
   agentId: string | null;
+  /** The starting tools, when the bootstrap `failed` because they are over the action limit. */
+  overLimit?: AgentToolGrant[];
+}
+
+/** The first agent's starting tools are over the action limit, so nothing was created. */
+class StartingToolsOverLimit extends Error {
+  override readonly name = 'StartingToolsOverLimit';
+  constructor(readonly tools: AgentToolGrant[]) {
+    super('starting tools are over the action limit');
+  }
 }
 
 /** Retry path of the first-agent bootstrap (the web app's Try again). */
@@ -111,6 +123,7 @@ async function catalogueDefault(deps: BootstrapDeps, userId: string): Promise<Mo
  * the built-in title and default instructions), catalogue model, the user's tool defaults. The
  * template and tool defaults are read on `client`, the locked transaction's connection, so the
  * bootstrap never holds one pool connection while waiting for a second.
+ * @throws StartingToolsOverLimit when the tool defaults are over the action limit.
  */
 async function assistantSpecJson(
   deps: BootstrapDeps,
@@ -119,6 +132,8 @@ async function assistantSpecJson(
 ): Promise<Uint8Array> {
   const model = await catalogueDefault(deps, user.userId);
   const template = await readTemplate(client, ASSISTANT_TEMPLATE);
+  const tools = await clientToolGrants(client);
+  if (totalPastLimit(tools, []) !== undefined) throw new StartingToolsOverLimit(tools);
   const spec = {
     ...buildDefaultAgentSpec({
       name: template?.title ?? FIRST_AGENT_TITLE,
@@ -126,7 +141,7 @@ async function assistantSpecJson(
       description: template?.description,
       ...(model === null ? {} : { model }),
     }),
-    tools: await clientToolGrants(client),
+    tools,
   };
   return new TextEncoder().encode(JSON.stringify(spec));
 }
@@ -230,14 +245,16 @@ export async function ensureFirstAgent(
       { event: 'agent_bootstrap.failed', ...errorFields(err) },
       'first-agent bootstrap failed',
     );
-    return { status: 'failed', agentId: null };
+    const over = err instanceof StartingToolsOverLimit ? { overLimit: err.tools } : {};
+    return { status: 'failed', agentId: null, ...over };
   }
 }
 
 /**
  * Answer POST /v1/agents:bootstrap: run the first-agent bootstrap again (the web app's Try
  * again). Idempotent and marker-respecting: `{status, agentId}` with status `created` or `done`;
- * 503 when the registry admin client is absent, 502 when the bootstrap failed.
+ * 503 when the registry admin client is absent, 400 `too_many_actions` when the starting tools
+ * are over the action limit, 502 when the bootstrap failed otherwise.
  * @param deps - pool and registry/gateway clients.
  * @param user - the authenticated caller.
  * @param res - response.
@@ -250,6 +267,10 @@ export async function handleBootstrap(
   const out = await ensureFirstAgent(deps, user);
   if (out.status === 'unavailable') {
     return sendError(res, HTTP_UNAVAILABLE, 'agent_admin_unavailable', 'agent admin unavailable');
+  }
+  if (out.overLimit !== undefined) {
+    actionsWithinLimit(out.overLimit, [], res);
+    return;
   }
   if (out.status === 'failed') {
     return sendError(res, HTTP_BAD_GATEWAY, 'bootstrap_failed', 'could not set up your assistant');
