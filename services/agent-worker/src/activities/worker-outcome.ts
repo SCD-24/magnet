@@ -31,6 +31,8 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'no user is present to answer, so you cannot ask a question in this task; do not retry: make the safest choice yourself and say which one in your reply, or report what is blocked',
   unattended_destination_not_allowed:
     'no user is present and this host was never allowed; do not retry, report the host; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
+  unattended_login_read:
+    'no user is present, so the signed-in browser profile cannot be used in this task; do not retry with use_login: read the page without it, or report what needs a login',
   skill_proposal_needs_attended_task:
     'skills can only be proposed in a task the user gave you directly; continue without it',
   desktop_held_by_other_sub_agent:
