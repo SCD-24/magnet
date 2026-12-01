@@ -10,7 +10,12 @@ import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
-import { cancelledAfterWrapUpLine, wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
+import {
+  cancelledAfterWrapUpLine,
+  SELECT_REPLY_AFTER_WRAP_UP,
+  wasAskedToWrapUp,
+  wrappedUpLine,
+} from './wrap-up-flag.js';
 import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { clipped } from './agent-reply-return.js';
@@ -46,17 +51,6 @@ const SELECT_REPLY = `SELECT payload FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'
     AND payload->>'via' IS NULL
   ORDER BY id DESC LIMIT 1`;
-
-// The child's last reply when it was written at or after the wrap-up request, so an ordinary reply
-// from before the request is never passed off as the answer to it. Same filters as SELECT_REPLY. One
-// statement, so occurred_at (the worker's now()) and wrap_up_requested_at (now() of requestWrapUp)
-// are compared by the database, never by this process's clock. Read-only.
-const SELECT_AFTER_WRAP_UP = `SELECT e.payload FROM event_log.event e
-  JOIN runtime.task t ON t.id = e.task_id AND e.user_id = t.user_id
-  WHERE e.task_id = $1 AND e.type = '${EVENT_TYPES.agentReply}' AND e.trust = 'untrusted'
-    AND e.payload->>'via' IS NULL
-    AND t.wrap_up_requested_at IS NOT NULL AND e.occurred_at >= t.wrap_up_requested_at
-  ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`;
 
 const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderThreadId' AS sender_thread_id
   FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
@@ -248,7 +242,7 @@ async function handoverResult(
   handle: string,
 ): Promise<CollectDelegationResultResult | undefined> {
   try {
-    const reply = await loadReply(deps.pool, input, SELECT_AFTER_WRAP_UP);
+    const reply = await loadReply(deps.pool, input, SELECT_REPLY_AFTER_WRAP_UP);
     const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
     if (reply === undefined || delegation === undefined) return undefined;
     const framedReply = frameAgentMessage({

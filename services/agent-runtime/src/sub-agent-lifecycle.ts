@@ -13,7 +13,12 @@ import { progressOf } from './delegation-progress.js';
 import { replySchema } from './room-reply-subscriber.js';
 import { workspaceNote } from './sub-agent-workspace.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
-import { wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
+import {
+  cancelledAfterWrapUpLine,
+  SELECT_REPLY_AFTER_WRAP_UP,
+  wasAskedToWrapUp,
+  wrappedUpLine,
+} from './wrap-up-flag.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 
 /** Dependencies of the sub-agent lifecycle activities. */
@@ -191,9 +196,13 @@ async function finishOne(deps: SubAgentLifecycleDeps, input: CollectSubAgentResu
   return (await finishWorkspaces(deps, input.userId, rows)).get(input.subAgentId);
 }
 
-async function loadReply(deps: SubAgentLifecycleDeps, input: CollectSubAgentResultInput) {
+async function loadReply(
+  deps: SubAgentLifecycleDeps,
+  input: CollectSubAgentResultInput,
+  sql = SELECT_REPLY,
+) {
   const payload = await withUserContext(deps.pool, input.userId, async (c) => {
-    const res = await c.query<{ payload: unknown }>(SELECT_REPLY, [input.childTaskId]);
+    const res = await c.query<{ payload: unknown }>(sql, [input.childTaskId]);
     return res.rows[0]?.payload;
   });
   const parsed = replySchema.safeParse(payload);
@@ -222,6 +231,50 @@ async function completedText(
 }
 
 /**
+ * The reply of a sub-agent that was asked to wrap up and was cancelled anyway, framed like a
+ * completed one under a fixed platform line; still an error, so the lead never counts it as a
+ * finished task. Reads only. Undefined, so the fixed timeout text stands, when it was not asked,
+ * wrote no reply after the request, or any read fails (#884).
+ */
+async function handoverText(
+  deps: SubAgentLifecycleDeps,
+  input: CollectSubAgentResultInput,
+  note: string,
+): Promise<
+  { content: string; reply: Pick<CollectSubAgentResultResult, 'taint' | 'origin'> } | undefined
+> {
+  try {
+    if (!(await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId))) return undefined;
+    const reply = await loadReply(deps, input, SELECT_REPLY_AFTER_WRAP_UP);
+    if (reply === undefined) return undefined;
+    const text = `${clipped(reply.text)}${note === '' ? '' : `\n\n${note.trim()}`}`;
+    const framed = frameAgentMessage({
+      ...{ senderAgentId: input.parentAgentId, senderHandle: input.name, hop: 0 },
+      ...{ text, kind: 'delegation_result' },
+    });
+    return { content: `${cancelledAfterWrapUpLine(input.name, 'sub-agent')}\n${framed}`, reply };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The timed-out result: the sub-agent's reply after the wrap-up request when it wrote one, else the fixed text. */
+async function timedOutResult(
+  deps: SubAgentLifecycleDeps,
+  input: CollectSubAgentResultInput,
+  note: string,
+): Promise<CollectSubAgentResultResult> {
+  const handover = await handoverText(deps, input, note);
+  if (handover !== undefined) {
+    const { content, reply } = handover;
+    return { content, isError: true, taint: reply.taint ?? [], ...originField(reply.origin) };
+  }
+  const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
+  const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
+  return { content: `${TIMED_OUT_TEXT(input.name, asked)}${progress}${note}`, isError: true };
+}
+
+/**
  * Build the collectSubAgentResult activity: record the child's outcome on its sub_agent row
  * (releasing any desktop hold), and return its final answer framed as untrusted data carrying
  * the reply's taint. A child that did not complete returns a fixed error text (a failed one may add
@@ -237,11 +290,7 @@ export function collectSubAgentResult(
     const unrecorded = await endOne(deps, { ...input, outcome });
     const ws = await finishOne(deps, input);
     const note = ws === undefined ? '' : ` ${workspaceNote(ws)}`;
-    if (outcome === 'timed_out') {
-      const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
-      const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
-      return { content: `${TIMED_OUT_TEXT(input.name, asked)}${progress}${note}`, isError: true };
-    }
+    if (outcome === 'timed_out') return timedOutResult(deps, input, note);
     if (reply === undefined) {
       // A child that completed without a reply has no task.failed to read.
       const detail =

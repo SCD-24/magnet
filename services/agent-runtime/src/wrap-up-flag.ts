@@ -1,4 +1,5 @@
 import { withUserContext } from '@magnet/db';
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { plainName } from './delegation-progress.js';
 
@@ -43,14 +44,29 @@ export function wrappedUpLine(name: string, kind: 'delegate' | 'sub-agent' = 'de
 }
 
 /**
- * The platform's own line before the last reply of a delegate that was asked to wrap up and was
- * cancelled before it finished. It claims no more than that: the reply may be a handover or an
- * ordinary answer. Fixed text plus the handle, kept to plain characters; no child text.
- * @param handle - the delegate's handle.
+ * The child's last reply when it was written at or after the wrap-up request, so an ordinary reply
+ * from before the request is never passed off as the answer to it. Same filters as the completed
+ * path's read. One statement, so occurred_at (the worker's now()) and wrap_up_requested_at (now() of
+ * requestWrapUp) are compared by the database, never by this process's clock. Read-only.
  */
-export function cancelledAfterWrapUpLine(handle: string): string {
-  return (
-    `Platform note: @${plainName(handle)} was asked to wrap up and was cancelled before it ` +
-    'finished; its last reply follows.'
-  );
+export const SELECT_REPLY_AFTER_WRAP_UP = `SELECT e.payload FROM event_log.event e
+  JOIN runtime.task t ON t.id = e.task_id AND e.user_id = t.user_id
+  WHERE e.task_id = $1 AND e.type = '${EVENT_TYPES.agentReply}' AND e.trust = 'untrusted'
+    AND e.payload->>'via' IS NULL
+    AND t.wrap_up_requested_at IS NOT NULL AND e.occurred_at >= t.wrap_up_requested_at
+  ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`;
+
+/**
+ * The platform's own line before the last reply of a child that was asked to wrap up and was
+ * cancelled before it finished. It claims no more than that: the reply may be a handover or an
+ * ordinary answer. Fixed text plus the name, kept to plain characters; no child text.
+ * @param name - the delegate's handle or the sub-agent's name.
+ * @param kind - `delegate` (default) or `sub-agent`.
+ */
+export function cancelledAfterWrapUpLine(
+  name: string,
+  kind: 'delegate' | 'sub-agent' = 'delegate',
+): string {
+  const who = kind === 'delegate' ? `@${plainName(name)}` : `sub-agent ${plainName(name)}`;
+  return `Platform note: ${who} was asked to wrap up and was cancelled before it finished; its last reply follows.`;
 }
