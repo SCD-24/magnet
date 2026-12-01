@@ -395,6 +395,78 @@ async fn an_expired_token_is_refused_as_decision_expired_unless_it_replays_an_ex
     assert!(!String::from_utf8(again.result).unwrap().contains(&token));
 }
 
+/// #804 G3: a token minted for one action of a tool is refused for another action of the SAME
+/// tool when the arguments are valid for both, so the call reaches the token check. Nothing is
+/// woken, claimed or audited. The pairs: `files@1:read` -> `files@1:delete` (a read grant's token
+/// used for a delete; the same `{path}` is valid for both) and `computer@1:screenshot` ->
+/// `computer@1:ui_tree` (no arguments).
+#[tokio::test]
+async fn a_token_for_one_action_of_a_tool_is_refused_for_another_action_of_it() {
+    let env = serve_actions(Some(token_keys())).await;
+    let mut worker = env.worker();
+
+    let read = file_call(USER, AGENT);
+    for other in ["files@1:delete"] {
+        let mut r = file_of(&Call {
+            tool_ref: other.into(),
+            ..read.clone()
+        });
+        r.execution_token = read.token();
+        let err = worker.execute_file_action(r).await.unwrap_err();
+        assert_eq!(
+            (err.code(), err.message()),
+            (Code::FailedPrecondition, "token_mismatch"),
+            "{other}"
+        );
+    }
+
+    let screenshot = Call {
+        tool_ref: "computer@1:screenshot".into(),
+        arguments: json!({}),
+        ..Call::click()
+    };
+    let mut r = exec_of(&Call {
+        tool_ref: "computer@1:ui_tree".into(),
+        ..screenshot.clone()
+    });
+    r.execution_token = screenshot.token();
+    let err = worker.execute_computer_action(r).await.unwrap_err();
+    assert_eq!(
+        (err.code(), err.message()),
+        (Code::FailedPrecondition, "token_mismatch")
+    );
+    untouched(&env);
+
+    // The genuine screenshot still passes: the refusals consumed nothing.
+    let done = worker
+        .execute_computer_action(exec_of(&screenshot))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!done.already_executed);
+    assert_eq!(env.fixture.desktops.inputs().len(), 1);
+}
+
+/// #804 G3: the same read token presented for `files@1:write` with the read's arguments is
+/// refused before the token is even weighed: a write needs `content`, which the read's arguments
+/// lack. So the escalation to a write stops at the request's shape, with nothing claimed.
+#[tokio::test]
+async fn a_read_token_cannot_carry_a_write_even_with_the_reads_arguments() {
+    let env = serve_actions(Some(token_keys())).await;
+    let read = file_call(USER, AGENT);
+    let mut r = file_of(&Call {
+        tool_ref: "files@1:write".into(),
+        ..read.clone()
+    });
+    r.execution_token = read.token();
+    let err = env.worker().execute_file_action(r).await.unwrap_err();
+    assert_eq!(
+        (err.code(), err.message()),
+        (Code::InvalidArgument, "unsupported_action")
+    );
+    untouched(&env);
+}
+
 #[tokio::test]
 async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
     let env = serve_actions(Some(token_keys())).await;

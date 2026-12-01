@@ -218,6 +218,57 @@ fn a_grant_with_actions_blocks_another_action_of_the_same_tool() {
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }
 
+/// #804 G4: an action list is matched literally and case-sensitively. A wildcard, an empty entry,
+/// another case or padding in the list covers no real action, so a list can only fail closed.
+#[test]
+fn an_action_list_is_matched_literally_so_wildcards_cases_and_blanks_cover_nothing() {
+    for listed in [
+        "*",
+        "",
+        "Send",
+        "SEND",
+        "send ",
+        " send",
+        "se*",
+        "send|read",
+    ] {
+        let mut c = Case::new(); // proposes mail@1:send
+        c.grant = Some(grant_with_actions(Some(&[listed])));
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{listed:?}");
+        assert_eq!(d.reason, "action_not_granted", "{listed:?}");
+    }
+    // The exact entry, alone or among others, is what covers it.
+    for listed in [&["send"][..], &["*", "", "send"][..]] {
+        let mut c = Case::new();
+        c.grant = Some(grant_with_actions(Some(listed)));
+        assert_eq!(
+            c.eval(JudgeResult::Allow).outcome,
+            Outcome::Allow,
+            "{listed:?}"
+        );
+    }
+    // An empty list covers nothing either.
+    let mut c = Case::new();
+    c.grant = Some(grant_with_actions(Some(&[])));
+    assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
+}
+
+/// #804 G4: a tool ref without an action has the empty action, which no list covers, not even a
+/// list holding an empty entry.
+#[test]
+fn a_tool_ref_without_an_action_is_not_covered_even_by_an_empty_entry() {
+    let g = grant_with_actions(Some(&["", "read"]));
+    assert!(!g.covers_action(""));
+    assert!(g.covers_action("read"));
+    assert!(!g.covers_action("READ"));
+    assert!(!g.covers_action("*"));
+    let wildcard = grant_with_actions(Some(&["*"]));
+    for action in ["read", "write", "delete", "format"] {
+        assert!(!wildcard.covers_action(action), "{action}");
+    }
+}
+
 /// #804 L1 regression: a call the grant blocks is blocked before any always-ask, so no approval
 /// card opens for it, and an approval changes nothing.
 #[test]

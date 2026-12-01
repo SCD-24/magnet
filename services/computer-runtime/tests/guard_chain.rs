@@ -14,6 +14,7 @@ use chain::*;
 use computer_runtime::clock::Clock;
 use computer_runtime::execute::{ActionStore, Claim};
 use guard_common::Seed;
+use guard_proto::computer::v1::ExecuteFileActionRequest;
 use guard_proto::guard::v1::{GrantMode, Outcome};
 use tonic::Code;
 
@@ -168,6 +169,73 @@ async fn tokens_bind_user_agent_task_request_and_arguments() {
     c.cleanup().await;
     stranger.cleanup().await;
     sibling.cleanup().await;
+}
+
+/// #804 G3: a token the real guard minted for one action of a tool does not carry another action
+/// of the same tool through the runtime: `computer@1:screenshot` -> `computer@1:ui_tree` (same,
+/// empty arguments) and `files@1:read` -> `files@1:delete` (same `{path}`). Both are refused as
+/// `token_mismatch` and nothing runs; the genuine call still works afterwards.
+#[tokio::test]
+async fn a_token_binds_the_action_not_just_the_tool() {
+    let Some(c) = chain(GrantMode::Allow, 60).await else {
+        return;
+    };
+    c.guard
+        .principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("files".into(), GrantMode::Allow));
+
+    // Computer: allowed screenshot, presented as ui_tree.
+    let mut shot = c.click();
+    shot.tool_ref = "computer@1:screenshot".into();
+    shot.arguments = b"{}".to_vec();
+    let allow = c.allowed(&shot).await;
+    let mut as_tree = shot.clone();
+    as_tree.tool_ref = "computer@1:ui_tree".into();
+    let err = c.execute(&allow, &as_tree).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(err.message(), "token_mismatch");
+
+    // Files: allowed read, presented as delete.
+    let mut read = c.click();
+    read.tool_ref = "files@1:read".into();
+    read.arguments = br#"{"path":"notes.md"}"#.to_vec();
+    read.destination = "internal:files".into();
+    read.credential_handle = String::new();
+    let allow_read = c.allowed(&read).await;
+    let mut as_delete = read.clone();
+    as_delete.tool_ref = "files@1:delete".into();
+    let forged = exec_request(&c.seed, &allow_read, &as_delete);
+    let err = c
+        .worker()
+        .execute_file_action(ExecuteFileActionRequest {
+            decision_id: forged.decision_id,
+            request_id: forged.request_id,
+            task_id: forged.task_id,
+            user_id: forged.user_id,
+            agent_id: forged.agent_id,
+            tool_ref: forged.tool_ref,
+            arguments: forged.arguments,
+            destination: forged.destination,
+            credential_handle: forged.credential_handle,
+            execution_token: forged.execution_token,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(err.message(), "token_mismatch");
+    assert_eq!(
+        c.desktops.inputs().len(),
+        0,
+        "nothing ran for a forged call"
+    );
+
+    // The genuine computer call is not consumed by the refusal.
+    c.execute(&allow, &shot).await.unwrap();
+    assert_eq!(c.desktops.inputs().len(), 1);
+    c.cleanup().await;
 }
 
 #[tokio::test]

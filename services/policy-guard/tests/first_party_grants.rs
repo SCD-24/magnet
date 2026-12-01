@@ -10,6 +10,7 @@ use std::sync::Arc;
 use common::{connect, set_control_lock, DbPrincipals, Harness, Seed};
 use guard_proto::guard::v1::{ActionRequest, Outcome};
 use policy_guard::api::propose_action;
+use policy_guard::clients::ClientError;
 use policy_guard::store::Store;
 
 const FETCH_URL: &str = "https://docs.example.org/page";
@@ -138,6 +139,113 @@ async fn files_granted_only_read_refuses_write_with_action_not_granted() {
         assert_eq!(out.outcome(), Outcome::Block, "{tool_ref}");
         assert_eq!(out.reason, "action_not_granted", "{tool_ref}");
     }
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// #804 G4: a first-party tool the agent holds, called with an action nothing lists, is blocked
+/// and dispatches nothing. Which reason wins depends on who knows the action: a registry that
+/// answers for the tool (the catalogue is per tool) leaves it to the grant gate
+/// (`action_not_granted`); a registry that does not know the ref answers first (`tool_unknown`,
+/// the dependency stage runs before the grant gate). Another case of a granted action and a
+/// wildcard are unknown actions too.
+#[tokio::test]
+async fn files_called_with_an_unknown_action_is_blocked_and_dispatches_nothing() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    seed.set_grant_actions("files", Some(&["read"])).await;
+    let h = harness(pool);
+    set_risk(&h, true, false);
+
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:read"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+
+    // The registry answers for the tool: the grant gate refuses the unlisted action.
+    for tool_ref in [
+        "files@1:format",
+        "files@1:READ",
+        "files@1:Read",
+        "files@1:*",
+    ] {
+        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, tool_ref))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool_ref}");
+        assert_eq!(out.reason, "action_not_granted", "{tool_ref}");
+    }
+    // A ref that does not parse names no tool, so it finds no grant at all.
+    for tool_ref in ["files@1:read ", "files@1:", "files@1"] {
+        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, tool_ref))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool_ref}");
+        assert_eq!(out.reason, "no_grant", "{tool_ref}");
+    }
+
+    // The registry does not know the action: its answer is the one that blocks.
+    *h.risk.single_failure.lock().unwrap() = Some(ClientError::NotFound);
+    for tool_ref in ["files@1:format", "files@1:read"] {
+        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, tool_ref))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool_ref}");
+        assert_eq!(out.reason, "tool_unknown", "{tool_ref}");
+    }
+    assert_eq!(
+        h.dispatches(),
+        0,
+        "first-party tools are never dispatched by the guard"
+    );
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// #804 G4: a `*` or an empty entry in a stored action list is literal. It covers no real action
+/// and does not widen a list that also names one.
+#[tokio::test]
+async fn a_wildcard_or_blank_in_the_stored_action_list_covers_nothing() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    let h = harness(pool);
+    set_risk(&h, true, false);
+
+    for listed in [&["*"][..], &[""][..], &["*", ""][..], &[][..]] {
+        seed.set_grant_actions("files", Some(listed)).await;
+        for tool_ref in ["files@1:read", "files@1:write"] {
+            let out = propose_action(&h.deps, &seed.agent, files_request(&seed, tool_ref))
+                .await
+                .unwrap();
+            assert_eq!(out.outcome(), Outcome::Block, "{listed:?} {tool_ref}");
+            assert_eq!(out.reason, "action_not_granted", "{listed:?} {tool_ref}");
+        }
+    }
+
+    // Listing the wildcard beside `read` grants `read` and nothing else.
+    seed.set_grant_actions("files", Some(&["*", "read"])).await;
+    let allowed = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:read"))
+        .await
+        .unwrap();
+    assert_eq!(allowed.outcome(), Outcome::Allow, "{}", allowed.reason);
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:write"))
+        .await
+        .unwrap();
+    assert_eq!(out.reason, "action_not_granted");
+
+    // The list is read literally, so `*` matches only a ref whose action is the text `*`. No tool
+    // has such an action: the registry does not know the ref and its answer blocks the call.
+    *h.risk.single_failure.lock().unwrap() = Some(ClientError::NotFound);
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:*"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "tool_unknown");
+    assert_eq!(h.dispatches(), 0);
 
     seed.cleanup().await;
     seed.cleanup_grants().await;

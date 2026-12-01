@@ -298,6 +298,36 @@ fn user_rules_and_taint_apply_to_a_spawn_as_to_a_delegation() {
     assert_eq!(blocked.reason, "x");
 }
 
+/// #804 G4: a sub-agent whose ceiling lists `files:read` is refused an action the ceiling does
+/// not list, one the catalogue does not know, another case of a listed one, and a wildcard.
+#[test]
+fn a_sub_agent_call_with_an_unknown_action_is_outside_its_ceiling() {
+    let c = ceiling(
+        &json!([{"tool_id": "files", "actions": ["read"]}]),
+        &json!([]),
+    );
+    let allow = grant(GrantMode::Allow);
+    assert!(check_call("files@1:read", Some(&allow), &c).is_none());
+    for tool_ref in [
+        "files@1:format",
+        "files@1:READ",
+        "files@1:*",
+        "files@1:read ",
+        "files@1",
+    ] {
+        let d = check_call(tool_ref, Some(&allow), &c).expect(tool_ref);
+        assert_eq!(
+            (d.outcome, d.reason.as_str()),
+            (Outcome::Block, REASON_NOT_GRANTED),
+            "{tool_ref}"
+        );
+    }
+    // A wildcard in the ceiling's own list is a literal entry too: it permits no real action.
+    let wild = ceiling(&json!([{"tool_id": "files", "actions": ["*"]}]), &json!([]));
+    assert!(!wild.permits("files", "read"));
+    assert!(!wild.permits("files", "format"));
+}
+
 #[test]
 fn a_spawn_asking_an_action_the_parents_grant_lacks_is_refused() {
     // The parent holds `files` but only its `read` action (a grant with an action list, #804).

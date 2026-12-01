@@ -11,6 +11,7 @@ use std::sync::Arc;
 use common::{connect, new_id, DbPrincipals, Harness, Seed};
 use guard_proto::guard::v1::{ActionRequest, Outcome};
 use policy_guard::api::propose_action;
+use policy_guard::clients::ClientError;
 use policy_guard::store::Store;
 
 const READ: &str = "read";
@@ -159,11 +160,12 @@ async fn an_agent_granted_one_action_of_an_mcp_tool_is_refused_another_action_of
     }
     assert_eq!(h.dispatches(), 1, "a refused action dispatches nothing");
 
-    // A tool ref without an action is refused too.
+    // A tool ref without an action does not parse, names no tool and finds no grant.
     let mut req = seed.request();
     req.tool_ref = format!("{tool}@1");
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
-    assert_eq!(out.reason, "action_not_granted");
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "no_grant");
 
     // A legacy grant (NULL actions) fails closed (#830): it covers no action, not even a listed one.
     seed.set_grant_actions(&tool, None).await;
@@ -174,6 +176,57 @@ async fn an_agent_granted_one_action_of_an_mcp_tool_is_refused_another_action_of
         assert_eq!(out.outcome(), Outcome::Block, "{action}");
         assert_eq!(out.reason, "action_not_granted", "{action}");
     }
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
+/// #804 G4: an MCP tool the agent holds, called with an action nothing lists (not in the grant,
+/// not known to the registry, another case of a granted one, a wildcard), is blocked and
+/// dispatches nothing. The grant gate answers when the registry knows the tool;
+/// `tool_unknown` answers first when the registry does not know the ref (the dependency stage
+/// runs before the grant gate).
+#[tokio::test]
+async fn an_mcp_tool_called_with_an_unknown_action_is_blocked_and_dispatches_nothing() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let tool = format!("mcp_{}_notion", new_id());
+    seed.add_grant(&tool).await;
+    seed.set_grant_actions(&tool, Some(&[READ])).await;
+    let h = harness(pool);
+    set_read(&h, true);
+
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, READ))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(h.dispatches(), 1);
+
+    for action in ["nope", "READ", "Read", "*"] {
+        let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, action))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{action}");
+        assert_eq!(out.reason, "action_not_granted", "{action}");
+    }
+    assert_eq!(h.dispatches(), 1, "an unknown action dispatches nothing");
+
+    // An action with padding does not parse as a ref, so it finds no grant at all.
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, "read "))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "no_grant");
+    assert_eq!(h.dispatches(), 1);
+
+    // A registry that does not know the ref answers before the grant is consulted.
+    *h.risk.single_failure.lock().unwrap() = Some(ClientError::NotFound);
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, "nope"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "tool_unknown");
+    assert_eq!(h.dispatches(), 1);
 
     seed.cleanup().await;
     seed.cleanup_grants().await;
