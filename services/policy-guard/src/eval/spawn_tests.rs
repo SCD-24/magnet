@@ -264,6 +264,37 @@ fn every_never_grantable_entry_is_refused_at_spawn_and_as_a_call() {
     assert!(never_grantable(AGENT_MESSAGE_TOOL_REF, ""));
 }
 
+/// The work-item tool is the lead's alone (#860): a spawn that names any of its actions is refused
+/// as never grantable, whether the parent holds the tool or not, and a call by a sub-agent too.
+#[test]
+fn a_spawn_naming_work_item_is_never_grantable() {
+    for action in [
+        "create", "show", "list", "fact", "state", "handoff", "update",
+    ] {
+        let a = args(&json!([{"tool_id": "work_item", "actions": [action]}]));
+        for held in [&["work_item"][..], &[][..]] {
+            assert_eq!(
+                reason(spawn_check(&a, held, 0, 0, None).as_ref()),
+                "sub_agent_never_grantable",
+                "{action} held={held:?}"
+            );
+        }
+        let c = ceiling(
+            &json!([{"tool_id": "work_item", "actions": [action]}]),
+            &json!([]),
+        );
+        let d = check_call(
+            &format!("work_item@1:{action}"),
+            Some(&grant(GrantMode::Allow)),
+            &c,
+        );
+        assert_eq!(reason(d.as_ref()), "sub_agent_never_grantable", "{action}");
+    }
+    // A spawn that names work_item with no action list is not allowed either (malformed request).
+    let bare = args(&json!([{"tool_id": "work_item"}]));
+    assert!(spawn_check(&bare, &["work_item"], 0, 0, None).is_some());
+}
+
 #[test]
 fn desktop_hold_covers_mouse_and_keyboard_only() {
     for a in DESKTOP_HELD_ACTIONS {
