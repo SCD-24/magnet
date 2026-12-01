@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { DEFAULT_AGENT_TOOLS, type AgentToolGrant } from '@magnet/api-contract';
+import { DEFAULT_AGENT_TOOLS, OPT_IN_AGENT_TOOLS, type AgentToolGrant } from '@magnet/api-contract';
 import { ApiError, isUnauthorized, type Api } from '../api';
 import { useLoad } from './useLoad';
 
@@ -8,7 +8,7 @@ export interface FirstPartyToolSwitchProps {
   api: Pick<Api, 'getAgentTools' | 'putAgentTools'>;
   agentId: string;
   onUnauthorized: () => void;
-  /** Id of the first-party tool in DEFAULT_AGENT_TOOLS. */
+  /** Id of the first-party tool in DEFAULT_AGENT_TOOLS or OPT_IN_AGENT_TOOLS. */
   toolId: string;
   /** Visible label, also the switch's accessible name. */
   label: string;
@@ -21,11 +21,20 @@ export interface FirstPartyToolSwitchProps {
 const STALE = 'This agent was changed elsewhere. Showing its current tools; try again.';
 const HTTP_CONFLICT = 409;
 
-/** The allowlist with the tool added (as new agents get it) or removed, every other grant unchanged. */
+/**
+ * The allowlist with the tool added (as new agents get it) or removed, every other grant
+ * unchanged.
+ * @throws when the tool to add is in neither list: saving the list unchanged would report a
+ * success that did not happen.
+ */
 function withTool(tools: readonly AgentToolGrant[], toolId: string, on: boolean): AgentToolGrant[] {
   const rest = tools.filter((grant) => grant.tool_id !== toolId);
-  const added = DEFAULT_AGENT_TOOLS.find((grant) => grant.tool_id === toolId);
-  return on && added ? [...rest, added] : rest;
+  if (!on) return rest;
+  const added = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS].find(
+    (grant) => grant.tool_id === toolId,
+  );
+  if (!added) throw new Error(`no grant known for `);
+  return [...rest, { ...added, actions: [...added.actions] }];
 }
 
 function toGrant({ tool_id, version, actions }: AgentToolGrant): AgentToolGrant {

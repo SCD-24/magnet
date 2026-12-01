@@ -15,10 +15,10 @@ describe('first-party tool switch', () => {
   const ROUTINES = { tool_id: 'routines', version: 1, actions: ['list'] };
   const entry = (g: typeof WEB) => ({ ...g, name: g.tool_id, description: '' });
 
-  function setup(granted: boolean) {
+  function setup(granted: boolean, toolId = 'routines') {
     const getAgentTools = jest.fn<Promise<GetAgentToolsResponse>, [string]>(async () => ({
       version: 3,
-      tools: granted ? [entry(WEB), entry(ROUTINES)] : [entry(WEB)],
+      tools: granted ? [entry(WEB), entry({ ...ROUTINES, tool_id: toolId })] : [entry(WEB)],
     }));
     const putAgentTools = jest.fn<Promise<PutAgentToolsResponse>, unknown[]>(async () => ({
       agent: { id: 'a1', handle: 'a', status: 'active', version: 4 },
@@ -30,7 +30,7 @@ describe('first-party tool switch', () => {
         api={{ getAgentTools, putAgentTools }}
         agentId="a1"
         onUnauthorized={jest.fn()}
-        toolId="routines"
+        toolId={toolId}
         label="Manage routines"
         description="the thing"
       />,
@@ -89,5 +89,36 @@ describe('first-party tool switch', () => {
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not change the thing. Try again.');
     expect(toggle().tagName).toBe('BUTTON');
+  });
+
+  it('turns ask_user on with its opt-in grant, which new agents do not get by default (#958)', async () => {
+    const { putAgentTools } = setup(false, 'ask_user');
+    await settle();
+    fireEvent.click(screen.getByRole('switch', { name: 'Manage routines' }));
+    await settle();
+    expect(putAgentTools).toHaveBeenCalledWith(
+      'a1',
+      [WEB, { tool_id: 'ask_user', version: 1, actions: ['ask'] }],
+      3,
+      true,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('turns ask_user off and leaves the other grants alone (#958)', async () => {
+    const { putAgentTools } = setup(true, 'ask_user');
+    await settle();
+    fireEvent.click(screen.getByRole('switch', { name: 'Manage routines' }));
+    await settle();
+    expect(putAgentTools).toHaveBeenCalledWith('a1', [WEB], 3, true);
+  });
+
+  it('says it failed, and saves nothing, for a tool that has no known grant', async () => {
+    const { putAgentTools } = setup(false, 'unknown_tool');
+    await settle();
+    fireEvent.click(screen.getByRole('switch', { name: 'Manage routines' }));
+    await settle();
+    expect(putAgentTools).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not change the thing. Try again.');
   });
 });

@@ -287,6 +287,7 @@ describe('main entry is browser-safe', () => {
       'AGENT_INSTRUCTIONS_MAX',
       'FIRST_PARTY_TOOL_IDS',
       'DEFAULT_AGENT_TOOLS',
+      'OPT_IN_AGENT_TOOLS',
       'WEB_SEARCH_DESTINATION',
       'WEB_SEARCH_CREDENTIAL_HANDLE',
       'FILES_DESTINATION',

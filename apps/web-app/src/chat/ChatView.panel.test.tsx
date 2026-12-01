@@ -90,7 +90,6 @@ function header() {
     badge: screen.getByRole('button', { name: 'Model: Default model' }),
   };
 }
-
 beforeEach(() => window.localStorage.clear());
 afterEach(() => delete (window as { matchMedia?: unknown }).matchMedia);
 
@@ -278,6 +277,7 @@ describe('ChatView agent panel placeholder sections', () => {
       'Usage, last 30 days',
       'Spend limits',
       'Notifications for @atlas',
+      'Questions',
       'Setup for @atlas',
       'Skills for @atlas',
     ]);

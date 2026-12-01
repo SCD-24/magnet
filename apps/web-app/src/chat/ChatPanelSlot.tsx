@@ -7,6 +7,7 @@ import { DelegatesSection } from '../agents/DelegatesSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
 import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
+import { QuestionsSection } from '../agents/QuestionsSection';
 import { SetupSection } from '../agents/SetupSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
@@ -255,6 +256,21 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
+/** How the agent reaches the user: Notifications, then whether it may ask questions. */
+function AgentReachYou({ agent, api, onUnauthorized }: ChatPanelProps) {
+  return (
+    <>
+      <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
+      <QuestionsSection
+        key={agent.id}
+        api={api}
+        agentId={agent.id}
+        onUnauthorized={onUnauthorized}
+      />
+    </>
+  );
+}
+
 /** The Development section of one agent, remounted when the agent changes. */
 function AgentDevelopment(props: ChatPanelProps) {
   const { agent, stepUp, onUnauthorized } = props;
@@ -284,7 +300,7 @@ function AgentSpend({ agent, api, stream, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, spend limits, Notifications, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, spend limits, Notifications, Questions, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, onUnauthorized, onAgentChanged } = props;
   return (
@@ -301,7 +317,7 @@ function OverviewTab(props: ChatPanelProps) {
       <AgentGate {...props} />
       <AgentDelegates {...props} />
       <AgentSpend {...props} />
-      <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
+      <AgentReachYou {...props} />
       <SetupAndSkills {...props} />
       <AgentDevelopment {...props} />
       <AgentPinned {...props} />

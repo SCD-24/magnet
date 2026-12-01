@@ -76,6 +76,15 @@ export const FIRST_PARTY_TOOL_IDS = [
 /** Id of one first-party tool. */
 export type FirstPartyToolId = (typeof FIRST_PARTY_TOOL_IDS)[number];
 
+/**
+ * First-party tools that are not in DEFAULT_AGENT_TOOLS but that a user may switch on for one
+ * agent (the grant `effectiveToolGrants` gives a new agent that opted in). A per-agent switch
+ * looks its grant up here as well as in DEFAULT_AGENT_TOOLS.
+ */
+export const OPT_IN_AGENT_TOOLS: readonly AgentToolGrant[] = [
+  { tool_id: 'ask_user', version: 1, actions: ['ask'] },
+];
+
 /** The allowlist (spec.tools) every agent created by `POST /v1/agents` starts with. */
 export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },

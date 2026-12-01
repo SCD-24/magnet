@@ -5,7 +5,9 @@ import {
   AGENT_TOOLS_MAX_TOOLS,
   AGENT_TOOLS_PUT_FIXTURE,
   DEFAULT_AGENT_TOOLS,
+  FIRST_PARTY_TOOL_SEEDS,
   GetAgentToolsResponse,
+  OPT_IN_AGENT_TOOLS,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
   PutToolPermissionsRequest,
@@ -100,6 +102,16 @@ describe('agent tools contract', () => {
     expect(DEFAULT_AGENT_TOOLS.length).toBeLessThanOrEqual(AGENT_TOOLS_MAX_TOOLS);
     for (const tool of DEFAULT_AGENT_TOOLS) {
       expect(tool.actions.length, tool.tool_id).toBeLessThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
+    }
+  });
+
+  it('keeps each opt-in grant to a seeded tool that is not a default, over all its seed actions', () => {
+    for (const grant of OPT_IN_AGENT_TOOLS) {
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === grant.tool_id);
+      expect(seed, grant.tool_id).toBeDefined();
+      expect(DEFAULT_AGENT_TOOLS.some((t) => t.tool_id === grant.tool_id)).toBe(false);
+      expect(grant.actions).toEqual(Object.keys((seed?.schema['actions'] ?? {}) as object));
+      expect(grant.actions.length).toBeLessThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
     }
   });
 });
