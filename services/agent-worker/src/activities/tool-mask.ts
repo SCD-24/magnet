@@ -42,12 +42,12 @@ const OPAQUE_TOKEN = String.raw`(?<![A-Za-z0-9])(?=(?:gh[opusr]_|github_pat_)\w|
 /**
  * A short flag that carries a secret, for the commands that use it so: sshpass -p, docker login
  * -p, redis-cli -a and --pass, openssl enc -k and -K (also the `openssl aes-256-cbc` cipher
- * shorthand). Other commands use these flags for ports and the like, so each flag is tied to its
- * command. The value is the next word; `-a`, `-k` and `-K` may also carry it attached
+ * shorthand), openssl dgst -hmac and `-macopt key:` or `hexkey:` (dgst and mac). Other commands
+ * use these flags for ports and the like, so each flag is tied to its command. The value is the next word; `-a`, `-k` and `-K` may also carry it attached
  * (`-aVALUE`). The match ends where the value starts, and the rest of the command is masked with
  * it.
  */
-const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p)\s+|redis-cli[^;|&\n]{0,256}?\s(?:--pass(?:=|\s+)|-a(?:\s+|(?=[^\s;|&<>)])))|openssl\s+(?:enc|aes|aria|bf|camellia|cast|chacha|des|idea|rc|seed|sm4)[^;|&\n]{0,256}?\s-[kK](?:\s+|(?=[^\s;|&<>)])))`;
+const COMMAND_SECRET_FLAG = String.raw`(?<![\w-])(?:(?:sshpass[^;|&\n]{0,256}?\s-p|docker\s+login[^;|&\n]{0,256}?\s-p)\s+|redis-cli[^;|&\n]{0,256}?\s(?:--pass(?:=|\s+)|-a(?:\s+|(?=[^\s;|&<>)])))|openssl\s+(?:enc|aes|aria|bf|camellia|cast|chacha|des|idea|rc|seed|sm4)[^;|&\n]{0,256}?\s-[kK](?:\s+|(?=[^\s;|&<>)]))|openssl\s+(?:dgst|mac)[^;|&\n]{0,256}?\s(?:-hmac(?:\s+|(?=[^\s;|&<>)]))|-macopt\s+["']?(?:hex)?key:))`;
 /** A quoted key naming a secret in a JSON or dictionary body, up to its colon. */
 const SECRET_BODY_KEY = String.raw`\\?["'][\w-]{0,64}?(?:password|passwd|secret|token|api[-_]?key|access[-_]?key)\\?["']\s*:`;
 /** A curl cookie flag whose value is a `name=value` pair, up to the value. */
