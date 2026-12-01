@@ -22,7 +22,10 @@ export const KEEP_AWAKE_CHECK_GOAL =
   'Keep-awake check-in: decide whether your background program still needs the VM kept awake. ' +
   'If it does, call keep_program_awake with its name and the minutes until the next check; if ' +
   'not, call stop_program. If you do nothing the VM will sleep and the program will freeze ' +
-  'until its next wake.';
+  'until its next wake. Spend as few steps as you can: if the program is still running and ' +
+  'nothing has changed since your last check, call keep_program_awake straight away and make ' +
+  'your final reply one short line. Read program_logs only when you cannot tell whether it ' +
+  'still needs the VM, and report only what changed or what needs the user.';
 
 const REQUESTED_BY = 'computer-runtime';
 const MS_PER_SECOND = 1000;

@@ -102,6 +102,16 @@ describe('keep-awake check subscriber', () => {
     expect(input?.ownerAgentId).toBe(AGENT);
   });
 
+  it('tells the agent to renew at once and reply in one line when nothing changed (Refs #884)', () => {
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('nothing has changed since your last check');
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('call keep_program_awake straight away');
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('final reply one short line');
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('only what changed or what needs the user');
+    // The renew and stop instructions stay.
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('call keep_program_awake with its name');
+    expect(KEEP_AWAKE_CHECK_GOAL).toContain('call stop_program');
+  });
+
   it('creates one task when the same event is handled twice', async () => {
     const t = setup();
     await handleKeepAwakeCheck(t.deps, row());
