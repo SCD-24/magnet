@@ -68,7 +68,8 @@ export const ROOMS_SCHEMA: Record<string, unknown> = {
 /** Model-facing description of the `rooms` tool. */
 export const ROOMS_DESCRIPTION =
   'List the rooms you belong to, read their recent messages and post to them on demand. ' +
-  'Limited to rooms you are a member of. Nothing is loaded automatically.';
+  'Limited to rooms you are a member of. Nothing is loaded automatically. ' +
+  'Offered on one-to-one chat turns only: a turn in a room does not have this tool.';
 
 /** Risk class per `rooms` action. */
 export const ROOMS_RISK_CLASSES: Record<string, string> = {

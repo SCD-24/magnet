@@ -11,6 +11,7 @@ const SEARCH_MIGRATION_FILE = '0128_files_search_edit.sql';
 const SHARED_ROOT_MIGRATION_FILE = '0142_files_shared_root_text.sql';
 const READ_PAGE_MIGRATION_FILE = '0168_files_read_page.sql';
 const HOME_PATHS_MIGRATION_FILE = '0173_files_home_paths.sql';
+const DESCRIPTIONS_MIGRATION_FILE = '0289_tool_descriptions_884.sql';
 /** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const SYSTEM_USER = '00000000000000000000000000';
@@ -49,10 +50,15 @@ describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', (
     await reapplyMigrations();
   }
 
-  /** 0092, 0128, 0142 and 0168 write their own snapshots; 0173 then moves the row to the current contract. */
+  /** 0092, 0128, 0142 and 0168 write their own snapshots; 0173 and 0289 then move the row to the current contract. */
   async function reapplyMigrations(): Promise<void> {
     const files = [MIGRATION_FILE, SEARCH_MIGRATION_FILE, SHARED_ROOT_MIGRATION_FILE];
-    for (const file of [...files, READ_PAGE_MIGRATION_FILE, HOME_PATHS_MIGRATION_FILE]) {
+    for (const file of [
+      ...files,
+      READ_PAGE_MIGRATION_FILE,
+      HOME_PATHS_MIGRATION_FILE,
+      DESCRIPTIONS_MIGRATION_FILE,
+    ]) {
       await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
     }
   }
