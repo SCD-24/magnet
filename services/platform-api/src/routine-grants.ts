@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   RoutineGrantError,
-  getActiveRoutineGrant,
+  getRoutineGrantView,
   issueRoutineGrant,
   revokeRoutineGrant,
   withUserContext,
@@ -96,10 +96,10 @@ async function guarded(run: () => Promise<Outcome>): Promise<Outcome> {
 async function read(deps: RoutineGrantDeps, userId: string, rid: string): Promise<Outcome> {
   return guarded(() =>
     withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
-      const grant = await getActiveRoutineGrant(c, userId, rid);
-      return grant === null
+      const view = await getRoutineGrantView(c, userId, rid);
+      return view === null
         ? fail(HTTP_NOT_FOUND, 'no_grant', 'this routine has no active grant')
-        : { status: HTTP_OK, body: grant };
+        : { status: HTTP_OK, body: { ...view.grant, state: view.state, now: view.now } };
     }),
   );
 }
@@ -139,7 +139,8 @@ async function remove(deps: RoutineGrantDeps, userId: string, rid: string): Prom
 }
 
 /**
- * Handle the grant routes of one routine: `GET` reads the active grant, `PUT` issues one (a fresh
+ * Handle the grant routes of one routine: `GET` reads the active grant with its `state` (`active`,
+ * `expired` or `spec_changed`) and the server's `now`, `PUT` issues one (a fresh
  * step-up is required; the server sets `created_at` and `expires_at`, and any active grant is
  * revoked first), `DELETE` revokes it. These are user routes: agents reach the platform only
  * through the Policy Guard's routine actions, which have no grant action. Another user's routine

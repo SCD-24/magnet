@@ -24,7 +24,8 @@ import { ulid } from 'ulid';
  */
 
 const SELECT_ROUTINE_SQL = `SELECT agent_id, kind, event_filter, prompt FROM scheduling.routine
-  WHERE id = $1 AND user_id = $2 FOR UPDATE`;
+  WHERE id = $1 AND user_id = $2`;
+const LOCK_ROUTINE_SQL = SELECT_ROUTINE_SQL + ' FOR UPDATE';
 const NOW_SQL = 'SELECT extract(epoch FROM clock_timestamp())::bigint AS now';
 const REVOKE_SQL = `UPDATE scheduling.routine_grant SET revoked_at = $3
   WHERE routine_id = $1 AND user_id = $2 AND revoked_at IS NULL`;
@@ -67,6 +68,22 @@ export interface IssueRoutineGrantInput {
 /** A grant and its revocation state as the user sees it. */
 export type StoredRoutineGrant = RoutineGrant;
 
+/**
+ * Where an active (not revoked) grant stands now. `spec_changed`: the routine's agent, kind,
+ * event filter or prompt is no longer the one the user granted, so the grant covers nothing (shown
+ * before `expired` because the user must review the routine again, not only renew). `expired`:
+ * `expires_at` has passed. `active`: neither.
+ */
+export type RoutineGrantState = 'active' | 'expired' | 'spec_changed';
+
+/** An active grant with its {@link RoutineGrantState} and the database clock it was judged by. */
+export interface RoutineGrantView {
+  grant: StoredRoutineGrant;
+  state: RoutineGrantState;
+  /** The database clock, epoch seconds, the same clock as `created_at` and `expires_at`. */
+  now: number;
+}
+
 async function dbNow(c: pg.PoolClient): Promise<number> {
   const r = await c.query<{ now: string }>(NOW_SQL);
   return Number(r.rows[0]?.now);
@@ -79,15 +96,29 @@ interface LockedRoutine {
   prompt: string;
 }
 
+/** The routine's current `spec_hash`, or null when the user has no such routine. */
+async function currentSpecHash(
+  c: pg.PoolClient,
+  userId: string,
+  routineId: string,
+  lock: boolean,
+): Promise<string | null> {
+  const r = await c.query<LockedRoutine>(lock ? LOCK_ROUTINE_SQL : SELECT_ROUTINE_SQL, [
+    routineId,
+    userId,
+  ]);
+  const row = r.rows[0];
+  return row === undefined ? null : routineSpecHash(row);
+}
+
 async function lockedSpecHash(
   c: pg.PoolClient,
   userId: string,
   routineId: string,
 ): Promise<string> {
-  const r = await c.query<LockedRoutine>(SELECT_ROUTINE_SQL, [routineId, userId]);
-  const row = r.rows[0];
-  if (row === undefined) throw new RoutineGrantError('not_found', 'routine not found');
-  return routineSpecHash(row);
+  const hash = await currentSpecHash(c, userId, routineId, true);
+  if (hash === null) throw new RoutineGrantError('not_found', 'routine not found');
+  return hash;
 }
 
 /** The grant the contract allows for `input` at `now`, or `invalid` naming the first bad field. */
@@ -106,7 +137,7 @@ function parseGrant(input: IssueRoutineGrantInput, specHash: string, now: number
   throw new RoutineGrantError(
     'invalid',
     issue?.message ?? 'invalid grant',
-    String(issue?.path[0] ?? 'grant'),
+    issue === undefined || issue.path.length === 0 ? 'grant' : issue.path.map(String).join('.'),
   );
 }
 
@@ -176,6 +207,27 @@ export async function getActiveRoutineGrant(
     created_at: Number(row['created_at']),
     expires_at: Number(row['expires_at']),
   });
+}
+
+/**
+ * The routine's active (not revoked) grant with its state at the database clock, or null when the
+ * routine has none (or is not the user's). The state is for display: whether a call is covered is
+ * still `routineGrantCovers`' decision, made by whoever enforces it.
+ * @param c - client already inside a user-context transaction.
+ * @param userId - owner.
+ * @param routineId - routine.
+ */
+export async function getRoutineGrantView(
+  c: pg.PoolClient,
+  userId: string,
+  routineId: string,
+): Promise<RoutineGrantView | null> {
+  const grant = await getActiveRoutineGrant(c, userId, routineId);
+  if (grant === null) return null;
+  const now = await dbNow(c);
+  const current = await currentSpecHash(c, userId, routineId, false);
+  if (current !== grant.spec_hash) return { grant, state: 'spec_changed', now };
+  return { grant, state: now >= grant.expires_at ? 'expired' : 'active', now };
 }
 
 /**

@@ -29,6 +29,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `GET`, `PUT` and `DELETE /v1/routines/{rid}/grant` store the per-routine grant of #860 section 1. `PUT` needs a fresh step-up. The grant is **not enforced**: nothing reads it to allow an unattended `exec`, `run_job` or `start_program`, which stay blocked or allowed exactly as before.
 - Rollback: the table is new and unread, so dropping `platform-api` to the previous version is safe; the table can stay.
 - Migration `0300_follow_up_ensure_revokes_grant` replaces `scheduling.plan_follow_up_ensure`: when it switches an off plan follow-up routine back on with a different schedule, it also revokes that routine's active grant, as a user edit of the schedule does. Additive; a second run changes nothing.
+- Routine and grant API follow-ups (design review of the grant routes): routine responses (`GET` list, `POST`, `PATCH`) carry `spec_hash`; `GET /v1/routines/{rid}/grant` adds `state` (`active`, `expired`, `spec_changed`) and the server's `now`; a 400 on `PUT` names the command (`commands.1.action`) and says why for `exec_root` and a `desktop` mode. Additive; a client that ignores the new fields is unaffected.
 
 ## `ask_user` is refused on a Slack, Teams, email or SMS turn (#958)
 

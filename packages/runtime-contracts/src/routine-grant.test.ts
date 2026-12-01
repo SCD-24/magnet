@@ -210,6 +210,30 @@ describe('routine grant contract (#860 F3)', () => {
     expect(bad({ commands: [{ ...entry({}), extra: 1 }] }).success).toBe(false);
   });
 
+  it('says why a root action or the real desktop is refused, and names the field', () => {
+    const entry = { action: 'start_program', command: 'srv', mode: 'none', ports: [] };
+    const first = (over: Record<string, unknown>): { path: string; message: string } => {
+      const r = routineGrantSchema.safeParse(grant({ commands: [{ ...entry, ...over }] }));
+      const issue = r.success ? undefined : r.error.issues[0];
+      return { path: (issue?.path ?? []).join('.'), message: issue?.message ?? '' };
+    };
+    expect(first({ action: 'exec_root' })).toEqual({
+      path: 'commands.0.action',
+      message: 'root is never granted to an unattended run; use start_program, exec or run_job',
+    });
+    expect(first({ action: 'click' }).message).toBe(
+      'action must be start_program, exec or run_job',
+    );
+    expect(first({ mode: 'desktop' })).toEqual({
+      path: 'commands.0.mode',
+      message:
+        'the real desktop is never granted; use none (no screen) or display (a hidden screen)',
+    });
+    expect(first({ mode: 'x' }).message).toBe(
+      'mode must be none (no screen) or display (a hidden screen)',
+    );
+  });
+
   it('lets only a started program hold the desktop or ports; exec and run_job run with none', () => {
     const shell = (action: string, over: Record<string, unknown>) =>
       routineGrantSchema.safeParse(

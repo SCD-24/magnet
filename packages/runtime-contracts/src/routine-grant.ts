@@ -156,10 +156,20 @@ const homeFolder = z
  */
 export const routineGrantCommandSchema = z
   .object({
-    action: z.enum(ROUTINE_GRANT_ACTIONS),
+    action: z.enum(ROUTINE_GRANT_ACTIONS, {
+      error: (issue) =>
+        issue.input === 'exec_root'
+          ? 'root is never granted to an unattended run; use start_program, exec or run_job'
+          : 'action must be start_program, exec or run_job',
+    }),
     /** Compared as exact text; no pattern, no prefix. */
     command: z.string().min(1).max(ROUTINE_GRANT_COMMAND_MAX),
-    mode: z.enum(ROUTINE_GRANT_MODES),
+    mode: z.enum(ROUTINE_GRANT_MODES, {
+      error: (issue) =>
+        issue.input === 'desktop'
+          ? 'the real desktop is never granted; use none (no screen) or display (a hidden screen)'
+          : 'mode must be none (no screen) or display (a hidden screen)',
+    }),
     /** Loopback ports a started program may listen on; empty for none. */
     ports: z
       .array(z.number().int().min(ROUTINE_GRANT_PORT_MIN).max(ROUTINE_GRANT_PORT_MAX))

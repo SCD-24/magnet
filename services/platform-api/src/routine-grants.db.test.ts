@@ -66,6 +66,11 @@ interface GrantJson {
   created_at: number;
   expires_at: number;
 }
+/** What GET answers: the grant, where it stands, and the server clock (epoch seconds). */
+interface GrantView extends GrantJson {
+  state: 'active' | 'expired' | 'spec_changed';
+  now: number;
+}
 
 describe.skipIf(!databaseUrl)('routine grant routes (integration, Refs #860)', () => {
   let server: HttpServer;
@@ -145,7 +150,33 @@ describe.skipIf(!databaseUrl)('routine grant routes (integration, Refs #860)', (
     expect(g.expires_at).toBe(g.created_at + 2 * DAY_S);
     const read = await call('GET', routineA, 'good-a');
     expect(read.status).toBe(HTTP_OK);
-    expect((await read.json()) as GrantJson).toEqual(g);
+    const view = (await read.json()) as GrantView;
+    expect(view).toMatchObject({ ...g, state: 'active' });
+    expect(Math.abs(view.now - before)).toBeLessThanOrEqual(SKEW_S);
+  });
+
+  it('reports spec_changed when the prompt is edited, and the routine API sends the new spec_hash', async () => {
+    const patch = (body: unknown): Promise<Response> =>
+      fetch(`${base}/v1/routines/${routineA}`, {
+        method: 'PATCH',
+        headers: { authorization: 'Bearer good-a', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const before = await patch({ name: 'renamed' });
+    expect(((await before.json()) as { spec_hash: string }).spec_hash).toBe(specA);
+    const edited = await patch({ prompt: 'a different prompt' });
+    expect(edited.status).toBe(HTTP_OK);
+    const newSpec = ((await edited.json()) as { spec_hash: string }).spec_hash;
+    expect(newSpec).toBe(await specOf('a different prompt'));
+    expect(((await (await call('GET', routineA, 'good-a')).json()) as GrantView).state).toBe(
+      'spec_changed',
+    );
+    const list = await fetch(`${base}/v1/agents/${agentA}/routines`, {
+      headers: { authorization: 'Bearer good-a' },
+    });
+    const listed = (await list.json()) as { routines: { id: string; spec_hash: string }[] };
+    expect(listed.routines.find((r) => r.id === routineA)?.spec_hash).toBe(newSpec);
+    expect((await patch({ prompt: PROMPT })).status).toBe(HTTP_OK);
   });
 
   it('refuses a body that names a time, a routine, a revocation or any other field', async () => {
@@ -159,6 +190,36 @@ describe.skipIf(!databaseUrl)('routine grant routes (integration, Refs #860)', (
       const res = await call('PUT', routineA, 'good-a-stepup', { ...grantBody(), ...extra });
       expect(res.status).toBe(HTTP_BAD_REQUEST);
     }
+  });
+
+  it('says in the 400 which command and why: exec_root, the desktop, and a wrong action', async () => {
+    const ok = { action: 'exec', command: 'ls', mode: 'none', ports: [] };
+    const field = async (entry: unknown): Promise<[string, string]> => {
+      const res = await call(
+        'PUT',
+        routineA,
+        'good-a-stepup',
+        grantBody({ commands: [ok, entry] }),
+      );
+      expect(res.status).toBe(HTTP_BAD_REQUEST);
+      const { fields } = (await res.json()) as { fields: Record<string, string[]> };
+      const [key = ''] = Object.keys(fields);
+      return [key, fields[key]?.[0] ?? ''];
+    };
+    const [rootKey, rootMsg] = await field({ ...ok, action: 'exec_root' });
+    expect([rootKey, rootMsg]).toEqual([
+      'commands.1.action',
+      'root is never granted to an unattended run; use start_program, exec or run_job',
+    ]);
+    const start = { action: 'start_program', command: 'srv', ports: [] };
+    const [deskKey, deskMsg] = await field({ ...start, mode: 'desktop' });
+    expect(deskKey).toBe('commands.1.mode');
+    expect(deskMsg).toMatch(/^the real desktop is never granted/);
+    const [actKey, actMsg] = await field({ ...ok, action: 'click' });
+    expect([actKey, actMsg]).toEqual([
+      'commands.1.action',
+      'action must be start_program, exec or run_job',
+    ]);
   });
 
   it('refuses a ttl over 30 days, a wildcard host and exec_root with 400', async () => {

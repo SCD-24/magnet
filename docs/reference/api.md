@@ -86,10 +86,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/shared-files:move` | Move/rename a shared file (409 exists if destination present) |
 | **GET** | `/v1/agents/:id/routines` | List an agent's routines, newest first ({routines, nextPageToken}); each carries next_fire_at. 404 for another user's agent. |
 | **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
-| **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine. |
+| **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine (with `spec_hash`); 409 on a stale version; 404 for another user's routine. |
 | **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
-| **GET** | `/v1/routines/:rid/grant` | The routine's active grant (RoutineGrant); 404 `no_grant` when none (#860). |
-| **PUT** | `/v1/routines/:rid/grant` | Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at`; 409 `spec_changed`; 400 on any other field or a grant outside the contract. Revokes the active grant. Stored only: nothing enforces it yet. |
+| **GET** | `/v1/routines/:rid/grant` | The routine's active grant (RoutineGrant) plus `state` (`active`, `expired` or `spec_changed`; `spec_changed` wins when both apply) and `now`, the server clock; 404 `no_grant` when none (#860). `created_at`, `expires_at` and `now` are **epoch seconds** (integers), not ISO strings like a routine's `created_at`. `state` is for display only: nothing enforces a grant yet. |
+| **PUT** | `/v1/routines/:rid/grant` | Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at` (epoch seconds; `ttl_s` is seconds, 1 to 2592000); `spec_hash` is the one a routine response carries; 409 `spec_changed`; 400 on any other field or a grant outside the contract, with `fields` naming the entry (`commands.1.action`) and why (e.g. root is never granted, the real desktop is never granted). Revokes the active grant. Stored only: nothing enforces it yet. |
 | **DELETE** | `/v1/routines/:rid/grant` | Revoke the active grant → 204; 404 `no_grant`. |
 | **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` |  |
 | **GET** | `/v1/agents/:id/tools/:toolId/permissions` | Read a tool's per-action permission levels for an agent |

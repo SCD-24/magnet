@@ -16,6 +16,7 @@ import {
 import {
   RoutineGrantError,
   getActiveRoutineGrant,
+  getRoutineGrantView,
   issueRoutineGrant,
   revokeRoutineGrant,
   type IssueRoutineGrantInput,
@@ -113,6 +114,20 @@ describe.skipIf(!dbUrl)('routine grant store (integration, Refs #860)', () => {
     });
   });
 
+  it('names the command index and the reason when an entry breaks the contract', async () => {
+    await inTx(async (c) => {
+      const store = await seed(c);
+      const ok = { action: 'exec', command: 'ls', mode: 'none', ports: [] };
+      const err = await issueRoutineGrant(
+        store,
+        issue({ commands: [ok, { ...ok, action: 'exec_root' }] as never }),
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RoutineGrantError);
+      expect((err as RoutineGrantError).field).toBe('commands.1.action');
+      expect((err as RoutineGrantError).message).toMatch(/root is never granted/);
+    });
+  });
+
   it('refuses a spec hash that is not the stored routine, so an edited routine needs a new look', async () => {
     await inTx(async (c) => {
       const store = await seed(c);
@@ -142,6 +157,59 @@ describe.skipIf(!dbUrl)('routine grant store (integration, Refs #860)', () => {
       expect(await getActiveRoutineGrant(store, A, rA)).toEqual(second);
       const rows = await c.query<{ revoked_at: string | null }>(ROWS_SQL, [rA]);
       expect(rows.rows.map((r) => r.revoked_at !== null).sort()).toEqual([false, true]);
+    });
+  });
+
+  describe('the grant view says where the active grant stands (design-mag review of #1333)', () => {
+    it('is null with no grant, for a revoked grant and for another user’s routine', async () => {
+      await inTx(async (c) => {
+        const store = await seed(c);
+        expect(await getRoutineGrantView(store, A, rA)).toBeNull();
+        await issueRoutineGrant(store, issue());
+        await revokeRoutineGrant(store, A, rA);
+        expect(await getRoutineGrantView(store, A, rA)).toBeNull();
+        expect(await getRoutineGrantView(store, A, rB)).toBeNull();
+      });
+    });
+
+    it('is active with the database clock, then spec_changed after a prompt edit', async () => {
+      await inTx(async (c) => {
+        const store = await seed(c);
+        const g = await issueRoutineGrant(store, issue());
+        const view = await getRoutineGrantView(store, A, rA);
+        expect(view?.grant).toEqual(g);
+        expect(view?.state).toBe('active');
+        expect(Math.abs((view?.now ?? 0) - g.created_at)).toBeLessThanOrEqual(SKEW_S);
+        await updateRoutine(store, {
+          userId: A,
+          routineId: rA,
+          patch: { prompt: 'Something else' },
+          promptAuthor: 'user',
+        });
+        expect((await getRoutineGrantView(store, A, rA))?.state).toBe('spec_changed');
+      });
+    });
+
+    it('is expired once expires_at has passed, and spec_changed wins over expired', async () => {
+      await inTx(async (c) => {
+        const store = await seed(c);
+        await issueRoutineGrant(store, issue({ ttlS: 60 }));
+        // Move the grant two minutes into the past as the table owner (the app role cannot).
+        await c.query('RESET ROLE');
+        await c.query(
+          'UPDATE scheduling.routine_grant SET created_at = created_at - 120, expires_at = expires_at - 120 WHERE routine_id = $1',
+          [rA],
+        );
+        await c.query('SET LOCAL ROLE platform_api_routines');
+        expect((await getRoutineGrantView(store, A, rA))?.state).toBe('expired');
+        await updateRoutine(store, {
+          userId: A,
+          routineId: rA,
+          patch: { prompt: 'Something else' },
+          promptAuthor: 'user',
+        });
+        expect((await getRoutineGrantView(store, A, rA))?.state).toBe('spec_changed');
+      });
     });
   });
 

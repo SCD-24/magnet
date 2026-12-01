@@ -77,6 +77,15 @@ export const Routine = z.object({
   delivery_room_id: id.nullable(),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
+  /**
+   * Lowercase hex SHA-256 of the routine's agent, kind, event filter and prompt (the `spec_hash`
+   * a grant is bound to). The Platform API's routine routes send it; it is the value to put in
+   * `PUT /v1/routines/:rid/grant`.
+   */
+  spec_hash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 /** Inferred type of {@link Routine}. */
 export type Routine = z.infer<typeof Routine>;

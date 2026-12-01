@@ -77,10 +77,13 @@ export {
 export {
   RoutineGrantError,
   getActiveRoutineGrant,
+  getRoutineGrantView,
   issueRoutineGrant,
   revokeRoutineGrant,
   type IssueRoutineGrantInput,
   type RoutineGrantErrorCode,
+  type RoutineGrantState,
+  type RoutineGrantView,
   type StoredRoutineGrant,
 } from './routine-grant-store.js';
 export {

@@ -9,7 +9,8 @@ import {
   updateRoutine,
   withUserContext,
 } from '@magnet/db';
-import type { RoutinePatch } from '@magnet/db';
+import type { RoutineJson, RoutinePatch } from '@magnet/db';
+import { routineSpecHash } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { z } from 'zod';
 import { ULID, parsePaging } from './paging.js';
@@ -78,6 +79,15 @@ async function guarded(run: () => Promise<Outcome>): Promise<Outcome> {
   }
 }
 
+/**
+ * The routine as the API returns it: the stored routine plus its `spec_hash` (agent, kind, event
+ * filter and prompt, the hash a grant is bound to), so a client can send the hash it showed the
+ * user when it issues a grant and can tell when a grant no longer matches.
+ */
+async function withSpecHash(routine: RoutineJson): Promise<RoutineJson & { spec_hash: string }> {
+  return { ...routine, spec_hash: await routineSpecHash(routine) };
+}
+
 async function list(
   deps: RoutinesDeps,
   userId: string,
@@ -90,7 +100,8 @@ async function list(
   const { after, limit } = paging;
   return guarded(() =>
     withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
-      const routines = await listRoutines(c, { userId, agentId, after: after ?? undefined, limit });
+      const stored = await listRoutines(c, { userId, agentId, after: after ?? undefined, limit });
+      const routines = await Promise.all(stored.map(withSpecHash));
       const last = routines[routines.length - 1];
       const nextAfter = routines.length === limit && last !== undefined ? last.id : null;
       return { status: HTTP_OK, body: { routines, nextAfter } };
@@ -147,7 +158,7 @@ async function insert(c: pg.PoolClient, userId: string, v: CreateRoutine): Promi
     deliveryRoomId: v.delivery_room_id ?? null,
     promptAuthor: 'user',
   });
-  return { status: HTTP_CREATED, body: routine };
+  return { status: HTTP_CREATED, body: await withSpecHash(routine) };
 }
 
 async function create(
@@ -188,7 +199,7 @@ async function update(
   return guarded(() =>
     withUserContext(deps.pool, userId, async (c): Promise<Outcome> => ({
       status: HTTP_OK,
-      body: await updateRoutine(c, withVersion),
+      body: await withSpecHash(await updateRoutine(c, withVersion)),
     })),
   );
 }
