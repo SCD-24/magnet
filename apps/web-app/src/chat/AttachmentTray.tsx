@@ -144,6 +144,12 @@ export interface AttachmentTrayProps {
   messageBox: RefObject<HTMLTextAreaElement | null>;
 }
 
+/** What a screen reader hears about the tray: how many files it holds; nothing while it is empty. */
+export function attachedText(count: number): string {
+  if (count === 0) return '';
+  return count === 1 ? '1 file attached.' : `${String(count)} files attached.`;
+}
+
 function Notices({ notices }: { notices: string[] }) {
   if (notices.length === 0) return null;
   return (
@@ -167,6 +173,10 @@ export function AttachmentTray({ tray, messageBox }: AttachmentTrayProps) {
   return (
     <>
       <Notices notices={tray.notices} />
+      {/* aria-live, not role="status": the composer's own status region stays the only one. */}
+      <p className="visually-hidden" aria-live="polite">
+        {attachedText(tray.items.length)}
+      </p>
       {tray.items.length > 0 && (
         <ul className="composer-tray" aria-label="Attached files">
           {tray.items.map((item) => (

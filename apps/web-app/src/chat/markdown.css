@@ -331,9 +331,3 @@
   background: var(--color-surface);
   transform: none;
 }
-
-@media (max-width: 720px) {
-  .md .md-attach {
-    min-height: var(--control-height-touch);
-  }
-}
