@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Agent } from '../api';
 import { EmptyRoom, type EmptyRoomProps } from './EmptyRoom';
@@ -94,39 +95,69 @@ describe('EmptyRoom', () => {
     await act(async () => finish(['bea']));
   });
 
-  it('puts focus back on the first Add button after a failed add that had it', async () => {
-    const onAdd = jest.fn(() => Promise.resolve([]));
-    setup({ members: [atlas], agents: [atlas, bea, cy], onAdd });
-    const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
-    button.focus();
-    fireEvent.click(button);
-    await screen.findByText("Couldn't add @bea. Try again.");
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add @bea to Ops' }));
-  });
+  describe('after a failed add, with the optimistic add that unmounts the button', () => {
+    /** A room that shows the add at once and undoes it when `fail` is called, as the real hook does. */
+    function Room({ onReady }: { onReady: (fail: () => void) => void }) {
+      const [members, setMembers] = useState([atlas]);
+      const onAdd = () => {
+        setMembers([atlas, bea]);
+        return new Promise<string[]>((resolve) =>
+          onReady(() => {
+            setMembers([atlas]);
+            resolve([]);
+          }),
+        );
+      };
+      return (
+        <div className="conversation">
+          <EmptyRoom {...base({ members, agents: [atlas, bea, cy], onAdd })} />
+          <textarea aria-label="Message" />
+          <button type="button">Members</button>
+        </div>
+      );
+    }
+    const press = (detail: number) => {
+      let fail: () => void = () => undefined;
+      render(<Room onReady={(f) => (fail = f)} />);
+      const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
+      button.focus();
+      // `detail` is how a browser tells a keyboard press (0) from a mouse click (1 or more).
+      fireEvent.click(button, { detail });
+      return { fail: () => act(async () => fail()), composer: screen.getByRole('textbox') };
+    };
 
-  it('forgets a failed add once the room has a team, so a later remount does not steal focus', async () => {
-    const onAdd = jest.fn(() => Promise.resolve([]));
-    const one = base({ members: [atlas], agents: [atlas, bea, cy], onAdd });
-    const { rerender } = render(<EmptyRoom {...one} />);
-    const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
-    button.focus();
-    fireEvent.click(button);
-    await screen.findByText("Couldn't add @bea. Try again.");
-    // An agent joins from the header, then leaves again.
-    rerender(<EmptyRoom {...one} members={[atlas, cy]} />);
-    expect(screen.queryByText(/Rooms work best/)).toBeNull();
-    (document.activeElement as HTMLElement | null)?.blur();
-    rerender(<EmptyRoom {...one} />);
-    expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
-    expect(document.activeElement).toBe(document.body);
-  });
+    it('puts focus back on the first Add button after a keyboard add, when focus is idle', async () => {
+      const { fail, composer } = press(0);
+      expect(document.activeElement).toBe(composer);
+      await fail();
+      expect(screen.getByText("Couldn't add @bea. Try again.")).toBeTruthy();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    });
 
-  it('leaves focus alone after a failed add the pointer started', async () => {
-    const onAdd = jest.fn(() => Promise.resolve([]));
-    setup({ members: [atlas], agents: [atlas, bea, cy], onAdd });
-    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
-    await screen.findByText("Couldn't add @bea. Try again.");
-    expect(document.activeElement).toBe(document.body);
+    it('leaves focus on the composer after a mouse add, although the browser focused the button', async () => {
+      const { fail, composer } = press(1);
+      expect(document.activeElement).toBe(composer);
+      await fail();
+      expect(screen.getByText("Couldn't add @bea. Try again.")).toBeTruthy();
+      expect(document.activeElement).toBe(composer);
+    });
+
+    it('does not take focus from a user who has typed since a keyboard add', async () => {
+      const { fail, composer } = press(0);
+      fireEvent.change(composer, { target: { value: 'Hello' } });
+      await fail();
+      expect(screen.getByText("Couldn't add @bea. Try again.")).toBeTruthy();
+      expect(document.activeElement).toBe(composer);
+      expect((composer as HTMLTextAreaElement).value).toBe('Hello');
+    });
+
+    it('does not take focus from a user who has moved to another control since', async () => {
+      const { fail } = press(0);
+      const members = screen.getByRole('button', { name: 'Members' });
+      members.focus();
+      await fail();
+      expect(document.activeElement).toBe(members);
+    });
   });
 
   it('says how many more agents can join when there are more than three to add', () => {

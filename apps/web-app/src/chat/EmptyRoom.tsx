@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import {
@@ -56,30 +56,42 @@ function Chips({ chips, onPick }: { chips: string[]; onPick: (text: string) => v
 }
 
 /**
+ * True while focus is where the click left it, or nowhere: on the composer with nothing typed, on
+ * the page body, or on nothing. A late failure must not pull focus from a user who has since
+ * started a message or moved elsewhere.
+ */
+function focusIsIdle(area: HTMLTextAreaElement | null | undefined): boolean {
+  const active = document.activeElement;
+  if (active === null || active === document.body) return true;
+  return active === area && area?.value === '';
+}
+
+/**
  * The add call of one button. The membership add is optimistic, so this button unmounts at the
  * click, not when the save returns: a button that had focus hands it to the composer at once.
- * After a failure the undo mounts a new button, and `track.onFail` asks for focus on it.
+ * After a failure the undo mounts a new button, and `track.onFail` asks for focus on it only when
+ * the add came from the keyboard (`event.detail` 0: a real browser also focuses a button on a
+ * mouse click, so focus alone does not tell) and focus has not moved on since (`focusIsIdle`).
  */
 function useAdd(agentId: string, onAdd: EmptyRoomProps['onAdd'], track: AddTracking) {
   const [adding, setAdding] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
-  const click = (): void => {
+  const click = (event: MouseEvent<HTMLButtonElement>): void => {
     const hadFocus = document.activeElement === ref.current;
+    const keyboard = hadFocus && event.detail === 0;
     const area = ref.current?.closest('.conversation')?.querySelector('textarea');
     setAdding(true);
     track.onStart();
     if (hadFocus) area?.focus();
-    onAdd([agentId]).then(
-      (ids) => {
-        // After a failure the button stays, so the flag is cleared; after success it unmounts.
-        setAdding(false);
-        if (ids.length === 0) track.onFail(agentId, hadFocus);
-      },
-      () => {
-        setAdding(false);
-        track.onFail(agentId, hadFocus);
-      },
-    );
+    const failed = (): void => {
+      setAdding(false);
+      track.onFail(agentId, keyboard && focusIsIdle(area));
+    };
+    onAdd([agentId]).then((ids) => {
+      // After a failure the button stays, so the flag is cleared; after success it unmounts.
+      if (ids.length === 0) failed();
+      else setAdding(false);
+    }, failed);
   };
   return { adding, ref, click };
 }
@@ -114,7 +126,7 @@ interface AddProps {
  */
 interface AddTracking {
   onStart: () => void;
-  /** `refocus`: the pressed button had focus, so the first Add button takes it back. */
+  /** `refocus`: a keyboard add failed and focus is still idle: the first Add button takes it. */
   onFail: (agentId: string, refocus: boolean) => void;
   /** The buttons took the focus back: ask for it only once per failure. */
   onRefocused: () => void;
