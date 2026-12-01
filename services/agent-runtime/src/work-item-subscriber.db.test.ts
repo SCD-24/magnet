@@ -382,6 +382,32 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     );
 
     it(
+      'leaves a runtime fact on the item with a fixed text, once, and moves nothing',
+      async () => {
+        const eventId = await appendTransition();
+        const before = await itemVersion();
+        const h = harness({ toolsOf: without });
+        await h.sub.drain();
+        expect(await factsOf()).toEqual([
+          {
+            claim: 'runtime: not woken for rev 2: it does not have the work_item tool',
+            source: 'runtime',
+            observer_agent_id: bob,
+            tainted: false,
+          },
+        ]);
+        expect(await itemVersion()).toEqual(before);
+        // A replay of the event adds no second fact.
+        await handleWorkItemTransition(
+          { ...h.deps, newId: ulid, budget: h.budget },
+          await eventRow(eventId),
+        );
+        expect(await factsOf()).toHaveLength(1);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
       'keeps the state the actor set and records the note once on a replay',
       async () => {
         const eventId = await appendTransition();
