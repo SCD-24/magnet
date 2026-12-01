@@ -23,6 +23,21 @@ const START_PROGRAM_ACTION: &str = "start_program";
 /// Action name of the computer tool's page read; matched for any tool version.
 const READ_PAGE_ACTION: &str = "read_page";
 
+/// Action names of the computer tool's shell commands; matched for any tool version.
+const SHELL_ACTIONS: [&str; 2] = ["exec", "run_job"];
+
+/// Arguments of a shell command that can name a folder: the command line and its working folder.
+const SHELL_PATH_ARGS: [&str; 2] = ["command", "cwd"];
+
+/// Lower-case path fragments that name the agent's signed-in browser profile (see
+/// `agent-vm/open-browser`, and the other Chromium family folders under `.config`). A shell
+/// command that names one is a signed-in read by another route (#860 F1).
+const BROWSER_PROFILE_MARKS: [&str; 3] = [
+    "chromium-profile",
+    ".config/chromium",
+    ".config/google-chrome",
+];
+
 /// Reason code of the block on a signed-in page read of an unattended task.
 const REASON_UNATTENDED_LOGIN_READ: &str = "unattended_login_read";
 
@@ -69,6 +84,34 @@ pub(crate) fn is_login_read_page(tool_ref: &str, arguments: &Value) -> bool {
             .is_some_and(|v| v.as_bool() != Some(false))
 }
 
+/// Whether the call is a computer `exec` or `run_job` whose command or working folder names the
+/// signed-in browser profile. The text is lower-cased and loses `\`, `'` and `"` first, so
+/// `chromium\-profile` and `chro""mium-profile` still match. This is a text match, not a
+/// boundary: a command that builds the path (a glob, a variable, an encoded string) is not seen.
+/// The boundary is the profile's owner (#860 F1 follow-up in the PR notes).
+pub(crate) fn is_browser_profile_shell(tool_ref: &str, arguments: &Value) -> bool {
+    let is_shell = tool_ref
+        .strip_prefix(COMPUTER_TOOL_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_version, action)| SHELL_ACTIONS.contains(&action));
+    is_shell
+        && SHELL_PATH_ARGS.iter().any(|key| {
+            arguments
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(names_browser_profile)
+        })
+}
+
+fn names_browser_profile(text: &str) -> bool {
+    let text: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '\'' | '"'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    BROWSER_PROFILE_MARKS.iter().any(|mark| text.contains(mark))
+}
+
 /// Whether `tool_ref` is the routines tool's `create` action, at any version.
 pub(crate) fn is_routine_create(tool_ref: &str) -> bool {
     parse_tool_ref(tool_ref)
@@ -97,12 +140,17 @@ pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
 }
 
 /// Stage 1 for a desktop program start or a signed-in page read, run before the other always-asks.
+/// An unattended `exec` or `run_job` that names the browser profile is blocked like a signed-in read.
 /// A restart continuation of the recorded desktop program skips the start's
 /// ([`super::hard::restart_desktop_lifted`]). A signed-in page read is blocked for an unattended
 /// or proactive task and asks otherwise.
 pub(super) fn desktop_always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if is_login_read_page(ctx.tool_ref, ctx.arguments) {
         return login_read_ask(ctx);
+    }
+    // Attended, the user is there: only an unattended run is held off the profile.
+    if ctx.unattended && is_browser_profile_shell(ctx.tool_ref, ctx.arguments) {
+        return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_LOGIN_READ));
     }
     if !is_desktop_start_program(ctx.tool_ref, ctx.arguments) || hard::restart_desktop_lifted(ctx) {
         return None;

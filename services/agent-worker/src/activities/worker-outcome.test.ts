@@ -29,7 +29,7 @@ describe('settle', () => {
     ],
     [
       'unattended_login_read',
-      'no user is present, so the signed-in browser profile cannot be used in this task; do not retry with use_login: read the page without it, or report what needs a login',
+      'no user is present, so the signed-in browser profile cannot be used in this task, by read_page use_login or by a command that touches the profile; do not retry: read the page without it, or report what needs a login',
     ],
     [
       'skill_proposal_needs_attended_task',

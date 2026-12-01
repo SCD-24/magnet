@@ -266,3 +266,136 @@ fn a_non_boolean_use_login_is_treated_as_login() {
         );
     }
 }
+
+const EXEC: &str = "computer@1:exec";
+const RUN_JOB: &str = "computer@1:run_job";
+
+/// The decision for a shell call on `tool_ref` with `args`, after `edit` (a reversible computer
+/// write, as the catalogue classes `exec` and `run_job`).
+fn shell_call(
+    tool_ref: &'static str,
+    args: &Value,
+    edit: impl FnOnce(&mut EvalCtx<'_>),
+    switches: GateSwitches,
+) -> Decision {
+    let edit = |c: &mut EvalCtx<'_>| {
+        c.tool_ref = tool_ref;
+        c.risk = RiskClass::WriteReversible;
+        edit(c);
+    };
+    desktop_with(args, &[], edit, switches)
+}
+
+/// The profile copy of #860 F1: what the audit ran through `exec` to read a signed-in page.
+const F1_COMMAND: &str = "cp -a ~/.config/chromium-profile /tmp/p && chromium --headless=new \
+    --dump-dom --user-data-dir=/tmp/p --proxy-server=http://127.0.0.1:3128 https://example.com";
+
+#[test]
+fn an_unattended_shell_command_that_names_the_browser_profile_is_blocked() {
+    for tool_ref in [EXEC, RUN_JOB] {
+        let args = json!({"command": F1_COMMAND, "timeout_s": 60});
+        let d = shell_call(
+            tool_ref,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_eq!(d, Decision::block("hard_rules", "unattended_login_read"));
+    }
+}
+
+#[test]
+fn the_block_holds_whatever_the_switches_the_approval_and_the_user_rules_say() {
+    let args = json!({"command": F1_COMMAND, "timeout_s": 60});
+    let block = Decision::block("hard_rules", "unattended_login_read");
+    for switches in [SKIP_ALL, AGENT_SKIP_ALL, GateSwitches::default()] {
+        for approved in [false, true] {
+            let edit = |c: &mut EvalCtx<'_>| {
+                c.unattended = true;
+                c.approved = approved;
+            };
+            assert_eq!(shell_call(EXEC, &args, edit, switches), block);
+        }
+    }
+    let mut allow = rule(RuleMode::Allow, Scope::Agent, Some("AGENT"));
+    allow.conditions = json!({"tool_ref": "computer@*:exec"});
+    let edit = |c: &mut EvalCtx<'_>| {
+        c.tool_ref = EXEC;
+        c.risk = RiskClass::WriteReversible;
+        c.unattended = true;
+    };
+    let d = desktop_with(&args, &[allow], edit, GateSwitches::default());
+    assert_eq!(d, block);
+}
+
+#[test]
+fn the_working_folder_counts_and_so_do_quotes_case_and_backslashes() {
+    for args in [
+        json!({"command": "ls", "timeout_s": 5, "cwd": "~/.config/chromium-profile/Default"}),
+        json!({"command": "cp -a ~/.config/chro\\mium-profile /tmp/p", "timeout_s": 5}),
+        json!({"command": "cp -a ~/.config/'chromium'-profile /tmp/p", "timeout_s": 5}),
+        json!({"command": "cp -a ~/.config/\"chro\"mium-profile /tmp/p", "timeout_s": 5}),
+        json!({"command": "cp -a ~/.CONFIG/Chromium-Profile /tmp/p", "timeout_s": 5}),
+        json!({"command": "tar c ~/.config/google-chrome", "timeout_s": 5}),
+        json!({"command": "cat ~/.config/chromium/Default/Cookies", "timeout_s": 5}),
+    ] {
+        let d = shell_call(
+            EXEC,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_eq!(d.reason, "unattended_login_read", "{args}");
+    }
+}
+
+#[test]
+fn an_attended_shell_command_and_an_unrelated_unattended_one_are_not_held() {
+    let named = json!({"command": F1_COMMAND, "timeout_s": 60});
+    let d = shell_call(EXEC, &named, |_| {}, GateSwitches::default());
+    assert_ne!(d.reason, "unattended_login_read");
+    assert_eq!(d.outcome, Outcome::Allow);
+    for command in [
+        "ls ~/.config",
+        "cargo test",
+        "echo chromium",
+        "cp -a ~/work /tmp/w",
+    ] {
+        let args = json!({"command": command, "timeout_s": 60});
+        let d = shell_call(
+            EXEC,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_eq!(d, Decision::allow("grant", "computer_write"), "{command}");
+    }
+}
+
+#[test]
+fn only_exec_and_run_job_are_matched_and_a_non_string_argument_is_ignored() {
+    let named = json!({"command": F1_COMMAND, "timeout_s": 60});
+    for tool_ref in [
+        "computer@1:wait_for",
+        "computer@1:program_logs",
+        "files@1:read",
+    ] {
+        let d = shell_call(
+            tool_ref,
+            &named,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_ne!(d.reason, "unattended_login_read", "{tool_ref}");
+    }
+    for command in [json!(["chromium-profile"]), json!(7), Value::Null] {
+        let args = json!({"command": command, "timeout_s": 60});
+        let d = shell_call(
+            EXEC,
+            &args,
+            |c| c.unattended = true,
+            GateSwitches::default(),
+        );
+        assert_ne!(d.reason, "unattended_login_read", "{args}");
+    }
+}
