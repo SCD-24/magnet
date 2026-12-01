@@ -1,0 +1,68 @@
+[
+  {
+    "name": "computer action",
+    "ref": "computer@1:click",
+    "guard": ["computer", "1", "click"],
+    "registry": ["computer", "1", "click"]
+  },
+  {
+    "name": "mcp tool id",
+    "ref": "mcp_01HZX_github@12:create_issue",
+    "guard": ["mcp_01HZX_github", "12", "create_issue"],
+    "registry": ["mcp_01HZX_github", "12", "create_issue"]
+  },
+  {
+    "name": "slash in tool id",
+    "ref": "mcp/github@1000000000:read",
+    "guard": ["mcp/github", "1000000000", "read"],
+    "registry": ["mcp/github", "1000000000", "read"]
+  },
+  {
+    "name": "dash and dot in action",
+    "ref": "x@90:a-b.c",
+    "guard": ["x", "90", "a-b.c"],
+    "registry": ["x", "90", "a-b.c"]
+  },
+  {
+    "name": "largest int4 version",
+    "ref": "x@2147483647:read",
+    "guard": ["x", "2147483647", "read"],
+    "registry": ["x", "2147483647", "read"]
+  },
+  {
+    "name": "version above int4: lexically a ref, the registry refuses it",
+    "ref": "x@2147483648:read",
+    "guard": ["x", "2147483648", "read"],
+    "registry": null
+  },
+  {
+    "name": "version over 10 digits",
+    "ref": "x@99999999999:read",
+    "guard": ["x", "99999999999", "read"],
+    "registry": null
+  },
+  { "name": "empty", "ref": "", "guard": null, "registry": null },
+  { "name": "no version or action", "ref": "x", "guard": null, "registry": null },
+  { "name": "empty tool id", "ref": "@1:read", "guard": null, "registry": null },
+  { "name": "empty version", "ref": "x@:read", "guard": null, "registry": null },
+  { "name": "zero version", "ref": "x@0:read", "guard": null, "registry": null },
+  { "name": "leading zero", "ref": "x@01:read", "guard": null, "registry": null },
+  { "name": "negative version", "ref": "x@-1:read", "guard": null, "registry": null },
+  { "name": "non-digit version", "ref": "x@1a:read", "guard": null, "registry": null },
+  { "name": "empty action", "ref": "x@1:", "guard": null, "registry": null },
+  { "name": "no action", "ref": "x@1", "guard": null, "registry": null },
+  { "name": "colon in action", "ref": "x@1:a:b", "guard": null, "registry": null },
+  { "name": "at sign in action", "ref": "x@1:a@b", "guard": null, "registry": null },
+  { "name": "two versions", "ref": "x@1@2:read", "guard": null, "registry": null },
+  { "name": "colon in tool id", "ref": "x:y@1:read", "guard": null, "registry": null },
+  { "name": "space in tool id", "ref": "x @1:read", "guard": null, "registry": null },
+  { "name": "space in action", "ref": "x@1:re ad", "guard": null, "registry": null },
+  { "name": "trailing newline", "ref": "x@1:read\n", "guard": null, "registry": null },
+  { "name": "leading space", "ref": " x@1:read", "guard": null, "registry": null },
+  { "name": "byte-order mark", "ref": "x@1:read\ufeff", "guard": null, "registry": null },
+  { "name": "no-break space action", "ref": "x@1:\u00a0", "guard": null, "registry": null },
+  { "name": "next-line in tool id", "ref": "x\u0085@1:read", "guard": null, "registry": null },
+  { "name": "next-line in action", "ref": "x@1:read\u0085", "guard": null, "registry": null },
+  { "name": "line separator in action", "ref": "x@1:re\u2028ad", "guard": null, "registry": null },
+  { "name": "delegate pseudo tool", "ref": "magnet.delegate", "guard": null, "registry": null }
+]

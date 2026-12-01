@@ -34,8 +34,11 @@ export interface ToolRiskLogger {
 const userIdSchema = userUlid;
 const MAX_VERSION_DIGITS = 10;
 const MAX_INT4 = 2147483647;
+// The same language as policy-guard's `parse_tool_ref` (#804): no '@' or ':' in the tool id or the
+// action, and U+0085 counts as white space (Rust's `char::is_whitespace` does, JS `\s` does not).
+// The shared cases are in api-contract `tool-ref.vectors.json`.
 const REF_RE = new RegExp(
-  `^(?<toolId>[^@\\s]+)@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>[^\\s:]+)$`,
+  `^(?<toolId>[^@:\\s\\u0085]+)@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>[^@:\\s\\u0085]+)$`,
 );
 
 const MAX_BATCH_REFS = 64;
@@ -62,8 +65,8 @@ export interface ParsedToolRef {
 }
 
 /**
- * Parse '<tool_id>@<version>:<action>' strictly: tool_id has no '@' or whitespace,
- * version is a decimal int4 (1..2147483647), action has no whitespace or ':'.
+ * Parse '<tool_id>@<version>:<action>' strictly: tool_id and action have no '@', ':' or
+ * whitespace (U+0085 included), version is a decimal int4 (1..2147483647).
  * @param ref - raw tool_ref.
  * @throws ConnectError InvalidArgument when malformed.
  */

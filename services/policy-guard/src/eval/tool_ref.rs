@@ -12,9 +12,10 @@ fn is_space(c: char) -> bool {
 
 /// `(tool_id, version, action)` of a tool ref, or `None` when it is not one.
 ///
-/// The rule is `^[^@:\s]+@[1-9][0-9]*:[^\s:@]+$`, the registry's `REF_RE` with `@` also barred
-/// from the action: exactly one `@` and one `:`, no white space, a non-empty tool id and action,
-/// and a version that is a positive integer without leading zeros.
+/// The rule is `^[^@:\s]+@[1-9][0-9]*:[^\s:@]+$`, the language of the registry's `REF_RE`
+/// (which also caps the version at int4): exactly one `@` and one `:`, no white space, a non-empty
+/// tool id and action, and a version that is a positive integer without leading zeros. The cases
+/// both sides share are in api-contract `tool-ref.vectors.json`.
 #[must_use]
 pub fn parse_tool_ref(tool_ref: &str) -> Option<(&str, &str, &str)> {
     let (tool_id, rest) = tool_ref.split_once('@')?;
@@ -30,6 +31,26 @@ pub fn parse_tool_ref(tool_ref: &str) -> Option<(&str, &str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::parse_tool_ref;
+
+    /// The cases the registry's `parseToolRef` reads too (#804): `guard` is what this parser must
+    /// return, or null when the string is not a ref.
+    const VECTORS: &str =
+        include_str!("../../../../packages/api-contract/src/tool-ref.vectors.json");
+
+    #[test]
+    fn the_shared_cases_parse_as_the_vectors_say() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(VECTORS).unwrap();
+        assert!(cases.len() > 20, "the vectors file lost its cases");
+        for case in &cases {
+            let name = case["name"].as_str().unwrap();
+            let tool_ref = case["ref"].as_str().unwrap();
+            let want = case["guard"].as_array().map(|parts| {
+                let s = |i: usize| parts[i].as_str().unwrap();
+                (s(0), s(1), s(2))
+            });
+            assert_eq!(parse_tool_ref(tool_ref), want, "{name}: {tool_ref:?}");
+        }
+    }
 
     #[test]
     fn a_valid_ref_is_split_into_tool_version_and_action() {
