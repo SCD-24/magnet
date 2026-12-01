@@ -106,3 +106,66 @@ describe('getNotificationRoute', () => {
     expect(route).toEqual({ timezone: 'UTC', batchWindowSecs: 0 });
   });
 });
+
+describe('loadReplyText', () => {
+  const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+
+  /** A pool that answers the thread-state read and the reply read from fixed rows. */
+  function replyPool(archivedAt: Date | null, reply: { text?: string } | undefined) {
+    const query = vi.fn((text: string) => {
+      if (text.includes('runtime.thread_state')) {
+        return Promise.resolve({ rows: [{ archived_at: archivedAt }] });
+      }
+      if (text.includes('event_log.event')) {
+        return Promise.resolve({ rows: reply === undefined ? [] : [{ text: reply.text ?? null }] });
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+    const client = { query, release: vi.fn() };
+    return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, query };
+  }
+
+  const replyReads = (query: ReturnType<typeof vi.fn>) =>
+    query.mock.calls.filter(([text]) => String(text).includes('event_log.event'));
+
+  it('returns the text of an active thread', async () => {
+    const { pool } = replyPool(null, { text: 'hello' });
+    const acts = createDeliveryActivities({ pool });
+    expect(await acts.loadReplyText({ userId: USER, replyEventId: 'E1', threadId: THREAD })).toBe(
+      'hello',
+    );
+  });
+
+  it('returns null and reads no reply when the thread is archived', async () => {
+    const { pool, query } = replyPool(new Date(), { text: 'hello' });
+    const acts = createDeliveryActivities({ pool });
+    expect(
+      await acts.loadReplyText({ userId: USER, replyEventId: 'E1', threadId: THREAD }),
+    ).toBeNull();
+    expect(replyReads(query)).toHaveLength(0);
+  });
+
+  it('without a threadId (an old workflow) it does not check the thread', async () => {
+    const { pool, query } = replyPool(new Date(), { text: 'hello' });
+    const acts = createDeliveryActivities({ pool });
+    expect(await acts.loadReplyText({ userId: USER, replyEventId: 'E1' })).toBe('hello');
+    expect(query.mock.calls.some(([t]) => String(t).includes('thread_state'))).toBe(false);
+  });
+
+  it('reads only this user agent.reply by id', async () => {
+    const { pool, query } = replyPool(null, { text: 'x' });
+    const acts = createDeliveryActivities({ pool });
+    await acts.loadReplyText({ userId: USER, replyEventId: 'E1' });
+    const [[sql, params]] = replyReads(query) as [[string, unknown[]]];
+    expect(sql).toContain("type = 'agent.reply'");
+    expect(sql).toContain('user_id = $2');
+    expect(params).toEqual(['E1', USER]);
+  });
+
+  it('an event that is not found reads as empty text', async () => {
+    const { pool } = replyPool(null, undefined);
+    const acts = createDeliveryActivities({ pool });
+    expect(await acts.loadReplyText({ userId: USER, replyEventId: 'E1' })).toBe('');
+  });
+});

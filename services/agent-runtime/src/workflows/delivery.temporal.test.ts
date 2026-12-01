@@ -37,6 +37,7 @@ async function startHarness() {
     route: { timezone: 'UTC', batchWindowSecs: 60 } as object,
     steps: 0,
     awaitFirst: false,
+    archived: false,
   };
   const runtimeActs = {
     setTaskStatus: () => Promise.resolve(),
@@ -58,7 +59,7 @@ async function startHarness() {
       });
       return { delivered: true };
     },
-    loadReplyText: () => Promise.resolve('the reply'),
+    loadReplyText: () => Promise.resolve(s.archived ? null : 'the reply'),
     loadApprovalPrompts: () =>
       Promise.resolve([
         { approvalId: 'AP', riskClass: 'read', summary: 'do it', expiresAt: 'x', code: '1' },
@@ -148,6 +149,7 @@ describe.skipIf(!temporalEnabled)('delivery workflows', () => {
     h.s.digests = 0;
     h.s.steps = 0;
     h.s.awaitFirst = false;
+    h.s.archived = false;
     h.s.route = { timezone: 'UTC', batchWindowSecs: 60 };
   });
 
@@ -159,6 +161,20 @@ describe.skipIf(!temporalEnabled)('delivery workflows', () => {
       expect(h.s.notifies.map((x) => x.items[0]?.kind)).toEqual(['approval', 'reply']);
       expect(h.s.notifies.every((x) => x.destination !== undefined)).toBe(true);
       expect(h.s.notifies[1]?.items[0]?.text).toBe('the reply');
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it.each([
+    ['a channel task', { ...base, channel: CHANNEL }],
+    ['a proactive task', { ...base, mode: 'proactive' as const }],
+  ])(
+    'sends nothing and queues nothing when the thread was archived (%s)',
+    async (_name, input) => {
+      h.s.archived = true;
+      await runTask(input);
+      expect(h.s.notifies).toHaveLength(0);
+      expect(h.s.digests).toBe(0);
     },
     SERVER_TIMEOUT_MS,
   );

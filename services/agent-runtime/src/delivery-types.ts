@@ -77,7 +77,16 @@ export interface DeliveryResult {
 /** Delivery activities served on the agent-runtime task queue. */
 export interface DeliveryActivities {
   deliverNotify(req: NotifyRequest): Promise<DeliveryResult>;
-  loadReplyText(input: { userId: string; replyEventId: string }): Promise<string>;
+  /**
+   * The text of an agent.reply of this user. `null` when `threadId` is given and that thread is
+   * archived: the reply is not delivered. `threadId` is optional so a workflow started before it
+   * was passed (replay) still works.
+   */
+  loadReplyText(input: {
+    userId: string;
+    replyEventId: string;
+    threadId?: string;
+  }): Promise<string | null>;
   loadApprovalPrompts(input: { userId: string; approvalIds: string[] }): Promise<ApprovalPrompt[]>;
   /** Re-read the content of digest refs from the database: only this user's and agent's. */
   resolveDigestItems(input: {

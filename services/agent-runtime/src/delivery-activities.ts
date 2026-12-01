@@ -3,6 +3,7 @@ import { channelOriginSchema } from '@magnet/runtime-contracts';
 import type { NotifyRequest } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { resolveDigestItems } from './digest-resolve.js';
+import { isThreadArchived } from './thread-archived.js';
 import type {
   ApprovalPrompt,
   DeliveryActivities,
@@ -12,6 +13,9 @@ import type {
 
 const HIGH_RISK = new Set(['write_irreversible', 'spend']);
 const NOTIFY_TEXT_MAX = 8000;
+// Only this user's agent.reply: the id comes from the workflow, so it is not trusted to name any event.
+const SELECT_REPLY_TEXT = `SELECT payload->>'text' AS text FROM event_log.event
+  WHERE id = $1 AND user_id = $2 AND type = 'agent.reply'`;
 const DEFAULT_BATCH_SECS = 60;
 const DEFAULT_TIMEZONE = 'UTC';
 const SUMMARY_FIELDS = ['kind', 'tool_ref', 'destination'];
@@ -120,12 +124,15 @@ type ClientActivities = Omit<DeliveryActivities, keyof DbActivities>;
 
 function dbActivities(deps: DeliveryDeps): DbActivities {
   return {
-    async loadReplyText({ userId, replyEventId }) {
+    async loadReplyText({ userId, replyEventId, threadId }) {
+      // A thread archived while the task ran (/archive, /rewind) gets no more output, and a
+      // channel must not be told about it either (#1214). No threadId: a workflow started before
+      // this check existed, which is delivered as before.
+      if (threadId !== undefined && (await isThreadArchived(deps.pool, userId, threadId))) {
+        return null;
+      }
       const res = await withUserContext(deps.pool, userId, (c) =>
-        c.query<{ text: string | null }>(
-          "SELECT payload->>'text' AS text FROM event_log.event WHERE id = $1",
-          [replyEventId],
-        ),
+        c.query<{ text: string | null }>(SELECT_REPLY_TEXT, [replyEventId, userId]),
       );
       return (res.rows[0]?.text ?? '').slice(0, NOTIFY_TEXT_MAX);
     },

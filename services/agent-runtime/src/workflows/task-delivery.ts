@@ -58,7 +58,12 @@ function wantsDelivery(input: ChannelTaskInput): boolean {
 export async function deliverReply(input: ChannelTaskInput, replyEventId: string): Promise<void> {
   if (!wantsDelivery(input)) return;
   await safely('reply', async () => {
-    const text = await acts.loadReplyText({ userId: input.userId, replyEventId });
+    const text = await acts.loadReplyText({
+      userId: input.userId,
+      replyEventId,
+      threadId: input.threadId,
+    });
+    if (text === null) return;
     await dispatch(input, [{ kind: 'reply', text }], [{ kind: 'result', replyEventId }]);
   });
 }
