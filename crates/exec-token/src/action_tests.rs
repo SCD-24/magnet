@@ -21,6 +21,7 @@ fn claims() -> ActionClaims {
         ah: body_hash(b"action"),
         iat: NOW,
         exp: NOW + 120,
+        una: false,
     }
 }
 
@@ -152,4 +153,36 @@ fn expired_and_future_tokens_still_return_claims() {
     let t = mint_action(&sk, &claims()).unwrap();
     assert_eq!(verify_action(&t, &ks, NOW + 10_000, 0).unwrap(), claims());
     assert_eq!(verify_action(&t, &ks, NOW - 500, 0).unwrap(), claims());
+}
+
+#[test]
+fn the_unattended_fact_roundtrips_and_an_attended_token_does_not_carry_it() {
+    let (sk, ks) = setup();
+    let unattended = ActionClaims {
+        una: true,
+        ..claims()
+    };
+    let t = mint_action(&sk, &unattended).unwrap();
+    assert!(verify_action(&t, &ks, NOW, 0).unwrap().una);
+    let attended = serde_json::to_string(&claims()).unwrap();
+    assert!(!attended.contains("una"), "{attended}");
+    assert!(serde_json::to_string(&unattended)
+        .unwrap()
+        .contains(r#""una":true"#));
+}
+
+#[test]
+fn a_token_minted_before_the_unattended_fact_existed_is_attended() {
+    let (sk, ks) = setup();
+    let mut old = serde_json::to_value(claims()).unwrap();
+    old.as_object_mut().unwrap().remove("una");
+    let footer = serde_json::json!({ "kid": sk.kid }).to_string();
+    let t = PublicToken::sign(
+        &sk.ed25519.secret,
+        old.to_string().as_bytes(),
+        Some(footer.as_bytes()),
+        None,
+    )
+    .unwrap();
+    assert!(!verify_action(&t, &ks, NOW, 0).unwrap().una);
 }

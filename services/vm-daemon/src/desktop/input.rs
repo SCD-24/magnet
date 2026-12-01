@@ -218,6 +218,25 @@ impl DesktopManager {
         kind: &str,
         args: &[String],
     ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
+        self.agent_input_as(agent_id, display, kind, args, false)
+            .await
+    }
+
+    /// [`Self::agent_input_with_debs`] for a task whose Guard token says `unattended`: an `exec`
+    /// then runs with no way to the desktop's X server (#860 F3). The flag comes from the verified
+    /// token, never from the arguments.
+    ///
+    /// # Errors
+    /// # Panics
+    /// As [`Self::agent_input`].
+    pub async fn agent_input_as(
+        &self,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+        unattended: bool,
+    ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
         let id = validate_agent(agent_id)?;
         if is_home_file(kind) {
             let out = self.home_input(&id, kind, args).await;
@@ -235,7 +254,10 @@ impl DesktopManager {
                 "display must be 1..={MAX_DISPLAY}"
             )));
         }
-        let action = action_of(kind, args)?;
+        let mut action = action_of(kind, args)?;
+        if let (true, Action::Exec { req, .. }) = (unattended, &mut action) {
+            req.unattended = true;
+        }
         self.check_display_and_control(&id, display, kind)?;
         self.run_action((&id, display), action).await
     }

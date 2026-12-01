@@ -53,6 +53,7 @@ fn claims() -> ActionClaims {
         ah: hex::encode(action_hash_value(&input, &arguments)),
         iat: NOW,
         exp: NOW + TTL,
+        una: false,
     }
 }
 

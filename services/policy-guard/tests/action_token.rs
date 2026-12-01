@@ -136,6 +136,29 @@ async fn fresh_computer_allow_carries_a_token_bound_to_the_request_and_decision(
 }
 
 #[tokio::test]
+async fn an_unattended_task_gets_a_token_that_says_so_and_an_attended_one_does_not() {
+    let Some((seed, h)) = setup().await else {
+        return;
+    };
+    let exec_request = || {
+        let mut req = seed.computer_request();
+        req.tool_ref = "computer@1:exec".into();
+        req.arguments = br#"{"command":"true","timeout_s":10}"#.to_vec();
+        req
+    };
+    let attended = propose(&h, &seed, &exec_request()).await;
+    assert_eq!(attended.outcome(), Outcome::Allow);
+    assert!(!claims_of(&h, &attended).una);
+    // A new request is a new decision; the flag is the proposal's own.
+    let mut req = exec_request();
+    req.unattended = true;
+    let unattended = propose(&h, &seed, &req).await;
+    assert_eq!(unattended.outcome(), Outcome::Allow);
+    assert!(claims_of(&h, &unattended).una);
+    seed.cleanup_with_executions().await;
+}
+
+#[tokio::test]
 async fn files_allow_carries_a_token() {
     let Some((seed, h)) = setup().await else {
         return;

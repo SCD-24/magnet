@@ -57,6 +57,7 @@ impl Call<'_> {
             ah: hex::encode(self.hash),
             iat,
             exp: iat.saturating_add(ttl),
+            una: self.req.unattended || self.tp.unattended(),
         })
     }
 }

@@ -142,6 +142,7 @@ impl Call {
             ah: hex::encode(self.hash()),
             iat,
             exp: iat + u64::try_from(TOKEN_TTL).unwrap(),
+            una: false,
         };
         mint_action(key, &claims).unwrap()
     }

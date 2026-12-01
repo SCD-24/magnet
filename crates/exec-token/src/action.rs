@@ -42,6 +42,10 @@ pub struct ActionClaims {
     pub iat: u64,
     /// Expiry, unix seconds.
     pub exp: u64,
+    /// True when no user attends the task (`hard::unattended`'s fact). Absent in a token minted
+    /// before this field existed, which is attended; an attended token does not carry it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub una: bool,
 }
 
 fn ttl_ok(claims: &ActionClaims) -> bool {

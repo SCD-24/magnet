@@ -117,7 +117,13 @@ impl DesktopManager {
             return if req.safe || req.registries {
                 Err(bad_input("malformed input arguments"))
             } else {
-                Ok((ExecOpts::default(), None))
+                Ok((
+                    ExecOpts {
+                        unattended: req.unattended,
+                        ..ExecOpts::default()
+                    },
+                    None,
+                ))
             };
         };
         let working_dir = Some(format!("{}/{cwd_rel}", self.home(&user_name(id))));
@@ -127,7 +133,15 @@ impl DesktopManager {
             (false, true) => (self.registries_mode(id, cwd_rel).await?, None),
             (false, false) => (ExecMode::Plain, None),
         };
-        Ok((ExecOpts { working_dir, mode }, safe_run))
+        let unattended = req.unattended;
+        Ok((
+            ExecOpts {
+                working_dir,
+                mode,
+                unattended,
+            },
+            safe_run,
+        ))
     }
 
     /// Prepares the scratch and mounts the overlay of a safe run in the folder `cwd_rel`.
@@ -164,6 +178,15 @@ impl DesktopManager {
         run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let shared = self.shared_agents.lock().unwrap().contains(id);
         let (display, timeout_s) = (run.display, run.timeout_s);
+        // One line per exec, so a rollout can be checked from the VM's log: a daemon that has
+        // this change logs `unattended` for every exec; one that does not logs nothing here and
+        // ignores the Guard's flag (#860 F3).
+        tracing::info!(
+            user = %user_name(id),
+            unit,
+            unattended = opts.unattended,
+            "exec unit starts"
+        );
         let cmd = self.exec_unit_with(id, unit, display, run.command, timeout_s, shared, opts);
         let limits = Limits {
             timeout: Duration::from_secs(timeout_s.unsigned_abs()),

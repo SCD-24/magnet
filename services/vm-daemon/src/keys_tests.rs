@@ -65,6 +65,7 @@ fn action(key: &SigningKey) -> String {
         ah: "h".into(),
         iat: NOW,
         exp: NOW + 60,
+        una: false,
     };
     mint_action(key, &claims).unwrap()
 }

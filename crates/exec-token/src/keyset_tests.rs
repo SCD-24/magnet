@@ -52,6 +52,7 @@ fn action_claims() -> ActionClaims {
         ah: body_hash(b"action"),
         iat: NOW,
         exp: NOW + 120,
+        una: false,
     }
 }
 

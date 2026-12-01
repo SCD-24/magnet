@@ -141,10 +141,10 @@ impl Desktop for DesktopService {
         authorize(&request)?;
         let r = request.into_inner();
         let now = unix_now();
-        token::authorize(&self.keys.snapshot(now), &self.ledger, &r, now)?;
+        let unattended = token::authorize(&self.keys.snapshot(now), &self.ledger, &r, now)?;
         let (out, installed_debs) = self
             .manager
-            .agent_input_with_debs(&r.agent_id, r.display, &r.kind, &r.args)
+            .agent_input_as(&r.agent_id, r.display, &r.kind, &r.args, unattended)
             .await
             .map_err(|e| status_of(&e))?;
         Ok(Response::new(AgentInputResponse {

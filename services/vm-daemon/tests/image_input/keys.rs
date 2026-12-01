@@ -201,6 +201,7 @@ pub fn signed_request(
         tool: tool_ref.clone(),
         iat: now,
         exp: now + 120,
+        una: false,
     };
     request.execution_token = mint_action(guard(), &claims).expect("mint action token");
     request

@@ -74,6 +74,7 @@ fn action_token(key: &SigningKey, now: u64) -> String {
         ah: "h".into(),
         iat: now,
         exp: now + 60,
+        una: false,
     };
     mint_action(key, &claims).unwrap()
 }

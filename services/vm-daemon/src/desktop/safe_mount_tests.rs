@@ -318,6 +318,7 @@ async fn a_safe_unit_runs_on_the_overlay_with_the_scratch_and_no_network() {
     let opts = ExecOpts {
         working_dir: Some(folder.clone()),
         mode: ExecMode::Safe(props),
+        unattended: false,
     };
     let cmd = f
         .manager

@@ -3,9 +3,13 @@
 
 use super::exec::EXEC_UNIT_GRACE_S;
 use super::input::{bad_input, slice_name, user_name};
+use super::programs_unit::{
+    pid_namespace_prefix, INIT_INTERPRETER, NAMESPACE_INIT, WRAPPER_CAPABILITIES,
+};
 use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::Cmd;
+use crate::transport::Transport;
 use token_verify::input::EXEC_NET_REGISTRIES;
 
 /// Longest working directory of an `exec`, as the path after `~/`, in bytes.
@@ -24,6 +28,9 @@ const SAFE_REMOVED_PROPS: [&str; 8] = [
     "SocketBindDeny=",
     "Environment=HTTP_PROXY=",
 ];
+/// `RestrictAddressFamilies` of an unattended unit on the vsock transport: IP only, no local
+/// socket, the same as a program without a display.
+const UNATTENDED_FAMILIES: &str = "RestrictAddressFamilies=AF_INET AF_INET6";
 /// What a registries run takes out of the `exec` sandbox to set itself.
 const REGISTRIES_REMOVED_PROPS: [&str; 1] = ["ReadWritePaths="];
 
@@ -34,6 +41,9 @@ pub struct ExecOpts {
     pub working_dir: Option<String>,
     /// The sandbox of the unit.
     pub mode: ExecMode,
+    /// No user attends the task (the Guard's token says so): the unit gets no way to the
+    /// desktop's X server ([`DesktopManager::unattended_x_fence`], #860 F3).
+    pub unattended: bool,
 }
 
 /// The sandbox of an `exec` unit. A `Vec` holds the extra systemd properties of that mode.
@@ -57,6 +67,8 @@ pub(super) struct ExecRequest {
     pub(super) safe: bool,
     /// Whether the run may reach the package registries.
     pub(super) registries: bool,
+    /// Whether no user attends the task. Set from the Guard's token, never from the arguments.
+    pub(super) unattended: bool,
 }
 
 /// Whether `cwd` is a usable path after `~/`: bounded, relative, without NUL, backslash or a
@@ -100,6 +112,7 @@ pub(super) fn parse(cwd: &str, safe: &str, net: &str) -> Result<ExecRequest, Des
         cwd_rel: Some(cwd.to_string()),
         safe,
         registries,
+        unattended: false,
     })
 }
 
@@ -122,31 +135,100 @@ impl DesktopManager {
         opts: &ExecOpts,
     ) -> Cmd {
         let user = user_name(id);
-        let dir = opts.working_dir.clone();
+        let dir = opts.working_dir.clone().unwrap_or_else(|| self.home(&user));
         let mut args: Vec<String> = vec![
             format!("--unit={unit}"),
             format!("--slice={}", slice_name(id)),
-            format!("--uid={user}"),
-            format!("--gid={user}"),
-            "--collect".into(),
-            "--quiet".into(),
-            "--wait".into(),
-            "--pipe".into(),
-            format!(
-                "--working-directory={}",
-                dir.unwrap_or_else(|| self.home(&user))
-            ),
         ];
+        // An unattended unit starts as root and becomes the agent inside its own PID namespace
+        // ([`Self::unattended_argv`]), so it has no `--uid`, and the wrapper enters the folder.
+        if !opts.unattended {
+            args.extend([format!("--uid={user}"), format!("--gid={user}")]);
+        }
+        args.extend(
+            ["--collect", "--quiet", "--wait", "--pipe"]
+                .into_iter()
+                .map(String::from),
+        );
+        if !opts.unattended {
+            args.push(format!("--working-directory={dir}"));
+        }
         let runtime = format!("RuntimeMaxSec={}", timeout_s + EXEC_UNIT_GRACE_S);
-        let on_display = !matches!(opts.mode, ExecMode::Safe(_));
+        let on_display = !matches!(opts.mode, ExecMode::Safe(_)) && !opts.unattended;
         let display = on_display.then(|| format!("Environment=DISPLAY=:{display}"));
-        let props = self.mode_props(&user, shared, &opts.mode);
+        let mut props = self.mode_props(&user, shared, &opts.mode);
+        if opts.unattended {
+            self.unattended_x_fence(&user, &mut props);
+        }
         for p in props.into_iter().chain([runtime]).chain(display) {
             args.push("--property".into());
             args.push(p);
         }
-        args.extend(["--".into(), "/bin/sh".into(), "-c".into(), command.into()]);
+        args.push("--".into());
+        if opts.unattended {
+            args.extend(Self::unattended_argv(&user, &dir, command));
+        } else {
+            args.extend(["/bin/sh".into(), "-c".into(), command.into()]);
+        }
         Cmd::new("systemd-run", args)
+    }
+
+    /// Takes an unattended unit's way to the desktop's X server out of `props` (#860 F3): no
+    /// `XAUTHORITY` (and, with the unit's `DISPLAY` left out, no display), the run directory that
+    /// holds the cookie and the X socket made inaccessible, and, where the unit has IP families
+    /// (vsock), no `AF_UNIX`, so a cookie the agent copied earlier cannot open a socket either.
+    /// On the tcp transport the only family is `AF_UNIX` and stays, so the fence there is the
+    /// missing environment, the hidden run directory and the PID namespace below.
+    ///
+    /// The agent's own desktop processes run as the same uid, so `/proc/<pid>/root` and `ptrace`
+    /// would reach the run directory and the X connection past `InaccessiblePaths`. The unit
+    /// therefore gets its own PID namespace with a fresh `/proc` (as a job has,
+    /// [`Self::unattended_argv`]) and `SystemCallFilter=~@debug` (no `ptrace`). Not a boundary
+    /// against a signed-in browser's own debug port on loopback.
+    fn unattended_x_fence(&self, user: &str, props: &mut Vec<String>) {
+        let run_dir = self.run_dir(user);
+        props.retain(|p| !p.starts_with("Environment=XAUTHORITY="));
+        for p in props
+            .iter_mut()
+            .filter(|p| p.starts_with("ReadWritePaths="))
+        {
+            let kept: Vec<&str> = p["ReadWritePaths=".len()..]
+                .split(' ')
+                .filter(|path| *path != run_dir)
+                .collect();
+            *p = format!("ReadWritePaths={}", kept.join(" "));
+        }
+        props.push(format!("InaccessiblePaths={run_dir}"));
+        props.extend([
+            "SystemCallFilter=~@debug".into(),
+            format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
+            format!("Environment=USER={user} LOGNAME={user}"),
+        ]);
+        if self.cfg.transport == Transport::Vsock {
+            props.retain(|p| !p.starts_with("RestrictAddressFamilies="));
+            props.push(UNATTENDED_FAMILIES.into());
+        }
+    }
+
+    /// What an unattended unit executes: into a new PID namespace with its own `/proc`, then the
+    /// namespace's init ([`NAMESPACE_INIT`], which passes on the command's exit status), then a
+    /// shell that enters `dir`, as the agent, and runs `command`. The same wrapper as `run_job`'s, [`pid_namespace_prefix`].
+    fn unattended_argv(user: &str, dir: &str, command: &str) -> Vec<String> {
+        let init = [INIT_INTERPRETER, "-e", NAMESPACE_INIT, "--"].map(String::from);
+        let enter = [
+            "/bin/sh",
+            "-c",
+            r#"cd -- "$1" || exit 1; exec /bin/sh -c "$2""#,
+            "sh",
+            dir,
+            command,
+        ]
+        .map(String::from);
+        // systemd expands `${VAR}` and `$$` in the argv it runs; `$$` passes one `$` through.
+        pid_namespace_prefix(user)
+            .into_iter()
+            .chain(init.into_iter().chain(enter).map(|a| a.replace('$', "$$")))
+            .collect()
     }
 
     /// The sandbox of an `exec` unit in `mode`, before its runtime limit and display.

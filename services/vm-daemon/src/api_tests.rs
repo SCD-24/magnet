@@ -92,6 +92,7 @@ mod agent_input {
             ah: hex::encode(action_hash_value(&input, arguments)),
             iat: now,
             exp: now + 120,
+            una: false,
         };
         mint_action(guard, &claims).unwrap()
     }

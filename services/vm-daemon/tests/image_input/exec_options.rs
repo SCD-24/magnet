@@ -56,6 +56,21 @@ const OVERLAY_PROBE: &str = "d=/home/.magnet-probe-ID m=/run/magnet-probe-ID; \
     mount -t overlay overlay -o lowerdir=$d/lower,upperdir=$d/upper,workdir=$d/work,nosuid,nodev $m; \
     rc=$?; [ $rc -eq 0 ] && umount $m; rm -rf --one-file-system $d; rmdir $m; exit $rc";
 
+/// Prints the names of the processes the unit sees, whether the agent's run directory (the
+/// X cookie and socket) can be listed or read, and what a `ptrace(PTRACE_TRACEME)` call returns:
+/// 0 means it was allowed. `RUN` is replaced by the agent's run directory.
+const FENCE_PROBE: &str = r#"
+import ctypes, errno, os
+print("procs", ",".join(sorted({open("/proc/%s/comm" % p).read().strip() for p in os.listdir("/proc") if p.isdigit()})))
+try:
+    print("rundir", os.listdir("RUN"))
+except OSError as e:
+    print("rundir", errno.errorcode.get(e.errno, "failed"))
+libc = ctypes.CDLL(None, use_errno=True)
+r = libc.ptrace(0, 0, 0, 0)
+print("ptrace", r, errno.errorcode.get(ctypes.get_errno(), "none"))
+"#;
+
 /// A manager that only builds the unit command lines of a daemon on `transport`.
 pub(super) fn manager(transport: Transport) -> DesktopManager {
     let cfg = DesktopConfig {
@@ -136,6 +151,7 @@ fn layering(home: &str, folder: &str) -> ExecOpts {
     ExecOpts {
         working_dir: None,
         mode: ExecMode::Registries(props),
+        unattended: false,
     }
 }
 
@@ -190,6 +206,7 @@ async fn a_safe_unit_has_only_loopback_and_cannot_connect_to_the_vms_own_namespa
     let opts = ExecOpts {
         working_dir: Some("/".into()),
         mode: ExecMode::Safe(Vec::new()),
+        unattended: false,
     };
     let m = manager(Transport::Vsock);
     let inside = run_exec(&vm, &m, &id, "netproof", &probe, &opts).must("the safe unit");
@@ -334,6 +351,7 @@ async fn a_listener_in_a_named_namespace_is_reached_only_from_a_unit_in_that_nam
     let opts = ExecOpts {
         working_dir: None,
         mode: ExecMode::Registries(vec![format!("NetworkNamespacePath=/run/netns/{netns}")]),
+        unattended: false,
     };
     let m = manager(Transport::Vsock);
     let inside = run_exec(&vm, &m, &id, "netns", &client, &opts);
@@ -347,5 +365,62 @@ async fn a_listener_in_a_named_namespace_is_reached_only_from_a_unit_in_that_nam
 
     exec(&vm, &["systemctl", "stop", &listener]).must("stop the listener");
     exec(&vm, &["ip", "netns", "delete", &netns]).must("delete the namespace");
+    stop(&vm, &id).await;
+}
+
+/// An unattended `exec` (#860 F3, infosec M1) sees none of the desktop's processes (its own PID
+/// namespace and `/proc`, so `/proc/<pid>/root` of the Xvfb and the window manager is out of
+/// reach), cannot list the run directory with the cookie, and `ptrace` is refused. An attended
+/// `exec` of the same agent still sees the desktop's processes. Run on the tcp transport, which
+/// the VMs use, and on vsock.
+#[tokio::test]
+async fn an_unattended_exec_cannot_see_the_desktops_processes_or_ptrace_them() {
+    let Some(vm) = vm(Role::Isolated) else { return };
+    let id = new_agent();
+    let display = x_desktop(&vm, &id).await;
+    let run_dir = format!("/run/magnet/{}", user_of(&id));
+    let probe = python(&FENCE_PROBE.replace("RUN", &run_dir));
+    let attended = ExecOpts::default();
+    let seen = run_exec(
+        &vm,
+        &manager(Transport::Tcp),
+        &id,
+        "fence-open",
+        &probe,
+        &attended,
+    )
+    .must("the attended unit");
+    assert!(
+        seen.contains("Xvfb"),
+        "the control run must see the desktop: {seen}"
+    );
+
+    for (transport, name) in [
+        (Transport::Tcp, "fence-tcp"),
+        (Transport::Vsock, "fence-vsock"),
+    ] {
+        let opts = ExecOpts {
+            unattended: true,
+            ..ExecOpts::default()
+        };
+        let out = run_exec(&vm, &manager(transport), &id, name, &probe, &opts)
+            .must("the unattended unit");
+        eprintln!("FENCE PROBE {name} (display {display})\n{out}");
+        let procs = out
+            .lines()
+            .find(|l| l.starts_with("procs "))
+            .expect("procs line");
+        for hidden in ["Xvfb", "xfwm4"] {
+            assert!(!procs.contains(hidden), "{hidden} visible: {out}");
+        }
+        assert!(
+            !out.contains("rundir ["),
+            "the run directory was listed: {out}"
+        );
+        assert!(
+            out.contains("ptrace -1 EPERM"),
+            "ptrace was not refused: {out}"
+        );
+    }
     stop(&vm, &id).await;
 }

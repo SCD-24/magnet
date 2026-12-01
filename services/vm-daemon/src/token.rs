@@ -88,13 +88,14 @@ fn refuse(reason: &'static str, jti: Option<&str>) -> Status {
 }
 
 /// Authorizes `r` at `now` against the trusted `keys`, and marks its decision used. Every refusal
-/// is `FAILED_PRECONDITION` with the reason as message.
+/// is `FAILED_PRECONDITION` with the reason as message. Returns whether the token says no user
+/// attends the task (`una`, set by the Guard): the daemon fences an unattended `exec` from X.
 pub fn authorize(
     keys: &KeySet,
     ledger: &Ledger,
     r: &AgentInputRequest,
     now: u64,
-) -> Result<(), Status> {
+) -> Result<bool, Status> {
     if keys.is_empty() {
         return Err(refuse("token_invalid", None));
     }
@@ -129,7 +130,7 @@ pub fn authorize(
     }
     let until = claims.exp.saturating_add(DAEMON_EXPIRY_GRACE_SECS);
     match ledger.mark_once(&claims.did, until, now) {
-        Mark::Fresh => Ok(()),
+        Mark::Fresh => Ok(claims.una),
         Mark::Used => Err(refuse("token_replayed", Some(&claims.jti))),
         Mark::Expired => Err(refuse("token_expired", Some(&claims.jti))),
     }
@@ -169,6 +170,7 @@ mod tests {
             ah: hex::encode(action_hash_value(&input, &json!({ "button": "1" }))),
             iat: NOW,
             exp: NOW + 120,
+            una: false,
         }
     }
 
@@ -217,6 +219,19 @@ mod tests {
         .unwrap();
         let replay = authorize(&keys, &ledger, &request(other), NOW + 1).unwrap_err();
         assert_eq!(replay.message(), "token_replayed");
+    }
+
+    #[test]
+    fn authorize_reports_whether_the_guard_marked_the_task_unattended() {
+        let (key, keys) = guard();
+        let attended = request(mint_action(&key, &claims()).unwrap());
+        assert!(!authorize(&keys, &Ledger::new(), &attended, NOW).unwrap());
+        let marked = ActionClaims {
+            una: true,
+            ..claims()
+        };
+        let unattended = request(mint_action(&key, &marked).unwrap());
+        assert!(authorize(&keys, &Ledger::new(), &unattended, NOW).unwrap());
     }
 
     #[test]
