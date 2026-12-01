@@ -62,7 +62,7 @@ function lineageRows(ctx: { user?: string }, sql: string, params: unknown[]) {
 }
 
 /** A pool emulating tenant RLS on the reads and ON CONFLICT on the task insert. */
-function fakePool(archivedThreads: string[] = []) {
+function fakePool(archivedThreads: string[] = [], archivedRooms: string[] = []) {
   const tasks = new Map<string, string>();
   const inserts: unknown[][] = [];
   const query = (ctx: { user?: string }, sql: string, params: unknown[] = []) => {
@@ -72,6 +72,10 @@ function fakePool(archivedThreads: string[] = []) {
     if (sql.includes('FROM runtime.thread_state')) {
       const archived = ctx.user === OWNER && archivedThreads.includes(params[0] as string);
       return { rows: [{ archived_at: archived ? new Date() : null }] };
+    }
+    if (sql.includes('FROM runtime.room')) {
+      const archived = ctx.user === OWNER && archivedRooms.includes(params[0] as string);
+      return { rows: archived ? [{ archived_at: new Date() }] : [] };
     }
     if (sql.startsWith('INSERT INTO runtime.task')) {
       const key = `${String(params[5])}/${String(params[1])}`;
@@ -93,8 +97,12 @@ function fakePool(archivedThreads: string[] = []) {
   return { pool: { connect } as unknown as pg.Pool, inserts };
 }
 
-function setup(agent: Agent | null = {}, archivedThreads: string[] = []) {
-  const { pool, inserts } = fakePool(archivedThreads);
+function setup(
+  agent: Agent | null = {},
+  archivedThreads: string[] = [],
+  archivedRooms: string[] = [],
+) {
+  const { pool, inserts } = fakePool(archivedThreads, archivedRooms);
   const getAgent = vi.fn(() =>
     agent === null || agent.archived === true
       ? Promise.reject(new ConnectError('agent not found', Code.NotFound))
@@ -174,6 +182,12 @@ describe('wake fired subscriber', () => {
     expect(t.start).toHaveBeenCalledTimes(1);
   });
 
+  it('still starts the task when the thread is in a room that is not archived', async () => {
+    const t = setup({}, [], ['another-room']);
+    expect(await handleWakeFired(t.deps, row())).toBe(true);
+    expect(t.inserts).toHaveLength(1);
+  });
+
   it('reports an archived-thread wake complete, so a replay is skipped', async () => {
     const t = setup({}, [THREAD]);
     expect(await handleWakeFired(t.deps, row())).toBe(true);
@@ -227,6 +241,7 @@ describe('wake fired subscriber', () => {
     ['a deleted agent', setup(null), row()],
     ["another tenant's event naming this tenant's task", setup(), row({}, OTHER)],
     ['an archived thread (/archive, /rewind)', setup({}, [THREAD]), row()],
+    ['an archived room', setup({}, [], [THREAD]), row()],
   ])('skips %s without creating a task', async (_label, t, r) => {
     await handleWakeFired(t.deps, r);
     expect(t.inserts).toHaveLength(0);

@@ -53,7 +53,7 @@ interface Agent {
 }
 
 /** A pool answering the previous task's thread and run, with ON CONFLICT on the task insert. */
-function fakePool(archivedThreads: string[] = []) {
+function fakePool(archivedThreads: string[] = [], archivedRooms: string[] = []) {
   const tasks = new Map<string, string>();
   const inserts: unknown[][] = [];
   const query = (sql: string, params: unknown[] = []) => {
@@ -64,6 +64,10 @@ function fakePool(archivedThreads: string[] = []) {
     if (sql.includes('FROM runtime.thread_state')) {
       const archived = archivedThreads.includes(params[0] as string);
       return { rows: [{ archived_at: archived ? new Date() : null }] };
+    }
+    if (sql.includes('FROM runtime.room')) {
+      const archived = archivedRooms.includes(params[0] as string);
+      return { rows: archived ? [{ archived_at: new Date() }] : [] };
     }
     if (sql.startsWith('SELECT run_id FROM runtime.task')) return { rows: [{ run_id: RUN }] };
     if (sql.startsWith('INSERT INTO runtime.task')) {
@@ -85,8 +89,12 @@ function fakePool(archivedThreads: string[] = []) {
   return { pool: { connect } as unknown as pg.Pool, inserts };
 }
 
-function setup(agent: Agent | null = {}, archivedThreads: string[] = []) {
-  const { pool, inserts } = fakePool(archivedThreads);
+function setup(
+  agent: Agent | null = {},
+  archivedThreads: string[] = [],
+  archivedRooms: string[] = [],
+) {
+  const { pool, inserts } = fakePool(archivedThreads, archivedRooms);
   const getAgent = vi.fn(() =>
     agent === null || agent.archived === true
       ? Promise.reject(new ConnectError('agent not found', Code.NotFound))
@@ -207,6 +215,7 @@ describe('programs restored subscriber', () => {
     ['an archived agent', setup({ archived: true }), row()],
     ['a deleted agent', setup(null), row()],
     ['an archived thread (/archive, /rewind)', setup({}, [THREAD]), row()],
+    ['an archived room', setup({}, [], [THREAD]), row()],
   ])('skips %s without creating a task', async (_label, t, r) => {
     expect(await handleProgramsRestored(t.deps, r)).toBe(true);
     expect(t.inserts).toHaveLength(0);
