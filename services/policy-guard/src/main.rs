@@ -110,6 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sub_agent_max_total: cfg.sub_agent_max_total,
         gate_mode: cfg.gate_mode,
         vm_gate_mode: cfg.vm_gate_mode,
+        routine_grant_mode: cfg.routine_grant_mode,
         vm_gate_report: policy_guard::api::report_gate_mode::GateReport::default(),
         oidc: Arc::new(JwksVerifier::new(OidcConfig {
             issuer: cfg.oidc_issuer.clone(),

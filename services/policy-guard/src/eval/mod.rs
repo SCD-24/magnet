@@ -35,6 +35,9 @@ pub mod room_delegate;
 mod rooms;
 #[cfg(test)]
 mod rooms_tests;
+pub mod routine_grant;
+#[cfg(test)]
+mod routine_grant_tests;
 mod routines;
 #[cfg(test)]
 mod routines_tests;

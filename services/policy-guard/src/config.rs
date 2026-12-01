@@ -120,6 +120,8 @@ const PAYLOAD_KEY_VAR: &str = "TEMPORAL_PAYLOAD_KEY";
 const GATE_MODE_VAR: &str = "GATE_MODE";
 /// The egress proxy's VM gate. The computer taint exemption applies only in `enforce`.
 const VM_GATE_MODE_VAR: &str = "EGRESS_VM_GATE_MODE";
+/// The per-routine grant stage of #860: off (default) reads nothing, shadow logs, enforce refuses.
+const ROUTINE_GRANT_MODE_VAR: &str = "ROUTINE_GRANT_MODE";
 /// With `1`, production accepts `GATE_MODE=off` (the documented rollback).
 const GATE_ALLOW_OFF_VAR: &str = "GATE_MODE_ALLOW_OFF";
 
@@ -339,6 +341,8 @@ pub struct Config {
     pub gate_mode: GateMode,
     /// VM egress gate (`EGRESS_VM_GATE_MODE`). Off and shadow ask on a tainted computer write.
     pub vm_gate_mode: GateMode,
+    /// Per-routine grant stage (`ROUTINE_GRANT_MODE`); off by default.
+    pub routine_grant_mode: GateMode,
 }
 
 impl Config {
@@ -351,6 +355,7 @@ impl Config {
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let gate_mode = GateMode::from_var(GATE_MODE_VAR, &get)?;
         let vm_gate_mode = GateMode::from_var(VM_GATE_MODE_VAR, &get)?;
+        let routine_grant_mode = GateMode::from_var(ROUTINE_GRANT_MODE_VAR, &get)?;
         let req = |k: &str| get(k).ok_or_else(|| ConfigError(k.to_string()));
         let or = |k: &str, d: &str| get(k).unwrap_or_else(|| d.to_string());
         let max_age = match get("STEP_UP_MAX_AGE_SECS") {
@@ -426,6 +431,7 @@ impl Config {
             computer_decision_ttl_secs: computer_ttl,
             gate_mode,
             vm_gate_mode,
+            routine_grant_mode,
         })
     }
 }
@@ -538,9 +544,28 @@ mod tests {
             let err = parse(&env(&[("GATE_MODE", bad)])).unwrap_err();
             assert_eq!(err.0, "GATE_MODE", "{bad}");
         }
+        assert_eq!(unset.routine_grant_mode, GateMode::Off);
         let vm = parse(&env(&[("EGRESS_VM_GATE_MODE", "enforce")])).unwrap();
         assert_eq!(vm.vm_gate_mode, GateMode::Enforce);
         assert_eq!(vm.gate_mode, GateMode::Off);
+    }
+
+    #[test]
+    fn the_routine_grant_stage_is_off_unless_set_and_an_unknown_value_is_an_error() {
+        for (value, want) in [
+            ("", GateMode::Off),
+            ("off", GateMode::Off),
+            ("shadow", GateMode::Shadow),
+            ("enforce", GateMode::Enforce),
+        ] {
+            let cfg = parse(&env(&[("ROUTINE_GRANT_MODE", value)])).unwrap();
+            assert_eq!(cfg.routine_grant_mode, want, "{value}");
+            assert_eq!(cfg.gate_mode, GateMode::Off, "independent of GATE_MODE");
+        }
+        for bad in ["on", "true", "1", "Enforce"] {
+            let err = parse(&env(&[("ROUTINE_GRANT_MODE", bad)])).unwrap_err();
+            assert_eq!(err.0, "ROUTINE_GRANT_MODE", "{bad}");
+        }
     }
 
     #[test]

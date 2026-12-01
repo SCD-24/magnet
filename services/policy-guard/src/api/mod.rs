@@ -41,6 +41,7 @@ pub mod report_gate_mode;
 mod resignal;
 mod resume;
 mod route;
+mod routine_grant_gate;
 mod set_switches;
 mod spawn_facts;
 
@@ -140,6 +141,8 @@ pub struct Deps {
     pub gate_mode: GateMode,
     /// VM egress gate. The computer taint exemption applies only while this enforces.
     pub vm_gate_mode: GateMode,
+    /// The per-routine grant stage (`ROUTINE_GRANT_MODE`): off reads nothing, shadow logs, enforce refuses.
+    pub routine_grant_mode: GateMode,
     /// The egress proxy's last reported VM gate mode; see [`Deps::effective_vm_gate`].
     pub vm_gate_report: report_gate_mode::GateReport,
 }

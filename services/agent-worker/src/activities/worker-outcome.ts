@@ -35,6 +35,24 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'no user is present, so the signed-in browser profile cannot be used in this task, by read_page use_login or by a command that touches the profile; do not retry: read the page without it, or report what needs a login',
   unattended_desktop_input:
     'no user is present, so the desktop cannot be driven in this task (no mouse or keyboard input, and no exec of xdotool or a browser debugging port); do not retry and do not work around it: report what needs doing on the screen',
+  grant_missing:
+    'this routine has no grant for starting programs, so nothing was started; do not retry or work around it: report what you needed to run, so the user can give the routine a grant',
+  grant_revoked:
+    "the user revoked this routine's grant, so nothing was started; do not retry: report what you needed to run",
+  grant_expired:
+    "this routine's grant has ended, so nothing was started; do not retry: report what you needed to run, so the user can renew the grant",
+  grant_not_yet_valid:
+    "this routine's grant has not started yet, so nothing was started; do not retry: report what you needed to run",
+  grant_spec_changed:
+    'the routine was edited after the user gave its grant, so the grant no longer applies; do not retry: report it, so the user can review the routine and grant it again',
+  grant_unreadable:
+    "this routine's grant could not be read, so nothing was started; do not retry: report what you needed to run",
+  grant_command_not_granted:
+    'the grant of this routine does not name this exact command, folder, network and mode, so nothing was started; do not retry with another spelling: run only what the grant names, or report what is missing from it',
+  grant_action_not_covered:
+    'a grant never covers this action (root, or the real desktop), so nothing was started; do not retry: use a hidden display or report what needs doing',
+  grant_limit_exceeded:
+    'this call runs longer than the grant of this routine allows, so nothing was started; do not retry: ask for less time, or report that the grant needs a longer limit',
   skill_proposal_needs_attended_task:
     'skills can only be proposed in a task the user gave you directly; continue without it',
   desktop_held_by_other_sub_agent:

@@ -20,6 +20,14 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `ask_user:*` is on the list of tools a sub-agent can never be granted, in the Guard and in `@magnet/runtime-contracts`. A sub-agent no longer inherits the tool by default, a spawn that names it is refused (`sub_agent_never_grantable`), and a call from a sub-agent is blocked. Before, the tool passed to sub-agents with the rest of the parent's tools and a question it filed went to a child thread nobody watches.
 - Sub-agents that already exist keep their stored ceiling, but the Guard blocks the call at use.
 
+## Routine grant Guard stage, off by default (#860 F3, migration `0303`)
+
+**Who:** operators of policy-guard; nothing changes until `ROUTINE_GRANT_MODE` is set. **Deploy `policy-guard` (the migration first) and `agent-worker`; set `shadow`, then `enforce`.**
+
+- The Guard can now refuse an unattended routine's `start_program`, `exec`, `run_job` and `exec_root` that the routine's grant does not cover. It is switched by `ROUTINE_GRANT_MODE` on policy-guard (`off`, `shadow` or `enforce`; unset is `off`, so nothing changes on upgrade). `shadow` only logs what `enforce` would refuse. The reasons are `grant_missing`, `grant_revoked`, `grant_expired`, `grant_not_yet_valid`, `grant_spec_changed`, `grant_unreadable`, `grant_command_not_granted`, `grant_action_not_covered` and `grant_limit_exceeded`, each with a hint to the model. See `docs/architecture/routines.md`.
+- Migration `0303_policy_routine_grant_facts` adds `policy.routine_grant_facts(text)`: read-only, `SECURITY DEFINER`, `EXECUTE` only for the Guard's role. Additive; a second run changes nothing.
+- Read the `routine grant would refuse` log lines under `shadow` before `enforce`: with `enforce`, an unattended routine's program start with no covering grant is refused with a `grant_` reason. The stage only refuses; it does not by itself allow a covered call.
+
 ## Routine grant store and routes (#860, migration `0299`)
 
 **Who:** every install. **Nothing to do on upgrade; deploy `platform-api` after the migration. No behaviour changes.**

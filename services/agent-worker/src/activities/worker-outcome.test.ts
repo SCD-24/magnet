@@ -1,7 +1,19 @@
+import { readFileSync } from 'node:fs';
 import { create } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { describe, expect, it } from 'vitest';
 import { settle } from './worker-outcome.js';
+
+/**
+ * Every refusal reason of the Guard's routine-grant stage, read from its source so a reason added
+ * there without a hint here fails this test.
+ */
+const GRANT_REASONS = [
+  ...readFileSync(
+    new URL('../../../policy-guard/src/eval/routine_grant.rs', import.meta.url),
+    'utf8',
+  ).matchAll(/pub const REASON_\w+: &str = "(grant_\w+)";/g),
+].map((m) => m[1] as string);
 
 const CALL = { toolUseId: 'tu_1', modelName: 'computer__exec', input: {} };
 
@@ -62,10 +74,25 @@ describe('settle', () => {
     'pr_args_unreadable',
     'pr_expected_head_mismatch',
     'run_job_minutes_over_setting',
+    ...GRANT_REASONS,
   ])('gives the Guard refusal %s a hint that names no product', (reason) => {
     const text = settled(Outcome.BLOCK, reason) ?? '';
     expect(text).toMatch(new RegExp(`^action not permitted \\(BLOCK\\): ${reason} \\(.+\\)$`));
     expect(text).not.toMatch(/github|gitlab|bitbucket|jenkins/i);
+  });
+
+  it('reads all nine routine-grant reasons from the Guard', () => {
+    expect([...GRANT_REASONS].sort()).toEqual([
+      'grant_action_not_covered',
+      'grant_command_not_granted',
+      'grant_expired',
+      'grant_limit_exceeded',
+      'grant_missing',
+      'grant_not_yet_valid',
+      'grant_revoked',
+      'grant_spec_changed',
+      'grant_unreadable',
+    ]);
   });
 
   it('tells the model to send the pull request number as a JSON integer when a merge names it unreadably', () => {

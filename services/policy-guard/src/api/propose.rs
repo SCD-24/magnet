@@ -212,6 +212,11 @@ pub(super) async fn process(
         Some(blocked) => Some(blocked),
         None => call.wake_gate().await?,
     };
+    // The routine's grant for a program start of its unattended run (#860 F3); off by default.
+    let gated = match gated {
+        Some(blocked) => Some(blocked),
+        None => call.routine_grant_gate().await?,
+    };
     if let Some(blocked) = gated {
         return call.record_block(&blocked).await;
     }

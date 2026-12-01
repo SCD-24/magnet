@@ -308,6 +308,10 @@ schemas:
         owner: policy_owner
         execute: [policy_owner]
         reason: "User delete trigger: removes the deleted user's pull-request approval setting, block notices and observed pushes; forced RLS filters this owner too, so the function scopes itself to the deleted user (0198, 0203)."
+      'policy.routine_grant_facts(text)':
+        owner: scheduling_owner
+        execute: [policy_owner, scheduling_owner]
+        reason: "The Guard's role has no read on scheduling; it learns a routine's spec, its newest grant and the database clock for one routine of the caller's tenant only here, to refuse an unattended program start the grant does not cover (0303)."
       'policy.run_is_live(text)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
