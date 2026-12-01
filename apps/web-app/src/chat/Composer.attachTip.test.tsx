@@ -87,6 +87,29 @@ describe('the attach button tooltip', () => {
     expect(screen.getByRole('textbox')).toHaveValue('keep me');
   });
 
+  it('hides on a click of the button, and stays hidden until the pointer re-enters', () => {
+    renderTray();
+    hover();
+    act(() => void jest.advanceTimersByTime(ATTACH_TIP_DELAY_MS));
+    expect(tip()).not.toBeNull();
+    fireEvent.click(attach());
+    expect(tip()).toBeNull();
+    act(() => void jest.advanceTimersByTime(ATTACH_TIP_DELAY_MS * 2));
+    expect(tip()).toBeNull();
+    fireEvent.pointerLeave(attach());
+    hover();
+    act(() => void jest.advanceTimersByTime(ATTACH_TIP_DELAY_MS));
+    expect(tip()).not.toBeNull();
+  });
+
+  it('does not show if the button is clicked before the pause ends', () => {
+    renderTray();
+    hover();
+    fireEvent.click(attach());
+    act(() => void jest.advanceTimersByTime(ATTACH_TIP_DELAY_MS * 2));
+    expect(tip()).toBeNull();
+  });
+
   it('leaves Escape to other handlers while the tooltip is not shown', () => {
     renderTray();
     const other = jest.fn();

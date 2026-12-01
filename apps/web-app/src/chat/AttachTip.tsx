@@ -55,7 +55,10 @@ function useDelay() {
   return { start, cancel };
 }
 
-/** Show state of the tooltip: after a pause on hover, at once on keyboard focus, never on touch. */
+/**
+ * Show state of the tooltip: after a pause on hover, at once on keyboard focus, never on touch.
+ * A click on the button hides it (and cancels a pending show), as the click is the answer to it.
+ */
 function useAttachTip(blocked: boolean) {
   const [open, setOpen] = useState(false);
   const delay = useDelay();
@@ -73,6 +76,7 @@ function useAttachTip(blocked: boolean) {
       if (keyboardFocus(event.target)) setOpen(true);
     },
     onBlur: hide,
+    onClick: hide,
   };
   return { shown: open && !blocked, handlers };
 }
