@@ -167,6 +167,41 @@ describe('frameWorkItem', () => {
     );
   });
 
+  describe('the facts heading says what the snapshot holds (0294)', () => {
+    const fact = (source: 'self' | 'runtime', claim: string) => ({
+      claim,
+      observer_agent_id: ACTOR,
+      source,
+      tainted: false,
+      stale: false,
+      at: '2025-01-01T00:00:00Z',
+    });
+    const heading = (facts: ReturnType<typeof fact>[], fact_count: number) =>
+      frameWorkItem(input({ snapshot: snapshot({ fact_count, facts }) }))
+        .split('\n')
+        .find((line) => line.startsWith('facts'));
+
+    it('names the runtime facts and the agents facts apart when agent facts were left out', () => {
+      const facts = [fact('runtime', 'r1'), fact('runtime', 'r2'), fact('self', 'a1')];
+      expect(heading(facts, 32)).toBe(
+        'facts (all 2 runtime, then the newest 1 of 30 written by agents):',
+      );
+    });
+
+    it('does not call runtime facts "newest"', () => {
+      const facts = [fact('runtime', 'r1'), fact('self', 'a1')];
+      expect(heading(facts, 22)).not.toMatch(/^facts \(newest/);
+    });
+
+    it('keeps the plain newest line when no runtime fact is shown', () => {
+      expect(heading([fact('self', 'a1')], 25)).toBe('facts (newest 1 of 25):');
+    });
+
+    it('gives only the count when nothing was left out, runtime facts or not', () => {
+      expect(heading([fact('runtime', 'r1'), fact('self', 'a1')], 2)).toBe('facts (2):');
+    });
+  });
+
   describe('handles in the state block', () => {
     const PEER = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
     const fact = (over: Partial<WorkItemSnapshot['facts'][number]> = {}) => ({

@@ -33,7 +33,7 @@ const factSchema = z.object({
 
 /**
  * The item as `runtime.work_item_snapshot(item, recipient)` returns it (migration 0262): the item,
- * its newest facts, the recipient's role and whether the item or any fact is tainted. Keys the
+ * its facts (every runtime fact, then the newest 20 the agents wrote), the recipient's role and whether the item or any fact is tainted. Keys the
  * frame does not use are dropped, not rejected.
  */
 export const workItemSnapshotSchema = z.object({
@@ -138,12 +138,28 @@ function header(input: WorkItemFrameInput): string {
   );
 }
 
+/**
+ * The line above the facts, true of what the snapshot holds (0294): every runtime fact, then the
+ * newest facts the agents wrote. `fact_count` counts both kinds, so the agents' total is that
+ * minus the runtime facts shown. With nothing left out the line only gives the count.
+ */
+function factsHeading(s: WorkItemSnapshot): string {
+  const shown = s.facts.length;
+  if (shown >= s.fact_count) return `facts (${shown}):`;
+  const runtime = s.facts.filter((fact) => fact.source === 'runtime').length;
+  const shownByAgents = shown - runtime;
+  const allByAgents = s.fact_count - runtime;
+  const newest = `the newest ${shownByAgents} of ${allByAgents} written by agents`;
+  return runtime === 0
+    ? `facts (newest ${shown} of ${s.fact_count}):`
+    : `facts (all ${runtime} runtime, then ${newest}):`;
+}
+
 /** The item as a block of escaped data lines. */
 function body(input: WorkItemFrameInput): string {
   const s = input.snapshot;
   const shown = s.facts.length;
-  const heading =
-    shown < s.fact_count ? `facts (newest ${shown} of ${s.fact_count}):` : `facts (${shown}):`;
+  const heading = factsHeading(s);
   const lines = [
     `title: ${data(s.title)}`,
     `state: ${s.state}`,
