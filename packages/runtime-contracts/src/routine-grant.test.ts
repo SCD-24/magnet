@@ -183,6 +183,14 @@ describe('routine grant contract (#860 F3)', () => {
     for (const host of ['*', '*.example.com', 'https://example.com', 'example.com:443', 'a/b']) {
       expect(bad({ hosts: [host] }).success, host).toBe(false);
     }
+    for (const host of [
+      'example.com',
+      'api.example.co.uk',
+      'xn--80ak6aa92e.com',
+      'a-b.example.com',
+    ]) {
+      expect(bad({ hosts: [host] }).success, host).toBe(true);
+    }
     const entry = (over: Record<string, unknown>) => ({
       action: 'start_program',
       command: 'srv',

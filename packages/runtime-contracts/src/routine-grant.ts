@@ -73,10 +73,41 @@ const MEMORY_MIB_MAX = 16_384;
 const PROCESSES_MAX = 512;
 /** Characters a `~/` folder path may have (the seed's `cwd`). */
 const CWD_MAX = 1026;
-/** An exact host name or IP literal: no wildcard, no scheme, no port, no path. */
-const EXACT_HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 const HEX_RADIX = 16;
 const HEX_BYTE_DIGITS = 2;
+const HOST_MAX = 253;
+/** A bare label (`metadata`, `localhost`) is a name inside a network. */
+const HOST_MIN_LABELS = 2;
+const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+/** A public top-level label starts with a letter (`com`, `xn--p1ai`); `127`, `0x7f` or `0` do not. */
+const HOST_TLD = /^[a-z]/;
+/** Names that resolve inside a network, never on the public internet. */
+const PRIVATE_HOST_SUFFIXES = [
+  'localhost',
+  'local',
+  'localdomain',
+  'internal',
+  'intranet',
+  'lan',
+  'home.arpa',
+  // Kubernetes service names: `kubernetes.default.svc`, `redis.svc`.
+  'svc',
+];
+
+/**
+ * An exact public host name: dotted labels of 1 to 63 characters, a top-level label that starts
+ * with a letter, so no IP literal in any spelling (`127.0.0.1`, `0x7f.1`, `2130706433`), and no
+ * name that only resolves inside a network (`localhost`, `*.internal`, `*.local`). No wildcard,
+ * scheme, port or path. The enforcer still applies the egress denylist after the grant.
+ */
+export function isGrantableHost(host: string): boolean {
+  if (host.length > HOST_MAX) return false;
+  const labels = host.split('.');
+  if (labels.length < HOST_MIN_LABELS) return false;
+  if (!labels.every((l) => HOST_LABEL.test(l))) return false;
+  if (!HOST_TLD.test(labels[labels.length - 1] ?? '')) return false;
+  return !PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith('.' + suffix));
+}
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /** The parts of a routine whose change voids its grant, as the routine record names them. */
@@ -176,13 +207,19 @@ export const routineGrantSchema = z
     routine_id: ulid,
     /** {@link routineSpecHash} of the routine when the user granted; an edited spec voids the grant. */
     spec_hash: z.string().regex(SHA256_HEX),
-    /** Epoch seconds. */
+    /** Epoch seconds. The issuing server sets it to now; never take it from a client or an agent. */
     created_at: z.number().int().nonnegative(),
     /** Epoch seconds; at most {@link ROUTINE_GRANT_MAX_TTL_S} after `created_at`. */
     expires_at: z.number().int().positive(),
     commands: z.array(routineGrantCommandSchema).min(1).max(ROUTINE_GRANT_MAX_COMMANDS),
-    /** Hosts a granted program may reach, exact names only (no `*`). */
-    hosts: z.array(z.string().regex(EXACT_HOST)).max(ROUTINE_GRANT_MAX_HOSTS),
+    /** Hosts a granted program may reach, exact public names only (see {@link isGrantableHost}). */
+    hosts: z
+      .array(
+        z.string().refine(isGrantableHost, {
+          message: 'a host is an exact public name: no IP address, wildcard or private name',
+        }),
+      )
+      .max(ROUTINE_GRANT_MAX_HOSTS),
     limits: routineGrantLimitsSchema,
   })
   .strict()
