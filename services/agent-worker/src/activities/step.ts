@@ -45,7 +45,8 @@ import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
 import { replayableReasoning } from './reasoning-replay.js';
 import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
-import { wrapUpReply } from './step-wrapup.js';
+import { wrapUpReply, type WrapUpReason } from './step-wrapup.js';
+import { wrapUpAsked } from './wrap-up-request.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
 import {
   questionResumeSuspension,
@@ -317,6 +318,20 @@ function parkedLoop(s: RoundState & Parked & ResumeSpawns): Loop | undefined {
   return suspendedLoop({ kind: 'awaiting_control', state }, s.total);
 }
 
+/** End the step with a handover: one extra model call asked to answer now; only a cap sets `endedAtToolCap`. */
+async function handover(
+  ctx: ToolContext,
+  [deps, input, state]: [ActivityDeps, RunAgentStepInput, RoundState],
+  call: (s: RoundState, r: number) => Promise<GenerateResult>,
+  how: { sized: Sized; reason: WrapUpReason },
+): Promise<Loop> {
+  const warn = (e: unknown) =>
+    deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed');
+  const text = await wrapUpReply(state, call, warn, how.reason);
+  const sized = how.reason === 'cap' ? { ...how.sized, endedAtToolCap: true as const } : how.sized;
+  return finalLoop(ctx, state, input, text, sized);
+}
+
 async function rounds(
   ctx: ToolContext,
   deps: ActivityDeps,
@@ -328,6 +343,9 @@ async function rounds(
   const sized: Sized = {};
   const call = (s: RoundState, r: number) => budgetedCall(deps, input, s, r, sized, routines);
   for (let round = state.firstRound; round < toolRoundCap(deps); round++) {
+    // The coordinator asked for a wrap-up (#884): hand over now, not another round.
+    const asked = await wrapUpAsked(deps, input);
+    if (asked) return handover(ctx, [deps, input, state], call, { sized, reason: 'asked' });
     const turn = await modelTurn(state, round, () => call(state, round));
     if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text, sized);
     const before = messages.length;
@@ -337,10 +355,7 @@ async function rounds(
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));
   }
-  const text = await wrapUpReply(state, call, (e) =>
-    deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
-  );
-  return finalLoop(ctx, state, input, text, { ...sized, endedAtToolCap: true });
+  return handover(ctx, [deps, input, state], call, { sized, reason: 'cap' });
 }
 
 /** One step attempt: the committed result of an earlier run, else the step's rounds. */

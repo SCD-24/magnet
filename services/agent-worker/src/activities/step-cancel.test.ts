@@ -164,7 +164,7 @@ describe('runAgentStep cancellation at safe points', () => {
     });
     await expect(h.acts.runAgentStep(base)).rejects.toBeInstanceOf(CancelledFailure);
     const sqls = calls.map((q) => q.sql);
-    const read = sqls.findIndex((s) => s.includes('FROM runtime.task'));
+    const read = sqls.findIndex((s) => s.includes('SELECT status FROM runtime.task'));
     expect(sqls.findIndex((s) => s.includes('pg_advisory_xact_lock'))).toBeLessThan(read);
     const inserts = calls.filter((q) => q.sql.includes('INSERT INTO event_log.event'));
     expect(inserts.map((q) => q.params[3])).toEqual([EVENT_TYPES.stepModelCall]);
