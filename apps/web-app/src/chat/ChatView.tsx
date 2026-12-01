@@ -17,6 +17,7 @@ import type { ComputerAccess } from '../computerApi';
 import { RailDrawer } from './RailDrawer';
 import { useQuickSwitcherControl } from './quickSwitcherSlot';
 import { RoomPane } from './RoomPane';
+import { strayFileDrop } from './strayFileDrop';
 import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
 import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
@@ -376,7 +377,7 @@ export function ChatView(props: ChatViewProps) {
   const { lifecycle, sectionDialog } = parts;
   const panelOpen = layout.panel.open && !rooms.room && selection.pendingRoomId === undefined;
   return (
-    <div className={panelOpen ? 'chat chat-panel-open' : 'chat'}>
+    <div className={panelOpen ? 'chat chat-panel-open' : 'chat'} {...strayFileDrop}>
       {!layout.mobile && rail}
       <MainSlot
         {...props}
