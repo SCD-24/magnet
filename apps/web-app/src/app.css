@@ -286,6 +286,7 @@ img.agent-avatar,
 }
 
 .conversation {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;

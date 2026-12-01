@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 
 /** Drag-and-drop state and the handlers to spread on the drop target. */
 export interface DropZone {
@@ -77,5 +77,19 @@ function handlersFor(
 export function useDropZone(onFiles: (files: File[]) => void, refusal?: DropRefusal): DropZone {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
+  // A drag cancelled with Esc, or dropped somewhere else, may leave the count above zero.
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const reset = (): void => {
+      depth.current = 0;
+      setDragging(false);
+    };
+    window.addEventListener('dragend', reset);
+    window.addEventListener('drop', reset);
+    return () => {
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', reset);
+    };
+  }, [dragging]);
   return { dragging, handlers: handlersFor({ depth, setDragging }, onFiles, refusal) };
 }

@@ -5,6 +5,7 @@ import type { ComputerAccess } from '../computerApi';
 import { PreflightCards } from '../gate/PreflightCards';
 import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
+import { ChatDropScope } from './ChatDropScope';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
 import { markOpenChat } from './awayNotice';
 import { showsWorking } from './chatState';
@@ -360,9 +361,9 @@ export function Conversation(props: ConversationProps) {
   const { chat, draft, commands, signals } = parts;
   const handle = formatHandle(props.agent.handle);
   return (
-    <section className="conversation" aria-label={`Conversation with ${handle}`}>
+    <ChatDropScope aria-label={`Conversation with ${handle}`}>
       <ConversationBody conversation={props} parts={parts} />
       {renderFooter(props, chat, { draft, commands, signals })}
-    </section>
+    </ChatDropScope>
   );
 }

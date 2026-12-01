@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { FileIcon } from '../files/icons';
+import { AttachTip } from './AttachTip';
 import { FILES_BLOCKED_ID, type FilesBlock } from './filesBlock';
 import { overModelLimit } from './attachmentLimits';
 import { pasteLabel, PasteViewer, ViewPasteButton } from './PasteViewer';
@@ -20,9 +21,16 @@ export interface AttachButtonProps {
   block?: Pick<FilesBlock, 'command' | 'refuse' | 'note'>;
 }
 
-function Paperclip() {
+const PAPERCLIP_SIZE = 16;
+
+/**
+ * The paperclip icon, decorative.
+ * @param props - the size in pixels (16 by default).
+ * @returns the icon.
+ */
+export function Paperclip({ size = PAPERCLIP_SIZE }: { size?: number }) {
   return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" focusable="false">
       <path d={PAPERCLIP} fill="none" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
@@ -39,25 +47,29 @@ function stateOf(block: AttachButtonProps['block']) {
   return { 'aria-describedby': described, 'aria-disabled': block?.command ? true : undefined };
 }
 
+const BUTTON = {
+  type: 'button',
+  className: 'button composer-attach',
+  'aria-label': 'Attach files',
+} as const;
+
 /**
- * Button that opens the file picker; the keyboard equivalent of dropping files on the composer.
+ * Button that opens the file picker; the keyboard equivalent of dropping files on the chat. A
+ * tooltip says agents can read the files. It is hidden from screen readers: the button's
+ * description (the limits line) says the same.
  * @param props - callback and disabled flag.
- * @returns the button and its hidden input.
+ * @returns the button, its tooltip and its hidden input.
  */
 export function AttachButton({ onFiles, disabled, block }: AttachButtonProps) {
   const input = useRef<HTMLInputElement>(null);
+  const open = (): void => (block?.command ? block.refuse() : input.current?.click());
   return (
     <>
-      <button
-        type="button"
-        className="button composer-attach"
-        aria-label="Attach files"
-        {...stateOf(block)}
-        disabled={disabled}
-        onClick={() => (block?.command ? block.refuse() : input.current?.click())}
-      >
-        <Paperclip />
-      </button>
+      <AttachTip blocked={block?.command !== undefined}>
+        <button {...BUTTON} {...stateOf(block)} disabled={disabled} onClick={open}>
+          <Paperclip />
+        </button>
+      </AttachTip>
       <input
         ref={input}
         type="file"

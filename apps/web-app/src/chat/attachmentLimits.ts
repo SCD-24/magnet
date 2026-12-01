@@ -32,7 +32,7 @@ const SECOND_COPY = 2;
 /** Media type of a pasted-text file; the server accepts a paste reference with exactly this. */
 export const PASTE_MEDIA_TYPE = 'text/plain';
 /** Line that states the limits before anything is uploaded. */
-export const LIMITS_TEXT = `Up to ${String(MAX_FILES)} files per message, ${String(MAX_FILE_MIB)} MB each. Images over ${String(MODEL_IMAGE_MAX_MIB)} MB will not reach the model.`;
+export const LIMITS_TEXT = `Agents can read attached files. Up to ${String(MAX_FILES)} files per message, ${String(MAX_FILE_MIB)} MB each. Images over ${String(MODEL_IMAGE_MAX_MIB)} MB will not reach the model.`;
 
 const FAILURE_TEXT: Readonly<Record<number, string>> = {
   [HTTP_BAD_REQUEST]: 'This conversation cannot take that file.',

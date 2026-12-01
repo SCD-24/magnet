@@ -10,6 +10,7 @@ import type { AttachmentRef } from '../api';
 import { LIMITS_TEXT } from './attachmentLimits';
 import { AttachButton, AttachmentTray, LIMITS_ID } from './AttachmentTray';
 import { autosize } from './autosize';
+import { useChatDrop } from './ChatDropScope';
 import {
   isCommandText,
   routeSend,
@@ -310,19 +311,21 @@ interface BoxProps {
   describedBy?: string;
 }
 
-/** The box's classes: no drag highlight while files are refused. */
-function boxClassOf({ files, over }: ReturnType<typeof useComposer>): string {
-  const dragging = files.dragging && files.block.command === undefined;
+/** The box's classes: the drag highlight only when the box itself is the drop target. */
+function boxClassOf({ over }: ReturnType<typeof useComposer>, highlighted: boolean): string {
   return (
-    'composer-box' + (dragging ? ' composer-box-dragging' : '') + (over ? ' composer-box-over' : '')
+    'composer-box' +
+    (highlighted ? ' composer-box-dragging' : '') +
+    (over ? ' composer-box-over' : '')
   );
 }
 
 function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps) {
   const { files } = composer;
-  const boxClass = boxClassOf(composer);
+  const drop = useChatDrop(files);
   return (
-    <div className={boxClass} {...files.dropHandlers}>
+    <div className={boxClassOf(composer, drop.highlighted)} {...drop.handlers}>
+      {drop.overlay}
       {files.enabled && <AttachmentTray tray={files.tray} messageBox={composer.input} />}
       <MessageInput {...{ composer, placeholder, disabled, describedBy }} />
       <MentionList control={composer.mentions} />

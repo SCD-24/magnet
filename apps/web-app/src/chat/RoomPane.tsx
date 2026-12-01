@@ -6,6 +6,7 @@ import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
+import { ChatDropScope } from './ChatDropScope';
 import { Composer } from './Composer';
 import { agentPendings, showsWorking, workingAgentIds } from './chatState';
 import { pausedTasks } from './controlPause';
@@ -255,7 +256,7 @@ function RoomConversation(props: ConversationProps) {
         lead={headerLead(detail, members)}
         control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
-      <section className="conversation" aria-label={`Room ${room.title}`}>
+      <ChatDropScope aria-label={`Room ${room.title}`}>
         <GoalChip goal={meta.state?.goal} />
         <RoomThreadWithSubAgents {...props} chat={chat} notices={commands.host} />
         <SecretRequests {...props} state={chat.state} threadId={room.id} />
@@ -264,7 +265,7 @@ function RoomConversation(props: ConversationProps) {
           {showsWorking(chat.state) && <p>Members are working…</p>}
         </div>
         <RoomComposer {...props} chat={chat} commands={commands} />
-      </section>
+      </ChatDropScope>
     </div>
   );
 }

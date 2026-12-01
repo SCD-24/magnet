@@ -15,6 +15,82 @@
   flex: none;
 }
 
+/* Positioning context for the tooltip; hovering the tooltip keeps it open, so it sits inside. */
+.composer-attach-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* Above the button, right edges aligned. Same look as .rail-tooltip. Send and Send now sit to the
+   right of the button, so below 640px the tooltip would be clipped at the left edge; it is hidden
+   there (the limits line is visible and starts with the same sentence). */
+.composer-attach-tip {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: var(--z-tooltip);
+  /* A padded wrapper rather than a margin, so the pointer can cross the gap onto the tooltip. */
+  padding-bottom: var(--space-2);
+}
+
+.composer-attach-tip-text {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-text);
+  box-shadow: var(--shadow-2);
+  color: var(--color-surface);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .composer-attach-tip {
+    display: none;
+  }
+}
+
+/* The cue while files are dragged over the chat. No pointer events: the drag events keep reaching
+   the elements underneath and bubble to the conversation, so it cannot flicker. */
+.chat-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-drawer);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: var(--space-2);
+  padding: var(--space-4);
+  border: var(--focus-width) dashed var(--color-accent);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  opacity: 0.94;
+  pointer-events: none;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.chat-drop-title,
+.chat-drop-hint {
+  margin: 0;
+}
+
+.chat-drop-title {
+  color: var(--color-text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.chat-drop-hint {
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
 .composer-tray {
   display: flex;
   flex: 0 0 100%;
