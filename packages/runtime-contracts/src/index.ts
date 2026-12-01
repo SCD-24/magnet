@@ -31,6 +31,7 @@ export * from './sub-agent-defaults.js';
 export * from './sub-agent-workspace.js';
 export * from './work-item-events.js';
 export * from './task-events.js';
+export * from './policy-reasons.js';
 export * from './question-events.js';
 export * from './task-feedback.js';
 export * from './tool-outcome.js';
@@ -167,7 +168,13 @@ export type StepResult =
   | { kind: 'replied'; replyEventId: string }
   /** A room turn with nothing to say: no reply was written; only its model spend was recorded. */
   | { kind: 'silent' }
-  | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
+  | {
+      kind: 'awaiting_approval';
+      approvalIds: string[];
+      state: StepState;
+      /** Guard reason codes of the ASKs (policy_decision.reason); absent on older workers. */
+      approvalReasons?: string[];
+    }
   | { kind: 'awaiting_control'; state: StepState }
   | {
       /**

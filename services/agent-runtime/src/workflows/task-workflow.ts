@@ -5,10 +5,13 @@ import {
   APPROVAL_EXPIRED_ERROR,
   EVENT_TYPES,
   MAX_APPROVAL_WAITS,
+  POLICY_REASONS_DETAIL,
+  policyReasonsOf,
   STEP_RETRY_POLICY,
 } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
+  PolicyReasonsField,
   RunAgentStepInput,
   RuntimeActivities,
   SendAgentMessageResult,
@@ -92,13 +95,17 @@ async function awaitApprovals(
   input: TaskWorkflowInput,
   ids: string[],
   approvals: ApprovalWaiter,
+  reasons: readonly string[] = [],
 ): Promise<void> {
   const { taskId, userId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'awaiting_approval' });
   const resolved = await approvals.waitForApprovals(ids);
   // Nobody is attending a routine run: an approval nobody answered in time fails the task.
   if (!resolved && input.unattended === true) {
-    throw ApplicationFailure.nonRetryable(APPROVAL_EXPIRED_ERROR);
+    // The Guard's reason codes for the ASKs travel as a detail, so task.failed can say why (#860 G2).
+    const policyReasons = policyReasonsOf(reasons);
+    const details = policyReasons.length > 0 ? [{ [POLICY_REASONS_DETAIL]: policyReasons }] : [];
+    throw ApplicationFailure.nonRetryable(APPROVAL_EXPIRED_ERROR, undefined, ...details);
   }
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
 }
@@ -233,7 +240,7 @@ async function resumeState(
   }
   countWait();
   await deliverApprovals(input, result.approvalIds);
-  await awaitApprovals(input, result.approvalIds, approvals);
+  await awaitApprovals(input, result.approvalIds, approvals, result.approvalReasons);
   return result.state;
 }
 
@@ -304,13 +311,14 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
   const { taskId, userId, threadId, ownerAgentId } = input;
   const error = failure.message;
   await runtime.setTaskStatus({ userId, taskId, status: 'failed', error });
-  const payload: TaskFailedPayload = {
+  const payload: TaskFailedPayload & PolicyReasonsField = {
     taskId,
     threadId,
     agentId: ownerAgentId,
     error,
     code: failure.code,
     ...(failure.upstreamStatus === undefined ? {} : { upstreamStatus: failure.upstreamStatus }),
+    ...(failure.policyReasons === undefined ? {} : { policyReasons: failure.policyReasons }),
   };
   await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskFailed, payload });
 }

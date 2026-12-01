@@ -1,3 +1,4 @@
+import { policyReasonsOf } from '@magnet/runtime-contracts';
 import type { ModelMessage, PendingToolUse, StepResult } from '@magnet/runtime-contracts';
 import type { QuestionCall } from '../questions/tool.js';
 import { Context } from '@temporalio/activity';
@@ -106,5 +107,7 @@ export function suspensionOf(done: ToolBatch, messages: ModelMessage[]): Suspend
   }
   if (done.pending.length === 0) return undefined;
   if (approvalIds.length === 0) return { kind: 'awaiting_control', state };
-  return { kind: 'awaiting_approval', approvalIds, state };
+  const reasons = policyReasonsOf(done.approvalReasons ?? []);
+  const approvalReasons = reasons.length > 0 ? { approvalReasons: reasons } : {};
+  return { kind: 'awaiting_approval', approvalIds, state, ...approvalReasons };
 }

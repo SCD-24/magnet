@@ -67,7 +67,7 @@ const RUN_REQUESTED_TEXT = 'run requested; magnet is running it';
 
 /** A tool use settled without a sub-agent: its result, or the pending approval it waits on. */
 export type Answered =
-  { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
+  { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string; reason?: string };
 
 /**
  * A settled tool use: its result, or the pending approval it waits on, or the spawn of a
@@ -107,7 +107,7 @@ export function settle(
   if (out.outcome === Outcome.ASK) {
     if (resumed) return { result: errorResult(id, TIMEOUT_TEXT) };
     if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };
-    return { pending: { ...call, requestId }, approvalId: out.approvalId };
+    return { pending: { ...call, requestId }, approvalId: out.approvalId, reason: out.reason };
   }
   if (out.reason === CONTROL_HELD_REASON) {
     // The user is driving: the call parks; after the wait it is answered, never re-proposed.

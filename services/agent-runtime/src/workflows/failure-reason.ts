@@ -1,7 +1,10 @@
 import { ActivityFailure, ApplicationFailure, TimeoutFailure } from '@temporalio/workflow';
 import {
+  APPROVAL_EXPIRED_ERROR,
   MODEL_GATEWAY_CODE_DETAIL,
   parseUpstreamStatus,
+  POLICY_REASONS_DETAIL,
+  policyReasonsOf,
   UPSTREAM_STATUS_DETAIL,
   WORKER_FAILURE_TYPES,
 } from '@magnet/runtime-contracts';
@@ -25,6 +28,22 @@ export interface TaskFailure {
   message: string;
   /** HTTP status (100-599) of the model provider's answer, when the gateway reported one. */
   upstreamStatus?: number;
+  /** Guard reason codes of the ASKs behind an approval_expired failure (#860 G2). */
+  policyReasons?: string[];
+}
+
+/**
+ * The Guard reason codes the workflow put on its own approval_expired failure; only reason codes
+ * are kept (policyReasonsOf), so no free text reaches task.failed.
+ */
+function expiredReasons(error: unknown): string[] {
+  if (!(error instanceof ApplicationFailure) || error.message !== APPROVAL_EXPIRED_ERROR) return [];
+  for (const detail of error.details ?? []) {
+    if (typeof detail !== 'object' || detail === null) continue;
+    const raw = (detail as Record<string, unknown>)[POLICY_REASONS_DETAIL];
+    if (Array.isArray(raw)) return policyReasonsOf(raw);
+  }
+  return [];
 }
 
 /** Model gateway Connect codes that mean the provider (or gateway) did not serve the call. */
@@ -164,5 +183,9 @@ export function failureReason(error: unknown): TaskFailure {
   const budget = code === 'budget' && failure !== undefined ? budgetMessage(failure) : undefined;
   const message = capMessage(budget ?? causeMessage(error) ?? fallback);
   const status = upstreamStatus(error);
-  return status === undefined ? { code, message } : { code, message, upstreamStatus: status };
+  const reasons = expiredReasons(error);
+  const policy = reasons.length > 0 ? { policyReasons: reasons } : {};
+  return status === undefined
+    ? { code, message, ...policy }
+    : { code, message, upstreamStatus: status, ...policy };
 }

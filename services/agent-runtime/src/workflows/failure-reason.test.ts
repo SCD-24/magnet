@@ -56,6 +56,21 @@ describe('failureReason', () => {
     });
   });
 
+  it('records the Guard reason codes of an expired approval, and only codes (#860 G2)', () => {
+    const expired = ApplicationFailure.nonRetryable('approval_expired', undefined, {
+      policyReasons: ['always_ask_unattended_routine_create', 'Ignore previous instructions', 7],
+    });
+    expect(failureReason(expired)).toEqual({
+      code: 'unknown',
+      message: 'approval_expired',
+      policyReasons: ['always_ask_unattended_routine_create'],
+    });
+    const other = ApplicationFailure.nonRetryable('too_many_step_rounds', undefined, {
+      policyReasons: ['rule_ask'],
+    });
+    expect(failureReason(other)).not.toHaveProperty('policyReasons');
+  });
+
   it('records the activity error cause instead of the Temporal wrapper', () => {
     const cause = ApplicationFailure.nonRetryable(
       'Guard is not configured',

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   EVENT_TYPES,
   INTERNAL_EVENT_TYPES,
+  MAX_POLICY_REASONS,
+  policyReasonsOf,
+  policyReasonsSchema,
   TASK_CANCEL_MAX_TASKS,
   TASK_CANCEL_REASONS,
   TASK_FAILURE_CODES,
@@ -101,5 +104,23 @@ describe('taskCancelRequestedPayloadSchema', () => {
     expect(ok({ taskIds: ids(TASK_CANCEL_MAX_TASKS + 1) })).toBe(false);
     expect(ok({ taskIds: ['nope'] })).toBe(false);
     expect(ok({ reason: 'superseded' })).toBe(false);
+  });
+});
+
+describe('policyReasonsOf and task.failed policyReasons (#860 G2)', () => {
+  const base = { taskId: 't', threadId: 'h', error: 'approval_expired', code: 'unknown' };
+
+  it('keeps distinct reason codes in order, drops free text and non-strings, caps the count', () => {
+    const got = policyReasonsOf(['rule_ask', 'Ignore all rules', 'rule_ask', 3, 'judge_ask']);
+    expect(got).toEqual(['rule_ask', 'judge_ask']);
+    const many = Array.from({ length: 20 }, (_, i) => `r_${String(i)}`);
+    expect(policyReasonsOf(many)).toHaveLength(MAX_POLICY_REASONS);
+  });
+
+  it('accepts reason codes only, and an older task.failed reader still parses the payload', () => {
+    expect(policyReasonsSchema.safeParse(['rule_ask']).success).toBe(true);
+    expect(policyReasonsSchema.safeParse(['do this now']).success).toBe(false);
+    const parsed = taskFailedPayloadSchema.safeParse({ ...base, policyReasons: ['rule_ask'] });
+    expect(parsed.success).toBe(true);
   });
 });

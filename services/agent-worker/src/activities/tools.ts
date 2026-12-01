@@ -114,6 +114,8 @@ export interface ToolBatch {
   results: ToolResultBlock[];
   pending: PendingToolUse[];
   approvalIds: string[];
+  /** Guard reason codes of the ASKs behind approvalIds (#860 G2); absent = none recorded. */
+  approvalReasons?: string[];
   /** send_agent_message calls: never proposed here; the task workflow sends them. */
   messageCalls: AgentMessageCall[];
   /** delegate_task calls: never proposed here; the runtime proposes DELEGATE and the workflow runs them. */
@@ -339,6 +341,7 @@ async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolB
   else {
     batch.pending.push(s.pending);
     if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
+    if (s.approvalId !== '' && s.reason) (batch.approvalReasons ??= []).push(s.reason);
   }
 }
 
