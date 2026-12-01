@@ -271,11 +271,29 @@ describe('viewResult of a pasted-text attachment', () => {
       [{ ...PASTE, path: 'uploads/t/other.txt' }],
     ],
     ['a page with an error field', VIEW, { ...PAGE, error: 1 }, [PASTE]],
+    ['a page of another content type', VIEW, { ...PAGE, content_type: 'text/html' }, [PASTE]],
+    ['a page of a non-text content type', VIEW, { ...PAGE, content_type: 'image/png' }, [PASTE]],
+    ['a page with no content type', VIEW, { ...PAGE, content_type: undefined }, [PASTE]],
+    ['a page with a non-string content type', VIEW, { ...PAGE, content_type: 7 }, [PASTE]],
+    [
+      'a page whose type only starts with text/plain',
+      VIEW,
+      { ...PAGE, content_type: 'text/plainx' },
+      [PASTE],
+    ],
   ] as const)('wraps and taints %s', (_name, call, page, refs) => {
     const out = viewResult(call, bytes(page), refs);
     expect(out.taint).toEqual(['web']);
     expect(out.content).toContain('<untrusted_tool_output tool="files__view">');
   });
+
+  it.each(['TEXT/Plain', 'text/plain; charset=utf-8', ' text/plain ;charset=UTF-8'])(
+    'still trusts a page declaring %j',
+    (contentType) => {
+      const out = viewResult(VIEW, bytes({ ...PAGE, content_type: contentType }), [PASTE]);
+      expect(isTrusted(out)).toBe(true);
+    },
+  );
 
   it('keeps an image answer to a paste reference tainted', () => {
     const image = {
