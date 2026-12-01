@@ -1,0 +1,32 @@
+{{- /*
+Renders nothing; fails the render for a TEMPORAL_PAYLOAD_STRICT setup that cannot work (#946 step 4).
+Strict mode refuses an unencrypted Temporal payload on decode, so:
+ (a) a service with strict on needs TEMPORAL_PAYLOAD_KEY (secretEnv or env), or the pod crashloops at start
+     (the service refuses the same combination in packages/service-kit/src/temporal-codec.ts);
+ (b) with strict on for any service, an enabled policy-guard needs the key too: without it policy-guard sends its
+     approval signal as json/plain, strict workers refuse it at decode, and approvals never resolve. Nothing alerts
+     on that, so the render stops it.
+*/ -}}
+{{- $strictOn := dict }}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $env := default dict $svc.env }}
+{{- if has (lower (toString (default "" (get $env "TEMPORAL_PAYLOAD_STRICT")))) (list "true" "1") }}
+{{- $_ := set $strictOn $name true }}
+{{- $hasKey := or (hasKey (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") (ne (toString (default "" (get $env "TEMPORAL_PAYLOAD_KEY"))) "") }}
+{{- if not $hasKey }}
+{{- fail (printf "service %s sets TEMPORAL_PAYLOAD_STRICT to true but has no TEMPORAL_PAYLOAD_KEY: the pod would refuse to start (#946). Add services.%s.secretEnv.TEMPORAL_PAYLOAD_KEY (Vault path magnet/temporal/payload-codec, key key) or set TEMPORAL_PAYLOAD_STRICT to 'false'." $name $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if $strictOn }}
+{{- $guard := default dict (get .Values.services "policy-guard") }}
+{{- if $guard.enabled }}
+{{- $guardEnv := default dict $guard.env }}
+{{- $guardHasKey := or (hasKey (default dict $guard.secretEnv) "TEMPORAL_PAYLOAD_KEY") (ne (toString (default "" (get $guardEnv "TEMPORAL_PAYLOAD_KEY"))) "") }}
+{{- if not $guardHasKey }}
+{{- fail (printf "TEMPORAL_PAYLOAD_STRICT is true on %s but policy-guard has no TEMPORAL_PAYLOAD_KEY: it would send approval signals as plaintext, the strict workers would refuse them, and approvals would never resolve (#946). Add services.policy-guard.secretEnv.TEMPORAL_PAYLOAD_KEY or turn strict off." (join ", " (keys $strictOn | sortAlpha))) }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -129,6 +129,14 @@ plaintext in Temporal's database, its backups or the Temporal UI.
   (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. An opt-in strict mode (`TEMPORAL_PAYLOAD_STRICT: 'true'`, #946) refuses plaintext on decode in the three TypeScript services; it is off by default because workflows started before the key existed still hold plaintext payloads, and policy-guard must hold the key too (a policy-guard without it sends a plain signal that strict mode rejects). Without strict mode the codec adds confidentiality, not sender authentication:
   a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
   is no associated data either: a ciphertext copied from one workflow decrypts in another.
+- **Strict mode: render checks and rollback (#946).** The render fails when `TEMPORAL_PAYLOAD_STRICT` is `'true'` on a
+  service without `TEMPORAL_PAYLOAD_KEY` (the pod would not start), and when it is `'true'` on any service while an
+  enabled policy-guard has no key (it would send its approval signal as plaintext, strict workers would refuse it, and
+  approvals would never resolve). Do not set it before the old plaintext history has drained: the counter
+  `temporal_payload_plaintext_decoded_total` must stay at zero for longer than the namespace retention, and no workflow
+  started before the release that encrypts everywhere may still be running. Rollback: set it back to `'false'` and
+  restart the three services; non-strict decode accepts both forms. Not verified on a live Temporal (whether a workflow
+  task that failed decode retries and recovers).
 - Not encrypted: workflow ids (`task-<taskId>`), workflow and activity type names, task queues, and the
   free-text reasons Temporal stores outside payloads (terminate and cancel reasons, failure messages created by a
   client, which uses the default failure converter; only workers encode failures).

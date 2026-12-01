@@ -136,3 +136,76 @@ describe('kind smoke Vault seeding writes an acceptable payload key (#906)', () 
     expect(body).toContain('mask "${v#k1:}"');
   });
 });
+
+describe('TEMPORAL_PAYLOAD_STRICT in the chart (#946 step 4 guards)', () => {
+  const kind = ['-f', join(chart, 'ci/kind-values.yaml')];
+  const SERVICES = ['agent-runtime', 'agent-worker', 'task-scheduler'];
+  const render = (...args: string[]) =>
+    spawnSync('helm', ['template', 'magnet', chart, '--namespace', 'magnet', ...kind, ...args], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  const strictOn = (svc: string): string[] => [
+    '--set-string',
+    'services.' + svc + '.env.TEMPORAL_PAYLOAD_STRICT=true',
+  ];
+
+  it('is off in Helm and Compose until the drain gate is met (flip it in the release that follows)', () => {
+    const values = parse(read('deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, { env?: Record<string, string> }>;
+    };
+    for (const name of SERVICES) {
+      expect(values.services[name]?.env?.['TEMPORAL_PAYLOAD_STRICT'], name).toBe('false');
+    }
+    expect(read('deploy/compose/services.generated.yml')).not.toMatch(
+      /TEMPORAL_PAYLOAD_STRICT: '(true|1)'/,
+    );
+  });
+
+  it.skipIf(!helmAvailable && !helmRequired)(
+    'renders with strict on for all three services',
+    () => {
+      const res = render(...SERVICES.flatMap(strictOn));
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toContain('TEMPORAL_PAYLOAD_STRICT');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired).each(SERVICES)(
+    'refuses strict on %s without a TEMPORAL_PAYLOAD_KEY',
+    (svc) => {
+      const res = render(
+        ...strictOn(svc),
+        '--set',
+        'services.' + svc + '.secretEnv.TEMPORAL_PAYLOAD_KEY=null',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('service ' + svc + ' sets TEMPORAL_PAYLOAD_STRICT to true');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired)(
+    'refuses strict anywhere while policy-guard has no key (approvals would never resolve)',
+    () => {
+      const res = render(
+        ...strictOn('agent-runtime'),
+        '--set',
+        'services.policy-guard.secretEnv.TEMPORAL_PAYLOAD_KEY=null',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('policy-guard has no TEMPORAL_PAYLOAD_KEY');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired)(
+    'accepts a disabled policy-guard and a key given as plain env',
+    () => {
+      const res = render(
+        ...strictOn('agent-runtime'),
+        '--set',
+        'services.policy-guard.enabled=false',
+      );
+      expect(res.status, res.stderr).toBe(0);
+    },
+  );
+});
