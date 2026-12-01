@@ -12,6 +12,7 @@ import { progressOf } from './delegation-progress.js';
 import { replySchema } from './room-reply-subscriber.js';
 import { workspaceNote } from './sub-agent-workspace.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
+import { wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 
 /** Dependencies of the sub-agent lifecycle activities. */
@@ -97,8 +98,8 @@ const END_TREE = `WITH RECURSIVE tree AS (
 
 const FAILED_TEXT = (name: string): string =>
   `sub-agent ${name} could not complete the task (failed)`;
-const TIMED_OUT_TEXT = (name: string): string =>
-  `sub-agent ${name} did not finish in time; it was cancelled`;
+const TIMED_OUT_TEXT = (name: string, asked: boolean): string =>
+  `sub-agent ${name} did not finish in time; ${asked ? 'it was asked to wrap up first, then cancelled' : 'it was cancelled'}`;
 
 /**
  * The status that closes the child task of a sub-agent ended with this outcome: a child cancelled
@@ -199,6 +200,26 @@ async function loadReply(deps: SubAgentLifecycleDeps, input: CollectSubAgentResu
   return parsed.data;
 }
 
+/** What the lead reads of a completed sub-agent: its framed answer, the runtime's own lines around it. */
+async function completedText(
+  deps: SubAgentLifecycleDeps,
+  input: CollectSubAgentResultInput,
+  reply: { text: string },
+  facts: { note: string; unrecorded: boolean },
+): Promise<string> {
+  const { note, unrecorded } = facts;
+  const text = `${clipped(reply.text)}${note === '' ? '' : `\n\n${note.trim()}`}`;
+  const framed = frameAgentMessage({
+    ...{ senderAgentId: input.parentAgentId, senderHandle: input.name, hop: 0 },
+    ...{ text, kind: 'delegation_result' },
+  });
+  // Written by the runtime, so the review note follows the framed answer, outside its untrusted
+  // envelope; the wrap-up line goes before it, also outside.
+  const body = unrecorded ? `${framed}${NOT_RECORDED_TEXT}` : framed;
+  const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
+  return asked ? `${wrappedUpLine(input.name, 'sub-agent')}\n${body}` : body;
+}
+
 /**
  * Build the collectSubAgentResult activity: record the child's outcome on its sub_agent row
  * (releasing any desktop hold), and return its final answer framed as untrusted data carrying
@@ -216,16 +237,11 @@ export function collectSubAgentResult(
     const note = ws === undefined ? '' : ` ${workspaceNote(ws)}`;
     if (outcome === 'timed_out') {
       const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
-      return { content: `${TIMED_OUT_TEXT(input.name)}${progress}${note}`, isError: true };
+      const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
+      return { content: `${TIMED_OUT_TEXT(input.name, asked)}${progress}${note}`, isError: true };
     }
     if (reply === undefined) return { content: `${FAILED_TEXT(input.name)}${note}`, isError: true };
-    const text = `${clipped(reply.text)}${note === '' ? '' : `\n\n${note.trim()}`}`;
-    const framed = frameAgentMessage({
-      ...{ senderAgentId: input.parentAgentId, senderHandle: input.name, hop: 0 },
-      ...{ text, kind: 'delegation_result' },
-    });
-    // Written by the runtime, so it follows the framed answer, outside its untrusted envelope.
-    const content = unrecorded ? `${framed}${NOT_RECORDED_TEXT}` : framed;
+    const content = await completedText(deps, input, reply, { note, unrecorded });
     return { content, isError: false, taint: reply.taint ?? [], ...originField(reply.origin) };
   };
 }

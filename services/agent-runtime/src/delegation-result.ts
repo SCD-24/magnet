@@ -7,8 +7,9 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
-import { plainName, progressOf } from './delegation-progress.js';
+import { progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
+import { wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
 import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { clipped } from './agent-reply-return.js';
@@ -49,33 +50,6 @@ const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderTh
   FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
   WHERE m.id = $1 AND m.sender_agent_id = $2 AND m.recipient_agent_id = $3
     AND m.kind = 'delegation'`;
-
-// Whether the coordinator's wait asked this child to wrap up (0301); the task id scopes the read.
-const SELECT_WRAPPED_UP = `SELECT wrap_up_requested_at IS NOT NULL AS asked
-  FROM runtime.task WHERE id = $1`;
-
-/**
- * True when the child was asked to wrap up. A failed or empty read is "not asked": the result is
- * then worded as before, never failed.
- */
-async function wrappedUp(pool: pg.Pool, input: CollectDelegationResultInput): Promise<boolean> {
-  try {
-    return await withUserContext(pool, input.userId, async (c) => {
-      const res = await c.query<{ asked: boolean }>(SELECT_WRAPPED_UP, [input.childTaskId]);
-      return res.rows[0]?.asked === true;
-    });
-  } catch {
-    return false;
-  }
-}
-
-/** The platform's own line before a result from a child that was asked to wrap up; fixed text plus the handle. */
-function wrappedUpLine(handle: string): string {
-  return (
-    `Platform note: @${plainName(handle)} was asked to wrap up because the wait limit was near, ` +
-    'so what follows is a handover, not a finished task. Check what is done before you rely on it.'
-  );
-}
 
 /** The delegate as named to the coordinator: its handle, else its id. */
 async function handleOf(
@@ -201,7 +175,7 @@ async function completedResult(
     ...{ senderAgentId: input.recipientAgentId, senderHandle: handle, hop: lineage.hop },
     ...{ text: reply.text, messageId: written.messageId, kind: 'delegation_result' },
   });
-  const content = (await wrappedUp(deps.pool, input))
+  const content = (await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId))
     ? `${wrappedUpLine(handle)}\n${framedReply}`
     : framedReply;
   return { content, isError: false, taint: reply.taint, ...originField(reply.origin) };
@@ -226,7 +200,12 @@ export function collectDelegationResult(
     const handle = await handleOf(deps, input);
     if (input.outcome === 'timed_out') {
       const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
-      return failure(handle, input.outcome, progress, await wrappedUp(deps.pool, input));
+      return failure(
+        handle,
+        input.outcome,
+        progress,
+        await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId),
+      );
     }
     if (input.outcome !== 'completed') return failure(handle, input.outcome);
     return completedResult(deps, input, handle);
