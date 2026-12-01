@@ -1,19 +1,7 @@
 import { withUserContext } from '@magnet/db';
+import type { RequestWrapUpInput, RequestWrapUpResult } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { UNFINISHED_LIST } from './thread-turn.js';
-
-/** What the coordinator's workflow gives requestWrapUp. */
-export interface RequestWrapUpInput {
-  userId: string;
-  /** The coordinator's own task: only its direct children can be asked. */
-  parentTaskId: string;
-  childTaskId: string;
-}
-
-/** `requested` is false when the child is not this task's, has ended, or was already asked. */
-export interface RequestWrapUpResult {
-  requested: boolean;
-}
 
 /** The activity served on the agent-runtime task queue. */
 export interface WrapUpActivities {

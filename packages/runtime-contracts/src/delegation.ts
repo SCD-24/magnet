@@ -149,13 +149,13 @@ export interface CollectDelegationResultResult {
 /** Input of the requestWrapUp activity (#884 B2). */
 export interface RequestWrapUpInput {
   userId: string;
-  /** The coordinator's task; only its own children can be flagged. */
-  taskId: string;
+  /** The coordinator's own task, taken from the workflow's task record: only its direct children can be asked. */
+  parentTaskId: string;
   /** The child task that is asked to wrap up. */
   childTaskId: string;
 }
 
-/** Whether the call set the flag; 'unchanged' when the child had finished, was not the task's, or was already flagged. */
+/** `requested` is false when the child is not the task's own, has ended, or was already asked. */
 export interface RequestWrapUpResult {
-  status: 'flagged' | 'unchanged';
+  requested: boolean;
 }
