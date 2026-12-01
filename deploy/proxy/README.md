@@ -125,6 +125,30 @@ before the certificate exists fails its first discovery request and retries (`re
 The admin console stays off the internet (`KC_HOSTNAME_ADMIN=http://localhost:8080`). Reach it with
 `ssh -L 8080:127.0.0.1:8080 <server>` and `http://localhost:8080`.
 
+### One step before the admin console login works on `KC_HOSTNAME_ADMIN` (#933)
+
+The admin console signs in against the frontend URL of the `master` realm. With only `KC_HOSTNAME` (public) and
+`KC_HOSTNAME_ADMIN` set, that login would be sent to `https://auth.<domain>`, where the proxy does not route
+`/realms/master` (see the table above). Keycloak lets a realm override its frontend URL: set it on the `master`
+realm to the admin URL, once, from inside the container. This is the same step the Helm chart README describes
+("Keycloak admin console URL"). Run it from the install directory and type the admin password when asked, so it is
+not in a command line or in `ps`:
+
+```sh
+docker compose --env-file .env --env-file deploy/compose/production.env \
+  -f docker-compose.yml -f deploy/compose/proxy.yml exec -it keycloak sh -c \
+  '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" \
+  && /opt/keycloak/bin/kcadm.sh update realms/master -s attributes.frontendUrl=http://localhost:8080'
+```
+
+Use the admin user and password you sign in with now (`KC_BOOTSTRAP_ADMIN_USERNAME` is only the first admin; if you
+changed it or made another admin, put that user name in place of the variable). To undo, run the same with
+`-s attributes.frontendUrl=` (empty) before you unset `KC_HOSTNAME_ADMIN`.
+
+Not verified: this has not been run against a live Keycloak 26.8.2, and nothing checks the written value; the
+installer (`deploy/install.sh`) does not run it. If the console still redirects to `https://auth.<domain>`, the
+attribute is not set: read it with `kcadm.sh get realms/master --fields attributes`.
+
 ## Set by hand instead (no installer)
 
 Set the same names as above in `.env`, put a realm with sign-up off and the exact URIs in a directory, and

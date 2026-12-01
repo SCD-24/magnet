@@ -140,6 +140,14 @@ describe('static wiring (no helm needed)', () => {
     expect(readme).toContain('attributes.frontendUrl=');
     expect(readme).toMatch(/not an access control/);
   });
+
+  it('documents the master realm frontendUrl step for the Compose proxy install, with no password argument', () => {
+    const readme = read('deploy/proxy/README.md');
+    expect(readme).toContain('attributes.frontendUrl=http://localhost:8080');
+    expect(readme).toContain('attributes.frontendUrl=` (empty)');
+    // Keycloak prompts for the password: it must never be a command-line argument.
+    expect(readme).not.toMatch(/kcadm\.sh[^\n]*--password/);
+  });
 });
 
 describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', () => {
