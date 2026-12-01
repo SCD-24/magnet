@@ -21,6 +21,18 @@ export interface DropScope {
   element: HTMLElement | null;
   /** The handlers the chat forwards its drag events to; a composer sets them while it is mounted. */
   target: RefObject<Handlers | null>;
+  /** The composer's file picker for a button inside a reply; undefined while it takes no files. */
+  picker: AttachPicker | undefined;
+  /** Sets or clears the picker; a composer does it while it is mounted. */
+  setPicker: (picker: AttachPicker | undefined) => void;
+}
+
+/** What a button inside an agent reply may do to the composer of its chat. */
+export interface AttachPicker {
+  /** Opens the file picker, or shows the refusal line while a command refuses files. */
+  open: () => void;
+  /** Files are refused now (a command that opens another chat is running). */
+  blocked: boolean;
 }
 
 const ScopeContext = createContext<DropScope | undefined>(undefined);
@@ -49,7 +61,8 @@ export interface ChatDropScopeProps {
 export function ChatDropScope({ 'aria-label': label, children }: ChatDropScopeProps) {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const target = useRef<Handlers | null>(null);
-  const scope = useMemo(() => ({ element, target }), [element]);
+  const [picker, setPicker] = useState<AttachPicker>();
+  const scope = useMemo(() => ({ element, target, picker, setPicker }), [element, picker]);
   return (
     <section
       className="conversation"
@@ -82,6 +95,31 @@ export function useForwardDrops(
       target.current = null;
     };
   }, [target, handlers]);
+}
+
+/**
+ * Hands the composer's file picker to the chat while the composer is mounted and takes files.
+ * @param scope - the chat's scope, or undefined outside one.
+ * @param picker - the picker, none while the composer takes no files.
+ */
+export function useForwardPicker(
+  scope: DropScope | undefined,
+  picker: AttachPicker | undefined,
+): void {
+  const setPicker = scope?.setPicker;
+  useEffect(() => {
+    if (!setPicker) return undefined;
+    setPicker(picker);
+    return () => setPicker(undefined);
+  }, [setPicker, picker]);
+}
+
+/**
+ * The file picker of the composer in this chat, for the button an agent reply can show.
+ * @returns the picker, or undefined outside a chat or while its composer takes no files.
+ */
+export function useAttachPicker(): AttachPicker | undefined {
+  return useContext(ScopeContext)?.picker;
 }
 
 /** Props of DropOverlay. */

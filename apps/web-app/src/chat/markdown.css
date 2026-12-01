@@ -312,3 +312,28 @@
   color: var(--color-text-2);
   font-weight: var(--weight-regular);
 }
+
+/* The "Attach file" button an agent reply can show (AttachInline.tsx): inline, wraps whole. */
+.md .md-attach {
+  margin-block: var(--space-1);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.md .md-attach[aria-disabled='true'] {
+  cursor: not-allowed;
+  /* 0.5, not --opacity-disabled: the label stays readable in both themes. */
+  opacity: 0.5;
+}
+
+.button.md-attach[aria-disabled='true']:hover,
+.button.md-attach[aria-disabled='true']:active {
+  background: var(--color-surface);
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .md .md-attach {
+    min-height: var(--control-height-touch);
+  }
+}

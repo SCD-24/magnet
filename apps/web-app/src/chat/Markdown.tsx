@@ -6,6 +6,7 @@ import { parseSettingsHref } from '../settingsLink';
 import type { SettingsTarget } from '../settingsLink';
 import { useSettingsOpener } from '../settingsOpener';
 import { AgentPill } from './AgentPill';
+import { ATTACH_HREF, AttachInline } from './AttachInline';
 import { CodeBlock } from './CodeBlock';
 import { SHARED_SRC_PREFIX, SharedImage } from './SharedImage';
 
@@ -35,7 +36,7 @@ function urlTransform(value: string, key: string, node: { tagName?: string }): s
   return sharedImage ||
     safeUrl(value) ||
     parseSettingsHref(value) ||
-    (key === 'href' && parseAgentHref(value))
+    (key === 'href' && (value === ATTACH_HREF || parseAgentHref(value)))
     ? value
     : '';
 }
@@ -139,6 +140,7 @@ const components: Components = {
   a({ href, children }) {
     if (!href) return <>{children}</>;
     // The pill shows the current handle, never the link text the agent wrote.
+    if (href === ATTACH_HREF) return <AttachInline>{children}</AttachInline>;
     const agentId = parseAgentHref(href);
     if (agentId) return <AgentPill agentId={agentId} />;
     const target = parseSettingsHref(href);
