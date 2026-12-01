@@ -258,7 +258,9 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
         let sep = args.iter().position(|a| a == "--").expect("no -- in args");
         let (head, tail) = args.split_at(sep);
         assert!(
-            head.contains(&"SystemCallFilter=~@debug".to_string()),
+            head.contains(
+                &"SystemCallFilter=~@debug process_vm_readv process_vm_writev".to_string()
+            ),
             "{args:?}"
         );
         // A refused call returns EPERM; the default would kill the process with SIGSYS.

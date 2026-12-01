@@ -28,6 +28,10 @@ const SAFE_REMOVED_PROPS: [&str; 8] = [
     "SocketBindDeny=",
     "Environment=HTTP_PROXY=",
 ];
+/// `@debug` holds `ptrace` but not `process_vm_readv`/`process_vm_writev` (those are in `@ipc`, systemd
+/// 257), so an unattended `exec` names them too.
+const UNATTENDED_SYSCALL_FILTER: &str =
+    "SystemCallFilter=~@debug process_vm_readv process_vm_writev";
 /// `RestrictAddressFamilies` of an unattended unit on the vsock transport: IP only, no local
 /// socket, the same as a program without a display.
 const UNATTENDED_FAMILIES: &str = "RestrictAddressFamilies=AF_INET AF_INET6";
@@ -183,7 +187,8 @@ impl DesktopManager {
     /// The agent's own desktop processes run as the same uid, so `/proc/<pid>/root` and `ptrace`
     /// would reach the run directory and the X connection past `InaccessiblePaths`. The unit
     /// therefore gets its own PID namespace with a fresh `/proc` (as a job has,
-    /// [`Self::unattended_argv`]) and `SystemCallFilter=~@debug` (no `ptrace`). Not a boundary
+    /// [`Self::unattended_argv`]) and `SystemCallFilter=~@debug process_vm_readv process_vm_writev` (no `ptrace`, no
+    /// cross-process memory access). Not a boundary
     /// against a signed-in browser's own debug port on loopback.
     fn unattended_x_fence(&self, user: &str, props: &mut Vec<String>) {
         let run_dir = self.run_dir(user);
@@ -200,7 +205,7 @@ impl DesktopManager {
         }
         props.push(format!("InaccessiblePaths={run_dir}"));
         props.extend([
-            "SystemCallFilter=~@debug".into(),
+            UNATTENDED_SYSCALL_FILTER.into(),
             // A filtered call fails with EPERM; without this the default kills the process with
             // SIGSYS, so a tool that probes `ptrace` (a debugger, `strace`) would die, not fail.
             "SystemCallErrorNumber=EPERM".into(),
