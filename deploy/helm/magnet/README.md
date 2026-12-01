@@ -280,14 +280,15 @@ environment variables, never as arguments.
 - Exit 3 (the realm is stricter than the script's values) and 4 (the realm's values cannot be read)
   change nothing and fail the Job, and so the install/upgrade. The failed Job is kept: read its logs with
   `kubectl logs job/<release>-keycloak-realm-security -n <namespace>`.
-- A wrong `magnet-keycloak-admin` credential most likely also exits 1, so the Job retries it up to 120
+- A wrong `magnet-keycloak-admin` credential most likely also exits 1, so the Job retries it up to 240
   times (failed master-realm logins). Once the master realm has the lockout (after the first run of this
   Job), those failures also lock the admin user out for up to 15 minutes, and a later upgrade with a stale
   Secret keeps it locked while the Job retries. Fix the Secret first. The Job's retry window
   (240 attempts 5 s apart, 20 minutes; Compose: the same default) is longer than the lockout (up to 15 minutes), so with
   the right Secret the Job outlasts a lock someone else started. A wrong Secret still fails it, after the window. To
-  skip the wait, clear the lock in the admin console (Users, the admin user). Making the Job tell a lockout from
-  "not ready" is open on #933.
+  skip the wait, clear the lock in the admin console (Users, the admin user). Someone who keeps failing the admin
+  login as each lock expires can still keep the Job failing, so keep the `master` realm login off the public network
+  (the chart's ingress routes only `/auth/realms/magnet` and `/auth/resources`; see below). Making the Job tell a lockout from "not ready" is open on #933.
 - By default (`keycloakTls.enabled=false`) the Job sends the admin password to `http://keycloak-http/auth` over the pod
   network in plain HTTP. Set `keycloakTls.enabled=true` and it uses an https listener and a CA it trusts instead
   (next section). Otherwise use a mesh or a trusted cluster network, or set `realmSecurity.enabled=false` and run the
