@@ -22,6 +22,10 @@ The steps run in this order and stop at the first failure (`gate: FAILED at <ste
 
 Web E2E (Playwright) is not part of the gate yet.
 
+## Migrations: run the chain as `magnet` from empty
+
+The gate's `db:migrate` step runs against whatever `DATABASE_URL` points at, usually a database that is already migrated, and a developer's database may have been set up by a superuser. Neither shows what the deploy sees: the migrator is the plain `magnet` role (CREATEROLE, CREATEDB, no SUPERUSER). Migration 0285 used a function-level `SET runtime.work_item_sweep = 'on'`, which only a superuser may do; it passed every test run as superuser and broke the deploy (fixed in #1235). When a PR adds or changes a file in `db/migrations/`, run `scripts/check-migrate-as-magnet.sh` before merging. It starts a throwaway Postgres cluster, runs `infra/postgres/init/01-databases.sh`, then runs `pnpm db:migrate` as `magnet` twice and requires `applied N migration(s)` and then `applied 0 migration(s)`, the same check as CI's `Migrate from empty` step. It needs the Postgres server binaries (`PG_BIN`, with pgvector) and nothing else; it never touches your dev stack. State in the PR body that it passed.
+
 ## Scope
 
 `scripts/affected.mjs` diffs `HEAD` against `git merge-base origin/main HEAD`, maps each changed path to the pnpm workspace package and cargo crate that owns it, adds everything that depends on them, and prints one JSON line: `{full, pnpm, cargo, integration, deploy, reason}`. A `proto/` change seeds `@magnet/guard-proto` and the `guard-proto` crate. Markdown, `docs/`, `.forestree/`, `deploy/`, `docker-compose.yml` and other `.github/` files are known not to matter; any other path no package owns forces a full run.
