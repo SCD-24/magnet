@@ -8,6 +8,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 **Who:** agents that have the `ask_user` tool and answer in an outside channel. **Behaviour change, nothing to do on upgrade; deploy `agent-worker`.**
 
 - A task a user started from Slack, Teams, email or SMS now gets the tool error `not_available: no question can be asked in this task` for `ask_user`, instead of a question card that the channel user never sees and the task waiting until it expires. The prompt already told the model not to ask there; the worker now refuses it too.
+- On a channel turn the error now ends with `Ask it in your reply instead.`, so the model asks in its reply and does not retry. Other refusals keep the text above.
 - Web chat and room turns are unchanged. A turn whose source is unknown is unchanged (the existing thread and task checks still apply).
 
 ## The license server's public key is built in

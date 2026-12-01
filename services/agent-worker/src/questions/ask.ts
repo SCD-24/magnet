@@ -38,6 +38,11 @@ const ENDED_STATUSES: readonly string[] = ['done', 'failed', 'cancelled'];
 const invalid = (what: string): string => `invalid: ${what}`;
 /** Tool error text when the thread or task is not one this agent may ask in. */
 export const QUESTION_NOT_AVAILABLE_TEXT = 'not_available: no question can be asked in this task';
+/**
+ * Tool error text for a channel turn (Slack, Teams, email, SMS): the same refusal plus where the
+ * question goes instead, so the model does not retry. Only a channel turn has a reply the user reads.
+ */
+export const QUESTION_CHANNEL_NOT_AVAILABLE_TEXT = `${QUESTION_NOT_AVAILABLE_TEXT}. Ask it in your reply instead.`;
 /** Tool error text when the store failed; nothing was written. */
 export const QUESTION_FAILED_TEXT =
   'question_failed: the question could not be saved; try again later';

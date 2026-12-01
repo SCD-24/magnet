@@ -7,7 +7,12 @@
  */
 import type { ToolContext, ToolResultBlock, ToolUseBlock } from '../activities/tools.js';
 import type { Settled } from '../activities/worker-outcome.js';
-import { QUESTION_FAILED_TEXT, QUESTION_NOT_AVAILABLE_TEXT, askQuestion } from './ask.js';
+import {
+  QUESTION_CHANNEL_NOT_AVAILABLE_TEXT,
+  QUESTION_FAILED_TEXT,
+  QUESTION_NOT_AVAILABLE_TEXT,
+  askQuestion,
+} from './ask.js';
 
 /** Tool ref prefix of the first-party `ask_user` tool. */
 export const ASK_USER_TOOL_PREFIX = 'ask_user@';
@@ -85,7 +90,7 @@ export async function runAskUserCall(ctx: ToolContext, a: AllowedAsk): Promise<S
   // A Slack, Teams, email or SMS turn shows no question card: a question filed there is never seen
   // and the task would wait until it expires (#958 L1). The prompt already says so; this enforces it.
   if (ctx.replySurface === 'channel')
-    return { result: errorResult(toolUseId, QUESTION_NOT_AVAILABLE_TEXT) };
+    return { result: errorResult(toolUseId, QUESTION_CHANNEL_NOT_AVAILABLE_TEXT) };
   const scope = {
     ...{ userId: ctx.userId, agentId: ctx.agentId, taskId: ctx.taskId },
     threadId: ctx.threadId,

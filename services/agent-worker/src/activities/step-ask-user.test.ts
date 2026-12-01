@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
-import { QUESTION_NOT_AVAILABLE_TEXT, type AskOutcome } from '../questions/ask.js';
+import {
+  QUESTION_CHANNEL_NOT_AVAILABLE_TEXT,
+  QUESTION_NOT_AVAILABLE_TEXT,
+  type AskOutcome,
+} from '../questions/ask.js';
 import { ASK_ALONE_TEXT, QUESTION_ASKED_TEXT } from '../questions/tool.js';
 import type { GenerateResult } from './index.js';
 import { allow, ask, base, harness, textRes, tool } from './step-harness.js';
@@ -141,7 +145,7 @@ describe('runAgentStep ask_user', () => {
       content: string;
       isError: boolean;
     };
-    expect(v).toMatchObject({ content: QUESTION_NOT_AVAILABLE_TEXT, isError: true });
+    expect(v).toMatchObject({ content: QUESTION_CHANNEL_NOT_AVAILABLE_TEXT, isError: true });
   });
 
   it.each([['web' as const], [undefined]])('still asks on a %s reply surface', async (surface) => {
