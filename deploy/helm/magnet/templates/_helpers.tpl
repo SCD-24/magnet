@@ -229,7 +229,7 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 {{- /* The driver is always written, from computer.vmDriver, so it can be read off the manifest (#860); an env VM_DRIVER is only checked against it (validate-computer-driver.yaml). */ -}}
 {{- if eq $name "computer-runtime" }}
 - name: VM_DRIVER
-  value: {{ toString (default "fake" (default dict $root.Values.computer).vmDriver) | quote }}
+  value: {{ lower (trim (toString (default "fake" (default dict $root.Values.computer).vmDriver))) | quote }}
 {{- end }}
 {{- if $svc.mtls }}
 {{- range $suffix, $file := dict "TLS_CERT" "tls.crt" "TLS_KEY" "tls.key" "TLS_BUNDLE" "bundle.pem" }}

@@ -388,6 +388,37 @@ expect_computer_failure g3-optout 'VM_DRIVER in secretEnv' "${optout[@]}" \
 expect_computer_failure g4-optout 'set the driver only through computer.vmDriver' "${optout[@]}" \
   --set-string services.computer-runtime.env.VM_DRIVER=firecracker
 expect_computer_failure g5-optout 'it must be fake or firecracker' --skip-schema-validation "${optout[@]}" --set-string computer.vmDriver=cloud-hypervisor
+# NODE_ENV from secretEnv cannot be read, so it counts as production: the default values (no NODE_ENV=production)
+# with NODE_ENV in secretEnv fail on G1 and G2 like a production render.
+echo "::group::render computer-guard-node-env-secret-rejected"
+node_env_secret=(--set services.agent-runtime.secretEnv.NODE_ENV.path=magnet/agent-runtime/env --set services.agent-runtime.secretEnv.NODE_ENV.key=k)
+expect_node_env_secret_failure() { # <message fragment> <helm args...>
+  local fragment=$1
+  shift
+  local errf="$out/computer-guard-node-env-secret.err"
+  if "$helm_bin" template magnet "$chart" --namespace magnet "${node_env_secret[@]}" "$@" >/dev/null 2>"$errf"; then
+    echo "::error::computer guard: NODE_ENV in secretEnv was not treated as production"
+    exit 1
+  fi
+  grep -qF -- "$fragment" "$errf" || {
+    echo "::error::computer guard: NODE_ENV in secretEnv failed, but not on the guard (expected '${fragment}'): $(cat "$errf")"
+    exit 1
+  }
+}
+expect_node_env_secret_failure 'computer.vmDriver is fake' "${tools_on[@]}"
+expect_node_env_secret_failure 'VM_DAEMON_URL_TEMPLATE is set' "${daemon_url[@]}"
+echo "::endgroup::"
+# The manifest carries the normalised driver (the guard validates the normalised value): with schema validation
+# skipped, " Firecracker " renders VM_DRIVER=firecracker.
+echo "::group::render computer-guard-driver-normalised"
+"$helm_bin" template magnet "$chart" --namespace magnet --skip-schema-validation \
+  --set-string computer.vmDriver=' Firecracker ' >"$out/computer-guard-driver-normalised.yaml"
+grep -qE '^ +value: "firecracker"$' "$out/computer-guard-driver-normalised.yaml" &&
+  grep -B1 -E '^ +value: "firecracker"$' "$out/computer-guard-driver-normalised.yaml" | grep -qF 'name: VM_DRIVER' || {
+  echo "::error::computer guard: VM_DRIVER is not the normalised value firecracker"
+  exit 1
+}
+echo "::endgroup::"
 # Outside production G1 and G2 stay quiet: the default values render with tools on and a daemon URL.
 echo "::group::render computer-guard-non-production"
 "$helm_bin" template magnet "$chart" --namespace magnet "${tools_on[@]}" "${daemon_url[@]}" >"$out/computer-guard-non-production.yaml"

@@ -5,6 +5,7 @@ or, with VM_DAEMON_URL_TEMPLATE, over TCP to a vm-daemon that is not a Firecrack
 relay, no per-agent egress identity, a weaker unattended fence). A render guard covers Helm only: vm-daemon also
 refuses unattended exec, exec_root, install and start_program on the tcp transport.
 "Production" is the chart's own marker, as in validate-vault-addr.yaml: an enabled service has NODE_ENV=production.
+An enabled service with NODE_ENV in secretEnv counts as production too: its value cannot be read, so the guard fails closed.
 G4 and G5 hold in every render; G1-G3 only in a production render. computer.allowNonVmTransport=true overrides G1 and G2.
  G1 the driver is fake and computer tools are on (COMPUTER_VMS_AVAILABLE true or 1 on agent-runtime or platform-api)
  G2 VM_DAEMON_URL_TEMPLATE is set on computer-runtime
@@ -25,7 +26,8 @@ G4 and G5 hold in every render; G1-G3 only in a production render. computer.allo
 {{- end }}
 {{- $production := false }}
 {{- range $name, $svc := .Values.services }}
-{{- if and $svc.enabled (eq (toString (default "" (get (default dict $svc.env) "NODE_ENV"))) "production") }}
+{{- if and $svc.enabled (or (eq (toString (default "" (get (default dict $svc.env) "NODE_ENV"))) "production") (hasKey (default dict $svc.secretEnv) "NODE_ENV")) }}
+{{- /* NODE_ENV from secretEnv cannot be read at render time, so it counts as production (fail closed). */ -}}
 {{- $production = true }}
 {{- end }}
 {{- end }}

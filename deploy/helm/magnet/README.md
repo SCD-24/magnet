@@ -609,7 +609,7 @@ render, so the driver can be read from the manifest. Set it there, not in `servi
 `firecracker` needs a privileged pod with `/dev/kvm`, the jailer and an image directory, which this chart does not
 provide yet: a production Helm install supports computer tools only once it does.
 
-In a production render (any enabled service has `NODE_ENV=production`) the render fails when:
+In a production render (any enabled service has `NODE_ENV=production`, or has `NODE_ENV` in `secretEnv`, whose value the render cannot read) the render fails when:
 
 - **G1** the driver is `fake` and computer tools are on (`COMPUTER_VMS_AVAILABLE` is `true` or `1` on agent-runtime or
   platform-api);
