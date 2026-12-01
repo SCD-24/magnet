@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
+use crate::desktop::ProgramLogMark;
 use crate::store::{StoreError, VmRow, VmStore};
 
 /// Type of the event appended when a keep-awake check is due; read by agent-runtime.
@@ -31,6 +32,15 @@ pub struct KeepAwakeRow {
     pub check_at: i64,
     /// When the agent was asked, in epoch seconds; 0 while it was not.
     pub notified_at: i64,
+    /// The minutes the agent last chose with `start_program` or `keep_program_awake`: how far an
+    /// automatic renewal moves the check. `None` (a row from before migration 0295, or a job)
+    /// means the row is never renewed without the agent.
+    pub minutes: Option<i64>,
+    /// The size and modification time of the program's log when the sweep last looked, the agent's
+    /// own renewal leaving it `None` until the next sweep. Metadata only, never log content.
+    pub log_mark: Option<ProgramLogMark>,
+    /// Renewals made without the agent since its last explicit one.
+    pub auto_renewals: i64,
 }
 
 /// Persistence of [`KeepAwakeRow`]s. Every call is scoped to the row's user.
@@ -62,6 +72,22 @@ pub trait KeepAwakeStore: Send + Sync {
     /// due at `row.check_at`, and when it was, appends [`CHECK_DUE_EVENT`]. Answers whether the
     /// event was appended; nothing changes on an error.
     async fn mark_check_due(&self, row: &KeepAwakeRow, now: i64) -> Result<bool, StoreError>;
+    /// Stores `mark` as the log mark of `row` while it is still unasked and still due at
+    /// `row.check_at`; answers whether it did. Nothing else changes.
+    async fn record_log_mark(
+        &self,
+        row: &KeepAwakeRow,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError>;
+    /// In one guarded update: while `row` is still unasked, still due at `row.check_at` and has
+    /// still made `row.auto_renewals` renewals, moves its check to `check_at`, counts one more
+    /// renewal and stores `mark`. Appends no event. Answers whether it renewed.
+    async fn auto_renew(
+        &self,
+        row: &KeepAwakeRow,
+        check_at: i64,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError>;
 }
 
 type Key = (String, String, String);
@@ -228,6 +254,60 @@ impl KeepAwakeStore for MemKeepAwake {
         stored.notified_at = now;
         let asked = stored.clone();
         s.events.push(asked);
+        Ok(true)
+    }
+
+    async fn record_log_mark(
+        &self,
+        row: &KeepAwakeRow,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError> {
+        let mut s = self.state()?;
+        if s.writes_fail {
+            return Err(down("keep-awake writes"));
+        }
+        let Some(stored) = s
+            .rows
+            .get_mut(&key_of(&row.vm_id, &row.agent_id, &row.name))
+        else {
+            return Ok(false);
+        };
+        if stored.user_id != row.user_id
+            || stored.notified_at != 0
+            || stored.check_at != row.check_at
+        {
+            return Ok(false);
+        }
+        stored.log_mark = Some(mark);
+        Ok(true)
+    }
+
+    async fn auto_renew(
+        &self,
+        row: &KeepAwakeRow,
+        check_at: i64,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError> {
+        let mut s = self.state()?;
+        if s.writes_fail {
+            return Err(down("keep-awake writes"));
+        }
+        let Some(stored) = s
+            .rows
+            .get_mut(&key_of(&row.vm_id, &row.agent_id, &row.name))
+        else {
+            return Ok(false);
+        };
+        if stored.user_id != row.user_id
+            || stored.notified_at != 0
+            || stored.check_at != row.check_at
+            || stored.auto_renewals != row.auto_renewals
+        {
+            return Ok(false);
+        }
+        stored.check_at = check_at;
+        stored.auto_renewals += 1;
+        stored.log_mark = Some(mark);
         Ok(true)
     }
 }

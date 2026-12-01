@@ -67,7 +67,7 @@ async fn the_postgres_store_behaves_as_a_keep_awake_store() {
         &vm.id,
     )
     .await;
-    assert_eq!(asked, [(2,)]);
+    assert_eq!(asked, [(3,)]);
 }
 
 #[tokio::test]

@@ -55,6 +55,13 @@ service Desktop {
   // token: the runtime asks about an agent with no action in hand. INVALID_ARGUMENT for a malformed
   // agent_id.
   rpc ListAgentPrograms(ListAgentProgramsRequest) returns (ListAgentProgramsResponse);
+  // The size and modification time of the log files of some of an agent's programs, so the Computer
+  // Runtime can tell whether a program wrote output since it last looked. Reads file metadata only,
+  // never the content, as the agent's own uid and without following a symlink at the log's own
+  // path. A program whose log is missing, is not a regular file or cannot be read is left out of the
+  // answer. Read-only, and like ListAgentPrograms takes no Guard token. INVALID_ARGUMENT for a
+  // malformed agent_id or name, or for more than 16 names.
+  rpc GetProgramLogMarks(GetProgramLogMarksRequest) returns (GetProgramLogMarksResponse);
   // Sets the guest's CLOCK_REALTIME to the host's, which the Computer Runtime sends on every wake:
   // a guest restored from a snapshot resumes at the snapshot's time. The host is authoritative, so
   // the clock may step back. A difference of at most 1 s leaves the clock alone (applied=false).
@@ -372,6 +379,26 @@ message ListAgentProgramsResponse {
   // The agent's programs that are no longer running and how their main process ended, as systemd
   // records it. A unit cleared to make room for a start is gone from this list.
   repeated ExitedProgram exited = 3;
+}
+
+message GetProgramLogMarksRequest {
+  string agent_id = 1;
+  // Names of the agent's programs; at most 16.
+  repeated string names = 2;
+}
+
+message GetProgramLogMarksResponse {
+  // One mark per requested program whose log is a regular file, in request order.
+  repeated ProgramLogMark marks = 1;
+}
+
+// The metadata of one program's log file `~/.magnet-programs/<name>.log`.
+message ProgramLogMark {
+  string name = 1;
+  // Size in bytes.
+  int64 size = 2;
+  // Modification time, nanoseconds since the Unix epoch.
+  int64 mtime_ns = 3;
 }
 
 // An agent's program that ended.

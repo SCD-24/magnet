@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{ProgramExit, ProgramStarted};
+use super::{ProgramExit, ProgramLogMark, ProgramStarted};
 
 /// What the fake desktop answers to a `start_program` input.
 pub const FAKE_PROGRAM_RESULT: &[u8] =
@@ -87,6 +87,34 @@ impl RunningPrograms {
             .iter()
             .filter(|(vm, agent, _)| vm == vm_id && agent == agent_id);
         mine.map(|(_, _, name)| name.clone()).collect()
+    }
+}
+
+/// The log marks the fake daemon reports, as (VM, agent, name). A program with no entry has no
+/// readable regular log, as a missing log or a symlink has.
+#[derive(Debug, Default)]
+pub(super) struct LogMarks(BTreeMap<(String, String, String), ProgramLogMark>);
+
+impl LogMarks {
+    pub(super) fn set(&mut self, key: (String, String, String), mark: Option<ProgramLogMark>) {
+        match mark {
+            Some(mark) => self.0.insert(key, mark),
+            None => self.0.remove(&key),
+        };
+    }
+
+    /// The marks of `names` of `agent_id` on `vm_id` that have one.
+    pub(super) fn of(
+        &self,
+        vm_id: &str,
+        agent_id: &str,
+        names: &[String],
+    ) -> BTreeMap<String, ProgramLogMark> {
+        let key = |n: &String| (vm_id.to_string(), agent_id.to_string(), n.clone());
+        let marked = names
+            .iter()
+            .filter_map(|n| Some((n.clone(), *self.0.get(&key(n))?)));
+        marked.collect()
     }
 }
 

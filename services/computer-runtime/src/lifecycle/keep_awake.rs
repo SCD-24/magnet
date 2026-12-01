@@ -176,7 +176,9 @@ impl Lifecycle {
         name: &str,
         minutes: i64,
     ) -> Option<i64> {
-        let row = self.check_time(vm, &req.agent_id, &req.task_id, name, minutes);
+        let mut row = self.check_time(vm, &req.agent_id, &req.task_id, name, minutes);
+        // The agent's own choice: it is what an automatic renewal repeats, from a fresh count.
+        row.minutes = Some(minutes);
         let check_at = row.check_at;
         let put = self.keep_awake.put_keep_awake(&row).await;
         put.inspect_err(|e| {
@@ -211,7 +213,9 @@ impl Lifecycle {
             return;
         };
         let (agent_id, task_id) = (&program.agent_id, &program.started_by_task_id);
-        let row = self.check_time(vm, agent_id, task_id, &program.name, i64::from(minutes));
+        let mut row = self.check_time(vm, agent_id, task_id, &program.name, i64::from(minutes));
+        // The agent's own choice, kept across the boot; the count and the baseline start afresh.
+        row.minutes = Some(i64::from(minutes));
         if let Err(e) = self.keep_awake.put_keep_awake(&row).await {
             tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %agent_id,
                 "keep-awake time not restored");
@@ -219,7 +223,7 @@ impl Lifecycle {
     }
 
     /// The not yet asked check time of `name` of `agent_id` and `task_id` on `vm`, `minutes`
-    /// from now.
+    /// from now, with no minutes kept: a job's row, which is never renewed automatically.
     fn check_time(
         &self,
         vm: &VmRow,
@@ -236,6 +240,9 @@ impl Lifecycle {
             task_id: task_id.to_owned(),
             check_at: self.clock.now_secs() + minutes * SECS_PER_MINUTE,
             notified_at: 0,
+            minutes: None,
+            log_mark: None,
+            auto_renewals: 0,
         }
     }
 

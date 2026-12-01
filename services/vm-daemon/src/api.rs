@@ -10,21 +10,22 @@ use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, FinishWorkspaceRequest, FinishWorkspaceResponse,
-    GetVerifyRequest, GetVerifyResponse, ListAgentProgramsRequest, ListAgentProgramsResponse,
-    MergeWorkspacesRequest, MergeWorkspacesResponse, PrepareWorkspaceRequest,
-    PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
-    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
-    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
-    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
+    GetProgramLogMarksRequest, GetProgramLogMarksResponse, GetVerifyRequest, GetVerifyResponse,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, MergeWorkspacesRequest,
+    MergeWorkspacesResponse, PrepareWorkspaceRequest, PrepareWorkspaceResponse, ProgramStartResult,
+    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
+    StartAgentProgramsRequest, StartAgentProgramsResponse, StartVerifyRequest, StartVerifyResponse,
+    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
+    StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
+    SyncFilesystemsResponse,
 };
 use guard_proto::vmdaemon::v1::{RepoFactsRequest, RepoFactsResponse};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::api_repo_facts;
-use crate::api_util::{authorize, exited_of, status_of, sync_all, vm_kind};
+use crate::api_util::{authorize, exited_of, mark_of, status_of, sync_all, vm_kind};
 use crate::api_verify;
 use crate::api_workspace;
 use crate::clock::{self, WakeHandle};
@@ -218,6 +219,25 @@ impl Desktop for DesktopService {
             running: !running_names.is_empty(),
             running_names,
             exited: exited.map(exited_of).collect(),
+        }))
+    }
+
+    // Takes no Guard token, like ListAgentPrograms: the idle scan asks about an agent's programs
+    // with no action in hand. It reads file metadata (size, mtime) of the agent's own logs as the
+    // agent's uid, never content, and only the Computer Runtime may call it.
+    async fn get_program_log_marks(
+        &self,
+        request: Request<GetProgramLogMarksRequest>,
+    ) -> Result<Response<GetProgramLogMarksResponse>, Status> {
+        authorize(&request)?;
+        let GetProgramLogMarksRequest { agent_id, names } = request.into_inner();
+        let marks = self
+            .manager
+            .program_log_marks(&agent_id, &names)
+            .await
+            .map_err(|e| status_of(&e))?;
+        Ok(Response::new(GetProgramLogMarksResponse {
+            marks: marks.into_iter().map(mark_of).collect(),
         }))
     }
 

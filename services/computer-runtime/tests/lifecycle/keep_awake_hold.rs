@@ -79,6 +79,9 @@ fn web_row(e: &Env<Fixture>, check_at: i64, notified_at: i64) -> KeepAwakeRow {
         task_id: TASK.into(),
         check_at,
         notified_at,
+        minutes: Some(MINUTES),
+        log_mark: None,
+        auto_renewals: 0,
     }
 }
 
@@ -141,7 +144,11 @@ async fn keeping_awake_inside_the_grace_time_renews_the_hold() {
     let renewed = e.f.clock.now_secs() + 2 * MINUTES * SECS_PER_MINUTE;
     let answer = keep(&e, "web", 2 * MINUTES).await;
     assert_eq!(answer["check_at"], json!(renewed));
-    assert_eq!(rows.rows(), [web_row(&e, renewed, 0)], "notified cleared");
+    let kept = KeepAwakeRow {
+        minutes: Some(2 * MINUTES),
+        ..web_row(&e, renewed, 0)
+    };
+    assert_eq!(rows.rows(), [kept], "notified cleared");
 
     advance_to(&e, check_at + grace() + TIMERS.pause_after);
     assert_eq!(tick(&e).await, 0);

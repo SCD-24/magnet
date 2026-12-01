@@ -26,12 +26,12 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysRespon
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
-    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
-    ReinstallPackagesResponse, SetClockRequest, SetClockResponse, SetControlRequest,
-    SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest,
-    StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse, SyncFilesystemsRequest,
-    SyncFilesystemsResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, GetProgramLogMarksRequest,
+    GetProgramLogMarksResponse, ListAgentProgramsRequest, ListAgentProgramsResponse,
+    ProgramLogMark, ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
+    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
+    StreamDesktopRequest, StreamDesktopResponse, SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -49,6 +49,7 @@ enum Seen {
     Stream(StreamDesktopRequest),
     StopPrograms(StopAgentProgramsRequest),
     ListPrograms(ListAgentProgramsRequest),
+    LogMarks(GetProgramLogMarksRequest),
 }
 
 /// How the stub daemon fails an input.
@@ -224,6 +225,27 @@ impl Desktop for StubDaemon {
             running: true,
             running_names: Vec::new(),
             exited: Vec::new(),
+        }))
+    }
+
+    async fn get_program_log_marks(
+        &self,
+        request: Request<GetProgramLogMarksRequest>,
+    ) -> Result<Response<GetProgramLogMarksResponse>, Status> {
+        self.record(Seen::LogMarks(request.into_inner()));
+        Ok(Response::new(GetProgramLogMarksResponse {
+            marks: vec![
+                ProgramLogMark {
+                    name: "web".into(),
+                    size: 7,
+                    mtime_ns: 9,
+                },
+                ProgramLogMark {
+                    name: "unasked".into(),
+                    size: 1,
+                    mtime_ns: 1,
+                },
+            ],
         }))
     }
 
@@ -437,6 +459,36 @@ async fn asking_for_running_programs_names_the_agent_and_returns_the_daemons_ans
         agent_id: AGENT.into(),
     };
     assert_eq!(daemon.seen(), [Seen::ListPrograms(want)]);
+}
+
+#[tokio::test]
+async fn asking_for_log_marks_names_the_agent_and_keeps_only_the_programs_asked_for() {
+    let daemon = StubDaemon::default();
+    let r = relay(&daemon).await;
+    let vm = r
+        .lifecycle
+        .ensure_running(&common::shared(USER))
+        .await
+        .unwrap();
+    let names = vec!["web".to_string(), "api".to_string()];
+    let marks = r
+        .desktops
+        .program_log_marks(&vm.spec(), AGENT, &names)
+        .await
+        .unwrap();
+    let web = computer_runtime::desktop::ProgramLogMark {
+        size: 7,
+        mtime_ns: 9,
+    };
+    assert_eq!(
+        marks.into_iter().collect::<Vec<_>>(),
+        [("web".to_string(), web)]
+    );
+    let want = GetProgramLogMarksRequest {
+        agent_id: AGENT.into(),
+        names,
+    };
+    assert_eq!(daemon.seen(), [Seen::LogMarks(want)]);
 }
 
 #[tokio::test]

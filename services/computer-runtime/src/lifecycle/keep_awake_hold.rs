@@ -5,7 +5,19 @@
 //! here and has no unfinished task; it drops the rows of programs the daemon no longer reports.
 //! Only the owner's own rows on the VM count. A read that fails holds the VM for the scan and
 //! asks nothing.
+//!
+//! With `auto_renew_max` above 0 (off by default), a due check whose program's log file changed
+//! (size or modification time, never content) since the sweep last looked is renewed instead of
+//! asked: it moves by the minutes the agent last chose, at most `auto_renew_max` times in a row,
+//! then the agent is asked. Nothing is renewed without a baseline, for a legacy or job row
+//! (`minutes` is `None`), or when the daemon cannot read the log as a regular file; those ask as
+//! before. No tool action runs, so there is no Guard decision: a renewal never exceeds what the
+//! agent chose through a Guard-evaluated action and the deployment's minute limits.
 
+use std::collections::BTreeMap;
+
+use crate::config::KeepAwakeLimits;
+use crate::desktop::ProgramLogMark;
 use crate::keep_awake::KeepAwakeRow;
 use crate::programs::ProgramOwner;
 use crate::store::{StoreError, VmRow};
@@ -21,6 +33,25 @@ fn holds(row: &KeepAwakeRow, now: i64, grace: i64) -> bool {
 /// Whether `row` is due to be asked at `now`.
 fn due(row: &KeepAwakeRow, now: i64) -> bool {
     row.notified_at == 0 && row.check_at <= now
+}
+
+const SECS_PER_MINUTE: i64 = 60;
+
+/// When `row`, due at `now`, is renewed without asking: `mark` is its log's mark now, and the log
+/// changed since `row`'s own. `None` means ask: no baseline or no readable log yet, nothing new,
+/// the cap reached, or a row the agent never gave minutes.
+fn renewal(
+    row: &KeepAwakeRow,
+    mark: Option<ProgramLogMark>,
+    limits: &KeepAwakeLimits,
+    now: i64,
+) -> Option<i64> {
+    let (minutes, seen, mark) = (row.minutes?, row.log_mark?, mark?);
+    if row.auto_renewals >= limits.auto_renew_max || seen == mark {
+        return None;
+    }
+    let minutes = minutes.clamp(limits.min_minutes, limits.max_minutes);
+    Some(now + minutes * SECS_PER_MINUTE)
 }
 
 /// `owner`'s rows among `rows` of `vm`.
@@ -112,15 +143,94 @@ impl Lifecycle {
         self.ask_due_checks(vm, owner, running).await;
     }
 
-    /// Asks the due checks among `owner`'s `running` rows, unless `owner` has an unfinished task.
+    /// Asks the due checks among `owner`'s `running` rows, unless `owner` has an unfinished task;
+    /// a due check whose log changed is renewed instead when auto-renewal is on. Rows with no
+    /// baseline get theirs first.
     async fn ask_due_checks(&self, vm: &VmRow, owner: &ProgramOwner, running: Vec<KeepAwakeRow>) {
         let now = self.clock.now_secs();
+        let marks = self.watched_marks(vm, owner, &running, now).await;
+        for row in running.iter().filter(|r| r.log_mark.is_none()) {
+            if let Some(mark) = marks.get(&row.name) {
+                self.store_baseline(vm, row, *mark).await;
+            }
+        }
         let due: Vec<_> = running.into_iter().filter(|r| due(r, now)).collect();
         if due.is_empty() || self.owner_busy(vm, owner).await {
             return;
         }
         for row in &due {
-            self.ask_check(vm, row, now).await;
+            let mark = marks.get(&row.name).copied();
+            match renewal(row, mark, &self.keep_awake_limits, now).zip(mark) {
+                Some((check_at, mark)) if self.auto_renew(vm, row, check_at, mark).await => {}
+                _ => self.ask_check(vm, row, now).await,
+            }
+        }
+    }
+
+    /// The log marks of the `running` rows that need one: with auto-renewal on, the unasked rows
+    /// the agent gave minutes that are due or have no baseline. Empty with it off, with none to
+    /// look at, or when the daemon does not answer (every due check then asks, as before).
+    async fn watched_marks(
+        &self,
+        vm: &VmRow,
+        owner: &ProgramOwner,
+        running: &[KeepAwakeRow],
+        now: i64,
+    ) -> BTreeMap<String, ProgramLogMark> {
+        if self.keep_awake_limits.auto_renew_max <= 0 {
+            return BTreeMap::new();
+        }
+        let watched = running
+            .iter()
+            .filter(|r| r.notified_at == 0 && r.minutes.is_some());
+        let watched = watched.filter(|r| r.log_mark.is_none() || due(r, now));
+        let names: Vec<String> = watched.map(|r| r.name.clone()).collect();
+        if names.is_empty() {
+            return BTreeMap::new();
+        }
+        let spec = vm.spec();
+        let asked = self
+            .desktops
+            .program_log_marks(&spec, &owner.agent_id, &names);
+        asked.await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %owner.agent_id,
+                "log marks unknown; due keep-awake checks are asked");
+            BTreeMap::new()
+        })
+    }
+
+    /// Keeps `mark` as the baseline of `row`, which has none.
+    async fn store_baseline(&self, vm: &VmRow, row: &KeepAwakeRow, mark: ProgramLogMark) {
+        if let Err(e) = self.keep_awake.record_log_mark(row, mark).await {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %row.agent_id,
+                "keep-awake log baseline not stored");
+        }
+    }
+
+    /// Renews `row` to `check_at` with `mark`, without asking; whether it did. A failure is
+    /// logged and answers no, so the check is asked.
+    async fn auto_renew(
+        &self,
+        vm: &VmRow,
+        row: &KeepAwakeRow,
+        check_at: i64,
+        mark: ProgramLogMark,
+    ) -> bool {
+        match self.keep_awake.auto_renew(row, check_at, mark).await {
+            Ok(renewed) => {
+                if renewed {
+                    tracing::info!(vm_id = %vm.id, agent_id = %row.agent_id, name = %row.name,
+                        renewals = row.auto_renewals + 1, "keep-awake renewed: log changed");
+                }
+                // A row that changed under us (renewed by the agent, asked by another scan) needs
+                // nothing from this one.
+                true
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %row.agent_id,
+                    "keep-awake not renewed; the check is asked");
+                false
+            }
         }
     }
 

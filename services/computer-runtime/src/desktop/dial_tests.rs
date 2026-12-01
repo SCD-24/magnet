@@ -220,6 +220,12 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::ListAgentProgramsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn get_program_log_marks(
+        &self,
+        _: Request<pb::GetProgramLogMarksRequest>,
+    ) -> Result<Response<pb::GetProgramLogMarksResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
     async fn set_clock(
         &self,
         _: Request<pb::SetClockRequest>,

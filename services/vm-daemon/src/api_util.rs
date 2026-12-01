@@ -4,12 +4,12 @@
 #![allow(clippy::result_large_err)]
 
 use guard_proto::computer::v1::VmKind as PbKind;
-use guard_proto::vmdaemon::v1::ExitedProgram;
+use guard_proto::vmdaemon::v1::{ExitedProgram, ProgramLogMark as PbLogMark};
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Status};
 
 use crate::api::{COMPUTER_RUNTIME_WORKLOAD, SYNC_FILESYSTEMS_TIMEOUT};
-use crate::desktop::ProgramExit;
+use crate::desktop::{ProgramExit, ProgramLogMark};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
 use crate::shared::VmKind;
@@ -68,6 +68,15 @@ pub(crate) fn exited_of(exit: ProgramExit) -> ExitedProgram {
         name: exit.name,
         exit_status: exit.exit_status,
         result: exit.result,
+    }
+}
+
+/// The wire form of a program log's metadata.
+pub(crate) fn mark_of(mark: ProgramLogMark) -> PbLogMark {
+    PbLogMark {
+        name: mark.name,
+        size: mark.size,
+        mtime_ns: mark.mtime_ns,
     }
 }
 

@@ -102,6 +102,9 @@ async fn a_run_job_holds_the_vm_awake_until_past_its_minutes() {
         task_id: TASK.into(),
         check_at: e.f.clock.now_secs() + 5 * 60 + HOLD_MARGIN_S,
         notified_at: 0,
+        minutes: None,
+        log_mark: None,
+        auto_renewals: 0,
     };
     assert_eq!(rows.rows(), [expected]);
 }

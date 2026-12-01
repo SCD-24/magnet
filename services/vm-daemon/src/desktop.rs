@@ -21,6 +21,7 @@ mod jobs;
 mod limits;
 mod programs;
 mod programs_awake;
+mod programs_marks;
 mod programs_names;
 mod programs_unit;
 mod read_page;
@@ -55,6 +56,8 @@ mod programs_awake_tests;
 #[cfg(test)]
 mod programs_lifecycle_tests;
 #[cfg(test)]
+mod programs_marks_tests;
+#[cfg(test)]
 mod programs_names_tests;
 #[cfg(test)]
 mod programs_tests;
@@ -82,6 +85,7 @@ pub use programs::{
     raise_port_floor, EPHEMERAL_RANGE_SYSCTL, MAX_PROGRAMS_PER_AGENT, PORT_FLOOR_SYSCTL,
     PROGRAM_PORT_MAX, PROGRAM_PORT_MIN,
 };
+pub use programs_marks::{ProgramLogMark, LOG_MARKS_MAX_NAMES};
 pub use programs_names::ProgramExit;
 pub use programs_unit::{program_unit_name, Screen};
 pub use session::{

@@ -34,6 +34,11 @@ const TIMERS: IdleTimers = IdleTimers {
 
 /// An action `Env` whose lifecycle records keep-awake rows in the returned store.
 pub(crate) fn keep_awake_env() -> (Env<Fixture>, Arc<MemKeepAwake>) {
+    keep_awake_env_with(KeepAwakeLimits::default())
+}
+
+/// Like [`keep_awake_env`], with `limits`.
+pub(crate) fn keep_awake_env_with(limits: KeepAwakeLimits) -> (Env<Fixture>, Arc<MemKeepAwake>) {
     let mut e = env();
     let store = e.f.store.clone();
     let rows = Arc::new(MemKeepAwake::new(store.clone()));
@@ -45,7 +50,7 @@ pub(crate) fn keep_awake_env() -> (Env<Fixture>, Arc<MemKeepAwake>) {
         .with_actions(e.actions.clone() as Arc<dyn ActionStore>)
         .with_programs(e.programs.clone())
         .with_keep_awake(rows.clone())
-        .with_keep_awake_limits(KeepAwakeLimits::default());
+        .with_keep_awake_limits(limits);
     e.lifecycle = Arc::new(lifecycle);
     (e, rows)
 }
@@ -88,6 +93,17 @@ fn row(e: &Env<Fixture>, agent_id: &str, name: &str, check_at: i64) -> KeepAwake
         task_id: TASK.into(),
         check_at,
         notified_at: 0,
+        minutes: None,
+        log_mark: None,
+        auto_renewals: 0,
+    }
+}
+
+/// `row` as an explicit start or renewal of `minutes` leaves it.
+fn chosen(row: KeepAwakeRow, minutes: i64) -> KeepAwakeRow {
+    KeepAwakeRow {
+        minutes: Some(minutes),
+        ..row
     }
 }
 
@@ -99,7 +115,10 @@ fn due_in(e: &Env<Fixture>, minutes: i64) -> i64 {
 async fn a_start_with_keep_awake_minutes_records_its_check_time() {
     let (e, rows) = keep_awake_env();
     start(&e, "web", Some(30)).await.unwrap();
-    assert_eq!(rows.rows(), [row(&e, AGENT, "web", due_in(&e, 30))]);
+    assert_eq!(
+        rows.rows(),
+        [chosen(row(&e, AGENT, "web", due_in(&e, 30)), 30)]
+    );
     start(&e, "api", None).await.unwrap();
     assert_eq!(rows.rows().len(), 1, "a start without minutes records none");
 }
@@ -167,7 +186,7 @@ async fn keeping_a_running_program_awake_renews_its_check_and_answers_the_new_ti
     );
     assert_eq!(
         rows.rows(),
-        [row(&e, AGENT, "web", check_at)],
+        [chosen(row(&e, AGENT, "web", check_at), 60)],
         "notified cleared"
     );
 }
@@ -177,7 +196,8 @@ async fn keeping_awake_a_program_started_without_minutes_records_it() {
     let (e, rows) = keep_awake_env();
     start(&e, "web", None).await.unwrap();
     keep(&e, "web", 20).await.unwrap();
-    assert_eq!(rows.rows(), [row(&e, AGENT, "web", due_in(&e, 20))]);
+    let kept = chosen(row(&e, AGENT, "web", due_in(&e, 20)), 20);
+    assert_eq!(rows.rows(), [kept]);
 }
 
 #[tokio::test]
@@ -218,7 +238,8 @@ async fn a_stop_drops_the_row_of_that_program_only() {
     start(&e, "web", Some(30)).await.unwrap();
     start(&e, "api", Some(30)).await.unwrap();
     stop(&e, "web").await;
-    assert_eq!(rows.rows(), [row(&e, AGENT, "api", due_in(&e, 30))]);
+    let api = chosen(row(&e, AGENT, "api", due_in(&e, 30)), 30);
+    assert_eq!(rows.rows(), [api]);
 }
 
 #[tokio::test]

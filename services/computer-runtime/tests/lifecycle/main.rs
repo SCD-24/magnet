@@ -11,6 +11,7 @@ mod image_running;
 mod inflight;
 mod keep_awake_actions;
 mod keep_awake_hold;
+mod keep_awake_renew;
 mod keep_awake_store;
 mod lease;
 mod program_rows;

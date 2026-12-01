@@ -2,12 +2,13 @@
 //! own stops, asking whether any still runs or how the ended ones ended, and starting again the
 //! programs it recorded before a cold boot.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::{
-    ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStart, ProgramStartResult,
-    StartAgentProgramsRequest, StopAgentProgramsRequest,
+    GetProgramLogMarksRequest, ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStart,
+    ProgramStartResult, StartAgentProgramsRequest, StopAgentProgramsRequest,
 };
 
 use super::{deadline, GrpcDesktopDriver, START_PROGRAM_DEADLINE_S};
@@ -42,6 +43,16 @@ pub struct ProgramExit {
     pub exit_status: i32,
     /// systemd's `Result`: `success`, or why the unit failed.
     pub result: String,
+}
+
+/// The size and modification time of one program's log file, as the daemon read them: file
+/// metadata only, never the content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramLogMark {
+    /// Size in bytes.
+    pub size: i64,
+    /// Modification time, nanoseconds since the Unix epoch.
+    pub mtime_ns: i64,
 }
 
 impl ProgramExit {
@@ -79,6 +90,14 @@ pub trait ProgramDriver: Send + Sync {
         vm: &VmSpec,
         agent_id: &str,
     ) -> Result<Vec<ProgramExit>, DriverError>;
+    /// The log marks of the programs `names` of `agent_id` on `vm`, by name. A program whose log is
+    /// missing, a symlink or unreadable is not in the answer; the daemon's failure is an error.
+    async fn program_log_marks(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        names: &[String],
+    ) -> Result<BTreeMap<String, ProgramLogMark>, DriverError>;
     /// Starts each of `programs` (the `start_program` input arguments of one program each) for
     /// `agent_id` on `vm`, through the daemon's own start; one answer per program, in order.
     async fn start_programs(
@@ -151,6 +170,39 @@ impl ProgramDriver for GrpcDesktopDriver {
                 name: p.name,
                 exit_status: p.exit_status,
                 result: p.result,
+            })
+            .collect())
+    }
+
+    async fn program_log_marks(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        names: &[String],
+    ) -> Result<BTreeMap<String, ProgramLogMark>, DriverError> {
+        let ask = async {
+            let mut client = self.client(vm).await?;
+            let request = GetProgramLogMarksRequest {
+                agent_id: agent_id.to_string(),
+                names: names.to_vec(),
+            };
+            let answer = client.get_program_log_marks(request).await;
+            answer.map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))
+        };
+        let deadline = Some(Duration::from_secs(LIST_PROGRAMS_DEADLINE_S));
+        let answer = deadline::within(deadline, ask)
+            .await
+            .ok_or_else(|| DriverError::new("vm-daemon: log marks deadline exceeded"))??;
+        let marks = answer.into_inner().marks.into_iter();
+        // Only the names asked for count, so an answer cannot name a program it was not asked about.
+        let marks = marks.filter(|m| names.contains(&m.name));
+        Ok(marks
+            .map(|m| {
+                let mark = ProgramLogMark {
+                    size: m.size,
+                    mtime_ns: m.mtime_ns,
+                };
+                (m.name, mark)
             })
             .collect())
     }

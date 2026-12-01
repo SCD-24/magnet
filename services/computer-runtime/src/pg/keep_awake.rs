@@ -5,13 +5,23 @@ use async_trait::async_trait;
 use serde_json::json;
 use sqlx::Row;
 
+use crate::desktop::ProgramLogMark;
 use crate::keep_awake::{KeepAwakeRow, KeepAwakeStore, CHECK_DUE_EVENT};
 use crate::store::{StoreError, VmRow};
 
 use super::{backend, PgStore, EVENT_SOURCE};
 
 const ROW_COLUMNS: &str = "vm_id::text AS vm_id, agent_id::text AS agent_id, \
-     user_id::text AS user_id, name, task_id::text AS task_id, check_at, notified_at";
+     user_id::text AS user_id, name, task_id::text AS task_id, check_at, notified_at, \
+     minutes, log_size, log_mtime_ns, auto_renewals";
+
+/// Both halves of a log mark, or none: a row with only one of them has no baseline.
+fn log_mark_of(size: Option<i64>, mtime_ns: Option<i64>) -> Option<ProgramLogMark> {
+    Some(ProgramLogMark {
+        size: size?,
+        mtime_ns: mtime_ns?,
+    })
+}
 
 fn row_of(row: &sqlx::postgres::PgRow) -> Result<KeepAwakeRow, sqlx::Error> {
     Ok(KeepAwakeRow {
@@ -22,6 +32,9 @@ fn row_of(row: &sqlx::postgres::PgRow) -> Result<KeepAwakeRow, sqlx::Error> {
         task_id: row.try_get("task_id")?,
         check_at: row.try_get("check_at")?,
         notified_at: row.try_get("notified_at")?,
+        minutes: row.try_get::<Option<i32>, _>("minutes")?.map(i64::from),
+        log_mark: log_mark_of(row.try_get("log_size")?, row.try_get("log_mtime_ns")?),
+        auto_renewals: i64::from(row.try_get::<i32, _>("auto_renewals")?),
     })
 }
 
@@ -94,25 +107,39 @@ impl PgStore {
 impl KeepAwakeStore for PgStore {
     async fn put_keep_awake(&self, row: &KeepAwakeRow) -> Result<(), StoreError> {
         let sql = "INSERT INTO computer.program_keep_awake \
-                   (vm_id, agent_id, user_id, name, task_id, check_at, notified_at) \
+                   (vm_id, agent_id, user_id, name, task_id, check_at, notified_at, minutes, \
+                    log_size, log_mtime_ns, auto_renewals) \
                    VALUES ($1::text, $2::text, $3::text, $4, $5::text, $6::text::bigint, \
-                           $7::text::bigint) \
+                           $7::text::bigint, $8::text::integer, $9::text::bigint, \
+                           $10::text::bigint, $11::text::integer) \
                    ON CONFLICT (vm_id, agent_id, name) DO UPDATE \
                    SET task_id = EXCLUDED.task_id, check_at = EXCLUDED.check_at, \
-                       notified_at = EXCLUDED.notified_at";
+                       notified_at = EXCLUDED.notified_at, minutes = EXCLUDED.minutes, \
+                       log_size = EXCLUDED.log_size, log_mtime_ns = EXCLUDED.log_mtime_ns, \
+                       auto_renewals = EXCLUDED.auto_renewals";
         let (check_at, notified_at) = (row.check_at.to_string(), row.notified_at.to_string());
-        let binds: [&str; 7] = [
-            &row.vm_id,
-            &row.agent_id,
-            &row.user_id,
-            &row.name,
-            &row.task_id,
-            &check_at,
-            &notified_at,
-        ];
-        self.keep_awake_write(&row.user_id, sql, &binds)
+        let minutes = row.minutes.map(|m| m.to_string());
+        let size = row.log_mark.map(|m| m.size.to_string());
+        let mtime = row.log_mark.map(|m| m.mtime_ns.to_string());
+        let renewals = row.auto_renewals.to_string();
+        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(sql)
+            .bind(&row.vm_id)
+            .bind(&row.agent_id)
+            .bind(&row.user_id)
+            .bind(&row.name)
+            .bind(&row.task_id)
+            .bind(&check_at)
+            .bind(&notified_at)
+            .bind(minutes)
+            .bind(size)
+            .bind(mtime)
+            .bind(&renewals)
+            .execute(&mut *tx)
             .await
-            .map(|_| ())
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(())
     }
 
     async fn drop_keep_awake(
@@ -187,5 +214,59 @@ impl KeepAwakeStore for PgStore {
             .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))?;
         Ok(true)
+    }
+
+    async fn record_log_mark(
+        &self,
+        row: &KeepAwakeRow,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError> {
+        let sql = "UPDATE computer.program_keep_awake \
+                   SET log_size = $5::text::bigint, log_mtime_ns = $6::text::bigint \
+                   WHERE vm_id = $1::text AND agent_id = $2::text AND name = $3 \
+                   AND check_at = $4::text::bigint AND notified_at = 0";
+        let (size, mtime) = (mark.size.to_string(), mark.mtime_ns.to_string());
+        let check_at = row.check_at.to_string();
+        let binds = [
+            &row.vm_id,
+            &row.agent_id,
+            &row.name,
+            &check_at,
+            &size,
+            &mtime,
+        ];
+        let binds = binds.map(String::as_str);
+        let done = self.keep_awake_write(&row.user_id, sql, &binds).await?;
+        Ok(done == 1)
+    }
+
+    async fn auto_renew(
+        &self,
+        row: &KeepAwakeRow,
+        check_at: i64,
+        mark: ProgramLogMark,
+    ) -> Result<bool, StoreError> {
+        let sql = "UPDATE computer.program_keep_awake \
+                   SET check_at = $5::text::bigint, auto_renewals = auto_renewals + 1, \
+                       log_size = $6::text::bigint, log_mtime_ns = $7::text::bigint \
+                   WHERE vm_id = $1::text AND agent_id = $2::text AND name = $3 \
+                   AND check_at = $4::text::bigint AND notified_at = 0 \
+                   AND auto_renewals = $8::text::integer";
+        let (next, size) = (check_at.to_string(), mark.size.to_string());
+        let (mtime, renewals) = (mark.mtime_ns.to_string(), row.auto_renewals.to_string());
+        let current = row.check_at.to_string();
+        let binds = [
+            &row.vm_id,
+            &row.agent_id,
+            &row.name,
+            &current,
+            &next,
+            &size,
+            &mtime,
+            &renewals,
+        ];
+        let binds = binds.map(String::as_str);
+        let done = self.keep_awake_write(&row.user_id, sql, &binds).await?;
+        Ok(done == 1)
     }
 }

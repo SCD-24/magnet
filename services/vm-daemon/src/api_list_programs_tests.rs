@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
-use guard_proto::vmdaemon::v1::ListAgentProgramsRequest;
+use guard_proto::vmdaemon::v1::{GetProgramLogMarksRequest, ListAgentProgramsRequest};
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Server};
 
 use super::DesktopService;
 use crate::desktop::{DesktopConfig, DesktopManager};
-use crate::host::FakeHost;
+use crate::host::{FakeHost, LimitedReply};
 use crate::keys::TrustedKeys;
 use crate::keys_tests::cfg;
 use crate::token::Ledger;
@@ -170,6 +170,54 @@ async fn an_ended_program_whose_status_cannot_be_read_is_not_reported_clean() {
     assert!(answer.exited.is_empty(), "{:?}", answer.exited);
 }
 
+fn ask_marks(agent_id: &str, names: &[&str]) -> GetProgramLogMarksRequest {
+    GetProgramLogMarksRequest {
+        agent_id: agent_id.into(),
+        names: names.iter().map(|n| (*n).to_string()).collect(),
+    }
+}
+
+#[tokio::test]
+async fn log_marks_are_file_metadata_read_as_the_agent_and_only_for_valid_names() {
+    let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
+    let port = serve(&ca, &host).await;
+    let mut runtime = client(port, cfg(&ca, RUNTIME).client_tls(TEST_DNS_NAME));
+    host.reply("stat -c %u", 0, "20001\n");
+    host.reply_limited(
+        "setpriv",
+        LimitedReply {
+            stdout: b"regular file|12|1795214849.000000003\nsymbolic link|9|1.000000000\n".to_vec(),
+            ..LimitedReply::default()
+        },
+    );
+    let answer = runtime
+        .get_program_log_marks(ask_marks(AGENT, &["web", "link"]))
+        .await
+        .unwrap()
+        .into_inner();
+    let marks: Vec<_> = answer
+        .marks
+        .iter()
+        .map(|m| (m.name.as_str(), m.size, m.mtime_ns))
+        .collect();
+    assert_eq!(marks, [("web", 12, 1_795_214_849_000_000_003)]);
+    for bad in [ask_marks("bad", &["web"]), ask_marks(AGENT, &["../x"])] {
+        let err = runtime.get_program_log_marks(bad).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    }
+    let many: Vec<String> = (0..17).map(|i| format!("p{i}")).collect();
+    let many = GetProgramLogMarksRequest {
+        agent_id: AGENT.into(),
+        names: many,
+    };
+    let err = runtime.get_program_log_marks(many).await.unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    let ran = host.lines();
+    let reads_only =
+        |l: &String| l.starts_with("stat -c %u") || l.starts_with("setpriv --reuid=20001");
+    assert!(ran.iter().all(reads_only), "{ran:?}");
+}
+
 #[tokio::test]
 async fn every_caller_but_the_runtime_is_refused() {
     let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
@@ -182,6 +230,14 @@ async fn every_caller_but_the_runtime_is_refused() {
         let mut other = client(port, cfg(&ca, uri).client_tls(TEST_DNS_NAME));
         let err = other.list_agent_programs(ask(AGENT)).await.unwrap_err();
         assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
+        let marks = other
+            .get_program_log_marks(ask_marks(AGENT, &["web"]))
+            .await;
+        assert_eq!(
+            marks.unwrap_err().code(),
+            tonic::Code::PermissionDenied,
+            "{uri}"
+        );
     }
     // A local process in the guest trusts the CA at best, but holds no client certificate: the
     // listener ends the handshake before any handler runs.
@@ -190,5 +246,9 @@ async fn every_caller_but_the_runtime_is_refused() {
         .domain_name(TEST_DNS_NAME);
     let mut local = client(port, anonymous);
     assert!(local.list_agent_programs(ask(AGENT)).await.is_err());
+    assert!(local
+        .get_program_log_marks(ask_marks(AGENT, &["web"]))
+        .await
+        .is_err());
     assert_eq!(host.lines(), Vec::<String>::new());
 }

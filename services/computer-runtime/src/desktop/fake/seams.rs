@@ -1,12 +1,13 @@
 //! The fake daemon's package and program seams.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
 
 use super::super::{
-    PackageCheck, PackageDriver, ProgramDriver, ProgramExit, ProgramStarted, Reinstall,
-    ReinstallError,
+    PackageCheck, PackageDriver, ProgramDriver, ProgramExit, ProgramLogMark, ProgramStarted,
+    Reinstall, ReinstallError,
 };
 use super::{DesktopCall, FakeDesktopDriver};
 use crate::driver::{DriverError, VmSpec};
@@ -63,6 +64,25 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(self.programs.lock().unwrap().names_on(&vm.id, agent_id))
     }
 
+    /// Fails while `fail_on("program_log_marks")` holds; the marks [`FakeDesktopDriver::set_log_mark`]
+    /// set, for the names asked.
+    async fn program_log_marks(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        names: &[String],
+    ) -> Result<BTreeMap<String, ProgramLogMark>, DriverError> {
+        self.record(DesktopCall {
+            op: "program_log_marks",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })?;
+        Ok(self.log_marks.lock().unwrap().of(&vm.id, agent_id, names))
+    }
+
     /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("exited_programs")`
     /// holds. Answers the exits [`FakeDesktopDriver::end_program`] made.
     async fn exited_programs(
@@ -106,6 +126,19 @@ impl ProgramDriver for FakeDesktopDriver {
 }
 
 impl FakeDesktopDriver {
+    /// Makes the log of program `name` of `agent_id` on `vm_id` read as `mark`; `None` for a log
+    /// that is missing, a symlink or unreadable, which the daemon leaves out of its answer.
+    pub fn set_log_mark(
+        &self,
+        vm_id: &str,
+        agent_id: &str,
+        name: &str,
+        mark: Option<ProgramLogMark>,
+    ) {
+        let key = (vm_id.to_string(), agent_id.to_string(), name.to_string());
+        self.log_marks.lock().unwrap().set(key, mark);
+    }
+
     /// Ends program `name` of `agent_id` on `vm_id` with `exit_status` and systemd's `result`, as
     /// its own exit, a failure or a kill would.
     pub fn end_program(

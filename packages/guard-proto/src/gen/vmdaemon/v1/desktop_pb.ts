@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiUwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDRIeChZleHBlY3RlZF9zY3JpcHRfc2hhMjU2GAMgASgJInIKC1ZlcmlmeUNoZWNrEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSEQoJdGltZW91dF9zGAMgASgNEh4KFmV4cGVjdGVkX3NjcmlwdF9zaGEyNTYYBCABKAkSEwoLcmVwb3J0X3BhdGgYBSABKAki2wEKElN0YXJ0VmVyaWZ5UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhIKCmNvbW1pdF9zaGEYBCABKAkSKQoFc2V0dXAYBSABKAsyGi52bWRhZW1vbi52MS5WZXJpZnlDb21tYW5kEigKBmNoZWNrcxgGIAMoCzIYLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrEhEKCWNhY2hlX2tleRgHIAEoCRIUCgxyZXNvbHZlX29ubHkYCCABKAgiPgoTU3RhcnRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlIiIKEEdldFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIuoBChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCBITCgtzY3JpcHRfdGV4dBgHIAEoCRIVCg1zY3JpcHRfc2hhMjU2GAggASgJEhYKDnNjcmlwdF9jaGFuZ2VkGAkgASgIEg4KBnJlcG9ydBgKIAEoDBIYChByZXBvcnRfdHJ1bmNhdGVkGAsgASgIIrwBChFHZXRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlEi0KBXNldHVwGAIgASgLMh4udm1kYWVtb24udjEuVmVyaWZ5Q2hlY2tSZXN1bHQSLwoHcmVzdWx0cxgDIAMoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Eg8KB3N0b3BwZWQYBCABKAgSDQoFZXJyb3IYBSABKAkiIwoRU3RvcFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhQKElN0b3BWZXJpZnlSZXNwb25zZSJaChlTdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEisKCHByb2dyYW1zGAIgAygLMhkudm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0IhwKDFByb2dyYW1TdGFydBIMCgRhcmdzGAEgAygJIk4KGlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEjAKB3Jlc3VsdHMYASADKAsyHy52bWRhZW1vbi52MS5Qcm9ncmFtU3RhcnRSZXN1bHQiPQoSUHJvZ3JhbVN0YXJ0UmVzdWx0EgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDQoFZXJyb3IYAyABKAkiLAoYU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhsKGVN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2UiLAoYTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIm8KGUxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USDwoHcnVubmluZxgBIAEoCBIVCg1ydW5uaW5nX25hbWVzGAIgAygJEioKBmV4aXRlZBgDIAMoCzIaLnZtZGFlbW9uLnYxLkV4aXRlZFByb2dyYW0iQgoNRXhpdGVkUHJvZ3JhbRIMCgRuYW1lGAEgASgJEhMKC2V4aXRfc3RhdHVzGAIgASgFEg4KBnJlc3VsdBgDIAEoCSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSJRCg9Mb2NhbERlYlJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBnNoYTI1NhgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJIkcKGVJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QSKgoEZGVicxgBIAMoCzIcLnZtZGFlbW9uLnYxLkxvY2FsRGViUmVxdWVzdCIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIm0KEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEjEKDmluc3RhbGxlZF9kZWJzGAMgAygLMhkudm1kYWVtb24udjEuSW5zdGFsbGVkRGViIk4KDEluc3RhbGxlZERlYhIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDAoEcGF0aBgDIAEoCRIOCgZzaGEyNTYYBCABKAkiJQoPU2V0Q2xvY2tSZXF1ZXN0EhIKCnVuaXhfbmFub3MYASABKAMiQAoQU2V0Q2xvY2tSZXNwb25zZRIbChNwcmV2aW91c191bml4X25hbm9zGAEgASgDEg8KB2FwcGxpZWQYAiABKAgiGAoWU3luY0ZpbGVzeXN0ZW1zUmVxdWVzdCIZChdTeW5jRmlsZXN5c3RlbXNSZXNwb25zZSKuAQoQUmVwb0ZhY3RzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIRCglyZXBvX3BhdGgYAiABKAkSDgoGYnJhbmNoGAMgASgJEhAKCGJhc2Vfc2hhGAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhQKDHdhbnRfY2hhbmdlcxgGIAEoCBIUCgx3YW50X3NlY3JldHMYByABKAgSFQoNYW5jZXN0b3Jfc2hhcxgIIAMoCSKOAgoRUmVwb0ZhY3RzUmVzcG9uc2USEAoIaGVhZF9zaGEYASABKAkSGAoQYmFzZV9pc19hbmNlc3RvchgCIAEoCBIXCg9yZW1vdGVfYmFzZV9zaGEYAyABKAkSGwoTYmFzZV9vbl9yZW1vdGVfYmFzZRgEIAEoCBIYChBjaGFuZ2VzX2Jhc2Vfc2hhGAUgASgJEhQKDGNoYW5nZXNfanNvbhgGIAEoCRIUCgxjaGFuZ2VzX2V4aXQYByABKAUSFAoMc2VjcmV0c19qc29uGAggASgJEhQKDHNlY3JldHNfZXhpdBgJIAEoBRISCgpvcmlnaW5fdXJsGAogASgJEhEKCWFuY2VzdG9ycxgLIAMoCCp4CgtNZXJnZVRhcmdldBIcChhNRVJHRV9UQVJHRVRfVU5TUEVDSUZJRUQQABIYChRNRVJHRV9UQVJHRVRfVVBEQVRFRBABEhoKFk1FUkdFX1RBUkdFVF9VTkNIQU5HRUQQAhIVChFNRVJHRV9UQVJHRVRfQlVTWRADKtIBCgxNZXJnZU91dGNvbWUSHQoZTUVSR0VfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX09VVENPTUVfTUVSR0VEEAESGgoWTUVSR0VfT1VUQ09NRV9DT05GTElDVBACEh0KGU1FUkdFX09VVENPTUVfVU5DT01NSVRURUQQAxIZChVNRVJHRV9PVVRDT01FX01JU1NJTkcQBBIYChRNRVJHRV9PVVRDT01FX0ZBSUxFRBAFEhkKFU1FUkdFX09VVENPTUVfU0tJUFBFRBAGKqYBCgtWZXJpZnlTdGF0ZRIcChhWRVJJRllfU1RBVEVfVU5TUEVDSUZJRUQQABIXChNWRVJJRllfU1RBVEVfUVVFVUVEEAESGAoUVkVSSUZZX1NUQVRFX1JVTk5JTkcQAhIVChFWRVJJRllfU1RBVEVfRE9ORRADEhUKEVZFUklGWV9TVEFURV9MT1NUEAQSGAoUVkVSSUZZX1NUQVRFX1VOS05PV04QBTLUDgoHRGVza3RvcBJWCg1FbnN1cmVEZXNrdG9wEiEudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVzcG9uc2USUAoLU3RvcERlc2t0b3ASHy52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlcXVlc3QaIC52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlc3BvbnNlEloKDVN0cmVhbURlc2t0b3ASIS52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXNwb25zZSgBMAESTQoKU2V0Q29udHJvbBIeLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXF1ZXN0Gh8udm1kYWVtb24udjEuU2V0Q29udHJvbFJlc3BvbnNlEk0KCkFnZW50SW5wdXQSHi52bWRhZW1vbi52MS5BZ2VudElucHV0UmVxdWVzdBofLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXNwb25zZRJWCg1DaGVja1BhY2thZ2VzEiEudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1JlcXVlc3QaIi52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVzcG9uc2USYgoRUmVpbnN0YWxsUGFja2FnZXMSJS52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmQKElJlaW5zdGFsbExvY2FsRGVicxImLnZtZGFlbW9uLnYxLlJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmIKEVN0b3BBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZRJiChFMaXN0QWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USRwoIU2V0Q2xvY2sSHC52bWRhZW1vbi52MS5TZXRDbG9ja1JlcXVlc3QaHS52bWRhZW1vbi52MS5TZXRDbG9ja1Jlc3BvbnNlElwKD1N5bmNGaWxlc3lzdGVtcxIjLnZtZGFlbW9uLnYxLlN5bmNGaWxlc3lzdGVtc1JlcXVlc3QaJC52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXNwb25zZRJlChJTdGFydEFnZW50UHJvZ3JhbXMSJi52bWRhZW1vbi52MS5TdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0Gicudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVzcG9uc2USXwoQUHJlcGFyZVdvcmtzcGFjZRIkLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0GiUudm1kYWVtb24udjEuUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlElwKD0ZpbmlzaFdvcmtzcGFjZRIjLnZtZGFlbW9uLnYxLkZpbmlzaFdvcmtzcGFjZVJlcXVlc3QaJC52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXNwb25zZRJcCg9NZXJnZVdvcmtzcGFjZXMSIy52bWRhZW1vbi52MS5NZXJnZVdvcmtzcGFjZXNSZXF1ZXN0GiQudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USUAoLU3RhcnRWZXJpZnkSHy52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlcXVlc3QaIC52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlc3BvbnNlEkoKCUdldFZlcmlmeRIdLnZtZGFlbW9uLnYxLkdldFZlcmlmeVJlcXVlc3QaHi52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXNwb25zZRJNCgpTdG9wVmVyaWZ5Eh4udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlcXVlc3QaHy52bWRhZW1vbi52MS5TdG9wVmVyaWZ5UmVzcG9uc2USVwoSU3RhcnRDaGVja2VkVmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglSZXBvRmFjdHMSHS52bWRhZW1vbi52MS5SZXBvRmFjdHNSZXF1ZXN0Gh4udm1kYWVtb24udjEuUmVwb0ZhY3RzUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiUwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDRIeChZleHBlY3RlZF9zY3JpcHRfc2hhMjU2GAMgASgJInIKC1ZlcmlmeUNoZWNrEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSEQoJdGltZW91dF9zGAMgASgNEh4KFmV4cGVjdGVkX3NjcmlwdF9zaGEyNTYYBCABKAkSEwoLcmVwb3J0X3BhdGgYBSABKAki2wEKElN0YXJ0VmVyaWZ5UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhIKCmNvbW1pdF9zaGEYBCABKAkSKQoFc2V0dXAYBSABKAsyGi52bWRhZW1vbi52MS5WZXJpZnlDb21tYW5kEigKBmNoZWNrcxgGIAMoCzIYLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrEhEKCWNhY2hlX2tleRgHIAEoCRIUCgxyZXNvbHZlX29ubHkYCCABKAgiPgoTU3RhcnRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlIiIKEEdldFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIuoBChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCBITCgtzY3JpcHRfdGV4dBgHIAEoCRIVCg1zY3JpcHRfc2hhMjU2GAggASgJEhYKDnNjcmlwdF9jaGFuZ2VkGAkgASgIEg4KBnJlcG9ydBgKIAEoDBIYChByZXBvcnRfdHJ1bmNhdGVkGAsgASgIIrwBChFHZXRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlEi0KBXNldHVwGAIgASgLMh4udm1kYWVtb24udjEuVmVyaWZ5Q2hlY2tSZXN1bHQSLwoHcmVzdWx0cxgDIAMoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Eg8KB3N0b3BwZWQYBCABKAgSDQoFZXJyb3IYBSABKAkiIwoRU3RvcFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhQKElN0b3BWZXJpZnlSZXNwb25zZSJaChlTdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEisKCHByb2dyYW1zGAIgAygLMhkudm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0IhwKDFByb2dyYW1TdGFydBIMCgRhcmdzGAEgAygJIk4KGlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEjAKB3Jlc3VsdHMYASADKAsyHy52bWRhZW1vbi52MS5Qcm9ncmFtU3RhcnRSZXN1bHQiPQoSUHJvZ3JhbVN0YXJ0UmVzdWx0EgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDQoFZXJyb3IYAyABKAkiLAoYU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhsKGVN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2UiLAoYTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIm8KGUxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USDwoHcnVubmluZxgBIAEoCBIVCg1ydW5uaW5nX25hbWVzGAIgAygJEioKBmV4aXRlZBgDIAMoCzIaLnZtZGFlbW9uLnYxLkV4aXRlZFByb2dyYW0iPAoZR2V0UHJvZ3JhbUxvZ01hcmtzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRINCgVuYW1lcxgCIAMoCSJIChpHZXRQcm9ncmFtTG9nTWFya3NSZXNwb25zZRIqCgVtYXJrcxgBIAMoCzIbLnZtZGFlbW9uLnYxLlByb2dyYW1Mb2dNYXJrIj4KDlByb2dyYW1Mb2dNYXJrEgwKBG5hbWUYASABKAkSDAoEc2l6ZRgCIAEoAxIQCghtdGltZV9ucxgDIAEoAyJCCg1FeGl0ZWRQcm9ncmFtEgwKBG5hbWUYASABKAkSEwoLZXhpdF9zdGF0dXMYAiABKAUSDgoGcmVzdWx0GAMgASgJIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIlEKD0xvY2FsRGViUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGc2hhMjU2GAMgASgJEg8KB3ZlcnNpb24YBCABKAkiRwoZUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBIqCgRkZWJzGAEgAygLMhwudm1kYWVtb24udjEuTG9jYWxEZWJSZXF1ZXN0IjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkibQoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSMQoOaW5zdGFsbGVkX2RlYnMYAyADKAsyGS52bWRhZW1vbi52MS5JbnN0YWxsZWREZWIiTgoMSW5zdGFsbGVkRGViEg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSIlCg9TZXRDbG9ja1JlcXVlc3QSEgoKdW5peF9uYW5vcxgBIAEoAyJAChBTZXRDbG9ja1Jlc3BvbnNlEhsKE3ByZXZpb3VzX3VuaXhfbmFub3MYASABKAMSDwoHYXBwbGllZBgCIAEoCCIYChZTeW5jRmlsZXN5c3RlbXNSZXF1ZXN0IhkKF1N5bmNGaWxlc3lzdGVtc1Jlc3BvbnNlIq4BChBSZXBvRmFjdHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhEKCXJlcG9fcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkSEAoIYmFzZV9yZWYYBSABKAkSFAoMd2FudF9jaGFuZ2VzGAYgASgIEhQKDHdhbnRfc2VjcmV0cxgHIAEoCBIVCg1hbmNlc3Rvcl9zaGFzGAggAygJIo4CChFSZXBvRmFjdHNSZXNwb25zZRIQCghoZWFkX3NoYRgBIAEoCRIYChBiYXNlX2lzX2FuY2VzdG9yGAIgASgIEhcKD3JlbW90ZV9iYXNlX3NoYRgDIAEoCRIbChNiYXNlX29uX3JlbW90ZV9iYXNlGAQgASgIEhgKEGNoYW5nZXNfYmFzZV9zaGEYBSABKAkSFAoMY2hhbmdlc19qc29uGAYgASgJEhQKDGNoYW5nZXNfZXhpdBgHIAEoBRIUCgxzZWNyZXRzX2pzb24YCCABKAkSFAoMc2VjcmV0c19leGl0GAkgASgFEhIKCm9yaWdpbl91cmwYCiABKAkSEQoJYW5jZXN0b3JzGAsgAygIKngKC01lcmdlVGFyZ2V0EhwKGE1FUkdFX1RBUkdFVF9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX1RBUkdFVF9VUERBVEVEEAESGgoWTUVSR0VfVEFSR0VUX1VOQ0hBTkdFRBACEhUKEU1FUkdFX1RBUkdFVF9CVVNZEAMq0gEKDE1lcmdlT3V0Y29tZRIdChlNRVJHRV9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGAoUTUVSR0VfT1VUQ09NRV9NRVJHRUQQARIaChZNRVJHRV9PVVRDT01FX0NPTkZMSUNUEAISHQoZTUVSR0VfT1VUQ09NRV9VTkNPTU1JVFRFRBADEhkKFU1FUkdFX09VVENPTUVfTUlTU0lORxAEEhgKFE1FUkdFX09VVENPTUVfRkFJTEVEEAUSGQoVTUVSR0VfT1VUQ09NRV9TS0lQUEVEEAYqpgEKC1ZlcmlmeVN0YXRlEhwKGFZFUklGWV9TVEFURV9VTlNQRUNJRklFRBAAEhcKE1ZFUklGWV9TVEFURV9RVUVVRUQQARIYChRWRVJJRllfU1RBVEVfUlVOTklORxACEhUKEVZFUklGWV9TVEFURV9ET05FEAMSFQoRVkVSSUZZX1NUQVRFX0xPU1QQBBIYChRWRVJJRllfU1RBVEVfVU5LTk9XThAFMrsPCgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlElYKDUNoZWNrUGFja2FnZXMSIS52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXNwb25zZRJiChFSZWluc3RhbGxQYWNrYWdlcxIlLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USZAoSUmVpbnN0YWxsTG9jYWxEZWJzEiYudm1kYWVtb24udjEuUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USYgoRU3RvcEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlEmIKEUxpc3RBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRJlChJHZXRQcm9ncmFtTG9nTWFya3MSJi52bWRhZW1vbi52MS5HZXRQcm9ncmFtTG9nTWFya3NSZXF1ZXN0Gicudm1kYWVtb24udjEuR2V0UHJvZ3JhbUxvZ01hcmtzUmVzcG9uc2USRwoIU2V0Q2xvY2sSHC52bWRhZW1vbi52MS5TZXRDbG9ja1JlcXVlc3QaHS52bWRhZW1vbi52MS5TZXRDbG9ja1Jlc3BvbnNlElwKD1N5bmNGaWxlc3lzdGVtcxIjLnZtZGFlbW9uLnYxLlN5bmNGaWxlc3lzdGVtc1JlcXVlc3QaJC52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXNwb25zZRJlChJTdGFydEFnZW50UHJvZ3JhbXMSJi52bWRhZW1vbi52MS5TdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0Gicudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVzcG9uc2USXwoQUHJlcGFyZVdvcmtzcGFjZRIkLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0GiUudm1kYWVtb24udjEuUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlElwKD0ZpbmlzaFdvcmtzcGFjZRIjLnZtZGFlbW9uLnYxLkZpbmlzaFdvcmtzcGFjZVJlcXVlc3QaJC52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXNwb25zZRJcCg9NZXJnZVdvcmtzcGFjZXMSIy52bWRhZW1vbi52MS5NZXJnZVdvcmtzcGFjZXNSZXF1ZXN0GiQudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USUAoLU3RhcnRWZXJpZnkSHy52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlcXVlc3QaIC52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlc3BvbnNlEkoKCUdldFZlcmlmeRIdLnZtZGFlbW9uLnYxLkdldFZlcmlmeVJlcXVlc3QaHi52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXNwb25zZRJNCgpTdG9wVmVyaWZ5Eh4udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlcXVlc3QaHy52bWRhZW1vbi52MS5TdG9wVmVyaWZ5UmVzcG9uc2USVwoSU3RhcnRDaGVja2VkVmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglSZXBvRmFjdHMSHS52bWRhZW1vbi52MS5SZXBvRmFjdHNSZXF1ZXN0Gh4udm1kYWVtb24udjEuUmVwb0ZhY3RzUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.PrepareWorkspaceRequest
@@ -822,6 +822,82 @@ export const ListAgentProgramsResponseSchema: GenMessage<ListAgentProgramsRespon
   messageDesc(file_vmdaemon_v1_desktop, 24);
 
 /**
+ * @generated from message vmdaemon.v1.GetProgramLogMarksRequest
+ */
+export type GetProgramLogMarksRequest = Message<"vmdaemon.v1.GetProgramLogMarksRequest"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * Names of the agent's programs; at most 16.
+   *
+   * @generated from field: repeated string names = 2;
+   */
+  names: string[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.GetProgramLogMarksRequest.
+ * Use `create(GetProgramLogMarksRequestSchema)` to create a new message.
+ */
+export const GetProgramLogMarksRequestSchema: GenMessage<GetProgramLogMarksRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 25);
+
+/**
+ * @generated from message vmdaemon.v1.GetProgramLogMarksResponse
+ */
+export type GetProgramLogMarksResponse = Message<"vmdaemon.v1.GetProgramLogMarksResponse"> & {
+  /**
+   * One mark per requested program whose log is a regular file, in request order.
+   *
+   * @generated from field: repeated vmdaemon.v1.ProgramLogMark marks = 1;
+   */
+  marks: ProgramLogMark[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.GetProgramLogMarksResponse.
+ * Use `create(GetProgramLogMarksResponseSchema)` to create a new message.
+ */
+export const GetProgramLogMarksResponseSchema: GenMessage<GetProgramLogMarksResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 26);
+
+/**
+ * The metadata of one program's log file `~/.magnet-programs/<name>.log`.
+ *
+ * @generated from message vmdaemon.v1.ProgramLogMark
+ */
+export type ProgramLogMark = Message<"vmdaemon.v1.ProgramLogMark"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Size in bytes.
+   *
+   * @generated from field: int64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * Modification time, nanoseconds since the Unix epoch.
+   *
+   * @generated from field: int64 mtime_ns = 3;
+   */
+  mtimeNs: bigint;
+};
+
+/**
+ * Describes the message vmdaemon.v1.ProgramLogMark.
+ * Use `create(ProgramLogMarkSchema)` to create a new message.
+ */
+export const ProgramLogMarkSchema: GenMessage<ProgramLogMark> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 27);
+
+/**
  * An agent's program that ended.
  *
  * @generated from message vmdaemon.v1.ExitedProgram
@@ -852,7 +928,7 @@ export type ExitedProgram = Message<"vmdaemon.v1.ExitedProgram"> & {
  * Use `create(ExitedProgramSchema)` to create a new message.
  */
 export const ExitedProgramSchema: GenMessage<ExitedProgram> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 25);
+  messageDesc(file_vmdaemon_v1_desktop, 28);
 
 /**
  * @generated from message vmdaemon.v1.CheckPackagesRequest
@@ -871,7 +947,7 @@ export type CheckPackagesRequest = Message<"vmdaemon.v1.CheckPackagesRequest"> &
  * Use `create(CheckPackagesRequestSchema)` to create a new message.
  */
 export const CheckPackagesRequestSchema: GenMessage<CheckPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 26);
+  messageDesc(file_vmdaemon_v1_desktop, 29);
 
 /**
  * @generated from message vmdaemon.v1.CheckPackagesResponse
@@ -904,7 +980,7 @@ export type CheckPackagesResponse = Message<"vmdaemon.v1.CheckPackagesResponse">
  * Use `create(CheckPackagesResponseSchema)` to create a new message.
  */
 export const CheckPackagesResponseSchema: GenMessage<CheckPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 27);
+  messageDesc(file_vmdaemon_v1_desktop, 30);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesRequest
@@ -923,7 +999,7 @@ export type ReinstallPackagesRequest = Message<"vmdaemon.v1.ReinstallPackagesReq
  * Use `create(ReinstallPackagesRequestSchema)` to create a new message.
  */
 export const ReinstallPackagesRequestSchema: GenMessage<ReinstallPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 28);
+  messageDesc(file_vmdaemon_v1_desktop, 31);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesResponse
@@ -956,7 +1032,7 @@ export type ReinstallPackagesResponse = Message<"vmdaemon.v1.ReinstallPackagesRe
  * Use `create(ReinstallPackagesResponseSchema)` to create a new message.
  */
 export const ReinstallPackagesResponseSchema: GenMessage<ReinstallPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 29);
+  messageDesc(file_vmdaemon_v1_desktop, 32);
 
 /**
  * One local .deb to reinstall, as an exec_root reported it in InstalledDeb.
@@ -990,7 +1066,7 @@ export type LocalDebRequest = Message<"vmdaemon.v1.LocalDebRequest"> & {
  * Use `create(LocalDebRequestSchema)` to create a new message.
  */
 export const LocalDebRequestSchema: GenMessage<LocalDebRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 30);
+  messageDesc(file_vmdaemon_v1_desktop, 33);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallLocalDebsRequest
@@ -1007,7 +1083,7 @@ export type ReinstallLocalDebsRequest = Message<"vmdaemon.v1.ReinstallLocalDebsR
  * Use `create(ReinstallLocalDebsRequestSchema)` to create a new message.
  */
 export const ReinstallLocalDebsRequestSchema: GenMessage<ReinstallLocalDebsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 31);
+  messageDesc(file_vmdaemon_v1_desktop, 34);
 
 /**
  * A package name and why it was not checked or installed.
@@ -1031,7 +1107,7 @@ export type PackageFailure = Message<"vmdaemon.v1.PackageFailure"> & {
  * Use `create(PackageFailureSchema)` to create a new message.
  */
 export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 32);
+  messageDesc(file_vmdaemon_v1_desktop, 35);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopRequest
@@ -1071,7 +1147,7 @@ export type EnsureDesktopRequest = Message<"vmdaemon.v1.EnsureDesktopRequest"> &
  * Use `create(EnsureDesktopRequestSchema)` to create a new message.
  */
 export const EnsureDesktopRequestSchema: GenMessage<EnsureDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 33);
+  messageDesc(file_vmdaemon_v1_desktop, 36);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopResponse
@@ -1102,7 +1178,7 @@ export type EnsureDesktopResponse = Message<"vmdaemon.v1.EnsureDesktopResponse">
  * Use `create(EnsureDesktopResponseSchema)` to create a new message.
  */
 export const EnsureDesktopResponseSchema: GenMessage<EnsureDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 34);
+  messageDesc(file_vmdaemon_v1_desktop, 37);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopRequest
@@ -1119,7 +1195,7 @@ export type StopDesktopRequest = Message<"vmdaemon.v1.StopDesktopRequest"> & {
  * Use `create(StopDesktopRequestSchema)` to create a new message.
  */
 export const StopDesktopRequestSchema: GenMessage<StopDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 35);
+  messageDesc(file_vmdaemon_v1_desktop, 38);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopResponse
@@ -1132,7 +1208,7 @@ export type StopDesktopResponse = Message<"vmdaemon.v1.StopDesktopResponse"> & {
  * Use `create(StopDesktopResponseSchema)` to create a new message.
  */
 export const StopDesktopResponseSchema: GenMessage<StopDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 36);
+  messageDesc(file_vmdaemon_v1_desktop, 39);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopRequest
@@ -1166,7 +1242,7 @@ export type StreamDesktopRequest = Message<"vmdaemon.v1.StreamDesktopRequest"> &
  * Use `create(StreamDesktopRequestSchema)` to create a new message.
  */
 export const StreamDesktopRequestSchema: GenMessage<StreamDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 37);
+  messageDesc(file_vmdaemon_v1_desktop, 40);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopResponse
@@ -1183,7 +1259,7 @@ export type StreamDesktopResponse = Message<"vmdaemon.v1.StreamDesktopResponse">
  * Use `create(StreamDesktopResponseSchema)` to create a new message.
  */
 export const StreamDesktopResponseSchema: GenMessage<StreamDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 38);
+  messageDesc(file_vmdaemon_v1_desktop, 41);
 
 /**
  * @generated from message vmdaemon.v1.SetControlRequest
@@ -1207,7 +1283,7 @@ export type SetControlRequest = Message<"vmdaemon.v1.SetControlRequest"> & {
  * Use `create(SetControlRequestSchema)` to create a new message.
  */
 export const SetControlRequestSchema: GenMessage<SetControlRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 39);
+  messageDesc(file_vmdaemon_v1_desktop, 42);
 
 /**
  * @generated from message vmdaemon.v1.SetControlResponse
@@ -1220,7 +1296,7 @@ export type SetControlResponse = Message<"vmdaemon.v1.SetControlResponse"> & {
  * Use `create(SetControlResponseSchema)` to create a new message.
  */
 export const SetControlResponseSchema: GenMessage<SetControlResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 40);
+  messageDesc(file_vmdaemon_v1_desktop, 43);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputRequest
@@ -1295,7 +1371,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
  * Use `create(AgentInputRequestSchema)` to create a new message.
  */
 export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 41);
+  messageDesc(file_vmdaemon_v1_desktop, 44);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputResponse
@@ -1332,7 +1408,7 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
  * Use `create(AgentInputResponseSchema)` to create a new message.
  */
 export const AgentInputResponseSchema: GenMessage<AgentInputResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 42);
+  messageDesc(file_vmdaemon_v1_desktop, 45);
 
 /**
  * A local .deb an exec_root installed: its package and version as dpkg-deb read them, the path
@@ -1368,7 +1444,7 @@ export type InstalledDeb = Message<"vmdaemon.v1.InstalledDeb"> & {
  * Use `create(InstalledDebSchema)` to create a new message.
  */
 export const InstalledDebSchema: GenMessage<InstalledDeb> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 43);
+  messageDesc(file_vmdaemon_v1_desktop, 46);
 
 /**
  * @generated from message vmdaemon.v1.SetClockRequest
@@ -1387,7 +1463,7 @@ export type SetClockRequest = Message<"vmdaemon.v1.SetClockRequest"> & {
  * Use `create(SetClockRequestSchema)` to create a new message.
  */
 export const SetClockRequestSchema: GenMessage<SetClockRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 44);
+  messageDesc(file_vmdaemon_v1_desktop, 47);
 
 /**
  * @generated from message vmdaemon.v1.SetClockResponse
@@ -1413,7 +1489,7 @@ export type SetClockResponse = Message<"vmdaemon.v1.SetClockResponse"> & {
  * Use `create(SetClockResponseSchema)` to create a new message.
  */
 export const SetClockResponseSchema: GenMessage<SetClockResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 45);
+  messageDesc(file_vmdaemon_v1_desktop, 48);
 
 /**
  * @generated from message vmdaemon.v1.SyncFilesystemsRequest
@@ -1426,7 +1502,7 @@ export type SyncFilesystemsRequest = Message<"vmdaemon.v1.SyncFilesystemsRequest
  * Use `create(SyncFilesystemsRequestSchema)` to create a new message.
  */
 export const SyncFilesystemsRequestSchema: GenMessage<SyncFilesystemsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 46);
+  messageDesc(file_vmdaemon_v1_desktop, 49);
 
 /**
  * @generated from message vmdaemon.v1.SyncFilesystemsResponse
@@ -1439,7 +1515,7 @@ export type SyncFilesystemsResponse = Message<"vmdaemon.v1.SyncFilesystemsRespon
  * Use `create(SyncFilesystemsResponseSchema)` to create a new message.
  */
 export const SyncFilesystemsResponseSchema: GenMessage<SyncFilesystemsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 47);
+  messageDesc(file_vmdaemon_v1_desktop, 50);
 
 /**
  * Which facts RepoFacts reads about a repository, against which commits.
@@ -1507,7 +1583,7 @@ export type RepoFactsRequest = Message<"vmdaemon.v1.RepoFactsRequest"> & {
  * Use `create(RepoFactsRequestSchema)` to create a new message.
  */
 export const RepoFactsRequestSchema: GenMessage<RepoFactsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 48);
+  messageDesc(file_vmdaemon_v1_desktop, 51);
 
 /**
  * The facts RepoFacts read. head_sha, remote_base_sha and origin_url come from the agent's
@@ -1600,7 +1676,7 @@ export type RepoFactsResponse = Message<"vmdaemon.v1.RepoFactsResponse"> & {
  * Use `create(RepoFactsResponseSchema)` to create a new message.
  */
 export const RepoFactsResponseSchema: GenMessage<RepoFactsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 49);
+  messageDesc(file_vmdaemon_v1_desktop, 52);
 
 /**
  * What a MergeWorkspaces call did to the target branch.
@@ -1888,6 +1964,21 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof ListAgentProgramsRequestSchema;
     output: typeof ListAgentProgramsResponseSchema;
+  },
+  /**
+   * The size and modification time of the log files of some of an agent's programs, so the Computer
+   * Runtime can tell whether a program wrote output since it last looked. Reads file metadata only,
+   * never the content, as the agent's own uid and without following a symlink at the log's own
+   * path. A program whose log is missing, is not a regular file or cannot be read is left out of the
+   * answer. Read-only, and like ListAgentPrograms takes no Guard token. INVALID_ARGUMENT for a
+   * malformed agent_id or name, or for more than 16 names.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.GetProgramLogMarks
+   */
+  getProgramLogMarks: {
+    methodKind: "unary";
+    input: typeof GetProgramLogMarksRequestSchema;
+    output: typeof GetProgramLogMarksResponseSchema;
   },
   /**
    * Sets the guest's CLOCK_REALTIME to the host's, which the Computer Runtime sends on every wake:

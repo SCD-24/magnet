@@ -14,11 +14,17 @@ pub const DEFAULT_KEEP_AWAKE_MAX_MINUTES: i64 = 1_440;
 pub const DEFAULT_KEEP_AWAKE_GRACE_SECS: i64 = 900;
 /// Most minutes a `run_job` may run when `RUN_JOB_MAX_MINUTES` is unset.
 pub const DEFAULT_RUN_JOB_MAX_MINUTES: i64 = 120;
+/// Automatic renewals in a row when `PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX` is unset: none, so a check
+/// that comes due always asks the agent.
+pub const DEFAULT_KEEP_AWAKE_AUTO_RENEW_MAX: i64 = 0;
+/// Most automatic renewals in a row the setting may allow.
+pub const KEEP_AWAKE_AUTO_RENEW_MAX_CEILING: i64 = 10;
 
 const MIN_KEY: &str = "PROGRAM_KEEP_AWAKE_MIN_MINUTES";
 const MAX_KEY: &str = "PROGRAM_KEEP_AWAKE_MAX_MINUTES";
 const GRACE_KEY: &str = "PROGRAM_KEEP_AWAKE_GRACE_SECS";
 const RUN_JOB_MAX_KEY: &str = "RUN_JOB_MAX_MINUTES";
+const AUTO_RENEW_KEY: &str = "PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX";
 
 /// The deployment's keep-awake bounds: `start_program`'s `keep_awake_minutes` and
 /// `keep_program_awake`'s `minutes` must lie in `min_minutes..=max_minutes`.
@@ -32,6 +38,10 @@ pub struct KeepAwakeLimits {
     pub grace_secs: i64,
     /// Most minutes a `run_job` may run (`RUN_JOB_MAX_MINUTES`), at most the codec's own bound.
     pub run_job_max_minutes: i64,
+    /// Most renewals in a row a due check makes without asking the agent, because its program's
+    /// log changed since the last look (`PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX`, 0 to 10). 0, the
+    /// default, turns it off: every due check asks the agent.
+    pub auto_renew_max: i64,
 }
 
 impl Default for KeepAwakeLimits {
@@ -41,6 +51,7 @@ impl Default for KeepAwakeLimits {
             max_minutes: DEFAULT_KEEP_AWAKE_MAX_MINUTES,
             grace_secs: DEFAULT_KEEP_AWAKE_GRACE_SECS,
             run_job_max_minutes: DEFAULT_RUN_JOB_MAX_MINUTES,
+            auto_renew_max: DEFAULT_KEEP_AWAKE_AUTO_RENEW_MAX,
         }
     }
 }
@@ -80,11 +91,20 @@ impl KeepAwakeLimits {
             defaults.run_job_max_minutes,
             RUN_JOB_MINUTES_CODEC_MAX,
         )?;
+        let auto_renew_max = match get(AUTO_RENEW_KEY) {
+            None => defaults.auto_renew_max,
+            Some(v) => v
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (0..=KEEP_AWAKE_AUTO_RENEW_MAX_CEILING).contains(n))
+                .ok_or_else(|| ConfigError(AUTO_RENEW_KEY.to_owned()))?,
+        };
         Ok(Self {
             min_minutes,
             max_minutes,
             grace_secs,
             run_job_max_minutes,
+            auto_renew_max,
         })
     }
 }

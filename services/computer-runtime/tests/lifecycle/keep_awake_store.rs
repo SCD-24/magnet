@@ -24,7 +24,7 @@ async fn the_memory_store_behaves_as_a_keep_awake_store_and_records_each_ask() {
     let (store, vm) = running().await;
     behaves_as_a_keep_awake_store(&store, &vm, (AGENT, OTHER_AGENT), TASK).await;
     let events = store.events();
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 3);
     assert!(events
         .iter()
         .all(|e| e.notified_at == ASKED_AT && e.name == "web"));

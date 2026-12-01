@@ -85,6 +85,7 @@ pub struct FakeDesktopDriver {
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
     replayed: Mutex<super::fake_programs::ReplayedPrograms>,
+    log_marks: Mutex<super::fake_programs::LogMarks>,
     workspaces: Mutex<workspace::FakeWorkspaces>,
     verify: Mutex<verify::FakeVerify>,
     repo_facts: Mutex<repo_facts::FakeRepoFacts>,
