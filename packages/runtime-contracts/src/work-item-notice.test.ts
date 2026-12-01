@@ -3,7 +3,7 @@ import {
   AGENT_REPLY_VIA_WORK_ITEM_NOTICE,
   workItemNoticeReplyPayloadSchema,
   workItemNoticeSchema,
-} from './task-events.js';
+} from './work-item-notice.js';
 
 const ITEM = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAW';

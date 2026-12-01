@@ -37,6 +37,7 @@ export * from './task-feedback.js';
 export * from './tool-outcome.js';
 export * from './tool-started.js';
 export * from './wake-when.js';
+export * from './work-item-notice.js';
 export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
