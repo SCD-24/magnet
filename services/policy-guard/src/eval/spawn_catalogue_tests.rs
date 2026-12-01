@@ -53,6 +53,7 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("resolve_link", "resolve", true),
     ("linkedin_jobs", "search", true),
     ("linkedin_jobs", "read", true),
+    ("ask_user", "ask", false),
     ("work_item", "create", false),
     ("work_item", "show", false),
     ("work_item", "list", false),
@@ -62,10 +63,12 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("work_item", "update", false),
 ];
 
-/// `(tool, action)` pairs of `DEFAULT_AGENT_TOOLS` in the TypeScript catalogue.
+/// `(tool, action)` pairs of `OPT_IN_AGENT_TOOLS` and `DEFAULT_AGENT_TOOLS` in the TypeScript
+/// catalogue.
 fn catalogue() -> Vec<(String, String)> {
     let src = include_str!("../../../../packages/api-contract/src/first-party-tools.ts");
-    let start = src.find("DEFAULT_AGENT_TOOLS").unwrap();
+    // The opt-in list is declared first, so the block up to the seeded rows holds both lists.
+    let start = src.find("export const OPT_IN_AGENT_TOOLS").unwrap();
     let block = &src[start..start + src[start..].find("/** One seeded").unwrap()];
     let mut out = Vec::new();
     for seg in block.split("tool_id: '").skip(1) {
@@ -95,7 +98,7 @@ fn the_catalogue_is_fully_classified() {
         );
     }
     for (tool, action, grantable) in CLASSIFIED {
-        // Every classified action, `skills:propose` included, is in the default agent allowlist.
+        // Every classified action, `skills:propose` included, is in the default or opt-in list.
         assert!(
             cat.iter().any(|(t, a)| t == tool && a == action),
             "{tool}:{action} is not in the catalogue"

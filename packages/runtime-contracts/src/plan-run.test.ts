@@ -15,7 +15,7 @@ import {
   PLAN_RUN_TICK_SECONDS,
   PLAN_RUN_UNTRUSTED_TAINT,
 } from './index.js';
-import type { SpawnCall } from './sub-agent.js';
+import type { SpawnCall } from './sub-agent-activities.js';
 
 const base: SpawnCall = { toolUseId: 'tu1', requestId: '01HZZZZZZZZZZZZZZZZZZZZZZZ', input: {} };
 

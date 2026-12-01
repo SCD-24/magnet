@@ -1,4 +1,4 @@
-import type { SpawnCall } from './sub-agent.js';
+import type { SpawnCall } from './sub-agent-activities.js';
 
 /** Name of the activity agent-runtime runs for a plan-run spawn call. */
 export const PLAN_RUN_ACTIVITY = 'runPlanRun';

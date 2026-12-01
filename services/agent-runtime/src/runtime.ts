@@ -19,13 +19,9 @@ import {
   missingDeliveryKeys,
   nativeDevelopment,
   subAgentLimits,
-  wakeRetryLimits,
-  workItemWakeLimits,
-  workItemWakesEnabled,
   workItemWakesWarning,
 } from './config.js';
 import type { Config } from './config.js';
-import { eventLogAlerts } from './event-log-alerts.js';
 import { workItemPurgeSettings, workItemPurgeWarning } from './work-item-purge-config.js';
 import { startWorkItemPurge } from './work-item-purge.js';
 import { logAlerts } from './guard-error.js';
@@ -34,33 +30,17 @@ import type { DeliveryDeps } from './delivery-activities.js';
 import { DIGEST_SIGNAL, digestWorkflowId } from './delivery-types.js';
 import type { DeliveryActivities, DigestRef } from './delivery-types.js';
 import { createNotifyClient } from './notify-client.js';
-import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
-import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
-import {
-  createAgentReplyReturnSubscriber,
-  createTaskFailedReturnSubscriber,
-} from './agent-reply-return.js';
-import { createControlSubscriber } from './control-subscriber.js';
-import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
-import { createKeepAwakeCheckSubscriber } from './keep-awake-check-subscriber.js';
 import { grpcClients, peerTls, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
 import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
+import { runtimeSubscribers, SUBSCRIBERS, wakeSettings } from './runtime-subscribers.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerProbe } from './poller-monitor.js';
-import { createProgramsRestoredSubscriber } from './programs-restored-subscriber.js';
-import { createRoomReplySubscriber } from './room-reply-subscriber.js';
-import { createSubscriber } from './subscriber.js';
-import { createQuestionAnsweredSubscriber } from './question-answered-subscriber.js';
-import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
-import { createThreadCompactSubscriber } from './thread-compact-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
-import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
-import { createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 import { createPlanRunClient } from './plan-run-client.js';
 import { computerWorkspaces } from './workspace-client.js';
 
-export { providerConnectionsClient };
+export { providerConnectionsClient, runtimeSubscribers, SUBSCRIBERS };
 export type { RuntimeConfig, RuntimeOverrides };
 
 /** Handle to stop the running runtime. */
@@ -325,37 +305,6 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions, work-item wakes, thread compaction requests. */
-export const SUBSCRIBERS = [
-  createSubscriber,
-  createAgentMessageSubscriber,
-  createAgentReplyReturnSubscriber,
-  createTaskFailedReturnSubscriber,
-  createRoomReplySubscriber,
-  createHeldWakeApprovalSubscriber,
-  createControlSubscriber,
-  createAgentDeletedSubscriber,
-  createKeepAwakeCheckSubscriber,
-  createWakeFiredSubscriber,
-  createProgramsRestoredSubscriber,
-  createTaskCancelSubscriber,
-  createQuestionAnsweredSubscriber,
-  createWorkItemWakeSubscriber,
-  createThreadCompactSubscriber,
-] as const;
-
-/**
- * The subscribers to run: all of SUBSCRIBERS, except the work-item wake subscriber while
- * WORK_ITEM_WAKES_ENABLED is off ('false', '0' or an unrecognised value; unset is on), so an
- * operator can stop agents being woken on work-item transitions.
- * @param config - configuration.
- */
-export function runtimeSubscribers(config: RuntimeConfig) {
-  return SUBSCRIBERS.filter(
-    (create) => create !== createWorkItemWakeSubscriber || workItemWakesEnabled(config),
-  );
-}
-
 function allActivities(p: {
   config: RuntimeConfig;
   clients: ReturnType<typeof grpcClients>;
@@ -371,13 +320,15 @@ function allActivities(p: {
   };
 }
 
-/** The room fan-out cap, retry cap, work-item wake caps and alert recorder the wake subscribers share. */
-function wakeSettings(config: RuntimeConfig, logger: Logger, pool: pg.Pool) {
+/** What the subscribers are built from; the guard is passed only when configured. */
+function subscriberDeps(p: Parameters<typeof allActivities>[0]) {
+  const { config, clients, pool, logger, limits, temporal } = p;
+  const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
   return {
-    roomMaxWakes: config.ROOM_MAX_WAKES_PER_MESSAGE,
-    alerts: eventLogAlerts(pool, logger),
-    wakeRetry: wakeRetryLimits(config),
-    workItemWakeLimits: workItemWakeLimits(config),
+    ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
+    ...{ agents: clients.agents, spire: clients.spire },
+    ...wakeSettings(config, logger, pool),
+    ...(clients.guard ? { guard: clients.guard } : {}),
   };
 }
 
@@ -402,13 +353,7 @@ export async function startRuntime(
   const limits = agentMessageLimits(config);
   const parts = { config, clients, pool, logger, limits, temporal };
   const { connection, worker } = await startWorker(config, allActivities(parts), logger);
-  const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
-  const deps = {
-    ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
-    ...{ agents: clients.agents, spire: clients.spire },
-    ...wakeSettings(config, logger, pool),
-    ...(clients.guard ? { guard: clients.guard } : {}),
-  };
+  const deps = subscriberDeps(parts);
   const subscribers = runtimeSubscribers(config).map((create) => create(deps));
   const running = worker.run();
   await Promise.all(subscribers.map((s) => s.start()));

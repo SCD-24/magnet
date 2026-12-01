@@ -9,7 +9,7 @@ import type {
   RequestWrapUpInput,
   RequestWrapUpResult,
 } from './delegation.js';
-import type { SpawnCall, SubAgentActivities } from './sub-agent.js';
+import type { SpawnCall, SubAgentActivities } from './sub-agent-activities.js';
 import type { RunContext } from './run-context.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue, StepState } from './step-state.js';
@@ -30,6 +30,7 @@ export * from './run-context.js';
 export * from './step-retry.js';
 export * from './step-state.js';
 export * from './sub-agent.js';
+export * from './sub-agent-activities.js';
 export * from './sub-agent-defaults.js';
 export * from './sub-agent-workspace.js';
 export * from './work-item-events.js';

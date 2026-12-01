@@ -1,2869 +1,2721 @@
 {
- "_about": "Shared by services/policy-guard (src/eval/routine_grant_tests.rs) and packages/runtime-contracts (src/routine-grant-guard-vectors.test.ts): the Guard's Rust grant check and routineGrantCovers must give each case the same answer. A grant with no spec_hash is bound to the case's routine (the placeholder is replaced by its routineSpecHash). 'now' is epoch seconds. 'expected' is null (covered) or the refusal reason.",
- "spec_hash_vectors": [
-  {
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "schedule",
-    "event_filter": null,
-    "prompt": "Summarise the room."
-   },
-   "hash": "51ecf20ca361c30f4885db7a22f5cd0c3f5df1e6c036a677fc48fb94c69b3e21"
-  },
-  {
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
+  "_about": "Shared by services/policy-guard (src/eval/routine_grant_tests.rs) and packages/runtime-contracts (src/routine-grant-guard-vectors.test.ts): the Guard's Rust grant check and routineGrantCovers must give each case the same answer. A grant with no spec_hash is bound to the case's routine (the placeholder is replaced by its routineSpecHash). 'now' is epoch seconds. 'expected' is null (covered) or the refusal reason.",
+  "spec_hash_vectors": [
+    {
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "schedule",
+        "event_filter": null,
+        "prompt": "Summarise the room."
+      },
+      "hash": "51ecf20ca361c30f4885db7a22f5cd0c3f5df1e6c036a677fc48fb94c69b3e21"
     },
-    "prompt": "Summarise the room."
-   },
-   "hash": "fc49b4910b8bae957657803836069a2d740367e38253aa94e28be04ea7a4bbf4"
-  },
-  {
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "schedule",
-    "event_filter": null,
-    "prompt": "Résumé 😀 ok"
-   },
-   "hash": "64e67047ddbbf5ffdd2c13b1db954303a716a45800aa1e4a062e1ef47f190a46"
-  }
- ],
- "cases": [
-  {
-   "name": "covered display start",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
+    {
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "hash": "fc49b4910b8bae957657803836069a2d740367e38253aa94e28be04ea7a4bbf4"
     },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
+    {
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "schedule",
+        "event_filter": null,
+        "prompt": "Résumé 😀 ok"
+      },
+      "hash": "64e67047ddbbf5ffdd2c13b1db954303a716a45800aa1e4a062e1ef47f190a46"
     }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "open-browser",
-    "display": true
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "covered hidden start with keep-awake in the wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
+  ],
+  "cases": [
+    {
+      "name": "covered display start",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "open-browser",
+        "display": true
+      },
+      "now": 2000,
+      "expected": null
     },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
+    {
+      "name": "covered hidden start with keep-awake in the wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
+      "arguments": {
+        "name": "s",
+        "command": "python3 -m http.server 41000",
+        "keep_awake_minutes": 60
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "start with keep-awake over the wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
+      "arguments": {
+        "name": "s",
+        "command": "python3 -m http.server 41000",
+        "keep_awake_minutes": 61
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "start with display where the entry has none",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "s",
+        "command": "python3 -m http.server 41000",
+        "display": true
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "start without display where the entry has it",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "open-browser"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "the real desktop is never covered",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "open-browser",
+        "display": true,
+        "desktop": true
+      },
+      "now": 2000,
+      "expected": "grant_action_not_covered"
+    },
+    {
+      "name": "a command that is a prefix of an entry",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "open-brows",
+        "display": true
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "a command with a trailing space",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "open-browser ",
+        "display": true
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "an ungranted command",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "name": "b",
+        "command": "rm -rf ~",
+        "display": true
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "covered exec",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 600
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "exec timeout over 600",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 601
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "exec with no timeout",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
+      "arguments": {
+        "command": "ls -la"
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "exec with a fractional timeout",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 30.5
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "exec with zero timeout",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 0
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "exec timeout over the grant's wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 30,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 60
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "exec in a folder the entry does not name",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "cwd": "~/other",
+        "timeout_s": 10
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec with net where the entry has none",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "net": "registries",
+        "timeout_s": 10
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec with cwd and net as granted",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "cargo test",
+        "cwd": "~/proj",
+        "net": "registries",
+        "timeout_s": 300
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "exec without the cwd the entry names",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "cargo test",
+        "net": "registries",
+        "timeout_s": 300
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "safe exec as granted",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "cargo test",
+        "cwd": "~/proj",
+        "safe": true,
+        "timeout_s": 300
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "exec safe false is not the safe entry",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "cargo test",
+        "cwd": "~/proj",
+        "safe": false,
+        "timeout_s": 300
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "covered run_job with the default 30 minutes",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
       "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
+      "arguments": {
+        "name": "j",
+        "command": "cargo build"
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "run_job 60 minutes at the wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "name": "j",
+        "command": "cargo build",
+        "minutes": 60
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "run_job 61 minutes over the wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "name": "j",
+        "command": "cargo build",
+        "minutes": 61
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "run_job default over a short wall clock",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 1799,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "name": "j",
+        "command": "cargo build"
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "run_job with zero minutes",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "name": "j",
+        "command": "cargo build",
+        "minutes": 0
+      },
+      "now": 2000,
+      "expected": "grant_limit_exceeded"
+    },
+    {
+      "name": "run_job as an exec entry's command",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "name": "j",
+        "command": "ls -la"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec as a run_job entry's command",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "cargo build",
+        "timeout_s": 10
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec_root is never granted",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec_root",
+      "arguments": {
+        "command": "ls -la"
+      },
+      "now": 2000,
+      "expected": "grant_action_not_covered"
+    },
+    {
+      "name": "before the grant starts",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 999,
+      "expected": "grant_not_yet_valid"
+    },
+    {
+      "name": "at the first second",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 1000,
+      "expected": null
+    },
+    {
+      "name": "at the expiry second",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 5000,
+      "expected": "grant_expired"
+    },
+    {
+      "name": "one second before the expiry",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 4999,
+      "expected": null
+    },
+    {
+      "name": "an expired grant is refused before the command is looked at",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "rm -rf ~",
+        "timeout_s": 10
+      },
+      "now": 5001,
+      "expected": "grant_expired"
+    },
+    {
+      "name": "exec_root on an expired grant is expired",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec_root",
+      "arguments": {
+        "command": "ls"
+      },
+      "now": 5001,
+      "expected": "grant_expired"
+    },
+    {
+      "name": "a changed spec voids the grant",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        },
+        "spec_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 2000,
+      "expected": "grant_spec_changed"
+    },
+    {
+      "name": "a changed spec wins over expiry",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        },
+        "spec_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "ls -la",
+        "timeout_s": 10
+      },
+      "now": 9999,
+      "expected": "grant_spec_changed"
     }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "s",
-    "command": "python3 -m http.server 41000",
-    "keep_awake_minutes": 60
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "start with keep-awake over the wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "s",
-    "command": "python3 -m http.server 41000",
-    "keep_awake_minutes": 61
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "start with display where the entry has none",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "s",
-    "command": "python3 -m http.server 41000",
-    "display": true
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "start without display where the entry has it",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "open-browser"
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "the real desktop is never covered",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "open-browser",
-    "display": true,
-    "desktop": true
-   },
-   "now": 2000,
-   "expected": "grant_action_not_covered"
-  },
-  {
-   "name": "a command that is a prefix of an entry",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "open-brows",
-    "display": true
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "a command with a trailing space",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "open-browser ",
-    "display": true
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "an ungranted command",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "start_program",
-   "arguments": {
-    "name": "b",
-    "command": "rm -rf ~",
-    "display": true
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "covered exec",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 600
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "exec timeout over 600",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 601
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "exec with no timeout",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la"
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "exec with a fractional timeout",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 30.5
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "exec with zero timeout",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 0
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "exec timeout over the grant's wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 30,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 60
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "exec in a folder the entry does not name",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "cwd": "~/other",
-    "timeout_s": 10
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "exec with net where the entry has none",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "net": "registries",
-    "timeout_s": 10
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "exec with cwd and net as granted",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "cargo test",
-    "cwd": "~/proj",
-    "net": "registries",
-    "timeout_s": 300
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "exec without the cwd the entry names",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "cargo test",
-    "net": "registries",
-    "timeout_s": 300
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "safe exec as granted",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "cargo test",
-    "cwd": "~/proj",
-    "safe": true,
-    "timeout_s": 300
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "exec safe false is not the safe entry",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "cargo test",
-    "cwd": "~/proj",
-    "safe": false,
-    "timeout_s": 300
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "covered run_job with the default 30 minutes",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "cargo build"
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "run_job 60 minutes at the wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "cargo build",
-    "minutes": 60
-   },
-   "now": 2000,
-   "expected": null
-  },
-  {
-   "name": "run_job 61 minutes over the wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "cargo build",
-    "minutes": 61
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "run_job default over a short wall clock",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 1799,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "cargo build"
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "run_job with zero minutes",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "cargo build",
-    "minutes": 0
-   },
-   "now": 2000,
-   "expected": "grant_limit_exceeded"
-  },
-  {
-   "name": "run_job as an exec entry's command",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "run_job",
-   "arguments": {
-    "name": "j",
-    "command": "ls -la"
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "exec as a run_job entry's command",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "cargo build",
-    "timeout_s": 10
-   },
-   "now": 2000,
-   "expected": "grant_command_not_granted"
-  },
-  {
-   "name": "exec_root is never granted",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec_root",
-   "arguments": {
-    "command": "ls -la"
-   },
-   "now": 2000,
-   "expected": "grant_action_not_covered"
-  },
-  {
-   "name": "before the grant starts",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 999,
-   "expected": "grant_not_yet_valid"
-  },
-  {
-   "name": "at the first second",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 1000,
-   "expected": null
-  },
-  {
-   "name": "at the expiry second",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 5000,
-   "expected": "grant_expired"
-  },
-  {
-   "name": "one second before the expiry",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 4999,
-   "expected": null
-  },
-  {
-   "name": "an expired grant is refused before the command is looked at",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "rm -rf ~",
-    "timeout_s": 10
-   },
-   "now": 5001,
-   "expected": "grant_expired"
-  },
-  {
-   "name": "exec_root on an expired grant is expired",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    }
-   },
-   "action": "exec_root",
-   "arguments": {
-    "command": "ls"
-   },
-   "now": 5001,
-   "expected": "grant_expired"
-  },
-  {
-   "name": "a changed spec voids the grant",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    },
-    "spec_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 2000,
-   "expected": "grant_spec_changed"
-  },
-  {
-   "name": "a changed spec wins over expiry",
-   "routine": {
-    "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "kind": "event",
-    "event_filter": {
-     "source": "room",
-     "room_id": "r1"
-    },
-    "prompt": "Summarise the room."
-   },
-   "grant": {
-    "created_at": 1000,
-    "expires_at": 5000,
-    "commands": [
-     {
-      "action": "start_program",
-      "command": "open-browser",
-      "mode": "display",
-      "ports": []
-     },
-     {
-      "action": "start_program",
-      "command": "python3 -m http.server 41000",
-      "mode": "none",
-      "ports": [
-       41000
-      ]
-     },
-     {
-      "action": "exec",
-      "command": "ls -la",
-      "mode": "none",
-      "ports": []
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "net": "registries"
-     },
-     {
-      "action": "exec",
-      "command": "cargo test",
-      "mode": "none",
-      "ports": [],
-      "cwd": "~/proj",
-      "safe": true
-     },
-     {
-      "action": "run_job",
-      "command": "cargo build",
-      "mode": "none",
-      "ports": []
-     }
-    ],
-    "hosts": [
-     "example.com"
-    ],
-    "limits": {
-     "wall_clock_s": 3600,
-     "cpu_s": 3600,
-     "memory_mib": 512,
-     "processes": 32
-    },
-    "spec_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-   },
-   "action": "exec",
-   "arguments": {
-    "command": "ls -la",
-    "timeout_s": 10
-   },
-   "now": 9999,
-   "expected": "grant_spec_changed"
-  }
- ]
+  ]
 }

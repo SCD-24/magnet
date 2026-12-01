@@ -55,12 +55,17 @@ export interface Coordinator {
 /** The registry view with the coordinator's `canDelegateTo` (the fixtures carry no definitions). */
 function coordinatorRegistry(pools: DelegationPools, coordinator: Coordinator) {
   const registry = createRegistryAgents(pools.admin);
-  const getAgent = async (req: { userId: string; agentId: string }) => ({
-    ...(await registry.getAgent(req)),
-    ...(req.agentId === coordinator.agent.id
-      ? { canDelegateTo: coordinator.canDelegateTo.map((a) => a.id) }
-      : {}),
-  });
+  const getAgent = async (req: { userId: string; agentId: string }) => {
+    const agent = await registry.getAgent(req);
+    return {
+      id: agent.id,
+      definitionVersion: agent.definitionVersion,
+      handle: agent.handle,
+      ...(req.agentId === coordinator.agent.id
+        ? { canDelegateTo: coordinator.canDelegateTo.map((a) => a.id) }
+        : {}),
+    };
+  };
   return { registry, getAgent };
 }
 

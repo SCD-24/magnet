@@ -102,10 +102,11 @@ describe('Admin page', () => {
     expect(screen.getByRole('button', { name: 'Approve alice' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reject alice' })).toBeDisabled();
     done({ id: 'u1', status: 'approved' });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Approved alice'));
+    const signUps = within(screen.getByRole('region', { name: 'Sign-up requests' }));
+    await waitFor(() => expect(signUps.getByRole('status')).toHaveTextContent('Approved alice'));
     expect(screen.getByRole('button', { name: 'Approve bob' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Reject bob' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Rejected bob'));
+    await waitFor(() => expect(signUps.getByRole('status')).toHaveTextContent('Rejected bob'));
     expect(screen.getByRole('heading', { name: 'Pending' })).toHaveFocus();
   });
 

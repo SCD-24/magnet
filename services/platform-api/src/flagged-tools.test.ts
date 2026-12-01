@@ -1,4 +1,5 @@
 import type { Client } from '@connectrpc/connect';
+import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -78,15 +79,21 @@ const agentAdmin = {
   setAgentTools,
   setAgentSetup,
 } as unknown as Client<typeof AgentAdmin>;
-const getTool = vi.fn(() =>
+/** The first-party seed's risk classes for the tool asked for; a custom tool keeps read and update. */
+const getTool = vi.fn((r: { toolId: string }) =>
   Promise.resolve({
     kind: 'mcp',
     status: 'approved',
     lintStatus: 'passed',
-    riskClasses: { read: 'read', update: 'read' },
+    riskClasses: FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === r.toolId)?.riskClasses ?? {
+      read: 'read',
+      update: 'read',
+    },
   }),
 );
-const toolAdmin = { getTool } as unknown as Client<typeof ToolAdmin>;
+/** No MCP server lists a first-party tool, so its write grants pass the connection check. */
+const listMcpServers = vi.fn(() => Promise.resolve({ servers: [] }));
+const toolAdmin = { getTool, listMcpServers } as unknown as Client<typeof ToolAdmin>;
 const extra = { pool, agentAdmin, toolAdmin };
 
 installHarness({ ...extra, nativeDevelopment: false });
