@@ -169,3 +169,30 @@ describe('loadReplyText', () => {
     expect(await acts.loadReplyText({ userId: USER, replyEventId: 'E1' })).toBe('');
   });
 });
+
+describe('threadArchived', () => {
+  const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+
+  /** A pool whose thread-state and room reads answer from fixed rows. */
+  function archivePool(thread: Date | null, room: Date | null) {
+    const query = vi.fn((text: string) => {
+      if (text.includes('runtime.thread_state')) {
+        return Promise.resolve({ rows: [{ archived_at: thread }] });
+      }
+      if (text.includes('runtime.room')) return Promise.resolve({ rows: [{ archived_at: room }] });
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+    const client = { query, release: vi.fn() };
+    return { connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  }
+
+  it.each([
+    ['an archived thread', new Date(), null, true],
+    ['an archived room', null, new Date(), true],
+    ['a live thread', null, null, false],
+  ])('%s -> %s', async (_name, thread, room, expected) => {
+    const acts = createDeliveryActivities({ pool: archivePool(thread, room) });
+    expect(await acts.threadArchived({ userId: USER, threadId: THREAD })).toBe(expected);
+  });
+});

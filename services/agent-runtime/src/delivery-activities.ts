@@ -118,7 +118,7 @@ export function createDeliveryActivities(deps: DeliveryDeps): DeliveryActivities
 
 type DbActivities = Pick<
   DeliveryActivities,
-  'loadReplyText' | 'loadApprovalPrompts' | 'resolveDigestItems'
+  'loadReplyText' | 'loadApprovalPrompts' | 'resolveDigestItems' | 'threadArchived'
 >;
 type ClientActivities = Omit<DeliveryActivities, keyof DbActivities>;
 
@@ -143,6 +143,7 @@ function dbActivities(deps: DeliveryDeps): DbActivities {
       return res.rows.map((row) => toPrompt(row));
     },
     resolveDigestItems: (input) => resolveDigestItems(deps.pool, input),
+    threadArchived: ({ userId, threadId }) => isThreadArchived(deps.pool, userId, threadId),
   };
 }
 

@@ -60,6 +60,7 @@ async function startHarness() {
       return { delivered: true };
     },
     loadReplyText: () => Promise.resolve(s.archived ? null : 'the reply'),
+    threadArchived: () => Promise.resolve(s.archived),
     loadApprovalPrompts: () =>
       Promise.resolve([
         { approvalId: 'AP', riskClass: 'read', summary: 'do it', expiresAt: 'x', code: '1' },
@@ -173,6 +174,18 @@ describe.skipIf(!temporalEnabled)('delivery workflows', () => {
     async (_name, input) => {
       h.s.archived = true;
       await runTask(input);
+      expect(h.s.notifies).toHaveLength(0);
+      expect(h.s.digests).toBe(0);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'sends no approval prompt when the thread was archived while the task ran',
+    async () => {
+      h.s.awaitFirst = true;
+      h.s.archived = true;
+      await runTask({ ...base, channel: CHANNEL });
       expect(h.s.notifies).toHaveLength(0);
       expect(h.s.digests).toBe(0);
     },

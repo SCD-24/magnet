@@ -88,6 +88,12 @@ export interface DeliveryActivities {
     threadId?: string;
   }): Promise<string | null>;
   loadApprovalPrompts(input: { userId: string; approvalIds: string[] }): Promise<ApprovalPrompt[]>;
+  /**
+   * Whether the thread is archived (/archive, /rewind, or an archived room), read when an approval
+   * prompt or a blocker notice is about to be sent. The workflow asks only behind its
+   * `channel-delivery-archive-v1` patch, so a workflow that started before it replays unchanged.
+   */
+  threadArchived(input: { userId: string; threadId: string }): Promise<boolean>;
   /** Re-read the content of digest refs from the database: only this user's and agent's. */
   resolveDigestItems(input: {
     userId: string;

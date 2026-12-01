@@ -136,7 +136,7 @@ function recordingActivities(
   control: HolderControl = { answers: [NO_CLIENT], reads: 0 },
   expiry: ExpiryControl = newExpiryControl(),
 ): RuntimeActivities &
-  Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify'> &
+  Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify' | 'threadArchived'> &
   ThreadTurnActivities &
   TaskCancelActivities &
   QuestionActivities &
@@ -153,7 +153,7 @@ function recordingActivities(
       calls.push('loadReplyText');
       return Promise.resolve('reply');
     },
-    // Sends to the origin channel; served so a delivery is not retried against a missing activity.
+    threadArchived: () => Promise.resolve(false), // the thread is live
     deliverNotify: () => {
       calls.push('deliverNotify');
       return Promise.resolve({ delivered: true });

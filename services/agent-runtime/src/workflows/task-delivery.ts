@@ -10,6 +10,8 @@ import type { ChannelTaskInput, DeliveryActivities, DigestRef } from '../deliver
 
 const ACTIVITY_MAX_ATTEMPTS = 5;
 const DELIVERY_PATCH = 'channel-delivery-v1';
+// Gates the archive read of approval prompts and blockers: older workflows never made that call.
+const ARCHIVE_PATCH = 'channel-delivery-archive-v1';
 
 const acts = proxyActivities<DeliveryActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
@@ -51,6 +53,16 @@ function wantsDelivery(input: ChannelTaskInput): boolean {
 }
 
 /**
+ * Whether the task's thread was archived while the task ran (/archive, /rewind): it then gets no
+ * approval prompt or blocker notice on a channel or in the digest, as it gets no reply (#1214). A
+ * failed read throws, so the caller's `safely` sends nothing.
+ */
+async function threadArchived(input: ChannelTaskInput): Promise<boolean> {
+  if (!patched(ARCHIVE_PATCH)) return false;
+  return acts.threadArchived({ userId: input.userId, threadId: input.threadId });
+}
+
+/**
  * Deliver the agent reply of a channel or proactive task.
  * @param input - task input.
  * @param replyEventId - id of the agent.reply event.
@@ -76,6 +88,7 @@ export async function deliverReply(input: ChannelTaskInput, replyEventId: string
 export async function deliverApprovals(input: ChannelTaskInput, approvalIds: string[]) {
   if (!wantsDelivery(input)) return;
   await safely('approval', async () => {
+    if (await threadArchived(input)) return;
     for (let i = 0; i < approvalIds.length; i += MAX_NOTIFY_ITEMS) {
       const ids = approvalIds.slice(i, i + MAX_NOTIFY_ITEMS);
       const prompts = await acts.loadApprovalPrompts({ userId: input.userId, approvalIds: ids });
@@ -100,5 +113,8 @@ export async function deliverBlocker(input: ChannelTaskInput, error?: string): P
   const expired = error === APPROVAL_EXPIRED_ERROR;
   const text = expired ? APPROVAL_EXPIRED_TEXT : BLOCKER_TEXT;
   const ref: DigestRef = expired ? { kind: 'blocker', approvalExpired: true } : { kind: 'blocker' };
-  await safely('blocker', () => dispatch(input, [{ kind: 'blocker', text }], [ref]));
+  await safely('blocker', async () => {
+    if (await threadArchived(input)) return;
+    await dispatch(input, [{ kind: 'blocker', text }], [ref]);
+  });
 }
