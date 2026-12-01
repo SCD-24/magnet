@@ -229,6 +229,24 @@ describe('json-path selector', () => {
     expect(sel.found && (sel.value as unknown[]).length).toBe(MAX_MATCHES);
   });
 
+  it('caps [*] over an array too large to spread into call arguments', () => {
+    const HUGE = 500_000; // spreading this many items into push() overflows the stack
+    const doc = { items: new Array<number>(HUGE).fill(1) };
+    const sel = selectJson(doc, parseJsonPath('items[*]'));
+    expect(sel.found && (sel.value as unknown[]).length).toBe(MAX_MATCHES);
+  });
+
+  it('caps [*] over an object with very many values, and over nested arrays', () => {
+    const HUGE = 500_000;
+    const obj: Record<string, number> = {};
+    for (let i = 0; i < HUGE; i++) obj[`k${i}`] = i;
+    const fromObject = selectJson(obj, parseJsonPath('[*]'));
+    expect(fromObject.found && (fromObject.value as unknown[]).length).toBe(MAX_MATCHES);
+    const rows = Array.from({ length: 3 }, () => new Array<number>(HUGE).fill(1));
+    const nested = selectJson(rows, parseJsonPath('[*][*]'));
+    expect(nested.found && (nested.value as unknown[]).length).toBe(MAX_MATCHES);
+  });
+
   it('maps [*] over the values of an object', () => {
     const sel = selectJson({ x: { n: 1 }, y: { n: 2 } }, parseJsonPath('[*].n'));
     expect(sel).toEqual({ found: true, value: [1, 2] });

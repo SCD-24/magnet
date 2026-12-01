@@ -105,13 +105,26 @@ function step(nodes: unknown[], seg: Segment): unknown[] {
     } else if (seg.kind === 'index') {
       if (Array.isArray(n) && seg.index < n.length) out.push(n[seg.index]);
     } else if (Array.isArray(n)) {
-      out.push(...n);
+      if (pushCapped(out, n)) return out;
     } else if (isRecord(n)) {
-      out.push(...Object.values(n));
+      if (pushCapped(out, Object.values(n))) return out;
     }
-    if (out.length > MAX_MATCHES) return out.slice(0, MAX_MATCHES);
+    if (out.length >= MAX_MATCHES) return out;
   }
   return out;
+}
+
+/**
+ * Append `items` to `out` one by one, stopping at MAX_MATCHES. A loop, not `out.push(...items)`:
+ * spreading a very large array into call arguments overflows the stack (a RangeError).
+ * @returns true when the cap was reached.
+ */
+function pushCapped(out: unknown[], items: readonly unknown[]): boolean {
+  for (const item of items) {
+    if (out.length >= MAX_MATCHES) return true;
+    out.push(item);
+  }
+  return out.length >= MAX_MATCHES;
 }
 
 function projectKeys(value: Record<string, unknown>, keys: string[]): Record<string, unknown> {
