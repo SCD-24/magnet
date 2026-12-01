@@ -18,11 +18,41 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
  * scopes and timers.
  */
 const WRITE_CALLS: Record<string, RegExp> = {
-  client: /\bnew Client\(/,
+  client: /\bnew (?:Client|WorkflowClient|ScheduleClient)\(/,
   worker: /\bWorker\.create\(/,
   start: /\.workflow\.start\(/,
+  execute: /\.workflow\.execute\(/,
   signalWithStart: /\.signalWithStart\(/,
   signal: /\.signal\(/,
+  update: /\.(?:executeUpdate|startUpdate)\(/,
+  terminate: /\.getHandle\([^)]*\)\s*\.terminate\(/,
+  schedule: /\.schedule\.(?:create|getHandle)\(/,
+};
+
+/**
+ * A line that imports (or re-exports, or dynamically imports) the Temporal client or worker SDK. The
+ * call patterns above are a regex over names, so an aliased Client, a destructured `workflow`, or a
+ * new write method would slip past them. A file that is not listed in SDK_IMPORTERS fails the
+ * import test instead, whatever it calls.
+ */
+const SDK_IMPORT = /(?:from|import\s*\(|require\s*\()\s*['"]@temporalio\/(?:client|worker)['"]/;
+
+/**
+ * Every production file in services/*\/src and packages/*\/src that imports the Temporal client or
+ * worker SDK. Writers are in TS_WRITERS; the rest only use error classes, enums or option types.
+ * Adding a file here means: check how it gets its Client or Worker, then also list it in TS_WRITERS
+ * if it writes.
+ */
+const SDK_IMPORTERS: Record<string, string> = {
+  'services/agent-runtime/src/question-answered-subscriber.ts': 'error class',
+  'services/agent-runtime/src/routing.ts': 'error class and enum',
+  'services/agent-runtime/src/runtime.ts': 'builds the Client and the Worker',
+  'services/agent-runtime/src/thread-compact-subscriber.ts': 'error class',
+  'services/agent-runtime/src/workflow-bundle.ts': 'option type',
+  'services/agent-runtime/src/workflow-cancel.ts': 'error class',
+  'services/agent-worker/src/main.ts': 'builds the Worker',
+  'services/task-scheduler/src/fire.ts': 'error class and enum',
+  'services/task-scheduler/src/main.ts': 'builds the Client',
 };
 
 /** Every production TypeScript file that writes to Temporal, and what it calls. */
@@ -71,17 +101,23 @@ function sourceFiles(dir: string, extension: string): string[] {
   });
 }
 
-function serviceSources(extension: string): string[] {
-  const services = join(ROOT, 'services');
-  return readdirSync(services, { withFileTypes: true })
+/** The `src` folder of every workspace in `top` (services or packages). */
+function workspaceSources(top: string, extension: string): string[] {
+  const base = join(ROOT, top);
+  return readdirSync(base, { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .flatMap((e) => {
       try {
-        return sourceFiles(join(services, e.name, 'src'), extension);
+        return sourceFiles(join(base, e.name, 'src'), extension);
       } catch {
         return [];
       }
     });
+}
+
+/** services/*\/src and packages/*\/src: a Temporal writer may sit in a shared package too. */
+function serviceSources(extension: string): string[] {
+  return [...workspaceSources('services', extension), ...workspaceSources('packages', extension)];
 }
 
 const rel = (path: string): string => relative(ROOT, path).split('\\').join('/');
@@ -101,6 +137,21 @@ describe('Temporal writers (#946 step 1)', () => {
       Object.entries(TS_WRITERS).map(([file, kinds]) => [file, [...kinds].sort()]),
     );
     expect(found).toEqual(expected);
+  });
+
+  it('imports the Temporal client or worker SDK only in the files listed, in services and packages', () => {
+    const importers = serviceSources('.ts')
+      .filter((path) => SDK_IMPORT.test(readFileSync(path, 'utf8')))
+      .map(rel)
+      .sort();
+    expect(importers).toEqual(Object.keys(SDK_IMPORTERS).sort());
+    // Every writer in TS_WRITERS either imports the SDK (and is listed above) or gets its Client from
+    // one that does; a file that makes a Client or Worker must import it.
+    for (const [file, kinds] of Object.entries(TS_WRITERS)) {
+      if (kinds.includes('client') || kinds.includes('worker')) {
+        expect(SDK_IMPORTERS, file).toHaveProperty([file]);
+      }
+    }
   });
 
   it('builds every Client and Worker with the payload codec data converter', () => {
