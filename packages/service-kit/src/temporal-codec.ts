@@ -4,6 +4,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import proto from '@temporalio/proto';
 import type { temporal } from '@temporalio/proto';
 import { z } from 'zod';
+import { encodingName, plaintextPayloadReporter } from './temporal-plaintext.js';
+import type { PlaintextWarnLogger } from './temporal-plaintext.js';
 
 /** The SDK's protobuf `Payload` class. A default import: the package is CommonJS and plain Node ESM sees no named exports. */
 const { Payload } = proto.temporal.api.common.v1;
@@ -166,6 +168,14 @@ export function refineTemporalCodec(env: TemporalCodecConfig, ctx: z.RefinementC
   }
 }
 
+/** Options of {@link AesGcmPayloadCodec}. */
+export interface CodecOptions {
+  /** Refuse payloads that are not encrypted (#946 strict mode). */
+  strict?: boolean;
+  /** Told the `encoding` of each plaintext payload let through in non-strict mode (#946 step 2). */
+  onPlaintext?: (encoding: string) => void;
+}
+
 /**
  * AES-256-GCM payload codec (the format of Temporal's encryption sample): the whole serialised
  * `Payload` is encrypted under a random 12-byte IV, and the result carries
@@ -178,6 +188,7 @@ export function refineTemporalCodec(env: TemporalCodecConfig, ctx: z.RefinementC
  * This gives confidentiality only, not sender authentication.
  */
 export class AesGcmPayloadCodec implements TemporalPayloadCodec {
+  private readonly onPlaintext: ((encoding: string) => void) | undefined;
   private readonly key: Buffer;
   private readonly keyId: string;
   private readonly keysById: ReadonlyMap<string, Buffer>;
@@ -187,10 +198,14 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
    * @param keyValue - `<keyId>:<base64 of 32 bytes>`, or a comma-separated list of them: the
    *   first key encrypts, every key decrypts.
    * @param options - `strict`: refuse payloads that are not encrypted (default: pass them through).
+   *   `onPlaintext`: called with the payload's `encoding` (never its data) each time a plaintext
+   *   payload is passed through in non-strict mode, so a release can count them before strict
+   *   is turned on (#946 step 2). It is not called in strict mode, which throws instead.
    * @throws Error when the value is malformed (the message never contains the value).
    */
-  constructor(keyValue: string, options: { strict?: boolean } = {}) {
+  constructor(keyValue: string, options: CodecOptions = {}) {
     this.strict = options.strict === true;
+    this.onPlaintext = options.onPlaintext;
     const keys = parsePayloadKeys(keyValue);
     const [first] = keys;
     if (first === undefined) throw new Error('TEMPORAL_PAYLOAD_KEY lists no key');
@@ -231,6 +246,7 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
       Buffer.from(encoding).toString() !== ENCRYPTED_ENCODING
     ) {
       if (this.strict) throw new Error('payload is not encrypted (TEMPORAL_PAYLOAD_STRICT)');
+      this.onPlaintext?.(encodingName(encoding));
       return payload;
     }
     const id = payload.metadata?.[KEY_ID_METADATA];
@@ -252,6 +268,15 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
 /** The `dataConverter` option of a Temporal `Client` (SDK 1.25.0 `DataConverter`). */
 export interface TemporalClientDataConverter {
   payloadCodecs: TemporalPayloadCodec[];
+}
+
+/** Optional hooks of the data converter builders. */
+export interface ConverterHooks {
+  /**
+   * Count the plaintext payloads the codec lets through (non-strict mode only) with a warning line
+   * per minute from this logger, see `plaintextPayloadReporter` (#946 step 2).
+   */
+  observe?: { logger: PlaintextWarnLogger; service: string };
 }
 
 /** The `dataConverter` option of a Temporal `Worker`: the client one plus the failure converter. */
@@ -276,15 +301,23 @@ export function failureConverterPath(): string {
  * The `dataConverter` for a Temporal `Client` (#906): the AES-GCM codec when TEMPORAL_PAYLOAD_KEY
  * is set. A client needs no failure converter: it decodes encoded failure attributes by default.
  * @param config - parsed environment.
+ * @param hooks - `observe`: count plaintext payloads, see {@link plaintextPayloadReporter}.
  * @returns the data converter, or undefined (plaintext, dev and Compose only) when no key is set.
  * @throws Error when the key is malformed.
  */
 export function temporalClientDataConverter(
   config: TemporalCodecConfig,
+  hooks: ConverterHooks = {},
 ): TemporalClientDataConverter | undefined {
   if (config.TEMPORAL_PAYLOAD_KEY === undefined) return undefined;
   const strict = config.TEMPORAL_PAYLOAD_STRICT === true;
-  return { payloadCodecs: [new AesGcmPayloadCodec(config.TEMPORAL_PAYLOAD_KEY, { strict })] };
+  const codec = new AesGcmPayloadCodec(config.TEMPORAL_PAYLOAD_KEY, {
+    strict,
+    ...(hooks.observe === undefined
+      ? {}
+      : { onPlaintext: plaintextPayloadReporter(hooks.observe.logger, hooks.observe.service) }),
+  });
+  return { payloadCodecs: [codec] };
 }
 
 /**
@@ -297,8 +330,9 @@ export function temporalClientDataConverter(
  */
 export function temporalWorkerDataConverter(
   config: TemporalCodecConfig,
+  hooks: ConverterHooks = {},
 ): TemporalWorkerDataConverter | undefined {
-  const client = temporalClientDataConverter(config);
+  const client = temporalClientDataConverter(config, hooks);
   if (client === undefined) return undefined;
   return { ...client, failureConverterPath: failureConverterPath() };
 }

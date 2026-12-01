@@ -38,6 +38,15 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 
 Details are in [docs/license.md](license.md).
 
+## Plaintext Temporal payloads are logged and counted (#946 step 2, observe only)
+
+**Who:** every install that runs Temporal with `TEMPORAL_PAYLOAD_KEY`. **Nothing to do on upgrade; deploy `agent-runtime`, `agent-worker` and `task-scheduler`.**
+
+- When one of these services decodes a Temporal payload that is not `binary/encrypted` and `TEMPORAL_PAYLOAD_STRICT` is off, it still accepts it, and now also logs a `warn` line with `event: "temporal.plaintext_payload_decoded"`, the `service`, a short `encoding` label (`json/plain`, `none`, ...), `since_last_line` and the running `total`. The first one is logged at once, then at most one line a minute per process. The line holds no payload data.
+- Use it to decide when strict is safe: after this release has run, alert on any such line. Turn `TEMPORAL_PAYLOAD_STRICT` on only when none has appeared for the longer of the namespace retention and your longest-running workflow (check that `notificationDigestWorkflow` has continued as new since this release).
+- Not counted: `policy-guard` (Rust) has no counter; it encrypts its signal when it holds the key, and the three services above count what they receive from it. A deployment with no `TEMPORAL_PAYLOAD_KEY` (Compose dev) writes and reads plaintext by design and logs nothing.
+- Behaviour is otherwise unchanged. Strict mode still throws before it would count.
+
 ## `TEMPORAL_PAYLOAD_STRICT`: refuse unencrypted Temporal payloads (opt-in, #946)
 
 **Who:** every install that runs Temporal with `TEMPORAL_PAYLOAD_KEY`. **Off by default; nothing to do on upgrade.**

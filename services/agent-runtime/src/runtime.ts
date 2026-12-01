@@ -97,9 +97,13 @@ async function listenClient(url: string): Promise<pg.Client> {
   return client;
 }
 
+/** The converter hook that counts plaintext payloads (#946 step 2). */
+const observe = (logger: Logger) => ({ observe: { logger, service: 'agent-runtime' } });
+
 async function startWorker(
   config: RuntimeConfig,
   activities: RuntimeActivities & DeliveryActivities,
+  logger: Logger,
 ): Promise<{ connection: NativeConnection; worker: Worker }> {
   const connection = await NativeConnection.connect(temporalConnectOptions(config));
   const entry = workflowsPath();
@@ -110,19 +114,20 @@ async function startWorker(
     workflowsPath: entry,
     bundlerOptions: workflowBundlerOptions(entry),
     activities,
-    ...dataConverterOption(temporalWorkerDataConverter(config)),
+    ...dataConverterOption(temporalWorkerDataConverter(config, observe(logger))),
   });
   return { connection, worker };
 }
 
 async function connectClient(
   config: RuntimeConfig,
+  logger: Logger,
 ): Promise<{ clientConn: Connection; temporal: Client }> {
   const clientConn = await Connection.connect(temporalConnectOptions(config));
   const temporal = new Client({
     connection: clientConn,
     namespace: config.TEMPORAL_NAMESPACE,
-    ...dataConverterOption(temporalClientDataConverter(config)),
+    ...dataConverterOption(temporalClientDataConverter(config, observe(logger))),
   });
   return { clientConn, temporal };
 }
@@ -393,10 +398,10 @@ export async function startRuntime(
   if (wakesWarning !== undefined)
     logger.warn({ event: 'config.work_item_wakes_invalid' }, wakesWarning);
   const pool = createPool(config.DATABASE_URL);
-  const { clientConn, temporal } = await connectClient(config);
+  const { clientConn, temporal } = await connectClient(config, logger);
   const limits = agentMessageLimits(config);
   const parts = { config, clients, pool, logger, limits, temporal };
-  const { connection, worker } = await startWorker(config, allActivities(parts));
+  const { connection, worker } = await startWorker(config, allActivities(parts), logger);
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
   const deps = {
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },

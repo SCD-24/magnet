@@ -211,7 +211,9 @@ async function createWorker(
       ...stepLimits(config),
       ...optionalClients(config),
     }),
-    ...dataConverterOption(temporalWorkerDataConverter(config)),
+    ...dataConverterOption(
+      temporalWorkerDataConverter(config, { observe: { logger, service: 'agent-worker' } }),
+    ),
   });
 }
 

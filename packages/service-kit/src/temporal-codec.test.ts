@@ -13,6 +13,7 @@ import {
   temporalCodecShape,
   temporalWorkerDataConverter,
 } from './temporal-codec.js';
+import { PLAINTEXT_DECODED_EVENT, plaintextPayloadReporter } from './temporal-plaintext.js';
 
 const keyValue = (id = 'k1'): string => `${id}:${randomBytes(32).toString('base64')}`;
 
@@ -288,6 +289,85 @@ describe('TEMPORAL_PAYLOAD_STRICT: refuse plaintext on decode (#946)', () => {
       const [laxCodec] = build(laxCfg)?.payloadCodecs ?? [];
       await expect(strictCodec?.decode([jsonPayload('x')])).rejects.toThrow(/not encrypted/);
       expect(await laxCodec?.decode([jsonPayload('x')])).toEqual([jsonPayload('x')]);
+    }
+  });
+});
+
+describe('plaintext payload report (#946 step 2: observe, change nothing else)', () => {
+  const lines: { fields: Record<string, unknown>; message: string }[] = [];
+  const logger = {
+    warn: (fields: Record<string, unknown>, message: string) => lines.push({ fields, message }),
+  };
+
+  it('tells the hook the encoding of each plaintext payload and still passes it through', async () => {
+    const seen: string[] = [];
+    const codec = new AesGcmPayloadCodec(keyValue(), { onPlaintext: (e) => seen.push(e) });
+    const plain = jsonPayload('secret plan');
+    const out = await codec.decode([plain, { data: Buffer.from('x') }]);
+    expect(out[0]).toEqual(plain);
+    expect(seen).toEqual(['json/plain', 'none']);
+  });
+
+  it('is not called for an encrypted payload, nor in strict mode (it throws there)', async () => {
+    const key = keyValue();
+    const seen: string[] = [];
+    const lax = new AesGcmPayloadCodec(key, { onPlaintext: (e) => seen.push(e) });
+    const [enc] = await lax.encode([jsonPayload('{"a":1}')]);
+    await lax.decode([enc ?? {}]);
+    const strict = new AesGcmPayloadCodec(key, { strict: true, onPlaintext: (e) => seen.push(e) });
+    await expect(strict.decode([jsonPayload('x')])).rejects.toThrow(/not encrypted/);
+    expect(seen).toEqual([]);
+  });
+
+  it('gives the hook a short log-safe label, never the data', async () => {
+    const seen: string[] = [];
+    const codec = new AesGcmPayloadCodec(keyValue(), { onPlaintext: (e) => seen.push(e) });
+    const evil = {
+      metadata: { encoding: Buffer.from('a b\n"{x}"' + 'z'.repeat(100)) },
+      data: Buffer.from('secret'),
+    };
+    await codec.decode([evil]);
+    expect(seen[0]?.length).toBeLessThanOrEqual(32);
+    expect(seen[0]).toMatch(/^[A-Za-z0-9/._+?-]+$/);
+    expect(seen.join()).not.toContain('secret');
+  });
+
+  it('logs the first one at once, then one line per interval with the counts', () => {
+    lines.length = 0;
+    let at = 1_000;
+    const report = plaintextPayloadReporter(logger, 'agent-worker', 60_000, () => at);
+    report('json/plain');
+    report('json/plain');
+    report('none');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.fields).toEqual({
+      event: PLAINTEXT_DECODED_EVENT,
+      service: 'agent-worker',
+      encoding: 'json/plain',
+      since_last_line: 1,
+      total: 1,
+    });
+    at += 60_000;
+    report('binary/null');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]?.fields).toMatchObject({
+      encoding: 'binary/null',
+      since_last_line: 3,
+      total: 4,
+    });
+  });
+
+  it('the converters pass the hook to the codec and change nothing without it', async () => {
+    const key = keyValue();
+    const cfg = schema.parse({ TEMPORAL_PAYLOAD_KEY: key });
+    for (const build of [temporalClientDataConverter, temporalWorkerDataConverter]) {
+      const seen: string[] = [];
+      const observe = { logger: { warn: () => seen.push('json/plain') }, service: 'svc' };
+      const [hooked] = build(cfg, { observe })?.payloadCodecs ?? [];
+      const [bare] = build(cfg)?.payloadCodecs ?? [];
+      expect(await hooked?.decode([jsonPayload('x')])).toEqual([jsonPayload('x')]);
+      expect(await bare?.decode([jsonPayload('x')])).toEqual([jsonPayload('x')]);
+      expect(seen).toEqual(['json/plain']);
     }
   });
 });

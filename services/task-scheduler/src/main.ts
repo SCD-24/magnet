@@ -99,6 +99,17 @@ function fireDeps(
   };
 }
 
+/** The Temporal client with the payload codec; it counts plaintext payloads it decodes (#946 step 2). */
+function temporalClient(config: Configured, connection: Connection, logger: Logger): Client {
+  return new Client({
+    connection,
+    namespace: config.TEMPORAL_NAMESPACE,
+    ...dataConverterOption(
+      temporalClientDataConverter(config, { observe: { logger, service: 'task-scheduler' } }),
+    ),
+  });
+}
+
 async function startScheduler(
   config: Configured,
   logger: Logger,
@@ -108,11 +119,7 @@ async function startScheduler(
   let connection: Connection | undefined;
   try {
     connection = await Connection.connect(temporalConnectOptions(config));
-    const temporal = new Client({
-      connection,
-      namespace: config.TEMPORAL_NAMESPACE,
-      ...dataConverterOption(temporalClientDataConverter(config)),
-    });
+    const temporal = temporalClient(config, connection, logger);
     const deps = fireDeps(config, { pool, temporal, logger });
     const loops = buildLoops(config, deps, registryClient(config));
     for (const loop of loops) loop.start();
