@@ -1,0 +1,55 @@
+import { useState, type ReactNode } from 'react';
+import type { Agent } from '../api';
+import { dismissTeammateNudge, teammateNudgeDismissed } from '../onboarding/nudges';
+import { TeammateNudge } from '../onboarding/TeammateNudge';
+import { hasOpenQuestion } from './questions';
+import type { Chat } from './useChat';
+
+/** Storage scope when the app passes none, as the rail's. */
+const DEFAULT_SCOPE = 'default';
+
+/** What the card needs from the conversation. */
+export interface TeammateNudgeInput {
+  agent: Agent;
+  agents: Agent[];
+  chat: Chat;
+  /** Who the dismissal belongs to (the username). */
+  scope?: string;
+  /** Opens the New agent modal; without it no card shows. */
+  onNewAgent?: () => void;
+}
+
+/** Whether the thread is quiet: loaded, nothing running, asked or waiting on the user. */
+function settled({ chat }: TeammateNudgeInput): boolean {
+  const { state, approvals, questions } = chat;
+  if (chat.history !== 'idle' || chat.archived || state.working) return false;
+  if (approvals.state.approvals.length > 0) return false;
+  return !hasOpenQuestion(questions);
+}
+
+/** Whether the card applies: this is the only live agent's chat, and it has an agent reply. */
+function applies(input: TeammateNudgeInput): boolean {
+  const { agent, agents, chat } = input;
+  const live = agents.filter((one) => one.status !== 'archived');
+  if (live.length !== 1 || live[0]?.id !== agent.id) return false;
+  return settled(input) && chat.state.turns.some((turn) => turn.role === 'agent');
+}
+
+/**
+ * The "Add a teammate" card for the end of a 1:1 thread, or null. It shows for a user with exactly
+ * one non-archived agent, after that agent's first reply and while nothing is pending, until
+ * "Not now" (stored per user). With a second agent it never shows, so nothing else is stored.
+ * @param input - the agent, the session's agents, the chat and the callbacks.
+ * @returns a list item to render at the end of the thread, or null.
+ */
+export function useTeammateNudge(input: TeammateNudgeInput): ReactNode {
+  const scope = input.scope ?? DEFAULT_SCOPE;
+  const [dismissed, setDismissed] = useState(() => teammateNudgeDismissed(scope));
+  const { onNewAgent } = input;
+  if (dismissed || !onNewAgent || !applies(input)) return null;
+  const dismiss = (): void => {
+    dismissTeammateNudge(scope);
+    setDismissed(true);
+  };
+  return <TeammateNudge onNewAgent={() => onNewAgent()} onDismiss={dismiss} />;
+}

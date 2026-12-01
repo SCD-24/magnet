@@ -11,6 +11,7 @@ import './agentPanel.css';
 import './overview.css';
 import './chatStates.css';
 import './welcome.css';
+import './teammateNudge.css';
 import './railMenu.css';
 import './railDrawer.css';
 import './chat/agentMark.css';

@@ -1,0 +1,42 @@
+.teammate-nudge-item {
+  margin: var(--space-4) 0 var(--space-2);
+  list-style: none;
+}
+
+.teammate-nudge {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+  color: var(--color-text);
+}
+
+.teammate-nudge-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+}
+
+.teammate-nudge-body {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+}
+
+.teammate-nudge-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+@media (max-width: 479px) {
+  .teammate-nudge-actions {
+    flex-direction: column;
+  }
+}

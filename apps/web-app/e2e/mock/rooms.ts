@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { getCreated } from './created.js';
 import { consumeTarget } from './faults.js';
 import { historyBody } from './history.js';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './ids.js';
@@ -81,6 +82,38 @@ function seedLeadless(req: IncomingMessage, res: ServerResponse, url: URL): bool
   if (req.method !== 'POST' || url.pathname !== SEED_LEADLESS_PATH) return false;
   if (!rooms.some((room) => room.id === LEADLESS_ID)) rooms.push(leadlessRoom());
   sendJson(res, STATUS_CREATED, leadlessRoom());
+  return true;
+}
+
+const SOLO_ID = 'e2e-room-solo';
+const SEED_SOLO_PATH = '/v1/__mock/rooms/solo';
+const CLEAR_PATH = '/v1/__mock/rooms/clear';
+
+/** A room with one member: the empty room offers New agent in it. */
+const soloRoom = (): MockRoom => ({
+  id: SOLO_ID,
+  title: 'Solo',
+  lead_agent_id: AGENT_A_ID,
+  archived_at: null,
+  version: 1,
+  created_at: CREATED_AT,
+  members: [member(SOLO_ID, AGENT_A_ID)],
+});
+
+/**
+ * Mock only: POST /v1/__mock/rooms/solo adds a one-member room, and POST /v1/__mock/rooms/clear
+ * (204) removes every room. Both are opt-in, like seedLeadless; resetRooms restores the seed.
+ */
+function seedSolo(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  if (req.method !== 'POST') return false;
+  if (url.pathname === CLEAR_PATH) {
+    rooms = [];
+    res.writeHead(STATUS_NO_CONTENT).end();
+    return true;
+  }
+  if (url.pathname !== SEED_SOLO_PATH) return false;
+  if (!rooms.some((room) => room.id === SOLO_ID)) rooms.push(soloRoom());
+  sendJson(res, STATUS_CREATED, soloRoom());
   return true;
 }
 
@@ -233,7 +266,7 @@ function putMember(res: ServerResponse, { room, agentId, raw, defaultAgentId }: 
   if (wake !== 'mention' && wake !== 'all') {
     return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_request' });
   }
-  if (!KNOWN_AGENTS.includes(agentId))
+  if (!KNOWN_AGENTS.includes(agentId) && !getCreated().some((agent) => agent.id === agentId))
     return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
   const existing = room.members.find((m) => m.agent_id === agentId);
   if (existing) {
@@ -325,7 +358,7 @@ function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): bool
  * a member to a leadless room fills the lead as fillLead says; the
  * `room-member` fault makes them fail, or with mode 'conflict' answer one `member_limit`), and the
  * room pause routes (see handlePauses), and the mock-only POST /v1/__mock/rooms/leadless (see
- * seedLeadless). Like the Platform, a POST of 2+ agents without a lead is
+ * seedLeadless), solo and clear (see seedSolo). Like the Platform, a POST of 2+ agents without a lead is
  * led by the default agent when it is one of them, else the first, and a PATCH clearing the lead of
  * a 2+ agent room answers 409 `lead_required`.
  * @param req - the request.
@@ -341,6 +374,7 @@ export function handleRooms(
   defaultAgentId?: string,
 ): boolean {
   if (handlePauses(req, res, url) || seedLeadless(req, res, url)) return true;
+  if (seedSolo(req, res, url)) return true;
   const [, roomPart, agentPart] = MEMBER_PATH.exec(url.pathname) ?? [];
   const memberIds =
     roomPart && agentPart ? [roomPart, agentPart].map(decodeURIComponent) : undefined;
