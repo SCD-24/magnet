@@ -31,6 +31,8 @@ import { subAgentActivities } from './sub-agent-activities.js';
 import type { ModelRouter, SubAgentLimits } from './sub-agent.js';
 import { questionActivities } from './question-answer.js';
 import type { QuestionActivities } from './question-answer.js';
+import { wrapUpActivities } from './delegation-wrap-up.js';
+import type { WrapUpActivities } from './delegation-wrap-up.js';
 import { taskCancelActivities } from './task-cancel-record.js';
 import { threadCompactActivities } from './thread-compact-record.js';
 import type { ThreadCompactActivities } from './thread-compact-record.js';
@@ -282,14 +284,19 @@ function setTaskStatusActivity(deps: RuntimeActivityDeps): RuntimeActivities['se
 type ServedActivities = RuntimeActivities &
   ThreadTurnActivities &
   TaskCancelActivities &
+  WrapUpActivities &
   QuestionActivities &
   QuestionExpiryActivities &
   ThreadCompactActivities &
   PlanRunActivities;
 
-/** The activities that append events with their own ids: question expiry and thread compaction. */
+/** Question expiry and thread compaction (they append events with their own ids), and the wrap-up request (#884 B2a). */
 function eventWritingActivities(deps: { pool: pg.Pool; newId: () => string }) {
-  return { ...questionExpiryActivities(deps), ...threadCompactActivities(deps) };
+  return {
+    ...questionExpiryActivities(deps),
+    ...threadCompactActivities(deps),
+    ...wrapUpActivities(deps),
+  };
 }
 
 /**

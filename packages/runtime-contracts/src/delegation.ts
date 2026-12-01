@@ -13,6 +13,11 @@ export const DELEGATE_TOOL_NAME = 'delegate_task';
 export const MAX_ACCEPTANCE_CRITERIA_LENGTH = 2000;
 /** Minutes a coordinator waits for its delegations before cancelling them. */
 export const DELEGATION_WAIT_MINUTES = 60;
+/**
+ * Minutes before the wait limit at which a coordinator asks a still-running delegate or sub-agent
+ * to wrap up (#884 B2). The total wait stays DELEGATION_WAIT_MINUTES. Unused until B2b.
+ */
+export const DELEGATION_WRAP_UP_GRACE_MINUTES = 5;
 /** Milliseconds per minute. */
 const MS_PER_MINUTE = 60_000;
 /** Max delegation depth: a task at this depth cannot delegate further. */
@@ -139,4 +144,18 @@ export interface CollectDelegationResultResult {
   taint?: string[];
   /** Where the child's reply read its content; display only. */
   origin?: OriginEntry[];
+}
+
+/** Input of the requestWrapUp activity (#884 B2). */
+export interface RequestWrapUpInput {
+  userId: string;
+  /** The coordinator's task; only its own children can be flagged. */
+  taskId: string;
+  /** The child task that is asked to wrap up. */
+  childTaskId: string;
+}
+
+/** Whether the call set the flag; 'unchanged' when the child had finished, was not the task's, or was already flagged. */
+export interface RequestWrapUpResult {
+  status: 'flagged' | 'unchanged';
 }
