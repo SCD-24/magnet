@@ -13,6 +13,8 @@ describe('anthropicEffortMode', () => {
     ['claude-fable-5-2', 'effort'],
     ['claude-mythos-preview', 'effort'],
     ['claude-opus-4-6', 'effort'],
+    ['claude-opus-4-7', 'effort'],
+    ['claude-opus-4-8', 'effort'],
     ['claude-sonnet-4-6', 'effort'],
     ['claude-opus-4-5-20251101', 'effort'],
     ['claude-sonnet-4-5-20250929', 'budget'],
