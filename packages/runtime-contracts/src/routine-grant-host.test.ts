@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { IANA_TLDS } from './routine-grant-tlds.js';
 import { isGrantableHost, routineGrantSchema } from './routine-grant.js';
@@ -83,23 +84,24 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
     }
   });
 
-  it('has the IANA TLD list well formed: lowercase labels, no blanks, no private suffix', () => {
+  it('has the IANA TLD list well formed: one whole name per entry, as many as the IANA file version in the header', () => {
     expect(IANA_TLDS.size).toBeGreaterThan(1000);
-    for (const tld of IANA_TLDS) expect(tld, tld).toMatch(/^[a-z0-9-]{2,63}$/);
+    // A name is letters only, or `xn--` plus a punycode body: a fragment such as `xn` or `l1acc` fails.
+    for (const tld of IANA_TLDS) expect(tld, tld).toMatch(/^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/);
     for (const name of ['localhost', 'local', 'internal', 'svc', 'test', 'invalid', 'example']) {
       expect(IANA_TLDS.has(name), name).toBe(false);
     }
-    for (const name of ['com', 'org', 'io', 'xn--p1ai'])
+    for (const name of ['com', 'org', 'io', 'arpa', 'xn--p1ai'])
       expect(IANA_TLDS.has(name), name).toBe(true);
     // The list was once wrapped inside names: `xn--l1acc` came out as `xn--` + `l1acc`.
-    for (const name of ['xn--l1acc', 'xn--mgbbh1a', 'xn--vermgensberater-ctb'])
+    for (const name of ['xn--l1acc', 'xn--mgbbh1a', 'xn--vermgensberater-ctb', 'xn--w4rs40l'])
       expect(IANA_TLDS.has(name), name).toBe(true);
-    for (const fragment of ['xn', 'l1acc', '--mgbbh1a71e', 'xn--', 'mgbaam7a8h'])
+    for (const fragment of ['xn', 'l1acc', '--mgbbh1a71e', 'xn--', 'mgbaam7a8h', '30rr7y'])
       expect(IANA_TLDS.has(fragment), fragment).toBe(false);
-    // Every punycode entry is a whole name: `xn--` followed by at least two characters.
-    for (const tld of IANA_TLDS)
-      if (tld.startsWith('xn')) expect(tld, tld).toMatch(/^xn--[a-z0-9-]{2,}$/);
-    // IANA root zone 2026120100 lists 1435 TLDs.
-    expect(IANA_TLDS.size).toBe(1435);
+    // The header names the IANA file version and its entry count; the set must have that many.
+    const header = readFileSync(new URL('./routine-grant-tlds.ts', import.meta.url), 'utf8');
+    const match = /Version (\d{10}), (\d+) entries/.exec(header);
+    expect(match, 'header names "Version <n>, <count> entries"').not.toBeNull();
+    expect(IANA_TLDS.size).toBe(Number(match?.[2]));
   });
 });
