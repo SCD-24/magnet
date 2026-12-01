@@ -37,6 +37,9 @@ describe('ask_user prompt block (#958)', () => {
   it('asks a channel user a sentence that names the choices, the pick first', () => {
     expect(ASK_USER_CHANNEL_NOTICE).toContain('Name the choices in that sentence, your pick first');
     expect(ASK_USER_CHANNEL_NOTICE.length).toBeLessThan(500);
+    // the example marks the pick in brackets so a model does not copy "my pick" as an option name
+    expect(ASK_USER_CHANNEL_NOTICE).toContain('staging (my pick) or production?');
+    expect(ASK_USER_CHANNEL_NOTICE).not.toContain('staging, my pick');
   });
 
   it('tells a turn with no surface what to do when the ask is refused', () => {
