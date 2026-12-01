@@ -88,13 +88,6 @@
   }
 }
 
-.room-empty {
-  margin: auto;
-  padding: var(--space-5);
-  color: var(--color-text-2);
-  text-align: center;
-}
-
 /* "Pick a lead": a 2+ agent room without a lead, above the composer. */
 .pick-lead {
   margin: var(--space-2);
@@ -465,5 +458,73 @@
 @media (prefers-reduced-motion: reduce) {
   .room-member-spinner {
     animation: none;
+  }
+}
+
+/* Empty room: the member avatars side by side (the magnet has no tile, so no ring or overlap). */
+.empty-room-stack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.empty-room-stack .agent-avatar {
+  width: 56px;
+  height: 56px;
+}
+
+.empty-room-more {
+  display: inline-flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.empty-room-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.empty-room .prompt-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.empty-room-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.empty-room-add > p {
+  margin: 0;
+}
+
+.empty-room-help {
+  color: var(--color-text-2);
+}
+
+.empty-room-add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse) {
+  .empty-room .prompt-chip,
+  .empty-room-add .button {
+    min-height: var(--control-height-touch);
   }
 }

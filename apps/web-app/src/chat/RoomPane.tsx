@@ -1,5 +1,5 @@
 import { PreflightCards } from '../gate/PreflightCards';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { RoomDetail } from '../roomsApi';
 import type { Agent, Api } from '../api';
@@ -7,7 +7,8 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { ChatDropScope } from './ChatDropScope';
-import { Composer } from './Composer';
+import { Composer, type ComposerDraft } from './Composer';
+import { EmptyRoom } from './EmptyRoom';
 import { agentPendings, showsWorking, workingAgentIds } from './chatState';
 import { pausedTasks } from './controlPause';
 import { RoomHeader, headerLead } from './RoomHeader';
@@ -112,11 +113,33 @@ function sendProps(active: boolean, chat: Chat) {
   };
 }
 
-type RoomThreadProps = Pick<ConversationProps, 'room' | 'agents' | 'api' | 'onOpenAgentChat'> & {
+type RoomThreadProps = Pick<
+  ConversationProps,
+  'room' | 'agents' | 'api' | 'onOpenAgentChat' | 'members' | 'onNewAgent' | 'detail'
+> & {
   chat: Chat;
+  membership: RoomMembership;
+  /** Hands a chip's text to the composer. */
+  onPick: (text: string) => void;
   /** Slash command notices, shown in the thread (or under the empty line). */
   notices: CommandHost;
 };
+
+/** The empty room: who answers, first messages, and the agents that could join. */
+function RoomEmpty(props: RoomThreadProps) {
+  const { room, agents, members, detail, membership } = props;
+  return (
+    <EmptyRoom
+      roomTitle={room.title}
+      archived={room.archived_at !== null}
+      leadAgentId={detail.lead_agent_id}
+      {...{ members, agents }}
+      onPick={props.onPick}
+      onAdd={membership.add}
+      onNewAgent={props.onNewAgent}
+    />
+  );
+}
 
 function RoomThread(props: RoomThreadProps) {
   const { room, agents, api, chat, notices } = props;
@@ -132,7 +155,7 @@ function RoomThread(props: RoomThreadProps) {
       {...sendProps(active, chat)}
       {...withNotices(notices, {
         preflight: <PreflightCards state={chat.state} />,
-        empty: <p className="room-empty">No messages yet. Name a member by handle to start.</p>,
+        empty: <RoomEmpty {...props} />,
       })}
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
@@ -191,8 +214,10 @@ function MembersControl(props: WithMembership) {
 
 const NO_UNREAD: ReadonlySet<string> = new Set();
 
-function RoomComposer(props: ConversationProps & { chat: Chat; commands: PaneCommands }) {
-  const { room, members, chat, focusComposer, commands } = props;
+function RoomComposer(
+  props: ConversationProps & { chat: Chat; commands: PaneCommands; draft?: ComposerDraft },
+) {
+  const { room, members, chat, focusComposer, commands, draft } = props;
   const noWake = room.lead_agent_id === null && members.length === 0;
   return (
     <>
@@ -207,6 +232,7 @@ function RoomComposer(props: ConversationProps & { chat: Chat; commands: PaneCom
         disabled={room.archived_at !== null}
         disabledReason={ARCHIVED_REASON}
         focusOnMount={focusComposer}
+        draft={draft}
       />
       <PaneCommandExtras commands={commands} />
     </>
@@ -220,7 +246,8 @@ function useConversation(props: ConversationProps) {
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
   const meta = useThreadMeta(api, chat.threadId);
   const commands = useCommands(props, chat, meta.setState);
-  return { chat, membership: useMembership(props), commands, meta };
+  const { draft, pick } = useDraft();
+  return { chat, membership: useMembership(props), commands, meta, draft, pick };
 }
 
 /** The room's slash commands; a room change also reloads the members it shows. */
@@ -244,9 +271,43 @@ function useCommands(props: ConversationProps, chat: Chat, onThreadState: Thread
   });
 }
 
+/** The composer draft a chip fills in; each pick gets a new nonce so the composer takes it. */
+function useDraft() {
+  const [draft, setDraft] = useState<ComposerDraft | undefined>();
+  const pick = (text: string): void =>
+    setDraft((current) => ({ text, nonce: (current?.nonce ?? 0) + 1 }));
+  return { draft, pick };
+}
+
+type BodyParts = ReturnType<typeof useConversation>;
+
+/** The conversation column: thread, prompts, status and composer, one drop scope for files. */
+function RoomBody(props: ConversationProps & BodyParts) {
+  const { room, members, detail, chat, membership, commands, meta, draft, pick } = props;
+  return (
+    <ChatDropScope aria-label={`Room ${room.title}`}>
+      <GoalChip goal={meta.state?.goal} />
+      <RoomThreadWithSubAgents
+        {...props}
+        chat={chat}
+        notices={commands.host}
+        membership={membership}
+        onPick={pick}
+      />
+      <SecretRequests {...props} state={chat.state} threadId={room.id} />
+      {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
+      <div className="status" aria-live="polite">
+        {showsWorking(chat.state) && <p>Members are working…</p>}
+      </div>
+      <RoomComposer {...props} chat={chat} commands={commands} draft={draft} />
+    </ChatDropScope>
+  );
+}
+
 function RoomConversation(props: ConversationProps) {
   const { room, members, detail, mobile, drawer } = props;
-  const { chat, membership, commands, meta } = useConversation(props);
+  const parts = useConversation(props);
+  const { chat, membership } = parts;
   return (
     <div className="chat-main">
       <RoomHeader
@@ -256,16 +317,7 @@ function RoomConversation(props: ConversationProps) {
         lead={headerLead(detail, members)}
         control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
-      <ChatDropScope aria-label={`Room ${room.title}`}>
-        <GoalChip goal={meta.state?.goal} />
-        <RoomThreadWithSubAgents {...props} chat={chat} notices={commands.host} />
-        <SecretRequests {...props} state={chat.state} threadId={room.id} />
-        {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
-        <div className="status" aria-live="polite">
-          {showsWorking(chat.state) && <p>Members are working…</p>}
-        </div>
-        <RoomComposer {...props} chat={chat} commands={commands} />
-      </ChatDropScope>
+      <RoomBody {...props} {...parts} />
     </div>
   );
 }

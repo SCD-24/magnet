@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Agent } from '../api';
+import { EmptyRoom, type EmptyRoomProps } from './EmptyRoom';
+
+const agent = (id: string, status = 'active'): Agent => ({ id, handle: id, status }) as Agent;
+const [atlas, bea, cy, dax, eli] = ['atlas', 'bea', 'cy', 'dax', 'eli'].map((id) => agent(id));
+
+function setup(over: Partial<EmptyRoomProps> = {}) {
+  const props: EmptyRoomProps = {
+    roomTitle: 'Ops',
+    archived: false,
+    leadAgentId: 'atlas',
+    members: [atlas, bea],
+    agents: [atlas, bea, cy],
+    onPick: jest.fn(),
+    onAdd: jest.fn(() => Promise.resolve(['cy'])),
+    onNewAgent: jest.fn(),
+    ...over,
+  };
+  render(<EmptyRoom {...props} />);
+  return props;
+}
+
+describe('EmptyRoom', () => {
+  it('says who answers and hands a chip to the composer without sending', () => {
+    const props = setup();
+    expect(screen.getByRole('heading', { name: 'Ops is ready' })).toBeTruthy();
+    expect(screen.getByText(/Messages that name no one go to @atlas/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '@atlas what should we tackle first?' }));
+    expect(props.onPick).toHaveBeenCalledWith('@atlas what should we tackle first?');
+    expect(props.onAdd).not.toHaveBeenCalled();
+  });
+
+  it('shows no add buttons for a team', () => {
+    setup();
+    expect(screen.queryByText(/Rooms work best/)).toBeNull();
+  });
+
+  it('offers at most three Add buttons for a one-member room and adds the chosen agent', async () => {
+    const props = setup({ members: [atlas], agents: [atlas, bea, cy, dax, eli] });
+    expect(screen.getAllByRole('button', { name: /^Add @/ })).toHaveLength(3);
+    expect(screen.getByText('Rooms work best with two or more agents.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    expect(props.onAdd).toHaveBeenCalledWith(['bea']);
+    expect(screen.getByRole('button', { name: 'Add @bea to Ops' }).textContent).toBe('Adding…');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add @bea to Ops' }).textContent).toBe('Add @bea'),
+    );
+  });
+
+  it('keeps the button after a failed add', async () => {
+    const onAdd = jest.fn(() => Promise.resolve([]));
+    setup({ members: [atlas], agents: [atlas, bea], onAdd });
+    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Add @bea to Ops' }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+  });
+
+  it('says a failed add failed, without a live region, and clears it on the next click', async () => {
+    const onAdd = jest
+      .fn<Promise<string[]>, [string[]]>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(['bea']);
+    setup({ members: [atlas], agents: [atlas, bea], onAdd });
+    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    const line = await screen.findByText("Couldn't add @bea. Try again.");
+    expect(line.getAttribute('role')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
+  });
+
+  it('offers New agent when no agent is left to add', () => {
+    const props = setup({ members: [atlas], agents: [atlas] });
+    expect(screen.getByText("You'll add the new agent to this room from Members.")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
+    expect(props.onNewAgent).toHaveBeenCalled();
+  });
+
+  it('shows the empty-members text and add buttons for a room with no members', () => {
+    setup({ members: [], leadAgentId: null, agents: [atlas] });
+    expect(screen.getByRole('heading', { name: 'Ops has no members' })).toBeTruthy();
+    expect(screen.getByText('Add an agent to start.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add @atlas to Ops' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Suggested first messages' })).toBeNull();
+  });
+
+  it('shows only the archived line in an archived room', () => {
+    setup({ archived: true, members: [atlas], agents: [atlas, bea] });
+    expect(screen.getByRole('heading', { name: 'Ops is archived' })).toBeTruthy();
+    expect(screen.getByText('It has no messages.')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('shows +N for members beyond four avatars', () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => agent(id));
+    setup({ members: many, agents: many, leadAgentId: 'a' });
+    expect(screen.getByText('+2')).toBeTruthy();
+  });
+});
