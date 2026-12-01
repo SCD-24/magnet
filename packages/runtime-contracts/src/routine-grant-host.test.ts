@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { IANA_TLDS } from './routine-grant-tlds.js';
 import { isGrantableHost, routineGrantSchema } from './routine-grant.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -41,6 +42,15 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
       'router.home.arpa',
       'kubernetes.default.svc',
       'redis.svc',
+      // Short in-cluster and reserved names: the last label is no TLD of the IANA root zone.
+      'postgres.default',
+      'minio.magnet-system',
+      'foo.test',
+      'foo.invalid',
+      'api.example',
+      'db.corp',
+      'host.home',
+      '1.0.0.127.in-addr.arpa',
       'metadata',
       'a..b',
       '.example.com',
@@ -61,5 +71,35 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
     expect(isGrantableHost('notlocal.example.com')).toBe(true);
     expect(isGrantableHost('local.example.com')).toBe(true);
     expect(isGrantableHost('svc.example.com')).toBe(true);
+    // Real TLDs, ASCII and punycode, and a new gTLD.
+    for (const host of [
+      'example.org',
+      'example.io',
+      'example.xn--p1ai',
+      'example.app',
+      'a.b.co.uk',
+    ]) {
+      expect(isGrantableHost(host), host).toBe(true);
+    }
+  });
+
+  it('has the IANA TLD list well formed: lowercase labels, no blanks, no private suffix', () => {
+    expect(IANA_TLDS.size).toBeGreaterThan(1000);
+    for (const tld of IANA_TLDS) expect(tld, tld).toMatch(/^[a-z0-9-]{2,63}$/);
+    for (const name of ['localhost', 'local', 'internal', 'svc', 'test', 'invalid', 'example']) {
+      expect(IANA_TLDS.has(name), name).toBe(false);
+    }
+    for (const name of ['com', 'org', 'io', 'xn--p1ai'])
+      expect(IANA_TLDS.has(name), name).toBe(true);
+    // The list was once wrapped inside names: `xn--l1acc` came out as `xn--` + `l1acc`.
+    for (const name of ['xn--l1acc', 'xn--mgbbh1a', 'xn--vermgensberater-ctb'])
+      expect(IANA_TLDS.has(name), name).toBe(true);
+    for (const fragment of ['xn', 'l1acc', '--mgbbh1a71e', 'xn--', 'mgbaam7a8h'])
+      expect(IANA_TLDS.has(fragment), fragment).toBe(false);
+    // Every punycode entry is a whole name: `xn--` followed by at least two characters.
+    for (const tld of IANA_TLDS)
+      if (tld.startsWith('xn')) expect(tld, tld).toMatch(/^xn--[a-z0-9-]{2,}$/);
+    // IANA root zone 2026120100 lists 1435 TLDs.
+    expect(IANA_TLDS.size).toBe(1435);
   });
 });

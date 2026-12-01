@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { canonicalize } from './action-hash.js';
+import { IANA_TLDS } from './routine-grant-tlds.js';
 import { ulid } from './ulid.js';
 
 /**
@@ -79,8 +80,6 @@ const HOST_MAX = 253;
 /** A bare label (`metadata`, `localhost`) is a name inside a network. */
 const HOST_MIN_LABELS = 2;
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-/** A public top-level label starts with a letter (`com`, `xn--p1ai`); `127`, `0x7f` or `0` do not. */
-const HOST_TLD = /^[a-z]/;
 /** Names that resolve inside a network, never on the public internet. */
 const PRIVATE_HOST_SUFFIXES = [
   'localhost',
@@ -89,14 +88,14 @@ const PRIVATE_HOST_SUFFIXES = [
   'internal',
   'intranet',
   'lan',
-  'home.arpa',
+  'arpa',
   // Kubernetes service names: `kubernetes.default.svc`, `redis.svc`.
   'svc',
 ];
 
 /**
- * An exact public host name: dotted labels of 1 to 63 characters, a top-level label that starts
- * with a letter, so no IP literal in any spelling (`127.0.0.1`, `0x7f.1`, `2130706433`), and no
+ * An exact public host name: dotted labels of 1 to 63 characters, a top-level label that is in
+ * the IANA root zone, so no IP literal in any spelling (`127.0.0.1`, `0x7f.1`, `2130706433`), and no
  * name that only resolves inside a network (`localhost`, `*.internal`, `*.local`). No wildcard,
  * scheme, port or path. The enforcer still applies the egress denylist after the grant.
  */
@@ -105,7 +104,9 @@ export function isGrantableHost(host: string): boolean {
   const labels = host.split('.');
   if (labels.length < HOST_MIN_LABELS) return false;
   if (!labels.every((l) => HOST_LABEL.test(l))) return false;
-  if (!HOST_TLD.test(labels[labels.length - 1] ?? '')) return false;
+  // The last label must be a TLD of the IANA root zone: no IP literal in any spelling (`127`, `0x7f`
+  // are no TLD), and no short in-cluster name (`postgres.default`, `minio.magnet-system`, `foo.test`).
+  if (!IANA_TLDS.has(labels[labels.length - 1] ?? '')) return false;
   return !PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith('.' + suffix));
 }
 const SHA256_HEX = /^[0-9a-f]{64}$/;
