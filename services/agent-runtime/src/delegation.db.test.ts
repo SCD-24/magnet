@@ -191,6 +191,14 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
       expect(first.content).not.toContain('posted to a room');
       expect(first.content).toContain("This is @worker's result for the task you delegated.");
       expect(first.content).toContain(REPLY_TEXT);
+      expect(first.content).not.toContain('Platform note');
+      // Once the coordinator's wait has asked the child to wrap up (0301), its result says so.
+      await query('UPDATE runtime.task SET wrap_up_requested_at = now() WHERE id = $1', [
+        res.childTaskId,
+      ]);
+      const asked = await collect(input);
+      expect(asked.content).toMatch(/^Platform note: @worker was asked to wrap up/);
+      expect(asked.content).toContain(REPLY_TEXT);
       const rows = await query<Record<string, unknown>>(
         `SELECT kind, sender_agent_id, recipient_agent_id, thread_id, in_reply_to, sender_task_id, text
            FROM runtime.agent_message WHERE in_reply_to = $1`,

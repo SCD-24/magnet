@@ -7,7 +7,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
-import { progressOf } from './delegation-progress.js';
+import { plainName, progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
 import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
@@ -50,6 +50,33 @@ const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderTh
   WHERE m.id = $1 AND m.sender_agent_id = $2 AND m.recipient_agent_id = $3
     AND m.kind = 'delegation'`;
 
+// Whether the coordinator's wait asked this child to wrap up (0301); the task id scopes the read.
+const SELECT_WRAPPED_UP = `SELECT wrap_up_requested_at IS NOT NULL AS asked
+  FROM runtime.task WHERE id = $1`;
+
+/**
+ * True when the child was asked to wrap up. A failed or empty read is "not asked": the result is
+ * then worded as before, never failed.
+ */
+async function wrappedUp(pool: pg.Pool, input: CollectDelegationResultInput): Promise<boolean> {
+  try {
+    return await withUserContext(pool, input.userId, async (c) => {
+      const res = await c.query<{ asked: boolean }>(SELECT_WRAPPED_UP, [input.childTaskId]);
+      return res.rows[0]?.asked === true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** The platform's own line before a result from a child that was asked to wrap up; fixed text plus the handle. */
+function wrappedUpLine(handle: string): string {
+  return (
+    `Platform note: @${plainName(handle)} was asked to wrap up because the wait limit was near, ` +
+    'so what follows is a handover, not a finished task. Check what is done before you rely on it.'
+  );
+}
+
 /** The delegate as named to the coordinator: its handle, else its id. */
 async function handleOf(
   deps: DelegationResultDeps,
@@ -73,11 +100,15 @@ function failure(
   handle: string,
   outcome: 'failed' | 'timed_out',
   progress = '',
+  asked = false,
 ): CollectDelegationResultResult {
+  const cancelled = asked
+    ? 'it was asked to wrap up first, then the task was cancelled'
+    : 'the task was cancelled';
   const content =
     outcome === 'failed'
       ? `@${handle} could not complete the task (failed)`
-      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; the task was cancelled${progress}`;
+      : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; ${cancelled}${progress}`;
   return { content, isError: true };
 }
 
@@ -152,6 +183,30 @@ function writeArgsOf(
   };
 }
 
+/** The result of a completed child: its reply written once and returned framed, with the wrap-up line when asked. */
+async function completedResult(
+  deps: DelegationResultDeps,
+  input: CollectDelegationResultInput,
+  handle: string,
+): Promise<CollectDelegationResultResult> {
+  const reply = await loadReply(deps.pool, input);
+  const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
+  if (reply === undefined || delegation === undefined) return failure(handle, 'failed');
+  const lineage = lineageOf(input, delegation);
+  const written = await writeReturnMessage(deps.pool, {
+    args: writeArgsOf(deps, input, reply),
+    lineage,
+  });
+  const framedReply = frameAgentMessage({
+    ...{ senderAgentId: input.recipientAgentId, senderHandle: handle, hop: lineage.hop },
+    ...{ text: reply.text, messageId: written.messageId, kind: 'delegation_result' },
+  });
+  const content = (await wrappedUp(deps.pool, input))
+    ? `${wrappedUpLine(handle)}\n${framedReply}`
+    : framedReply;
+  return { content, isError: false, taint: reply.taint, ...originField(reply.origin) };
+}
+
 /**
  * Build the collectDelegationResult activity. A failed or timed-out child returns a fixed error
  * text (never the child's error). A completed child's last agent.reply must name the child task
@@ -159,7 +214,9 @@ function writeArgsOf(
  * delegation_result row (sender the delegate, recipient the coordinator, in the coordinator's
  * thread, in reply to the delegation; no caps and no wake) and returned framed as untrusted
  * data, carrying the reply's taint. A timed-out child's text adds one fixed-format sentence of
- * progress (tool call counts and the last tool and action, from tool.outcome rows only).
+ * progress (tool call counts and the last tool and action, from tool.outcome rows only). A child
+ * that was asked to wrap up (its task's wrap_up_requested_at) gets a fixed platform line before its
+ * framed result, or a changed cancel sentence when it timed out; the line never carries child text.
  * @param deps - pool, registry and id generator.
  */
 export function collectDelegationResult(
@@ -169,19 +226,9 @@ export function collectDelegationResult(
     const handle = await handleOf(deps, input);
     if (input.outcome === 'timed_out') {
       const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
-      return failure(handle, input.outcome, progress);
+      return failure(handle, input.outcome, progress, await wrappedUp(deps.pool, input));
     }
     if (input.outcome !== 'completed') return failure(handle, input.outcome);
-    const reply = await loadReply(deps.pool, input);
-    const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
-    if (reply === undefined || delegation === undefined) return failure(handle, 'failed');
-    const lineage = lineageOf(input, delegation);
-    const args = writeArgsOf(deps, input, reply);
-    const written = await writeReturnMessage(deps.pool, { args, lineage });
-    const content = frameAgentMessage({
-      ...{ senderAgentId: input.recipientAgentId, senderHandle: handle, hop: lineage.hop },
-      ...{ text: reply.text, messageId: written.messageId, kind: 'delegation_result' },
-    });
-    return { content, isError: false, taint: reply.taint, ...originField(reply.origin) };
+    return completedResult(deps, input, handle);
   };
 }
