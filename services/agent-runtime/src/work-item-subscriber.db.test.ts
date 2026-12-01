@@ -463,6 +463,25 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     );
 
     it(
+      'is reported as opted out, not as coalesced, when it also has an unfinished wake for the item',
+      async () => {
+        let tools = ['work_item'];
+        const first = await appendTransition();
+        const h = harness({ toolsOf: () => tools });
+        await h.sub.drain();
+        expect(await tasksOf(first)).toHaveLength(1);
+        tools = ['memory'];
+        const second = await appendTransition({ rev: 3 });
+        await h.sub.drain();
+        expect(await tasksOf(second)).toEqual([]);
+        const [note, ...rest] = await droppedOf(second);
+        expect(rest).toEqual([]);
+        expect(note).toMatchObject({ reason: 'recipient_opted_out', recipientAgentId: bob });
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
       'is woken when the registry reports no tools at all (not an opt-out)',
       async () => {
         const eventId = await appendTransition();
