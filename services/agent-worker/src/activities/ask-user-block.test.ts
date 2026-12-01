@@ -34,6 +34,11 @@ describe('ask_user prompt block (#958)', () => {
     expect(text).not.toContain(ASK_USER_NOTICE);
   });
 
+  it('asks a channel user a sentence that names the choices, the pick first', () => {
+    expect(ASK_USER_CHANNEL_NOTICE).toContain('Name the choices in that sentence, your pick first');
+    expect(ASK_USER_CHANNEL_NOTICE.length).toBeLessThan(500);
+  });
+
   it('tells a turn with no surface what to do when the ask is refused', () => {
     const text = volatileContext(base, { tools: ask });
     expect(text).toContain(ASK_USER_REFUSED_NOTICE);

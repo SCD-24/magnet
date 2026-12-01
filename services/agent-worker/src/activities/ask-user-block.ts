@@ -18,6 +18,7 @@ export const ASK_USER_CHANNEL_NOTICE = [
   'The user reads your replies in a channel, where a question card does not show.',
   'Do not call ask_user.',
   'If you cannot go on without an answer, ask it in your reply in one sentence and stop; their next message is the answer.',
+  'Name the choices in that sentence, your pick first ("Which environment should I deploy to: staging, my pick, or production?"), so they can answer in a few words.',
 ].join(' ');
 
 /** Told on a turn with no reply surface (agent message, wake, delegation, sub-agent): the ask may be refused. */
