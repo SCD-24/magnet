@@ -36,8 +36,13 @@ function Harness({ api, agents, onNewAgent }: HarnessProps) {
   );
 }
 
-async function openDialog(agents: Agent[], rooms: Room[], onNewAgent?: () => void) {
-  const api = { listRooms: async () => ({ rooms, nextPageToken: '' }) } as unknown as Api;
+async function openDialog(
+  agents: Agent[],
+  rooms: Room[],
+  onNewAgent?: () => void,
+  listRooms: Api['listRooms'] = async () => ({ rooms, nextPageToken: '' }),
+) {
+  const api = { listRooms } as unknown as Api;
   render(<Harness api={api} agents={agents} onNewAgent={onNewAgent} />);
   // The list loads once; wait for it so the preset sees the rooms.
   await screen.findByRole('button', { name: 'Open' });
@@ -66,5 +71,17 @@ describe('New room preset and one-agent hint', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
     expect(onNewAgent).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens empty while the rooms list is still loading', async () => {
+    await openDialog([ATLAS, BOLT], [], undefined, () => new Promise<never>(noop));
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('checkbox', { name: '@atlas' })).not.toBeChecked();
+  });
+
+  it('opens empty after the rooms list failed to load', async () => {
+    await openDialog([ATLAS, BOLT], [], undefined, () => Promise.reject(new Error('offline')));
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('checkbox', { name: '@atlas' })).not.toBeChecked();
   });
 });

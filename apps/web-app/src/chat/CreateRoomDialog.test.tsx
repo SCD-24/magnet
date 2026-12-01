@@ -156,3 +156,42 @@ describe('CreateRoomDialog one agent', () => {
     expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
   });
 });
+
+describe('CreateRoomDialog member limit', () => {
+  const many: Agent[] = Array.from({ length: 9 }, (_, i) => ({
+    id: 'M' + i,
+    handle: 'agent' + i,
+    status: 'active',
+    version: 1,
+  }));
+  const open = (agents: Agent[], agentIds: string[]) =>
+    render(
+      <CreateRoomDialog
+        api={{} as unknown as Api}
+        agents={agents}
+        preset={{ title: 'Team', agentIds }}
+        onUnauthorized={noop}
+        onClose={noop}
+        onCreated={noop}
+      />,
+    );
+
+  it('says why the rest are disabled once 8 are selected', () => {
+    open(
+      many,
+      many.slice(0, 8).map((agent) => agent.id),
+    );
+    expect(
+      screen.getByText('Choose 1 to 8 agents. 8 selected, the most a room holds.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '@agent8' })).toBeDisabled();
+  });
+
+  it('keeps the short line below 8 selected', () => {
+    open(
+      many,
+      many.slice(0, 7).map((agent) => agent.id),
+    );
+    expect(screen.getByText('Choose 1 to 8 agents. 7 selected.')).toBeInTheDocument();
+  });
+});

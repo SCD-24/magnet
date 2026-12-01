@@ -152,6 +152,12 @@ function OneAgentHint({ onNewAgent, onClose }: { onNewAgent?: () => void; onClos
   );
 }
 
+/** The line under Members: the range, the count, and why no more can be ticked at the limit. */
+function membersHelp(selected: number): string {
+  const head = 'Choose 1 to ' + MEMBERS_MAX + ' agents. ' + selected + ' selected';
+  return selected >= MEMBERS_MAX ? head + ', the most a room holds.' : head + '.';
+}
+
 function MembersField(props: {
   form: Form;
   agents: Agent[];
@@ -163,7 +169,7 @@ function MembersField(props: {
     <fieldset className="create-room-members">
       <legend className="new-agent-label">Members</legend>
       <p id={MEMBERS_HINT_ID} className="settings-help">
-        Choose 1 to {MEMBERS_MAX} agents. {form.selected.length} selected.
+        {membersHelp(form.selected.length)}
       </p>
       {agents.map((agent) => (
         <MemberOption key={agent.id} agent={agent} form={form} />
