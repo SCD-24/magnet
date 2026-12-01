@@ -244,6 +244,41 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(notes([...SELFHOST, '--set', 'keycloak.enabled=false'])).not.toContain(WARNING);
   });
 
+  // #919 (infosec-mag I1 on #1244): the hook sentence names the URL the hook really uses, or is left out.
+  const flat = (text: string): string => text.replace(/\s+/g, ' ');
+  const HOOK = 'The realm-security hook Job sends the master-realm admin password to';
+
+  it('NOTES.txt names the hook URL the Job really uses, following fullnameOverride and the relative path', () => {
+    expect(flat(notes(SELFHOST))).toContain(
+      `${HOOK} http://keycloak-http/auth over the pod network, and the ingress controller`,
+    );
+    expect(flat(notes([...SELFHOST, '--set', 'keycloak.fullnameOverride=sso']))).toContain(
+      `${HOOK} http://sso-http/auth over`,
+    );
+    expect(flat(notes([...SELFHOST, '--set', 'keycloak.http.relativePath=/kc']))).toContain(
+      `${HOOK} http://keycloak-http/kc over`,
+    );
+    expect(
+      flat(
+        notes([...SELFHOST, '--set', 'realmSecurity.keycloakUrl=http://kc.internal:8080/auth/']),
+      ),
+    ).toContain(`${HOOK} http://kc.internal:8080/auth over`);
+  });
+
+  it('NOTES.txt leaves the hook sentence out when no hook sends the password over http, and still warns', () => {
+    for (const extra of [
+      ['realmSecurity.enabled=false'],
+      ['realmSecurity.keycloakUrl=https://kc.example.internal/auth'],
+    ]) {
+      const out = flat(notes([...SELFHOST, '--set', extra[0]]));
+      expect(out).toContain(`${WARNING}`);
+      expect(out).not.toContain(HOOK);
+      expect(out).toContain(
+        '(keycloakTls.enabled=false). The ingress controller and the services reach Keycloak without TLS.',
+      );
+    }
+  });
+
   it('follows the release namespace and keycloak.fullnameOverride in the default https URL', () => {
     const res = spawnSync(
       'helm',
