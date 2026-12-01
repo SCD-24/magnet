@@ -26,6 +26,7 @@ import { NOT_A_MEMBER, planDirect, refuseInRoom } from './agent-message-recipien
 import type { HandleResolver, SendPlan } from './agent-message-recipients.js';
 import { LOCK_USER, SELECT_EXISTING, insertMessage, lineageOf } from './agent-message-write.js';
 import type { Scope, WriteArgs } from './agent-message-write.js';
+import { archivedOn } from './thread-archived.js';
 
 export type { MessageProposal } from './agent-message-guard.js';
 export { writeReturnMessage } from './agent-message-write.js';
@@ -36,6 +37,11 @@ const TOOL_DESCRIPTION =
   'and handles the message as a separate task. Its answer comes back to you as a new message ' +
   'in this conversation, not in this turn.';
 const RLS_VIOLATION = '42501';
+// A reply into an archived chat is refused, not moved to a thread of its own: the user retired
+// that conversation, a new thread would start work nobody asked for, and the delivery check
+// would otherwise drop the message without the sender ever learning of it (#1214).
+const REPLY_ARCHIVED =
+  'the conversation this message replies to was archived by the user; no message was sent';
 
 /** Dependencies of the sendAgentMessage activity. */
 export interface AgentMessageDeps {
@@ -119,6 +125,22 @@ async function loadScope(
   const p = parent.rows[0];
   if (p === undefined) return undefined;
   return { ...base, replyThreadId: inheritedThread(p, input.senderAgentId, recipientId) };
+}
+
+/**
+ * {@link loadScope}, and whether the thread a reply would join is archived (/archive, /rewind).
+ * Read in the same transaction as the lookup, as the task insert reads it (#1214).
+ */
+async function loadScopeChecked(
+  client: pg.PoolClient,
+  input: SendAgentMessageInput,
+  msg: AgentMessageToolInput,
+  recipientId: string,
+): Promise<{ scope: Scope | undefined; archived: boolean }> {
+  const scope = await loadScope(client, input, msg, recipientId);
+  const thread = scope?.replyThreadId;
+  if (thread === undefined) return { scope, archived: false };
+  return { scope, archived: await archivedOn(client, input.userId, thread) };
 }
 
 /** Record the dropped event of a send over a cap and return the refusal. */
@@ -253,10 +275,11 @@ async function sendPlanned(
   plan: SendPlan,
 ): Promise<SendAgentMessageResult> {
   const recipientId = plan.targets[0]?.id ?? '';
-  const scope = await withUserContext(deps.pool, input.userId, (c) =>
-    loadScope(c, input, msg, recipientId),
+  const { scope, archived } = await withUserContext(deps.pool, input.userId, (c) =>
+    loadScopeChecked(c, input, msg, recipientId),
   );
   if (scope === undefined) return rejected('unknown task or in_reply_to message');
+  if (archived) return rejected(REPLY_ARCHIVED);
   const maxHops = (deps.limits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
   const hopCap: Cap = { reason: 'hop_limit', limit: maxHops };
   if (nextHop(scope) > maxHops) {

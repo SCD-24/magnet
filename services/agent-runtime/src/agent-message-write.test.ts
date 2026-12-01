@@ -25,7 +25,7 @@ interface ParentRow {
 }
 
 /** Stateful fake pool emulating the tables the writer and the send activity touch. */
-function fakeDb(parent: Partial<ParentRow> = {}) {
+function fakeDb(parent: Partial<ParentRow> = {}, archived: string[] = []) {
   const messages: { params: unknown[] }[] = [];
   const events: { params: unknown[] }[] = [];
   const keys = new Map<string, string>();
@@ -40,6 +40,9 @@ function fakeDb(parent: Partial<ParentRow> = {}) {
         sender_thread_id: null,
       };
       return rows(params[0] === PARENT ? [{ ...row, ...parent }] : []);
+    }
+    if (sql.includes('FROM runtime.thread_state')) {
+      return rows(archived.includes(String(params[0])) ? [{ archived_at: new Date() }] : []);
     }
     if (sql.includes('INSERT INTO runtime.agent_message')) {
       const key = `${String(params[1])}|${String(params[2])}|${String(params[7])}`;
@@ -60,8 +63,8 @@ function fakeDb(parent: Partial<ParentRow> = {}) {
   return { pool, messages, events };
 }
 
-function setup(parent: Partial<ParentRow> = {}) {
-  const db = fakeDb(parent);
+function setup(parent: Partial<ParentRow> = {}, archived: string[] = []) {
+  const db = fakeDb(parent, archived);
   let n = 0;
   const send = createSendAgentMessage({
     pool: db.pool,
@@ -134,6 +137,23 @@ describe('sender thread and return threading', () => {
     await s.send(input({ in_reply_to: PARENT }));
     expect(s.messages[0]?.params[4]).toBe(ID0);
     expect(JSON.stringify(payloadOf(s))).not.toContain(THREAD);
+  });
+
+  it('refuses a reply whose thread was archived, and writes nothing (#1214)', async () => {
+    const s = setup({ sender_thread_id: SENDER_THREAD }, [SENDER_THREAD]);
+    const result = await s.send(input({ in_reply_to: PARENT }));
+    expect(result).toMatchObject({ status: 'rejected' });
+    expect(JSON.stringify(result)).toContain('archived');
+    expect(s.messages).toHaveLength(0);
+    expect(s.events).toHaveLength(0);
+  });
+
+  it('still sends a reply when only another thread is archived, and a send with no reply', async () => {
+    const other = setup({ sender_thread_id: SENDER_THREAD }, [THREAD, OTHER]);
+    expect(await other.send(input({ in_reply_to: PARENT }))).toMatchObject({ status: 'sent' });
+    const fresh = setup({}, [THREAD, SENDER_THREAD]);
+    expect(await fresh.send(input())).toMatchObject({ status: 'sent' });
+    expect(fresh.messages).toHaveLength(1);
   });
 
   it('the tool description no longer says no reply comes', () => {
