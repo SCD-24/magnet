@@ -163,6 +163,18 @@ networkPolicy:
       - policy-guard
     extraIngress: []
 
+# Computer driver (#860). vmDriver is rendered as VM_DRIVER on computer-runtime in every render (never left unset), so
+# the driver can be read from the manifest; set it here, not in services.computer-runtime.env (a different value there
+# fails the render). `firecracker` needs a privileged pod with /dev/kvm, the jailer and an image dir, which this chart
+# does not provide yet: a production Helm install supports computer tools only once it does. A release with
+# NODE_ENV=production refuses to render (a) computer tools (COMPUTER_VMS_AVAILABLE true/1 on agent-runtime or
+# platform-api) over the fake driver, (b) VM_DAEMON_URL_TEMPLATE on computer-runtime (a vm-daemon on the tcp
+# transport, not a Firecracker guest), (c) VM_DRIVER, VM_DAEMON_URL_TEMPLATE or COMPUTER_VMS_AVAILABLE in secretEnv
+# (the render cannot read them). allowNonVmTransport=true is the deliberate opt-out of (a) and (b) only.
+computer:
+  vmDriver: fake
+  allowNonVmTransport: false
+
 # Temporal client mTLS (#906). enabled=false (dev, kind, Compose) leaves every Temporal client plaintext. With
 # enabled=true each Temporal client (agent-runtime, agent-worker, task-scheduler, policy-guard) presents its own
 # service certificate (the same <svc>-tls Secret it uses for gRPC mTLS) to the frontend and verifies the frontend

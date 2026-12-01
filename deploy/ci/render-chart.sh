@@ -305,4 +305,92 @@ check_env "$out/web-origin-overrides.yaml" '' "WEB_ORIGIN=http://${override_host
   "OAUTH_REDIRECT_URI=${operator_redirect}" "WEB_APP_URL=${other_port_url}"
 echo "::endgroup::"
 
+# Computer driver guard (#860, templates/validate-computer-driver.yaml). Every shipped overlay writes VM_DRIVER on
+# computer-runtime. A production render (values-saas) must fail, with the guard's message, for each of G1-G5;
+# the opt-out renders (allowNonVmTransport) must pass for G1 and G2 and must not cover G3-G5.
+for label in values values-saas values-selfhost kind-values; do
+  node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parseAllDocuments } from 'yaml';
+const dep = parseAllDocuments(readFileSync(process.argv[1], 'utf8'))
+  .map((d) => d.toJS())
+  .find((d) => d?.kind === 'Deployment' && /(^|-)computer-runtime\$/.test(d.metadata.name));
+const drivers = (dep?.spec?.template?.spec?.containers?.[0]?.env ?? []).filter((e) => e.name === 'VM_DRIVER');
+if (drivers.length !== 1 || drivers[0].value !== 'fake') {
+  console.log('::error::computer-runtime needs exactly one VM_DRIVER=fake in ' + process.argv[1] + ', got ' + JSON.stringify(drivers));
+  process.exit(1);
+}
+" "$out/${label}.yaml"
+done
+saas_args=(-f "${chart}/values-saas.yaml" --set temporal.server.image.tag=ci "${digest_args[@]}")
+expect_computer_failure() { # <name> <message fragment> <helm args...>
+  local name=$1 fragment=$2
+  shift 2
+  echo "::group::render computer-guard-${name}-rejected"
+  local errf="$out/computer-guard-${name}.err"
+  if "$helm_bin" template magnet "$chart" --namespace magnet "${saas_args[@]}" "$@" >/dev/null 2>"$errf"; then
+    echo "::error::computer guard ${name}: the render succeeded; the chart must reject it"
+    exit 1
+  fi
+  if ! grep -qF -- "$fragment" "$errf"; then
+    echo "::error::computer guard ${name}: the render failed, but not on the guard (expected '${fragment}'): $(cat "$errf")"
+    exit 1
+  fi
+  echo "::endgroup::"
+}
+expect_computer_pass() { # <name> <helm args...>
+  local name=$1
+  shift
+  echo "::group::render computer-guard-${name}"
+  "$helm_bin" template magnet "$chart" --namespace magnet "${saas_args[@]}" "$@" >"$out/computer-guard-${name}.yaml"
+  echo "::endgroup::"
+}
+tools_on=(--set-string services.agent-runtime.env.COMPUTER_VMS_AVAILABLE=true)
+daemon_url=(--set-string services.computer-runtime.env.VM_DAEMON_URL_TEMPLATE=https://x:4231)
+expect_computer_failure g1 'computer.vmDriver is fake' "${tools_on[@]}"
+expect_computer_failure g1-platform-api 'computer.vmDriver is fake' \
+  --set-string services.platform-api.env.COMPUTER_VMS_AVAILABLE=1
+expect_computer_failure g2 'VM_DAEMON_URL_TEMPLATE is set' "${daemon_url[@]}"
+expect_computer_failure g3-driver 'VM_DRIVER in secretEnv' \
+  --set services.computer-runtime.secretEnv.VM_DRIVER.path=magnet/computer-runtime/vm --set services.computer-runtime.secretEnv.VM_DRIVER.key=k
+expect_computer_failure g3-template 'VM_DAEMON_URL_TEMPLATE in secretEnv' \
+  --set services.computer-runtime.secretEnv.VM_DAEMON_URL_TEMPLATE.path=magnet/computer-runtime/vm \
+  --set services.computer-runtime.secretEnv.VM_DAEMON_URL_TEMPLATE.key=k
+expect_computer_failure g3-tools 'COMPUTER_VMS_AVAILABLE in secretEnv' \
+  --set services.agent-runtime.secretEnv.COMPUTER_VMS_AVAILABLE.path=magnet/computer-runtime/vm \
+  --set services.agent-runtime.secretEnv.COMPUTER_VMS_AVAILABLE.key=k
+expect_computer_failure g4 'set the driver only through computer.vmDriver' \
+  --set-string services.computer-runtime.env.VM_DRIVER=firecracker --set computer.vmDriver=fake
+# The schema rejects it first; --skip-schema-validation shows the template guard holds on its own.
+expect_computer_failure g5-schema "must be one of 'fake', 'firecracker'" --set-string computer.vmDriver=cloud-hypervisor
+expect_computer_failure g5 'it must be fake or firecracker' --skip-schema-validation --set-string computer.vmDriver=cloud-hypervisor
+# G5 holds outside production too (values has no NODE_ENV=production).
+echo "::group::render computer-guard-g5-default-values-rejected"
+if "$helm_bin" template magnet "$chart" --namespace magnet --skip-schema-validation \
+  --set-string computer.vmDriver=cloud-hypervisor >/dev/null 2>"$out/computer-guard-g5-default.err"; then
+  echo "::error::computer guard g5: a non-production render with computer.vmDriver=cloud-hypervisor succeeded"
+  exit 1
+fi
+grep -qF 'it must be fake or firecracker' "$out/computer-guard-g5-default.err" || {
+  echo "::error::computer guard g5 (default values): not the guard: $(cat "$out/computer-guard-g5-default.err")"
+  exit 1
+}
+echo "::endgroup::"
+# The opt-out overrides G1 and G2 only.
+optout=(--set computer.allowNonVmTransport=true)
+expect_computer_pass g1-optout "${tools_on[@]}" "${optout[@]}"
+expect_computer_pass g2-optout "${daemon_url[@]}" "${optout[@]}"
+expect_computer_pass firecracker-daemon-url-optout --set computer.vmDriver=firecracker "${tools_on[@]}" "${daemon_url[@]}" \
+  --set computer.allowNonVmTransport=true
+expect_computer_pass firecracker-tools-on-no-optout --set computer.vmDriver=firecracker "${tools_on[@]}"
+expect_computer_failure g3-optout 'VM_DRIVER in secretEnv' "${optout[@]}" \
+  --set services.computer-runtime.secretEnv.VM_DRIVER.path=magnet/computer-runtime/vm --set services.computer-runtime.secretEnv.VM_DRIVER.key=k
+expect_computer_failure g4-optout 'set the driver only through computer.vmDriver' "${optout[@]}" \
+  --set-string services.computer-runtime.env.VM_DRIVER=firecracker
+expect_computer_failure g5-optout 'it must be fake or firecracker' --skip-schema-validation "${optout[@]}" --set-string computer.vmDriver=cloud-hypervisor
+# Outside production G1 and G2 stay quiet: the default values render with tools on and a daemon URL.
+echo "::group::render computer-guard-non-production"
+"$helm_bin" template magnet "$chart" --namespace magnet "${tools_on[@]}" "${daemon_url[@]}" >"$out/computer-guard-non-production.yaml"
+echo "::endgroup::"
+
 echo "Rendered and validated $((${#overlays[@]} + 5)) renders into ${out}"

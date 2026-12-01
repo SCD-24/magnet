@@ -83,6 +83,9 @@ networkPolicy:
       - 'event-ingestion'
       - 'policy-guard'
     extraIngress: []
+computer:
+  vmDriver: 'fake'
+  allowNonVmTransport: false
 temporalTls:
   enabled: false
   allowPlaintext: false

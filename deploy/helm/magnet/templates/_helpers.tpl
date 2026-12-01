@@ -186,6 +186,9 @@ Empty-string env values are not rendered; mTLS and secretFiles env are added whe
 optionalCaFile.env is set to its mountPath only while optionalCaFile.configMap is non-empty.
 Sets the Vault CA env (magnet.vaultCaEnv) to magnet.vaultCaMountPath while secrets.vaultCaConfigMap is set.
 Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
+Fails the render when a service with NODE_ENV=production in the release would run computer tools over a driver or
+transport without VM isolation (#860, validate-computer-driver.yaml). computer-runtime always gets VM_DRIVER from
+computer.vmDriver.
 Fails the render when a service with NODE_ENV=production gets an OIDC_ISSUER, OIDC_DISCOVERY_URL or
 OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECURE_HTTP to "1".
 */}}
@@ -205,7 +208,7 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
   value: {{ int $svc.ports.proxy | quote }}
 {{- end }}
 {{- range $key, $value := $env }}
-{{- if ne (toString $value) "" }}
+{{- if and (ne (toString $value) "") (not (and (eq $name "computer-runtime") (eq $key "VM_DRIVER"))) }}
 {{- $rendered := include "magnet.envValue" (dict "root" $root "key" $key "value" $value) }}
 {{- if and (has $key (list "OIDC_ISSUER" "OIDC_DISCOVERY_URL" "OIDC_JWKS_URL")) (eq (toString (default "" $env.NODE_ENV)) "production") (ne (toString (default "" $env.OIDC_ALLOW_INSECURE_HTTP)) "1") (not (hasPrefix "https://" (lower $rendered))) }}
 {{- fail (printf "%s of service %s renders as %q: with NODE_ENV=production OIDC discovery and keys must be fetched over https (#905). Set keycloak.externalUrl to an https URL, or enable the ingress with a host and ingress.tls.enabled=true. To accept plaintext deliberately set services.%s.env.OIDC_ALLOW_INSECURE_HTTP=\"1\"." $key $name $rendered $name) }}
@@ -222,6 +225,11 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 {{- end }}
 {{- if or (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (hasKey (default dict $svc.secretEnv) "MAGNET_INSECURE_DEV_AUTH") }}
 {{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service %s): inter-service caller auth is mTLS" $name) }}
+{{- end }}
+{{- /* The driver is always written, from computer.vmDriver, so it can be read off the manifest (#860); an env VM_DRIVER is only checked against it (validate-computer-driver.yaml). */ -}}
+{{- if eq $name "computer-runtime" }}
+- name: VM_DRIVER
+  value: {{ toString (default "fake" (default dict $root.Values.computer).vmDriver) | quote }}
 {{- end }}
 {{- if $svc.mtls }}
 {{- range $suffix, $file := dict "TLS_CERT" "tls.crt" "TLS_KEY" "tls.key" "TLS_BUNDLE" "bundle.pem" }}

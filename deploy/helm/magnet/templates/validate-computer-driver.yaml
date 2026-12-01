@@ -1,0 +1,57 @@
+{{- /*
+Renders nothing; refuses a release that would run agent computer tools without VM isolation (#860).
+computer-runtime picks its driver from VM_DRIVER (fake is its default) and reaches desktops either in memory (fake)
+or, with VM_DAEMON_URL_TEMPLATE, over TCP to a vm-daemon that is not a Firecracker guest (the tcp transport: no egress
+relay, no per-agent egress identity, a weaker unattended fence). A render guard covers Helm only: vm-daemon also
+refuses unattended exec, exec_root, install and start_program on the tcp transport.
+"Production" is the chart's own marker, as in validate-vault-addr.yaml: an enabled service has NODE_ENV=production.
+G4 and G5 hold in every render; G1-G3 only in a production render. computer.allowNonVmTransport=true overrides G1 and G2.
+ G1 the driver is fake and computer tools are on (COMPUTER_VMS_AVAILABLE true or 1 on agent-runtime or platform-api)
+ G2 VM_DAEMON_URL_TEMPLATE is set on computer-runtime
+ G3 VM_DRIVER, VM_DAEMON_URL_TEMPLATE or COMPUTER_VMS_AVAILABLE comes from secretEnv (its value cannot be checked)
+ G4 services.computer-runtime.env.VM_DRIVER differs from computer.vmDriver (one source of truth)
+ G5 computer.vmDriver is neither fake nor firecracker
+*/ -}}
+{{- $computer := default dict .Values.computer }}
+{{- $driver := lower (trim (toString (default "fake" $computer.vmDriver))) }}
+{{- if not (has $driver (list "fake" "firecracker")) }}
+{{- fail (printf "computer.vmDriver is %q: it must be fake or firecracker (#860)." (toString $computer.vmDriver)) }}
+{{- end }}
+{{- /* G4 holds in every render: the chart writes VM_DRIVER from computer.vmDriver, so a different env value would be dropped silently. */ -}}
+{{- $runtimeEnv := default dict (get (default dict (get .Values.services "computer-runtime")) "env") }}
+{{- $envDriver := trim (toString (default "" (get $runtimeEnv "VM_DRIVER"))) }}
+{{- if and $envDriver (ne $envDriver $driver) }}
+{{- fail (printf "services.computer-runtime.env.VM_DRIVER is %q but computer.vmDriver is %q: set the driver only through computer.vmDriver (#860)." $envDriver $driver) }}
+{{- end }}
+{{- $production := false }}
+{{- range $name, $svc := .Values.services }}
+{{- if and $svc.enabled (eq (toString (default "" (get (default dict $svc.env) "NODE_ENV"))) "production") }}
+{{- $production = true }}
+{{- end }}
+{{- end }}
+{{- if $production }}
+{{- $optOut := eq (toString (default false $computer.allowNonVmTransport)) "true" }}
+{{- $toolsOn := false }}
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $env := default dict $svc.env }}
+{{- range $key := list "VM_DRIVER" "VM_DAEMON_URL_TEMPLATE" "COMPUTER_VMS_AVAILABLE" }}
+{{- if hasKey (default dict $svc.secretEnv) $key }}
+{{- fail (printf "service %s sets %s in secretEnv: its value cannot be checked at render time, so the release cannot be shown to keep computer tools on a Firecracker VM (#860). Set computer.vmDriver and the env value in values instead." $name $key) }}
+{{- end }}
+{{- end }}
+{{- if and (has $name (list "agent-runtime" "platform-api")) (has (lower (trim (toString (default "" (get $env "COMPUTER_VMS_AVAILABLE"))))) (list "true" "1")) }}
+{{- $toolsOn = true }}
+{{- end }}
+{{- if eq $name "computer-runtime" }}
+{{- $template := trim (toString (default "" (get $env "VM_DAEMON_URL_TEMPLATE"))) }}
+{{- if and $template (not $optOut) }}
+{{- fail (printf "services.computer-runtime.env.VM_DAEMON_URL_TEMPLATE is set with NODE_ENV=production in the release: computer-runtime would reach a vm-daemon over TCP, which is not a Firecracker guest and has no egress identity or relay (#860). A production Helm install supports computer tools only once the chart can run Firecracker. To accept this deliberately set computer.allowNonVmTransport=true.") }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and $toolsOn (eq $driver "fake") (not $optOut) }}
+{{- fail (printf "COMPUTER_VMS_AVAILABLE is on for agent-runtime or platform-api with NODE_ENV=production in the release, but computer.vmDriver is fake: agents would get computer tools without VM isolation (#860). A production Helm install supports computer tools only once the chart can run Firecracker (computer.vmDriver=firecracker). To accept this deliberately set computer.allowNonVmTransport=true.") }}
+{{- end }}
+{{- end }}

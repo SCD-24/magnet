@@ -602,6 +602,27 @@ secrets:
   vaultCaKey: ca.crt
 ```
 
+## Computer driver guard (#860)
+
+`computer.vmDriver` (`fake` or `firecracker`, default `fake`) is written as `VM_DRIVER` on computer-runtime in every
+render, so the driver can be read from the manifest. Set it there, not in `services.computer-runtime.env.VM_DRIVER`.
+`firecracker` needs a privileged pod with `/dev/kvm`, the jailer and an image directory, which this chart does not
+provide yet: a production Helm install supports computer tools only once it does.
+
+In a production render (any enabled service has `NODE_ENV=production`) the render fails when:
+
+- **G1** the driver is `fake` and computer tools are on (`COMPUTER_VMS_AVAILABLE` is `true` or `1` on agent-runtime or
+  platform-api);
+- **G2** `VM_DAEMON_URL_TEMPLATE` is set on computer-runtime (a vm-daemon on the tcp transport, which is not a
+  Firecracker guest);
+- **G3** `VM_DRIVER`, `VM_DAEMON_URL_TEMPLATE` or `COMPUTER_VMS_AVAILABLE` comes from `secretEnv` (the render cannot read it).
+
+In every render it fails when **G4** `services.computer-runtime.env.VM_DRIVER` differs from `computer.vmDriver`, or
+**G5** `computer.vmDriver` is neither `fake` nor `firecracker` (the schema rejects it too).
+
+`computer.allowNonVmTransport=true` is the deliberate opt-out of G1 and G2 only. The guard covers Helm only; vm-daemon
+itself also refuses unattended `exec`, `exec_root`, `install` and `start_program` on its tcp transport.
+
 ## Per-service Vault tokens (#819)
 
 Three services call Vault directly with a token: model-gateway, oauth-broker and egress-proxy. Each reads
