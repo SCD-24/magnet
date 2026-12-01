@@ -302,6 +302,11 @@ export interface ComposerTray {
   onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
 
+/** A disabled composer still says why it takes no files; one with no target stays silent. */
+function refusedDrops(disabled: boolean, drop: DropZone): DropZone['handlers'] | undefined {
+  return disabled ? drop.handlers : undefined;
+}
+
 /**
  * Wires a composer's tray to the shared-files client and to paste and drop.
  * @param target - the thread and the unauthorized handler; omit for a composer without files.
@@ -315,10 +320,11 @@ export function useComposerTray(
 ): ComposerTray {
   const access = useSharedImageAccess();
   const tray = useAttachments(access?.api, target);
-  const refusal = { active: block.command !== undefined, refuse: block.refuse };
+  const refusal = { active: block.command !== undefined || disabled, refuse: block.refuse };
   const drop = useDropZone(tray.add, refusal);
   const enabled = access !== undefined && target !== undefined && !disabled;
-  if (!enabled) return { enabled, tray, block, dragging: false };
+  if (!enabled)
+    return { enabled, tray, block, dragging: false, dropHandlers: refusedDrops(disabled, drop) };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;

@@ -197,8 +197,9 @@ function useSend({ value, props, clear, tray, io }: SendArgs) {
 
 function useBox(props: ComposerProps) {
   const { draft, focusOnMount, mentionHandles, attachments, disabled, commands } = props;
+  const { disabledReason } = props;
   const [value, setValue] = useState('');
-  const block = useFilesBlock(commands?.leaving);
+  const block = useFilesBlock(commands?.leaving, disabled === true, disabledReason);
   const files = useComposerTray(attachments, disabled === true, block);
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
