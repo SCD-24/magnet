@@ -6,14 +6,17 @@ Strict mode refuses an unencrypted Temporal payload on decode, so:
  (b) with strict on for any service, an enabled policy-guard needs the key too: without it policy-guard sends its
      approval signal as json/plain, strict workers refuse it at decode, and approvals never resolve. Nothing alerts
      on that, so the render stops it.
+The flag value is trimmed like the service does (' true' turns strict on in the pod). A secretEnv key marked
+optional: true does not count as present: a missing Vault entry leaves the variable unset (externalsecrets.yaml).
 */ -}}
 {{- $strictOn := dict }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
 {{- $env := default dict $svc.env }}
-{{- if has (lower (toString (default "" (get $env "TEMPORAL_PAYLOAD_STRICT")))) (list "true" "1") }}
+{{- if has (lower (trim (toString (default "" (get $env "TEMPORAL_PAYLOAD_STRICT"))))) (list "true" "1") }}
 {{- $_ := set $strictOn $name true }}
-{{- $hasKey := or (hasKey (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") (ne (toString (default "" (get $env "TEMPORAL_PAYLOAD_KEY"))) "") }}
+{{- $keyRef := default dict (get (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") }}
+{{- $hasKey := or (and (hasKey (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") (not $keyRef.optional)) (ne (toString (default "" (get $env "TEMPORAL_PAYLOAD_KEY"))) "") }}
 {{- if not $hasKey }}
 {{- fail (printf "service %s sets TEMPORAL_PAYLOAD_STRICT to true but has no TEMPORAL_PAYLOAD_KEY: the pod would refuse to start (#946). Add services.%s.secretEnv.TEMPORAL_PAYLOAD_KEY (Vault path magnet/temporal/payload-codec, key key) or set TEMPORAL_PAYLOAD_STRICT to 'false'." $name $name) }}
 {{- end }}
@@ -24,7 +27,8 @@ Strict mode refuses an unencrypted Temporal payload on decode, so:
 {{- $guard := default dict (get .Values.services "policy-guard") }}
 {{- if $guard.enabled }}
 {{- $guardEnv := default dict $guard.env }}
-{{- $guardHasKey := or (hasKey (default dict $guard.secretEnv) "TEMPORAL_PAYLOAD_KEY") (ne (toString (default "" (get $guardEnv "TEMPORAL_PAYLOAD_KEY"))) "") }}
+{{- $guardKeyRef := default dict (get (default dict $guard.secretEnv) "TEMPORAL_PAYLOAD_KEY") }}
+{{- $guardHasKey := or (and (hasKey (default dict $guard.secretEnv) "TEMPORAL_PAYLOAD_KEY") (not $guardKeyRef.optional)) (ne (toString (default "" (get $guardEnv "TEMPORAL_PAYLOAD_KEY"))) "") }}
 {{- if not $guardHasKey }}
 {{- fail (printf "TEMPORAL_PAYLOAD_STRICT is true on %s but policy-guard has no TEMPORAL_PAYLOAD_KEY: it would send approval signals as plaintext, the strict workers would refuse them, and approvals would never resolve (#946). Add services.policy-guard.secretEnv.TEMPORAL_PAYLOAD_KEY or turn strict off." (join ", " (keys $strictOn | sortAlpha))) }}
 {{- end }}

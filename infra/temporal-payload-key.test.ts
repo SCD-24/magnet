@@ -208,4 +208,58 @@ describe('TEMPORAL_PAYLOAD_STRICT in the chart (#946 step 4 guards)', () => {
       expect(res.status, res.stderr).toBe(0);
     },
   );
+
+  it.skipIf(!helmAvailable && !helmRequired).each([' true', 'true ', ' TRUE\t', ' 1'])(
+    'trims the flag like the service does: %j on a service without a key is refused',
+    (flag) => {
+      const res = render(
+        '--set-string',
+        'services.agent-worker.env.TEMPORAL_PAYLOAD_STRICT=' + flag,
+        '--set',
+        'services.agent-worker.secretEnv.TEMPORAL_PAYLOAD_KEY=null',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('service agent-worker sets TEMPORAL_PAYLOAD_STRICT to true');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired)(
+    "a padded ' true' still triggers the policy-guard key check",
+    () => {
+      const res = render(
+        '--set-string',
+        'services.agent-runtime.env.TEMPORAL_PAYLOAD_STRICT= true',
+        '--set',
+        'services.policy-guard.secretEnv.TEMPORAL_PAYLOAD_KEY=null',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('policy-guard has no TEMPORAL_PAYLOAD_KEY');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired).each(SERVICES)(
+    'a TEMPORAL_PAYLOAD_KEY marked optional on %s does not count as present',
+    (svc) => {
+      const res = render(
+        ...strictOn(svc),
+        '--set',
+        'services.' + svc + '.secretEnv.TEMPORAL_PAYLOAD_KEY.optional=true',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('service ' + svc + ' sets TEMPORAL_PAYLOAD_STRICT to true');
+    },
+  );
+
+  it.skipIf(!helmAvailable && !helmRequired)(
+    'an optional policy-guard key does not satisfy the policy-guard check',
+    () => {
+      const res = render(
+        ...strictOn('agent-runtime'),
+        '--set',
+        'services.policy-guard.secretEnv.TEMPORAL_PAYLOAD_KEY.optional=true',
+      );
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('policy-guard has no TEMPORAL_PAYLOAD_KEY');
+    },
+  );
 });
