@@ -255,8 +255,20 @@ impl DesktopManager {
             )));
         }
         let mut action = action_of(kind, args)?;
-        if let (true, Action::Exec { req, .. }) = (unattended, &mut action) {
-            req.unattended = true;
+        if unattended {
+            match &mut action {
+                Action::Exec { req, .. } => req.unattended = true,
+                // The Guard never lets an unattended task use these, and no grant can cover
+                // them: a Guard regression must not hand a routine root (#860).
+                Action::ExecRoot { .. } | Action::Install(_) => {
+                    tracing::warn!(
+                        kind,
+                        "unattended_refused: root input refused for an unattended task"
+                    );
+                    return Err(DesktopError::UnattendedRefused);
+                }
+                _ => {}
+            }
         }
         self.check_display_and_control(&id, display, kind)?;
         self.run_action((&id, display), action).await

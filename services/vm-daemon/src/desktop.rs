@@ -68,6 +68,8 @@ mod session_tests;
 #[cfg(test)]
 mod set_value_tests;
 #[cfg(test)]
+mod unattended_tests;
+#[cfg(test)]
 mod wait_tests;
 
 pub use capture::{

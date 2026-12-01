@@ -38,6 +38,8 @@ pub(crate) fn status_of(e: &DesktopError) -> Status {
         Status::failed_precondition("display_mismatch")
     } else if matches!(e, DesktopError::InstallRunning) {
         Status::failed_precondition("install_already_running")
+    } else if matches!(e, DesktopError::UnattendedRefused) {
+        Status::failed_precondition("unattended_refused")
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")
@@ -86,5 +88,17 @@ pub(crate) fn vm_kind(kind: i32) -> Result<VmKind, Status> {
         Ok(PbKind::Shared) => Ok(VmKind::Shared),
         Ok(PbKind::Isolated) => Ok(VmKind::Isolated),
         _ => Err(Status::invalid_argument("kind is required")),
+    }
+}
+
+#[cfg(test)]
+mod unattended_status_tests {
+    use super::*;
+
+    #[test]
+    fn an_unattended_refusal_is_failed_precondition_with_its_reason() {
+        let status = status_of(&DesktopError::UnattendedRefused);
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(status.message(), "unattended_refused");
     }
 }

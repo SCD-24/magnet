@@ -4,7 +4,8 @@
 use super::exec::EXEC_UNIT_GRACE_S;
 use super::input::{bad_input, slice_name, user_name};
 use super::programs_unit::{
-    pid_namespace_prefix_in, INIT_INTERPRETER, NAMESPACE_INIT, WRAPPER_CAPABILITIES,
+    pid_namespace_prefix_in, FENCED_SYSCALL_ERRNO, FENCED_SYSCALL_FILTER, INIT_INTERPRETER,
+    NAMESPACE_INIT, WRAPPER_CAPABILITIES,
 };
 use super::session::DesktopManager;
 use crate::error::DesktopError;
@@ -28,10 +29,6 @@ const SAFE_REMOVED_PROPS: [&str; 8] = [
     "SocketBindDeny=",
     "Environment=HTTP_PROXY=",
 ];
-/// `@debug` holds `ptrace` but not `process_vm_readv`/`process_vm_writev` (those are in `@ipc`, systemd
-/// 257), so an unattended `exec` names them too.
-const UNATTENDED_SYSCALL_FILTER: &str =
-    "SystemCallFilter=~@debug process_vm_readv process_vm_writev";
 /// `RestrictAddressFamilies` of an unattended unit on the vsock transport: IP only, no local
 /// socket, the same as a program without a display.
 const UNATTENDED_FAMILIES: &str = "RestrictAddressFamilies=AF_INET AF_INET6";
@@ -205,10 +202,8 @@ impl DesktopManager {
         }
         props.push(format!("InaccessiblePaths={run_dir}"));
         props.extend([
-            UNATTENDED_SYSCALL_FILTER.into(),
-            // A filtered call fails with EPERM; without this the default kills the process with
-            // SIGSYS, so a tool that probes `ptrace` (a debugger, `strace`) would die, not fail.
-            "SystemCallErrorNumber=EPERM".into(),
+            FENCED_SYSCALL_FILTER.into(),
+            FENCED_SYSCALL_ERRNO.into(),
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);

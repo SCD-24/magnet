@@ -48,6 +48,14 @@ const LOG_READ_LIMITS: Limits = Limits {
     max_stdout: LOG_READ_MAX_BYTES,
     max_stderr: LOG_READ_STDERR_MAX_BYTES,
 };
+/// The syscall filter of a unit that has no way to the desktop's X server and must not reach the
+/// desktop's processes (an unattended `exec`, a job). `@debug` holds `ptrace` but not
+/// `process_vm_readv`/`process_vm_writev` (those are in `@ipc`, systemd 257), so they are named.
+pub(super) const FENCED_SYSCALL_FILTER: &str =
+    "SystemCallFilter=~@debug process_vm_readv process_vm_writev";
+/// A filtered call fails with EPERM; the default would kill the process with SIGSYS, so a tool
+/// that probes `ptrace` (a debugger, `strace`) would die, not fail.
+pub(super) const FENCED_SYSCALL_ERRNO: &str = "SystemCallErrorNumber=EPERM";
 /// What [`DesktopManager::program_props`] takes out of the `exec` sandbox to set itself.
 pub(super) const REPLACED_PROPS: [&str; 6] = [
     "MemoryMax=",

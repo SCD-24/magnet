@@ -19,8 +19,9 @@ use token_verify::input::{
 use super::input::{bad_input, slice_name, user_name, InputOutput};
 use super::programs::{json_output, random_hex, units_to_clear};
 use super::programs_unit::{
-    pid_namespace_prefix, program_unit_name, runner_argv, unit_prefix, Screen, INIT_INTERPRETER,
-    LOG_DIR, LOG_SEGMENT_BYTES, NAMESPACE_INIT, REPLACED_PROPS, WRAPPER_CAPABILITIES,
+    pid_namespace_prefix, program_unit_name, runner_argv, unit_prefix, Screen,
+    FENCED_SYSCALL_ERRNO, FENCED_SYSCALL_FILTER, INIT_INTERPRETER, LOG_DIR, LOG_SEGMENT_BYTES,
+    NAMESPACE_INIT, REPLACED_PROPS, WRAPPER_CAPABILITIES,
 };
 use super::session::DesktopManager;
 use crate::error::DesktopError;
@@ -185,7 +186,11 @@ impl DesktopManager {
         props.retain(|p| !REPLACED_PROPS.iter().any(|r| p.starts_with(r)));
         props.extend(self.display_access(user, Screen::None));
         props.extend([
-            "SystemCallFilter=~@debug".into(),
+            // The filter of an unattended `exec` (#860): a job has no display, so nothing needs
+            // `ptrace` or cross-process memory access, and the job's own PID namespace is not
+            // the only thing between it and the desktop's processes (same uid).
+            FENCED_SYSCALL_FILTER.into(),
+            FENCED_SYSCALL_ERRNO.into(),
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);
