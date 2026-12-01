@@ -248,6 +248,7 @@ describe('toolLabel', () => {
     ['web_search@1:search', 'search', 'Web search'],
     ['resolve_link@1:resolve', 'resolve', 'Link lookup'],
     ['http.get', 'fetch', 'Web page fetch'],
+    ['ask_user@1:ask', 'ask', 'Question'],
     ['magnet.send_agent_message', 'send_agent_message', 'send agent message tool'],
   ])('labels %s %s as %s', (toolRef, action, label) => {
     expect(toolLabel(toolRef, action)).toBe(label);

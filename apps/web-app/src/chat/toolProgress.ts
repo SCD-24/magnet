@@ -32,6 +32,7 @@ const LABELS: Record<string, Record<string, string>> = {
   resolve_link: { '': 'Link lookup' },
   files: { write: 'File edit', edit: 'File edit', create: 'File edit', '': 'File read' },
   http: { '': 'Web page fetch' },
+  ask_user: { '': 'Question' },
 };
 
 /** Kinds a tool.started target may carry (the contract's ToolTarget kinds). */
