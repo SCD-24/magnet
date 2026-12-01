@@ -37,9 +37,10 @@ export const CustomSetupKey = z.string().regex(/^custom-[0-7][0-9a-hjkmnp-tv-z]{
 /**
  * First-party tools an agent gets only from a setup or a hand-made grant: never a new-agent
  * default, never listed as 'Not available', and behind the NATIVE_DEVELOPMENT flag for new grants.
- * work_item is not here: it is a new-agent default (ADR 0003, WP6).
+ * work_item is not here: it is a new-agent default (ADR 0003, WP6). ask_user is not here either:
+ * it is opt-in (a user switches it on per agent or for new agents) but not behind the flag (#958).
  */
-export const SETUP_ONLY_TOOL_IDS = ['plan', 'ask_user'] as const;
+export const SETUP_ONLY_TOOL_IDS = ['plan'] as const;
 
 /**
  * Whether a tool id is a setup-only first-party tool.

@@ -17,6 +17,11 @@ describe('environment tool lines', () => {
     ]);
   });
 
+  it('never lists the opt-in ask_user tool as not available, held or not (#958)', () => {
+    expect(missingLines([]).join('\n')).not.toContain('ask_user');
+    expect(missingLines([tool('ask_user', 'ask')]).join('\n')).not.toContain('ask_user');
+  });
+
   it('tells an agent without the memory tool that memory is not available', () => {
     for (const tools of [[], [tool('files', 'read')], [tool('plan', 'show')]]) {
       expect(missingLines(tools).join('\n')).toMatch(/\bmemory\b/);

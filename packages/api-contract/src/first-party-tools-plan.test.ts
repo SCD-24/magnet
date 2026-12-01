@@ -159,7 +159,7 @@ describe('plan tool seed', () => {
   });
 
   it('names only first-party tools no default grants as setup-only', () => {
-    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan', 'ask_user']);
+    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan']);
     const defaults = DEFAULT_AGENT_TOOLS.map((t) => t.tool_id);
     for (const id of SETUP_ONLY_TOOL_IDS) {
       expect(FIRST_PARTY_TOOL_IDS).toContain(id);

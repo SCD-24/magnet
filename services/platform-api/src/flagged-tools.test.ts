@@ -22,6 +22,7 @@ const FILES = ulid();
 const FILES_GRANT = { tool_id: FILES, version: 1, actions: ['read'] };
 const PLAN_GRANT = { tool_id: 'plan', version: 1, actions: ['update'] };
 const WORK_ITEM_GRANT = { tool_id: 'work_item', version: 1, actions: ['show', 'list'] };
+const ASK_USER_GRANT = { tool_id: 'ask_user', version: 1, actions: ['ask'] };
 const START_VERSION = 3;
 
 interface Grant {
@@ -142,6 +143,13 @@ describe('while NATIVE_DEVELOPMENT is off', () => {
     const res = await putTools(baseUrl(), [FILES_GRANT, WORK_ITEM_GRANT]);
     expect(res.status).toBe(200);
     expect(setAgentTools).toHaveBeenCalledOnce();
+  });
+
+  it('PUT /v1/agents/:id/tools adding ask_user saves it: ask_user is opt-in, not flagged (#958)', async () => {
+    const res = await putTools(baseUrl(), [FILES_GRANT, ASK_USER_GRANT]);
+    expect(res.status).toBe(200);
+    expect(setAgentTools).toHaveBeenCalledOnce();
+    expect(getDefinition).not.toHaveBeenCalled();
   });
 
   it('PUT /v1/agents/:id/tools adding plan answers 422 tool_not_available and writes nothing', async () => {

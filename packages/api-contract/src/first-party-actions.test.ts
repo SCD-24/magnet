@@ -9,7 +9,7 @@ import {
 const NOT_IN_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   computer: ['run_job'],
 };
-/** First-party tools that no default agent holds (setup-only). */
+/** First-party tools that no default agent holds (setup-only or opt-in). */
 const SETUP_ONLY = ['plan', 'ask_user'];
 
 /**

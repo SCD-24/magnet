@@ -234,6 +234,16 @@ describe('effective tool grants', () => {
     expect(grants).toEqual(DEFAULT_AGENT_TOOLS);
   });
 
+  it('adds ask_user for a user who switched it on, with its seed action, and not otherwise (#958)', () => {
+    const on = effectiveToolGrants(new Map([['ask_user', true]]));
+    expect(on.find((t) => t.tool_id === 'ask_user')).toEqual({
+      tool_id: 'ask_user',
+      version: 1,
+      actions: ['ask'],
+    });
+    expect(effectiveToolGrants(new Map([['ask_user', false]]))).toEqual(DEFAULT_AGENT_TOOLS);
+  });
+
   it('rejects when the preferences cannot be read, never silently using defaults', async () => {
     const pool = { connect: () => Promise.reject(new Error('down')) } as unknown as pg.Pool;
     await expect(userToolGrants(pool, USER)).rejects.toThrow('down');

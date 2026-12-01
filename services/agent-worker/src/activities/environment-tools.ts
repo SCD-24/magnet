@@ -10,6 +10,11 @@ export const COMPUTER_TOOL = 'computer';
 export const INSTALL_ACTION = 'install_packages';
 /** Tool id of the built-in agent tools (send_agent_message, delegate_task), named by model name. */
 export const BUILTIN_TOOL = 'magnet';
+/**
+ * Opt-in tools (#958): a user switches them on, so an agent without one is not told it is missing.
+ * That keeps the environment block of every other agent unchanged.
+ */
+const OPT_IN_TOOLS: readonly string[] = ['ask_user'];
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -58,14 +63,18 @@ export function toolLines(tools: readonly AgentTool[]): string[] {
 }
 
 /**
- * Which first-party tools are not offered, with the computer said plainly. Setup-only tools are
- * never listed as missing.
+ * Which first-party tools are not offered, with the computer said plainly. Setup-only and opt-in
+ * tools are never listed as missing.
  * @param tools - the tools offered this turn.
  * @returns the computer line and the not-available line; either may be empty.
  */
 export function missingLines(tools: readonly AgentTool[]): string[] {
   const missing = FIRST_PARTY_TOOL_IDS.filter(
-    (id) => id !== COMPUTER_TOOL && !isSetupOnlyTool(id) && !granted(tools, id),
+    (id) =>
+      id !== COMPUTER_TOOL &&
+      !isSetupOnlyTool(id) &&
+      !OPT_IN_TOOLS.includes(id) &&
+      !granted(tools, id),
   );
   return [
     granted(tools, COMPUTER_TOOL) ? '' : 'You have no computer.',
