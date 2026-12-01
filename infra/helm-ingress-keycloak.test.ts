@@ -19,7 +19,14 @@ const helmAvailable =
 // CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
-const SAAS = ['-f', join(chart, 'values-saas.yaml'), '--set', 'global.requireDigest=false'];
+const SAAS = [
+  '-f',
+  join(chart, 'values-saas.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
+  '--set',
+  'global.requireDigest=false',
+];
 const EXPOSE = ['--set', 'ingress.keycloak.exposeAdmin=true'];
 // Production services need an https OIDC issuer (#905) when the in-cluster Keycloak is off.
 const EXTERNAL_KC = [

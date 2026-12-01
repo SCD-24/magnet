@@ -38,10 +38,11 @@ for (const name of Object.keys(values.services)) console.log(name);
 digest_args+=(--set "migrations.image.digest=${dummy}")
 
 # <label>|<extra helm args>
+# The overlays carry the placeholder Temporal server tag 0.0.0-dev, which the render refuses (#1025): CI sets one.
 overlays=(
   'values|'
-  'values-saas|-f ${chart}/values-saas.yaml'
-  'values-selfhost|-f ${chart}/values-selfhost.yaml --set keycloak.externalUrl=https://sso.example.com/auth'
+  'values-saas|-f ${chart}/values-saas.yaml --set temporal.server.image.tag=ci'
+  'values-selfhost|-f ${chart}/values-selfhost.yaml --set temporal.server.image.tag=ci --set keycloak.externalUrl=https://sso.example.com/auth'
   'kind-values|-f ${chart}/ci/kind-values.yaml'
 )
 
@@ -151,7 +152,7 @@ if [ "${#max_name}" -ne 53 ]; then
   exit 1
 fi
 
-for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values-selfhost.yaml --set keycloak.externalUrl=https://sso.example.com/auth"; do
+for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values-selfhost.yaml --set temporal.server.image.tag=ci --set keycloak.externalUrl=https://sso.example.com/auth"; do
   label=${variant%%|*}
   extra=${variant#*|}
   file="$out/${label}.yaml"

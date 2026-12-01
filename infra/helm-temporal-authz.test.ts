@@ -18,8 +18,20 @@ const helmAvailable =
   existsSync(join(chart, 'charts'));
 const helmRequired = process.env['CI'] === 'true';
 
-const SELFHOST = ['-f', join(chart, 'values-selfhost.yaml')];
-const SAAS = ['-f', join(chart, 'values-saas.yaml'), '--set', 'global.requireDigest=false'];
+const SELFHOST = [
+  '-f',
+  join(chart, 'values-selfhost.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
+];
+const SAAS = [
+  '-f',
+  join(chart, 'values-saas.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
+  '--set',
+  'global.requireDigest=false',
+];
 const KIND = ['-f', join(chart, 'ci/kind-values.yaml')];
 const HTTPS_ISSUER = ['--set', 'keycloak.externalUrl=https://sso.example.com/auth'];
 const REPOSITORY = 'ghcr.io/scd-24/magnet-temporal-server';
@@ -131,8 +143,8 @@ describe('Temporal authorizer values (#946)', () => {
 
   describe.skipIf(!helmAvailable)('helm template (needs helm and `deploy/ci/helm-deps.sh`)', () => {
     it.each([
-      ['selfhost', [...SELFHOST, ...HTTPS_ISSUER], /:0\.0\.0-dev$/],
-      ['saas', [...SAAS, ...HTTPS_ISSUER], /:0\.0\.0-dev$/],
+      ['selfhost', [...SELFHOST, ...HTTPS_ISSUER], /:ci$/],
+      ['saas', [...SAAS, ...HTTPS_ISSUER], /:ci$/],
       ['kind', KIND, /:ci$/],
     ])('%s: every Temporal server Deployment runs the Magnet image', (_name, args, tag) => {
       const docs = render(...(args as string[]));
@@ -168,6 +180,18 @@ describe('Temporal authorizer values (#946)', () => {
 
     describe('the render refuses an unsafe authorizer setup', () => {
       it.each([
+        ['values-selfhost.yaml', []],
+        ['values-saas.yaml', ['--set', 'global.requireDigest=false']],
+      ])(
+        'refuses %s as shipped: its tag is the unpublished placeholder (#1025)',
+        (overlay, extra) => {
+          const res = helm('-f', join(chart, overlay), ...HTTPS_ISSUER, ...extra);
+          expect(res.status).not.toBe(0);
+          expect(res.stderr).toMatch(/placeholder 0\.0\.0-dev on frontend/);
+        },
+      );
+
+      it.each([
         [
           'the stock server image',
           ['--set', 'temporal.server.image.repository=temporalio/server'],
@@ -197,6 +221,21 @@ describe('Temporal authorizer values (#946)', () => {
           'an empty tag (the subchart ignores global.imageTag)',
           ['--set', 'temporal.server.image.tag='],
           /needs temporal\.server\.image\.tag[^]*invalid image reference/,
+        ],
+        [
+          'the placeholder tag 0.0.0-dev, which no workflow publishes (#1025)',
+          ['--set', 'temporal.server.image.tag=0.0.0-dev'],
+          /placeholder 0\.0\.0-dev on frontend[^]*Set the tag of the Magnet Temporal server image you pushed/,
+        ],
+        [
+          'the placeholder tag with a digest (the digest does not make the tag real)',
+          ['--set', `temporal.server.image.tag=0.0.0-dev@sha256:`],
+          /placeholder 0\.0\.0-dev on frontend/,
+        ],
+        [
+          'the placeholder tag on the history service only (per-component override wins)',
+          ['--set', 'temporal.server.history.image.tag=0.0.0-dev'],
+          /placeholder 0\.0\.0-dev on history/,
         ],
         [
           'internal-frontend off',

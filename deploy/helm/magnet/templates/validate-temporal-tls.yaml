@@ -46,6 +46,10 @@ magnet.env; this file checks the in-cluster Temporal server side against it.
 {{- if eq (trim (toString (default "" $img.tag))) "" }}
 {{- fail (printf "temporalTls.enabled=true needs temporal.server.image.tag (or temporal.server.%s.image.tag) for the Magnet Temporal server image on %s: the subchart ignores global.imageTag, so an empty tag renders an invalid image reference (#1025)." $component $component) }}
 {{- end }}
+{{- /* The overlays carry the placeholder tag 0.0.0-dev, which no workflow publishes (deploy.yml pushes <repository>:<sha>); an install that forgot to set the tag it pushed would fail to pull, or pull whatever a mirror holds under that name (#1025). The part before "@" is the tag; a digest after it does not make the placeholder real. */ -}}
+{{- if eq (trim (toString (default "" $img.tag)) | splitList "@" | first) "0.0.0-dev" }}
+{{- fail (printf "temporalTls.enabled=true: temporal.server.image.tag (or temporal.server.%s.image.tag) is the placeholder 0.0.0-dev on %s, which no workflow publishes. Set the tag of the Magnet Temporal server image you pushed to your registry (deploy.yml pushes <repository>:<sha> and sets it through images-values.yaml); the chart cannot tell whether a tag exists, only that this one is not real (#1025)." $component $component) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if not (dig "server" "internal-frontend" "enabled" false .Values.temporal) }}

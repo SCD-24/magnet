@@ -36,6 +36,8 @@ const selfhost = [
   '-f',
   join(chart, 'values-selfhost.yaml'),
   '--set',
+  'temporal.server.image.tag=ci',
+  '--set',
   'keycloak.externalUrl=https://sso.example.com/auth',
 ];
 

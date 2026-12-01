@@ -170,8 +170,11 @@ Prerequisites: `kubectl`, `helm`, OpenTofu >= 1.10 (`tofu`), and a cluster with 
 
    ```sh
    deploy/ci/helm-deps.sh
-   helm install magnet deploy/helm/magnet -f deploy/helm/magnet/values-selfhost.yaml
+   helm install magnet deploy/helm/magnet -f deploy/helm/magnet/values-selfhost.yaml \
+     --set temporal.server.image.tag=<tag of the temporal-server image you pushed>
    ```
+
+   The overlay's Temporal server tag `0.0.0-dev` is a placeholder that no workflow publishes; the render refuses it (#1025).
 
 Read the chart notes printed after install. They contain an ACTION REQUIRED step: the imported Keycloak realm only allows redirect URIs and web origins for `http://localhost:5173`, so add your ingress host to the web-app client in the Keycloak admin console or login through the ingress fails. In these overlays the Node services run with `NODE_ENV=production`, and every service that calls or serves another service uses inter-service mTLS with its certificate from Vault (`magnet/<svc>/tls`); the static web-app has none. Callers present their SPIFFE ID (`spiffe://magnet.local/<service-name>`), which servers check where they keep a caller allowlist.
 

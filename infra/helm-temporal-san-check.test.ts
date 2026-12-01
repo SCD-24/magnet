@@ -111,8 +111,20 @@ describe.skipIf(!hasOpenssl)('check-client-sans.mjs (real openssl certificates)'
 describe.skipIf(!helmAvailable)(
   'temporal client SAN pre-upgrade Job (needs helm and chart dependencies)',
   () => {
-    const SELFHOST = ['-f', join(chart, 'values-selfhost.yaml')];
-    const SAAS = ['-f', join(chart, 'values-saas.yaml'), '--set', 'global.requireDigest=false'];
+    const SELFHOST = [
+      '-f',
+      join(chart, 'values-selfhost.yaml'),
+      '--set',
+      'temporal.server.image.tag=ci',
+    ];
+    const SAAS = [
+      '-f',
+      join(chart, 'values-saas.yaml'),
+      '--set',
+      'temporal.server.image.tag=ci',
+      '--set',
+      'global.requireDigest=false',
+    ];
     const KIND = ['-f', join(chart, 'ci/kind-values.yaml')];
     const HTTPS_ISSUER = ['--set', 'keycloak.externalUrl=https://sso.example.com/auth'];
     const MODE = 'MAGNET_TEMPORAL_AUTHZ_MODE';

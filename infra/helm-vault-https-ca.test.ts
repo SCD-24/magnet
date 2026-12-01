@@ -97,6 +97,8 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of Vault https and
         dir,
         '-f',
         join(dir, 'values-saas.yaml'),
+        '--set',
+        'temporal.server.image.tag=ci',
         ...['global.requireDigest=false', 'global.imageTag=ci', 'temporal.enabled=false'].flatMap(
           (s) => ['--set', s],
         ),

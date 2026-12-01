@@ -21,7 +21,12 @@ const helmAvailable =
 const helmRequired = process.env['CI'] === 'true';
 
 const SERVICES = ['platform-api', 'event-ingestion', 'policy-guard'];
-const SELFHOST = ['-f', join(chart, 'values-selfhost.yaml')];
+const SELFHOST = [
+  '-f',
+  join(chart, 'values-selfhost.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
+];
 const HTTPS_ISSUER = ['--set', 'keycloak.externalUrl=https://sso.example.com/auth'];
 
 function helm(...args: string[]): { status: number | null; stdout: string; stderr: string } {
@@ -193,6 +198,8 @@ describe.skipIf(!helmAvailable && !helmRequired)(
       const env = renderedEnv(
         '-f',
         join(chart, 'values-saas.yaml'),
+        '--set',
+        'temporal.server.image.tag=ci',
         '--set',
         'global.requireDigest=false',
       );

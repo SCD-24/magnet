@@ -19,10 +19,19 @@ const helmAvailable =
 // CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
-const SAAS = ['-f', join(chart, 'values-saas.yaml'), '--set', 'global.requireDigest=false'];
+const SAAS = [
+  '-f',
+  join(chart, 'values-saas.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
+  '--set',
+  'global.requireDigest=false',
+];
 const SELFHOST = [
   '-f',
   join(chart, 'values-selfhost.yaml'),
+  '--set',
+  'temporal.server.image.tag=ci',
   '--set',
   'global.requireDigest=false',
   '--set',
@@ -288,6 +297,8 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
       [
         '-f',
         join(chart, 'values-selfhost.yaml'),
+        '--set',
+        'temporal.server.image.tag=ci',
         '--set',
         'global.requireDigest=false',
         '--set',
