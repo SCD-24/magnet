@@ -116,6 +116,8 @@ interface AddTracking {
   onStart: () => void;
   /** `refocus`: the pressed button had focus, so the first Add button takes it back. */
   onFail: (agentId: string, refocus: boolean) => void;
+  /** The buttons took the focus back: ask for it only once per failure. */
+  onRefocused: () => void;
 }
 
 /** The add that failed: its agent, and whether keyboard focus should return to the buttons. */
@@ -165,8 +167,10 @@ function AddShortcuts(props: ShortcutProps) {
   const { roomTitle: title, onAdd, onNewAgent, failure, failed, track } = props;
   const buttons = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (failure?.refocus) buttons.current?.querySelector('button')?.focus();
-  }, [failure]);
+    if (!failure?.refocus) return;
+    buttons.current?.querySelector('button')?.focus();
+    track.onRefocused();
+  }, [failure, track]);
   if (candidates.length === 0)
     return onNewAgent ? <NewAgentPrompt onNewAgent={onNewAgent} /> : null;
   return (
@@ -183,6 +187,23 @@ function AddShortcuts(props: ShortcutProps) {
 }
 
 /**
+ * The failed add, and the tracking handed to the buttons. A failure is forgotten once the room
+ * has a team: the buttons are gone, and a later remount must not show it or take focus.
+ */
+function useFailure(small: boolean) {
+  const [failure, setFailure] = useState<FailedAdd | null>(null);
+  useEffect(() => {
+    if (!small) setFailure(null);
+  }, [small]);
+  const track: AddTracking = {
+    onStart: () => setFailure(null),
+    onFail: (agentId, refocus) => setFailure({ agentId, refocus }),
+    onRefocused: () => setFailure((f) => (f ? { ...f, refocus: false } : f)),
+  };
+  return { failure, track };
+}
+
+/**
  * Empty state of a room: who is in it, who answers a message that names no one, and first
  * messages to start from. A room with fewer than two members also offers to add an agent.
  * Picking a chip only hands its text to the caller; nothing is sent.
@@ -192,13 +213,9 @@ function AddShortcuts(props: ShortcutProps) {
 export function EmptyRoom(props: EmptyRoomProps) {
   const { roomTitle, archived, leadAgentId, members, onPick } = props;
   const view = emptyRoomView({ title: roomTitle, members, leadAgentId, archived });
-  const [failure, setFailure] = useState<FailedAdd | null>(null);
-  const track: AddTracking = {
-    onStart: () => setFailure(null),
-    onFail: (agentId, refocus) => setFailure({ agentId, refocus }),
-  };
-  const failed = props.agents.find((agent) => agent.id === failure?.agentId);
   const small = view.active.length < MIN_TEAM;
+  const { failure, track } = useFailure(small);
+  const failed = props.agents.find((agent) => agent.id === failure?.agentId);
   return (
     <section className="empty-chat empty-room" aria-label="Empty room">
       {view.active.length > 0 && <Stack active={view.active} />}

@@ -104,6 +104,23 @@ describe('EmptyRoom', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add @bea to Ops' }));
   });
 
+  it('forgets a failed add once the room has a team, so a later remount does not steal focus', async () => {
+    const onAdd = jest.fn(() => Promise.resolve([]));
+    const one = base({ members: [atlas], agents: [atlas, bea, cy], onAdd });
+    const { rerender } = render(<EmptyRoom {...one} />);
+    const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByText("Couldn't add @bea. Try again.");
+    // An agent joins from the header, then leaves again.
+    rerender(<EmptyRoom {...one} members={[atlas, cy]} />);
+    expect(screen.queryByText(/Rooms work best/)).toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+    rerender(<EmptyRoom {...one} />);
+    expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('leaves focus alone after a failed add the pointer started', async () => {
     const onAdd = jest.fn(() => Promise.resolve([]));
     setup({ members: [atlas], agents: [atlas, bea, cy], onAdd });
