@@ -213,6 +213,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       focusComposer={props.focusComposer}
       onNewAgent={props.newAgent.show}
       onNewAgentThen={props.newAgent.showThen}
+      onNewAgentFrom={props.newAgent.showFrom}
       openAgent={props.newAgent.openAgent}
     />
   );

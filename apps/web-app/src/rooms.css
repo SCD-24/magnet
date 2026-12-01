@@ -8,6 +8,7 @@
 }
 
 .rail-rooms-hint {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -19,8 +20,46 @@
 
 .rail-rooms-hint-text {
   margin: 0;
+  /* Room for the dismiss button in the corner. */
+  padding-right: var(--space-4);
   color: var(--color-text);
   font-size: var(--font-size-sm);
+}
+
+/* 24px to the eye; a 44px hit area where the pointer is coarse. */
+.rail-rooms-hint-dismiss {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-2);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rail-rooms-hint-dismiss:hover {
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) {
+  .rail-rooms-hint-dismiss::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--tap-target-size);
+    height: var(--tap-target-size);
+    transform: translate(-50%, -50%);
+  }
 }
 
 .rail-rooms-hint-button {

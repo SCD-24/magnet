@@ -104,6 +104,17 @@ describe('CreateRoomDialog preset', () => {
     expect([title.selectionStart, title.selectionEnd]).toEqual([0, 4]);
   });
 
+  it('selects the title only on the first focus, so a later focus keeps what the user typed', () => {
+    open({ title: 'Team', agentIds: [ATLAS.id, BOLT.id] });
+    const title = screen.getByLabelText('Title') as HTMLInputElement;
+    fireEvent.focus(title);
+    fireEvent.change(title, { target: { value: 'Teams' } });
+    title.setSelectionRange(5, 5);
+    fireEvent.blur(title);
+    fireEvent.focus(title);
+    expect([title.selectionStart, title.selectionEnd]).toEqual([5, 5]);
+  });
+
   it('starts empty without a preset', () => {
     open();
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');

@@ -60,8 +60,8 @@ export interface ConversationProps extends ConversationBaseProps, PaneLinks {
   onHasMessages?: (has: boolean) => void;
   /** Computer API; with it a pending package reinstall offer shows as a card in the chat. */
   computer?: ComputerAccess;
-  /** Opens the New agent modal; the "Add a teammate" card at the end of the thread uses it. */
-  onNewAgent?: () => void;
+  /** Opens the New agent modal with a definition picked; the "Add a teammate" card shows only with it. */
+  onNewAgentFrom?: (template: string) => void;
   /** Who per-user choices (the card's "Not now") are stored for: the username. */
   storageScope?: string;
 }
@@ -278,10 +278,12 @@ interface FooterParts {
   commands: PaneCommands;
   /** Grows when the stream reports a fired wake or a started task of the agent. */
   signals: number;
+  /** Told whether a secret request of the thread waits for a value. */
+  onSecretWaiting: (waiting: boolean) => void;
 }
 
 function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) {
-  const { draft, commands, signals } = parts;
+  const { draft, commands, signals, onSecretWaiting } = parts;
   return (
     <>
       <PlanStrip conversation={props} chat={chat} />
@@ -293,6 +295,7 @@ function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) 
         state={chat.state}
         threadId={chat.threadId}
         onUnauthorized={props.onUnauthorized}
+        onWaiting={onSecretWaiting}
       />
       <ArchivedChatNotice archived={chat.archived} onNewChat={props.selection?.newChat} />
       <ConversationFooter
@@ -328,9 +331,13 @@ function useConversation(props: ConversationProps) {
   const { onUnauthorized } = props;
   const onThreadState = meta.setState;
   const args = { agent, agents, api, onUnauthorized, links: props, chat, onThreadState };
-  const { onNewAgent, storageScope } = props;
-  const teammate = useTeammateNudge({ agent, agents, chat, scope: storageScope, onNewAgent });
-  return { chat, draft, pick, commands: useChatCommands(args), meta, signals, teammate };
+  const [secretWaiting, onSecretWaiting] = useState(false);
+  const teammate = useTeammateNudge({
+    ...{ agent, agents, chat, secretWaiting, scope: props.storageScope },
+    onNewAgentFrom: props.onNewAgentFrom,
+  });
+  const commands = useChatCommands(args);
+  return { chat, draft, pick, commands, meta, signals, teammate, onSecretWaiting };
 }
 
 type ConversationParts = ReturnType<typeof useConversation>;
@@ -377,12 +384,12 @@ function ConversationBody(props: BodyProps) {
  */
 export function Conversation(props: ConversationProps) {
   const parts = useConversation(props);
-  const { chat, draft, commands, signals } = parts;
+  const { chat, draft, commands, signals, onSecretWaiting } = parts;
   const handle = formatHandle(props.agent.handle);
   return (
     <ChatDropScope aria-label={`Conversation with ${handle}`}>
       <ConversationBody conversation={props} parts={parts} />
-      {renderFooter(props, chat, { draft, commands, signals })}
+      {renderFooter(props, chat, { draft, commands, signals, onSecretWaiting })}
     </ChatDropScope>
   );
 }

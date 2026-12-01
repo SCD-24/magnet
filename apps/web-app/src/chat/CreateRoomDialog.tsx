@@ -1,14 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import type { Room } from '@magnet/api-contract';
 import { describeApiError, isUnauthorized, type Agent, type Api } from '../api';
 import { SettingsModal } from '../account/SettingsModal';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
+import { MAX_ROOM_MEMBERS } from './roomMembersModel';
 import type { RoomPreset } from './roomPreset';
 
-/** Longest room title and largest member count the Platform accepts. */
+/** Longest room title the Platform accepts. */
 const TITLE_MAX = 80;
-const MEMBERS_MAX = 8;
 /** A room with at least this many agents must have a lead (the Platform enforces it too). */
 const LEAD_MIN_MEMBERS = 2;
 const ERROR_ID = 'create-room-error';
@@ -50,7 +50,7 @@ function useFields(agents: Agent[], defaultAgentId?: string, preset?: RoomPreset
   const [chosen, setLead] = useState('');
   const lead = effectiveLead(selected, chosen, defaultAgentId);
   const members = agents.filter((agent) => selected.includes(agent.id));
-  const valid = title.trim() !== '' && members.length >= 1 && members.length <= MEMBERS_MAX;
+  const valid = title.trim() !== '' && members.length >= 1 && members.length <= MAX_ROOM_MEMBERS;
   const toggle = (id: string): void => {
     const next = selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
     setSelected(next);
@@ -96,7 +96,7 @@ type Form = ReturnType<typeof useCreateRoom>;
 
 function MemberOption({ agent, form }: { agent: Agent; form: Form }) {
   const checked = form.selected.includes(agent.id);
-  const full = !checked && form.selected.length >= MEMBERS_MAX;
+  const full = !checked && form.selected.length >= MAX_ROOM_MEMBERS;
   return (
     <label className="create-room-member">
       <input
@@ -113,6 +113,13 @@ function MemberOption({ agent, form }: { agent: Agent; form: Form }) {
 }
 
 function TitleField({ form, preset }: { form: Form; preset: boolean }) {
+  const selected = useRef(false);
+  // A prefilled title is selected on the first focus only, so typing replaces it; coming back later keeps the user's text.
+  const selectOnce = (event: FocusEvent<HTMLInputElement>): void => {
+    if (selected.current) return;
+    selected.current = true;
+    event.currentTarget.select();
+  };
   return (
     <div className="field">
       <label htmlFor="create-room-title">Title</label>
@@ -123,8 +130,7 @@ function TitleField({ form, preset }: { form: Form; preset: boolean }) {
         maxLength={TITLE_MAX}
         autoComplete="off"
         disabled={form.submitting}
-        // A prefilled title is selected on focus, so typing replaces it.
-        onFocus={preset ? (event) => event.currentTarget.select() : undefined}
+        onFocus={preset ? selectOnce : undefined}
         onChange={(event) => form.setTitle(event.target.value)}
       />
     </div>
@@ -154,8 +160,8 @@ function OneAgentHint({ onNewAgent, onClose }: { onNewAgent?: () => void; onClos
 
 /** The line under Members: the range, the count, and why no more can be ticked at the limit. */
 function membersHelp(selected: number): string {
-  const head = 'Choose 1 to ' + MEMBERS_MAX + ' agents. ' + selected + ' selected';
-  return selected >= MEMBERS_MAX ? head + ', the most a room holds.' : head + '.';
+  const head = 'Choose 1 to ' + MAX_ROOM_MEMBERS + ' agents. ' + selected + ' selected';
+  return selected >= MAX_ROOM_MEMBERS ? head + ', the most a room holds.' : head + '.';
 }
 
 function MembersField(props: {

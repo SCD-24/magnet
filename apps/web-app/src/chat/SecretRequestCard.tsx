@@ -242,11 +242,16 @@ export interface SecretRequestsProps {
   /** The thread or room: also selects the cards of tasks older than the loaded history. */
   threadId?: string | undefined;
   onUnauthorized: () => void;
+  /** Told whether a request still waits for a value, so a card of the thread can yield to it. */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 function SecretRequestList(props: SecretRequestsProps & { secrets: SecretsApi }) {
   const { secrets, agents, state, onUnauthorized, threadId } = props;
   const control = useSecretRequests(secrets, state, onUnauthorized, threadId);
+  const waiting = control.requests.length > 0;
+  const { onWaiting } = props;
+  useEffect(() => onWaiting?.(waiting), [waiting, onWaiting]);
   const nameOf = (row: SecretSummary): string => secretAgentName(agents, row.requestedByAgent);
   const shared = { secrets, control, agents, onUnauthorized };
   return (

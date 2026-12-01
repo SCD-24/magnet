@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Room } from '@magnet/api-contract';
 import { RoomRailGroup } from './RoomRailGroup';
 
@@ -111,6 +111,32 @@ describe('RoomRailGroup first-room hint', () => {
     expect(screen.getByText(HINT)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'New room with all agents' }));
     expect(onNewRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses the hint for good, keeps New room, and moves focus to it', () => {
+    window.localStorage.clear();
+    const onNewRoom = jest.fn();
+    const props = {
+      rooms: [],
+      onSelect: jest.fn(),
+      onNewRoom,
+      firstRoomLabel: 'New room with all agents',
+      nudgeScope: 'ann',
+    };
+    const { unmount } = render(<RoomRailGroup {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss room suggestion' }));
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(screen.getByRole('button', { name: 'New room' })).toHaveFocus();
+    expect(window.localStorage.getItem('magnet.nudge.room.ann')).toBe('dismissed');
+    fireEvent.click(screen.getByRole('button', { name: 'New room' }));
+    expect(onNewRoom).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<RoomRailGroup {...props} />);
+    expect(screen.queryByText(HINT)).toBeNull();
+    cleanup();
+    render(<RoomRailGroup {...props} nudgeScope="bob" />);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    window.localStorage.clear();
   });
 
   it('shows no hint without the label, without New room, or as an empty list', () => {

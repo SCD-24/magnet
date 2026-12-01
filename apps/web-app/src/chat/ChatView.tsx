@@ -12,7 +12,7 @@ import { AgentRail } from './AgentRail';
 import { AgentDialogs, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
 import { MOBILE_QUERY } from './breakpoints';
 import { ChatPanel, thenClose, type PanelConnections } from './ChatPanelSlot';
-import { Conversation } from './Conversation';
+import { Conversation, type ConversationProps } from './Conversation';
 import type { ComputerAccess } from '../computerApi';
 import { RailDrawer } from './RailDrawer';
 import { useQuickSwitcherControl } from './quickSwitcherSlot';
@@ -41,7 +41,7 @@ import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatu
 const DEFAULT_SCOPE = 'default';
 
 /** Props of ChatView. */
-export interface ChatViewProps extends PanelConnections {
+export interface ChatViewProps extends PanelConnections, Pick<ConversationProps, 'onNewAgentFrom'> {
   agents: Agent[];
   /** Archived agents: listed under ARCHIVED in the rail; they can be unarchived or deleted. */
   archivedAgents?: Agent[];
@@ -185,7 +185,7 @@ function railNode({ props, selection, rooms, drawer, menu, jump }: RailNodeArgs)
       footer={props.railFooter}
       onJumpTo={jump.onJumpTo}
       jumpOpen={jump.jumpOpen}
-      rooms={railRooms(rooms, drawer, props.agents)}
+      rooms={{ ...railRooms(rooms, drawer, props.agents), nudgeScope: props.storageScope }}
     />
   );
 }

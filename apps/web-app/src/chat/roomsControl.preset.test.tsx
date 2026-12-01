@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Room } from '@magnet/api-contract';
 import type { Agent, Api } from '../api';
 import { RoomDialogs, useRoomsControl } from './roomsControl';
@@ -31,6 +31,7 @@ function Harness({ api, agents, onNewAgent }: HarnessProps) {
       <button type="button" onClick={rooms.control.onNewRoom}>
         Open
       </button>
+      {rooms.control.list.loaded && <p>rooms loaded</p>}
       <RoomDialogs {...props} {...rooms} />
     </>
   );
@@ -41,12 +42,15 @@ async function openDialog(
   rooms: Room[],
   onNewAgent?: () => void,
   listRooms: Api['listRooms'] = async () => ({ rooms, nextPageToken: '' }),
+  /** False when the list never reports loaded (still loading, or the load failed). */
+  loads = true,
 ) {
-  const api = { listRooms } as unknown as Api;
+  const list = jest.fn(listRooms);
+  const api = { listRooms: list } as unknown as Api;
   render(<Harness api={api} agents={agents} onNewAgent={onNewAgent} />);
-  // The list loads once; wait for it so the preset sees the rooms.
-  await screen.findByRole('button', { name: 'Open' });
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The Harness shows the list's own `loaded` flag; wait for that signal, not for a timer.
+  if (loads) await screen.findByText('rooms loaded');
+  else await waitFor(() => expect(list).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Open' }));
 }
 
@@ -74,13 +78,19 @@ describe('New room preset and one-agent hint', () => {
   });
 
   it('opens empty while the rooms list is still loading', async () => {
-    await openDialog([ATLAS, BOLT], [], undefined, () => new Promise<never>(noop));
+    await openDialog([ATLAS, BOLT], [], undefined, () => new Promise<never>(noop), false);
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('checkbox', { name: '@atlas' })).not.toBeChecked();
   });
 
   it('opens empty after the rooms list failed to load', async () => {
-    await openDialog([ATLAS, BOLT], [], undefined, () => Promise.reject(new Error('offline')));
+    await openDialog(
+      [ATLAS, BOLT],
+      [],
+      undefined,
+      () => Promise.reject(new Error('offline')),
+      false,
+    );
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('checkbox', { name: '@atlas' })).not.toBeChecked();
   });

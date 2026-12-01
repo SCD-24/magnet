@@ -1,31 +1,65 @@
-import { dismissTeammateNudge, teammateNudgeDismissed, teammateNudgeKey } from './nudges';
+import { act, renderHook } from '@testing-library/react';
+import {
+  NUDGE_KEY_PREFIX,
+  dismissNudge,
+  isNudgeDismissed,
+  nudgeKey,
+  useNudgeDismissal,
+} from './nudges';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => jest.restoreAllMocks());
 
-describe('teammate nudge memory', () => {
-  it('is not dismissed by default, and dismissal is stored per user', () => {
-    expect(teammateNudgeDismissed('ann')).toBe(false);
-    dismissTeammateNudge('ann');
-    expect(window.localStorage.getItem('magnet.nudge.teammate.ann')).toBe('dismissed');
-    expect(teammateNudgeKey('ann')).toBe('magnet.nudge.teammate.ann');
-    expect(teammateNudgeDismissed('ann')).toBe(true);
-    expect(teammateNudgeDismissed('bob')).toBe(false);
+function breakStorage(): void {
+  jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('denied');
+  });
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('denied');
+  });
+}
+
+describe('nudges', () => {
+  it('stores dismissed under magnet.nudge.<kind>.<scope> and reads it back', () => {
+    expect(isNudgeDismissed('teammate', 'ann')).toBe(false);
+    dismissNudge('teammate', 'ann');
+    expect(window.localStorage.getItem(`${NUDGE_KEY_PREFIX}teammate.ann`)).toBe('dismissed');
+    expect(nudgeKey('room', 'ann')).toBe('magnet.nudge.room.ann');
+    expect(isNudgeDismissed('teammate', 'ann')).toBe(true);
   });
 
-  it('treats any other stored value as not dismissed', () => {
-    window.localStorage.setItem(teammateNudgeKey('ann'), '{not json');
-    expect(teammateNudgeDismissed('ann')).toBe(false);
+  it('keeps the kinds and the users apart', () => {
+    dismissNudge('teammate', 'ann');
+    expect(isNudgeDismissed('room', 'ann')).toBe(false);
+    expect(isNudgeDismissed('teammate', 'bob')).toBe(false);
   });
 
-  it('swallows unavailable storage on read and write', () => {
-    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('denied');
-    });
-    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('denied');
-    });
-    expect(teammateNudgeDismissed('ann')).toBe(false);
-    expect(() => dismissTeammateNudge('ann')).not.toThrow();
+  it('reads a corrupt or unknown value as not dismissed', () => {
+    window.localStorage.setItem(nudgeKey('room', 'ann'), '{not json');
+    expect(isNudgeDismissed('room', 'ann')).toBe(false);
+    window.localStorage.setItem(nudgeKey('room', 'ann'), 'true');
+    expect(isNudgeDismissed('room', 'ann')).toBe(false);
+  });
+
+  it('reads unavailable storage as not dismissed and does not throw on write', () => {
+    breakStorage();
+    expect(isNudgeDismissed('room', 'ann')).toBe(false);
+    expect(() => dismissNudge('room', 'ann')).not.toThrow();
+  });
+});
+
+describe('useNudgeDismissal', () => {
+  it('starts from the stored flag', () => {
+    dismissNudge('room', 'ann');
+    expect(renderHook(() => useNudgeDismissal('room', 'ann')).result.current.dismissed).toBe(true);
+    expect(renderHook(() => useNudgeDismissal('room', 'bob')).result.current.dismissed).toBe(false);
+  });
+
+  it('stays dismissed for the session when storage is unavailable', () => {
+    breakStorage();
+    const { result } = renderHook(() => useNudgeDismissal('teammate', 'ann'));
+    expect(result.current.dismissed).toBe(false);
+    act(() => result.current.dismiss());
+    expect(result.current.dismissed).toBe(true);
   });
 });

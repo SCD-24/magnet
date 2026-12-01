@@ -1,8 +1,7 @@
 import type { Room } from '@magnet/api-contract';
 import type { Agent } from '../api';
+import { MAX_ROOM_MEMBERS } from './roomMembersModel';
 
-/** The most agents a room holds; the Platform enforces it too. */
-const PRESET_MEMBERS_MAX = 8;
 /** Fewer agents than this and a room is no more than a chat. */
 const PRESET_AGENTS_MIN = 2;
 const PRESET_TITLE = 'Team';
@@ -26,7 +25,7 @@ export function firstRoomPreset(agents: Agent[], rooms: Room[]): RoomPreset | un
     return undefined;
   return {
     title: PRESET_TITLE,
-    agentIds: active.slice(0, PRESET_MEMBERS_MAX).map((agent) => agent.id),
+    agentIds: active.slice(0, MAX_ROOM_MEMBERS).map((agent) => agent.id),
   };
 }
 

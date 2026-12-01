@@ -83,4 +83,17 @@ describe('coordinator delegate preselection', () => {
     const other = renderHook((d) => useNewAgentForm(d), { initialProps: deps(own(WORKERS), 'qa') });
     expect(other.result.current.delegates).toEqual([]);
   });
+
+  it('picks nothing, and does not fail, when the definition it was opened with is not on offer', () => {
+    const deps = {
+      api: { listModels: jest.fn().mockResolvedValue({ models: [] }) } as unknown as Api,
+      ownAgents: [],
+      onUnauthorized: jest.fn(),
+      onCreated: jest.fn(),
+      options: [{ key: 'writer', suggestedHandle: 'w', suggestedTitle: 'W' }] as never,
+      initialChoice: 'dev',
+    };
+    const { result } = renderHook(() => useNewAgentForm(deps));
+    expect(result.current.choice).toBeNull();
+  });
 });
