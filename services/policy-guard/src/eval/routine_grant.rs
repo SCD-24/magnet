@@ -37,6 +37,9 @@ pub const REASON_MISSING: &str = "grant_missing";
 pub const REASON_REVOKED: &str = "grant_revoked";
 /// The stored grant does not parse as a grant.
 pub const REASON_UNREADABLE: &str = "grant_unreadable";
+/// An unattended task that may belong to a routine could not be traced to it or to none: its
+/// command is refused, never passed as "no routine".
+pub const REASON_ORIGIN_UNRESOLVED: &str = "grant_origin_unresolved";
 
 /// The tool id of the computer tool.
 const COMPUTER_TOOL: &str = "computer";
@@ -408,5 +411,6 @@ pub fn reasons() -> BTreeSet<&'static str> {
         REASON_MISSING,
         REASON_REVOKED,
         REASON_UNREADABLE,
+        REASON_ORIGIN_UNRESOLVED,
     ])
 }

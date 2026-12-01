@@ -20,6 +20,16 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `ask_user:*` is on the list of tools a sub-agent can never be granted, in the Guard and in `@magnet/runtime-contracts`. A sub-agent no longer inherits the tool by default, a spawn that names it is refused (`sub_agent_never_grantable`), and a call from a sub-agent is blocked. Before, the tool passed to sub-agents with the rest of the parent's tools and a question it filed went to a child thread nobody watches.
 - Sub-agents that already exist keep their stored ceiling, but the Guard blocks the call at use.
 
+## A routine run's sub-agents and delegated tasks meet the routine's grant (#860 M1, migration `0304`)
+
+**Who:** operators of policy-guard and agent-runtime. **Deploy the migration, then `agent-runtime`, then `policy-guard` and `agent-worker`. Nothing changes while `ROUTINE_GRANT_MODE` is `off`.**
+
+- Migration `0304_task_origin_routine` adds the nullable `runtime.task.origin_routine_id` and `policy.task_routine_origin(ulid)` (read-only, `SECURITY DEFINER`, `EXECUTE` only for the Guard's role, the caller's tenant only). Additive; a second run changes nothing.
+- agent-runtime now stores, on a delegated child, a sub-agent's child and an agent-message wake task, the routine its parent task runs for or descends from. `routine_id` itself is unchanged (the run list and the overlap gate still count only the routine's own run).
+- With `ROUTINE_GRANT_MODE=shadow` or `enforce`, the Guard reads the routine's grant for those tasks as it does for the run itself, so a routine's sub-agent can no longer run a command its grant does not name. Tasks created before the upgrade have no stored origin; the Guard finds the routine through the parent task and the run's root task.
+- New reason `grant_origin_unresolved`: in `enforce`, an unattended task's `exec`, `run_job` or `start_program` is refused when its parent chain cannot be read, instead of being let through as "no routine". In `shadow` it is logged.
+- Read the `routine grant would refuse` lines of the children under `shadow` before `enforce`. Wakes, keep-awake checks and restart continuations that do not come from a routine are unchanged.
+
 ## Routine grant Guard stage, off by default (#860 F3, migration `0303`)
 
 **Who:** operators of policy-guard; nothing changes until `ROUTINE_GRANT_MODE` is set. **Deploy `policy-guard` (the migration first) and `agent-worker`; set `shadow`, then `enforce`.**

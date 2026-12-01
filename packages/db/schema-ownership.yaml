@@ -372,6 +372,10 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: 'The Guard asks whether somebody attends an agent: one of its own open tasks has a run and no open task of the agent or its sub-agents is unattended; it has no read on runtime.task or runtime.sub_agent (0213).'
+      'policy.task_routine_origin(ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard's role has no read on runtime.task; it learns which routine a task runs for or descends from (its routine_id, origin_routine_id or an ancestor's) and whether that could be decided, for the caller's tenant only, so a routine's children meet the routine's grant (0304)."
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]

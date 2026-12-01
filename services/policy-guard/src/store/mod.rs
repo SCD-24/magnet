@@ -47,7 +47,7 @@ pub use placement::Placed;
 pub use programs::RecordedProgram;
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
 pub use room_delegation::RoomDelegationRow;
-pub use routine_grant::{RoutineGrantFacts, StoredGrant};
+pub use routine_grant::{RoutineGrantFacts, RoutineOrigin, StoredGrant};
 pub use rules::{insert_rule_from_approval, NewRule};
 pub use sub_agent::SubAgentRow;
 pub use sweep::SweepCounts;

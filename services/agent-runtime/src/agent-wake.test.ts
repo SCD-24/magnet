@@ -150,6 +150,13 @@ describe('wakeAgent unattended', () => {
     expect(params[12]).toBe('SENDER_TASK');
   });
 
+  it('stores the routine its sender task runs for or descends from as the origin (#860 M1)', async () => {
+    const { sql } = await insertOf({ ...wake([]), senderTaskId: 'SENDER_TASK' });
+    expect(sql).toContain('origin_routine_id');
+    expect(sql).toContain('COALESCE(p.routine_id, p.origin_routine_id)');
+    expect(sql).toContain('p.id = $13::public.ulid');
+  });
+
   it('stores the task as unattended when the sender task row is missing (#986)', async () => {
     const { sql } = await insertOf({ ...wake([]), senderTaskId: 'GONE' });
     // Fail closed: no sender row to inherit from must not make an attended task.

@@ -16,6 +16,9 @@ export const withParent = (
  * unattended, as a delegated child does: a wake from an unattended sender never makes an
  * attended task, which would let a model resume a routine the user paused (#544).
  * A sender row that is missing counts as unattended too: no state to inherit fails closed.
+ * The same task also stores the routine its parent runs for or descends from
+ * (`origin_routine_id`, migration 0304), so the Guard reads the routine's grant for a wake of a
+ * routine run as it does for the run itself (#860 M1); a task with no parent stores none.
  */
 export const insertTask = (seed: Pick<TaskSeed, 'input' | 'run'>): string => {
   const own = seed.input.unattended === true;
@@ -23,9 +26,14 @@ export const insertTask = (seed: Pick<TaskSeed, 'input' | 'run'>): string => {
     'parentTaskId' in seed.run
       ? ' OR COALESCE((SELECT p.unattended OR p.routine_id IS NOT NULL FROM runtime.task p WHERE p.id = $13::public.ulid), true)'
       : '';
+  const origin = 'parentTaskId' in seed.run ? ', origin_routine_id' : '';
+  const originValue =
+    'parentTaskId' in seed.run
+      ? ', (SELECT COALESCE(p.routine_id, p.origin_routine_id) FROM runtime.task p WHERE p.id = $13::public.ulid)'
+      : '';
   return `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, inherited_taint, run_id, unattended)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11, $12, ${own}${inherited})
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, inherited_taint, run_id, unattended${origin})
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11, $12, ${own}${inherited}${originValue})
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id, unattended`;
 };
 

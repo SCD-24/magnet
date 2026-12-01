@@ -50,7 +50,44 @@ pub struct RoutineGrantFacts {
     pub grant: Option<StoredGrant>,
 }
 
+/// The routine a task runs for or descends from (`policy.task_routine_origin`, migration 0304).
+const ORIGIN_SQL: &str =
+    "SELECT origin, resolved FROM policy.task_routine_origin(($1::text)::public.ulid)";
+
+/// Which routine a task belongs to, as far as the store can tell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoutineOrigin {
+    /// The task runs for, or descends from, this routine.
+    Routine(String),
+    /// The task and every ancestor have no routine: not a routine's work.
+    None,
+    /// The task or an ancestor row could not be read, or the chain is too deep: unknown.
+    Unresolved,
+}
+
 impl Store {
+    /// The routine `task_id` of `user_id` runs for or descends from. A task of a routine's run
+    /// answers with the routine; a delegated child, a sub-agent's task or a wake of such a task
+    /// answers with the origin its creator copied, else the first ancestor that has one. A task or
+    /// ancestor row that cannot be read is `Unresolved`, never `None`.
+    pub async fn routine_origin(
+        &self,
+        user_id: &str,
+        task_id: &str,
+    ) -> Result<RoutineOrigin, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let row: Option<(Option<String>, bool)> = sqlx::query_as(ORIGIN_SQL)
+            .bind(task_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        tx.rollback().await?;
+        Ok(match row {
+            Some((Some(routine), _)) => RoutineOrigin::Routine(routine),
+            Some((None, true)) => RoutineOrigin::None,
+            _ => RoutineOrigin::Unresolved,
+        })
+    }
+
     /// The facts of `routine_id` for `user_id`; `None` when the user has no such routine.
     pub async fn routine_grant_facts(
         &self,

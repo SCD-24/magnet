@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::atomic::Ordering::SeqCst;
 
-use common::{connect, new_id, Harness, Seed};
+use common::{connect, new_id, Harness, Seed, DEF_VERSION};
 use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::config::GateMode;
@@ -145,6 +145,40 @@ impl Fixture {
             .await
             .unwrap();
         tx.commit().await.unwrap();
+    }
+
+    /// An unattended task of the routine's agent below `parent` (`None`: a parentless root), with
+    /// the given stored origin routine and run; returns its id. As the inserts of a delegated
+    /// child, a sub-agent's child or a wake write it (migration 0304), or as a child that predates
+    /// the column (`origin: None`, `run: None`).
+    async fn child(&self, parent: Option<&str>, origin: Option<&str>, run: Option<&str>) -> String {
+        let id = new_id();
+        let mut tx = self.seed.tx().await;
+        sqlx::query(
+            "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
+             definition_version, parent_task_id, origin_routine_id, run_id, unattended) \
+             VALUES ($1::text, $2::text, $3::text, 'normal', 1, $4, $5::text, $6::text, $7::text, true)",
+        )
+        .bind(&id)
+        .bind(&self.seed.agent)
+        .bind(&self.seed.user)
+        .bind(DEF_VERSION)
+        .bind(parent)
+        .bind(origin)
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// `req` as proposed by the task `task`.
+    fn from_task(req: ActionRequest, task: &str) -> ActionRequest {
+        ActionRequest {
+            task_id: task.to_string(),
+            ..req
+        }
     }
 
     fn request(&self, action: &str, args: &Value) -> ActionRequest {
@@ -382,5 +416,147 @@ async fn a_failed_read_fails_the_proposal_in_enforce_and_never_allows_it() {
         (Code::Unavailable, "store_unavailable")
     );
     assert!(other.is_ok());
+    f.cleanup().await;
+}
+
+/// M1 of the review of the grant stage: a routine run's delegated child, sub-agent task or wake
+/// is unattended and has no `routine_id` of its own, so it used to skip the grant.
+#[tokio::test]
+async fn a_routines_child_task_meets_the_routines_grant_for_exec() {
+    let Some(f) = setup(GateMode::Enforce).await else {
+        return;
+    };
+    let routine = f.routine.clone();
+    // As the inserts write it: the origin is copied from the parent's routine_id.
+    let copied = f.child(Some(&f.seed.task), Some(&routine), None).await;
+    // A child of that child carries the same origin.
+    let grandchild = f.child(Some(&copied), Some(&routine), None).await;
+    // A child that predates the column: no origin, found through its parent's routine_id.
+    let old_child = f.child(Some(&f.seed.task), None, None).await;
+    // A deeper one that predates it: found by walking up to the routine's task.
+    let old_grandchild = f.child(Some(&old_child), None, None).await;
+    // No parent link and no origin, but a run that started at the routine's task.
+    let mut tx = f.seed.tx().await;
+    sqlx::query("UPDATE runtime.task SET run_id = id WHERE id = $1::text")
+        .bind(&f.seed.task)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let by_run = f.child(None, None, Some(&f.seed.task)).await;
+    for task in [&copied, &grandchild, &old_child, &old_grandchild, &by_run] {
+        for req in [
+            f.ls(),
+            f.request("run_job", &json!({"name":"j","command":"ls"})),
+        ] {
+            let v = f.verdict(Fixture::from_task(req, task)).await;
+            assert_eq!(v, refused("grant_missing"), "task {task}");
+        }
+    }
+    // With a grant, the child's exec is judged as the routine's own: a named command passes this
+    // stage, another is refused.
+    f.live_grant().await;
+    let named = f.verdict(Fixture::from_task(f.ls(), &copied)).await;
+    assert!(!is_grant_refusal(&named), "{named:?}");
+    let other = f.request("exec", &json!({"command":"rm -rf ~","timeout_s":60}));
+    assert_eq!(
+        f.verdict(Fixture::from_task(other, &old_grandchild)).await,
+        refused("grant_command_not_granted")
+    );
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_task_with_no_routine_in_its_lineage_is_decided_as_before() {
+    let Some(f) = setup(GateMode::Enforce).await else {
+        return;
+    };
+    // The routine's own task becomes a plain unattended task: a wake, a keep-awake check.
+    let mut tx = f.seed.tx().await;
+    sqlx::query("UPDATE runtime.task SET routine_id = NULL WHERE id = $1::text")
+        .bind(&f.seed.task)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let wake = f.child(None, None, None).await;
+    let child = f.child(Some(&f.seed.task), None, None).await;
+    for task in [&wake, &child] {
+        let v = f.verdict(Fixture::from_task(f.ls(), task)).await;
+        assert!(!is_grant_refusal(&v), "{v:?}");
+    }
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_restart_continuation_keeps_its_own_rule_for_start_program_only() {
+    let Some(f) = setup(GateMode::Enforce).await else {
+        return;
+    };
+    let restart = f.child(Some(&f.seed.task), Some(&f.routine), None).await;
+    let mut tx = f.seed.tx().await;
+    sqlx::query(
+        "UPDATE runtime.task SET requested_by = 'computer-runtime:restart' WHERE id = $1::text",
+    )
+    .bind(&restart)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let v = f.verdict(Fixture::from_task(f.browser(), &restart)).await;
+    assert!(!is_grant_refusal(&v), "{v:?}");
+    // Only that one start_program: its exec is read against the grant like any task of the routine.
+    let v = f.verdict(Fixture::from_task(f.ls(), &restart)).await;
+    assert_eq!(v, refused("grant_missing"));
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn enforce_refuses_a_command_when_the_tasks_origin_cannot_be_resolved() {
+    let Some(f) = setup(GateMode::Enforce).await else {
+        return;
+    };
+    // The parent row is not there (or not the user's): the chain is cut, so "no routine" is not
+    // known and a command-running action is refused. Another action is left alone.
+    let orphan = f.child(Some(&new_id()), None, None).await;
+    let v = f.verdict(Fixture::from_task(f.ls(), &orphan)).await;
+    assert_eq!(v, refused("grant_origin_unresolved"));
+    let shot = f.request("screenshot", &json!({}));
+    assert!(!is_grant_refusal(
+        &f.verdict(Fixture::from_task(shot, &orphan)).await
+    ));
+    f.cleanup().await;
+    let Some(f) = setup(GateMode::Shadow).await else {
+        return;
+    };
+    let orphan = f.child(Some(&new_id()), None, None).await;
+    let v = f.verdict(Fixture::from_task(f.ls(), &orphan)).await;
+    assert!(!is_grant_refusal(&v), "{v:?}");
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn another_users_task_is_never_read_as_a_routine_origin() {
+    let Some(f) = setup(GateMode::Enforce).await else {
+        return;
+    };
+    let mine = f.child(Some(&f.seed.task), None, None).await;
+    let origin =
+        f.h.deps
+            .store
+            .routine_origin(&f.seed.user, &mine)
+            .await
+            .unwrap();
+    assert_eq!(
+        origin,
+        policy_guard::store::RoutineOrigin::Routine(f.routine.clone())
+    );
+    let theirs =
+        f.h.deps
+            .store
+            .routine_origin(&new_id(), &mine)
+            .await
+            .unwrap();
+    assert_eq!(theirs, policy_guard::store::RoutineOrigin::Unresolved);
     f.cleanup().await;
 }

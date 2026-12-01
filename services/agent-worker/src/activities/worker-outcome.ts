@@ -45,6 +45,8 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     "this routine's grant has not started yet, so nothing was started; do not retry: report what you needed to run",
   grant_spec_changed:
     'the routine was edited after the user gave its grant, so the grant no longer applies; do not retry: report it, so the user can review the routine and grant it again',
+  grant_origin_unresolved:
+    'this task may belong to a routine, but which routine could not be read, so nothing was started; do not retry or work around it: report what you needed to run',
   grant_unreadable:
     "this routine's grant could not be read, so nothing was started; do not retry: report what you needed to run",
   grant_command_not_granted:

@@ -81,7 +81,7 @@ describe('settle', () => {
     expect(text).not.toMatch(/github|gitlab|bitbucket|jenkins/i);
   });
 
-  it('reads all nine routine-grant reasons from the Guard', () => {
+  it('reads all ten routine-grant reasons from the Guard', () => {
     expect([...GRANT_REASONS].sort()).toEqual([
       'grant_action_not_covered',
       'grant_command_not_granted',
@@ -89,6 +89,7 @@ describe('settle', () => {
       'grant_limit_exceeded',
       'grant_missing',
       'grant_not_yet_valid',
+      'grant_origin_unresolved',
       'grant_revoked',
       'grant_spec_changed',
       'grant_unreadable',

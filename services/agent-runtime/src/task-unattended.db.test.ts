@@ -116,6 +116,26 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       return res.rows[0]?.unattended;
     });
 
+  /** The routine a task stores as its origin (`origin_routine_id`, migration 0304). */
+  const originOfTask = (id: string): Promise<string | null | undefined> =>
+    withUserContext(runtime, userId, async (c) => {
+      const res = await c.query<{ origin_routine_id: string | null }>(
+        'SELECT origin_routine_id FROM runtime.task WHERE id = $1',
+        [id],
+      );
+      return res.rows[0]?.origin_routine_id;
+    });
+
+  /** The routine id a routine task was given by `routineTask`. */
+  const routineOf = (id: string): Promise<string | undefined> =>
+    withUserContext(runtime, userId, async (c) => {
+      const res = await c.query<{ routine_id: string | null }>(
+        'SELECT routine_id FROM runtime.task WHERE id = $1',
+        [id],
+      );
+      return res.rows[0]?.routine_id ?? undefined;
+    });
+
   const unattendedOfTask = (id: string): Promise<boolean | undefined> =>
     withUserContext(runtime, userId, async (c) => {
       const res = await c.query<{ unattended: boolean }>(
@@ -266,4 +286,46 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       ...{ kind: 'timer', reason: 'timeout', firedAt: 1_800_000_000, note: 'check in' },
     };
   }
+
+  it(
+    'a child, a sub-agent child and a wake of a routine run store the routine as their origin (#860 M1)',
+    async () => {
+      const parent = await routineTask();
+      const routine = await routineOf(parent);
+      expect(routine).toBeDefined();
+      const child = await delegateFrom(parent);
+      const sub = await subAgentFrom(parent);
+      const wakeRow = rowOf();
+      await wakeAgent(deps, {
+        ...{ via: 'message', row: wakeRow, senderAgentId: agentId, recipientAgentId: agentId },
+        ...{ hop: 1, senderTaskId: parent, correlationId: ulid(), threadId: ulid() },
+        ...{ text: 'resume it', taint: [] },
+        wakeCap: { limit: 50, dropped: {} as NonNullable<AgentWake['wakeCap']>['dropped'] },
+      });
+      const woken = await withUserContext(runtime, userId, async (c) => {
+        const res = await c.query<{ id: string }>(
+          'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2',
+          [wakeRow.id, agentId],
+        );
+        return res.rows[0]?.id ?? '';
+      });
+      expect(await originOfTask(child ?? '')).toBe(routine);
+      expect(await originOfTask(sub)).toBe(routine);
+      expect(await originOfTask(woken)).toBe(routine);
+      // A grandchild copies the origin its parent holds, though its parent has no routine_id.
+      expect(await originOfTask((await delegateFrom(child ?? '')) ?? '')).toBe(routine);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a child of a task with no routine stores no origin',
+    async () => {
+      const parent = await taskWith(true);
+      const child = await delegateFrom(parent);
+      expect(await originOfTask(child ?? '')).toBeNull();
+      expect(await originOfTask(await subAgentFrom(parent))).toBeNull();
+    },
+    TIMEOUT_MS,
+  );
 });

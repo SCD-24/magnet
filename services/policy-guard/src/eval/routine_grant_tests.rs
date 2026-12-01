@@ -268,6 +268,6 @@ fn exec_root_is_never_granted_whatever_the_grant_holds() {
 #[test]
 fn the_stage_gives_only_reasons_the_workers_hints_know() {
     let all = super::routine_grant::reasons();
-    assert_eq!(all.len(), 9);
+    assert_eq!(all.len(), 10);
     assert!(all.iter().all(|r| r.starts_with("grant_")));
 }
