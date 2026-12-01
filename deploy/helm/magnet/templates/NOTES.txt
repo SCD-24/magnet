@@ -59,12 +59,13 @@ so they will not validate. Set keycloak.externalUrl, or enable keycloak and the 
 {{- $hookUrl := default (printf "http://%s-http%s" (default "keycloak" .Values.keycloak.fullnameOverride) $kcPath) (trimSuffix "/" (default "" .Values.realmSecurity.keycloakUrl)) }}
 
 WARNING: Keycloak serves plain HTTP in the cluster (keycloakTls.enabled=false).
-{{- if and .Values.realmSecurity.enabled (hasPrefix "http://" (lower $hookUrl)) }} The realm-security hook Job sends the
+{{- $hookPlain := and .Values.realmSecurity.enabled (hasPrefix "http://" (lower $hookUrl)) }}
+{{- if $hookPlain }} The realm-security hook Job sends the
 master-realm admin password to {{ $hookUrl }} over the pod network, and the
 {{- else }} The
 {{- end }} ingress controller and the services reach
 Keycloak without TLS. Write Vault magnet/keycloak/tls (tls.crt, tls.key, ca.crt), then set keycloakTls.enabled=true: Keycloak
-also serves https on 8443 and the hook uses only that. The plain HTTP port stays for the ingress and the OIDC clients. See the
+also serves https on 8443{{ if $hookPlain }} and the hook uses only that{{ end }}. The plain HTTP port stays for the ingress and the OIDC clients. See the
 chart README, "Keycloak TLS listener and the https hook" (#919, #933).
 {{- end }}
 

@@ -252,6 +252,7 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(flat(notes(SELFHOST))).toContain(
       `${HOOK} http://keycloak-http/auth over the pod network, and the ingress controller`,
     );
+    expect(flat(notes(SELFHOST))).toContain('and the hook uses only that. The plain HTTP port');
     expect(flat(notes([...SELFHOST, '--set', 'keycloak.fullnameOverride=sso']))).toContain(
       `${HOOK} http://sso-http/auth over`,
     );
@@ -273,6 +274,7 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
       const out = flat(notes([...SELFHOST, '--set', extra[0]]));
       expect(out).toContain(`${WARNING}`);
       expect(out).not.toContain(HOOK);
+      expect(out).not.toContain('the hook uses only that');
       expect(out).toContain(
         '(keycloakTls.enabled=false). The ingress controller and the services reach Keycloak without TLS.',
       );
