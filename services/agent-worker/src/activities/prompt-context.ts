@@ -4,6 +4,7 @@ import {
   neutralisePlatformMark,
 } from '@magnet/runtime-contracts';
 import type { AgentTool, AttachmentRef, RunContext } from '@magnet/runtime-contracts';
+import { askUserBlock } from './ask-user-block.js';
 import { attachmentsBlock } from './attachment-refs.js';
 import {
   environmentBlock,
@@ -335,7 +336,7 @@ export function stableContext(context: RunContext, env?: PromptEnv): string {
  * block (room turns only), then the <your_rooms> block, then the attachments block of the message
  * being answered, then the teammates block when the run context has an identity or roster, then
  * the delegation targets block when the agent can delegate, then the routines block, the
- * unattended notice, the routine delivery block (routine runs posted to chat or a room), the web search key-check notice and the file-request notice (web chat or channel turns only). Each block keeps its own data framing.
+ * unattended notice, the routine delivery block (routine runs posted to chat or a room), the web search key-check notice, the file-request notice (web chat or channel turns only) and the ask_user notice (when the tool is offered and the run is attended). Each block keeps its own data framing.
  * @param context - the run context built by agent-runtime.
  * @param env - the tools offered this turn and, with a routines tool, the routines read at step
  *   start, the attachments of the waking message, and the members it also named.
@@ -358,5 +359,6 @@ export function volatileContext(context: RunContext, env?: PromptEnv): string {
     routineDeliveryBlock(context),
     webSearchUnavailableBlock(context),
     uploadLinkBlock(context),
+    askUserBlock(context, env?.tools ?? []),
   ]);
 }

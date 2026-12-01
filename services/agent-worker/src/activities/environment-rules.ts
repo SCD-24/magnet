@@ -114,4 +114,9 @@ export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[]
   ['files', 'delete', 'deleting files'],
   ['routines', 'delete', 'deleting routines'],
   ['skills', 'propose', 'proposing skills'],
+  [
+    'ask_user',
+    'ask',
+    'ask_user (nobody is there to answer: choose the safest option yourself and say which one in your reply)',
+  ],
 ];

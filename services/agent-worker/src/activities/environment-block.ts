@@ -115,7 +115,7 @@ function placementLine(computer: RunContext['computer']): string {
 }
 
 /** Whether `toolId`'s `action` is offered. */
-function offers(tools: readonly AgentTool[], toolId: string, action: string): boolean {
+export function offers(tools: readonly AgentTool[], toolId: string, action: string): boolean {
   return tools.some((t) => t.toolId === toolId && t.action === action);
 }
 
