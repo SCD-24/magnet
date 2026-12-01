@@ -7,6 +7,7 @@ use super::{parse, ExecMode, ExecOpts, ExecRequest};
 use crate::desktop_ready::fake::FakeProbe;
 use crate::error::DesktopError;
 use crate::host::LimitedReply;
+use crate::shared::SHARED_GROUP;
 use crate::transport::Transport;
 
 const ID: &str = "01arz3ndektsv4rrffq69g5faw";
@@ -260,6 +261,11 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
             head.contains(&"SystemCallFilter=~@debug".to_string()),
             "{args:?}"
         );
+        // A refused call returns EPERM; the default would kill the process with SIGSYS.
+        assert!(
+            head.contains(&"SystemCallErrorNumber=EPERM".to_string()),
+            "{args:?}"
+        );
         assert!(
             head.contains(&format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}")),
             "{args:?}"
@@ -278,6 +284,24 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
         assert_eq!(tail[last - 2], "/home/agent-x/proj");
         assert_eq!(tail[last - 1], "echo $$HOME");
     }
+}
+
+#[test]
+fn an_unattended_exec_keeps_the_shared_group_only_when_shared_is_allowed() {
+    let group_arg = |shared: bool| -> String {
+        let args = manager_on(Transport::Tcp)
+            .exec_unit_with(ID, "u", 3, "true", 30, shared, &unattended_opts())
+            .args;
+        let groups: Vec<_> = args
+            .iter()
+            .filter(|a| a.starts_with("--groups=") || *a == "--clear-groups")
+            .cloned()
+            .collect();
+        assert_eq!(groups.len(), 1, "{args:?}");
+        groups[0].clone()
+    };
+    assert_eq!(group_arg(false), "--clear-groups");
+    assert_eq!(group_arg(true), format!("--groups={USER},{SHARED_GROUP}"));
 }
 
 #[test]

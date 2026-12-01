@@ -4,7 +4,7 @@
 use super::exec::EXEC_UNIT_GRACE_S;
 use super::input::{bad_input, slice_name, user_name};
 use super::programs_unit::{
-    pid_namespace_prefix, INIT_INTERPRETER, NAMESPACE_INIT, WRAPPER_CAPABILITIES,
+    pid_namespace_prefix_in, INIT_INTERPRETER, NAMESPACE_INIT, WRAPPER_CAPABILITIES,
 };
 use super::session::DesktopManager;
 use crate::error::DesktopError;
@@ -166,7 +166,7 @@ impl DesktopManager {
         }
         args.push("--".into());
         if opts.unattended {
-            args.extend(Self::unattended_argv(&user, &dir, command));
+            args.extend(Self::unattended_argv(&user, &dir, command, shared));
         } else {
             args.extend(["/bin/sh".into(), "-c".into(), command.into()]);
         }
@@ -201,6 +201,9 @@ impl DesktopManager {
         props.push(format!("InaccessiblePaths={run_dir}"));
         props.extend([
             "SystemCallFilter=~@debug".into(),
+            // A filtered call fails with EPERM; without this the default kills the process with
+            // SIGSYS, so a tool that probes `ptrace` (a debugger, `strace`) would die, not fail.
+            "SystemCallErrorNumber=EPERM".into(),
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);
@@ -212,8 +215,9 @@ impl DesktopManager {
 
     /// What an unattended unit executes: into a new PID namespace with its own `/proc`, then the
     /// namespace's init ([`NAMESPACE_INIT`], which passes on the command's exit status), then a
-    /// shell that enters `dir`, as the agent, and runs `command`. The same wrapper as `run_job`'s, [`pid_namespace_prefix`].
-    fn unattended_argv(user: &str, dir: &str, command: &str) -> Vec<String> {
+    /// shell that enters `dir`, as the agent, and runs `command`. The same wrapper as `run_job`'s,
+    /// [`pid_namespace_prefix_in`]; with `shared` the agent keeps the `shared` group for `/shared`.
+    fn unattended_argv(user: &str, dir: &str, command: &str, shared: bool) -> Vec<String> {
         let init = [INIT_INTERPRETER, "-e", NAMESPACE_INIT, "--"].map(String::from);
         let enter = [
             "/bin/sh",
@@ -225,7 +229,7 @@ impl DesktopManager {
         ]
         .map(String::from);
         // systemd expands `${VAR}` and `$$` in the argv it runs; `$$` passes one `$` through.
-        pid_namespace_prefix(user)
+        pid_namespace_prefix_in(user, shared)
             .into_iter()
             .chain(init.into_iter().chain(enter).map(|a| a.replace('$', "$$")))
             .collect()

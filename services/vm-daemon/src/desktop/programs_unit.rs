@@ -157,6 +157,17 @@ pub fn program_unit_name(lower_id: &str, random: &str, name: &str) -> String {
 /// passes on its exit status, and the program cannot see it. A setuid clears `--kill-child`'s signal, so stopping
 /// relies on the unit's cgroup: every process gets SIGTERM, then SIGKILL at the stop timeout.
 pub(super) fn pid_namespace_prefix(user: &str) -> Vec<String> {
+    pid_namespace_prefix_in(user, false)
+}
+
+/// [`pid_namespace_prefix`] for an agent that may also be in the `shared` group (`shared`): the
+/// drop keeps that one supplementary group, so `/shared` stays usable, and no other.
+pub(super) fn pid_namespace_prefix_in(user: &str, shared: bool) -> Vec<String> {
+    let groups = if shared {
+        format!("--groups={user},{}", shared::SHARED_GROUP)
+    } else {
+        "--clear-groups".to_string()
+    };
     [
         "/usr/bin/unshare",
         "--pid",
@@ -166,7 +177,7 @@ pub(super) fn pid_namespace_prefix(user: &str) -> Vec<String> {
         "/usr/bin/setpriv",
         &format!("--reuid={user}"),
         &format!("--regid={user}"),
-        "--clear-groups",
+        &groups,
         "--inh-caps=-all",
         "--bounding-set=-all",
         "--no-new-privs",
