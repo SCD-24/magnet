@@ -1,6 +1,15 @@
 .teammate-nudge-item {
   margin: var(--space-4) 0 var(--space-2);
   list-style: none;
+  animation: teammate-nudge-in var(--motion-med) ease-out;
+}
+
+/* Opacity and an 8px rise. The global prefers-reduced-motion rule in app.css switches it off. */
+@keyframes teammate-nudge-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 .teammate-nudge {
