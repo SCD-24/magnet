@@ -31,6 +31,17 @@ const SQL = readFileSync(MIGRATION, 'utf8');
 const SEED_ROW =
   /\(\s*'([^']*)',\s*'([^']*)',\s*'([^']*)',\s*\$json\$([\s\S]*?)\$json\$::jsonb,\s*'([^']*)'::jsonb\s*\)/;
 
+// 0293 rewrites only the schema of that row (the #958 wording); the seed is 0241's with 0293's schema.
+const WORDING_SQL = readFileSync(
+  new URL('../../../db/migrations/0293_ask_user_wording_958.sql', import.meta.url),
+  'utf8',
+);
+const wordingSchema = (): unknown => {
+  const match = /new_schema constant jsonb := \$json\$([\s\S]*?)\$json\$::jsonb;/.exec(WORDING_SQL);
+  if (!match) throw new Error('no schema in migration 0293');
+  return JSON.parse(match[1] ?? '') as unknown;
+};
+
 const migrationSeed = (): Record<string, unknown> => {
   const match = SEED_ROW.exec(SQL);
   if (!match) throw new Error('no seed row in migration 0241');
@@ -90,6 +101,10 @@ describe('ask_user tool seed', () => {
     expect(actions.ask?.destination).toBe(ASK_USER_DESTINATION);
     expect(actions.ask?.description).toContain('2 to 6 short options');
     expect(actions.ask?.description).toContain('never put secrets');
+    // #958: when to ask and when not to, within the 600 characters the spec allows.
+    expect(actions.ask?.description).toContain('a wrong guess would cost them work');
+    expect(actions.ask?.description).toContain('Do not ask what you can find out yourself');
+    expect(actions.ask?.description.length).toBeLessThanOrEqual(600);
     expect(actions.ask?.input_schema).toMatchObject({
       type: 'object',
       additionalProperties: false,
@@ -169,8 +184,19 @@ describe('ask_user tool seed', () => {
     );
   });
 
-  it('deep-equals the ask_user@1 seed in migration 0241', () => {
-    expect(migrationSeed()).toEqual(seed);
+  it('deep-equals the ask_user@1 seed in migration 0241, with the schema of 0293', () => {
+    expect({ ...migrationSeed(), schema: wordingSchema() }).toEqual(seed);
+  });
+
+  it('has a 0241 schema that differs from the seed only in the ask description (0293)', () => {
+    const first = migrationSeed().schema as { actions: { ask: { description: string } } };
+    const now = ASK_USER_SCHEMA as { actions: { ask: { description: string } } };
+    expect(first.actions.ask.description).not.toBe(now.actions.ask.description);
+    const strip = (v: typeof first) => ({
+      ...v,
+      actions: { ask: { ...v.actions.ask, description: '' } },
+    });
+    expect(strip(first)).toEqual(strip(now));
   });
 
   it('is a setup-only first-party tool, not a new-agent default', () => {

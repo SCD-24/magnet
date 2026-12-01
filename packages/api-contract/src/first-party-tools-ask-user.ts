@@ -29,7 +29,7 @@ export const ASK_USER_SCHEMA: Record<string, unknown> = {
   actions: {
     ask: {
       description:
-        'Ask the user one question with options to choose from. Ask only when you cannot go on without the user; give 2 to 6 short options and one question per call, and never put secrets in it. The task pauses until the user answers or the question expires; the answer comes back as the tool result.',
+        'Ask the user one question with options to choose from. Use it only when you cannot go on without the user and a wrong guess would cost them work or cannot be undone. Do not ask what you can find out yourself or what the user already said. Give 2 to 6 short options (a few words each, no numbering), one question per call, and never put secrets in it. The task pauses until the user answers or the question expires; the answer comes back as the tool result.',
       destination: ASK_USER_DESTINATION,
       input_schema: {
         type: 'object',
