@@ -234,6 +234,34 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
   );
 
   it(
+    'records the summary of a thread another user already holds a state row for (0283)',
+    async () => {
+      const thread = ulid();
+      // The other user learned the id and wrote their own row for it first.
+      await asUser(otherUser, (c) =>
+        c.query(
+          `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id) VALUES ($1, $2, $3)`,
+          [thread, otherUser, otherAgent],
+        ),
+      );
+      const read = (): Promise<pg.QueryResult<{ summary: string | null; version: number }>> =>
+        asUser(otherUser, (c) =>
+          c.query('SELECT summary, version FROM runtime.thread_state WHERE thread_id = $1', [
+            thread,
+          ]),
+        );
+      const theirVersion = (await read()).rows[0]?.version;
+      const t1 = '2026-01-02T00:00:00.000Z';
+      expect(await record(thread, 'mine', t1)).toEqual({ recorded: true });
+      expect((await stateOf(thread)).state).toMatchObject({ agent_id: solo, summary: 'mine' });
+      // The other user's row is left as it was: no summary, still the version it was inserted at.
+      const theirs = await read();
+      expect(theirs.rows).toEqual([{ summary: null, version: theirVersion }]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     "keeps the user's fields and makes a PATCH at the old version miss",
     async () => {
       await asUser(userId, (c) =>
