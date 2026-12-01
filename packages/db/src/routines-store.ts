@@ -47,6 +47,13 @@ const UPDATE_SQL = `UPDATE scheduling.routine
       delivery = $11, delivery_room_id = $12, paused_by = $13,
       updated_at = clock_timestamp()
   WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
+// A grant is bound by spec_hash to the agent, kind, event filter and prompt (routineSpecHash). The
+// schedule, timezone and delivery are not in it, so a change to one of them revokes the active
+// grant here instead (infosec L2). Needs revoked_at UPDATE on routine_grant, which the roles that
+// update a routine through this store have; routine_grant_revoke_once lets only a first revoke by.
+const REVOKE_GRANT_SQL = `UPDATE scheduling.routine_grant
+  SET revoked_at = extract(epoch FROM clock_timestamp())::bigint
+  WHERE routine_id = $1 AND user_id = $2 AND revoked_at IS NULL`;
 const DELETE_SQL = `DELETE FROM scheduling.routine
   WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR agent_id = $3)`;
 
@@ -229,6 +236,21 @@ function merged(row: RoutineRow, patch: RoutinePatch): RoutineRow {
   };
 }
 
+/** Revoke the routine's active grant when the update changes schedule, timezone or delivery. */
+async function revokeGrantOnTriggerChange(
+  c: pg.PoolClient,
+  userId: string,
+  row: RoutineRow,
+  next: RoutineRow,
+): Promise<void> {
+  const changed =
+    row.cron !== next.cron ||
+    row.timezone !== next.timezone ||
+    row.delivery !== next.delivery ||
+    row.delivery_room_id !== next.delivery_room_id;
+  if (changed) await c.query(REVOKE_GRANT_SQL, [row.id, userId]);
+}
+
 function validatePatch(patch: RoutinePatch, next: RoutineRow): void {
   if (patch.name !== undefined) validateName(patch.name);
   if (patch.prompt !== undefined) validatePrompt(patch.prompt);
@@ -321,6 +343,7 @@ export async function updateRoutine(
   if (deliveryChanged && next.delivery_room_id !== null) {
     await assertRoomMember(c, input.userId, row.agent_id, next.delivery_room_id);
   }
+  await revokeGrantOnTriggerChange(c, input.userId, row, next);
   const author = { changed: input.patch.prompt !== undefined, value: input.promptAuthor };
   return save(c, input.userId, next, author, pausedBy(row, next, input.promptAuthor));
 }

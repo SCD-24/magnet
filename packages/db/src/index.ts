@@ -75,6 +75,15 @@ export {
   type UpdateRoutineInput,
 } from './routines-store.js';
 export {
+  RoutineGrantError,
+  getActiveRoutineGrant,
+  issueRoutineGrant,
+  revokeRoutineGrant,
+  type IssueRoutineGrantInput,
+  type RoutineGrantErrorCode,
+  type StoredRoutineGrant,
+} from './routine-grant-store.js';
+export {
   effectiveGuidance,
   readGuidanceOverrides,
   type EffectiveGuidance,

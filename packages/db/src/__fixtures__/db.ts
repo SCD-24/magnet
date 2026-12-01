@@ -9,6 +9,7 @@ export const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const ULID_BODY_LENGTH = 25;
 export const ULID_LENGTH = 26;
 export const PG_UNIQUE_VIOLATION = '23505';
+export const PG_CHECK_VIOLATION = '23514';
 export const PG_INSUFFICIENT_PRIVILEGE = '42501';
 const SALT_LENGTH = 8;
 

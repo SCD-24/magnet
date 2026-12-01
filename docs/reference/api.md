@@ -88,6 +88,9 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
 | **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine. |
 | **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
+| **GET** | `/v1/routines/:rid/grant` | The routine's active grant (RoutineGrant); 404 `no_grant` when none (#860). |
+| **PUT** | `/v1/routines/:rid/grant` | Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at`; 409 `spec_changed`; 400 on any other field or a grant outside the contract. Revokes the active grant. Stored only: nothing enforces it yet. |
+| **DELETE** | `/v1/routines/:rid/grant` | Revoke the active grant → 204; 404 `no_grant`. |
 | **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` |  |
 | **GET** | `/v1/agents/:id/tools/:toolId/permissions` | Read a tool's per-action permission levels for an agent |
 | **PUT** | `/v1/agents/:id/tools/:toolId/permissions` | Set the per-action permission (allow \| ask \| deny) for one of an agent's tools |

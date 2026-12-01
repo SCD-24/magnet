@@ -838,10 +838,14 @@ schemas:
     owner: scheduling_owner
     writers:
       platform_api_routines:
-        reason: 'Platform API manages routines and records each executed routine decision (0029, 0111).'
+        reason: "Platform API manages routines, records each executed routine decision (0029, 0111) and stores the user's per-routine grants, whose only update is revoked_at, set once (0299)."
         tables:
           routine: [INSERT, UPDATE, DELETE]
           routine_action: [INSERT]
+          routine_grant: [INSERT]
+        columns:
+          routine_grant:
+            revoked_at: [UPDATE]
       scheduler_service:
         reason: "tenant_isolation still governs trigger writes; the scheduler additionally scans all tenants' triggers (0016). It records an event fire dropped for a suspended account, never updating or deleting the record (0253)."
         tables:

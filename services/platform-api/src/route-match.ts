@@ -30,6 +30,7 @@ import { isModelProviderRoute } from './model-providers.js';
 import { isPlansRoute } from './plans.js';
 import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
+import { isRoutineGrantRoute } from './routine-grants.js';
 import { isRoutineRoute } from './routines.js';
 import { dispatchSecrets, isSecretsRoute } from './secrets.js';
 import type { SecretsDeps } from './secrets.js';
@@ -83,7 +84,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isChannelRoute(method, path) ||
     isModelProviderRoute(method, path) ||
     isDecisionProvidersRoute(method, path) ||
-    isRoutineRoute(method, path) ||
+    isRoutineOrGrantRoute(method, path) ||
     isComputerRoute(method, path) ||
     isComputerSettingsRoute(method, path) ||
     isComputerControlRoute(method, path) ||
@@ -93,6 +94,11 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isSubAgentsRoute(method, path) ||
     isPlanOrDevelopmentRoute(method, path)
   );
+}
+
+/** Whether a request is a routines route or a routine grant route. */
+function isRoutineOrGrantRoute(method: string | undefined, path: string): boolean {
+  return isRoutineRoute(method, path) || isRoutineGrantRoute(method, path);
 }
 
 /** Whether a request is a Plan view route (with its gate) or a development settings route. */

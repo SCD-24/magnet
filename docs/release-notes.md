@@ -20,6 +20,15 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - `ask_user:*` is on the list of tools a sub-agent can never be granted, in the Guard and in `@magnet/runtime-contracts`. A sub-agent no longer inherits the tool by default, a spawn that names it is refused (`sub_agent_never_grantable`), and a call from a sub-agent is blocked. Before, the tool passed to sub-agents with the rest of the parent's tools and a question it filed went to a child thread nobody watches.
 - Sub-agents that already exist keep their stored ceiling, but the Guard blocks the call at use.
 
+## Routine grant store and routes (#860, migration `0299`)
+
+**Who:** every install. **Nothing to do on upgrade; deploy `platform-api` after the migration. No behaviour changes.**
+
+- Migration `0299_routine_grant` adds `scheduling.routine_grant` (RLS on `app.user_id`; `platform_api_routines` may select, insert and set `revoked_at`, nothing else; a trigger makes `revoked_at` set-once, so a revoked grant cannot be cleared). A routine's delete removes its grants.
+- A grant is bound to the routine's `spec_hash` (agent, kind, event filter, prompt). A routine update that changes the schedule, timezone or delivery revokes the active grant.
+- `GET`, `PUT` and `DELETE /v1/routines/{rid}/grant` store the per-routine grant of #860 section 1. `PUT` needs a fresh step-up. The grant is **not enforced**: nothing reads it to allow an unattended `exec`, `run_job` or `start_program`, which stay blocked or allowed exactly as before.
+- Rollback: the table is new and unread, so dropping `platform-api` to the previous version is safe; the table can stay.
+
 ## `ask_user` is refused on a Slack, Teams, email or SMS turn (#958)
 
 **Who:** agents that have the `ask_user` tool and answer in an outside channel. **Behaviour change, nothing to do on upgrade; deploy `agent-worker`.**
