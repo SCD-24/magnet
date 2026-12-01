@@ -18,7 +18,7 @@ const NOW = 1_800_000_000;
 function grant(over: Record<string, unknown> = {}): unknown {
   return {
     routine_id: ULID,
-    prompt_hash: HASH,
+    spec_hash: HASH,
     created_at: NOW - 10,
     expires_at: NOW + 3600,
     hosts: ['example.com'],
@@ -38,11 +38,13 @@ const parsed = (over: Record<string, unknown> = {}): RoutineGrant =>
 function call(over: Partial<RoutineGrantCall> = {}): RoutineGrantCall {
   return {
     routineId: ULID,
-    promptHash: HASH,
+    specHash: HASH,
     action: 'exec',
     command: 'ls -la',
     display: false,
     desktop: false,
+    // Only an `exec` carries `timeout_s`.
+    timeoutS: (over.action ?? 'exec') === 'exec' ? 60 : undefined,
     ...over,
   };
 }
@@ -143,20 +145,24 @@ describe('routine grant contract (#860 F3)', () => {
     }
   });
 
-  it('refuses another routine, an edited prompt and an expired or not-yet-valid grant', () => {
+  it('refuses another routine, an edited spec and an expired or not-yet-valid grant', () => {
     const g = parsed();
     expect(routineGrantCovers(g, call({ routineId: OTHER_ULID }), NOW)).toEqual({
       ok: false,
       reason: 'grant_routine_mismatch',
     });
-    expect(routineGrantCovers(g, call({ promptHash: 'b'.repeat(64) }), NOW)).toEqual({
+    expect(routineGrantCovers(g, call({ specHash: 'b'.repeat(64) }), NOW)).toEqual({
       ok: false,
-      reason: 'grant_prompt_changed',
+      reason: 'grant_spec_changed',
     });
     const expiry = NOW + 3600;
     expect(routineGrantCovers(g, call(), expiry - 1)).toEqual({ ok: true });
     expect(routineGrantCovers(g, call(), expiry)).toEqual({ ok: false, reason: 'grant_expired' });
-    expect(routineGrantCovers(g, call(), NOW - 11)).toEqual({ ok: false, reason: 'grant_expired' });
+    expect(routineGrantCovers(g, call(), NOW - 11)).toEqual({
+      ok: false,
+      reason: 'grant_not_yet_valid',
+    });
+    expect(routineGrantCovers(g, call(), NOW - 10)).toEqual({ ok: true });
   });
 
   it('rejects a grant that lives past 30 days, ends before it starts, or has no commands', () => {

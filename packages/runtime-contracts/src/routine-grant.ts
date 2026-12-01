@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalize } from './action-hash.js';
 import { ulid } from './ulid.js';
 
 /**
@@ -17,6 +18,10 @@ import { ulid } from './ulid.js';
  * `ports` and `hosts` are not read by {@link routineGrantCovers}; the computer runtime and the
  * egress proxy must enforce them. `limits` other than `wall_clock_s` likewise belong to the
  * runtime.
+ *
+ * The grant is bound to the routine's spec, not only its prompt: {@link routineSpecHash} covers
+ * the agent, the kind, the event filter and the prompt, so changing any of them voids the grant.
+ * The cron schedule, the timezone and the delivery are not in the hash.
  */
 
 /** Longest a grant lives, in seconds (30 days, as the proposal says). */
@@ -52,6 +57,9 @@ export type RoutineGrantMode = (typeof ROUTINE_GRANT_MODES)[number];
 export const ROUTINE_GRANT_PORT_MIN = 41_000;
 export const ROUTINE_GRANT_PORT_MAX = 48_999;
 
+/** What an `exec` runs for at most is its `timeout_s` (1..600, the seed's bounds). */
+export const ROUTINE_GRANT_EXEC_TIMEOUT_MAX_S = 600;
+
 /** What `run_job` runs for when `minutes` is left out; the seed's `minutes` description says 30. */
 export const ROUTINE_GRANT_RUN_JOB_DEFAULT_MINUTES = 30;
 
@@ -67,7 +75,40 @@ const PROCESSES_MAX = 512;
 const CWD_MAX = 1026;
 /** An exact host name or IP literal: no wildcard, no scheme, no port, no path. */
 const EXACT_HOST = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+const HEX_RADIX = 16;
+const HEX_BYTE_DIGITS = 2;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** The parts of a routine whose change voids its grant, as the routine record names them. */
+export interface RoutineSpec {
+  agent_id: string;
+  kind: 'schedule' | 'event';
+  /** The event routine's filter; `null` or left out for a schedule routine. */
+  event_filter?: Record<string, unknown> | null | undefined;
+  prompt: string;
+}
+
+/**
+ * The `spec_hash` of a routine: lowercase hex SHA-256 over the UTF-8 bytes of the RFC 8785 (JCS)
+ * form of `{agent_id, kind, event_filter, prompt}`, the same canonical form and WebCrypto digest
+ * as the Action Hash ({@link canonicalize}). Strings are hashed as given: no Unicode
+ * normalisation, no trimming, so a prompt that differs by one code point or one space hashes
+ * differently. A missing `event_filter` is `null`. Key order in the filter does not matter (JCS
+ * sorts it). Throws `TypeError` for a lone surrogate or a value JSON cannot hold.
+ * @param spec - the routine's agent, kind, event filter and prompt.
+ */
+export async function routineSpecHash(spec: RoutineSpec): Promise<string> {
+  const bytes = canonicalize({
+    agent_id: spec.agent_id,
+    kind: spec.kind,
+    event_filter: spec.event_filter ?? null,
+    prompt: spec.prompt,
+  });
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(HEX_RADIX).padStart(HEX_BYTE_DIGITS, '0'),
+  ).join('');
+}
 
 /** A folder of the home directory, `~/...`, with no `..` segment. */
 const homeFolder = z
@@ -78,8 +119,8 @@ const homeFolder = z
 
 /**
  * One command a grant allows: the exact text, how it runs, and the ports it may listen on.
- * `cwd` and `net` are compared exactly with the call's: an entry without `cwd` runs in the home
- * folder only, and one without `net` has no network.
+ * `cwd`, `net` and `safe` are compared exactly with the call's: an entry without `cwd` runs in the
+ * home folder only, one without `net` has no network, and one without `safe` is not a safe run.
  */
 export const routineGrantCommandSchema = z
   .object({
@@ -95,18 +136,30 @@ export const routineGrantCommandSchema = z
     cwd: homeFolder.optional(),
     /** `registries` lets the command reach the package registries; `exec` and `run_job` only. */
     net: z.literal('registries').optional(),
+    /** A safe `exec` (no network, a throwaway copy of `cwd`); `exec` only. Omitted means not safe. */
+    safe: z.literal(true).optional(),
   })
   .strict()
   .refine((c) => c.action === 'start_program' || (c.mode === 'none' && c.ports.length === 0), {
     message: 'exec and run_job run with mode none and no ports',
   })
-  .refine((c) => c.action !== 'start_program' || (c.cwd === undefined && c.net === undefined), {
-    message: 'start_program has no cwd and no net',
+  .refine(
+    (c) =>
+      c.action !== 'start_program' ||
+      (c.cwd === undefined && c.net === undefined && c.safe === undefined),
+    { message: 'start_program has no cwd, no net and no safe' },
+  )
+  .refine((c) => c.safe === undefined || c.action === 'exec', {
+    message: 'only exec can be a safe run',
+  })
+  .refine((c) => c.safe === undefined || (c.cwd !== undefined && c.net === undefined), {
+    message: 'a safe run needs a cwd and has no net',
   });
 
 /**
  * Caps of everything a granted routine run starts. {@link routineGrantCovers} checks only
- * `wall_clock_s` (against `run_job` minutes and `keep_awake_minutes`); the rest is for the runtime.
+ * `wall_clock_s` (against `run_job` minutes, `exec` `timeout_s` and `keep_awake_minutes`); the rest
+ * is for the runtime.
  */
 export const routineGrantLimitsSchema = z
   .object({
@@ -121,8 +174,8 @@ export const routineGrantLimitsSchema = z
 export const routineGrantSchema = z
   .object({
     routine_id: ulid,
-    /** SHA-256 (hex) of the routine prompt when the user granted; an edited prompt voids the grant. */
-    prompt_hash: z.string().regex(SHA256_HEX),
+    /** {@link routineSpecHash} of the routine when the user granted; an edited spec voids the grant. */
+    spec_hash: z.string().regex(SHA256_HEX),
     /** Epoch seconds. */
     created_at: z.number().int().nonnegative(),
     /** Epoch seconds; at most {@link ROUTINE_GRANT_MAX_TTL_S} after `created_at`. */
@@ -145,8 +198,8 @@ export type RoutineGrantLimits = z.infer<typeof routineGrantLimitsSchema>;
 /** The call a routine task proposes, as far as the grant judges it. */
 export interface RoutineGrantCall {
   routineId: string;
-  /** SHA-256 (hex) of the routine prompt as it is now. */
-  promptHash: string;
+  /** {@link routineSpecHash} of the routine as it is now. */
+  specHash: string;
   action: string;
   command: string;
   /** `start_program` with `display: true` (a hidden display); false for every other call. */
@@ -157,6 +210,10 @@ export interface RoutineGrantCall {
   cwd?: string | undefined;
   /** `exec` and `run_job` only: the `net` argument as given; undefined when left out. */
   net?: string | undefined;
+  /** `exec` only: the `safe` argument as given; undefined or false is not a safe run. */
+  safe?: boolean | undefined;
+  /** `exec` only: the `timeout_s` argument; undefined when left out (the call is malformed). */
+  timeoutS?: number | undefined;
   /** `run_job` only: the `minutes` argument; undefined when left out (the default applies). */
   minutes?: number | undefined;
   /** `start_program` only: the `keep_awake_minutes` argument; undefined when left out. */
@@ -166,8 +223,9 @@ export interface RoutineGrantCall {
 /** Why a grant does not cover a call; a closed list, the reason a refusal carries. */
 export type RoutineGrantRefusal =
   | 'grant_routine_mismatch'
-  | 'grant_prompt_changed'
+  | 'grant_spec_changed'
   | 'grant_expired'
+  | 'grant_not_yet_valid'
   | 'grant_action_not_covered'
   | 'grant_command_not_granted'
   | 'grant_limit_exceeded';
@@ -178,9 +236,9 @@ export type RoutineGrantVerdict = { ok: true } | { ok: false; reason: RoutineGra
  * Whether `grant` covers `call` at `nowS` (epoch seconds). Fail closed: the first failing check
  * names the refusal. An action outside {@link ROUTINE_GRANT_ACTIONS} (root included) and the real
  * desktop are never covered. The entry must match the action, the command text, the display mode,
- * `cwd` and `net` exactly, and an option the action does not take refuses the call. Then
- * `run_job` minutes (the default when left out) and `keep_awake_minutes` must fit in
- * `limits.wall_clock_s`.
+ * `cwd`, `net` and `safe` exactly, and an option the action does not take refuses the call. Then
+ * `exec` `timeout_s` (required), `run_job` minutes (the default when left out) and
+ * `keep_awake_minutes` must fit in `limits.wall_clock_s`.
  * @param grant - a parsed grant.
  * @param call - the proposed call.
  * @param nowS - decision time, epoch seconds.
@@ -191,29 +249,40 @@ export function routineGrantCovers(
   nowS: number,
 ): RoutineGrantVerdict {
   if (grant.routine_id !== call.routineId) return refuse('grant_routine_mismatch');
-  if (grant.prompt_hash !== call.promptHash) return refuse('grant_prompt_changed');
-  if (nowS >= grant.expires_at || nowS < grant.created_at) return refuse('grant_expired');
+  if (grant.spec_hash !== call.specHash) return refuse('grant_spec_changed');
+  if (nowS < grant.created_at) return refuse('grant_not_yet_valid');
+  if (nowS >= grant.expires_at) return refuse('grant_expired');
   if (!(ROUTINE_GRANT_ACTIONS as readonly string[]).includes(call.action) || call.desktop) {
     return refuse('grant_action_not_covered');
   }
   if (!takesOnlyItsOptions(call)) return refuse('grant_command_not_granted');
-  const mode: RoutineGrantMode = call.display ? 'display' : 'none';
-  const covered = grant.commands.some(
-    (c) =>
-      c.action === call.action &&
-      c.command === call.command &&
-      c.mode === mode &&
-      c.cwd === call.cwd &&
-      c.net === call.net,
-  );
-  if (!covered) return refuse('grant_command_not_granted');
+  if (!grant.commands.some((c) => entryCovers(c, call))) return refuse('grant_command_not_granted');
   return fitsWallClock(grant, call) ? { ok: true } : refuse('grant_limit_exceeded');
 }
 
-/** `cwd` and `net` belong to exec and run_job, `minutes` to run_job, keep-awake to start_program. */
+/** Whether one entry names the call's action, text, display mode, `cwd`, `net` and `safe`. */
+function entryCovers(c: RoutineGrantCommand, call: RoutineGrantCall): boolean {
+  const mode: RoutineGrantMode = call.display ? 'display' : 'none';
+  return (
+    c.action === call.action &&
+    c.command === call.command &&
+    c.mode === mode &&
+    c.cwd === call.cwd &&
+    c.net === call.net &&
+    (c.safe ?? false) === (call.safe ?? false)
+  );
+}
+
+/**
+ * `cwd` and `net` belong to exec and run_job, `safe` and `timeout_s` to exec, `minutes` to
+ * run_job, keep-awake to start_program.
+ */
 function takesOnlyItsOptions(call: RoutineGrantCall): boolean {
   const shell = call.action === 'exec' || call.action === 'run_job';
   if (!shell && (call.cwd !== undefined || call.net !== undefined)) return false;
+  if (call.action !== 'exec' && (call.safe !== undefined || call.timeoutS !== undefined)) {
+    return false;
+  }
   if (call.action !== 'run_job' && call.minutes !== undefined) return false;
   if (call.action !== 'start_program' && call.keepAwakeMinutes !== undefined) return false;
   if (call.action !== 'start_program' && call.display) return false;
@@ -225,6 +294,16 @@ function fitsWallClock(grant: RoutineGrant, call: RoutineGrantCall): boolean {
     Number.isInteger(minutes) &&
     minutes >= 1 &&
     minutes * SECONDS_PER_MINUTE <= grant.limits.wall_clock_s;
+  if (call.action === 'exec') {
+    const t = call.timeoutS;
+    return (
+      t !== undefined &&
+      Number.isInteger(t) &&
+      t >= 1 &&
+      t <= ROUTINE_GRANT_EXEC_TIMEOUT_MAX_S &&
+      t <= grant.limits.wall_clock_s
+    );
+  }
   if (call.action === 'run_job') return fits(call.minutes ?? ROUTINE_GRANT_RUN_JOB_DEFAULT_MINUTES);
   if (call.action === 'start_program' && call.keepAwakeMinutes !== undefined) {
     return fits(call.keepAwakeMinutes);
