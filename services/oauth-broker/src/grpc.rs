@@ -64,6 +64,27 @@ fn is_host(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
 }
 
+/// Header names a connection may never set: hop-by-hop, routing and internal headers.
+const BLOCKED_HEADERS: &[&str] = &[
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "expect",
+    "cookie",
+    "x-execution-token",
+];
+
+/// True for a blocked header name, case-insensitively, including any `proxy-*` name.
+fn is_blocked_header(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    lower.starts_with("proxy-") || BLOCKED_HEADERS.contains(&lower.as_str())
+}
+
 /// True for a non-empty key that is a valid header value without control characters.
 pub(crate) fn is_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_VALUE_LEN && !s.chars().any(char::is_control)
@@ -77,6 +98,9 @@ fn validate_put(req: &ConnectionPutApiKeyRequest) -> Result<(), Status> {
     }
     if !is_token(&req.header) {
         return Err(Status::invalid_argument("header is not a header name"));
+    }
+    if is_blocked_header(&req.header) {
+        return Err(Status::invalid_argument("header is not allowed"));
     }
     if !req.scheme.is_empty() && !is_token(&req.scheme) {
         return Err(Status::invalid_argument("scheme is not a valid scheme"));
@@ -366,6 +390,37 @@ pub(crate) mod tests {
             let err = b.put(req).await.unwrap_err();
             assert_eq!(err.code(), Code::InvalidArgument);
             assert!(!format!("{err:?}").contains(SECRET), "{err:?}");
+        }
+        let blocked = [
+            "Host",
+            "content-length",
+            "Transfer-Encoding",
+            "CONNECTION",
+            "keep-alive",
+            "TE",
+            "Trailer",
+            "upgrade",
+            "Expect",
+            "Cookie",
+            "X-Execution-Token",
+            "Proxy-Authorization",
+            "proxy-x-custom",
+        ];
+        for name in blocked {
+            let req = ConnectionPutApiKeyRequest {
+                header: name.into(),
+                ..put_req()
+            };
+            let err = b.put(req).await.unwrap_err();
+            assert_eq!(err.code(), Code::InvalidArgument, "{name}");
+            assert!(!format!("{err:?}").contains(SECRET), "{err:?}");
+        }
+        for name in ["Authorization", "X-Api-Key"] {
+            let req = ConnectionPutApiKeyRequest {
+                header: name.into(),
+                ..put_req()
+            };
+            assert!(api_key_record(req).is_ok(), "{name}");
         }
         assert!(vault.calls.lock().unwrap().is_empty());
     }

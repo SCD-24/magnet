@@ -47,6 +47,46 @@ fn vault_reply(req: &str) -> String {
     }
 }
 
+/// Header names no stored record may inject, in assorted spellings.
+const BLOCKED_HEADERS: [&str; 17] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "expect",
+    "cookie",
+    "x-execution-token",
+    "proxy-authorization",
+    "proxy-connection",
+    "proxy-",
+    "HoSt",
+    "Content-LENGTH",
+    "PrOxY-Custom",
+];
+
+/// A [`VaultStore`] whose records are pinned to `host` and inject `header`, or
+/// without one the header their uid spells. Its host index answers `user.gh`.
+pub(crate) async fn header_store(header: Option<&str>, host: &str) -> VaultStore {
+    let (header, host) = (header.map(str::to_owned), host.to_owned());
+    let (addr, _log) = fake_server(move |req| {
+        let uid = req.split('/').nth(5).unwrap_or_default();
+        let name = header.as_deref().unwrap_or(uid);
+        let data = if req.contains("/hosts/") {
+            serde_json::json!({ "handle": "user.gh" })
+        } else {
+            serde_json::json!({ "header": name, "value": SECRET, "host": host })
+        };
+        let body = serde_json::json!({ "data": { "data": data } });
+        http_response("200 OK", "", &body.to_string())
+    })
+    .await;
+    VaultStore::new(&format!("http://{addr}"), "vt-secret".into()).unwrap()
+}
+
 pub(crate) async fn store() -> (VaultStore, crate::test_util::Log) {
     let (addr, log) = fake_server(vault_reply).await;
     let store = VaultStore::new(&format!("http://{addr}/"), "vt-secret".into()).unwrap();
@@ -168,13 +208,17 @@ fn debug_output_hides_secrets() {
 
 /// A running service listener whose store holds `user.gh` pinned to `host`.
 async fn service_harness(host: Option<&str>) -> Harness {
+    service_over(FakeStore::new("unused.test", "user.gh", SECRET, host)).await
+}
+
+/// A running service listener over `store`.
+async fn service_over(store: impl CredentialStore + 'static) -> Harness {
     let (upstream, log) = fake_server(default_reply).await;
     let sk = SigningKey::generate("k1");
     let keys = Arc::new(KeyState::new());
     let mut set = KeySet::new();
     set.insert("k1", &sk.public_key_bytes(), 0, now() + 3600);
     keys.replace(set, ProtoKeySet::default());
-    let store = FakeStore::new("unused.test", "user.gh", SECRET, host);
     let state =
         ProxyState::with_config(keys, Arc::new(store), HashSet::new(), test_config(upstream));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -216,6 +260,50 @@ async fn service_path_enforces_the_record_pin_before_upstream() {
         let up = h.log.lock().unwrap()[0].to_ascii_lowercase();
         assert!(up.contains("authorization: bearer sekret"), "{up}");
     }
+}
+
+#[tokio::test]
+async fn vault_refuses_every_blocked_header_and_allows_the_rest() {
+    let store = header_store(None, "127.0.0.1").await;
+    for handle in ["user.gh", "conn.gh", "web-search"] {
+        for name in BLOCKED_HEADERS {
+            let got = store.resolve_record(name, handle).await.unwrap_err();
+            assert_eq!(got, CredError::Unavailable, "{name} {handle}");
+        }
+        for name in ["Authorization", "X-Api-Key", "X-Proxy-Token"] {
+            let got = store.resolve_record(name, handle).await.unwrap();
+            assert_eq!(got.cred.header, name, "{handle}");
+        }
+    }
+}
+
+/// A token-bearing GET through the service path with `handle`'s record
+/// injecting `header`: (status, response, upstream requests).
+async fn service_get(header: &str, handle: &str) -> (u16, String, Vec<String>) {
+    let h = service_over(header_store(Some(header), "127.0.0.1").await).await;
+    let token = h.token_with("p3", "u1", 1, |c| c.cred = handle.into());
+    let (status, text) = raw(h.proxy, &h.get(Some(&token))).await;
+    let up = h.log.lock().unwrap();
+    let up = up.iter().map(|r| r.to_ascii_lowercase()).collect();
+    (status, text, up)
+}
+
+#[tokio::test]
+async fn service_path_refuses_a_record_naming_a_blocked_header() {
+    for (name, handle) in [("HoSt", "user.gh"), ("PrOxY-Custom", "conn.gh")] {
+        let (status, text, up) = service_get(name, handle).await;
+        assert_eq!(status, 502, "{name} {handle} {text}");
+        let reason = r#"{"reason":"credential_unavailable"}"#;
+        assert!(text.contains(reason), "{name}: {text}");
+        assert!(!text.contains("sekret") && up.is_empty(), "{name}: {up:?}");
+    }
+}
+
+#[tokio::test]
+async fn service_path_injects_a_header_that_is_not_blocked() {
+    let (status, text, up) = service_get("X-Api-Key", "user.gh").await;
+    assert_eq!(status, 200, "{text}");
+    assert!(up[0].contains("x-api-key: bearer sekret"), "{up:?}");
 }
 
 /// Fake store for proxy tests: one record and a host index, counting reads of each.

@@ -62,6 +62,24 @@ const logsOf = (logger: {
   warn: { mock: { calls: unknown[] } };
 }) => JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls]);
 
+/** The header names a scheme-header secret may never set (case-insensitive), plus a proxy-* name. */
+const BLOCKED_HEADERS = [
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'upgrade',
+  'expect',
+  'cookie',
+  'x-execution-token',
+  'proxy-x-custom',
+];
+const mixedCase = (name: string): string =>
+  [...name].map((c, i) => (i % 2 ? c.toUpperCase() : c)).join('');
+
 const credPath = (name: string): string => `users/${UID}/creds/user.${name}`;
 const hostPath = (host: string): string => `users/${UID}/hosts/${host}`;
 
@@ -194,6 +212,24 @@ describe('UserSecrets.PutSecret', () => {
     expect(
       JSON.stringify([String(err), logger.info.mock.calls, logger.warn.mock.calls]),
     ).not.toContain(VALUE);
+  });
+
+  it.each(BLOCKED_HEADERS.flatMap((name) => [[name], [mixedCase(name)]]))(
+    'refuses the blocked header %s with InvalidArgument and writes nothing',
+    async (header) => {
+      const { kv, fetchFn, impl } = setup();
+      expect(await codeOf(impl.putSecret(put({ scheme: 'header', header }), platform))).toBe(
+        Code.InvalidArgument,
+      );
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(kv.size).toBe(0);
+    },
+  );
+
+  it.each(['Authorization', 'X-Api-Key'])('accepts the header %s', async (header) => {
+    const { kv, impl } = setup();
+    await impl.putSecret(put({ scheme: 'header', header }), platform);
+    expect(kv.get(credPath('github'))).toEqual({ header, value: VALUE, host: HOST });
   });
 
   it('accepts a host of exactly the length limit', async () => {

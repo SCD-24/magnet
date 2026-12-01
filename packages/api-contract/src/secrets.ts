@@ -15,8 +15,20 @@ const ALL_DIGITS_RE = /^[0-9]+$/;
 // a longer host is stored but can never be injected.
 const MAX_HOST_LENGTH = 128;
 const HEADER_TOKEN_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const FORBIDDEN_HEADERS = ['host', 'cookie'];
-const FORBIDDEN_HEADER_PREFIX = 'proxy-';
+const BLOCKED_HEADERS = [
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'upgrade',
+  'expect',
+  'cookie',
+  'x-execution-token',
+];
+const BLOCKED_HEADER_PREFIX = 'proxy-';
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
@@ -30,11 +42,15 @@ function isDnsHost(host: string): boolean {
   );
 }
 
-/** A header name that is a token and is not one a secret may set (Host, Cookie, Proxy-*). */
+/** A header name no secret or pasted key may set: hop-by-hop, framing, Cookie and Proxy-*. */
+export function isBlockedHeaderName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return BLOCKED_HEADERS.includes(lower) || lower.startsWith(BLOCKED_HEADER_PREFIX);
+}
+
+/** A header name that is a token and is not one a secret may set (see isBlockedHeaderName). */
 function isSecretHeader(header: string): boolean {
-  const lower = header.toLowerCase();
-  const forbidden = FORBIDDEN_HEADERS.includes(lower) || lower.startsWith(FORBIDDEN_HEADER_PREFIX);
-  return HEADER_TOKEN_RE.test(header) && !forbidden;
+  return HEADER_TOKEN_RE.test(header) && !isBlockedHeaderName(header);
 }
 
 const SecretName = z.string().regex(NAME_RE, 'name must match [a-z0-9-]{1,40}');
@@ -64,7 +80,8 @@ function checkHeaderField(req: SchemeFields, ctx: z.RefinementCtx): void {
     ctx.addIssue({
       code: 'custom',
       path: ['header'],
-      message: 'header is required for scheme header and must not be Host, Cookie or Proxy-*',
+      message:
+        'header is required for scheme header and must not be a blocked header such as Host, Cookie or Proxy-*',
     });
   } else if (req.scheme !== 'header' && header !== '') {
     ctx.addIssue({

@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use service_kit::host::normalize_host;
 
+use crate::token::TOKEN_HEADER;
 use crate::vm::route_select::Route;
 
 mod host_index;
@@ -27,6 +28,23 @@ const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Handle prefix of user secrets, the only credentials the host index may name.
 const USER_HANDLE_PREFIX: &str = "user.";
+/// Header names a record may never inject: they decide the destination, the body
+/// framing or the connection, or belong to the proxy. `Authorization` is allowed.
+const BLOCKED_HEADERS: [&str; 11] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "te",
+    "trailer",
+    "upgrade",
+    "expect",
+    "cookie",
+    TOKEN_HEADER,
+];
+/// Every header with this prefix is blocked too.
+const BLOCKED_PREFIX: &str = "proxy-";
 
 /// A header to inject into the outbound request. The value is a secret.
 pub struct Credential {
@@ -126,6 +144,12 @@ impl CredentialStore for NoCredentials {
     async fn resolve(&self, _uid: &str, _handle: &str) -> Result<Credential, CredError> {
         Err(CredError::Unavailable)
     }
+}
+
+/// True if a credential record may not inject the header `name` (any case).
+fn is_blocked_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with(BLOCKED_PREFIX) || BLOCKED_HEADERS.contains(&name.as_str())
 }
 
 /// True for non-empty `[A-Za-z0-9_-]` strings of bounded length.
@@ -300,7 +324,8 @@ impl CredentialStore for VaultStore {
             value,
             host,
         } = secret.ok_or(CredError::NotOwned)?;
-        if header.is_empty() || value.is_empty() || host.as_deref() == Some("") {
+        let bad_header = header.is_empty() || is_blocked_header(&header);
+        if bad_header || value.is_empty() || host.as_deref() == Some("") {
             return Err(CredError::Unavailable);
         }
         let cred = Credential { header, value };

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Zod3Datetime, Zod3Url } from './errors.js';
 import { ToolRisk } from './tool-catalog.js';
+import { isBlockedHeaderName } from './secrets.js';
 
 /** A custom connector prefix: a lowercase letter, then up to 23 lowercase letters, digits or `_`. */
 const PREFIX_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
@@ -35,7 +36,10 @@ const credentialHandle = z
 const schemaHash = z.string().regex(SCHEMA_HASH_PATTERN, 'schema hash must be hex digits');
 const connectionName = z.string().trim().min(1).max(MAX_CONNECTION_NAME_CHARS);
 const apiKey = z.string().regex(API_KEY_PATTERN, 'api_key must be 1-4096 printable characters');
-const header = z.string().regex(HEADER_PATTERN, 'header must be an HTTP header name');
+const header = z
+  .string()
+  .regex(HEADER_PATTERN, 'header must be an HTTP header name')
+  .refine((value) => !isBlockedHeaderName(value), 'header must not be a blocked header');
 const scheme = z.string().regex(SCHEME_PATTERN, 'scheme must be letters only');
 const connectionId = z.string().regex(ULID_PATTERN, 'connection_id must be a connection id');
 

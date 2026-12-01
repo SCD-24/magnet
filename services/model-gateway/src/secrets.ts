@@ -21,7 +21,19 @@ const ALL_DIGITS_RE = /^[0-9]+$/;
 // a longer host is stored but can never be injected.
 const MAX_HOST_LENGTH = 128;
 const MAX_VALUE_LENGTH = 8_192;
-const FORBIDDEN_HEADERS = ['host', 'cookie'];
+const FORBIDDEN_HEADERS = [
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'upgrade',
+  'expect',
+  'cookie',
+  'x-execution-token',
+];
 const FORBIDDEN_HEADER_PREFIX = 'proxy-';
 const SCHEMES = ['bearer', 'basic', 'header'] as const;
 type Scheme = (typeof SCHEMES)[number];

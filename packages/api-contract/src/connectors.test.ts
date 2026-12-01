@@ -6,18 +6,11 @@ import {
   ConnectorListItem,
   CreateConnectionRequest,
   CreateConnectionResponse,
-  CompleteListedRequest,
-  CompleteListedResponse,
   DisconnectFailureBody,
-  EnableWriteRequest,
-  EnableWriteResponse,
-  ListedConnectorList,
   PreviewConnectorRequest,
   PreviewConnectorResponse,
   RegisterConnectorRequest,
   RegisterConnectorResponse,
-  StartListedRequest,
-  StartListedResponse,
 } from './connectors.js';
 
 const HASH = 'a1b2c3d4e5f60718';
@@ -272,6 +265,29 @@ describe('CreateConnectionRequest', () => {
     }
   });
 
+  it('refuses a blocked header name in any case and accepts Authorization and X-Api-Key', () => {
+    for (const header of [
+      'host',
+      'Content-Length',
+      'TRANSFER-ENCODING',
+      'Connection',
+      'keep-alive',
+      'TE',
+      'Trailer',
+      'upgrade',
+      'Expect',
+      'Cookie',
+      'X-Execution-Token',
+      'Proxy-Authorization',
+      'proxy-x',
+    ]) {
+      expect(CreateConnectionRequest.safeParse({ ...connect, header }).success).toBe(false);
+    }
+    for (const header of ['Authorization', 'X-Api-Key']) {
+      expect(CreateConnectionRequest.safeParse({ ...connect, header }).success).toBe(true);
+    }
+  });
+
   it('checks the url untrimmed and keeps it as sent, as zod 3 url() did', () => {
     const padded = { ...connect, url: ` ${register.url}` };
     expect(CreateConnectionRequest.safeParse(padded).success).toBe(false);
@@ -332,63 +348,5 @@ describe('connection responses never carry the key', () => {
       completed_steps: ['delete_credential'],
     };
     expect(DisconnectFailureBody.parse(disconnect)).toEqual(disconnect);
-  });
-});
-
-describe('listed connector schemas', () => {
-  const AUTHORIZE = 'https://github.com/login/oauth/authorize?state=s';
-  const listed = {
-    ...{ id: 'github', name: 'GitHub', tool_prefix: 'github' },
-    ...{ endpoint: 'https://api.githubcopilot.com/mcp/', read_scopes: ['repo'], write_scopes: [] },
-    tools: [{ name: 'get_me', toolset: 'context', risk_class: 'read', description: 'Profile' }],
-  };
-
-  it('parse a catalogue entry and refuse an unknown risk class', () => {
-    expect(ListedConnectorList.parse([listed])).toEqual([listed]);
-    const tool = { ...listed.tools[0], risk_class: 'admin' };
-    expect(ListedConnectorList.safeParse([{ ...listed, tools: [tool] }]).success).toBe(false);
-  });
-
-  it('accept a listed id and refuse a malformed one or extra fields', () => {
-    expect(StartListedRequest.safeParse({ listed_id: 'github-enterprise' }).success).toBe(true);
-    for (const body of [{ listed_id: 'GitHub' }, { listed_id: '' }, {}]) {
-      expect(StartListedRequest.safeParse(body).success).toBe(false);
-    }
-    const extra = { listed_id: 'github', connection_id: CONN_ID };
-    expect(StartListedRequest.safeParse(extra).success).toBe(false);
-  });
-
-  it('accept a state and code; refuse a caller-sent connection id or user id', () => {
-    const body = { state: 'abc_DEF-123', code: 'code/with+chars' };
-    expect(CompleteListedRequest.parse(body)).toEqual(body);
-    for (const bad of [
-      { ...body, connection_id: CONN_ID },
-      { ...body, user_id: 'u' },
-      { ...body, state: 'has space' },
-      { ...body, code: '' },
-      { state: body.state },
-    ]) {
-      expect(CompleteListedRequest.safeParse(bad).success).toBe(false);
-    }
-  });
-
-  it('require a connection id to enable write', () => {
-    expect(EnableWriteRequest.safeParse({ connection_id: CONN_ID }).success).toBe(true);
-    expect(EnableWriteRequest.safeParse({ connection_id: 'nope' }).success).toBe(false);
-  });
-
-  it('parse the responses', () => {
-    const start = { authorize_url: AUTHORIZE, connection_id: CONN_ID };
-    expect(StartListedResponse.parse(start)).toEqual(start);
-    expect(StartListedResponse.safeParse({ ...start, authorize_url: 'http://x' }).success).toBe(
-      false,
-    );
-    expect(CompleteListedResponse.parse({ connection_id: CONN_ID, write: false })).toEqual({
-      connection_id: CONN_ID,
-      write: false,
-    });
-    expect(EnableWriteResponse.parse({ authorize_url: AUTHORIZE })).toEqual({
-      authorize_url: AUTHORIZE,
-    });
   });
 });

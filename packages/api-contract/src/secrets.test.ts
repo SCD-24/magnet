@@ -30,6 +30,38 @@ describe('CreateSecretRequest host length', () => {
   });
 });
 
+describe('CreateSecretRequest header scheme', () => {
+  const headerSecret = (header: string) => ({
+    ...create('api.github.com'),
+    scheme: 'header',
+    header,
+  });
+
+  it.each([
+    'host',
+    'Content-Length',
+    'TRANSFER-ENCODING',
+    'Connection',
+    'keep-alive',
+    'TE',
+    'Trailer',
+    'upgrade',
+    'Expect',
+    'Cookie',
+    'X-Execution-Token',
+    'Proxy-Authorization',
+    'proxy-x',
+  ])('refuses the blocked header %s in any case', (header) => {
+    expect(CreateSecretRequest.safeParse(headerSecret(header)).success).toBe(false);
+  });
+
+  it('accepts Authorization and X-Api-Key', () => {
+    for (const header of ['Authorization', 'X-Api-Key']) {
+      expect(CreateSecretRequest.safeParse(headerSecret(header)).success).toBe(true);
+    }
+  });
+});
+
 describe('SecretSummary id', () => {
   it('accepts any 8-4-4-4-12 hex id, as zod 3 uuid() did, even without RFC version bits', () => {
     for (const id of [

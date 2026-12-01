@@ -13,8 +13,8 @@ use tokio_rustls::client::TlsStream;
 
 use super::vm_tests::{capture_logs, captured};
 use super::{serve_vm, ProxyConfig, ProxyState};
-use crate::credentials::CredError;
-use crate::credentials_tests::FakeStore;
+use crate::credentials::{CredError, CredentialStore};
+use crate::credentials_tests::{header_store, FakeStore};
 use crate::test_util::{http_response, test_config, Log, MapLookup};
 use crate::vm::ca_tests::{exchange, guest_connect, guest_tls, test_vm_ca, tls_upstream};
 use crate::vm::policy::HostList;
@@ -36,10 +36,10 @@ pub(super) fn store_pinned_to(host: Option<&str>) -> FakeStore {
     FakeStore::new(UP, HANDLE, FAKE_SECRET, host)
 }
 
-pub(super) struct Rig {
+pub(super) struct Rig<S = FakeStore> {
     pub(super) vm: SocketAddr,
     pub(super) log: Log,
-    pub(super) store: Arc<FakeStore>,
+    pub(super) store: Arc<S>,
     /// Trusted by the guest for intercepted connections.
     pub(super) proxy_root: String,
     /// The upstream's own root: what a guest sees through an opaque tunnel.
@@ -51,11 +51,11 @@ pub(super) fn default_reply() -> String {
     http_response("200 OK", &headers, "ok")
 }
 
-pub(super) async fn rig_with(
+pub(super) async fn rig_with<S: CredentialStore + 'static>(
     reply: String,
-    store: FakeStore,
+    store: S,
     tweak: impl FnOnce(&mut ProxyConfig),
-) -> Rig {
+) -> Rig<S> {
     let (upstream, log, upstream_root) = tls_upstream(UP, reply).await;
     let (ca, proxy_root) = test_vm_ca();
     let mut config = test_config(upstream);
@@ -75,7 +75,7 @@ pub(super) async fn rig_with(
     }
 }
 
-async fn start_proxy(store: Arc<FakeStore>, config: ProxyConfig) -> SocketAddr {
+async fn start_proxy(store: Arc<dyn CredentialStore>, config: ProxyConfig) -> SocketAddr {
     let keys = Arc::new(KeyState::new());
     let state = ProxyState::with_config(keys, store, HashSet::new(), config);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -113,7 +113,7 @@ pub(super) async fn through(vm: SocketAddr, preamble: &str, root: &str, request:
 }
 
 /// [`through`] for an intercepted connection.
-pub(super) async fn intercepted(r: &Rig, request: &str) -> String {
+pub(super) async fn intercepted<S>(r: &Rig<S>, request: &str) -> String {
     through(r.vm, V2, &r.proxy_root, request).await
 }
 
@@ -285,6 +285,18 @@ async fn vm_record_pinned_elsewhere_unpinned_or_env_pinned_elsewhere_is_refused(
         assert_status(&text, 403);
         assert_has(&text, MISMATCH);
         assert_eq!(seen_count(&r.log), 0);
+    }
+}
+
+#[tokio::test]
+async fn vm_record_naming_a_blocked_header_is_refused_before_upstream() {
+    for name in ["HoSt", "PrOxY-Custom"] {
+        let store = header_store(Some(name), UP).await;
+        let r = rig_with(default_reply(), store, |_| {}).await;
+        let text = intercepted(&r, SPOOFY_GET).await;
+        assert_status(&text, 502);
+        assert_has(&text, r#"{"reason":"credential_unavailable"}"#);
+        assert_eq!(seen_count(&r.log), 0, "{name}");
     }
 }
 
