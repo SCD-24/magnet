@@ -246,9 +246,10 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       );
       const read = (): Promise<pg.QueryResult<{ summary: string | null; version: number }>> =>
         asUser(otherUser, (c) =>
-          c.query('SELECT summary, version FROM runtime.thread_state WHERE thread_id = $1', [
-            thread,
-          ]),
+          c.query(
+            'SELECT summary, version FROM runtime.thread_state WHERE thread_id = $1 AND user_id = $2',
+            [thread, otherUser],
+          ),
         );
       const theirVersion = (await read()).rows[0]?.version;
       const t1 = '2026-01-02T00:00:00.000Z';
