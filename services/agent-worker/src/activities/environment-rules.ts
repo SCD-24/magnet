@@ -85,6 +85,14 @@ export const UNATTENDED_HOSTS = 'requests to hosts the user has not allowed befo
 export const UNATTENDED_CLOSING =
   'Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow. If work the user asked for is stalled and you cannot fix it in this run, post in the room (or in chat with the user): name the user, say what is blocked and what to allow. Repeat this on every later run while it stays stalled; quiet hours do not override it.';
 
+/**
+ * Said in the unattended block when routines create is offered: the Guard asks a human for it
+ * (eval/builtin.rs `always_ask_unattended_routine_create`) and the approval expires after 24 h,
+ * failing the task with `approval_expired` (#860 G2).
+ */
+export const UNATTENDED_ROUTINE_CREATE =
+  'Creating a routine waits for a human to approve it; if nobody does, this run fails. Do not create one here unless the user asked for it: say in your reply which routine is needed instead.';
+
 /** Start of the VM fact that says there is no root; replaced by ROOT_FACTS with exec_root. */
 export const NO_ROOT_FACT_START = 'You have no root';
 /** Start of the VM fact that says only install_packages installs system packages; dropped with exec_root. */

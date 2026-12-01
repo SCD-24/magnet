@@ -31,6 +31,7 @@ import {
   UNATTENDED_HOSTS,
   UNATTENDED_OPENING,
   UNATTENDED_REFUSALS,
+  UNATTENDED_ROUTINE_CREATE,
   WAKE_WHEN_RULE,
 } from './environment-rules.js';
 import {
@@ -332,7 +333,8 @@ export function unattendedBlock(context: RunContext, tools: readonly AgentTool[]
   const items = refusedItems(tools);
   const refused =
     items.length === 0 ? UNATTENDED_HOSTS : `${items.join(', ')}, and ${UNATTENDED_HOSTS}`;
-  return `${UNATTENDED_OPENING} Refused outright here: ${refused}. ${UNATTENDED_CLOSING}`;
+  const create = offers(tools, ROUTINES_TOOL, 'create') ? ` ${UNATTENDED_ROUTINE_CREATE}` : '';
+  return `${UNATTENDED_OPENING} Refused outright here: ${refused}.${create} ${UNATTENDED_CLOSING}`;
 }
 
 /**
