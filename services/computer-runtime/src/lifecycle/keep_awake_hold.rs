@@ -8,10 +8,10 @@
 //!
 //! With `auto_renew_max` above 0 (off by default), a due check whose program's log file changed
 //! (size or modification time, never content) since the sweep last looked is renewed instead of
-//! asked: it moves by the minutes the agent last chose, at most `auto_renew_max` times in a row,
-//! then the agent is asked. Nothing is renewed without a baseline, for a legacy or job row
-//! (`minutes` is `None`), or when the daemon cannot read the log as a regular file; those ask as
-//! before. No tool action runs, so there is no Guard decision: a renewal never exceeds what the
+//! asked: it moves by the minutes the agent last chose, at most `auto_renew_max` times in a row and
+//! at most `auto_renew_total_minutes` minutes in all, then the agent is asked. Nothing is renewed
+//! without a baseline, for a legacy or job row (`minutes` is `None`), or when the daemon cannot
+//! read the log as a regular file; those ask as before. No tool action runs, so there is no Guard decision: a renewal never exceeds what the
 //! agent chose through a Guard-evaluated action and the deployment's minute limits.
 
 use std::collections::BTreeMap;
@@ -39,7 +39,7 @@ const SECS_PER_MINUTE: i64 = 60;
 
 /// When `row`, due at `now`, is renewed without asking: `mark` is its log's mark now, and the log
 /// changed since `row`'s own. `None` means ask: no baseline or no readable log yet, nothing new,
-/// the cap reached, or a row the agent never gave minutes.
+/// the cap on renewals or on their total minutes reached, or a row the agent never gave minutes.
 fn renewal(
     row: &KeepAwakeRow,
     mark: Option<ProgramLogMark>,
@@ -51,6 +51,11 @@ fn renewal(
         return None;
     }
     let minutes = minutes.clamp(limits.min_minutes, limits.max_minutes);
+    // Every renewal so far added `minutes` too (the row's minutes and the limits do not change
+    // between the agent's renewals), so the total unattended time stays within the budget.
+    if (row.auto_renewals + 1).saturating_mul(minutes) > limits.auto_renew_total_minutes {
+        return None;
+    }
     Some(now + minutes * SECS_PER_MINUTE)
 }
 

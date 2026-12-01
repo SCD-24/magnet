@@ -279,6 +279,39 @@ async fn with_the_cap_at_zero_the_daemon_is_never_asked_and_every_due_check_asks
 }
 
 #[tokio::test]
+async fn the_total_minutes_of_renewals_in_a_row_are_bounded_even_below_the_count_cap() {
+    // 600 minutes a time, a budget of 1_440: two renewals fit (1_200), a third (1_800) asks.
+    let budget = KeepAwakeLimits {
+        auto_renew_total_minutes: 1_440,
+        ..limits(10)
+    };
+    let (e, rows) = keep_awake_env_with(budget);
+    let args = json!({ "name": "web", "command": "tail -f x", "keep_awake_minutes": 600 });
+    run_tool(&e, START, args).await.unwrap();
+    let mut due = e.f.clock.now_secs() + 600 * SECS_PER_MINUTE;
+    log_reads(&e, Some(mark(1)));
+    tick(&e).await;
+    for n in 1..=2 {
+        advance_to(&e, due);
+        log_reads(&e, Some(mark(1 + n)));
+        tick(&e).await;
+        due += 600 * SECS_PER_MINUTE;
+        let row = row_of(&rows);
+        assert_eq!((row.check_at, row.auto_renewals), (due, n), "renewal {n}");
+    }
+    advance_to(&e, due);
+    log_reads(&e, Some(mark(9)));
+    tick(&e).await;
+    let row = row_of(&rows);
+    assert_eq!(
+        (row.check_at, row.notified_at, row.auto_renewals),
+        (due, due, 2),
+        "the budget is spent: the agent is asked"
+    );
+    assert_eq!(rows.events().len(), 1);
+}
+
+#[tokio::test]
 async fn a_renewal_always_stays_within_the_configured_minutes() {
     for (stored, allowed) in [(5_000, 1_440), (1, 10)] {
         let (e, rows, check_at) = watched(CAP).await;

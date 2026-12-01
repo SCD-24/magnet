@@ -306,6 +306,7 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         grace_secs: 900,
         run_job_max_minutes: 120,
         auto_renew_max: 0,
+        auto_renew_total_minutes: 1_440,
     };
     assert_eq!(cfg.keep_awake, defaults);
     assert_eq!(cfg.keep_awake, KeepAwakeLimits::default());
@@ -316,6 +317,7 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         ("PROGRAM_KEEP_AWAKE_GRACE_SECS", "120"),
         ("RUN_JOB_MAX_MINUTES", "45"),
         ("PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX", "3"),
+        ("PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES", "90"),
     ])
     .unwrap();
     let set = KeepAwakeLimits {
@@ -324,6 +326,7 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         grace_secs: 120,
         run_job_max_minutes: 45,
         auto_renew_max: 3,
+        auto_renew_total_minutes: 90,
     };
     assert_eq!(cfg.keep_awake, set);
     let equal = [
@@ -347,6 +350,7 @@ fn bad_keep_awake_limits_are_refused() {
     let max = "PROGRAM_KEEP_AWAKE_MAX_MINUTES";
     let grace = "PROGRAM_KEEP_AWAKE_GRACE_SECS";
     let renew = "PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX";
+    let total = "PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES";
     for (key, value) in [
         (min, "0"),
         (min, "-1"),
@@ -360,6 +364,10 @@ fn bad_keep_awake_limits_are_refused() {
         (renew, "11"),
         (renew, "x"),
         (renew, ""),
+        (total, "0"),
+        (total, "100801"),
+        (total, "x"),
+        (total, ""),
     ] {
         let err = parse(&[("DATABASE_URL", "postgres://x"), (key, value)]).unwrap_err();
         assert_eq!(err.0, key, "{key}={value}");
