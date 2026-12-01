@@ -110,7 +110,7 @@ describe('Generate tools and validation', () => {
   it('rejects bad tool schema, bad tool name, too many tools, bad input_json', async () => {
     const { handler } = setup(vi.fn());
     const tool = (name: string, s = '{}') => ({ name, description: '', inputSchemaJson: s });
-    const many = Array.from({ length: 65 }, (_, i) => tool(`t${i}`));
+    const many = Array.from({ length: 129 }, (_, i) => tool(`t${i}`));
     const badUse = {
       role: MessageRole.USER,
       text: '',
