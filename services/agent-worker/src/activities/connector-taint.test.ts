@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTool, GateMode, ToolResultModelBlock } from '@magnet/runtime-contracts';
 import { createGateModeCache, type GateScope } from '../guard/gate-mode.js';
-import { markConnectorResult, taintOf } from './taint.js';
+import { markConnectorResult, roundProvenance, taintOf } from './taint.js';
 import { computerResult } from './untrusted-output.js';
 
 const MODES: GateMode[] = ['off', 'shadow', 'enforce'];
@@ -113,5 +113,28 @@ describe('taintOf error results', () => {
   it('counts the labels an error result carries itself', () => {
     const failed = { ...okResult, isError: true, taint: ['web'] };
     expect(taintOf([{ blocks: [failed] }], [])).toEqual(['web']);
+  });
+
+  it('counts the taint of a relayed delegate reply that is an error result (#884)', () => {
+    const relayed: ToolResultModelBlock = {
+      ...{ type: 'tool_result', toolUseId: 'u1', isError: true, taint: ['web'] },
+      content: 'Platform note: @worker was asked to wrap up and was cancelled before it finished.',
+    };
+    expect(taintOf([{ blocks: [relayed] }], [])).toEqual(['web']);
+  });
+});
+
+describe('roundProvenance origin of error results', () => {
+  const origin = [{ host: 'mcp.example', firstSeen: '2026-01-01T00:00:00Z', via: 'delegate' }];
+  const scope = { tools: [], gateEnforced: () => Promise.resolve(false) };
+  const context = { turns: [], memoryItems: [] };
+  const result = (isError: boolean): ToolResultModelBlock => ({
+    ...{ type: 'tool_result', toolUseId: 'u1', isError, taint: ['web'], origin },
+    content: 'reply',
+  });
+
+  it.each([false, true])('keeps the origin of a result with isError %s (#884)', async (isError) => {
+    const out = await roundProvenance([{ blocks: [result(isError)] }], scope, { context });
+    expect(out).toEqual({ taint: ['web'], origin });
   });
 });

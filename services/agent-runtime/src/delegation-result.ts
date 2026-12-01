@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
-import { wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
+import { cancelledAfterWrapUpLine, wasAskedToWrapUp, wrappedUpLine } from './wrap-up-flag.js';
 import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { clipped } from './agent-reply-return.js';
@@ -45,6 +45,17 @@ const SELECT_REPLY = `SELECT payload FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'
     AND payload->>'via' IS NULL
   ORDER BY id DESC LIMIT 1`;
+
+// The child's last reply when it was written at or after the wrap-up request, so an ordinary reply
+// from before the request is never passed off as the answer to it. Same filters as SELECT_REPLY. One
+// statement, so occurred_at (the worker's now()) and wrap_up_requested_at (now() of requestWrapUp)
+// are compared by the database, never by this process's clock. Read-only.
+const SELECT_AFTER_WRAP_UP = `SELECT e.payload FROM event_log.event e
+  JOIN runtime.task t ON t.id = e.task_id AND e.user_id = t.user_id
+  WHERE e.task_id = $1 AND e.type = '${EVENT_TYPES.agentReply}' AND e.trust = 'untrusted'
+    AND e.payload->>'via' IS NULL
+    AND t.wrap_up_requested_at IS NOT NULL AND e.occurred_at >= t.wrap_up_requested_at
+  ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`;
 
 const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderThreadId' AS sender_thread_id
   FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
@@ -90,9 +101,10 @@ function failure(
 async function loadReply(
   pool: pg.Pool,
   input: CollectDelegationResultInput,
+  sql = SELECT_REPLY,
 ): Promise<ChildReply | undefined> {
   const payload = await withUserContext(pool, input.userId, async (c) => {
-    const res = await c.query<{ payload: unknown }>(SELECT_REPLY, [input.childTaskId]);
+    const res = await c.query<{ payload: unknown }>(sql, [input.childTaskId]);
     return res.rows[0]?.payload;
   });
   const parsed = replySchema.safeParse(payload);
@@ -182,6 +194,46 @@ async function completedResult(
 }
 
 /**
+ * The reply of a child that was asked to wrap up and was cancelled anyway, framed like a completed
+ * one under a fixed platform line; still an error, so the parent never counts it as a finished task.
+ * Reads only (no delegation_result row: the child's task ends cancelled and nothing else writes one
+ * for it, so a retry returns the same text). Undefined, so the fixed timeout text stands, when there
+ * is no such reply, no delegation row, or any read fails.
+ */
+async function handoverResult(
+  deps: DelegationResultDeps,
+  input: CollectDelegationResultInput,
+  handle: string,
+): Promise<CollectDelegationResultResult | undefined> {
+  try {
+    const reply = await loadReply(deps.pool, input, SELECT_AFTER_WRAP_UP);
+    const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
+    if (reply === undefined || delegation === undefined) return undefined;
+    const framedReply = frameAgentMessage({
+      ...{ senderAgentId: input.recipientAgentId, senderHandle: handle },
+      ...{ hop: lineageOf(input, delegation).hop, text: reply.text, kind: 'delegation_result' },
+    });
+    const content = `${cancelledAfterWrapUpLine(handle)}\n${framedReply}`;
+    return { content, isError: true, taint: reply.taint, ...originField(reply.origin) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The timed-out result: the child's reply after the wrap-up request when it wrote one, else the fixed text. */
+async function timedOutResult(
+  deps: DelegationResultDeps,
+  input: CollectDelegationResultInput,
+  handle: string,
+): Promise<CollectDelegationResultResult> {
+  const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
+  const handover = asked ? await handoverResult(deps, input, handle) : undefined;
+  if (handover !== undefined) return handover;
+  const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
+  return failure(handle, 'timed_out', progress, asked);
+}
+
+/**
  * Build the collectDelegationResult activity. A failed or timed-out child returns a fixed error
  * text (never the child's error). A completed child's last agent.reply must name the child task
  * and delegate (otherwise it is refused as a failure); its text is written once as the
@@ -191,6 +243,8 @@ async function completedResult(
  * progress (tool call counts and the last tool and action, from tool.outcome rows only). A child
  * that was asked to wrap up (its task's wrap_up_requested_at) gets a fixed platform line before its
  * framed result, or a changed cancel sentence when it timed out; the line never carries child text.
+ * A timed-out child that was asked and had written a reply after the request returns that reply,
+ * framed, with its taint and origin, under its own fixed line and as an error (#884).
  * @param deps - pool, registry and id generator.
  */
 export function collectDelegationResult(
@@ -198,15 +252,7 @@ export function collectDelegationResult(
 ): (input: CollectDelegationResultInput) => Promise<CollectDelegationResultResult> {
   return async (input) => {
     const handle = await handleOf(deps, input);
-    if (input.outcome === 'timed_out') {
-      const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
-      return failure(
-        handle,
-        input.outcome,
-        progress,
-        await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId),
-      );
-    }
+    if (input.outcome === 'timed_out') return timedOutResult(deps, input, handle);
     if (input.outcome !== 'completed') return failure(handle, input.outcome);
     return completedResult(deps, input, handle);
   };

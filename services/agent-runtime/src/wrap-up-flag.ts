@@ -41,3 +41,16 @@ export function wrappedUpLine(name: string, kind: 'delegate' | 'sub-agent' = 'de
     'so what follows is a handover, not a finished task. Check what is done before you rely on it.'
   );
 }
+
+/**
+ * The platform's own line before the last reply of a delegate that was asked to wrap up and was
+ * cancelled before it finished. It claims no more than that: the reply may be a handover or an
+ * ordinary answer. Fixed text plus the handle, kept to plain characters; no child text.
+ * @param handle - the delegate's handle.
+ */
+export function cancelledAfterWrapUpLine(handle: string): string {
+  return (
+    `Platform note: @${plainName(handle)} was asked to wrap up and was cancelled before it ` +
+    'finished; its last reply follows.'
+  );
+}

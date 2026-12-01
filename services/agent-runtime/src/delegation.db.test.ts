@@ -218,4 +218,61 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'a timed-out child asked to wrap up relays only its reply written after the request, read-only, as an error',
+    async () => {
+      const res = await prepare({ ...request, requestId: ulid() });
+      if (res.status !== 'delegated') throw new Error('not delegated');
+      const reply = { taskId: res.childTaskId, threadId: res.messageId, agentId: workerId };
+      // Offsets are database time: the reply rows are placed around the request by the same clock.
+      const put = (payload: object, offset: string) =>
+        query(
+          `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, $2, $3, 'agent.reply', $4, now() + $5::interval, $6, 'agent-worker', 'untrusted')`,
+          [ulid(), workerId, res.childTaskId, JSON.stringify(payload), offset, userId],
+        );
+      const input = {
+        ...{ userId, taskId: parentTaskId, senderAgentId: leadId, messageId: res.messageId },
+        ...{ childTaskId: res.childTaskId, recipientAgentId: workerId },
+        outcome: 'timed_out' as const,
+      };
+      const fixed = '@worker did not finish within 60 minutes; the task was cancelled';
+      const fixedAsked = fixed.replace('; the', '; it was asked to wrap up first, then the');
+      const count = async () =>
+        (
+          await query<{ n: string }>(
+            'SELECT count(*) AS n FROM runtime.agent_message WHERE in_reply_to = $1',
+            [res.messageId],
+          )
+        )[0]?.n;
+      await put({ ...reply, text: 'ordinary answer before' }, '-1 minute');
+      // Not asked: the fixed text, whatever replies exist.
+      expect(await collect(input)).toEqual({ content: fixed, isError: true });
+      await query('UPDATE runtime.task SET wrap_up_requested_at = now() WHERE id = $1', [
+        res.childTaskId,
+      ]);
+      // Asked, but the only reply is from before the request: the fixed text.
+      expect(await collect(input)).toEqual({ content: fixedAsked, isError: true });
+      // Later rows: the newest matching reply counts; a room post, a side reply and another
+      // task's reply never do.
+      await put({ ...reply, text: 'older after request' }, '1 minute');
+      await put(
+        { ...reply, text: 'newest after request', taint: ['web'], origin: ORIGIN },
+        '2 minutes',
+      );
+      await put({ ...reply, text: 'room post after', via: 'room_post' }, '3 minutes');
+      const relayed = await collect(input);
+      expect(relayed).toMatchObject({ isError: true, taint: ['web'], origin: ORIGIN });
+      expect(relayed.content).toMatch(
+        /^Platform note: @worker was asked to wrap up and was cancelled before it finished; its last reply follows\.\n/,
+      );
+      expect(relayed.content).toContain('newest after request');
+      expect(relayed.content).not.toMatch(/older after request|ordinary answer before|room post/);
+      expect(await collect(input)).toEqual(relayed);
+      // Nothing was written: no delegation_result row for the cancelled task.
+      expect(await count()).toBe('0');
+    },
+    TIMEOUT_MS,
+  );
 });

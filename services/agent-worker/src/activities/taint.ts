@@ -127,12 +127,14 @@ export function originJson(origin: readonly OriginEntry[] | undefined): string |
   return origin === undefined ? undefined : JSON.stringify(origin);
 }
 
-/** The origin lists of the successful tool results of a conversation. */
+/**
+ * The origin lists of the tool results of a conversation, error results included: like the labels
+ * in {@link taintOf}, an error result's own origin counts (a failed MCP call and a relayed delegate
+ * reply carry one).
+ */
 function resultOrigins(messages: readonly { blocks: readonly ModelBlock[] }[]): OriginEntry[][] {
   return messages.flatMap((m) =>
-    m.blocks.flatMap((b) =>
-      b.type === 'tool_result' && b.isError !== true && b.origin !== undefined ? [b.origin] : [],
-    ),
+    m.blocks.flatMap((b) => (b.type === 'tool_result' && b.origin !== undefined ? [b.origin] : [])),
   );
 }
 
