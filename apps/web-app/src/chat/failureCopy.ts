@@ -231,7 +231,7 @@ const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => Failure
   }),
   context_too_long: () => ({
     message: 'This chat is too long for the model.',
-    hint: 'Start a new chat to continue. Sending the same message again would fail the same way.',
+    hint: 'Type /compact to summarise older messages, or start a new chat. Sending the same message again would fail the same way.',
     action: 'none',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),

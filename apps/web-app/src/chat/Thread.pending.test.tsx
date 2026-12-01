@@ -204,7 +204,7 @@ describe('Thread pending states', () => {
     renderThread({ turns: [USER, failure('context_too_long')] });
     expect(screen.getByRole('group')).toHaveAccessibleName('This chat is too long for the model.');
     expect(document.querySelector('.failure-body')).toHaveTextContent(
-      'Start a new chat to continue. Sending the same message again would fail the same way.',
+      'Type /compact to summarise older messages, or start a new chat. Sending the same message again would fail the same way.',
     );
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
