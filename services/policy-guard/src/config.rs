@@ -33,7 +33,9 @@ pub const DEFAULT_SUB_AGENT_MAX_TOTAL: i32 = 50;
 /// The `plan:*` entries are the lead's plan actions: a sub-agent reads its plan, reports on its
 /// own task and writes notes, and never changes the plan itself. `work_item:*` is the lead's
 /// work-item tool: only the lead of a task works items (`work_item_lead_only`, migration 0261), and
-/// deleting a sub-agent purges the items it owns, so the Guard refuses the grant too.
+/// deleting a sub-agent purges the items it owns, so the Guard refuses the grant too. `ask_user:*`
+/// is never held by a sub-agent: its turn has no reply surface the user watches, so a question it
+/// filed would sit in a child thread nobody sees until it expired (#958 L1 of the #1314 review).
 pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "secrets:*",
     "routines:*",
@@ -50,6 +52,7 @@ pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "plan:ship",
     "plan:state",
     "work_item:*",
+    "ask_user:*",
     DELEGATE_TOOL_REF,
     AGENT_MESSAGE_TOOL_REF,
 ];

@@ -3,6 +3,13 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## A sub-agent never holds `ask_user` (#958)
+
+**Who:** agents that have the `ask_user` tool and start sub-agents. **Behaviour change, nothing to do on upgrade; deploy `policy-guard` and `agent-runtime`.**
+
+- `ask_user:*` is on the list of tools a sub-agent can never be granted, in the Guard and in `@magnet/runtime-contracts`. A sub-agent no longer inherits the tool by default, a spawn that names it is refused (`sub_agent_never_grantable`), and a call from a sub-agent is blocked. Before, the tool passed to sub-agents with the rest of the parent's tools and a question it filed went to a child thread nobody watches.
+- Sub-agents that already exist keep their stored ceiling, but the Guard blocks the call at use.
+
 ## `ask_user` is refused on a Slack, Teams, email or SMS turn (#958)
 
 **Who:** agents that have the `ask_user` tool and answer in an outside channel. **Behaviour change, nothing to do on upgrade; deploy `agent-worker`.**

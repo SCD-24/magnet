@@ -244,6 +244,11 @@ describe('neverGrantableToSubAgents', () => {
     expect(neverGrantableToSubAgents('plan', 'record_review')).toBe(false);
   });
 
+  it('refuses ask_user: a sub-agent has no reply surface the user watches (#958)', () => {
+    expect(neverGrantableToSubAgents('ask_user', 'ask')).toBe(true);
+    expect(neverGrantableToSubAgents('ask_user', 'anything')).toBe(true);
+  });
+
   it('refuses every work_item action: only the lead of a task works items', () => {
     for (const action of ['create', 'show', 'list', 'fact', 'state', 'handoff', 'update']) {
       expect(neverGrantableToSubAgents('work_item', action), action).toBe(true);

@@ -295,6 +295,26 @@ fn a_spawn_naming_work_item_is_never_grantable() {
     assert!(spawn_check(&bare, &["work_item"], 0, 0, None).is_some());
 }
 
+/// `ask_user` is never held by a sub-agent (#958 L1): a spawn that names it is refused whether the
+/// parent holds it or not, and a call by a sub-agent is refused even with a grant and a ceiling.
+#[test]
+fn a_spawn_naming_ask_user_is_never_grantable() {
+    let a = args(&json!([{"tool_id": "ask_user", "actions": ["ask"]}]));
+    for held in [&["ask_user"][..], &[][..]] {
+        assert_eq!(
+            reason(spawn_check(&a, held, 0, 0, None).as_ref()),
+            "sub_agent_never_grantable",
+            "held={held:?}"
+        );
+    }
+    let c = ceiling(
+        &json!([{"tool_id": "ask_user", "actions": ["ask"]}]),
+        &json!([]),
+    );
+    let d = check_call("ask_user@1:ask", Some(&grant(GrantMode::Allow)), &c);
+    assert_eq!(reason(d.as_ref()), "sub_agent_never_grantable");
+}
+
 #[test]
 fn desktop_hold_covers_mouse_and_keyboard_only() {
     for a in DESKTOP_HELD_ACTIONS {

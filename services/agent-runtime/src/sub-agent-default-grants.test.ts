@@ -163,6 +163,13 @@ describe('omitted tools', () => {
     }
   });
 
+  it('leave out ask_user even when the parent holds it (#958)', async () => {
+    const w = world([ref('ask_user', 'ask'), ref('files', 'read')]);
+    await w.prepare(request(input()));
+    expect(pairsOf(w.asked().tools)).toEqual(['files.read']);
+    expect(pairsOf(w.stored().ceiling)).toEqual(['files.read']);
+  });
+
   it('leave out the magnet built-in tool and a tool with no grantable action', async () => {
     const w = world([
       ref('magnet', 'spawn_subagent'),
