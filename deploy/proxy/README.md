@@ -125,14 +125,14 @@ before the certificate exists fails its first discovery request and retries (`re
 The admin console stays off the internet (`KC_HOSTNAME_ADMIN=http://localhost:8080`). Reach it with
 `ssh -L 8080:127.0.0.1:8080 <server>` and `http://localhost:8080`.
 
-### One step before the admin console login works on `KC_HOSTNAME_ADMIN` (#933)
+### Sign in to the admin console: one-time step (#933)
 
-The admin console signs in against the frontend URL of the `master` realm. With only `KC_HOSTNAME` (public) and
-`KC_HOSTNAME_ADMIN` set, that login would be sent to `https://auth.<domain>`, where the proxy does not route
-`/realms/master` (see the table above). Keycloak lets a realm override its frontend URL: set it on the `master`
-realm to the admin URL, once, from inside the container. This is the same step the Helm chart README describes
-("Keycloak admin console URL"). Run it from the install directory and type the admin password when asked, so it is
-not in a command line or in `ps`:
+Do this once, after the installer has finished and Keycloak is running, before you first open the admin console.
+
+Why: the admin console signs in through the public address of the `master` realm. Here that is `https://auth.<domain>`, and the proxy does not route `/realms/master` there (see the table above). This step makes the `master` realm use `http://localhost:8080` instead. The Helm chart README describes the same step ("Keycloak admin console URL").
+
+1. On the server, in the install directory, run the command below.
+2. When it asks for a password, type the password of your admin user. On a new install that is `KEYCLOAK_ADMIN_PASSWORD` from `.env`. The command asks for it, so the password is not in the command line or in `ps`.
 
 ```sh
 docker compose --env-file .env --env-file deploy/compose/production.env \
@@ -141,13 +141,15 @@ docker compose --env-file .env --env-file deploy/compose/production.env \
   && /opt/keycloak/bin/kcadm.sh update realms/master -s attributes.frontendUrl=http://localhost:8080'
 ```
 
-Use the admin user and password you sign in with now (`KC_BOOTSTRAP_ADMIN_USERNAME` is only the first admin; if you
-changed it or made another admin, put that user name in place of the variable). To undo, run the same with
-`-s attributes.frontendUrl=` (empty) before you unset `KC_HOSTNAME_ADMIN`.
+The command signs in as `KC_BOOTSTRAP_ADMIN_USERNAME` inside the container, which is `KEYCLOAK_ADMIN_USER` from `.env`. If you renamed that user or made another admin, put that user name in place of `"$KC_BOOTSTRAP_ADMIN_USERNAME"`.
 
-Not verified: this has not been run against a live Keycloak 26.8.2, and nothing checks the written value; the
-installer (`deploy/install.sh`) does not run it. If the console still redirects to `https://auth.<domain>`, the
-attribute is not set: read it with `kcadm.sh get realms/master --fields attributes`.
+`localhost:8080` in this command is inside the Keycloak container. Do not change it to your own address or to the SSH tunnel port.
+
+The command prints nothing when it works. To check, open an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 <server>`), open `http://localhost:8080` in your browser and sign in. If you are sent to `https://auth.<domain>` instead, the setting was not saved. Read it with `kcadm.sh get realms/master --fields attributes`.
+
+To undo, run the same command with `-s attributes.frontendUrl=` (empty). Do this before you unset `KC_HOSTNAME_ADMIN`.
+
+Not verified: this has not been run against a live Keycloak 26.8.2, and the installer (`deploy/install.sh`) does not run it for you.
 
 ## Set by hand instead (no installer)
 
