@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dbUrl, randomUlid } from './__fixtures__/db.js';
-import { planTx } from './__fixtures__/plan.js';
+import { asRole, planTx } from './__fixtures__/plan.js';
 import {
   ASSIGNER,
   OTHER_USER,
@@ -206,6 +206,73 @@ describe.skipIf(!dbUrl)('work-item functions: fact (0261, integration)', () => {
         "SELECT 1 FROM event_log.event WHERE type LIKE 'work_item%'",
       );
       expect(events).toHaveLength(0);
+    });
+  });
+
+  it('keeps separate caps: 200 agent facts and 50 runtime facts per item (0292)', async () => {
+    await planTx(async (c) => {
+      await registerAll(c);
+      const { id, task } = await createItem(c);
+      const fill = (count: number, source: string, prefix: string): Promise<unknown[]> =>
+        ownerRows(
+          c,
+          `INSERT INTO runtime.work_item_fact (id, item_id, user_id, claim, observer_agent_id, source)
+           SELECT runtime.plan_new_id(), $1, $2, $5 || g, $3, $4 FROM generate_series(1, $6::int) g`,
+          [id, USER, OWNER, source, prefix, count],
+        );
+      const runtimeFact = async (rev: number): Promise<unknown> => {
+        await asRole(c, 'runtime_service', USER);
+        const res = await c.query<{ ok: boolean }>(
+          "SELECT runtime.work_item_runtime_fact($1, $2, 'wake_coalesced', $3) AS ok",
+          [id, OWNER, rev],
+        );
+        return res.rows[0]?.ok;
+      };
+      // 49 runtime facts: one more fits, the next is refused (false, no raise).
+      await fill(49, 'runtime', 'runtime: not woken ');
+      expect(await runtimeFact(1)).toBe(true);
+      expect(await runtimeFact(2)).toBe(false);
+      // 50 runtime facts do not use up the agents' 200: the 199th and 200th agent facts fit.
+      await fill(198, 'self', 'f');
+      const ok = await callWork(c, 'fact', task, { item: id, claim: 'agent fact 199' });
+      expect(ok.fact.created).toBe(true);
+      const last = await callWork(c, 'fact', task, { item: id, claim: 'agent fact 200' });
+      expect(last.fact.created).toBe(true);
+      // The agents' cap is still 200 of their own, and does not count runtime facts.
+      await expectWorkRefused(
+        c,
+        { fn: 'fact', taskId: task, args: { item: id, claim: 'agent fact 201' } },
+        'work_item_limit',
+      );
+      const counts = await ownerRows<{ source: string; n: number }>(
+        c,
+        `SELECT source, count(*)::int AS n FROM runtime.work_item_fact
+          WHERE item_id = $1 GROUP BY source ORDER BY source`,
+        [id],
+      );
+      expect(counts).toEqual([
+        { source: 'runtime', n: 50 },
+        { source: 'self', n: 200 },
+      ]);
+    });
+  });
+
+  it('records a runtime fact even when the agents have filled their 200 (0292)', async () => {
+    await planTx(async (c) => {
+      await registerAll(c);
+      const { id } = await createItem(c);
+      await ownerRows(
+        c,
+        `INSERT INTO runtime.work_item_fact (id, item_id, user_id, claim, observer_agent_id, source)
+         SELECT runtime.plan_new_id(), $1, $2, 'f' || g, $3, 'self' FROM generate_series(1, 200) g`,
+        [id, USER, OWNER],
+      );
+      await asRole(c, 'runtime_service', USER);
+      const res = await c.query<{ ok: boolean }>(
+        "SELECT runtime.work_item_runtime_fact($1, $2, 'wake_coalesced', 1) AS ok",
+        [id, OWNER],
+      );
+      expect(res.rows).toEqual([{ ok: true }]);
     });
   });
 });

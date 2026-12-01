@@ -649,7 +649,7 @@ schemas:
       'runtime.work_item_fact(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
-        reason: 'The agent worker has no table access to the work-item store; a party to an item records a self or relayed fact (observer the caller, task the calling task, at most 200 per item) and makes the item tainted for good when it is tainted, only here (0261).'
+        reason: 'The agent worker has no table access to the work-item store; a party to an item records a self or relayed fact (observer the caller, task the calling task, at most 200 per item not counting runtime facts, 0292) and makes the item tainted for good when it is tainted, only here (0261).'
       'runtime.work_item_state(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
@@ -669,7 +669,7 @@ schemas:
       'runtime.work_item_runtime_fact(ulid,ulid,text,integer)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
-        reason: "A wake that did not run leaves one fact on the item (source runtime, observer the agent not woken, a fixed text chosen by a claim code with the revision; no agent or user text), only for an agent that is a party to the item, in the caller's tenant; no rev, updated_at or taint change; runtime-only, for the work-item wake subscriber, the worker has no EXECUTE and runtime_service has no table privilege on the work-item store (0286)."
+        reason: "A wake that did not run leaves one fact on the item (source runtime, observer the agent not woken, a fixed text chosen by a claim code with the revision; no agent or user text), only for an agent that is a party to the item, in the caller's tenant; at most 50 runtime facts per item (0292), counted apart from the agents' 200; no rev, updated_at or taint change; runtime-only, for the work-item wake subscriber, the worker has no EXECUTE and runtime_service has no table privilege on the work-item store (0286)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
