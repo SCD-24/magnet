@@ -128,6 +128,8 @@ type RoomThreadProps = Pick<
   onPick: (text: string) => void;
   /** Slash command notices, shown in the thread (or under the empty line). */
   notices: CommandHost;
+  /** The new agent whose add failed, for the empty room's line. */
+  failedAddId?: string | null;
 };
 
 /** The empty room: who answers, first messages, and the agents that could join. */
@@ -142,6 +144,7 @@ function RoomEmpty(props: RoomThreadProps) {
       onPick={props.onPick}
       onAdd={membership.add}
       onNewAgent={props.onNewAgent}
+      failedAddId={props.failedAddId}
     />
   );
 }
@@ -287,7 +290,7 @@ function useDraft() {
 type BodyParts = ReturnType<typeof useConversation>;
 
 /** The conversation column: thread, prompts, status and composer, one drop scope for files. */
-function RoomBody(props: ConversationProps & BodyParts) {
+function RoomBody(props: ConversationProps & BodyParts & { failedAddId?: string | null }) {
   const { room, members, detail, chat, membership, commands, meta, draft, pick } = props;
   return (
     <ChatDropScope aria-label={`Room ${room.title}`}>
@@ -311,7 +314,7 @@ function RoomBody(props: ConversationProps & BodyParts) {
 
 /**
  * "New agent" from inside a room: the created agent joins this room and the user stays in it, with
- * the composer focused. Without `onNewAgentThen` the plain `onNewAgent` is kept. The add runs in an
+ * the composer focused; a failed add shows in the empty room. Without `onNewAgentThen` the plain `onNewAgent` is kept. The add runs in an
  * effect, once the session lists the agent, so the announcement can name its handle; the modal
  * has handed focus back by then, and the button that opened it may be gone, so the composer takes it.
  */
@@ -319,23 +322,25 @@ function useNewAgentInRoom(props: ConversationProps, membership: RoomMembership)
   const { agents, onNewAgentThen } = props;
   const main = useRef<HTMLDivElement>(null);
   const [joining, setJoining] = useState<string | null>(null);
+  const [failedAddId, setFailedAddId] = useState<string | null>(null);
   useEffect(() => {
     if (joining === null || !agents.some((agent) => agent.id === joining)) return;
     setJoining(null);
-    void membership.add([joining]);
+    setFailedAddId(null);
+    void membership.add([joining]).then((ids) => ids.length === 0 && setFailedAddId(joining));
     main.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
   }, [joining, agents, membership]);
   const onNewAgent = onNewAgentThen
     ? (): void => onNewAgentThen((agent) => setJoining(agent.id))
     : props.onNewAgent;
-  return { main, onNewAgent };
+  return { main, onNewAgent, failedAddId };
 }
 
 function RoomConversation(props: ConversationProps) {
   const { room, members, detail, mobile, drawer } = props;
   const parts = useConversation(props);
   const { chat, membership } = parts;
-  const { main, onNewAgent } = useNewAgentInRoom(props, membership);
+  const { main, onNewAgent, failedAddId } = useNewAgentInRoom(props, membership);
   const shown = { ...props, onNewAgent };
   return (
     <div className="chat-main" ref={main}>
@@ -346,7 +351,7 @@ function RoomConversation(props: ConversationProps) {
         lead={headerLead(detail, members)}
         control={<MembersControl {...shown} chat={chat} membership={membership} />}
       />
-      <RoomBody {...shown} {...parts} />
+      <RoomBody {...shown} {...parts} failedAddId={failedAddId} />
     </div>
   );
 }

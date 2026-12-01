@@ -103,4 +103,30 @@ describe('RoomPane New agent from an empty room', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
     expect(onNewAgent).toHaveBeenCalledTimes(1);
   });
+
+  it('says the add failed, and Add retries and clears the line', async () => {
+    let created: (agent: Agent) => void = () => undefined;
+    const putRoomMember = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue(detail.members[0]);
+    const props = paneProps([ATLAS], {
+      onNewAgentThen: (cb) => {
+        created = cb;
+      },
+      api: { putRoomMember } as unknown as Api,
+    });
+    const view = render(<RoomPane {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
+    await act(async () => {
+      view.rerender(<RoomPane {...{ ...props, agents: [ATLAS, NEW] }} />);
+      created(NEW);
+    });
+    expect(screen.getByText("Couldn't add @newbie. Try again.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add @newbie to Ops' }));
+    });
+    expect(putRoomMember).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Couldn't add @newbie. Try again.")).toBeNull();
+  });
 });

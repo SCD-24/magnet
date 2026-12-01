@@ -25,6 +25,8 @@ export interface EmptyRoomProps {
   onAdd: (agentIds: string[]) => Promise<string[]>;
   /** Opens the New agent modal. */
   onNewAgent?: () => void;
+  /** An agent whose add failed outside this component (New agent made for this room). */
+  failedAddId?: string | null;
 }
 
 function Stack({ active }: { active: Agent[] }) {
@@ -202,17 +204,24 @@ function AddShortcuts(props: ShortcutProps) {
  * The failed add, and the tracking handed to the buttons. A failure is forgotten once the room
  * has a team: the buttons are gone, and a later remount must not show it or take focus.
  */
-function useFailure(small: boolean) {
+function useFailure(small: boolean, outsideId: string | null | undefined) {
   const [failure, setFailure] = useState<FailedAdd | null>(null);
+  const [cleared, setCleared] = useState<string | null>(null);
   useEffect(() => {
-    if (!small) setFailure(null);
-  }, [small]);
+    if (small) return;
+    setFailure(null);
+    setCleared(outsideId ?? null);
+  }, [small, outsideId]);
   const track: AddTracking = {
-    onStart: () => setFailure(null),
+    onStart: () => {
+      setFailure(null);
+      setCleared(outsideId ?? null);
+    },
     onFail: (agentId, refocus) => setFailure({ agentId, refocus }),
     onRefocused: () => setFailure((f) => (f ? { ...f, refocus: false } : f)),
   };
-  return { failure, track };
+  const outside = outsideId && outsideId !== cleared ? outsideId : undefined;
+  return { failure, track, failedId: failure ? failure.agentId : outside };
 }
 
 /**
@@ -226,8 +235,8 @@ export function EmptyRoom(props: EmptyRoomProps) {
   const { roomTitle, archived, leadAgentId, members, onPick } = props;
   const view = emptyRoomView({ title: roomTitle, members, leadAgentId, archived });
   const small = view.active.length < MIN_TEAM;
-  const { failure, track } = useFailure(small);
-  const failed = props.agents.find((agent) => agent.id === failure?.agentId);
+  const { failure, track, failedId } = useFailure(small, props.failedAddId);
+  const failed = props.agents.find((agent) => agent.id === failedId);
   return (
     <section className="empty-chat empty-room" aria-label="Empty room">
       {view.active.length > 0 && <Stack active={view.active} />}
