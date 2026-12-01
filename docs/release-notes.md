@@ -3,6 +3,16 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Per-routine grant stage runs in shadow in the shipped deploy files (#860 S1)
+
+**Who:** operators of policy-guard. **Behaviour change in logs only; decisions are unchanged. Deploy `policy-guard`. Rollback = set `ROUTINE_GRANT_MODE` to `off`.**
+
+- `deploy/services.yaml` now sets `ROUTINE_GRANT_MODE=shadow` on policy-guard: Helm always, Compose through `${ROUTINE_GRANT_MODE:-shadow}` (set `ROUTINE_GRANT_MODE` in `.env` to change it). The Guard reads the routine's grant for an unattended routine's `exec`, `run_job`, `start_program` and `exec_root`, logs `routine grant would refuse (shadow)` where `enforce` would refuse, and decides as before. This starts the 7-day count that `enforce` waits for.
+- The code default stays `off`: a Guard run without these files, or with the variable unset, reads nothing.
+- Rollback = set `ROUTINE_GRANT_MODE=off` (Helm: `services.policy-guard.env.ROUTINE_GRANT_MODE`; Compose: `.env`) and upgrade. The Guard needs migrations `0303` and `0304`; run them before this deploy, or it logs an unreadable store in shadow.
+- Only `off`, `shadow` or `enforce` are valid: `gen-deploy` (`pnpm deploy:check`) fails on any other value in `deploy/services.yaml`, and the Guard refuses to start with one.
+- Do not set `enforce` yet: it waits for the 7-day shadow count and the user grant UI (#860 S4, S5).
+
 ## Agents can ask you a question with options: opt-in (#958)
 
 **Who:** every user; nothing changes for an agent unless you switch it on. **Nothing to do on upgrade; deploy `platform-api`, `agent-worker` and `web-app`.**

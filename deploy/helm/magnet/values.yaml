@@ -618,6 +618,7 @@ services:
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
       PRINCIPALS_URL: 'https://agent-registry:4101'
+      ROUTINE_GRANT_MODE: 'shadow'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_RISK_URL: 'https://tool-mcp-registry:4111'

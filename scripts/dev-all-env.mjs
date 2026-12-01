@@ -30,6 +30,7 @@ const MIN_QUOTED_LENGTH = 2;
  * BRAIN_JOB_INTERVAL_MS may be empty or absent.
  * WAKE_MAX_* (computer-runtime wake caps) may be empty: empty keeps the manifest default (30, 5, 48).
  * OIDC_ALLOW_INSECURE_HTTP may be empty (empty refuses a plaintext OIDC URL in production).
+ * ROUTINE_GRANT_MODE may be empty (Compose's `:-shadow` default then applies; #860).
  * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
  * MAGNET_LICENSE_KEY may be empty (empty means no key: unregistered, 1 account; #977).
  * MAGNET_LICENSE_SERVER_URL may be empty (empty means no lease request: unregistered, 1 account).
@@ -62,6 +63,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'OIDC_DISCOVERY_URL',
   'OIDC_JWKS_URL',
   'OIDC_ALLOW_INSECURE_HTTP',
+  'ROUTINE_GRANT_MODE',
   'COMPUTER_URL',
   'VM_DRIVER',
   'COMPUTER_VMS_AVAILABLE',

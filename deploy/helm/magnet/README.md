@@ -545,6 +545,8 @@ or `off`, that write asks.
 
 Docker Compose enforces the same way by default.
 
+Helm and Compose also run the Guard with `ROUTINE_GRANT_MODE=shadow` (#860 S1; Compose as `${ROUTINE_GRANT_MODE:-shadow}`): it logs `routine grant would refuse` for an unattended routine's `exec`, `run_job` and `start_program` and decides as before. The code default stays `off`. Rollback = set `services.policy-guard.env.ROUTINE_GRANT_MODE` to `off` (Compose: `ROUTINE_GRANT_MODE=off` in `.env`) and upgrade. `gen-deploy` fails on a value other than `off`, `shadow` or `enforce`.
+
 Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE_MODE` and
 `services.egress-proxy.env.EGRESS_VM_GATE_MODE` to the same mode (`shadow`, or `off`) and upgrade.
 In production (`NODE_ENV=production`, set by the saas and self-host overlays) the Guard also refuses to start with `GATE_MODE` `off` unless `GATE_MODE_ALLOW_OFF` is exactly `1` in the same overlay (`services.policy-guard.env`); `shadow` needs nothing extra.

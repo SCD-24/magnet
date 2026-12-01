@@ -1091,6 +1091,10 @@ services:
       # The proxy's enforce mode answers gate_unavailable until this enforces too.
       # This is every tool call, not only VM egress. See the chart README upgrade notes.
       GATE_MODE: enforce
+      # Per-routine grant stage (#860 S1): shadow logs what it would refuse and decides as before.
+      # The code default stays off. Rollback = set off. Only off, shadow or enforce are valid
+      # (gen-deploy fails on anything else).
+      ROUTINE_GRANT_MODE: shadow
     secretFiles:
       - env: GUARD_SIGNING_KEY_DIR
         mountPath: /var/run/magnet/guard-keys
@@ -1118,6 +1122,8 @@ services:
         # Matches vmGateMode.compose. Off would still answer CheckEgress, and would
         # tell the worker the destination gate is off.
         GATE_MODE: enforce
+        # Per-routine grant stage (#860 S1): shadow by default; set ROUTINE_GRANT_MODE=off in .env to roll back.
+        ROUTINE_GRANT_MODE: '${ROUTINE_GRANT_MODE:-shadow}'
         # Every gRPC peer over mTLS with the GUARD_TLS_* certificate, as in Helm (no
         # grpc_peer_plaintext warning at startup).
         USER_DIRECTORY_URL: https://agent-registry:4101

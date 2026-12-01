@@ -7,6 +7,7 @@ import {
   checkDependsOn,
   loadServices,
   renderCompose,
+  routineGrantModeErrors,
   vmGateModeErrors,
 } from '../scripts/gen-deploy.mjs';
 
@@ -36,6 +37,61 @@ describe('vm gate mode', () => {
         services: [{ name: 'policy-guard' }, { name: 'egress-proxy' }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('ROUTINE_GRANT_MODE on policy-guard (#860 S1)', () => {
+  const root = new URL('../deploy/', import.meta.url);
+  const compose = parse(readFileSync(new URL('compose/services.generated.yml', root), 'utf8')) as {
+    services: Record<string, { environment?: Record<string, string> }>;
+  };
+  const helm = parse(readFileSync(new URL('helm/magnet/values.yaml', root), 'utf8')) as {
+    services: Record<string, { env?: Record<string, string> }>;
+  };
+
+  it('is shadow in Helm and defaults to shadow in Compose, so the 7-day count starts', () => {
+    expect(helm.services['policy-guard']?.env?.ROUTINE_GRANT_MODE).toBe('shadow');
+    expect(compose.services['policy-guard']?.environment?.ROUTINE_GRANT_MODE).toBe(
+      '${ROUTINE_GRANT_MODE:-shadow}',
+    );
+  });
+
+  it('keeps the code default off and names rollback in the release notes', () => {
+    const config = readFileSync(
+      new URL('../services/policy-guard/src/config.rs', import.meta.url),
+      'utf8',
+    );
+    expect(config).toContain('Per-routine grant stage (`ROUTINE_GRANT_MODE`); off by default.');
+    const notes = readFileSync(new URL('../docs/release-notes.md', import.meta.url), 'utf8');
+    expect(notes).toMatch(
+      /ROUTINE_GRANT_MODE[^\n]*rollback[^\n]*off|rollback[^\n]*ROUTINE_GRANT_MODE[^\n]*off/i,
+    );
+  });
+
+  it('fails on a value other than off, shadow or enforce, in any slot', () => {
+    const guard = (patch: object) => ({ services: [{ name: 'policy-guard', ...patch }] });
+    for (const ok of ['off', 'shadow', 'enforce']) {
+      expect(routineGrantModeErrors(guard({ helmEnv: { ROUTINE_GRANT_MODE: ok } }))).toEqual([]);
+      expect(
+        routineGrantModeErrors(
+          guard({ compose: { env: { ROUTINE_GRANT_MODE: `\${ROUTINE_GRANT_MODE:-${ok}}` } } }),
+        ),
+      ).toEqual([]);
+    }
+    expect(routineGrantModeErrors(guard({}))).toEqual([]);
+    expect(routineGrantModeErrors({ services: [{ name: 'other' }] })).toEqual([]);
+    for (const bad of ['Shadow', 'on', 'true', '', 'shadow ', 'enforced']) {
+      for (const patch of [
+        { env: { ROUTINE_GRANT_MODE: bad } },
+        { helmEnv: { ROUTINE_GRANT_MODE: bad } },
+        { compose: { env: { ROUTINE_GRANT_MODE: bad } } },
+        { compose: { env: { ROUTINE_GRANT_MODE: `\${ROUTINE_GRANT_MODE:-${bad}}` } } },
+      ]) {
+        const errors = routineGrantModeErrors(guard(patch));
+        expect(errors, JSON.stringify(patch)).toHaveLength(1);
+        expect(errors[0]).toContain('must be off, shadow or enforce');
+      }
+    }
   });
 });
 

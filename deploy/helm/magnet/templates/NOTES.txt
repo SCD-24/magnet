@@ -84,6 +84,11 @@ NATIVE_DEVELOPMENT flag off for the four services that read it; the registry and
 safeguards, as they have no flag. To run the gate in off, remove the Guard URL from the proxy too;
 that proxy then has no dev rules. See the chart README.
 
+Routine grants: this chart sets policy-guard ROUTINE_GRANT_MODE=shadow (#860): the Guard logs "routine
+grant would refuse" for an unattended routine's exec, run_job and start_program and decides as before.
+To roll back, set services.policy-guard.env.ROUTINE_GRANT_MODE=off and upgrade (the code default is off).
+Valid values are off, shadow and enforce; do not set enforce before the 7-day shadow count.
+
 UPGRADING an existing database: after the migrator Job and before policy-guard serves traffic, run
 infra/policy-upgrade/check-null-grant-actions.sql as the Postgres admin role (psql -X -v
 ON_ERROR_STOP=1 -d magnet -f ...). A non-zero exit lists tools whose grants have no action list;

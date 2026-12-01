@@ -676,6 +676,7 @@ services:
       OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
       PORT: '4200'
       PRINCIPALS_URL: 'https://agent-registry:4101'
+      ROUTINE_GRANT_MODE: '${ROUTINE_GRANT_MODE:-shadow}'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'

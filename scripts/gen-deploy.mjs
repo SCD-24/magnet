@@ -154,6 +154,36 @@ export function vmGateModeErrors(manifest) {
   return errors;
 }
 
+const ROUTINE_GRANT_ENV = 'ROUTINE_GRANT_MODE';
+// A Compose value may defer to the operator's .env: `${ROUTINE_GRANT_MODE:-<default>}`.
+const COMPOSE_DEFAULT = /^\$\{ROUTINE_GRANT_MODE:-([^}]*)\}$/;
+
+/**
+ * Fail when policy-guard's ROUTINE_GRANT_MODE (#860) is anything but off, shadow or enforce. The Guard
+ * refuses to start on another value, so a typo would only show at rollout. A Compose value of the form
+ * `${ROUTINE_GRANT_MODE:-<default>}` is judged by its default. An unset mode is fine: the code default is off.
+ * @param {{ services?: any[] }} manifest
+ * @returns {string[]} problems; empty when the service is absent or every set value is valid.
+ */
+export function routineGrantModeErrors(manifest) {
+  const guard = (manifest?.services ?? []).find((svc) => svc.name === 'policy-guard');
+  if (guard === undefined) return [];
+  const slots = {
+    env: guard.env,
+    helmEnv: guard.helmEnv,
+    'compose.env': guard.compose?.env,
+  };
+  return Object.entries(slots).flatMap(([where, map]) => {
+    if (map === undefined || !Object.hasOwn(map, ROUTINE_GRANT_ENV)) return [];
+    const raw = String(map[ROUTINE_GRANT_ENV]);
+    const value = where === 'compose.env' ? (COMPOSE_DEFAULT.exec(raw)?.[1] ?? raw) : raw;
+    if (GATE_MODES.has(value)) return [];
+    return [
+      `policy-guard ${where} sets ${ROUTINE_GRANT_ENV}=${raw}; it must be off, shadow or enforce`,
+    ];
+  });
+}
+
 /**
  * Copy `vmGateMode` onto policy-guard and egress-proxy. Other services are unchanged.
  * @param {{ vmGateMode?: { helm: string, compose: string }, services: any[] }} manifest
@@ -253,6 +283,7 @@ export function loadServices() {
     ...manifest.services.flatMap((svc) => checkService(svc, names, ports)),
     ...checkDependsOn(manifest.services),
     ...vmGateModeErrors(manifest),
+    ...routineGrantModeErrors(manifest),
   ];
   if (errors.length > 0) throw new Error(`${MANIFEST}:\n  ${errors.join('\n  ')}`);
   return stampVmGate(manifest);
