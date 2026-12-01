@@ -5,6 +5,7 @@ import { isUnauthorized } from '../api';
 import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
+import { firstRoomPreset } from './roomPreset';
 import { RenameRoomDialog } from './RenameRoomDialog';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
@@ -169,6 +170,8 @@ export function RestoringRoom({ mobile, drawer }: { mobile: boolean; drawer: Rai
 }
 
 interface CreateSlotProps extends RoomsProps {
+  /** Opens the new-agent dialog; the create dialog's one-agent hint offers it. */
+  onNewAgent?: () => void;
   control: RoomsControl;
   creating: boolean;
   close: () => void;
@@ -176,7 +179,8 @@ interface CreateSlotProps extends RoomsProps {
 
 /** The create-room dialog while open; a created room is listed and opened. */
 export function CreateRoomSlot(props: CreateSlotProps) {
-  const { control, creating, close, api, agents, defaultAgentId, onUnauthorized } = props;
+  const { control, creating, close, api, agents, defaultAgentId, onUnauthorized, onNewAgent } =
+    props;
   if (!creating) return null;
   const onCreated = (created: Room): void => {
     control.list.add(created);
@@ -188,6 +192,8 @@ export function CreateRoomSlot(props: CreateSlotProps) {
       api={api}
       agents={agents}
       defaultAgentId={defaultAgentId}
+      preset={firstRoomPreset(agents, control.list.rooms)}
+      onNewAgent={onNewAgent}
       onUnauthorized={onUnauthorized}
       onClose={close}
       onCreated={onCreated}

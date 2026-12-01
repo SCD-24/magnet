@@ -152,6 +152,18 @@
   border: 0;
 }
 
+.create-room-one-agent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.create-room-one-agent .settings-help {
+  margin: 0;
+}
+
 .create-room-member {
   display: flex;
   align-items: center;
