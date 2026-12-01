@@ -99,6 +99,23 @@ describe('computer actions against the routine grant (#860 F3)', () => {
     expect([...never]).toEqual(['exec_root']);
   });
 
+  it('pins the argument names of the three grantable actions', () => {
+    // A new input on one of these actions could change what a command may do (where, with what
+    // network, for how long). The grant checks only the inputs it knows, so adding one must fail
+    // here until the grant contract has decided how to cover it, then the list is updated.
+    const argNames = (name: string) =>
+      Object.keys(actions[name]?.input_schema.properties ?? {}).sort();
+    expect(argNames('exec')).toEqual(['command', 'cwd', 'net', 'safe', 'timeout_s']);
+    expect(argNames('run_job')).toEqual(['command', 'cwd', 'minutes', 'name', 'net']);
+    expect(argNames('start_program')).toEqual([
+      'command',
+      'desktop',
+      'display',
+      'keep_awake_minutes',
+      'name',
+    ]);
+  });
+
   it('keeps the grant caps in step with the run_job seed', () => {
     const minutes = actions['run_job']?.input_schema.properties['minutes'] as {
       maximum: number;
