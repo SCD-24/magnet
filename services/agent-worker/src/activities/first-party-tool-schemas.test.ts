@@ -44,7 +44,7 @@ describe('seeded first-party tool input schemas', () => {
   );
 
   const VALID: Record<string, Record<string, unknown>> = {
-    'web_fetch.fetch': { url: 'https://example.com' },
+    'web_fetch.fetch': { url: 'https://example.com', json_path: 'items[*].{id,name}' },
     'web_search.search': { query: 'x' },
     'files.read': { path: 'a.txt', max_chars: 24000 },
     'files.view': { path: 'uploads/t/a.png', version: 1, sha256: 'a'.repeat(64) },

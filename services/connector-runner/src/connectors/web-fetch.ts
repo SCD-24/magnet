@@ -4,6 +4,8 @@ import type { EgressResponse } from '../egress-client.js';
 import type { Connector } from '../executor.js';
 import { getThroughEgress, headerOf, isFailure } from './egress-util.js';
 import { htmlToText } from './html-text.js';
+import { JsonPathSyntaxError, parseJsonPath, selectJson } from './json-path.js';
+import type { JsonPath } from './json-path.js';
 
 const DEFAULT_MAX_CHARS = 6000;
 const MAX_CHARS_LIMIT = 8000;
@@ -84,6 +86,10 @@ interface FetchArgs {
   url: string;
   offset: number;
   maxChars: number;
+  /** Parsed `json_path` selector, when the caller gave one. */
+  jsonPath?: JsonPath;
+  /** The `json_path` argument as given, echoed in the result. */
+  jsonPathText?: string;
 }
 
 function assertHttpUrl(url: string): void {
@@ -110,7 +116,22 @@ function parseArgs(args: unknown, destination: string): FetchArgs {
     throw invalidArgument('max_chars must be a number');
   }
   const maxChars = Math.min(MAX_CHARS_LIMIT, Math.max(1, Math.floor(requested)));
-  return { url: a.url, offset, maxChars };
+  return { url: a.url, offset, maxChars, ...parseJsonPathArg(a.json_path) };
+}
+
+function jsonPathField(args: FetchArgs): { json_path?: string } {
+  return args.jsonPathText === undefined ? {} : { json_path: args.jsonPathText };
+}
+
+function parseJsonPathArg(raw: unknown): { jsonPath?: JsonPath; jsonPathText?: string } {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'string') throw invalidArgument('json_path must be a string');
+  try {
+    return { jsonPath: parseJsonPath(raw), jsonPathText: raw };
+  } catch (e) {
+    if (e instanceof JsonPathSyntaxError) throw invalidArgument(e.message);
+    throw e;
+  }
 }
 
 function mediaType(contentType: string): string {
@@ -225,7 +246,10 @@ function pageWindow(res: EgressResponse, args: FetchArgs, finalUrl: string): obj
   const decoded = decode(res.body, contentType, kind);
   const { title, text } =
     kind === 'html' ? htmlToText(decoded, finalUrl) : { title: '', text: decoded };
+  const shown = args.jsonPath === undefined ? { text } : filterJson(args.jsonPath, kind, text);
+  if ('error' in shown) return { status: res.status, content_type: type, error: shown.error };
   const fields = {
+    ...jsonPathField(args),
     url,
     final_url: finalUrl,
     status: res.status,
@@ -233,7 +257,26 @@ function pageWindow(res: EgressResponse, args: FetchArgs, finalUrl: string): obj
     title: title.slice(0, TITLE_MAX_CHARS),
     offset,
   };
-  return withText(fields, text, maxChars);
+  return withText(fields, shown.text, maxChars);
+}
+
+/**
+ * Apply a `json_path` to a text body. The result is still untrusted fetched data: it is paged,
+ * escaped and labelled by the same code as an unfiltered window.
+ */
+function filterJson(
+  path: JsonPath,
+  kind: Kind,
+  text: string,
+): { text: string } | { error: 'not_json' | 'path_not_found' } {
+  if (kind !== 'text') return { error: 'not_json' };
+  let selected;
+  try {
+    selected = selectJson(JSON.parse(text), path);
+    return selected.found ? { text: JSON.stringify(selected.value) } : { error: 'path_not_found' };
+  } catch {
+    return { error: 'not_json' };
+  }
 }
 
 /** Append the paging fields and the fitted `text` window to the leading result fields. */

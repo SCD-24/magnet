@@ -156,7 +156,8 @@ const WEB_FETCH_SCHEMA: Record<string, unknown> = {
     fetch: {
       description:
         'Fetch a web page or text document by URL and return a window of its readable text. ' +
-        'Use next_offset to read long pages in pieces.',
+        'Use next_offset to read long pages in pieces. For a large JSON reply, json_path selects ' +
+        'only the parts you need before paging (the result is still untrusted page data).',
       destination_arg: 'url',
       max_redirects: 3,
       input_schema: {
@@ -173,6 +174,14 @@ const WEB_FETCH_SCHEMA: Record<string, unknown> = {
             minimum: 1,
             maximum: 8000,
             description: 'Most characters to return. Default 6000.',
+          },
+          json_path: {
+            type: 'string',
+            maxLength: 200,
+            description:
+              'Only for a JSON body: select part of it. Keys a.b, indices [0], [*] for every ' +
+              'element, and a last .{key1,key2} to keep only those keys, e.g. ' +
+              'items[*].{number,title}. offset and max_chars then page the selected text.',
           },
         },
         required: ['url'],
