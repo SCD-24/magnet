@@ -95,6 +95,8 @@ export interface RouteOpts {
   sourceAttachments?: AttachmentRef[];
   /** The user paused the room (an open room.paused PAUSE_ID). */
   paused?: boolean;
+  /** The room reads live for the routing and archived on the task insert's own read (#1214 L1). */
+  archivedAtInsert?: boolean;
 }
 
 /** The open user pause of the room when RouteOpts.paused is set. */
@@ -149,6 +151,10 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
       return Promise.resolve({
         rows: ids.slice(0, opts.members ?? 4).map((agent_id) => ({ agent_id, wake: 'mention' })),
       });
+    }
+    if (sql.includes('SELECT archived_at FROM runtime.room')) {
+      const archived = opts.archivedAtInsert === true;
+      return Promise.resolve({ rows: archived ? [{ archived_at: new Date() }] : [] });
     }
     if (sql.includes('FROM runtime.room WHERE')) {
       if (opts.roomFails === true) return Promise.reject(new Error('db down'));

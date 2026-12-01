@@ -3,6 +3,8 @@ import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
+import { wakeAgent } from './agent-wake.js';
+import { wakeOf } from './room-reply-subscriber.js';
 import { createTaskFromSeed } from './routing.js';
 import type { RoutingDeps, TaskSeed } from './routing.js';
 
@@ -135,6 +137,28 @@ describe.skipIf(!DATABASE_URL)('task insert and an archived thread (postgres)', 
       const unflagged = seedFor(thread, false);
       await createTaskFromSeed(deps, unflagged);
       expect(await rowsFor(unflagged.row.id)).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a room @mention wake and a live one: the archived room gets no task, the live room does (#1214 L1)',
+    async () => {
+      const [archived, live] = [ulid(), ulid()];
+      await archiveRoom(archived);
+      const mention = (room: string) => {
+        const row = { id: ulid(), user_id: userId, payload: {} };
+        const reply = { taskId: ulid(), threadId: room, agentId: ulid(), text: 'hi @a' };
+        const target = { agentId, hop: 1, correlationId: ulid() };
+        return { row, wake: wakeOf(row, reply, target, { maxWakes: 10 }) };
+      };
+      const gone = mention(archived);
+      await wakeAgent(deps, gone.wake);
+      expect(await rowsFor(gone.row.id)).toBe(0);
+      expect(start).not.toHaveBeenCalled();
+      const kept = mention(live);
+      await wakeAgent(deps, kept.wake);
+      expect(await rowsFor(kept.row.id)).toBe(1);
     },
     TIMEOUT_MS,
   );

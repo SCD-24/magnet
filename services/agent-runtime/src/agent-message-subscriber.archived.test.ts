@@ -63,14 +63,20 @@ describe('agent-message subscriber and an archived thread (#1214)', () => {
     expect(other.tasks.size).toBe(1);
   });
 
-  it('does not check the archive for a room message (its thread is the room)', async () => {
+  it('a room message is checked on the task insert only (its thread is the room), never by the early check', async () => {
     const m = message();
     m.payload = { ...m.payload, roomId: THREAD };
     const db = fakeDb([m], { archivedThreads: [THREAD] });
-    const t = fakeTemporal();
-    await subscriber(db, t).sub.drain();
-    expect(db.sql.some((s) => s.includes('FROM runtime.thread_state'))).toBe(false);
-    expect(db.tasks.size).toBe(1);
+    const { log, info } = recordingLogger();
+    await subscriber(db, fakeTemporal(), undefined, undefined, log).sub.drain();
+    // Archived at the insert (#1214 L1): no task; the early check did not run.
+    expect(db.tasks.size).toBe(0);
+    const events = info.mock.calls.map(([f]) => (f as { event?: string }).event);
+    expect(events).toContain('task.thread_archived');
+    expect(events).not.toContain('agent_message.thread_archived');
+    const live = fakeDb([{ ...m }]);
+    await subscriber(live, fakeTemporal()).sub.drain();
+    expect(live.tasks.size).toBe(1);
   });
 
   it('retries, not consumes, when the archive read fails', async () => {

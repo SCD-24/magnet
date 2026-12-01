@@ -87,6 +87,8 @@ export interface FakeOpts {
   /** Room members now (default SENDER, A and B). */
   members?: readonly string[];
   archived?: boolean;
+  /** The room reads live for the resume and archived on the task insert's own read (#1214 L1). */
+  archivedAtInsert?: boolean;
   /** The agents the chain's hop_limit drop rows name (default A and B). */
   held?: readonly string[];
   taint?: string[];
@@ -188,6 +190,10 @@ export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
     if (sql.includes('FROM runtime.room_member')) {
       const ids = opts.members ?? [SENDER, A, B];
       return Promise.resolve({ rows: ids.map((agent_id) => ({ agent_id, wake: 'mention' })) });
+    }
+    if (sql.includes('SELECT archived_at FROM runtime.room')) {
+      const archived = opts.archivedAtInsert === true;
+      return Promise.resolve({ rows: archived ? [{ archived_at: new Date() }] : [] });
     }
     if (sql.includes('FROM runtime.room WHERE')) {
       const row = { lead_agent_id: null, archived_at: opts.archived === true ? 'now' : null };

@@ -82,8 +82,8 @@ function toWake(
     taint: payload.taint ?? [],
     ...originField(payload.origin),
     wakeCap: { limit: maxWakes, dropped: droppedPayload(payload, 'wake_limit', maxWakes) },
-    // A room has its own archive rule; a 1:1 thread is checked again on the insert (#1214 R2).
-    ...(payload.roomId === undefined ? { skipIfArchived: true } : {}),
+    // The archive (a 1:1 thread or the room) is read again on the insert's transaction (#1214 R2, L1).
+    skipIfArchived: true,
   };
 }
 

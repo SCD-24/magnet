@@ -80,6 +80,14 @@ describe('resuming a room pause', () => {
   });
 });
 
+describe('resuming a room pause: the archive at the task insert (#1214 L1)', () => {
+  it('wakes nobody when the room reads live for the resume and archived on the insert', async () => {
+    const r = await route([RESUME_ROW], { archivedAtInsert: true });
+    expect(r.tasks.size).toBe(0);
+    expect(r.start).not.toHaveBeenCalled();
+  });
+});
+
 describe('resuming a room pause: the Policy Guard', () => {
   it('holds a tainted reply on ASK, and its approval then wakes the agent once', async () => {
     const events: Row[] = [];

@@ -133,6 +133,8 @@ export function wakeOf(
     taint: reply.taint ?? [],
     ...originField(reply.origin),
     wakeCap: { limit: maxWakes, dropped: droppedPayload(row, reply, target, wakeLimit) },
+    // The room's archive rule is read on the insert's transaction, not only before it (#1214 L1).
+    skipIfArchived: true,
   };
 }
 

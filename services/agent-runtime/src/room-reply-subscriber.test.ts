@@ -98,6 +98,12 @@ describe('room reply mentions', () => {
     expect((await route('no mentions here', { via: 'room_post' })).tasks).toEqual([]);
   });
 
+  it('wakes nobody when the room is archived by the task insert, though it read live before (#1214 L1)', async () => {
+    const r = await route('over to @a please', { archivedAtInsert: true });
+    expect(r.tasks).toEqual([]);
+    expect(r.start).not.toHaveBeenCalled();
+  });
+
   it('holds a tainted room post mention for approval', async () => {
     const g = guardOf(Outcome.ASK);
     const r = await route('hi @a', { via: 'room_post', taint: ['web'], guard: g.guard });

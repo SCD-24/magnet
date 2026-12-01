@@ -311,7 +311,7 @@ async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Pro
     ...{ recipientAgentId: w.recipientAgentId, hop: 0, correlationId: null, threadId: thread.id },
     text: frameWorkItem(input) + (thread.fresh ? originLine(payload.threadId) : ''),
     taint,
-    workItem: { id: snapshot.id, rev: snapshot.rev },
+    ...{ workItem: { id: snapshot.id, rev: snapshot.rev }, skipIfArchived: true }, // #1214 L1
     admit: admitted(deps, w, snapshot),
   });
 }
