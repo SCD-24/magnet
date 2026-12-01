@@ -131,6 +131,30 @@ describe('runAgentStep ask_user', () => {
     expect(v).toMatchObject({ content: QUESTION_NOT_AVAILABLE_TEXT, isError: true });
   });
 
+  it('refuses an ask of a channel turn in the worker even if the Guard allows it (#958 L1)', async () => {
+    asked.mockReset();
+    const h = harness([askRes(), textRes('done')], [allow('')]);
+    const input = { ...withAsk, context: { ...withAsk.context, replySurface: 'channel' as const } };
+    expect((await h.acts.runAgentStep(input)).kind).toBe('replied');
+    expect(asked).not.toHaveBeenCalled();
+    const v = h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+      content: string;
+      isError: boolean;
+    };
+    expect(v).toMatchObject({ content: QUESTION_NOT_AVAILABLE_TEXT, isError: true });
+  });
+
+  it.each([['web' as const], [undefined]])('still asks on a %s reply surface', async (surface) => {
+    asked.mockReset().mockResolvedValue(stored());
+    const context = {
+      ...withAsk.context,
+      ...(surface === undefined ? {} : { replySurface: surface }),
+    };
+    const h = harness([askRes(), textRes('not reached')], [allow('')]);
+    waiting(await h.acts.runAgentStep({ ...withAsk, context }));
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it('suspends with the first ask expiry on a replay', async () => {
     const first = '2029-06-01T00:00:00.000Z';
     asked.mockReset().mockResolvedValue({

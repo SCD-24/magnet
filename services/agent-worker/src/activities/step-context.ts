@@ -26,6 +26,13 @@ function skillKeys(context: RunAgentStepInput['context']): string[] {
   return [...new Set(skills.map((s) => s.key))];
 }
 
+/** Where the reply is read, as the runtime derived it from the task's source event; none when unknown. */
+function replySurfaceOf(
+  context: RunAgentStepInput['context'],
+): Pick<StepToolContext, 'replySurface'> {
+  return context.replySurface === undefined ? {} : { replySurface: context.replySurface };
+}
+
 /** The dependencies the context carries only when they are set: the clients and the flag. */
 function optionalDeps(deps: ActivityDeps): Partial<StepToolContext> {
   return {
@@ -63,6 +70,7 @@ export function toolContext(
     ...optionalDeps(deps),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
+    ...replySurfaceOf(input.context),
     ...grantedSkills(input.context),
     skillKeys: skillKeys(input.context),
     pasteRefs: pasteRefsOf(input.attachments),

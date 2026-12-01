@@ -85,6 +85,11 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   round?: number;
   /** True for routine runs; forwarded to the Guard. */
   unattended?: boolean;
+  /**
+   * Where the user reads this turn's reply, from the runtime's trusted read of the task's source
+   * event (`RunContext.replySurface`); unset when unknown. `channel` refuses `ask_user` (#958 L1).
+   */
+  replySurface?: 'web' | 'channel';
   /** Taint labels sent on every proposal of the current round; see {@link taintOf}. */
   taint?: string[];
   /** Origin of the current round, sent to the Guard as display-only data beside the taint. */
