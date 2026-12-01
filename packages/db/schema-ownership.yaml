@@ -665,7 +665,7 @@ schemas:
       'runtime.work_item_snapshot(ulid,ulid)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
-        reason: "The item as a woken agent's prompt shows it (newest 20 facts, stale and taint at read time), or NULL when the item or the recipient's part in it is not there; runtime-only, for the work-item wake subscriber, the worker has no EXECUTE and runtime_service has no table privilege on the store (0262)."
+        reason: "The item as a woken agent's prompt shows it (every runtime fact and the newest 20 agent facts, stale and taint at read time), or NULL when the item or the recipient's part in it is not there; runtime-only, for the work-item wake subscriber, the worker has no EXECUTE and runtime_service has no table privilege on the store (0262)."
       'runtime.work_item_runtime_fact(ulid,ulid,text,integer)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]

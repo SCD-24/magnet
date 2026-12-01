@@ -103,6 +103,35 @@ describe.skipIf(!dbUrl)('work-item snapshot and event policies (0262, integratio
     });
   });
 
+  it('keeps a runtime fact in view when agents wrote more than 20 facts after it (0294)', async () => {
+    await planTx(async (c) => {
+      await registerAll(c);
+      const { id } = await createItem(c);
+      await ownerRows(
+        c,
+        `INSERT INTO runtime.work_item_fact (id, item_id, user_id, claim, observer_agent_id, source, at)
+         SELECT runtime.plan_new_id(), $1, $2, 'r' || g, $3, 'runtime', now() + g * interval '1 second'
+         FROM generate_series(1, 2) g`,
+        [id, USER, OWNER],
+      );
+      await ownerRows(
+        c,
+        `INSERT INTO runtime.work_item_fact (id, item_id, user_id, claim, observer_agent_id, source, at)
+         SELECT runtime.plan_new_id(), $1, $2, 'a' || g, $3, 'self', now() + (10 + g) * interval '1 second'
+         FROM generate_series(1, 30) g`,
+        [id, USER, OWNER],
+      );
+      const view = await snapshot(c, id, OWNER);
+      const claims = (view?.['facts'] as { claim: string }[]).map((f) => f.claim);
+      expect(view?.['fact_count']).toBe(32);
+      // Runtime facts first, then the newest 20 agent facts, each oldest first.
+      expect(claims).toHaveLength(22);
+      expect(claims.slice(0, 2)).toEqual(['r1', 'r2']);
+      expect(claims[2]).toBe('a11');
+      expect(claims[21]).toBe('a30');
+    });
+  });
+
   it('is executable by runtime_service only: not the worker, not PUBLIC', async () => {
     await planTx(async (c) => {
       await registerAll(c);
