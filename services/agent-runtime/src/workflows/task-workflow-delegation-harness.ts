@@ -20,6 +20,8 @@ import type {
   PrepareSubAgentWorkspaceInput,
   PrepareSubAgentWorkspaceResult,
   RunAgentStepInput,
+  RequestWrapUpInput,
+  RequestWrapUpResult,
   RunPlanRunInput,
   RunPlanRunResult,
   RuntimeActivities,
@@ -59,6 +61,8 @@ export interface DelegationHarness {
   prepareWorkspace: Stub<PrepareSubAgentWorkspaceInput, PrepareSubAgentWorkspaceResult>;
   /** mergeSubAgentWorkspaces; no lines until a test replaces `impl`. */
   mergeWorkspaces: Stub<MergeSubAgentWorkspacesInput, MergeSubAgentWorkspacesResult>;
+  /** requestWrapUp; `inputs` holds every call, in order. Not requested until a test replaces `impl`. */
+  wrapUp: Stub<RequestWrapUpInput, RequestWrapUpResult>;
   /** runPlanRun; `inputs` counts every attempt. Fails until a test replaces `impl`. */
   planRun: Stub<RunPlanRunInput, RunPlanRunResult>;
   /** failPlanRun; `inputs` holds every call, in order. */
@@ -123,6 +127,7 @@ type ActivityStubs = Pick<
   | 'endSub'
   | 'prepareWorkspace'
   | 'mergeWorkspaces'
+  | 'wrapUp'
   | 'planRun'
   | 'failPlan'
 >;
@@ -138,6 +143,7 @@ function activityStubs(): ActivityStubs {
     endSub: stub(() => Promise.resolve()),
     prepareWorkspace: stub(() => Promise.resolve({ status: 'failed', error: 'not stubbed' })),
     mergeWorkspaces: stub(() => Promise.resolve({ notes: [], extra: '' })),
+    wrapUp: stub(() => Promise.resolve({ requested: false })),
     planRun: stub(rejected),
     failPlan: stub(() => Promise.resolve()),
   };
@@ -156,6 +162,7 @@ function runtimeActivities(
     endSubAgents: recorded(h.endSub),
     prepareSubAgentWorkspace: recorded(h.prepareWorkspace),
     mergeSubAgentWorkspaces: recorded(h.mergeWorkspaces),
+    requestWrapUp: recorded(h.wrapUp),
     runPlanRun: recorded(h.planRun),
     failPlanRun: recorded(h.failPlan),
     setTaskStatus: (i) => {

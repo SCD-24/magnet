@@ -30,6 +30,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
     h.step.inputs.length = 0;
     h.prepare.inputs.length = 0;
     h.collect.inputs.length = 0;
+    h.wrapUp.inputs.length = 0;
     h.collect.impl = (i) =>
       Promise.resolve({
         content: `${i.outcome}:${i.childTaskId}`,
@@ -186,6 +187,10 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       ]);
       const late = await h.handleOf(workflowIdFor(child('RQ2'))).describe();
       expect(late.status.name).toBe('CANCELLED');
+      // Only the child still running at limit minus grace was asked to wrap up (#884 B2b).
+      expect(h.wrapUp.inputs).toEqual([
+        { userId: 'U', parentTaskId: 'T', childTaskId: child('RQ2') },
+      ]);
     },
     SERVER_TIMEOUT_MS,
   );

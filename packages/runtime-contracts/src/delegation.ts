@@ -15,7 +15,7 @@ export const MAX_ACCEPTANCE_CRITERIA_LENGTH = 2000;
 export const DELEGATION_WAIT_MINUTES = 60;
 /**
  * Minutes before the wait limit at which a coordinator asks a still-running delegate or sub-agent
- * to wrap up (#884 B2). The total wait stays DELEGATION_WAIT_MINUTES. Unused until B2b.
+ * to wrap up (#884 B2). The total wait stays DELEGATION_WAIT_MINUTES. Used by the two-phase wait in `workflows/delegation-runs.ts` (#884 B2b).
  */
 export const DELEGATION_WRAP_UP_GRACE_MINUTES = 5;
 /** Milliseconds per minute. */

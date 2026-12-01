@@ -6,6 +6,8 @@ import type {
   PrepareDelegationResult,
   CollectDelegationResultInput,
   CollectDelegationResultResult,
+  RequestWrapUpInput,
+  RequestWrapUpResult,
 } from './delegation.js';
 import type { SpawnCall, SubAgentActivities } from './sub-agent.js';
 import type { RunContext } from './run-context.js';
@@ -270,6 +272,8 @@ export interface RuntimeActivities extends SubAgentActivities {
   collectDelegationResult?(
     input: CollectDelegationResultInput,
   ): Promise<CollectDelegationResultResult>;
+  /** Optional until agent-runtime serves it (#884 B2a); the delegation wait proxies it as required. */
+  requestWrapUp?(input: RequestWrapUpInput): Promise<RequestWrapUpResult>;
   setTaskStatus(input: {
     userId: string;
     taskId: string;

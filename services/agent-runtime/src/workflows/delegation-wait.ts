@@ -3,7 +3,6 @@ import {
   ParentClosePolicy,
   TemporalFailure,
   WorkflowIdReusePolicy,
-  condition,
   isCancellation,
   startChild,
 } from '@temporalio/workflow';
@@ -28,6 +27,8 @@ import type {
   ToolResultModelBlock,
 } from '@magnet/runtime-contracts';
 import { runPlanRuns, splitPlanRuns } from './delegation-plan-run.js';
+import { awaitRuns } from './delegation-runs.js';
+import type { ChildRun } from './delegation-runs.js';
 import { mergeRound, readyChild } from './delegation-workspace.js';
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
@@ -43,7 +44,11 @@ export const SUB_AGENT_COLLECT_FAILED_TEXT = 'the sub-agent result could not be 
 export type DelegationActivities = Required<
   Pick<
     RuntimeActivities,
-    'prepareDelegation' | 'collectDelegationResult' | 'prepareSubAgent' | 'collectSubAgentResult'
+    | 'prepareDelegation'
+    | 'collectDelegationResult'
+    | 'prepareSubAgent'
+    | 'collectSubAgentResult'
+    | 'requestWrapUp'
   >
 >;
 
@@ -67,20 +72,11 @@ export interface DelegationDeps {
 /** One call of the step, delegation or spawn. */
 type AnyCall = { kind: 'delegate'; call: DelegateCall } | { kind: 'spawn'; call: SpawnCall };
 
-type Prepared =
+export type Prepared =
   | { kind: 'delegate'; call: DelegateCall; res: Delegated }
   | { kind: 'spawn'; call: SpawnCall; res: Started };
 
 type PrepareResult = PrepareDelegationResult | PrepareSubAgentResult;
-
-interface ChildRun {
-  prepared: Prepared;
-  scope: CancellationScope;
-  done: Promise<void>;
-  outcome?: DelegationOutcome;
-  /** Set when the run was still going at the wait limit and was cancelled for it. */
-  timedOut?: boolean;
-}
 
 /** A spawn's collected tool result, or the error that stopped its collection (a cancellation). */
 type Collected = { block: ToolResultModelBlock } | { error: unknown };
@@ -222,21 +218,6 @@ function startRun(prepared: Prepared): ChildRun {
   return run;
 }
 
-/**
- * Wait for every child or the delegation wait limit; children still running then are cancelled
- * (and awaited) and count as timed out.
- */
-async function awaitRuns(runs: ChildRun[], waitMs: number): Promise<DelegationOutcome[]> {
-  const finished = await condition(() => runs.every((r) => r.outcome !== undefined), waitMs);
-  const late = finished ? [] : runs.filter((r) => r.outcome === undefined);
-  for (const run of late) {
-    run.timedOut = true;
-    run.scope.cancel();
-  }
-  await Promise.all(late.map((r) => r.done));
-  return runs.map((r) => (late.includes(r) ? 'timed_out' : (r.outcome ?? 'failed')));
-}
-
 function framed(
   toolUseId: string,
   out: { content: string; isError: boolean; taint?: string[]; origin?: OriginEntry[] },
@@ -340,7 +321,7 @@ async function fanIn(
   const runs = prepared.map(startRun);
   const early = runs.map((run) => collectWhenDone(input, run, deps.acts));
   await deps.setTaskStatus('awaiting_delegations');
-  const outcomes = await awaitRuns(runs, DEFAULT_DELEGATION_LIMITS.waitMs);
+  const outcomes = await awaitRuns(input, runs, DEFAULT_DELEGATION_LIMITS.waitMs, deps.acts);
   await deps.setTaskStatus('running');
   const blocks = await Promise.all(
     runs.map((run, i) => {
