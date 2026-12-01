@@ -33,6 +33,9 @@ service UserSecrets {
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
   // PutHostRoutes replaces the routes stored in the host index entry for host.
   rpc PutHostRoutes(PutHostRoutesRequest) returns (PutHostRoutesResponse);
+  // GetPublicValues returns only the non-secret values of the secret <name>. Callable by
+  // platform-api only. It never returns secret material.
+  rpc GetPublicValues(GetPublicValuesRequest) returns (GetPublicValuesResponse);
 }
 
 // ProviderConnection is the non-secret state of one connected provider.
@@ -465,6 +468,18 @@ message HostRoute {
   bool respect_existing_auth = 5;
 }
 
+// SecretInjection is one value injected into an outgoing request for a secret.
+message SecretInjection {
+  // Where the value is injected, e.g. 'header' or 'query'.
+  string location = 1;
+  // Name of the injected header or query parameter.
+  string name = 2;
+  // The injected value. Secret values are never logged or returned.
+  string value = 3;
+  // True when value is secret material; false when it is a non-secret value.
+  bool secret = 4;
+}
+
 message PutSecretRequest {
   string user_id = 1;
   // [a-z0-9-]{1,40}; the credential handle is user.<name>.
@@ -481,6 +496,8 @@ message PutSecretRequest {
   string value = 7;
   // Routes of all the user's active secrets on host after this write.
   repeated HostRoute routes = 8;
+  // Values injected into outgoing requests for this secret.
+  repeated SecretInjection injections = 9;
 }
 
 message PutSecretResponse {}
@@ -501,6 +518,22 @@ message PutHostRoutesRequest {
 }
 
 message PutHostRoutesResponse {}
+
+message GetPublicValuesRequest {
+  string user_id = 1;
+  // Name of the secret whose non-secret values are read.
+  string name = 2;
+}
+
+// PublicValue is one non-secret value of a secret.
+message PublicValue {
+  string name = 1;
+  string value = 2;
+}
+
+message GetPublicValuesResponse {
+  repeated PublicValue values = 1;
+}
 
 // Embeddings is hosted by model-gateway; memory-engine is the only caller. It uses the
 // user's own connection for the requested provider.

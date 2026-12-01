@@ -10,9 +10,24 @@ export interface HostRoute {
   respect_existing_auth: boolean;
 }
 
+/** One header of a multi-header record; only a `secret: false` value may be read back. */
+export interface InjectionEntry {
+  in: 'header';
+  name: string;
+  value: string;
+  secret: boolean;
+}
+
+/** What a user secret injects: one pre-formatted header, or a list of them. */
+export type UserSecretRecord = { header: string; value: string } | { injections: InjectionEntry[] };
+
+/** A non-secret value of a multi-header record. */
+export type PublicValue = Pick<InjectionEntry, 'name' | 'value'>;
+
 /**
- * User secrets: `creds/<handle>` = {header, value, host} plus a host index `hosts/<host>` =
- * {handle?, routes}. Writes and deletes take the host's remaining routes; none removes the index.
+ * User secrets: `creds/<handle>` = {header, value, host} or {injections, host}, plus a host index
+ * `hosts/<host>` = {handle?, routes}. Writes and deletes take the host's remaining routes; none
+ * removes the index.
  */
 export interface UserSecretStore {
   getHostHandle(userId: string, host: string): Promise<string | undefined>;
@@ -20,11 +35,13 @@ export interface UserSecretStore {
     u: string,
     h: string,
     host: string,
-    rec: Record<string, string>,
+    rec: UserSecretRecord,
     routes: HostRoute[],
   ): Promise<void>;
   deleteUserSecret(userId: string, handle: string, routes: HostRoute[]): Promise<void>;
   putHostRoutes(userId: string, host: string, routes: HostRoute[]): Promise<void>;
+  /** The record's non-secret values; undefined when there is no record. */
+  getPublicValues(userId: string, handle: string): Promise<PublicValue[] | undefined>;
 }
 
 /** The Vault KV primitives the host index is built on, supplied by the credential store. */
@@ -50,6 +67,25 @@ function userPath(kv: KvIo, userId: string, dir: 'creds' | 'hosts', segment: str
 async function writeIndex(call: Call, kv: KvIo, path: string, routes: HostRoute[]): Promise<void> {
   if (routes.length === 0) await kv.removeSecret(call, path);
   else await kv.writeSecret(call, path, { ...legacyHandle(routes), routes });
+}
+
+/** Only entries explicitly marked `secret: false` are public; anything else stays hidden. */
+function publicValues(injections: unknown): PublicValue[] {
+  if (!Array.isArray(injections)) return [];
+  return (injections as (Partial<InjectionEntry> | null)[]).flatMap((entry) => {
+    const { name, value, secret } = entry ?? {};
+    const readable = secret === false && typeof name === 'string' && typeof value === 'string';
+    return readable ? [{ name, value }] : [];
+  });
+}
+
+async function readPublicValues(
+  call: Call,
+  kv: KvIo,
+  path: string,
+): Promise<PublicValue[] | undefined> {
+  const record = await kv.readSecret(call, path);
+  return record && publicValues(record.injections);
 }
 
 /**
@@ -78,5 +114,6 @@ export function userSecretApi(call: Call, kv: KvIo): UserSecretStore {
     },
     putHostRoutes: (userId, host, routes) =>
       writeIndex(call, kv, path(userId, 'hosts', host), routes),
+    getPublicValues: (userId, handle) => readPublicValues(call, kv, path(userId, 'creds', handle)),
   };
 }

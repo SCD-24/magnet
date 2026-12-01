@@ -14,9 +14,14 @@ use crate::vm::route_select::Route;
 mod host_index;
 #[cfg(test)]
 pub(crate) mod host_index_tests;
+mod injections;
+#[cfg(test)]
+mod injections_tests;
 
 pub(crate) use host_index::HostDoc;
 pub use host_index::{HostIndexCache, INDEX_CACHE_MAX, INDEX_TTL};
+pub use injections::Injection;
+use injections::Secret;
 
 /// Longest accepted `uid` / credential handle.
 pub const MAX_SEGMENT_LEN: usize = 128;
@@ -70,9 +75,19 @@ pub struct CredentialRecord {
     pub cred: Credential,
     /// The only destination host this credential may be sent to.
     pub host: Option<String>,
+    /// The other headers of a multi-header record, whose [`Self::cred`] is one
+    /// of its secret ones. Empty for a single-header record.
+    pub extra: Vec<Injection>,
 }
 
 impl CredentialRecord {
+    /// A record that injects only `cred`.
+    #[must_use]
+    pub fn single(cred: Credential, host: Option<String>) -> Self {
+        let extra = Vec::new();
+        Self { cred, host, extra }
+    }
+
     /// True unless the record pins another host than `host`.
     #[must_use]
     pub fn allows(&self, host: &str) -> bool {
@@ -102,7 +117,7 @@ pub trait CredentialStore: Send + Sync {
     /// [`Self::resolve`] plus the record's host pin; stores without pins have none.
     async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
         let cred = self.resolve(uid, handle).await?;
-        Ok(CredentialRecord { cred, host: None })
+        Ok(CredentialRecord::single(cred, None))
     }
 
     /// The handle `uid` stored for `host`, `None` if there is none. Stores
@@ -205,13 +220,6 @@ struct Outer<T> {
 #[derive(Deserialize)]
 struct Inner<T> {
     data: T,
-}
-
-#[derive(Deserialize)]
-struct Secret {
-    header: String,
-    value: String,
-    host: Option<String>,
 }
 
 /// Vault KV v2 backed store (`secret/data/users/<uid>/creds/<handle>`, host
@@ -319,17 +327,7 @@ impl CredentialStore for VaultStore {
         }
         let path = format!("users/{uid}/creds/{handle}");
         let secret: Option<Secret> = self.read_kv(&path).await?;
-        let Secret {
-            header,
-            value,
-            host,
-        } = secret.ok_or(CredError::NotOwned)?;
-        let bad_header = header.is_empty() || is_blocked_header(&header);
-        if bad_header || value.is_empty() || host.as_deref() == Some("") {
-            return Err(CredError::Unavailable);
-        }
-        let cred = Credential { header, value };
-        Ok(CredentialRecord { cred, host })
+        secret.ok_or(CredError::NotOwned)?.into_record()
     }
 
     async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {

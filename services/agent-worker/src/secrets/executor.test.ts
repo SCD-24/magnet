@@ -35,6 +35,11 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...{ id: 'row-1', user_id: 'u1', reason: 'secret-reason' },
   ...{ path_prefixes: [], agent_ids: [], unscoped_default: false, ...over },
 });
+const PAIR = [
+  { name: 'X-Api-Key', secret: true },
+  { name: 'X-App-Id', secret: false },
+];
+const STORED_PAIR = PAIR.map((entry) => ({ in: 'header', ...entry }));
 const call = (action: string, input: Record<string, unknown> = {}) => ({
   ...{ pool, userId: 'u1', agentId: 'a1', taskId: 't1', action, input },
 });
@@ -69,6 +74,19 @@ describe('executeSecrets', () => {
     expect(message).toContain(
       'Requests to api.github.com from your computer will carry the secret',
     );
+  });
+
+  it('inserts a headers request with its injections and shows names and flags only', async () => {
+    mocks.list.mockResolvedValue([]);
+    mocks.insert.mockResolvedValue(row({ scheme: 'headers', injections: STORED_PAIR }));
+    const out = await request({ ...REQUEST, scheme: 'headers', injections: PAIR });
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ scheme: 'headers', injections: STORED_PAIR }),
+    );
+    expect(mocks.insert.mock.calls[0]![1]).not.toHaveProperty('values');
+    expect(out).toMatchObject({ ok: true, result: { scheme: 'headers', status: 'pending' } });
+    expect((out as { result: { injections: unknown } }).result.injections).toEqual(PAIR);
   });
 
   it('returns the existing status on a repeat request without inserting', async () => {
@@ -171,6 +189,19 @@ describe('executeSecrets', () => {
     ['basic without a username', { scheme: 'basic' }, 'username'],
     ['no reason', { reason: '' }, 'reason'],
     ['a reason over 500 characters', { reason: 'r'.repeat(501) }, 'reason'],
+    ['injections on bearer', { injections: PAIR }, 'injections'],
+    ['headers without injections', { scheme: 'headers' }, 'injections'],
+    ['headers with 1 entry', { scheme: 'headers', injections: [PAIR[0]] }, 'injections'],
+    [
+      'a blocked injection name',
+      { scheme: 'headers', injections: [PAIR[0], { name: 'Cookie', secret: true }] },
+      'injections\\.1\\.name',
+    ],
+    [
+      'a value supplied with headers',
+      { scheme: 'headers', injections: PAIR, value: 'agent-value' },
+      'value',
+    ],
   ])('rejects %s before reading or writing any row', async (_label, over, field) => {
     const out = await request({ ...REQUEST, ...over });
     expect(out).toEqual({
@@ -184,7 +215,8 @@ describe('executeSecrets', () => {
   it('lists metadata, prefixes and whether the caller can use each, never a value', async () => {
     const mine = row({ path_prefixes: ['/repos/o/r'], agent_ids: ['a1'] });
     const theirs = row({ name: 'theirs', agent_ids: ['a2'] });
-    mocks.list.mockResolvedValue([mine, row({ name: 'all' }), theirs]);
+    const multi = row({ name: 'multi', scheme: 'headers', injections: STORED_PAIR });
+    mocks.list.mockResolvedValue([mine, row({ name: 'all' }), theirs, multi]);
     const out = await executeSecrets(call('list'));
     const base = { host: 'api.github.com', scheme: 'bearer', status: 'pending' };
     expect(out).toEqual({
@@ -194,6 +226,10 @@ describe('executeSecrets', () => {
           { ...base, name: 'github', path_prefixes: ['/repos/o/r'], usable_by_you: true },
           { ...base, name: 'all', path_prefixes: [], usable_by_you: true },
           { ...base, name: 'theirs', path_prefixes: [], usable_by_you: false },
+          {
+            ...{ ...base, name: 'multi', scheme: 'headers', injections: PAIR },
+            ...{ path_prefixes: [], usable_by_you: true },
+          },
         ],
       },
     });

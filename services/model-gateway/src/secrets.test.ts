@@ -1,168 +1,31 @@
-import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
-import type { HandlerContext } from '@connectrpc/connect';
-import type {
-  DeleteSecretRequest,
-  HostRoute,
-  PutHostRoutesRequest,
-  PutSecretRequest,
-} from '@magnet/guard-proto';
-import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
-import { describe, expect, it, vi } from 'vitest';
-import type { GenerateDeps } from './deps.js';
-import { createUserSecrets } from './secrets.js';
-import { createCredentialStore } from './vault.js';
-
-const UID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-const VALUE = 'fake-secret-value-123';
-const HOST = 'api.example.com';
-const MAX_LABEL_LENGTH = 63;
-const MAX_HOST_LENGTH = 128;
-const HOST_TAIL = '.c';
-const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
-const AGENT_2 = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
-const SECRET_PATH = '/private-org/private-repo';
-const MAX_PREFIXES = 8;
-
-/** A valid DNS host of exactly `total` characters, so only its length can make it invalid. */
-const hostOfLength = (total: number): string =>
-  `${'a'.repeat(MAX_LABEL_LENGTH)}.${'b'.repeat(total - MAX_LABEL_LENGTH - HOST_TAIL.length - 1)}${HOST_TAIL}`;
-const platform = {
-  values: createContextValues().set(peerSpiffeId, spiffeId('platform-api')),
-} as HandlerContext;
-const other = {
-  values: createContextValues().set(peerSpiffeId, spiffeId('agent-worker')),
-} as HandlerContext;
-
-interface Impl {
-  putSecret(req: PutSecretRequest, ctx: HandlerContext): Promise<unknown>;
-  deleteSecret(req: DeleteSecretRequest, ctx: HandlerContext): Promise<unknown>;
-  putHostRoutes(req: PutHostRoutesRequest, ctx: HandlerContext): Promise<unknown>;
-}
-
-const route = (over: Partial<HostRoute> = {}) =>
-  ({
-    handle: 'user.github',
-    prefixes: [],
-    agents: [],
-    unscopedDefault: false,
-    respectExistingAuth: false,
-    ...over,
-  }) as HostRoute;
-/** The Vault (snake_case) shape of {@link route}'s defaults. */
-const stored = (over: object = {}) => ({
-  handle: 'user.github',
-  prefixes: [],
-  agents: [],
-  unscoped_default: false,
-  respect_existing_auth: false,
-  ...over,
-});
-const logsOf = (logger: {
-  info: { mock: { calls: unknown[] } };
-  warn: { mock: { calls: unknown[] } };
-}) => JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls]);
-
-/** The header names a scheme-header secret may never set (case-insensitive), plus a proxy-* name. */
-const BLOCKED_HEADERS = [
-  'host',
-  'content-length',
-  'transfer-encoding',
-  'connection',
-  'keep-alive',
-  'te',
-  'trailer',
-  'upgrade',
-  'expect',
-  'cookie',
-  'x-execution-token',
-  'proxy-x-custom',
-];
-const mixedCase = (name: string): string =>
-  [...name].map((c, i) => (i % 2 ? c.toUpperCase() : c)).join('');
-
-const credPath = (name: string): string => `users/${UID}/creds/user.${name}`;
-const hostPath = (host: string): string => `users/${UID}/hosts/${host}`;
-
-/** In-memory Vault KV v2 behind a fetch double. */
-function fakeVault() {
-  const kv = new Map<string, unknown>();
-  const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
-    const [, kind, path] = /\/v1\/secret\/(data|metadata)\/(.*)$/.exec(url) ?? [];
-    if (init.method === 'POST')
-      kv.set(path, (JSON.parse(init.body as string) as { data: unknown }).data);
-    else if (init.method === 'DELETE') kv.delete(path);
-    else if (kind === 'data' && kv.has(path)) {
-      return new Response(JSON.stringify({ data: { data: kv.get(path) } }));
-    } else return new Response(JSON.stringify({ errors: [] }), { status: 404 });
-    return new Response(null, { status: 204 });
-  });
-  return { kv, fetchFn };
-}
-
-function setup() {
-  const { kv, fetchFn } = fakeVault();
-  const store = createCredentialStore({
-    addr: 'http://vault:8200',
-    token: 'tok',
-    fetch: fetchFn as unknown as typeof fetch,
-  });
-  const logger = { info: vi.fn(), warn: vi.fn() };
-  const impl = createUserSecrets({ store, logger } as unknown as GenerateDeps) as unknown as Impl;
-  return { kv, fetchFn, logger, impl };
-}
-
-const put = (over: object = {}) =>
-  ({
-    userId: UID,
-    name: 'github',
-    host: HOST,
-    scheme: 'bearer',
-    header: '',
-    username: '',
-    value: VALUE,
-    routes: [route()],
-    ...over,
-  }) as PutSecretRequest;
-const del = (name: string, routes: HostRoute[] = []) =>
-  ({ userId: UID, name, routes }) as DeleteSecretRequest;
-const putRoutes = (over: object = {}) =>
-  ({ userId: UID, host: HOST, routes: [route()], ...over }) as PutHostRoutesRequest;
-
-const codeOf = async (p: Promise<unknown>): Promise<Code> =>
-  ConnectError.from(await p.catch((e: unknown) => e)).code;
-
-const ROUTE_REFUSALS: [string, object][] = [
-  ['route handle without user. prefix', { routes: [route({ handle: 'github' })] }],
-  ['prefix without leading slash', { routes: [route({ prefixes: ['a'] })] }],
-  ['prefix with trailing slash', { routes: [route({ prefixes: ['/a/'] })] }],
-  ['prefix with dot segment', { routes: [route({ prefixes: ['/a/../b'] })] }],
-  ['prefix with percent-encoding', { routes: [route({ prefixes: ['/a%2Fb'] })] }],
-  [
-    'uppercase prefix on a case-folded host',
-    { host: 'api.github.com', routes: [route({ prefixes: ['/Org'] })] },
-  ],
-  ['agent id that is not a ULID', { routes: [route({ agents: ['agent-1'] })] }],
-  [
-    'more prefixes than the limit',
-    { routes: [route({ prefixes: Array.from({ length: MAX_PREFIXES + 1 }, (_, i) => `/p${i}`) })] },
-  ],
-  ['two all-agents default routes', { routes: [route(), route({ handle: 'user.other' })] }],
-  [
-    'two routes sharing a prefix for the same agent',
-    {
-      routes: [
-        route({ prefixes: ['/a'], agents: [AGENT] }),
-        route({ handle: 'user.other', prefixes: ['/a'], agents: [AGENT, AGENT_2] }),
-      ],
-    },
-  ],
-  [
-    'two routes sharing the default key (unscoped_default and no prefix)',
-    {
-      routes: [route({ prefixes: ['/a'], unscopedDefault: true }), route({ handle: 'user.other' })],
-    },
-  ],
-];
+import { Code, ConnectError } from '@connectrpc/connect';
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT,
+  AGENT_2,
+  BLOCKED_HEADERS,
+  HOST,
+  INJECTION_REFUSALS,
+  MAX_HOST_LENGTH,
+  ROUTE_REFUSALS,
+  SECRET_PATH,
+  VALUE,
+  codeOf,
+  credPath,
+  getValues,
+  del,
+  hostOfLength,
+  hostPath,
+  logsOf,
+  mixedCase,
+  other,
+  platform,
+  put,
+  putRoutes,
+  route,
+  setup,
+  stored,
+} from './secrets.test.helpers.js';
 
 describe('UserSecrets.PutSecret', () => {
   it.each([
@@ -202,6 +65,7 @@ describe('UserSecrets.PutSecret', () => {
     ['empty value', { value: '' }],
     ['value with newline', { value: 'abc\r\nX-Evil: 1' }],
     ['bad user id', { userId: 'nope' }],
+    ...INJECTION_REFUSALS,
     ...ROUTE_REFUSALS,
   ])('refuses %s with InvalidArgument and writes nothing', async (_label, over) => {
     const { kv, fetchFn, logger, impl } = setup();
@@ -382,6 +246,7 @@ describe('UserSecrets caller allowlist', () => {
     expect(await codeOf(impl.putSecret(put(), other))).toBe(Code.PermissionDenied);
     expect(await codeOf(impl.deleteSecret(del('github'), other))).toBe(Code.PermissionDenied);
     expect(await codeOf(impl.putHostRoutes(putRoutes(), other))).toBe(Code.PermissionDenied);
+    expect(await codeOf(impl.getPublicValues(getValues(), other))).toBe(Code.PermissionDenied);
     expect(fetchFn).not.toHaveBeenCalled();
   });
 });

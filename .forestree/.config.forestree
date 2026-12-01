@@ -2905,6 +2905,11 @@
                   "desc": "Pause a room for the user (appends room.paused)",
                   "method": "POST",
                   "path": "/v1/rooms/:id/pauses"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/secrets/:id/public-values"
                 }
               ]
             },

@@ -8,12 +8,21 @@ import {
   SetSecretValueRequest,
   UpdateSecretRoutingRequest,
 } from '@magnet/api-contract/secrets';
-import type { Agents, HostRoute, UserSecrets } from '@magnet/guard-proto';
-import { deleteRevokedSecret, listUserSecrets, withUserContext } from '@magnet/db';
+import type { Agents, UserSecrets } from '@magnet/guard-proto';
+import { deleteRevokedSecret, getUserSecret, listUserSecrets, withUserContext } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import type { z } from 'zod';
+import {
+  GatewayFailure,
+  misfit,
+  publicValues,
+  putSecret,
+  refuse,
+  viaGateway,
+} from './secrets-gateway.js';
+import type { Refusal } from './secrets-gateway.js';
 import {
   canonicalPrefixes,
   changeRouting,
@@ -33,6 +42,8 @@ import {
 export const SECRETS_PATH = '/v1/secrets';
 /** Path of setting or replacing a secret's value (PUT); capture 1 is the secret id. */
 export const SECRET_VALUE_PATH = /^\/v1\/secrets\/([^/]+)\/value$/;
+/** Path of reading a secret's non-secret values (GET); capture 1 is the secret id. */
+export const SECRET_PUBLIC_VALUES_PATH = /^\/v1\/secrets\/([^/]+)\/public-values$/;
 /** Path of one secret (DELETE); capture 1 is the secret id. */
 export const SECRET_PATH = /^\/v1\/secrets\/([^/]+)$/;
 /** Path of changing a secret's routing (PATCH); capture 1 is the id. */
@@ -53,35 +64,21 @@ const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 /** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
+/** Most values of one `headers` secret; matches the api-contract, which does not export it. */
+const MAX_VALUES = 4;
 /** Room for the JSON braces, the keys and the other fields. */
 const ENVELOPE_BYTES = 4096;
-/** Bytes of a JSON body holding the longest value. */
-const MAX_BODY_BYTES = SECRET_MAX_VALUE_LENGTH * UTF8_MAX_BYTES + ENVELOPE_BYTES;
+/** Bytes of a JSON body holding the most values, each the longest. */
+const MAX_BODY_BYTES = MAX_VALUES * SECRET_MAX_VALUE_LENGTH * UTF8_MAX_BYTES + ENVELOPE_BYTES;
 const MAX_TASK_ID_LENGTH = 128;
 const PG_UNIQUE_VIOLATION = '23505';
 const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE = 'http://localhost';
-
-/** Fixed answers. No message ever carries a gateway or database error text. */
-const REFUSALS = {
-  conflict: [HTTP_CONFLICT, 'secret_conflict', 'a secret with this name or host exists'],
-  revoked: [HTTP_CONFLICT, 'secret_revoked', 'the secret is revoked'],
-  not_revoked: [HTTP_CONFLICT, 'secret_not_revoked', 'the secret is not revoked'],
-  invalid: [HTTP_BAD_REQUEST, 'invalid_body', 'the secret store refused the secret'],
-  unavailable: [HTTP_UNAVAILABLE, 'secrets_unavailable', 'secret store unavailable'],
-  upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
-  unknown: [HTTP_NOT_FOUND, 'unknown_secret', 'unknown secret'],
-  not_configured: [HTTP_UNAVAILABLE, 'unavailable', 'secret store not configured'],
-} as const;
-type Refusal = keyof typeof REFUSALS;
 
 /** One request to a secret route. */
 interface Ctx {
@@ -89,13 +86,6 @@ interface Ctx {
   userId: string;
   req: IncomingMessage;
   res: ServerResponse;
-}
-
-/** A gateway call that failed, reduced to the fixed answer for it: the error text is dropped. */
-class GatewayFailure extends Error {
-  constructor(readonly refusal: Refusal) {
-    super(refusal);
-  }
 }
 
 /**
@@ -107,30 +97,8 @@ export function isSecretsRoute(method: string | undefined, path: string): boolea
   if (path === SECRETS_PATH) return method === 'GET' || method === 'POST';
   if (SECRET_VALUE_PATH.test(path)) return method === 'PUT';
   if (SECRET_ROUTING_PATH.test(path)) return method === 'PATCH';
+  if (SECRET_PUBLIC_VALUES_PATH.test(path)) return method === 'GET';
   return (SECRET_PATH.test(path) || SECRET_RECORD_PATH.test(path)) && method === 'DELETE';
-}
-
-function refuse(res: ServerResponse, why: Refusal): void {
-  const [status, code, message] = REFUSALS[why];
-  sendError(res, status, code, message);
-}
-
-/** The fixed answer for a failed gateway call. */
-function gatewayRefusal(err: unknown): Refusal {
-  const code = err instanceof ConnectError ? err.code : undefined;
-  if (code === Code.AlreadyExists) return 'conflict';
-  if (code === Code.InvalidArgument) return 'invalid';
-  if (code === Code.Unavailable || code === Code.DeadlineExceeded) return 'unavailable';
-  return 'upstream';
-}
-
-/** Run a gateway call; whatever it throws becomes a {@link GatewayFailure} without the text. */
-async function viaGateway(call: () => Promise<unknown>): Promise<void> {
-  try {
-    await call();
-  } catch (err) {
-    throw new GatewayFailure(gatewayRefusal(err));
-  }
 }
 
 /** Answer a failure of a write with its fixed message; anything unexpected is rethrown. */
@@ -183,20 +151,6 @@ function inUser<T>(c: Ctx, fn: (client: pg.PoolClient) => Promise<T>): Promise<T
   });
 }
 
-/** Store a row's secret in Vault through the gateway with the row's own metadata. */
-function putSecret(
-  grpc: Client<typeof UserSecrets>,
-  row: UserSecretRow,
-  value: string,
-  routes: HostRoute[],
-): Promise<void> {
-  const { name, host, scheme } = row;
-  const header = row.header ?? '';
-  const username = row.username ?? '';
-  const meta = { ...{ userId: row.user_id, name, host, scheme }, header, username };
-  return viaGateway(() => grpc.putSecret({ ...meta, value, routes }));
-}
-
 /** The `status` and `taskId` filters of the list, or undefined after answering 400. */
 function listFilters(c: Ctx): [SecretStatus | undefined, string | undefined] | undefined {
   const q = new URL(c.req.url ?? '/', BASE).searchParams;
@@ -240,7 +194,7 @@ async function createRow(
   const clash = await findRouteClash(client, c.userId, body);
   if (clash !== null) throw new RouteConflict(clash.name, clash.where);
   const made = await insertSetSecret(client, c.userId, body);
-  await putSecret(grpc, made, body.value, await hostRoutes(client, made, true));
+  await putSecret(grpc, made, body, await hostRoutes(client, made, true));
   return made;
 }
 
@@ -262,11 +216,13 @@ async function createSecret(c: Ctx): Promise<void> {
 async function replaceValue(
   client: pg.PoolClient,
   grpc: Client<typeof UserSecrets>,
-  at: { userId: string; id: string; value: string },
+  at: { userId: string; id: string; body: SetSecretValueRequest },
 ): Promise<UserSecretRow | Refusal> {
   const row = await lockLiveSecret(client, at.userId, at.id);
   if (typeof row === 'string') return row;
-  await putSecret(grpc, row, at.value, await hostRoutes(client, row, true));
+  const bad = misfit(row, at.body);
+  if (bad !== undefined) return bad;
+  await putSecret(grpc, row, at.body, await hostRoutes(client, row, true));
   return markValueStored(client, row);
 }
 
@@ -276,11 +232,32 @@ async function putValue(c: Ctx, id: string): Promise<void> {
   if (!UUID.test(id)) return refuse(c.res, 'unknown');
   const body = await parseBody(c, SetSecretValueRequest);
   if (body === undefined) return;
-  const at = { userId: c.userId, id, value: body.value };
+  const at = { userId: c.userId, id, body };
   try {
     const done = await inUser(c, (client) => replaceValue(client, grpc, at));
     if (typeof done === 'string') return refuse(c.res, done);
     sendJson(c.res, HTTP_OK, toSummary(done));
+  } catch (err) {
+    answerFailure(c.res, err);
+  }
+}
+
+/** A secret's non-secret values: only a set `headers` secret has any. */
+async function valuesOf(c: Ctx, grpc: Client<typeof UserSecrets>, id: string) {
+  const row = await inUser(c, (client) => getUserSecret(client, c.userId, id));
+  if (row === null) return 'unknown';
+  if (row.scheme !== 'headers' || row.status === 'pending') return [];
+  return row.status === 'revoked' ? 'revoked' : publicValues(grpc, row);
+}
+
+async function getValues(c: Ctx, id: string): Promise<void> {
+  const grpc = gateway(c);
+  if (grpc === undefined) return;
+  if (!UUID.test(id)) return refuse(c.res, 'unknown');
+  try {
+    const values = await valuesOf(c, grpc, id);
+    if (typeof values === 'string') return refuse(c.res, values);
+    sendJson(c.res, HTTP_OK, { values });
   } catch (err) {
     answerFailure(c.res, err);
   }
@@ -369,10 +346,12 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
 /**
  * Handle the secret routes: `GET /v1/secrets[?status=][&taskId=]`, `POST /v1/secrets` (create and
  * store the value; 409 when the name, host or route is taken), `PUT /v1/secrets/:id/value` (fill or
- * replace; 409 when revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes),
+ * replace; 400 when the body does not fit the scheme, 409 when revoked),
+ * `GET /v1/secrets/:id/public-values` (the non-secret values of a set `headers` secret; empty when
+ * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes),
  * `DELETE /v1/secrets/:id` (revoke, idempotent) and `DELETE /v1/secrets/:id/record` (delete a
- * revoked row; 409 when not revoked, 404 once gone). The value goes to the model gateway and
- * nowhere else: it is not stored, logged or returned.
+ * revoked row; 409 when not revoked, 404 once gone). A value goes to the model gateway and is not
+ * stored or logged here; only the gateway's non-secret values are ever returned.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -396,5 +375,7 @@ export function dispatchSecrets(
   if (routingId !== undefined) return patchRouting(c, routingId);
   const valueId = SECRET_VALUE_PATH.exec(path)?.[1];
   if (valueId !== undefined) return putValue(c, valueId);
+  const publicId = SECRET_PUBLIC_VALUES_PATH.exec(path)?.[1];
+  if (publicId !== undefined) return getValues(c, publicId);
   return revokeSecret(c, SECRET_PATH.exec(path)?.[1] ?? '');
 }

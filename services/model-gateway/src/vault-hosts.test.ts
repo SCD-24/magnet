@@ -72,6 +72,42 @@ describe('user secret host index', () => {
     expect(docs.has(`users/${UID}/creds/github-magnet`)).toBe(false);
   });
 
+  it('stores an injections record with a top-level host that delete reads back', async () => {
+    const { store, docs, index } = pathVault();
+    const injections = [
+      { in: 'header' as const, name: 'X-App-Id', value: 'app-42', secret: false },
+      { in: 'header' as const, name: 'X-Api-Key', value: SECRET, secret: true },
+    ];
+    await store.putUserSecret(UID, 'github-magnet', HOST, { injections }, routed);
+    expect(docs.get(`users/${UID}/creds/github-magnet`)).toEqual({ injections, host: HOST });
+    await store.deleteUserSecret(UID, 'github-magnet', []);
+    expect(index()).toBeUndefined();
+  });
+
+  it('reads only the entries explicitly marked not secret', async () => {
+    const { store, docs } = pathVault();
+    docs.set(`users/${UID}/creds/github-magnet`, {
+      injections: [
+        { in: 'header', name: 'X-App-Id', value: 'app-42', secret: false },
+        { in: 'header', name: 'X-Api-Key', value: SECRET, secret: true },
+        { in: 'header', name: 'X-Unmarked', value: SECRET },
+        { in: 'header', name: 'X-Stringly', value: SECRET, secret: 'false' },
+        null,
+      ],
+      host: HOST,
+    });
+    expect(await store.getPublicValues(UID, 'github-magnet')).toEqual([
+      { name: 'X-App-Id', value: 'app-42' },
+    ]);
+  });
+
+  it('has no public values for a single-header record and none at all without a record', async () => {
+    const { store } = pathVault();
+    await store.putUserSecret(UID, 'github-magnet', HOST, inject, routed);
+    expect(await store.getPublicValues(UID, 'github-magnet')).toEqual([]);
+    expect(await store.getPublicValues(UID, 'missing')).toBeUndefined();
+  });
+
   it('reads the handle back from a legacy document', async () => {
     const { store, docs } = pathVault();
     docs.set(`users/${UID}/hosts/${HOST}`, fixture.legacy);

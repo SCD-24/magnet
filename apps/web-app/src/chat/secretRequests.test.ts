@@ -26,6 +26,7 @@ const ROW: SecretSummary = {
   agentIds: [],
   unscopedDefault: false,
   respectExistingAuth: false,
+  injections: [],
 };
 const OTHER: SecretSummary = {
   ...ROW,
@@ -41,6 +42,7 @@ const client = (rows: SecretSummary[] = [ROW]) => ({
   revoke: jest.fn(),
   updateRouting: jest.fn(),
   deleteRecord: jest.fn(),
+  publicValues: jest.fn().mockResolvedValue([]),
 });
 
 function setup(api: SecretsApi, first: Partial<ChatState> = {}) {

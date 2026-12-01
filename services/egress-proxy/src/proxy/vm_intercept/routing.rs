@@ -6,9 +6,11 @@ use http::{HeaderMap, Request, Response};
 use hyper::body::Incoming;
 
 use super::{send, Session};
-use crate::credentials::{CredError, Credential};
+use crate::credentials::{CredError, CredentialRecord};
 use crate::decision::CredMatch;
-use crate::forward::{connection_nominated, ProxyBody, HOP_BY_HOP, STRIPPED};
+use crate::forward::{
+    connection_nominated, record_headers, secret_values, ProxyBody, HOP_BY_HOP, STRIPPED,
+};
 use crate::proxy::vm_cred_cache::pinned_credential;
 use crate::proxy::{cred_failure, ProxyState};
 use crate::vm::gate::Who;
@@ -41,6 +43,14 @@ fn keepable(name: &str, sent: &HeaderMap) -> bool {
     let stripped = STRIPPED.contains(&name) && name != AUTHORIZATION.as_str();
     let hop = HOP_BY_HOP.contains(&name) || connection_nominated(sent).iter().any(|n| n == name);
     !stripped && !hop
+}
+
+/// Whether the client sent, keepable, a header under any of `record`'s names.
+fn sends_any(record: &CredentialRecord, sent: &HeaderMap) -> bool {
+    record_headers(record).any(|(cred, _)| {
+        let name = HeaderName::from_bytes(cred.header.as_bytes()).ok();
+        name.is_some_and(|n| sent.contains_key(&n) && keepable(n.as_str(), sent))
+    })
 }
 
 /// Whether routes attached only to the connection's agent may be used for the request now.
@@ -98,7 +108,7 @@ pub(super) async fn with_route(
     let (state, uid, handle) = (&session.state, &session.uid, &selection.route.handle);
     match pinned_credential(state, &session.creds, (uid, handle, &session.host)).await {
         Ok(record) => {
-            let auth = Auth::for_route(selection.route, &record.cred, req.headers());
+            let auth = Auth::for_route(selection.route, &record, req.headers());
             auth.mark(send(session, url, req, &auth).await)
         }
         Err(e) => cred_failure(e),
@@ -109,31 +119,33 @@ pub(super) async fn with_route(
 pub(super) enum Auth<'a> {
     /// No route: nothing injected; the client's own `Authorization` is kept.
     Passthrough,
-    /// The route keeps the header the client sent for this credential; nothing injected.
-    Respected(&'a Credential),
-    /// The credential replaces whatever the client sent.
-    Inject(&'a Credential),
+    /// The route keeps the headers the client sent for this record; nothing injected.
+    Respected(&'a CredentialRecord),
+    /// Every header of the record replaces whatever the client sent.
+    Inject(&'a CredentialRecord),
 }
 
 impl<'a> Auth<'a> {
-    /// `Respected` when `route` keeps a header the client already sent for `cred`.
-    /// A header the stripping always removes (proxy credentials, the execution token,
-    /// hop-by-hop) is never respected: the credential is injected over it instead.
-    pub(super) fn for_route(route: &Route, cred: &'a Credential, sent: &HeaderMap) -> Self {
-        let name = HeaderName::from_bytes(cred.header.as_bytes()).ok();
-        let present = name.is_some_and(|n| sent.contains_key(&n) && keepable(n.as_str(), sent));
-        if route.respect_existing_auth && present {
-            Self::Respected(cred)
+    /// `Respected` when `route` keeps headers and the client already sent one under any
+    /// of `record`'s names. A header the stripping always removes (proxy credentials,
+    /// the execution token, hop-by-hop) is never respected: the record is injected over it.
+    pub(super) fn for_route(route: &Route, record: &'a CredentialRecord, sent: &HeaderMap) -> Self {
+        if route.respect_existing_auth && sends_any(record, sent) {
+            Self::Respected(record)
         } else {
-            Self::Inject(cred)
+            Self::Inject(record)
         }
     }
 
     /// The client's own `Authorization` values forwarded as sent; read before stripping.
     pub(super) fn kept(&self, sent: &HeaderMap) -> Vec<HeaderValue> {
+        let names_authorization = |record: &CredentialRecord| {
+            let auth = AUTHORIZATION.as_str();
+            record_headers(record).any(|(cred, _)| cred.header.eq_ignore_ascii_case(auth))
+        };
         let keeps = match self {
             Self::Passthrough => true,
-            Self::Respected(cred) => cred.header.eq_ignore_ascii_case(AUTHORIZATION.as_str()),
+            Self::Respected(record) => names_authorization(record),
             Self::Inject(_) => false,
         };
         if !keeps || !keepable(AUTHORIZATION.as_str(), sent) {
@@ -142,19 +154,19 @@ impl<'a> Auth<'a> {
         sent.get_all(AUTHORIZATION).iter().cloned().collect()
     }
 
-    /// The credential to inject.
-    pub(super) fn injected(&self) -> Option<&'a Credential> {
+    /// The record whose headers are injected.
+    pub(super) fn injected(&self) -> Option<&'a CredentialRecord> {
         match self {
-            Self::Inject(cred) => Some(cred),
+            Self::Inject(record) => Some(record),
             Self::Passthrough | Self::Respected(_) => None,
         }
     }
 
-    /// The secret scrubbed from response headers.
-    pub(super) fn secret(&self) -> Option<&'a str> {
+    /// The secret values scrubbed from response headers, also when nothing was injected.
+    pub(super) fn secrets(&self) -> Vec<&'a str> {
         match self {
-            Self::Passthrough => None,
-            Self::Respected(cred) | Self::Inject(cred) => Some(&cred.value),
+            Self::Passthrough => Vec::new(),
+            Self::Respected(record) | Self::Inject(record) => secret_values(record),
         }
     }
 
@@ -181,3 +193,7 @@ mod vm_route_tests;
 #[cfg(test)]
 #[path = "../vm_acceptance_tests.rs"]
 mod vm_acceptance_tests;
+
+#[cfg(test)]
+#[path = "../multi_header_tests.rs"]
+mod multi_header_tests;

@@ -64,6 +64,19 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     ]);
   });
 
+  it('stores a headers request with its injections, which list shows without values', async () => {
+    const s = await seed();
+    const injections = [
+      { name: 'X-Api-Key', secret: true },
+      { name: 'X-App-Id', secret: false },
+    ];
+    expect(await s.run('request', { ...REQUEST, scheme: 'headers', injections })).toMatchObject({
+      ok: true,
+      result: { scheme: 'headers', status: 'pending', injections },
+    });
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [{ injections }] } });
+  });
+
   it('refuses a second active secret on the same host', async () => {
     const s = await seed();
     await s.run('request', REQUEST);

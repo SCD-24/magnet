@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CreateSecretRequest, SecretSummary, UpdateSecretRoutingRequest } from './secrets.js';
+import {
+  CreateSecretRequest,
+  SECRET_MIN_SECRET_VALUE_LENGTH,
+  SecretSummary,
+  SetSecretValueRequest,
+  UpdateSecretRoutingRequest,
+} from './secrets.js';
 
 const MAX_LABEL_LENGTH = 63;
 const MAX_HOST_LENGTH = 128;
@@ -95,9 +101,18 @@ describe('SecretSummary fields', () => {
       agentIds: ['agent-1'],
       unscopedDefault: false,
       respectExistingAuth: true,
+      injections: [],
     };
     expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
     expect(SecretSummary.safeParse({ ...row, status: 'active' }).success).toBe(false);
+  });
+
+  it('lists the header names and secret flags of a headers secret, never a value', () => {
+    const injection = { in: 'header', name: 'X-Api-Key', secret: true };
+    const shape = SecretSummary.shape.injections;
+    expect(shape.parse([{ ...injection, value: 'fake-secret-value-123' }])).toEqual([injection]);
+    expect(shape.safeParse([{ ...injection, in: 'query' }]).success).toBe(false);
+    expect(SecretSummary.shape.scheme.parse('headers')).toBe('headers');
   });
 });
 
@@ -156,5 +171,125 @@ describe('UpdateSecretRoutingRequest', () => {
     expect(UpdateSecretRoutingRequest.safeParse({ pathPrefixes: ['/a'], extra: 1 }).success).toBe(
       false,
     );
+  });
+});
+
+const KEY = { name: 'X-Api-Key', secret: true };
+const APP_ID = { name: 'X-App-Id', secret: false };
+const SHORTEST_SECRET = 's'.repeat(SECRET_MIN_SECRET_VALUE_LENGTH);
+
+const headersBody = (patch: Record<string, unknown> = {}) => ({
+  name: 'komodo',
+  host: 'komodo.example.com',
+  scheme: 'headers',
+  injections: [KEY, APP_ID],
+  values: [SHORTEST_SECRET, 'a'],
+  ...patch,
+});
+
+const numbered = (count: number) => ({
+  injections: Array.from({ length: count }, (_, i) => ({ name: `X-Key-${i}`, secret: true })),
+  values: Array.from({ length: count }, () => SHORTEST_SECRET),
+});
+
+describe('CreateSecretRequest headers scheme', () => {
+  it('accepts 2 to 4 headers, a short public value, and defaults in to header', () => {
+    expect(CreateSecretRequest.parse(headersBody()).injections).toEqual([
+      { in: 'header', ...KEY },
+      { in: 'header', ...APP_ID },
+    ]);
+    expect(CreateSecretRequest.safeParse(headersBody(numbered(4))).success).toBe(true);
+    const longest = { name: 'a'.repeat(128), secret: false, in: 'header' };
+    expect(CreateSecretRequest.safeParse(headersBody({ injections: [KEY, longest] })).success).toBe(
+      true,
+    );
+  });
+
+  const second = (patch: Record<string, unknown>) => ({
+    injections: [KEY, { ...APP_ID, ...patch }],
+  });
+
+  it.each([
+    ['no injections', { injections: undefined }],
+    ['one injection', numbered(1)],
+    ['five injections', numbered(5)],
+    ['in query', second({ in: 'query' })],
+    ['a name with a space', second({ name: 'X Key' })],
+    ['an empty name', second({ name: '' })],
+    ['a name over 128 characters', second({ name: 'a'.repeat(129) })],
+    ['a blocked name', second({ name: 'Cookie' })],
+    ['a blocked prefix', second({ name: 'Proxy-Authorization' })],
+    ['names equal but for case', second({ name: 'x-api-KEY' })],
+    ['no secret flag', second({ secret: undefined })],
+    ['a value inside an injection', second({ value: SHORTEST_SECRET })],
+    ['no secret:true entry', { injections: [{ ...KEY, secret: false }, APP_ID] }],
+    ['no values', { values: undefined }],
+    ['fewer values than injections', { values: [SHORTEST_SECRET] }],
+    ['more values than injections', { values: [SHORTEST_SECRET, 'a', 'b'] }],
+    ['a short secret value', { values: [SHORTEST_SECRET.slice(1), 'a'] }],
+    ['an empty public value', { values: [SHORTEST_SECRET, ''] }],
+    ['a control character', { values: [SHORTEST_SECRET, 'a\n'] }],
+    ['an over-long value', { values: [SHORTEST_SECRET, 'x'.repeat(8193)] }],
+    ['a single value', { value: SHORTEST_SECRET }],
+    ['a header', { header: 'X-Api-Key' }],
+    ['a username', { username: 'ci' }],
+  ])('refuses %s', (_label, patch) => {
+    expect(CreateSecretRequest.safeParse(headersBody(patch)).success).toBe(false);
+  });
+
+  it.each([
+    ['injections', { injections: [KEY, APP_ID] }],
+    ['values', { values: [SHORTEST_SECRET, SHORTEST_SECRET] }],
+  ])('refuses %s on another scheme', (_label, patch) => {
+    const body = create('api.github.com');
+    expect(CreateSecretRequest.safeParse({ ...body, ...patch }).success).toBe(false);
+  });
+
+  it('still requires a value on another scheme', () => {
+    const body = { ...create('api.github.com'), value: undefined };
+    expect(CreateSecretRequest.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('SetSecretValueRequest values', () => {
+  it('takes 2 to 4 values; their secret flags are checked by the server', () => {
+    for (const values of [['a', 'b'], numbered(4).values]) {
+      expect(SetSecretValueRequest.safeParse({ values }).success).toBe(true);
+    }
+  });
+
+  it.each([
+    ['neither value nor values', {}],
+    ['both value and values', { value: 'a', values: ['a', 'b'] }],
+    ['one value in the list', { values: ['a'] }],
+    ['five values', { values: numbered(5).values }],
+    ['an empty entry', { values: ['a', ''] }],
+    ['a control character', { values: ['a', 'b\u0000'] }],
+    ['an over-long entry', { values: ['a', 'x'.repeat(8193)] }],
+  ])('refuses %s', (_label, body) => {
+    expect(SetSecretValueRequest.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('secret values in validation errors', () => {
+  const SENTINEL = 'zq9';
+  const errorText = (result: { success: boolean; error?: Error }): string => {
+    expect(result.success).toBe(false);
+    return result.error?.message ?? '';
+  };
+
+  it.each([
+    ['a short secret value', headersBody({ values: [SENTINEL, 'a'] })],
+    ['a control character', headersBody({ values: [`${SENTINEL}\n`, 'a'] })],
+    ['a value on the wrong scheme', { ...create('api.github.com'), values: [SENTINEL, SENTINEL] }],
+    ['a value inside an injection', headersBody({ injections: [KEY, { ...APP_ID, v: SENTINEL }] })],
+    ['a value as in', headersBody({ injections: [KEY, { ...APP_ID, in: SENTINEL }] })],
+  ])('are never echoed for %s', (_label, body) => {
+    expect(errorText(CreateSecretRequest.safeParse(body))).not.toContain(SENTINEL);
+  });
+
+  it('are never echoed when setting values', () => {
+    const body = { value: SENTINEL, values: [SENTINEL, `${SENTINEL}\n`] };
+    expect(errorText(SetSecretValueRequest.safeParse(body))).not.toContain(SENTINEL);
   });
 });

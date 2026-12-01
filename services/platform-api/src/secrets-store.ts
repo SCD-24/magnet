@@ -21,6 +21,8 @@ export interface NewSecret {
   scheme: SecretScheme;
   header?: string | undefined;
   username?: string | undefined;
+  /** The headers of a `headers` secret. */
+  injections?: UserSecretRow['injections'] | undefined;
   pathPrefixes: string[];
   agentIds: string[];
   unscopedDefault: boolean;
@@ -45,7 +47,7 @@ export interface RouteClash {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections`;
 const LOCK_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND id = $2 FOR UPDATE`;
 const REPLACE_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = now(),
@@ -71,6 +73,7 @@ export function toSummary(row: UserSecretRow): SecretSummary {
     agentIds: row.agent_ids,
     unscopedDefault: row.unscoped_default,
     respectExistingAuth: row.respect_existing_auth,
+    injections: row.injections,
   };
 }
 
@@ -167,7 +170,7 @@ export async function insertSetSecret(
   const username = input.username ?? null;
   const pending = await insertSecretRequest(client, {
     ...{ userId, name, host, scheme },
-    ...{ header, username },
+    ...{ header, username, injections: input.injections ?? [] },
     ...{ pathPrefixes: input.pathPrefixes, agentIds: input.agentIds },
     ...{ unscopedDefault: input.unscopedDefault, respectExistingAuth: input.respectExistingAuth },
   });

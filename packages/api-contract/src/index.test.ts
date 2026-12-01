@@ -154,9 +154,32 @@ describe('secrets first-party tool', () => {
     expect(JSON.stringify(schema.actions.list)).toMatch(/path prefixes.*usable_by_you/);
   });
 
-  it('offers the three schemes and caps the reason at 500 characters', () => {
-    expect(props.scheme?.enum).toEqual(['bearer', 'basic', 'header']);
+  it('offers the four schemes and caps the reason at 500 characters', () => {
+    expect(props.scheme?.enum).toEqual(['bearer', 'basic', 'header', 'headers']);
     expect(props.reason).toMatchObject({ maxLength: 500 });
+  });
+
+  it('asks for 2 to 4 header names and secret flags, never values', () => {
+    const p = schema.actions.request?.input_schema.properties as Record<string, object>;
+    expect(p.injections).toMatchObject({
+      type: 'array',
+      minItems: 2,
+      maxItems: 4,
+      description: expect.stringMatching(/X-Api-Key.*X-Api-Secret/),
+      items: {
+        type: 'object',
+        properties: {
+          in: { type: 'string', enum: ['header'] },
+          name: { type: 'string', maxLength: 128 },
+          secret: { type: 'boolean' },
+        },
+        required: ['name', 'secret'],
+        additionalProperties: false,
+      },
+    });
+    const { items } = p.injections as { items: { properties: object } };
+    expect(Object.keys(items.properties)).toEqual(['in', 'name', 'secret']);
+    expect(p).not.toHaveProperty('values');
   });
 });
 

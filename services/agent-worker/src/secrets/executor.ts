@@ -11,7 +11,8 @@ import {
   withUserContext,
 } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
-import { CreateSecretRequest } from '@magnet/api-contract/secrets';
+import { CreateSecretRequest, SECRET_MIN_SECRET_VALUE_LENGTH } from '@magnet/api-contract/secrets';
+import type { SecretInjection } from '@magnet/api-contract/secrets';
 import { normalizePrefix, routingConflict, SECRET_MAX_PATH_PREFIXES } from '@magnet/api-contract';
 import type { RoutingFields } from '@magnet/api-contract';
 import type { ModelBlock } from '@magnet/runtime-contracts';
@@ -28,10 +29,11 @@ export const SECRETS_ROLE_SQL = 'SET LOCAL ROLE agent_worker_secrets';
 /** Postgres code of a unique violation: another request took the name or host first. */
 const PG_UNIQUE_VIOLATION = '23505';
 /**
- * Stand-in for the value in the contract's create-secret check. The value is never asked of the
- * agent; the check only needs one to judge the name, host, scheme, header and username.
+ * Stand-in for each value in the contract's create-secret check, long enough for a secret entry of
+ * a `headers` secret. A value is never asked of the agent; the check only needs one to judge the
+ * other fields.
  */
-const VALUE_PLACEHOLDER = 'x';
+const VALUE_PLACEHOLDER = 'x'.repeat(SECRET_MIN_SECRET_VALUE_LENGTH);
 /** Constraint name the database trigger sets when two secrets of one host overlap. */
 const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 /** Longest reason, as the tool schema and the table accept it. */
@@ -64,9 +66,14 @@ const text = (input: Record<string, unknown>, key: string): string | undefined =
   return typeof v === 'string' ? v : undefined;
 };
 
-/** What the agent is told about a secret: never more than its handle, host, scheme and status. */
+/**
+ * What the agent is told about a secret: never more than its handle, host, scheme and status, and
+ * for `headers` each header's name and secret flag.
+ */
 function view(r: UserSecretRow) {
-  return { name: r.name, host: r.host, scheme: r.scheme, status: r.status };
+  const base = { name: r.name, host: r.host, scheme: r.scheme, status: r.status };
+  if (r.scheme !== 'headers') return base;
+  return { ...base, injections: r.injections.map(({ name, secret }) => ({ name, secret })) };
 }
 
 /** `view` plus where the secret applies, for `list`; usable_by_you is false for another agent's. */
@@ -93,18 +100,35 @@ const routing = (r: UserSecretRow): RoutingFields => ({
   unscopedDefault: r.unscoped_default,
 });
 
-/** The tool error for input the contract rejects, or undefined when the request is well formed. */
-function requestProblem(input: Record<string, unknown>): string | undefined {
+/** The placeholder value fields the contract expects for the input's scheme. */
+function placeholders(input: Record<string, unknown>): { value?: string; values?: string[] } {
+  if (input['scheme'] !== 'headers') return { value: VALUE_PLACEHOLDER };
+  const list = input['injections'];
+  // Without a list there is nothing to match: the contract then names the missing injections.
+  return Array.isArray(list) ? { values: list.map(() => VALUE_PLACEHOLDER) } : {};
+}
+
+/**
+ * The tool error for input the contract rejects; otherwise the request's injections as the
+ * contract reads them (only a `headers` request has any).
+ */
+function checkRequest(
+  input: Record<string, unknown>,
+): { problem: string } | { injections: SecretInjection[] | undefined } {
   const { reason, ...fields } = input;
   delete fields['path_prefixes'];
   delete fields['only_this_agent'];
-  const parsed = CreateSecretRequest.safeParse({ ...fields, value: VALUE_PLACEHOLDER });
+  const parsed = CreateSecretRequest.safeParse({ ...fields, ...placeholders(input) });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return `invalid: ${issue?.path.join('.') || 'input'}: ${issue?.message ?? 'not accepted'}`;
+    const where = issue?.path.join('.') || 'input';
+    return { problem: `invalid: ${where}: ${issue?.message ?? 'not accepted'}` };
   }
-  if (typeof reason !== 'string' || reason === '') return 'invalid: reason is required';
-  return reason.length > REASON_MAX_LENGTH ? 'invalid: reason is too long' : undefined;
+  if (typeof reason !== 'string' || reason === '') {
+    return { problem: 'invalid: reason is required' };
+  }
+  if (reason.length > REASON_MAX_LENGTH) return { problem: 'invalid: reason is too long' };
+  return { injections: parsed.data.injections };
 }
 
 /** The canonical, de-duplicated prefixes of a request, or the tool error for a bad one. */
@@ -143,7 +167,7 @@ function standing(row: UserSecretRow, isNew: boolean): string {
 function insertPending(
   c: pg.PoolClient,
   call: SecretsCall,
-  route: { pathPrefixes: string[]; agentIds: string[] },
+  route: { pathPrefixes: string[]; agentIds: string[]; injections?: SecretInjection[] },
 ): Promise<UserSecretRow> {
   const { input } = call;
   return insertSecretRequest(c, {
@@ -170,8 +194,8 @@ async function routeConflict(
 }
 
 async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutcome> {
-  const problem = requestProblem(call.input);
-  if (problem !== undefined) return { ok: false, text: problem };
+  const checked = checkRequest(call.input);
+  if ('problem' in checked) return { ok: false, text: checked.problem };
   const parsed = prefixesOf(call.input);
   if ('error' in parsed) return { ok: false, text: parsed.error };
   const rows = await listUserSecrets(c, call.userId);
@@ -182,7 +206,8 @@ async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutc
   const route = { pathPrefixes: parsed.prefixes, agentIds };
   const refused = await routeConflict(c, call, { ...route, unscopedDefault: false });
   if (refused !== undefined) return { ok: false, text: refused };
-  const row = await insertPending(c, call, route);
+  const { injections } = checked;
+  const row = await insertPending(c, call, { ...route, ...(injections && { injections }) });
   return { ok: true, result: { ...view(row), message: standing(row, true) } };
 }
 

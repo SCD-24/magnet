@@ -202,7 +202,7 @@ fn debug_output_hides_secrets() {
         value: "Bearer s3".into(),
     };
     assert!(!format!("{cred:?}").contains("s3"));
-    let record = crate::credentials::CredentialRecord { cred, host: None };
+    let record = CredentialRecord::single(cred, None);
     assert!(!format!("{record:?}").contains("s3"));
 }
 
@@ -379,7 +379,7 @@ impl CredentialStore for FakeStore {
         let header = self.record_header.into();
         let cred = Credential { header, value };
         let host = self.record_host.clone();
-        Ok(CredentialRecord { cred, host })
+        Ok(CredentialRecord::single(cred, host))
     }
 
     async fn host_handle(&self, _uid: &str, host: &str) -> Result<Option<String>, CredError> {

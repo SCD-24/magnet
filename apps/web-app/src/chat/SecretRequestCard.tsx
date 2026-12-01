@@ -1,21 +1,40 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent, Api } from '../api';
-import { isSecretAuthError, secretErrorText, type SecretsApi } from '../secretsApi';
+import {
+  MIN_SECRET_VALUE_LENGTH,
+  alignedValues,
+  isSecretAuthError,
+  secretErrorText,
+  type SecretsApi,
+} from '../secretsApi';
 import type { ChatState } from './chatTypes';
 import {
+  enteredFor,
+  entryComplete,
   isOnlyRequester,
   secretAgentName,
   secretAgentsText,
   secretPrefixesText,
+  useSecretDraft,
   useSecretRequests,
+  type SecretDraft,
   type SecretRequests as Control,
+  type SecretShape,
 } from './secretRequests';
 
 const COMPOSER_SELECTOR = 'textarea[aria-label="Message"]';
 const NEVER_SEES_NOTE = 'The value goes straight to the secret store. The agent never sees it.';
+const MIXED_NOTE =
+  'The values go straight to the secret store. The agent never sees the secret values; responses can show it the others.';
+const NOT_SECRET_LABEL = 'Not secret: shown back in Settings';
 
 const cardDomId = (id: string): string => `secret-request-${id}`;
+
+/** True when some value of the secret is not secret, so it is not kept from the agent. */
+function hasPublicValue(row: SecretShape): boolean {
+  return row.scheme === 'headers' && row.injections.some(({ secret }) => !secret);
+}
 
 /** Gives focus to the composer: the card that held it is about to leave. */
 function focusComposer(): void {
@@ -81,29 +100,50 @@ export interface SecretValueFieldProps {
   value: string;
   error: string;
   onChange: (value: string) => void;
+  /** False shows the text as typed, for a header value that is not secret. */
+  masked?: boolean;
+  /** Where the error is rendered, when several inputs share one; `${id}-error` otherwise. */
+  errorId?: string;
+}
+
+/** Says under an unmasked input that its value is shown back; nothing renders without an id. */
+function NotSecretText({ id }: { id: string }) {
+  if (!id) return null;
+  return (
+    <p id={id} className="settings-help">
+      {NOT_SECRET_LABEL}
+    </p>
+  );
 }
 
 /**
- * The one input a secret value is typed into. Its text lives in the caller's local state; the
- * error, when there is one, must be rendered with the id `${id}-error`.
- * @param props - id, label, value, fixed error text and change callback.
- * @returns the labelled password input.
+ * An input a secret's value is typed into. Its text lives in the caller's local state; the
+ * error, when there is one, must be rendered with the id `errorId`.
+ * @param props - id, label, value, fixed error text, masking and change callback.
+ * @returns the labelled input, a password one unless unmasked; an unmasked one is followed
+ * by the text that describes it as not secret.
  */
-export function SecretValueField({ id, label, value, error, onChange }: SecretValueFieldProps) {
+export function SecretValueField(props: SecretValueFieldProps) {
+  const { id, label, value, error, onChange, masked = true, errorId = `${id}-error` } = props;
+  const publicId = masked ? '' : `${id}-public`;
+  const describedBy = [publicId, error ? errorId : ''].filter(Boolean).join(' ');
   return (
-    <label className="field" htmlFor={id}>
-      {label}
-      <input
-        id={id}
-        type="password"
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={error !== ''}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+    <>
+      <label className="field" htmlFor={id}>
+        {label}
+        <input
+          id={id}
+          type={masked ? 'password' : 'text'}
+          value={value}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={error !== ''}
+          aria-describedby={describedBy || undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+      <NotSecretText id={publicId} />
+    </>
   );
 }
 
@@ -143,18 +183,69 @@ export function SecretValueInput({ id, label, entry }: SecretValueInputProps) {
   );
 }
 
+/** Props of SecretEntryFields. */
+export interface SecretEntryFieldsProps {
+  id: string;
+  /** Names the one input, or the group of header inputs. */
+  label: string;
+  row: SecretShape;
+  entry: SecretDraft & {
+    error: string;
+    setValue: (value: string) => void;
+    setValues: (values: string[]) => void;
+  };
+}
+
+function HeaderValueFields({ id, label, row, entry }: SecretEntryFieldsProps) {
+  const { error, setValues } = entry;
+  const values = alignedValues(row.injections, entry.values);
+  const errorId = `${id}-error`;
+  return (
+    <fieldset className="settings-fieldset" aria-describedby={`${id}-help`}>
+      <legend>{label}</legend>
+      <p id={`${id}-help`} className="settings-help">
+        Secret values need at least {MIN_SECRET_VALUE_LENGTH} characters.
+      </p>
+      {row.injections.map(({ name, secret }, index) => (
+        <SecretValueField
+          key={name}
+          id={`${id}-${String(index)}`}
+          label={name}
+          masked={secret}
+          value={values[index] ?? ''}
+          {...{ error, errorId }}
+          onChange={(text) => setValues(values.map((old, at) => (at === index ? text : old)))}
+        />
+      ))}
+      <SecretErrorText id={errorId} text={error} />
+    </fieldset>
+  );
+}
+
 /**
- * A pending secret's form. The value lives only in this hook's `value` state and is cleared the
- * moment the form is submitted, before the call answers, so success and failure both leave it
- * empty. It reaches the client as an argument and is stored nowhere else.
+ * The inputs of a secret's new value, with the error under them: one masked input, or for a
+ * `headers` secret one per header, labelled with its name and masked when it is secret.
+ * @param props - id, label, the secret and the form's value state.
+ * @returns the fields.
+ */
+export function SecretEntryFields(props: SecretEntryFieldsProps) {
+  if (props.row.scheme === 'headers') return <HeaderValueFields {...props} />;
+  const { id, label, entry } = props;
+  return <SecretValueInput {...{ id, label, entry }} />;
+}
+
+/**
+ * A pending secret's form. The values live only in its draft state and are cleared the moment
+ * the form is submitted, before the call answers, so success and failure both leave them empty.
+ * They reach the client as an argument and are stored nowhere else.
  */
 function useCardForm({ row, secrets, control, onUnauthorized }: CardProps) {
-  const [value, setValue] = useState('');
+  const draft = useSecretDraft();
   const { busy, error, run } = useCardCall({ onUnauthorized });
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    const entered = value;
-    setValue('');
+    const entered = enteredFor(row, draft);
+    draft.clear();
     run(
       () => secrets.setValue(row.id, entered),
       () => control.markSaved(row),
@@ -168,7 +259,7 @@ function useCardForm({ row, secrets, control, onUnauthorized }: CardProps) {
         control.forget(row.id);
       },
     );
-  return { value, setValue, busy, error, submit, dismiss };
+  return { ...draft, complete: entryComplete(row, draft), busy, error, submit, dismiss };
 }
 
 type CardForm = ReturnType<typeof useCardForm>;
@@ -179,7 +270,7 @@ function CardButtons({ name, form }: { name: string; form: CardForm }) {
       <button
         type="submit"
         className="button button-primary"
-        disabled={form.busy || form.value === ''}
+        disabled={form.busy || !form.complete}
       >
         Save<span className="visually-hidden"> {name}</span>
       </button>
@@ -200,9 +291,14 @@ function PendingCard(props: CardProps) {
         Secret requested: {row.name}
       </h3>
       <CardDetails row={row} agentName={agentName} agents={agents} />
-      <p className="approval-meta">{NEVER_SEES_NOTE}</p>
+      <p className="approval-meta">{hasPublicValue(row) ? MIXED_NOTE : NEVER_SEES_NOTE}</p>
       <form onSubmit={form.submit}>
-        <SecretValueInput id={`${domId}-value`} label={`Value for ${row.name}`} entry={form} />
+        <SecretEntryFields
+          id={`${domId}-value`}
+          label={`Value for ${row.name}`}
+          row={row}
+          entry={form}
+        />
         <CardButtons name={row.name} form={form} />
       </form>
     </section>
@@ -224,7 +320,8 @@ function SavedCard({ row, agentName, control }: Pick<CardProps, 'row' | 'agentNa
         Secret saved: {row.name}
       </h3>
       <p className="approval-status">
-        Saved - {agentName} can now use it for {row.host}; it never sees the value.
+        Saved - {agentName} can now use it for {row.host}; it never sees the{' '}
+        {hasPublicValue(row) ? 'secret values' : 'value'}.
       </p>
       <button ref={close} type="button" className="button button-sm" onClick={onClose}>
         Close<span className="visually-hidden"> {row.name}</span>

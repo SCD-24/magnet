@@ -7,7 +7,19 @@ export const SECRETS_DESTINATION = 'internal:secrets';
 export const SECRET_NAME_PATTERN = '^[a-z0-9-]{1,40}$';
 
 /** Schemes a secret may be sent with, as the platform API and the model gateway accept them. */
-export const SECRET_SCHEMES = ['bearer', 'basic', 'header'] as const;
+export const SECRET_SCHEMES = ['bearer', 'basic', 'header', 'headers'] as const;
+
+/** Where an entry of a `headers` secret is injected. */
+export const SECRET_INJECTION_LOCATIONS = ['header'] as const;
+
+/** Fewest headers a `headers` secret carries. */
+export const SECRET_MIN_INJECTIONS = 2;
+
+/** Most headers a `headers` secret carries. */
+export const SECRET_MAX_INJECTIONS = 4;
+
+/** Longest header name of a `headers` secret entry. */
+export const SECRET_MAX_HEADER_NAME_LENGTH = 128;
 
 /** Longest reason an agent may give for asking the user for a secret. */
 const SECRET_REASON_MAX_LENGTH = 500;
@@ -36,9 +48,39 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
           scheme: {
             type: 'string',
             enum: [...SECRET_SCHEMES],
-            description: 'How the secret is sent: a bearer token, basic auth, or a custom header.',
+            description:
+              'How the secret is sent: a bearer token, basic auth, a custom header, or several headers.',
           },
           header: { type: 'string', description: 'Header name; only for the header scheme.' },
+          injections: {
+            type: 'array',
+            minItems: SECRET_MIN_INJECTIONS,
+            maxItems: SECRET_MAX_INJECTIONS,
+            items: {
+              type: 'object',
+              properties: {
+                in: {
+                  type: 'string',
+                  enum: [...SECRET_INJECTION_LOCATIONS],
+                  description: 'Where it is sent. Default header.',
+                },
+                name: {
+                  type: 'string',
+                  maxLength: SECRET_MAX_HEADER_NAME_LENGTH,
+                  description: 'Header name, different from the other entries.',
+                },
+                secret: {
+                  type: 'boolean',
+                  description:
+                    'false only for a non-secret part, such as an app id or email, which the user can read back.',
+                },
+              },
+              required: ['name', 'secret'],
+              additionalProperties: false,
+            },
+            description:
+              'Only for the headers scheme, and required for it: the headers the API needs together, at least one with secret true. Give names and secret flags only, never values; the user enters those. Example: Komodo needs X-Api-Key and X-Api-Secret, both secret true.',
+          },
           username: { type: 'string', description: 'Username; only for the basic scheme.' },
           path_prefixes: {
             type: 'array',

@@ -16,9 +16,13 @@ use hyper::body::Frame;
 use tokio::time::{timeout_at, Instant};
 
 use crate::addr::{check_destination, is_private_destination, Route};
-use crate::credentials::Credential;
+use crate::credentials::CredentialRecord;
 use crate::decision::ReasonCode;
 use crate::token::TOKEN_HEADER;
+use injection::leaks;
+pub(crate) use injection::{inject_record, record_headers, secret_values};
+
+mod injection;
 
 /// Response header naming the URL that produced the response after redirects.
 pub const FINAL_URL_HEADER: &str = "x-magnet-final-url";
@@ -153,28 +157,14 @@ pub(crate) fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool)
     }
 }
 
-pub(crate) fn inject(headers: &mut HeaderMap, cred: &Credential) -> Result<(), ()> {
-    let name = HeaderName::from_bytes(cred.header.as_bytes()).map_err(|_| ())?;
-    let mut value = HeaderValue::from_str(&cred.value).map_err(|_| ())?;
-    value.set_sensitive(true);
-    headers.insert(name, value);
-    Ok(())
-}
-
-fn leaks(value: &HeaderValue, secret: Option<&str>) -> bool {
-    secret.is_some_and(|s| {
-        !s.is_empty() && value.as_bytes().windows(s.len()).any(|w| w == s.as_bytes())
-    })
-}
-
-fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
+fn relay_headers(resp: &reqwest::Response, secrets: &[&str]) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let nominated = connection_nominated(resp.headers());
     for (name, value) in resp.headers() {
         let hop = HOP_BY_HOP.contains(&name.as_str())
             || name.as_str() == FINAL_URL_HEADER
             || nominated.iter().any(|n| n == name.as_str());
-        if !hop && !leaks(value, secret) {
+        if !hop && !leaks(value, secrets) {
             headers.append(name.clone(), value.clone());
         }
     }
@@ -189,7 +179,7 @@ fn relay_headers(resp: &reqwest::Response, secret: Option<&str>) -> HeaderMap {
 /// that way instead. A chunk `meter` refuses ends it the same way too.
 pub(crate) fn relay(
     resp: reqwest::Response,
-    secret: Option<&str>,
+    secrets: &[&str],
     cap: Option<u64>,
     final_url: Option<&reqwest::Url>,
     limit: (Instant, Option<Duration>),
@@ -202,7 +192,7 @@ pub(crate) fn relay(
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
     }
     let status = resp.status();
-    let mut headers = relay_headers(&resp, secret);
+    let mut headers = relay_headers(&resp, secrets);
     if let Some(value) = final_url.and_then(|u| HeaderValue::from_str(u.as_str()).ok()) {
         headers.insert(HeaderName::from_static(FINAL_URL_HEADER), value);
     }
@@ -339,12 +329,12 @@ fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
     })
 }
 
-/// Forwards the request upstream, optionally injecting `cred`.
+/// Forwards the request upstream, optionally injecting every header of `record`.
 ///
 /// Caller-supplied `Authorization`, `Proxy-Authorization`, the execution
 /// token, hop-by-hop headers and headers nominated by `Connection` are always
 /// removed first (also `Cookie` when `strip_cookie`). Response headers
-/// containing the injected secret value are dropped.
+/// containing any secret value of `record` are dropped.
 ///
 /// One deadline, `egress.total_timeout` from the call, covers all followed
 /// redirect hops and the relayed body; each step gets only the remaining time.
@@ -354,7 +344,7 @@ pub async fn forward(
     egress: &Egress,
     parts: Parts,
     body: Bytes,
-    cred: Option<&Credential>,
+    record: Option<&CredentialRecord>,
     strip_cookie: bool,
     max_redirects: u8,
     meter: Option<BodyMeter>,
@@ -362,8 +352,8 @@ pub async fn forward(
     let deadline = Instant::now() + egress.total_timeout;
     let mut headers = parts.headers;
     strip_request_headers(&mut headers, strip_cookie);
-    if let Some(c) = cred {
-        if inject(&mut headers, c).is_err() {
+    if let Some(record) = record {
+        if inject_record(&mut headers, record).is_err() {
             return json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable");
         }
     }
@@ -389,10 +379,10 @@ pub async fn forward(
                 continue;
             }
         }
-        let secret = cred.map(|c| c.value.as_str());
+        let secrets = record.map_or_else(Vec::new, secret_values);
         let final_url = (max_redirects > 0).then_some(&hop.url);
         let limit = (deadline, egress.body_idle);
         let cap = egress.max_response_bytes;
-        return relay(resp, secret, cap, final_url, limit, meter);
+        return relay(resp, &secrets, cap, final_url, limit, meter);
     }
 }

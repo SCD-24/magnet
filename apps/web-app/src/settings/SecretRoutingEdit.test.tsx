@@ -21,6 +21,7 @@ const ROW: SecretSummary = {
   agentIds: ['A1'],
   unscopedDefault: true,
   respectExistingAuth: false,
+  injections: [],
 };
 
 const secrets = (updateRouting: jest.Mock) => ({ updateRouting }) as unknown as RowProps['secrets'];

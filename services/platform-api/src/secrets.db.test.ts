@@ -39,7 +39,10 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
   const userB = ulid();
   const putSecret = vi.fn();
   const deleteSecret = vi.fn();
-  const userSecrets = { putSecret, deleteSecret } as unknown as Client<typeof UserSecrets>;
+  const getPublicValues = vi.fn();
+  const userSecrets = { putSecret, deleteSecret, getPublicValues } as unknown as Client<
+    typeof UserSecrets
+  >;
   let admin: pg.Pool;
   let api: pg.Pool;
   let server: HttpServer;
@@ -95,6 +98,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     }
     putSecret.mockReset().mockResolvedValue({});
     deleteSecret.mockReset().mockResolvedValue({});
+    getPublicValues.mockReset().mockResolvedValue({ values: [] });
   });
 
   it('lists only the caller rows', async () => {
@@ -210,6 +214,34 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(deleteSecret).toHaveBeenCalledTimes(1);
     expect((await call('DELETE', record)).status).toBe(HTTP_NOT_FOUND);
     expect((await call('POST', '/v1/secrets', CREATE)).status).toBe(HTTP_CREATED);
+  });
+
+  it('keeps headers metadata without values and serves public values to the owner only', async () => {
+    const injections = [
+      { in: 'header', name: 'x-app-id', secret: false },
+      { in: 'header', name: 'x-api-key', secret: true },
+    ];
+    const body = { name: 'two', host: 'two.example.com', scheme: 'headers', injections };
+    const res = await call('POST', '/v1/secrets', { ...body, values: ['app-1', FAKE_VALUE] });
+    expect(res.status).toBe(HTTP_CREATED);
+    const made = SecretSummary.parse(await res.json());
+    expect(made.injections).toEqual(injections);
+    const replaced = await call('PUT', `/v1/secrets/${made.id}/value`, {
+      values: ['app-2', FAKE_VALUE],
+    });
+    expect(SecretSummary.parse(await replaced.json()).injections).toEqual(injections);
+    const stored = await rowsOf(userA);
+    expect(stored[0]?.injections).toEqual(injections);
+    expect(JSON.stringify(stored)).not.toMatch(new RegExp(`app-[12]|${FAKE_VALUE}`));
+
+    const path = `/v1/secrets/${made.id}/public-values`;
+    expect((await call('GET', path, undefined, 'b')).status).toBe(HTTP_NOT_FOUND);
+    expect(getPublicValues).not.toHaveBeenCalled();
+    getPublicValues.mockResolvedValue({ values: [{ name: 'x-app-id', value: 'app-2' }] });
+    expect(await (await call('GET', path)).json()).toEqual({
+      values: [{ name: 'x-app-id', value: 'app-2' }],
+    });
+    expect(getPublicValues).toHaveBeenCalledWith({ userId: userA, name: 'two' });
   });
 
   it("answers 404 for another user's id and leaves their row alone", async () => {

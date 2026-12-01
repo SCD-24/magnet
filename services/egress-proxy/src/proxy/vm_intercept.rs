@@ -29,7 +29,8 @@ use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, HostIndexCache};
 use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict};
 use crate::forward::{
-    inject, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress, ProxyBody,
+    inject_record, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress,
+    ProxyBody,
 };
 use crate::vm::ca::VmCa;
 use crate::vm::dev_gate::DevMode;
@@ -256,8 +257,9 @@ fn declared_length(headers: &HeaderMap) -> Option<u64> {
     headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
 }
 
-/// Outbound headers: the VM's own, minus what never goes upstream, plus the
-/// credential. `Content-Length` survives so a sized body is not sent chunked.
+/// Outbound headers: the VM's own, minus what never goes upstream, plus every
+/// header of the credential record. `Content-Length` survives so a sized body
+/// is not sent chunked.
 fn outbound_headers(mut headers: HeaderMap, auth: &Auth<'_>) -> Result<HeaderMap, ()> {
     let length = headers.get(CONTENT_LENGTH).cloned();
     let kept = auth.kept(&headers);
@@ -269,8 +271,8 @@ fn outbound_headers(mut headers: HeaderMap, auth: &Auth<'_>) -> Result<HeaderMap
     for value in kept {
         headers.append(AUTHORIZATION, value);
     }
-    if let Some(cred) = auth.injected() {
-        inject(&mut headers, cred)?;
+    if let Some(record) = auth.injected() {
+        inject_record(&mut headers, record)?;
     }
     Ok(headers)
 }
@@ -319,7 +321,10 @@ async fn finish(
     let idle = session.state.vm.config.tunnel_idle;
     match wait_for_head(outbound.send(), upload, idle).await {
         None => json_reason(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
-        Some(Ok(resp)) => relay_response(&session.state, &session.slot, resp, auth.secret()),
+        Some(Ok(resp)) => {
+            let secrets = auth.secrets();
+            relay_response(&session.state, &session.slot, resp, Some(&secrets))
+        }
         Some(Err(e)) => upload
             .lock()
             .stop
@@ -327,13 +332,13 @@ async fn finish(
     }
 }
 
-/// Relays unchanged but for the size cap and the scrubbed secret; never
-/// follows a redirect.
+/// Relays unchanged but for the size cap and the scrubbed secrets (`None`:
+/// nothing to scrub); never follows a redirect.
 fn relay_response(
     state: &ProxyState,
     slot: &Arc<VmSlot>,
     resp: reqwest::Response,
-    secret: Option<&str>,
+    secrets: Option<&[&str]>,
 ) -> Response<ProxyBody> {
     let egress = &state.vm.egress;
     let limit = (Instant::now() + egress.total_timeout, egress.body_idle);
@@ -341,7 +346,7 @@ fn relay_response(
     let meter: BodyMeter = Box::new(move |n| slot.charge(n));
     relay(
         resp,
-        secret,
+        secrets.unwrap_or_default(),
         egress.max_response_bytes,
         None,
         limit,

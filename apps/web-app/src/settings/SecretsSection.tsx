@@ -1,31 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SecretScheme, SecretStatus, SecretSummary } from '@magnet/api-contract/secrets';
+import type { SecretStatus, SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent, Api } from '../api';
-import { SecretValueInput } from '../chat/SecretRequestCard';
-import { secretAgentName, useSecretValueEntry } from '../chat/secretRequests';
+import { SecretEntryFields } from '../chat/SecretRequestCard';
 import {
-  BASE_SECRET_FIELDS,
-  NO_SECRET_FIELDS,
-  SCHEME_SECRET_FIELDS,
-  canAddSecret,
-  createSecretBody,
-  isSecretAuthError,
-  secretErrorText,
-  type SecretFields,
-  type SecretFieldSpec,
-  type SecretsApi,
-} from '../secretsApi';
+  enteredFor,
+  entryComplete,
+  secretAgentName,
+  useSecretValueEntry,
+} from '../chat/secretRequests';
+import { isSecretAuthError, secretErrorText, type SecretsApi } from '../secretsApi';
+import { SecretAddForm } from './SecretAddForm';
 import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
-import { RoutingCells, SecretRoutingFields, routingInvalid } from './SecretRoutingFields';
+import { SecretHeaderValues } from './SecretHeaderValues';
+import { RoutingCells } from './SecretRoutingFields';
 
-/** A compile error here means the contract gained a scheme this form does not offer. */
-const SCHEME_LABELS: Record<SecretScheme, string> = {
-  bearer: 'Bearer token',
-  basic: 'Basic sign-in (username and password)',
-  header: 'Custom header',
-};
-const SCHEMES = Object.keys(SCHEME_LABELS) as SecretScheme[];
 const STATUS_LABELS: Record<SecretStatus, string> = {
   pending: 'Waiting for a value',
   set: 'Set',
@@ -43,6 +32,7 @@ interface Control {
   agents: Agent[];
   reload: () => void;
   run: Run;
+  onUnauthorized: () => void;
 }
 
 /** The agents, only to name who asked; without them a row falls back to a generic name. */
@@ -98,7 +88,7 @@ function useControl(api: Api, secrets: SecretsApi, onUnauthorized: () => void): 
       return '';
     }
   };
-  return { ...loaded, agents, status, run };
+  return { ...loaded, agents, status, run, onUnauthorized };
 }
 
 export interface RowProps {
@@ -107,28 +97,37 @@ export interface RowProps {
   control: Control;
 }
 
+function ValueButtons(props: { name: string; blocked: boolean; onClose: () => void }) {
+  return (
+    <div className="settings-actions">
+      <button type="submit" className="button button-primary" disabled={props.blocked}>
+        Save<span className="visually-hidden"> {props.name}</span>
+      </button>
+      <button type="button" className="button" onClick={props.onClose}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 function ValueForm({ row, secrets, control, onClose }: RowProps & { onClose: () => void }) {
-  const send = (entered: string) =>
-    control.run(() => secrets.setValue(row.id, entered), 'Value saved.');
+  const send = (value: string, values: string[]) => {
+    const entered = enteredFor(row, { value, values });
+    return control.run(() => secrets.setValue(row.id, entered), 'Value saved.');
+  };
   const entry = useSecretValueEntry(send, onClose);
-  const blocked = entry.busy || entry.value === '';
+  const blocked = entry.busy || !entryComplete(row, entry);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.querySelector('input')?.focus(), []);
   return (
     <form ref={form} onSubmit={(event) => void entry.submit(event)}>
-      <SecretValueInput
+      <SecretEntryFields
         id={`secret-${row.id}-value`}
         label={`New value for ${row.name}`}
+        row={row}
         entry={entry}
       />
-      <div className="settings-actions">
-        <button type="submit" className="button button-primary" disabled={blocked}>
-          Save<span className="visually-hidden"> {row.name}</span>
-        </button>
-        <button type="button" className="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
+      <ValueButtons name={row.name} blocked={blocked} onClose={onClose} />
     </form>
   );
 }
@@ -174,7 +173,10 @@ function SecretRow(props: RowProps) {
   const { row, control } = props;
   return (
     <tr>
-      <td>{row.name}</td>
+      <td>
+        {row.name}
+        {row.scheme === 'headers' && row.status !== 'revoked' && <SecretHeaderValues {...props} />}
+      </td>
       <td>{row.host}</td>
       <RoutingCells row={row} agents={control.agents} />
       <td>{STATUS_LABELS[row.status]}</td>
@@ -221,127 +223,6 @@ function SecretTable({
   );
 }
 
-interface TextFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  help?: string;
-  onChange: (value: string) => void;
-}
-
-function TextField({ id, label, value, help, onChange }: TextFieldProps) {
-  return (
-    <>
-      <label className="field" htmlFor={id}>
-        {label}
-        <input
-          id={id}
-          type="text"
-          value={value}
-          required
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={help ? `${id}-help` : undefined}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-      {help && (
-        <p id={`${id}-help`} className="settings-help">
-          {help}
-        </p>
-      )}
-    </>
-  );
-}
-
-function SchemeSelect({
-  value,
-  onChange,
-}: {
-  value: SecretScheme;
-  onChange: (s: SecretScheme) => void;
-}) {
-  return (
-    <label className="field" htmlFor="secret-add-scheme">
-      How it is sent
-      <select
-        id="secret-add-scheme"
-        value={value}
-        onChange={(event) => onChange(event.target.value as SecretScheme)}
-      >
-        {SCHEMES.map((scheme) => (
-          <option key={scheme} value={scheme}>
-            {SCHEME_LABELS[scheme]}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-type SetFields = (change: Partial<SecretFields>) => void;
-
-function FieldsFor({
-  specs,
-  fields,
-  set,
-}: {
-  specs: SecretFieldSpec[];
-  fields: SecretFields;
-  set: SetFields;
-}) {
-  return specs.map(({ key, label, help }) => (
-    <TextField
-      key={key}
-      id={`secret-add-${key}`}
-      label={label}
-      value={fields[key]}
-      help={help}
-      onChange={(text) => set({ [key]: text })}
-    />
-  ));
-}
-
-function AddFields(props: { fields: SecretFields; set: SetFields; agents: Agent[] }) {
-  const { fields, set, agents } = props;
-  return (
-    <>
-      <FieldsFor specs={BASE_SECRET_FIELDS} fields={fields} set={set} />
-      <SchemeSelect value={fields.scheme} onChange={(scheme) => set({ scheme })} />
-      <FieldsFor specs={SCHEME_SECRET_FIELDS[fields.scheme]} fields={fields} set={set} />
-      <SecretRoutingFields host={fields.host} agents={agents} value={fields} onChange={set} />
-    </>
-  );
-}
-
-/**
- * Adds a secret. The other fields stay on a failure so they can be corrected; the value does not
- * (see useSecretValueEntry).
- */
-function AddForm({ secrets, control }: Omit<RowProps, 'row'>) {
-  const [fields, setFields] = useState(NO_SECRET_FIELDS);
-  const send = (entered: string) =>
-    control.run(() => secrets.create(createSecretBody(fields, entered)), 'Secret added.');
-  const entry = useSecretValueEntry(send, () => setFields(NO_SECRET_FIELDS));
-  const set: SetFields = (change) => setFields({ ...fields, ...change });
-  return (
-    <form onSubmit={(event) => void entry.submit(event)}>
-      <h4>Add a secret</h4>
-      <AddFields fields={fields} set={set} agents={control.agents} />
-      <SecretValueInput id="secret-add-value" label="Value" entry={entry} />
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={
-          entry.busy || !canAddSecret(fields, entry.value) || routingInvalid(fields, fields.host)
-        }
-      >
-        Add secret
-      </button>
-    </form>
-  );
-}
-
 function LoadError({ retry }: { retry: () => void }) {
   return (
     <div className="settings-actions">
@@ -368,7 +249,7 @@ function SecretsBody({
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
       {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
-      <AddForm secrets={secrets} control={control} />
+      <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">
         {status}
       </p>

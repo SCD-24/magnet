@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -8,8 +10,9 @@ import {
   expectDenied,
   PG_INSUFFICIENT_PRIVILEGE,
   PG_UNIQUE_VIOLATION,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
-import { migrate } from './migrate.js';
+import { migrate, migrationsDir } from './migrate.js';
 import {
   deleteRevokedSecret,
   getUserSecret,
@@ -17,12 +20,53 @@ import {
   listUserSecrets,
   markSecretRevoked,
   markSecretSet,
+  type SecretInjection,
   updateSecretRouting,
 } from './secrets.js';
 
 const PG_CHECK_VIOLATION = '23514';
 const HOST = 'api.example.com';
 const REQUEST = { name: 'github', host: HOST, scheme: 'bearer' } as const;
+const INJECTIONS_MIGRATION = '0303_user_secret_injections.sql';
+const INJECTIONS_SQL = `INSERT INTO runtime.user_secret (user_id, name, host, scheme, injections)
+  VALUES ($1, 'komodo', $2, $3, $4::jsonb)`;
+const MAX_HEADER_NAME = 128;
+
+/** One injection entry; `over` replaces or adds keys. */
+const entry = (name: unknown, over: object = {}) => ({ in: 'header', name, secret: true, ...over });
+const KEY = entry('X-Api-Key');
+const PAIR = [KEY, entry('X-Api-Secret', { secret: false })];
+const withSecond = (second: unknown): unknown[] => [KEY, second];
+
+/** Injection lists a `headers` row must not hold, by what is wrong with them. */
+const BAD_INJECTIONS: [string, unknown][] = [
+  ['no entry', []],
+  ['one entry', [KEY]],
+  ['five entries', ['a', 'b', 'c', 'd', 'e'].map((n) => entry(n))],
+  ['an object, not an array', KEY],
+  ['a string, not an array', 'X-Api-Key'],
+  ['JSON null', null],
+  ['a string entry', withSecond('X-Id')],
+  ['an array entry', withSecond(['header', 'X-Id', true])],
+  ['a null entry', withSecond(null)],
+  ['a value key', withSecond(entry('X-Id', { value: 'not-a-real-value' }))],
+  ['an unknown key', withSecond(entry('X-Id', { extra: 1 }))],
+  ['no in key', withSecond({ name: 'X-Id', secret: true })],
+  ['no name key', withSecond({ in: 'header', secret: true })],
+  ['no secret key', withSecond({ in: 'header', name: 'X-Id' })],
+  ['in query', withSecond(entry('X-Id', { in: 'query' }))],
+  ['a numeric name', withSecond(entry(1))],
+  ['an empty name', withSecond(entry(''))],
+  ['a name with a space', withSecond(entry('X Id'))],
+  ['a name with a colon', withSecond(entry('X-Id:'))],
+  ['a name ending in a newline', withSecond(entry('X-Id\n'))],
+  ['a non-ASCII name', withSecond(entry('X-\u00c9'))],
+  ['a name over the limit', withSecond(entry('a'.repeat(MAX_HEADER_NAME + 1)))],
+  ['a string secret flag', withSecond(entry('X-Id', { secret: 'true' }))],
+  ['a null secret flag', withSecond(entry('X-Id', { secret: null }))],
+  ['names equal but for case', withSecond(entry('x-api-key'))],
+  ['no secret entry', PAIR.map((e) => ({ ...e, secret: false }))],
+];
 
 describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
   let c: pg.Client;
@@ -62,6 +106,7 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
         header: null,
         username: null,
         set_at: null,
+        injections: [],
         path_prefixes: [],
         agent_ids: [],
         unscoped_default: false,
@@ -115,6 +160,65 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
         await expectDenied(c, sql, [A, name, HOST, scheme, status, reason], PG_CHECK_VIOLATION);
       }
     });
+  });
+
+  it('stores header injections as metadata only, hidden from other users', async () => {
+    await asRole('agent_worker_secrets', A, async () => {
+      const injections: SecretInjection[] = [
+        { in: 'header', name: 'X-Api-Key', secret: true },
+        { in: 'header', name: 'X-Api-Secret', secret: false },
+      ];
+      const request = { userId: A, ...REQUEST, scheme: 'headers', injections } as const;
+      const row = await insertSecretRequest(c, request);
+      expect(row).toMatchObject({ scheme: 'headers', injections });
+      expect(await getUserSecret(c, A, row.id)).toEqual(row);
+      expect(await listUserSecrets(c, A)).toEqual([row]);
+      await asTenant(c, B);
+      expect(await getUserSecret(c, B, row.id)).toBeNull();
+      expect((await c.query('SELECT injections FROM runtime.user_secret')).rows).toEqual([]);
+    });
+  });
+
+  it('accepts four injections with a name at the length limit and every token symbol', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const names = ['a'.repeat(MAX_HEADER_NAME), "!#$%&'*+.^_`|~-", 'X-1', 'X-2'];
+      const list = JSON.stringify(names.map((n) => entry(n)));
+      expect((await c.query(INJECTIONS_SQL, [A, HOST, 'headers', list])).rowCount).toBe(1);
+    });
+  });
+
+  it.each(BAD_INJECTIONS)('rejects a headers row with %s', async (_why, injections) => {
+    await asRole('platform_api_secrets', A, async () => {
+      const params = [A, HOST, 'headers', JSON.stringify(injections)];
+      await expectDenied(c, INJECTIONS_SQL, params, PG_CHECK_VIOLATION);
+    });
+  });
+
+  it('rejects injections on a row of another scheme', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      for (const scheme of ['bearer', 'basic', 'header']) {
+        for (const injections of [PAIR, {}, null]) {
+          const params = [A, HOST, scheme, JSON.stringify(injections)];
+          await expectDenied(c, INJECTIONS_SQL, params, PG_CHECK_VIOLATION);
+        }
+      }
+    });
+  });
+
+  it('re-applies the injections migration and keeps RLS forced', async () => {
+    const sql = await readFile(resolve(migrationsDir, INJECTIONS_MIGRATION), 'utf8');
+    await c.query('BEGIN');
+    try {
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
+      const table = await c.query(
+        `SELECT relrowsecurity, relforcerowsecurity FROM pg_class
+          WHERE oid = 'runtime.user_secret'::regclass`,
+      );
+      expect(table.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+    } finally {
+      await c.query('ROLLBACK');
+    }
   });
 
   it('lets the worker role insert and read but not update', async () => {
@@ -208,6 +312,7 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
       'agent_ids',
       'unscoped_default',
       'respect_existing_auth',
+      'injections',
     ]);
   });
 

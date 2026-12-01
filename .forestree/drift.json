@@ -187,7 +187,8 @@
     "5778de12",
     "eaba40ec",
     "3817c8dd",
-    "5905c0e3"
+    "5905c0e3",
+    "d840c742"
   ],
   "dismissals": [],
   "decisions": [
@@ -2212,6 +2213,17 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-30T19:25:51.778Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "d840c742",
+      "title": "Platform API serves GET /v1/secrets/:id/public-values, not on the canvas",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-12-01T11:50:54.786Z",
         "verified": false
       }
     }
@@ -4461,6 +4473,22 @@
       "suggestion": {
         "action": "none",
         "args": {}
+      }
+    },
+    {
+      "id": "d840c742",
+      "title": "Platform API serves GET /v1/secrets/:id/public-values, not on the canvas",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/secrets/:id/public-values"
+        }
       }
     }
   ]

@@ -1,9 +1,19 @@
 import { z } from 'zod';
-import { SECRET_NAME_PATTERN, SECRET_SCHEMES } from './first-party-tools-secrets.js';
+import {
+  SECRET_INJECTION_LOCATIONS,
+  SECRET_MAX_HEADER_NAME_LENGTH,
+  SECRET_MAX_INJECTIONS,
+  SECRET_MIN_INJECTIONS,
+  SECRET_NAME_PATTERN,
+  SECRET_SCHEMES,
+} from './first-party-tools-secrets.js';
 import { normalizePrefix, SECRET_MAX_PATH_PREFIXES } from './secret-routing.js';
 
 /** Longest secret value, in characters: the cap the model gateway enforces. */
 export const SECRET_MAX_VALUE_LENGTH = 8_192;
+
+/** Shortest value of a `secret: true` entry of a `headers` secret, in characters. */
+export const SECRET_MIN_SECRET_VALUE_LENGTH = 8;
 
 /** Statuses a stored secret can have. */
 export const SECRET_STATUSES = ['pending', 'set', 'revoked'] as const;
@@ -66,6 +76,38 @@ export const SecretScheme = z.enum(SECRET_SCHEMES);
 /** Inferred type of {@link SecretScheme}. */
 export type SecretScheme = z.infer<typeof SecretScheme>;
 
+const InjectionLocation = z.enum(SECRET_INJECTION_LOCATIONS);
+
+/** One header of a `headers` secret as requested: its name and whether its value is secret. */
+export const SecretInjection = z
+  .object({
+    in: InjectionLocation.default('header'),
+    name: z
+      .string()
+      .max(SECRET_MAX_HEADER_NAME_LENGTH, 'header name is too long')
+      .refine(
+        isSecretHeader,
+        'name must be a header name that is not blocked, such as Host, Cookie or Proxy-*',
+      ),
+    secret: z.boolean(),
+  })
+  .strict();
+/** Inferred type of {@link SecretInjection}. */
+export type SecretInjection = z.infer<typeof SecretInjection>;
+
+const SecretInjections = z
+  .array(SecretInjection)
+  .min(SECRET_MIN_INJECTIONS)
+  .max(SECRET_MAX_INJECTIONS)
+  .refine(
+    (list) => new Set(list.map((entry) => entry.name.toLowerCase())).size === list.length,
+    'header names must be distinct, ignoring case',
+  )
+  .refine((list) => list.some((entry) => entry.secret), 'at least one entry must be secret');
+
+/** The values of a `headers` secret, in the order of its injections. */
+const SecretValues = z.array(SecretValue).min(SECRET_MIN_INJECTIONS).max(SECRET_MAX_INJECTIONS);
+
 /** Status of a stored secret. */
 export const SecretStatus = z.enum(SECRET_STATUSES);
 /** Inferred type of {@link SecretStatus}. */
@@ -116,6 +158,57 @@ function checkSchemeFields(req: SchemeFields, ctx: z.RefinementCtx): void {
   checkUsernameField(req, ctx);
 }
 
+type ValueFields = {
+  scheme: SecretScheme;
+  value?: string;
+  injections?: SecretInjection[];
+  values?: string[];
+};
+
+/** Add an issue on `field`. The message is fixed text: it never carries a value. */
+function refuse(ctx: z.RefinementCtx, path: (string | number)[], message: string): void {
+  ctx.addIssue({ code: 'custom', path, message });
+}
+
+/** One value per injection, and each secret one long enough. */
+function checkAlignedValues(
+  injections: SecretInjection[],
+  values: string[],
+  ctx: z.RefinementCtx,
+): void {
+  if (values.length !== injections.length) {
+    refuse(ctx, ['values'], 'values must have one entry per injection');
+    return;
+  }
+  injections.forEach((entry, index) => {
+    if (entry.secret && (values[index] ?? '').length < SECRET_MIN_SECRET_VALUE_LENGTH) {
+      refuse(
+        ctx,
+        ['values', index],
+        `a secret value needs at least ${SECRET_MIN_SECRET_VALUE_LENGTH} characters`,
+      );
+    }
+  });
+}
+
+/** Scheme `headers` takes injections and values; every other scheme takes one value. */
+function checkValueFields(req: ValueFields, ctx: z.RefinementCtx): void {
+  const several = req.scheme === 'headers';
+  for (const field of ['injections', 'values'] as const) {
+    if (several !== (req[field] !== undefined)) {
+      const rule = several ? 'is required for' : 'is only valid for';
+      refuse(ctx, [field], `${field} ${rule} scheme headers`);
+    }
+  }
+  if (several === (req.value !== undefined)) {
+    const message = several ? 'value is not valid for scheme headers' : 'value is required';
+    refuse(ctx, ['value'], message);
+  }
+  if (several && req.injections && req.values) {
+    checkAlignedValues(req.injections, req.values, ctx);
+  }
+}
+
 const PathPrefixes = z.array(z.string()).max(SECRET_MAX_PATH_PREFIXES);
 const AgentIds = z.array(z.string().min(1));
 
@@ -152,7 +245,7 @@ function checkRouting(req: RoutingInput, host: string, ctx: z.RefinementCtx): vo
   checkAgentIds(req.agentIds ?? [], ctx);
 }
 
-/** Body that creates a secret pinned to one host. The value is accepted once and never returned. */
+/** Body that creates a secret pinned to one host. Values are accepted once; secret ones are never returned. */
 export const CreateSecretRequest = z
   .object({
     name: SecretName,
@@ -160,7 +253,12 @@ export const CreateSecretRequest = z
     scheme: SecretScheme,
     header: z.string().optional(),
     username: z.string().optional(),
-    value: SecretValue,
+    /** The value; every scheme but `headers`. */
+    value: SecretValue.optional(),
+    /** The headers of a `headers` secret. */
+    injections: SecretInjections.optional(),
+    /** One value per injection, in order; only for `headers`. */
+    values: SecretValues.optional(),
     /** Path prefixes the secret is limited to (stored canonical; empty = the whole host). */
     pathPrefixes: PathPrefixes.default([]),
     /** Agents the secret is attached to; empty = all agents. */
@@ -173,13 +271,24 @@ export const CreateSecretRequest = z
   .strict()
   .superRefine((req, ctx) => {
     checkSchemeFields(req, ctx);
+    checkValueFields(req, ctx);
     checkRouting(req, req.host, ctx);
   });
 /** Inferred type of {@link CreateSecretRequest}. */
 export type CreateSecretRequest = z.infer<typeof CreateSecretRequest>;
 
-/** Body that sets the value of a secret. */
-export const SetSecretValueRequest = z.object({ value: SecretValue }).strict();
+/**
+ * Body that sets the value of a secret: `value`, or `values` for a `headers` secret. The server
+ * checks it against the stored secret (scheme, number of values, secret value length).
+ */
+export const SetSecretValueRequest = z
+  .object({ value: SecretValue.optional(), values: SecretValues.optional() })
+  .strict()
+  .superRefine((req, ctx) => {
+    if ((req.value === undefined) === (req.values === undefined)) {
+      refuse(ctx, [], 'exactly one of value or values is required');
+    }
+  });
 /** Inferred type of {@link SetSecretValueRequest}. */
 export type SetSecretValueRequest = z.infer<typeof SetSecretValueRequest>;
 
@@ -204,7 +313,14 @@ export const UpdateSecretRoutingRequest = z
 /** Inferred type of {@link UpdateSecretRoutingRequest}. */
 export type UpdateSecretRoutingRequest = z.infer<typeof UpdateSecretRoutingRequest>;
 
-/** A secret as the API lists it. The value is never part of it. */
+/** One header of a listed `headers` secret. */
+const SecretInjectionSummary = z.object({
+  in: InjectionLocation,
+  name: z.string(),
+  secret: z.boolean(),
+});
+
+/** A secret as the API lists it. Values are never part of it. */
 export const SecretSummary = z.object({
   // z.guid: zod 3's uuid() accepted any 8-4-4-4-12 hex; zod 4's uuid() checks RFC bits.
   id: z.guid({ error: 'Invalid uuid' }),
@@ -230,6 +346,8 @@ export const SecretSummary = z.object({
   agentIds: z.array(z.string()),
   unscopedDefault: z.boolean(),
   respectExistingAuth: z.boolean(),
+  /** The headers of a `headers` secret; empty for other schemes. */
+  injections: z.array(SecretInjectionSummary),
 });
 /** Inferred type of {@link SecretSummary}. */
 export type SecretSummary = z.infer<typeof SecretSummary>;

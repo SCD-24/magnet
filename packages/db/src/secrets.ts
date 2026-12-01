@@ -1,7 +1,15 @@
 import type pg from 'pg';
 
 /** How a stored secret is attached to a request. */
-export type SecretScheme = 'bearer' | 'basic' | 'header';
+export type SecretScheme = 'bearer' | 'basic' | 'header' | 'headers';
+
+/** One header of a `headers` secret: metadata only, the value lives in Vault. */
+export interface SecretInjection {
+  in: 'header';
+  name: string;
+  /** False for a non-secret part such as an app id. */
+  secret: boolean;
+}
 
 /** Lifecycle of a secret row: asked for, value stored in Vault, or withdrawn. */
 export type SecretStatus = 'pending' | 'set' | 'revoked';
@@ -26,6 +34,8 @@ export interface UserSecretRow {
   agent_ids: string[];
   unscoped_default: boolean;
   respect_existing_auth: boolean;
+  /** The headers of a `headers` secret; empty for every other scheme. */
+  injections: SecretInjection[];
 }
 
 /** Where a secret applies. Omitted fields keep the column defaults on insert. */
@@ -44,6 +54,8 @@ export interface InsertSecretRequestInput extends SecretRoutingInput {
   scheme: SecretScheme;
   header?: string | null;
   username?: string | null;
+  /** Required for the `headers` scheme (2 to 4 entries), empty otherwise. */
+  injections?: SecretInjection[];
   reason?: string | null;
   requestedByAgent?: string | null;
   taskId?: string | null;
@@ -63,11 +75,11 @@ export interface ListActiveHostSecretsInput {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections`;
 const INSERT_SQL = `INSERT INTO runtime.user_secret
   (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id,
-    path_prefixes, agent_ids, unscoped_default, respect_existing_auth)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${COLUMNS}`;
+    path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ${COLUMNS}`;
 const ROUTING_COLUMNS: [keyof SecretRoutingInput, string][] = [
   ['pathPrefixes', 'path_prefixes'],
   ['agentIds', 'agent_ids'],
@@ -113,6 +125,8 @@ export async function insertSecretRequest(
     input.agentIds ?? [],
     input.unscopedDefault ?? false,
     input.respectExistingAuth ?? false,
+    // pg would send a JS array as a Postgres array, not as jsonb.
+    JSON.stringify(input.injections ?? []),
   ]);
   return res.rows[0]!;
 }

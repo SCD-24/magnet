@@ -26,6 +26,7 @@ const ROW: SecretSummary = {
   agentIds: [],
   unscopedDefault: false,
   respectExistingAuth: false,
+  injections: [],
 };
 const OTHER: SecretSummary = {
   ...ROW,
@@ -35,6 +36,9 @@ const OTHER: SecretSummary = {
 };
 const STATE: ChatState = { ...initialChatState, tasks: ['T1'] };
 const SAVED_TEXT = 'Saved - @atlas can now use it for api.github.com; it never sees the value.';
+const MIXED_SAVED_TEXT =
+  'Saved - @atlas can now use it for api.github.com; it never sees the secret values.';
+const PUBLIC_NOTE = 'Not secret: shown back in Settings';
 
 function client(rows: SecretSummary[] = [ROW]) {
   return {
@@ -135,6 +139,35 @@ describe('SecretRequests', () => {
     expect(input).toHaveAttribute('type', 'password');
     expect(input).toHaveAttribute('autocomplete', 'off');
     expect(input).toHaveAttribute('spellcheck', 'false');
+    expect(screen.queryByText(PUBLIC_NOTE)).toBeNull();
+    expect(screen.getByText(/The agent never sees it\./)).toBeVisible();
+  });
+
+  it('fills a headers secret with one input per header and sends the values in order', async () => {
+    const injections: SecretSummary['injections'] = [
+      { in: 'header', name: 'X-Api-Key', secret: true },
+      { in: 'header', name: 'X-Org', secret: false },
+    ];
+    const secrets = client([{ ...ROW, scheme: 'headers', injections }]);
+    const { container } = setup(secrets);
+    const key = await screen.findByLabelText('X-Api-Key');
+    const org = screen.getByLabelText('X-Org');
+    expect(screen.getByRole('group', { name: 'Value for github-token' })).toContainElement(org);
+    expect(key).toHaveAttribute('type', 'password');
+    expect(org).toHaveAttribute('type', 'text');
+    expect(org).toHaveAccessibleDescription(PUBLIC_NOTE);
+    expect(key).not.toHaveAccessibleDescription();
+    expect(screen.getAllByText(PUBLIC_NOTE)).toHaveLength(1);
+    expect(screen.getByText(/never sees the secret values; responses can show/)).toBeVisible();
+    const save = screen.getByRole('button', { name: /^Save/ });
+    fireEvent.change(key, { target: { value: FAKE_VALUE } });
+    expect(save).toBeDisabled();
+    fireEvent.change(org, { target: { value: 'acme' } });
+    secrets.list.mockResolvedValue([]);
+    await act(async () => void fireEvent.click(save));
+    expect(secrets.setValue).toHaveBeenCalledWith(ROW.id, [FAKE_VALUE, 'acme']);
+    expect(screen.getByText(MIXED_SAVED_TEXT)).toBeInTheDocument();
+    expectValueAbsent(container);
   });
 
   it('disables Save until a value is typed', async () => {

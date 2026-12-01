@@ -2,12 +2,17 @@ import { SECRET_MAX_PATH_PREFIXES, normalizePrefix, routingConflict } from '@mag
 import type { RoutingFields } from '@magnet/api-contract';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
-import type { HostRoute as ProtoRoute, UserSecrets } from '@magnet/guard-proto';
+import type {
+  HostRoute as ProtoRoute,
+  SecretInjection as ProtoInjection,
+  UserSecrets,
+} from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import { isUlid, isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { HostRoute, UserSecretStore } from './vault.js';
+import type { InjectionEntry, UserSecretRecord } from './vault-hosts.js';
 
 type Impl = ServiceImpl<typeof UserSecrets>;
 
@@ -21,6 +26,11 @@ const ALL_DIGITS_RE = /^[0-9]+$/;
 // a longer host is stored but can never be injected.
 const MAX_HOST_LENGTH = 128;
 const MAX_VALUE_LENGTH = 8_192;
+// Bounds of a scheme-headers secret; they match the api-contract and the egress proxy.
+const MIN_INJECTIONS = 2;
+const MAX_INJECTIONS = 4;
+const MAX_HEADER_NAME_LENGTH = 128;
+const MIN_SECRET_VALUE_LENGTH = 8;
 const FORBIDDEN_HEADERS = [
   'host',
   'content-length',
@@ -35,7 +45,7 @@ const FORBIDDEN_HEADERS = [
   'x-execution-token',
 ];
 const FORBIDDEN_HEADER_PREFIX = 'proxy-';
-const SCHEMES = ['bearer', 'basic', 'header'] as const;
+const SCHEMES = ['bearer', 'basic', 'header', 'headers'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
 /** The handle under which a user secret's credential is stored. */
@@ -116,10 +126,53 @@ interface PutReq {
   header: string;
   username: string;
   value: string;
+  injections: readonly ProtoInjection[];
   routes: readonly ProtoRoute[];
 }
 
-/** Validate every field that is not the value, and require header/username only for their scheme. */
+/**
+ * Non-empty, bounded and free of control characters, which covers every byte the egress proxy
+ * refuses in a header value.
+ */
+function checkValue(value: string): void {
+  if (value === '' || value.length > MAX_VALUE_LENGTH || CONTROL_CHARS_RE.test(value)) {
+    throw invalidArgument('value is empty, too long or contains control characters');
+  }
+}
+
+function checkInjection(injection: ProtoInjection): void {
+  const { location, name, value, secret } = injection;
+  if (location !== 'header') throw invalidArgument('injection location must be header');
+  if (name.length > MAX_HEADER_NAME_LENGTH) throw invalidArgument('header is not allowed');
+  checkHeader(name);
+  checkValue(value);
+  if (secret && value.length < MIN_SECRET_VALUE_LENGTH) {
+    throw invalidArgument(`a secret value needs at least ${MIN_SECRET_VALUE_LENGTH} characters`);
+  }
+}
+
+function checkInjections(injections: readonly ProtoInjection[]): void {
+  if (injections.length < MIN_INJECTIONS || injections.length > MAX_INJECTIONS) {
+    throw invalidArgument(`scheme headers takes ${MIN_INJECTIONS}-${MAX_INJECTIONS} injections`);
+  }
+  injections.forEach(checkInjection);
+  if (new Set(injections.map((i) => i.name.toLowerCase())).size !== injections.length) {
+    throw invalidArgument('injection names must be distinct, ignoring case');
+  }
+  if (!injections.some((i) => i.secret)) {
+    throw invalidArgument('at least one injection must be secret');
+  }
+}
+
+/** Scheme headers carries injections and ignores header and value; the others take one value. */
+function checkValues(scheme: Scheme, req: PutReq): void {
+  if (scheme === 'headers') return checkInjections(req.injections);
+  if (req.injections.length > 0)
+    throw invalidArgument('injections are only valid for scheme headers');
+  checkValue(req.value);
+}
+
+/** Validate every field, and require header/username/injections only for their scheme. */
 function checkPut(req: PutReq): { scheme: Scheme; routes: HostRoute[] } {
   if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
@@ -127,20 +180,27 @@ function checkPut(req: PutReq): { scheme: Scheme; routes: HostRoute[] } {
   const scheme = checkScheme(req.scheme);
   const routes = checkRoutes(req.routes, req.host);
   if (scheme === 'header') checkHeader(req.header);
-  else if (req.header !== '') throw invalidArgument('header is only valid for scheme header');
+  else if (scheme !== 'headers' && req.header !== '')
+    throw invalidArgument('header is only valid for scheme header');
   if (scheme === 'basic' && (req.username === '' || req.username.includes(':'))) {
     throw invalidArgument('username is required for scheme basic and must not contain a colon');
   }
   if (scheme !== 'basic' && req.username !== '')
     throw invalidArgument('username is only valid for scheme basic');
-  if (req.value === '' || req.value.length > MAX_VALUE_LENGTH || CONTROL_CHARS_RE.test(req.value)) {
-    throw invalidArgument('value is empty, too long or contains control characters');
-  }
+  checkValues(scheme, req);
   return { scheme, routes };
 }
 
-/** Pre-format the header and value for verbatim injection by the egress proxy. */
-function format(scheme: Scheme, req: PutReq): Record<string, string> {
+const entryOf = ({ name, value, secret }: ProtoInjection): InjectionEntry => ({
+  in: 'header',
+  name,
+  value,
+  secret,
+});
+
+/** Pre-format the headers and values for verbatim injection by the egress proxy. */
+function format(scheme: Scheme, req: PutReq): UserSecretRecord {
+  if (scheme === 'headers') return { injections: req.injections.map(entryOf) };
   if (scheme === 'bearer') return { header: 'Authorization', value: `Bearer ${req.value}` };
   if (scheme === 'header') return { header: req.header, value: req.value };
   const basic = Buffer.from(`${req.username}:${req.value}`).toString('base64');
@@ -160,8 +220,9 @@ async function vaultCall<T>(deps: GenerateDeps, userId: string, run: () => Promi
 
 /** The deps' store as a user-secret store; a store without the methods cannot serve these RPCs. */
 function secretStore({ store }: GenerateDeps): UserSecretStore {
-  const { getHostHandle, putUserSecret, deleteUserSecret, putHostRoutes } = store;
-  if (!getHostHandle || !putUserSecret || !deleteUserSecret || !putHostRoutes) {
+  const { getHostHandle, putUserSecret, deleteUserSecret, putHostRoutes, getPublicValues } = store;
+  const missing = !getHostHandle || !putUserSecret || !deleteUserSecret;
+  if (missing || !putHostRoutes || !getPublicValues) {
     throw new ConnectError('user secrets unavailable', Code.Unimplemented);
   }
   return {
@@ -169,6 +230,7 @@ function secretStore({ store }: GenerateDeps): UserSecretStore {
     putUserSecret: putUserSecret.bind(store),
     deleteUserSecret: deleteUserSecret.bind(store),
     putHostRoutes: putHostRoutes.bind(store),
+    getPublicValues: getPublicValues.bind(store),
   };
 }
 
@@ -212,10 +274,21 @@ async function putHostRoutes(
   return {};
 }
 
+async function getPublicValues(deps: GenerateDeps, req: { userId: string; name: string }) {
+  if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
+  checkName(req.name);
+  const values = await vaultCall(deps, req.userId, () =>
+    secretStore(deps).getPublicValues(req.userId, handleOf(req.name)),
+  );
+  if (!values) throw new ConnectError('user secret not found', Code.NotFound);
+  return { values };
+}
+
 /**
- * Build the UserSecrets service: PutSecret, DeleteSecret and PutHostRoutes, callable by platform-api only
- * (`MODEL_GATEWAY_CALLERS.userSecrets`, checked before validation or any Vault access). The
- * secret value is never logged, returned or placed in an error.
+ * Build the UserSecrets service: PutSecret, DeleteSecret, PutHostRoutes and GetPublicValues,
+ * callable by platform-api only (`MODEL_GATEWAY_CALLERS.userSecrets`, checked before validation or
+ * any Vault access). No value is ever logged or placed in an error, and a secret value is never
+ * returned.
  * @param deps - store and logger (and optional caller override).
  * @returns the service implementation.
  */
@@ -233,6 +306,10 @@ export function createUserSecrets(deps: GenerateDeps): Impl {
     putHostRoutes: async (req, ctx: HandlerContext) => {
       requireCaller(ctx, allowed);
       return putHostRoutes(deps, req);
+    },
+    getPublicValues: async (req, ctx: HandlerContext) => {
+      requireCaller(ctx, allowed);
+      return getPublicValues(deps, req);
     },
   };
 }

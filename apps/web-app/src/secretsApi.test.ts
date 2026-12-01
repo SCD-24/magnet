@@ -1,5 +1,6 @@
 import { ApiError, createApi } from './api';
 import {
+  canAddSecret,
   createSecretBody,
   NO_SECRET_FIELDS,
   secretErrorText,
@@ -68,6 +69,21 @@ describe('secrets api', () => {
     expect(JSON.parse(init.body)).toEqual({ value: FAKE_VALUE });
   });
 
+  it('sends the values of a headers secret in order as values', async () => {
+    reply(200, {});
+    await secrets.setValue(ID, [FAKE_VALUE, 'acme']);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ values: [FAKE_VALUE, 'acme'] });
+  });
+
+  it('reads the non-secret values from /public-values', async () => {
+    const values = [{ name: 'X-Org', value: 'acme' }];
+    reply(200, { values });
+    await expect(secrets.publicValues(ID)).resolves.toEqual(values);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://api/v1/secrets/${ID}/public-values`);
+    expect(init.method).toBe('GET');
+  });
+
   it('revokes with DELETE and accepts the 204', async () => {
     reply(204);
     await expect(secrets.revoke(ID)).resolves.toBeUndefined();
@@ -126,6 +142,52 @@ describe('createSecretBody', () => {
       unscopedDefault: true,
       respectExistingAuth: true,
     });
+  });
+});
+
+describe('headers secrets', () => {
+  const fields: SecretFields = {
+    ...NO_SECRET_FIELDS,
+    name: 'n',
+    host: 'a.example',
+    scheme: 'headers',
+    headers: [
+      { name: ' X-Api-Key ', secret: true },
+      { name: 'X-Org', secret: false },
+    ],
+  };
+  const values = [FAKE_VALUE, 'a'];
+
+  it('sends injections and aligned values, and no single value', () => {
+    const body = createSecretBody(fields, values);
+    expect(body).toMatchObject({
+      scheme: 'headers',
+      injections: [
+        { in: 'header', name: 'X-Api-Key', secret: true },
+        { in: 'header', name: 'X-Org', secret: false },
+      ],
+      values,
+    });
+    expect(body).not.toHaveProperty('value');
+  });
+
+  const named = (first: string, second: string, secret = true): SecretFields => ({
+    ...fields,
+    headers: [
+      { name: first, secret },
+      { name: second, secret: false },
+    ],
+  });
+
+  it.each<[string, SecretFields, string[], boolean]>([
+    ['complete', fields, values, true],
+    ['a missing value', fields, [FAKE_VALUE], false],
+    ['a short secret value', fields, ['1234567', 'a'], false],
+    ['a blank header name', named('X-A', ' '), values, false],
+    ['names differing only in case', named('X-A', 'x-a'), values, false],
+    ['no secret entry', named('X-A', 'X-B', false), values, false],
+  ])('can be added with %s: %#', (_case, form, typed, allowed) => {
+    expect(canAddSecret(form, typed)).toBe(allowed);
   });
 });
 

@@ -66,6 +66,7 @@ export function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow
     agent_ids: [],
     unscoped_default: false,
     respect_existing_auth: false,
+    injections: [],
     ...over,
   };
 }
@@ -74,8 +75,8 @@ const answer = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length }
 
 /**
  * INSERT of a pending row: params are user, name, host, scheme, header, username, ... task,
- * prefixes, agents, unscoped default, respect existing auth. Only the name is unique here: route
- * conflicts are the trigger's, which the routes also check themselves.
+ * prefixes, agents, unscoped default, respect existing auth, injections (JSON). Only the name is
+ * unique here: route conflicts are the trigger's, which the routes also check themselves.
  */
 function insertRow(db: FakeDb, p: unknown[]) {
   const [userId = '', name = '', host = '', scheme = '', header = null, username = null] =
@@ -94,6 +95,7 @@ function insertRow(db: FakeDb, p: unknown[]) {
     agent_ids: p[10] as string[],
     unscoped_default: p[11] as boolean,
     respect_existing_auth: p[12] as boolean,
+    injections: JSON.parse(p[13] as string) as UserSecretRow['injections'],
   });
   db.rows.push(made);
   return answer([made]);
@@ -145,7 +147,7 @@ export function fakePool(db: FakeDb): pg.Pool {
       if (sql.startsWith('UPDATE')) return updateRow(db, sql, p);
       if (sql.startsWith('DELETE')) return deleteRow(db, p as string[]);
       const mine = db.rows.filter((r) => r.user_id === p[0]);
-      if (sql.includes('FOR UPDATE')) return answer(mine.filter((r) => r.id === p[1]));
+      if (sql.includes('id = $2')) return answer(mine.filter((r) => r.id === p[1]));
       if (sql.includes('host = $2')) {
         return answer(mine.filter((r) => r.host === p[1] && r.status !== 'revoked'));
       }
@@ -163,9 +165,10 @@ type GatewayStub = Mock<(req: GatewayRequest) => Promise<unknown>>;
 export const putSecret: GatewayStub = vi.fn();
 export const deleteSecret: GatewayStub = vi.fn();
 export const putHostRoutes: GatewayStub = vi.fn();
-export const userSecrets = { putSecret, deleteSecret, putHostRoutes } as unknown as Client<
-  typeof UserSecrets
->;
+export const getPublicValues: Mock<(req: Record<string, unknown>) => Promise<unknown>> = vi.fn();
+export const userSecrets = {
+  ...{ putSecret, deleteSecret, putHostRoutes, getPublicValues },
+} as unknown as Client<typeof UserSecrets>;
 export const getAgent: Mock<(req: Record<string, unknown>) => Promise<unknown>> = vi.fn();
 export const agents = { getAgent } as unknown as Client<typeof Agents>;
 export const logLines: string[] = [];
@@ -219,6 +222,7 @@ export function useSecretsHarness(): void {
     putSecret.mockReset().mockResolvedValue({});
     deleteSecret.mockReset().mockResolvedValue({});
     putHostRoutes.mockReset().mockResolvedValue({});
+    getPublicValues.mockReset().mockResolvedValue({ values: [] });
     db.raise = undefined;
     getAgent.mockReset().mockResolvedValue({});
   });

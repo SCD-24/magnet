@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
-import { isSecretAuthError, type SecretsApi } from '../secretsApi';
+import {
+  alignedValues,
+  headerValuesComplete,
+  isSecretAuthError,
+  type SecretEntry,
+  type SecretsApi,
+} from '../secretsApi';
 import type { ChatState } from './chatTypes';
 import { formatHandle } from './handle';
 
@@ -196,29 +202,71 @@ export function useSecretRequests(
   };
 }
 
+/** The parts of a secret that decide which inputs its value needs. */
+export type SecretShape = Pick<SecretSummary, 'scheme' | 'injections'>;
+
+/** What was typed, by one value and by header position. */
+export interface SecretDraft {
+  value: string;
+  values: string[];
+}
+
 /**
- * A Settings form's secret value. It lives only in this hook's state and is cleared the moment the
- * form is submitted, before the call answers; `send` gets it as an argument and keeps nothing.
+ * What to send for a secret: the one value, or one per header in order for `headers`.
+ * @param row - the secret.
+ * @param draft - what was typed.
+ * @returns the entry for the client.
+ */
+export function enteredFor(row: SecretShape, draft: SecretDraft): SecretEntry {
+  return row.scheme === 'headers' ? alignedValues(row.injections, draft.values) : draft.value;
+}
+
+/**
+ * Whether what was typed can be sent.
+ * @param row - the secret.
+ * @param draft - what was typed.
+ * @returns true when every input the secret needs is filled in well enough.
+ */
+export function entryComplete(row: SecretShape, draft: SecretDraft): boolean {
+  return row.scheme === 'headers'
+    ? headerValuesComplete(row.injections, draft.values)
+    : draft.value !== '';
+}
+
+/** What is typed into a secret's form: one value, or one per header of a `headers` secret. */
+export function useSecretDraft() {
+  const [value, setValue] = useState('');
+  const [values, setValues] = useState<string[]>([]);
+  const clear = useCallback(() => {
+    setValue('');
+    setValues([]);
+  }, []);
+  return { value, setValue, values, setValues, clear };
+}
+
+/**
+ * A Settings form's secret values. They live only in this hook's state and are cleared the moment
+ * the form is submitted, before the call answers; `send` gets them as arguments and keeps nothing.
  * @param send - makes the call; resolves to null when it worked, else to the fixed text to show.
  * @param onDone - runs after a call that worked.
- * @returns the value, the error and busy flags, and the submit handler.
+ * @returns the values, the error and busy flags, and the submit handler.
  */
 export function useSecretValueEntry(
-  send: (entered: string) => Promise<string | null>,
+  send: (value: string, values: string[]) => Promise<string | null>,
   onDone: () => void,
 ) {
-  const [value, setValue] = useState('');
+  const draft = useSecretDraft();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const entered = value;
-    setValue('');
+    const { value, values } = draft;
+    draft.clear();
     setBusy(true);
-    const failed = await send(entered);
+    const failed = await send(value, values);
     setBusy(false);
     setError(failed ?? '');
     if (failed === null) onDone();
   };
-  return { value, setValue, error, busy, submit };
+  return { ...draft, error, busy, submit };
 }

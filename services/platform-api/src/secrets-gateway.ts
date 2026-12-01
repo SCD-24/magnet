@@ -1,0 +1,134 @@
+/**
+ * The secret routes' fixed answers and their calls to the model gateway's UserSecrets. No value
+ * and no gateway error text leaves this module except as the gateway request or its public values.
+ */
+import type { ServerResponse } from 'node:http';
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import type { SetSecretValueRequest } from '@magnet/api-contract/secrets';
+import type { UserSecretRow } from '@magnet/db';
+import type { HostRoute, UserSecrets } from '@magnet/guard-proto';
+import { sendError } from '@magnet/service-kit';
+
+const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
+const HTTP_UNAVAILABLE = 503;
+
+/** Fixed answers. No message ever carries a gateway or database error text. */
+const REFUSALS = {
+  conflict: [HTTP_CONFLICT, 'secret_conflict', 'a secret with this name or host exists'],
+  revoked: [HTTP_CONFLICT, 'secret_revoked', 'the secret is revoked'],
+  not_revoked: [HTTP_CONFLICT, 'secret_not_revoked', 'the secret is not revoked'],
+  invalid: [HTTP_BAD_REQUEST, 'invalid_body', 'the secret store refused the secret'],
+  wrong_value: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: value'],
+  wrong_values: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: values'],
+  unavailable: [HTTP_UNAVAILABLE, 'secrets_unavailable', 'secret store unavailable'],
+  upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
+  unknown: [HTTP_NOT_FOUND, 'unknown_secret', 'unknown secret'],
+  not_configured: [HTTP_UNAVAILABLE, 'unavailable', 'secret store not configured'],
+} as const;
+/** Key of one of the fixed answers. */
+export type Refusal = keyof typeof REFUSALS;
+
+/** A gateway call that failed, reduced to the fixed answer for it: the error text is dropped. */
+export class GatewayFailure extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusal);
+  }
+}
+
+/**
+ * Send a fixed answer.
+ * @param res - response.
+ * @param why - which answer.
+ */
+export function refuse(res: ServerResponse, why: Refusal): void {
+  const [status, code, message] = REFUSALS[why];
+  sendError(res, status, code, message);
+}
+
+/** The fixed answer for a failed gateway call. */
+function gatewayRefusal(err: unknown): Refusal {
+  const code = err instanceof ConnectError ? err.code : undefined;
+  if (code === Code.AlreadyExists) return 'conflict';
+  if (code === Code.InvalidArgument) return 'invalid';
+  if (code === Code.Unavailable || code === Code.DeadlineExceeded) return 'unavailable';
+  return 'upstream';
+}
+
+/**
+ * Run a gateway call; whatever it throws becomes a {@link GatewayFailure} without the text.
+ * @param call - the call.
+ */
+export async function viaGateway(call: () => Promise<unknown>): Promise<void> {
+  try {
+    await call();
+  } catch (err) {
+    throw new GatewayFailure(gatewayRefusal(err));
+  }
+}
+
+/**
+ * The answer for a value body that does not fit the stored secret: a `headers` secret takes one
+ * value per stored header, every other scheme takes `value`.
+ * @param row - the stored secret.
+ * @param body - the validated body, holding exactly one of `value` and `values`.
+ * @returns the refusal naming the bad field, or undefined when the body fits.
+ */
+export function misfit(row: UserSecretRow, body: SetSecretValueRequest): Refusal | undefined {
+  if (row.scheme !== 'headers') return body.values === undefined ? undefined : 'wrong_values';
+  if (body.values === undefined) return 'wrong_value';
+  return body.values.length === row.injections.length ? undefined : 'wrong_values';
+}
+
+/** What carries the value(s): the stored headers zipped in order with `values`, or `value`. */
+function payload(row: UserSecretRow, given: SetSecretValueRequest) {
+  if (row.scheme !== 'headers') return { value: given.value ?? '' };
+  const injections = row.injections.map(({ name, secret }, i) => ({
+    ...{ location: 'header', name, secret },
+    value: given.values?.[i] ?? '',
+  }));
+  return { value: '', injections };
+}
+
+/**
+ * Store a row's secret in Vault through the gateway with the row's own metadata.
+ * @param grpc - UserSecrets client.
+ * @param row - the secret; `given` must fit it ({@link misfit}).
+ * @param given - the value, or the values of a `headers` secret.
+ * @param routes - the routes of the row's host after this write.
+ */
+export function putSecret(
+  grpc: Client<typeof UserSecrets>,
+  row: UserSecretRow,
+  given: SetSecretValueRequest,
+  routes: HostRoute[],
+): Promise<void> {
+  const { name, host, scheme } = row;
+  const header = row.header ?? '';
+  const username = row.username ?? '';
+  const meta = { ...{ userId: row.user_id, name, host, scheme }, header, username };
+  return viaGateway(() => grpc.putSecret({ ...meta, ...payload(row, given), routes }));
+}
+
+/**
+ * The non-secret values the gateway holds for a secret.
+ * @param grpc - UserSecrets client.
+ * @param row - the caller's secret.
+ * @returns the names and values, or 'unknown' when the gateway has no record of the secret.
+ * @throws {@link GatewayFailure} for any other gateway error.
+ */
+export async function publicValues(
+  grpc: Client<typeof UserSecrets>,
+  row: UserSecretRow,
+): Promise<{ name: string; value: string }[] | 'unknown'> {
+  try {
+    const found = await grpc.getPublicValues({ userId: row.user_id, name: row.name });
+    return found.values.map(({ name, value }) => ({ name, value }));
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.NotFound) return 'unknown';
+    throw new GatewayFailure(gatewayRefusal(err));
+  }
+}

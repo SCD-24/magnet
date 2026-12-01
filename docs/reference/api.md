@@ -118,8 +118,9 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/agents/:id/skills` |  |
 | **PUT** | `/v1/agents/:id/skills/:key` |  |
 | **GET** | `/v1/secrets` |  |
-| **POST** | `/v1/secrets` |  |
-| **PUT** | `/v1/secrets/:id/value` |  |
+| **POST** | `/v1/secrets` | Create a secret; scheme `headers` takes `injections` and `values` instead of `value` |
+| **PUT** | `/v1/secrets/:id/value` | Set a secret's `value`, or the `values` of a `headers` secret (one per stored header, in order) |
+| **GET** | `/v1/secrets/:id/public-values` | The non-secret header values of the caller's set `headers` secret; empty when pending or another scheme |
 | **DELETE** | `/v1/secrets/:id` |  |
 | **POST** | `/v1/shared-files:upload` |  |
 | **PUT** | `/v1/agents/:id/tools` |  |

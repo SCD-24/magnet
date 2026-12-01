@@ -30,7 +30,23 @@ export interface SecretsQuery {
   taskId?: string;
 }
 
-/** Calls of the secrets API (`/v1/secrets`). A value goes out once and never comes back. */
+/** Fewest headers of a `headers` secret, as the API takes it. */
+export const MIN_SECRET_HEADERS = 2;
+/** Most headers of a `headers` secret. */
+export const MAX_SECRET_HEADERS = 4;
+/** Shortest value of a secret entry of a `headers` secret. */
+export const MIN_SECRET_VALUE_LENGTH = 8;
+
+/** What is typed for a secret: one value, or one per header of a `headers` secret, in order. */
+export type SecretEntry = string | string[];
+
+/** A non-secret header value the API gives back. */
+export interface PublicSecretValue {
+  name: string;
+  value: string;
+}
+
+/** Calls of the secrets API (`/v1/secrets`). A secret value goes out once and never comes back. */
 export interface SecretsApi {
   /** The caller's secrets, as summaries without their values. */
   list(query?: SecretsQuery): Promise<SecretSummary[]>;
@@ -38,7 +54,9 @@ export interface SecretsApi {
   /** Changes which requests a secret serves; answers the updated summary. */
   updateRouting(id: string, body: UpdateSecretRoutingRequest): Promise<SecretSummary>;
   /** Fills a pending secret or replaces the value of a set one. */
-  setValue(id: string, value: string): Promise<SecretSummary>;
+  setValue(id: string, value: SecretEntry): Promise<SecretSummary>;
+  /** The non-secret values of a set `headers` secret; empty for pending and other secrets. */
+  publicValues(id: string): Promise<PublicSecretValue[]>;
   /** Removes the value and marks the secret revoked; its name stays taken until the record is deleted. */
   revoke(id: string): Promise<void>;
   /** Deletes the record of a revoked secret, which frees its name. */
@@ -57,7 +75,14 @@ export function secretsApi(config: ApiConfig): SecretsApi {
     list: (query = {}) => send<SecretSummary[]>(config, withQuery(base, query)),
     create: (body) => send<SecretSummary>(config, base, body),
     updateRouting: (id, body) => send<SecretSummary>(config, `${one(id)}/routing`, body, 'PATCH'),
-    setValue: (id, value) => send<SecretSummary>(config, `${one(id)}/value`, { value }, 'PUT'),
+    setValue: (id, value) => {
+      const body = Array.isArray(value) ? { values: value } : { value };
+      return send<SecretSummary>(config, `${one(id)}/value`, body, 'PUT');
+    },
+    publicValues: (id) =>
+      send<{ values: PublicSecretValue[] }>(config, `${one(id)}/public-values`).then(
+        (answer) => answer.values,
+      ),
     revoke: (id) => send<void>(config, one(id), undefined, 'DELETE'),
     deleteRecord: (id) => send<void>(config, `${one(id)}/record`, undefined, 'DELETE'),
   };
@@ -100,13 +125,24 @@ export function isSecretAuthError(error: unknown): boolean {
   return isUnauthorized(error);
 }
 
-/** The Add form's fields other than the value. */
+/** One header row of the Add form; its value is held apart, with the other typed values. */
+export interface SecretHeaderRow {
+  name: string;
+  secret: boolean;
+}
+
+/** A new header row: no name, secret until unchecked. */
+export const NEW_HEADER_ROW: SecretHeaderRow = { name: '', secret: true };
+
+/** The Add form's fields other than the values. */
 export interface SecretFields {
   name: string;
   host: string;
   scheme: SecretScheme;
   header: string;
   username: string;
+  /** The rows of scheme `headers`; ignored by the others. */
+  headers: SecretHeaderRow[];
   pathPrefixes: string[];
   agentIds: string[];
   unscopedDefault: boolean;
@@ -120,6 +156,7 @@ export const NO_SECRET_FIELDS: SecretFields = {
   scheme: 'bearer',
   header: '',
   username: '',
+  headers: [NEW_HEADER_ROW, NEW_HEADER_ROW],
   pathPrefixes: [],
   agentIds: [],
   unscopedDefault: false,
@@ -143,6 +180,7 @@ export const SCHEME_SECRET_FIELDS: Record<SecretScheme, SecretFieldSpec[]> = {
   bearer: [],
   basic: [{ key: 'username', label: 'Username' }],
   header: [{ key: 'header', label: 'Header name' }],
+  headers: [],
 };
 
 /** Trims each entry and drops the blank ones. */
@@ -151,20 +189,64 @@ function trimmedEntries(items: string[]): string[] {
 }
 
 /**
+ * The typed values lined up with their headers: one string per header, empty where none is typed.
+ * @param headers - the headers or rows, in order.
+ * @param values - what was typed, by position.
+ * @returns one value per header.
+ */
+export function alignedValues(headers: readonly unknown[], values: string[]): string[] {
+  return headers.map((_header, index) => values[index] ?? '');
+}
+
+/**
+ * Whether every header has a value and each secret one is long enough.
+ * @param headers - the headers, in order.
+ * @param values - one value per header.
+ * @returns true when the values can be sent.
+ */
+export function headerValuesComplete(
+  headers: readonly { secret: boolean }[],
+  values: string[],
+): boolean {
+  const typed = alignedValues(headers, values);
+  return headers.every(
+    ({ secret }, index) => typed[index]!.length >= (secret ? MIN_SECRET_VALUE_LENGTH : 1),
+  );
+}
+
+/** Names filled in and distinct ignoring case, and at least one header secret. */
+function headerRowsValid(rows: SecretHeaderRow[]): boolean {
+  const names = rows.map((row) => row.name.trim().toLowerCase());
+  const distinct = new Set(names).size === names.length;
+  return distinct && !names.includes('') && rows.some((row) => row.secret);
+}
+
+/** The value part of a create body: `injections` and `values` for `headers`, else `value`. */
+function valuePart(fields: SecretFields, entered: SecretEntry) {
+  if (!Array.isArray(entered)) return { value: entered };
+  const injections = fields.headers.map(({ name, secret }) => ({
+    in: 'header' as const,
+    name: name.trim(),
+    secret,
+  }));
+  return { injections, values: entered };
+}
+
+/**
  * The request body of a new secret: a scheme's own field is sent only for that scheme; the
  * routing fields are always sent, with the API's defaults when the form leaves them empty.
  * @param fields - the form's fields.
- * @param value - the secret value, passed through and not kept.
+ * @param entered - the value, or the header values for `headers`; passed through and not kept.
  * @returns the body of POST /v1/secrets.
  */
-export function createSecretBody(fields: SecretFields, value: string): CreateSecretRequest {
+export function createSecretBody(fields: SecretFields, entered: SecretEntry): CreateSecretRequest {
   const { name, host, scheme } = fields;
   const own = SCHEME_SECRET_FIELDS[scheme].map(({ key }) => [key, fields[key].trim()]);
   return {
     name: name.trim(),
     host: host.trim(),
     scheme,
-    value,
+    ...valuePart(fields, entered),
     ...Object.fromEntries(own),
     pathPrefixes: trimmedEntries(fields.pathPrefixes),
     agentIds: trimmedEntries(fields.agentIds),
@@ -176,10 +258,12 @@ export function createSecretBody(fields: SecretFields, value: string): CreateSec
 /**
  * Whether every field the scheme needs is filled in.
  * @param fields - the form's fields.
- * @param value - the secret value.
+ * @param entered - the value, or the header values for `headers`.
  * @returns true when the form can be submitted.
  */
-export function canAddSecret(fields: SecretFields, value: string): boolean {
+export function canAddSecret(fields: SecretFields, entered: SecretEntry): boolean {
   const specs = [...BASE_SECRET_FIELDS, ...SCHEME_SECRET_FIELDS[fields.scheme]];
-  return value !== '' && specs.every(({ key }) => fields[key].trim() !== '');
+  if (!specs.every(({ key }) => fields[key].trim() !== '')) return false;
+  if (!Array.isArray(entered)) return entered !== '';
+  return headerRowsValid(fields.headers) && headerValuesComplete(fields.headers, entered);
 }

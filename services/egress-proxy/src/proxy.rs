@@ -31,7 +31,7 @@ use tokio::net::TcpListener;
 use crate::addr::{
     parse_private_allowlist, HostLookup, OpenResolver, PublicResolver, SystemLookup,
 };
-use crate::credentials::{parse_cred_pins, CredError, Credential, CredentialStore};
+use crate::credentials::{parse_cred_pins, CredError, CredentialRecord, CredentialStore};
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
 use crate::vm::VmConfig;
@@ -404,7 +404,7 @@ fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
 async fn resolve_cred(
     state: &ProxyState,
     claims: &Claims,
-) -> Result<Option<Credential>, CredError> {
+) -> Result<Option<CredentialRecord>, CredError> {
     if claims.cred.is_empty() {
         return Ok(None);
     }
@@ -415,7 +415,7 @@ async fn resolve_cred(
     if !record.allows(&claims.dst.host) {
         return Err(CredError::HostMismatch);
     }
-    Ok(Some(record.cred))
+    Ok(Some(record))
 }
 
 fn cred_failure(err: CredError) -> Response<ProxyBody> {
@@ -448,9 +448,9 @@ async fn dispatch(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pro
         return forbidden(Reason::CredentialHostMismatch);
     }
     match resolve_cred(state, &claims).await {
-        Ok(cred) => {
+        Ok(record) => {
             let rd = claims.rd.unwrap_or(0);
-            forward(&state.egress, parts, body, cred.as_ref(), false, rd, None).await
+            forward(&state.egress, parts, body, record.as_ref(), false, rd, None).await
         }
         Err(e) => cred_failure(e),
     }
