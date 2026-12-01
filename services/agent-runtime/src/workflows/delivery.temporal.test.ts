@@ -38,6 +38,8 @@ async function startHarness() {
     steps: 0,
     awaitFirst: false,
     archived: false,
+    archiveFails: false,
+    failTask: false,
   };
   const runtimeActs = {
     setTaskStatus: () => Promise.resolve(),
@@ -60,7 +62,8 @@ async function startHarness() {
       return { delivered: true };
     },
     loadReplyText: () => Promise.resolve(s.archived ? null : 'the reply'),
-    threadArchived: () => Promise.resolve(s.archived),
+    threadArchived: () =>
+      s.archiveFails ? Promise.reject(new Error('db down')) : Promise.resolve(s.archived),
     loadApprovalPrompts: () =>
       Promise.resolve([
         { approvalId: 'AP', riskClass: 'read', summary: 'do it', expiresAt: 'x', code: '1' },
@@ -78,6 +81,7 @@ async function startHarness() {
   const workerActs = {
     runAgentStep: () => {
       s.steps += 1;
+      if (s.failTask) return Promise.resolve({ kind: 'bogus' }); // the workflow fails the task
       return s.awaitFirst && s.steps === 1
         ? Promise.resolve({
             kind: 'awaiting_approval',
@@ -151,6 +155,8 @@ describe.skipIf(!temporalEnabled)('delivery workflows', () => {
     h.s.steps = 0;
     h.s.awaitFirst = false;
     h.s.archived = false;
+    h.s.archiveFails = false;
+    h.s.failTask = false;
     h.s.route = { timezone: 'UTC', batchWindowSecs: 60 };
   });
 
@@ -188,6 +194,39 @@ describe.skipIf(!temporalEnabled)('delivery workflows', () => {
       await runTask({ ...base, channel: CHANNEL });
       expect(h.s.notifies).toHaveLength(0);
       expect(h.s.digests).toBe(0);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'sends the blocker notice when the archive check fails, as the thread is not known archived',
+    async () => {
+      h.s.failTask = true;
+      h.s.archiveFails = true;
+      await expect(runTask({ ...base, channel: CHANNEL })).rejects.toThrow();
+      expect(h.s.notifies.map((x) => x.items[0]?.kind)).toEqual(['blocker']);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'sends no blocker notice when the thread is archived',
+    async () => {
+      h.s.failTask = true;
+      h.s.archived = true;
+      await expect(runTask({ ...base, channel: CHANNEL })).rejects.toThrow();
+      expect(h.s.notifies).toHaveLength(0);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'still sends no approval prompt when the archive check fails',
+    async () => {
+      h.s.awaitFirst = true;
+      h.s.archiveFails = true;
+      await runTask({ ...base, channel: CHANNEL });
+      expect(h.s.notifies.map((x) => x.items[0]?.kind)).toEqual(['reply']);
     },
     SERVER_TIMEOUT_MS,
   );

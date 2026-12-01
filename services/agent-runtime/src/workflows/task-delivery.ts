@@ -12,6 +12,9 @@ const ACTIVITY_MAX_ATTEMPTS = 5;
 const DELIVERY_PATCH = 'channel-delivery-v1';
 // Gates the archive read of approval prompts and blockers: older workflows never made that call.
 const ARCHIVE_PATCH = 'channel-delivery-archive-v1';
+// Gates fail-open of the blocker's archive read: a workflow whose read failed before this change
+// replays with the old outcome (nothing sent).
+const BLOCKER_ARCHIVE_OPEN_PATCH = 'channel-delivery-blocker-archive-open-v1';
 
 const acts = proxyActivities<DeliveryActivities>({
   taskQueue: AGENT_RUNTIME_QUEUE,
@@ -60,6 +63,21 @@ function wantsDelivery(input: ChannelTaskInput): boolean {
 async function threadArchived(input: ChannelTaskInput): Promise<boolean> {
   if (!patched(ARCHIVE_PATCH)) return false;
   return acts.threadArchived({ userId: input.userId, threadId: input.threadId });
+}
+
+/**
+ * Like `threadArchived`, for a blocker notice: a failed read counts as not archived, so a database
+ * outage does not drop the notice that tells the user the task is stuck (#1298 Low 1). A
+ * notice for a thread archived during the outage is the lesser harm.
+ */
+async function blockerArchived(input: ChannelTaskInput): Promise<boolean> {
+  if (!patched(BLOCKER_ARCHIVE_OPEN_PATCH)) return threadArchived(input);
+  try {
+    return await threadArchived(input);
+  } catch (error) {
+    log.warn('delivery.archive_check_failed', { label: 'blocker', err: String(error) });
+    return false;
+  }
 }
 
 /**
@@ -114,7 +132,7 @@ export async function deliverBlocker(input: ChannelTaskInput, error?: string): P
   const text = expired ? APPROVAL_EXPIRED_TEXT : BLOCKER_TEXT;
   const ref: DigestRef = expired ? { kind: 'blocker', approvalExpired: true } : { kind: 'blocker' };
   await safely('blocker', async () => {
-    if (await threadArchived(input)) return;
+    if (await blockerArchived(input)) return;
     await dispatch(input, [{ kind: 'blocker', text }], [ref]);
   });
 }
