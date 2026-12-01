@@ -487,6 +487,15 @@
   font-size: var(--font-size-sm);
 }
 
+/* 5 x 56px + 4 gaps is 312px: at 320px the "+N" circle would drop to a row of its own. */
+@media (max-width: 400px) {
+  .empty-room-stack .agent-avatar,
+  .empty-room-more {
+    width: 48px;
+    height: 48px;
+  }
+}
+
 .empty-room-title {
   display: -webkit-box;
   overflow: hidden;

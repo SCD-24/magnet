@@ -33,6 +33,8 @@ export interface EmptyRoomInput {
 const ARCHIVED_BODY = 'It has no messages.';
 const NO_MEMBERS_BODY = 'Add an agent to start.';
 const PICK_LEAD_BODY = 'Pick a lead below, so messages that name no one have one answer.';
+/** The lead is archived: the Pick a lead prompt does not show (the room still names a lead). */
+const LEAD_ARCHIVED_BODY = 'Messages that name no one have no one to answer. Name a member.';
 
 function isActive(agent: Agent): boolean {
   return agent.status !== 'archived';
@@ -44,7 +46,7 @@ function headingOf(title: string, archived: boolean, active: Agent[]): string {
   return title + ' is ready';
 }
 
-function bodyOf(active: Agent[], lead: Agent | undefined): string {
+function bodyOf(active: Agent[], lead: Agent | undefined, leadAgentId: string | null): string {
   if (active.length === 0) return NO_MEMBERS_BODY;
   if (lead && active.length === 1) {
     return `Messages that name no one go to ${formatHandle(lead.handle)}.`;
@@ -54,7 +56,8 @@ function bodyOf(active: Agent[], lead: Agent | undefined): string {
     return `${named} @everyone asks all ${active.length} members.`;
   }
   if (active.length === 1) return `Messages go to ${formatHandle(active[0]!.handle)}.`;
-  return PICK_LEAD_BODY;
+  // A named lead that is not an active member is archived: PickLeadPrompt only shows for no lead.
+  return leadAgentId === null ? PICK_LEAD_BODY : LEAD_ARCHIVED_BODY;
 }
 
 function chipsOf(active: Agent[], lead: Agent | undefined): string[] {
@@ -84,7 +87,13 @@ export function emptyRoomView(input: EmptyRoomInput): EmptyRoomView {
   const lead = active.find((agent) => agent.id === input.leadAgentId);
   const heading = headingOf(input.title, input.archived, active);
   if (input.archived) return { active, lead, heading, body: ARCHIVED_BODY, chips: [] };
-  return { active, lead, heading, body: bodyOf(active, lead), chips: chipsOf(active, lead) };
+  return {
+    active,
+    lead,
+    heading,
+    body: bodyOf(active, lead, input.leadAgentId),
+    chips: chipsOf(active, lead),
+  };
 }
 
 /**

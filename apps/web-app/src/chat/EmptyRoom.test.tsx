@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Agent } from '../api';
 import { EmptyRoom, type EmptyRoomProps } from './EmptyRoom';
 
 const agent = (id: string, status = 'active'): Agent => ({ id, handle: id, status }) as Agent;
 const [atlas, bea, cy, dax, eli] = ['atlas', 'bea', 'cy', 'dax', 'eli'].map((id) => agent(id));
 
-function setup(over: Partial<EmptyRoomProps> = {}) {
-  const props: EmptyRoomProps = {
+function base(over: Partial<EmptyRoomProps> = {}): EmptyRoomProps {
+  return {
     roomTitle: 'Ops',
     archived: false,
     leadAgentId: 'atlas',
@@ -17,6 +17,10 @@ function setup(over: Partial<EmptyRoomProps> = {}) {
     onNewAgent: jest.fn(),
     ...over,
   };
+}
+
+function setup(over: Partial<EmptyRoomProps> = {}) {
+  const props = base(over);
   render(<EmptyRoom {...props} />);
   return props;
 }
@@ -72,6 +76,51 @@ describe('EmptyRoom', () => {
     expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("Couldn't add @bea. Try again.")).toBeNull();
+  });
+
+  it('moves focus to the composer at the click, before the add resolves', async () => {
+    let finish: (ids: string[]) => void = () => undefined;
+    const onAdd = jest.fn(() => new Promise<string[]>((resolve) => (finish = resolve)));
+    render(
+      <div className="conversation">
+        <EmptyRoom {...base({ members: [atlas], agents: [atlas, bea], onAdd })} />
+        <textarea aria-label="Message" />
+      </div>,
+    );
+    const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
+    await act(async () => finish(['bea']));
+  });
+
+  it('puts focus back on the first Add button after a failed add that had it', async () => {
+    const onAdd = jest.fn(() => Promise.resolve([]));
+    setup({ members: [atlas], agents: [atlas, bea, cy], onAdd });
+    const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByText("Couldn't add @bea. Try again.");
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+  });
+
+  it('leaves focus alone after a failed add the pointer started', async () => {
+    const onAdd = jest.fn(() => Promise.resolve([]));
+    setup({ members: [atlas], agents: [atlas, bea, cy], onAdd });
+    fireEvent.click(screen.getByRole('button', { name: 'Add @bea to Ops' }));
+    await screen.findByText("Couldn't add @bea. Try again.");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('says how many more agents can join when there are more than three to add', () => {
+    const more = ['v', 'w', 'x', 'y'].map((id) => agent(id));
+    setup({ members: [atlas], agents: [atlas, bea, cy, dax, ...more] });
+    expect(screen.getByText('4 more agents can join from Members.')).toBeTruthy();
+  });
+
+  it('says nothing about more agents with three or fewer to add', () => {
+    setup({ members: [atlas], agents: [atlas, bea, cy, dax] });
+    expect(screen.queryByText(/more agents? can join/)).toBeNull();
   });
 
   it('offers New agent when no agent is left to add', () => {

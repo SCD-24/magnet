@@ -56,6 +56,18 @@ describe('emptyRoomView', () => {
     expect(view.chips[0]).toBe('@atlas what should we tackle first?');
   });
 
+  it('does not point at a Pick a lead prompt when the lead is archived (it only shows for no lead)', () => {
+    const gone = agent('gone', 'archived');
+    const view = emptyRoomView({
+      title: 'Ops',
+      members: [gone, bea, cy],
+      leadAgentId: 'gone',
+      archived: false,
+    });
+    expect(view.body).toBe('Messages that name no one have no one to answer. Name a member.');
+    expect(view.body).not.toMatch(/Pick a lead/);
+  });
+
   it('treats an archived lead as no usable lead and skips archived members', () => {
     const gone = agent('gone', 'archived');
     const view = emptyRoomView({
