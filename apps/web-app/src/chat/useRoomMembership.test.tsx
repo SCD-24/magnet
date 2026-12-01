@@ -164,6 +164,10 @@ describe('useRoomMembership', () => {
     expect(view.result.current.membership.failed.has('b')).toBe(true);
   });
 
+  it('words the cap message from the member cap', () => {
+    expect(MEMBER_LIMIT_NOTICE).toBe('Rooms hold up to 8 agents');
+  });
+
   it('shows the cap message on member_limit and refetches the room', async () => {
     const view = await setup();
     view.api.putRoomMember.mockRejectedValueOnce(conflict('member_limit'));

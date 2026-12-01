@@ -3,9 +3,10 @@ import type { Room, RoomMember, RoomWake } from '@magnet/api-contract';
 import { ApiError, type Api } from '../api';
 import type { RoomDetail } from '../roomsApi';
 import { formatHandle } from './handle';
+import { MAX_ROOM_MEMBERS } from './roomMembersModel';
 
 /** Message shown when the room is at its member cap. */
-export const MEMBER_LIMIT_NOTICE = 'Rooms hold up to 8 agents';
+export const MEMBER_LIMIT_NOTICE = 'Rooms hold up to ' + MAX_ROOM_MEMBERS + ' agents';
 /** Inline text under a row whose change could not be saved. */
 export const SAVE_FAILED_TEXT = "Couldn't save. Try again.";
 
