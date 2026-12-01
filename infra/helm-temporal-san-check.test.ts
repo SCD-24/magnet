@@ -195,6 +195,31 @@ describe.skipIf(!helmAvailable)(
       },
     );
 
+    it('keeps every check object name within 63 chars for the longest release name, and the Job mounts the Secret the ExternalSecret makes', () => {
+      const release = 'r' + 'x'.repeat(52);
+      expect(release).toHaveLength(53);
+      const res = spawnSync(
+        'helm',
+        ['template', release, chart, '--namespace', 'magnet', ...SELFHOST, ...HTTPS_ISSUER],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      );
+      expect(res.status, res.stderr).toBe(0);
+      const docs = parseAllDocuments(res.stdout)
+        .map((d) => d.toJS() as (Doc & { spec?: { target?: { name?: string } } }) | null)
+        .filter((d): d is NonNullable<typeof d> => d !== null)
+        .filter((d) => d.metadata?.annotations?.['helm.sh/hook-weight'] !== undefined)
+        .filter((d) => d.metadata?.name?.includes('temporal-san-check'));
+      expect(docs.map((d) => d.kind).sort()).toEqual(['ConfigMap', 'ExternalSecret', 'Job']);
+      for (const d of docs) expect(d.metadata?.name?.length).toBeLessThanOrEqual(63);
+      const target = docs.find((d) => d.kind === 'ExternalSecret')?.spec?.target?.name;
+      const job = docs.find((d) => d.kind === 'Job') as unknown as {
+        spec: { template: { spec: { volumes: { secret?: { secretName: string } }[] } } };
+      };
+      const mounted = job.spec.template.spec.volumes.map((v) => v.secret?.secretName);
+      expect(target?.length).toBeLessThanOrEqual(63);
+      expect(mounted).toContain(target);
+    });
+
     it('uses MAGNET_TEMPORAL_TRUST_DOMAIN of the frontend as the trust domain', () => {
       const docs = render(
         ...SELFHOST,

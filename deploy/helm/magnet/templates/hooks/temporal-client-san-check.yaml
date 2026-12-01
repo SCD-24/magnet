@@ -24,7 +24,8 @@ with temporalAuthz.checkClientSans=false. Hook order: -20 ExternalSecret and Con
 {{- end }}
 {{- if $clients }}
 {{- $name := include "magnet.releaseScopedName" (dict "root" $ "suffix" "temporal-san-check") }}
-{{- $secret := printf "%s-env" $name }}
+{{- /* Release-scoped on its own: "<name>-env" would pass 63 chars for a long release name (#1025). */}}
+{{- $secret := include "magnet.releaseScopedName" (dict "root" $ "suffix" "temporal-san-check-env") }}
 {{- $data := list }}
 {{- range $c := $clients }}
 {{- $data = append $data (dict "secretKey" (printf "%s.crt" $c) "path" (printf "magnet/%s/tls" $c) "key" "tls.crt") }}
