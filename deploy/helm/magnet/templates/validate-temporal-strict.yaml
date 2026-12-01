@@ -6,21 +6,45 @@ Strict mode refuses an unencrypted Temporal payload on decode, so:
  (b) with strict on for any service, an enabled policy-guard needs the key too: without it policy-guard sends its
      approval signal as json/plain, strict workers refuse it at decode, and approvals never resolve. Nothing alerts
      on that, so the render stops it.
-The flag value is trimmed like the service does (' true' turns strict on in the pod). A secretEnv key marked
+Strict comes from temporalPayload.strict (the three decoding services) or an explicit services.<name>.env entry, which wins
+(magnet.temporalStrictOn). The flag value is trimmed like the service does (' true' turns strict on in the pod). A secretEnv key marked
 optional: true does not count as present: a missing Vault entry leaves the variable unset (externalsecrets.yaml).
 */ -}}
 {{- $strictOn := dict }}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
 {{- $env := default dict $svc.env }}
-{{- if has (lower (trim (toString (default "" (get $env "TEMPORAL_PAYLOAD_STRICT"))))) (list "true" "1") }}
+{{- if eq (include "magnet.temporalStrictOn" (dict "root" $ "name" $name)) "true" }}
 {{- $_ := set $strictOn $name true }}
 {{- $keyRef := default dict (get (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") }}
 {{- $hasKey := or (and (hasKey (default dict $svc.secretEnv) "TEMPORAL_PAYLOAD_KEY") (not $keyRef.optional)) (ne (toString (default "" (get $env "TEMPORAL_PAYLOAD_KEY"))) "") }}
 {{- if not $hasKey }}
-{{- fail (printf "service %s sets TEMPORAL_PAYLOAD_STRICT to true but has no TEMPORAL_PAYLOAD_KEY: the pod would refuse to start (#946). Add services.%s.secretEnv.TEMPORAL_PAYLOAD_KEY (Vault path magnet/temporal/payload-codec, key key) or set TEMPORAL_PAYLOAD_STRICT to 'false'." $name $name) }}
+{{- fail (printf "service %s sets TEMPORAL_PAYLOAD_STRICT to true but has no TEMPORAL_PAYLOAD_KEY: the pod would refuse to start (#946). Add services.%s.secretEnv.TEMPORAL_PAYLOAD_KEY (Vault path magnet/temporal/payload-codec, key key) or set temporalPayload.strict (and services.%s.env.TEMPORAL_PAYLOAD_STRICT, if set) to false." $name $name $name) }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- /*
+ (c) temporalPayload.strict=true while every enabled decoding service has an env entry that turns strict off: nothing
+     would be strict. This is what `helm upgrade --reuse-values` leaves behind from a release installed before
+     #946 step 5, which carried services.<name>.env.TEMPORAL_PAYLOAD_STRICT: 'false' for all three. A partial
+     override (at least one enabled decoder follows the value or is strict) is a staged flip and stays allowed.
+*/ -}}
+{{- if (default dict .Values.temporalPayload).strict }}
+{{- $decoders := splitList " " (include "magnet.temporalDecoders" .) }}
+{{- $enabled := list }}
+{{- $pinnedOff := list }}
+{{- range $name := $decoders }}
+{{- $svc := default dict (get $.Values.services $name) }}
+{{- if $svc.enabled }}
+{{- $enabled = append $enabled $name }}
+{{- if and (include "magnet.temporalStrictPinned" (dict "root" $ "name" $name)) (not (include "magnet.temporalStrictOn" (dict "root" $ "name" $name))) }}
+{{- $pinnedOff = append $pinnedOff $name }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and $enabled (eq (len $enabled) (len $pinnedOff)) }}
+{{- fail (printf "temporalPayload.strict is true but every enabled decoding service (%s) has services.<name>.env.TEMPORAL_PAYLOAD_STRICT set to a value that turns strict off, so no service would be strict (#946). These entries are usually left over from an earlier release by `helm upgrade --reuse-values`. Remove them with --set services.<name>.env.TEMPORAL_PAYLOAD_STRICT=null for each of them, or upgrade with --reset-then-reuse-values (Helm 3.14+) instead of --reuse-values." (join ", " $pinnedOff)) }}
 {{- end }}
 {{- end }}
 {{- if $strictOn }}

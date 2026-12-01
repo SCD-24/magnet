@@ -204,6 +204,39 @@
         "serverName": { "type": "string" }
       }
     },
+    "temporalPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strict": { "type": "boolean" },
+        "alerts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "selector": {
+              "description": "Extra PromQL label matchers, without braces, for example namespace=\"magnet\".",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_=!~\",.:/ -]*$"
+            },
+            "plaintextWindow": { "type": "string", "pattern": "^[0-9]+[smhd]$" },
+            "refusalFor": { "type": "string", "pattern": "^[0-9]+[smhd]$" },
+            "metrics": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "plaintextDecoded": { "type": "string", "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]*$" },
+                "workflowTaskFailed": { "type": "string", "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]*$" }
+              }
+            }
+          }
+        }
+      }
+    },
     "temporalAuthz": {
       "type": "object",
       "additionalProperties": false,
@@ -296,6 +329,12 @@
     "envMap": {
       "type": "object",
       "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$" },
+      "properties": {
+        "TEMPORAL_PAYLOAD_STRICT": {
+          "type": ["string", "null"],
+          "description": "null means unset: it drops a leftover per-service entry (--set services.<name>.env.TEMPORAL_PAYLOAD_STRICT=null) so temporalPayload.strict applies again (#946)."
+        }
+      },
       "patternProperties": {
         "(PASSWORD|TOKEN|SECRET)$|_KEY$": { "type": "string", "pattern": "^(/.*)?$" }
       },

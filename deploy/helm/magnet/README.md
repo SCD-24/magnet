@@ -129,14 +129,34 @@ plaintext in Temporal's database, its backups or the Temporal UI.
   (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. An opt-in strict mode (`TEMPORAL_PAYLOAD_STRICT: 'true'`, #946) refuses plaintext on decode in the three TypeScript services; it is off by default because workflows started before the key existed still hold plaintext payloads, and policy-guard must hold the key too (a policy-guard without it sends a plain signal that strict mode rejects). Without strict mode the codec adds confidentiality, not sender authentication:
   a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
   is no associated data either: a ciphertext copied from one workflow decrypts in another.
-- **Strict mode: render checks and rollback (#946).** The render fails when `TEMPORAL_PAYLOAD_STRICT` is `'true'` on a
-  service without `TEMPORAL_PAYLOAD_KEY` (the pod would not start), and when it is `'true'` on any service while an
-  enabled policy-guard has no key (it would send its approval signal as plaintext, strict workers would refuse it, and
-  approvals would never resolve). Do not set it before the old plaintext history has drained: the counter
-  `temporal_payload_plaintext_decoded_total` must stay at zero for longer than the namespace retention, and no workflow
-  started before the release that encrypts everywhere may still be running. Rollback: set it back to `'false'` and
-  restart the three services; non-strict decode accepts both forms. Not verified on a live Temporal (whether a workflow
-  task that failed decode retries and recovers).
+- **Strict mode: one value, render checks and rollback (#946).** `temporalPayload.strict` (default `false`) is the one
+  switch for `TEMPORAL_PAYLOAD_STRICT` on agent-runtime, agent-worker and task-scheduler: the chart writes it into all
+  three. An explicit `services.<name>.env.TEMPORAL_PAYLOAD_STRICT` still wins for that one service (use it to stage a flip,
+  not to leave a partial state: a strict worker keeps failing the tasks that land on its queue). The render fails when
+  strict is on for a service without `TEMPORAL_PAYLOAD_KEY` (the pod would not start), and when it is on for any
+  service while an enabled policy-guard has no key (it would send its approval signal as plaintext, strict workers
+  would refuse it, and approvals would never resolve). Do not set it before the old plaintext history has drained: the
+  counter `temporal_payload_plaintext_decoded_total` must stay at zero for longer than the namespace retention, and no
+  workflow started before the release that encrypts everywhere may still be running. **Rollback:** `helm upgrade
+--reuse-values --set temporalPayload.strict=false` (or `helm rollback`), then restart the three services; non-strict
+  decode accepts both forms. If policy-guard's key is the cause, turn strict off first, then fix the key (the render
+  guard blocks a re-flip until the key is present). If an env override is set on a service, remove it or set it to
+  `'false'` too. **Upgrading with `--reuse-values`** keeps the per-service `TEMPORAL_PAYLOAD_STRICT: 'false'` entries that
+  charts before this change carried as defaults, and they win over `temporalPayload.strict`: the render fails when every
+  enabled decoder has one. Remove them with `--set services.<name>.env.TEMPORAL_PAYLOAD_STRICT=null` (Helm 3 deletes the key; Helm 4 keeps a literal `null`, which the chart treats as unset) or upgrade with
+  `--reset-then-reuse-values` (Helm 3.14+). Not verified on a live Temporal (whether a workflow task that failed decode retries and recovers).
+- **Alerts (#946, optional).** `temporalPayload.alerts.enabled=true` renders a `PrometheusRule` (needs the Prometheus Operator
+  CRD; add the label your Prometheus selects rules by under `alerts.labels`, and `alerts.selector` for matchers such as
+  `namespace="magnet"`). Which rule renders follows the effective strict setting: with a decoding service not strict,
+  `TemporalPayloadPlaintextDecoded` (warning) fires when `temporal_payload_plaintext_decoded_total` rose in
+  `plaintextWindow` (the drain gate: strict stays off while it fires); with a service strict, `TemporalPayloadRefused`
+  (critical) fires when workflow tasks fail for `refusalFor`, which is how a refused plaintext payload or unknown
+  key id shows (an approval that never resolves). **Neither series is exported by the services yet:** the plaintext
+  count is only a log line (`temporal.plaintext_payload_decoded`), and `temporal_workflow_task_execution_failed_total` is the
+  Temporal SDK worker metric, which the services do not expose either. The rules stay silent until a scrape target
+  provides them (rename them under `alerts.metrics.*`); a log-based alert on the two strings `payload is not encrypted
+(TEMPORAL_PAYLOAD_STRICT)` and `unknown encryption-key-id` is the alternative. The failed-task series cannot tell a refusal from another failure:
+  check the worker logs before rolling back. Rendered and unit-tested only, never loaded into a Prometheus.
 - Not encrypted: workflow ids (`task-<taskId>`), workflow and activity type names, task queues, and the
   free-text reasons Temporal stores outside payloads (terminate and cancel reasons, failure messages created by a
   client, which uses the default failure converter; only workers encode failures).

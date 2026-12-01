@@ -154,9 +154,14 @@ describe('TEMPORAL_PAYLOAD_STRICT in the chart (#946 step 4 guards)', () => {
     const values = parse(read('deploy/helm/magnet/values.yaml')) as {
       services: Record<string, { env?: Record<string, string> }>;
     };
+    // One chart value feeds the three services (#946 step 5): no per-service entry in the defaults.
     for (const name of SERVICES) {
-      expect(values.services[name]?.env?.['TEMPORAL_PAYLOAD_STRICT'], name).toBe('false');
+      expect(values.services[name]?.env?.['TEMPORAL_PAYLOAD_STRICT'], name).toBeUndefined();
     }
+    expect(
+      (parse(read('deploy/helm/magnet/values.yaml')) as { temporalPayload: { strict: boolean } })
+        .temporalPayload.strict,
+    ).toBe(false);
     expect(read('deploy/compose/services.generated.yml')).not.toMatch(
       /TEMPORAL_PAYLOAD_STRICT: '(true|1)'/,
     );

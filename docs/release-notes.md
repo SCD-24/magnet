@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Helm: one value for `TEMPORAL_PAYLOAD_STRICT`, and optional alerts (#946)
+
+**Who:** Helm installs that plan to turn strict payload mode on. **Nothing to do on upgrade; behaviour is unchanged (strict stays off).**
+
+- `temporalPayload.strict` (default `false`) now feeds `TEMPORAL_PAYLOAD_STRICT` on agent-runtime, agent-worker and task-scheduler, so the rollback is one value (`--set temporalPayload.strict=false`, then restart the three services) instead of three `env` entries. The three per-service defaults are gone from `values.yaml`; an overlay that sets `services.<name>.env.TEMPORAL_PAYLOAD_STRICT` still wins for that service. `helm upgrade --reuse-values` keeps the old per-service `'false'` entries from an earlier release, and they win: before setting `temporalPayload.strict=true`, remove them (`--set services.<name>.env.TEMPORAL_PAYLOAD_STRICT=null`; a `null` entry counts as unset on Helm 3 and 4) or use `--reset-then-reuse-values`; the render fails if all three decoders still carry one.
+- `temporalPayload.alerts.enabled=true` renders an optional `PrometheusRule` (Prometheus Operator CRD needed): a warning while plaintext is still accepted, a critical alert on failing workflow tasks once strict is on. **The services do not export the plaintext counter or the task-failure metric yet**, so the rules stay silent until a scrape target provides those series.
+- Render and unit-tested only; not run against a live Temporal, Prometheus or kind cluster.
+
 ## Per-routine grant stage runs in shadow in the shipped deploy files (#860 S1)
 
 **Who:** operators of policy-guard. **Behaviour change in logs only; decisions are unchanged. Deploy `policy-guard`. Rollback = set `ROUTINE_GRANT_MODE` to `off`.**

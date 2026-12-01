@@ -301,3 +301,26 @@ spire:
     spire:
       trustDomain: magnet.local
       clusterName: magnet
+
+# Temporal payload encryption (#946). strict is the one switch for TEMPORAL_PAYLOAD_STRICT on agent-runtime,
+# agent-worker and task-scheduler (the three services that decode Temporal payloads); the chart renders it into
+# each of their env. It is the rollback: `--set temporalPayload.strict=false` (or `helm rollback`) and restart
+# those services. services.<name>.env.TEMPORAL_PAYLOAD_STRICT still overrides it for one service (a partial
+# rollback leaves a strict worker failing the tasks that land on its queue: use it only to stage a flip).
+# Keep it false until the drain gate in the chart README is met. templates/validate-temporal-strict.yaml refuses
+# strict without TEMPORAL_PAYLOAD_KEY on the service or on an enabled policy-guard.
+# alerts: an optional PrometheusRule (needs the Prometheus Operator CRD, so it is off by default). The two rules follow
+# the effective strict setting: the plaintext rule renders while any decoding service is not strict, the refusal
+# rule while any is. The chart does not export either metric yet (see README), so the rules fire only once
+# something does. metrics.* name the series to query; selector adds label matchers (for example namespace="magnet").
+temporalPayload:
+  strict: false
+  alerts:
+    enabled: false
+    labels: {}
+    selector: ''
+    plaintextWindow: 10m
+    refusalFor: 5m
+    metrics:
+      plaintextDecoded: temporal_payload_plaintext_decoded_total
+      workflowTaskFailed: temporal_workflow_task_execution_failed_total

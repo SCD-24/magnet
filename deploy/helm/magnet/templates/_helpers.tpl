@@ -1,4 +1,39 @@
 {{/*
+Services that decode Temporal payloads and read TEMPORAL_PAYLOAD_STRICT (#946). policy-guard only encrypts.
+*/}}
+{{- define "magnet.temporalDecoders" -}}
+agent-runtime agent-worker task-scheduler
+{{- end -}}
+
+{{/*
+"true" when services.<name>.env has a TEMPORAL_PAYLOAD_STRICT entry that counts as an override, "" otherwise. A null entry is
+unset: `--set services.<name>.env.TEMPORAL_PAYLOAD_STRICT=null` is how an operator drops a leftover entry, and Helm 4 keeps
+the literal null in the values instead of deleting the key (Helm 3 deletes it).
+Context: dict "root" $ "name" <service>.
+*/}}
+{{- define "magnet.temporalStrictPinned" -}}
+{{- $svc := default dict (get .root.Values.services .name) -}}
+{{- $env := default dict $svc.env -}}
+{{- if and (hasKey $env "TEMPORAL_PAYLOAD_STRICT") (not (kindIs "invalid" (get $env "TEMPORAL_PAYLOAD_STRICT"))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Effective TEMPORAL_PAYLOAD_STRICT of one service: "true" or "" (off). services.<name>.env wins when it has the key
+(trimmed and lower-cased like the service does: 'true' and '1' are on, anything else is off); otherwise the three
+decoding services follow temporalPayload.strict. Other services only honour an explicit env entry.
+Context: dict "root" $ "name" <service>.
+*/}}
+{{- define "magnet.temporalStrictOn" -}}
+{{- $svc := default dict (get .root.Values.services .name) -}}
+{{- $env := default dict $svc.env -}}
+{{- if include "magnet.temporalStrictPinned" (dict "root" .root "name" .name) -}}
+{{- if has (lower (trim (toString (get $env "TEMPORAL_PAYLOAD_STRICT")))) (list "true" "1") -}}true{{- end -}}
+{{- else if has .name (splitList " " (include "magnet.temporalDecoders" .root)) -}}
+{{- if (default dict .root.Values.temporalPayload).strict -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Chart-level labels. Context: root ($).
 */}}
 {{- define "magnet.labels" -}}
@@ -208,7 +243,7 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
   value: {{ int $svc.ports.proxy | quote }}
 {{- end }}
 {{- range $key, $value := $env }}
-{{- if and (ne (toString $value) "") (not (and (eq $name "computer-runtime") (eq $key "VM_DRIVER"))) }}
+{{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") (not (and (eq $name "computer-runtime") (eq $key "VM_DRIVER"))) }}
 {{- $rendered := include "magnet.envValue" (dict "root" $root "key" $key "value" $value) }}
 {{- if and (has $key (list "OIDC_ISSUER" "OIDC_DISCOVERY_URL" "OIDC_JWKS_URL")) (eq (toString (default "" $env.NODE_ENV)) "production") (ne (toString (default "" $env.OIDC_ALLOW_INSECURE_HTTP)) "1") (not (hasPrefix "https://" (lower $rendered))) }}
 {{- fail (printf "%s of service %s renders as %q: with NODE_ENV=production OIDC discovery and keys must be fetched over https (#905). Set keycloak.externalUrl to an https URL, or enable the ingress with a host and ingress.tls.enabled=true. To accept plaintext deliberately set services.%s.env.OIDC_ALLOW_INSECURE_HTTP=\"1\"." $key $name $rendered $name) }}
@@ -225,6 +260,11 @@ OIDC_JWKS_URL that is not https:// (#905), unless its env sets OIDC_ALLOW_INSECU
 {{- end }}
 {{- if or (hasKey $env "MAGNET_INSECURE_DEV_AUTH") (hasKey (default dict $svc.secretEnv) "MAGNET_INSECURE_DEV_AUTH") }}
 {{- fail (printf "MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service %s): inter-service caller auth is mTLS" $name) }}
+{{- end }}
+{{- /* #946: one chart value (temporalPayload.strict) feeds the three decoding services; an env entry of the service overrides it. */ -}}
+{{- if and (has $name (splitList " " (include "magnet.temporalDecoders" $root))) (not (include "magnet.temporalStrictPinned" (dict "root" $root "name" $name))) }}
+- name: TEMPORAL_PAYLOAD_STRICT
+  value: {{ ternary "true" "false" (eq (include "magnet.temporalStrictOn" (dict "root" $root "name" $name)) "true") | quote }}
 {{- end }}
 {{- /* The driver is always written, from computer.vmDriver, so it can be read off the manifest (#860); an env VM_DRIVER is only checked against it (validate-computer-driver.yaml). */ -}}
 {{- if eq $name "computer-runtime" }}

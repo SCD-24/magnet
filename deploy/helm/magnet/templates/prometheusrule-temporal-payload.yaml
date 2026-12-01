@@ -1,0 +1,76 @@
+{{- /*
+Optional PrometheusRule for the Temporal payload strict rollout (#946 step 5). Off unless temporalPayload.alerts.enabled
+(it needs the Prometheus Operator CRD). Two rules, each rendered only while it can matter, from the same effective
+strict setting the services get (magnet.temporalStrictOn):
+ - TemporalPayloadPlaintextDecoded: a decoding service that is not strict accepted a plaintext payload. This is the drain
+   gate: strict may only be turned on once it has stayed silent for longer than the namespace retention.
+ - TemporalPayloadRefused: workflow tasks fail on a strict service. Strict refuses plaintext and unknown key ids by
+   throwing in the codec, which fails the task; an approval that never resolves looks like this. It pages, and the
+   runbook is the rollback (temporalPayload.strict=false). The series is the SDK's generic workflow-task-failure
+   counter: it cannot tell a refusal from another failure, so read the pod logs for "payload is not encrypted
+   (TEMPORAL_PAYLOAD_STRICT)" or "unknown encryption-key-id" before rolling back.
+Neither metric is exported by the services yet (the plaintext count is only logged as temporal.plaintext_payload_decoded):
+the rules stay silent until a scrape target provides them. The names are values (temporalPayload.alerts.metrics.*).
+*/ -}}
+{{- $tp := default dict .Values.temporalPayload }}
+{{- $al := default dict $tp.alerts }}
+{{- if $al.enabled }}
+{{- $m := default dict $al.metrics }}
+{{- $decoders := splitList " " (include "magnet.temporalDecoders" .) }}
+{{- $strict := list }}
+{{- $lax := list }}
+{{- range $name := $decoders }}
+{{- $svc := default dict (get $.Values.services $name) }}
+{{- if $svc.enabled }}
+{{- if eq (include "magnet.temporalStrictOn" (dict "root" $ "name" $name)) "true" }}
+{{- $strict = append $strict $name }}
+{{- else }}
+{{- $lax = append $lax $name }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $sel := trim (toString (default "" $al.selector)) }}
+{{- if or $strict $lax }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" . "suffix" "temporal-payload") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+    {{- with $al.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: magnet-temporal-payload
+      rules:
+        {{- if $lax }}
+        - alert: TemporalPayloadPlaintextDecoded
+          expr: {{ printf "sum by (service) (increase(%s{%s}[%s])) > 0" (default "temporal_payload_plaintext_decoded_total" $m.plaintextDecoded) $sel (default "10m" $al.plaintextWindow) | quote }}
+          labels:
+            severity: warning
+          annotations:
+            summary: A Temporal payload was accepted as plaintext ({{ join ", " $lax }} run with strict off)
+            description: >-
+              {{ "{{ $labels.service }}" }} decoded {{ "{{ $value }}" }} unencrypted Temporal payload(s) in the last {{ default "10m" $al.plaintextWindow }}.
+              Do not turn temporalPayload.strict on: the drain gate needs this silent for longer than the namespace
+              retention and the longest-running workflow (deploy/helm/magnet/README.md, Temporal payload encryption).
+        {{- end }}
+        {{- if $strict }}
+        - alert: TemporalPayloadRefused
+          expr: {{ printf "sum by (task_queue) (rate(%s{%s}[5m])) > 0" (default "temporal_workflow_task_execution_failed_total" $m.workflowTaskFailed) $sel | quote }}
+          for: {{ default "5m" $al.refusalFor }}
+          labels:
+            severity: critical
+          annotations:
+            summary: Temporal workflow tasks are failing with strict payload mode on ({{ join ", " $strict }})
+            description: >-
+              Workflow tasks on {{ "{{ $labels.task_queue }}" }} keep failing. With temporalPayload.strict on, a plaintext
+              payload or an unknown encryption-key-id makes a task fail, and a task waiting for an approval never
+              resumes. Check the worker logs for "payload is not encrypted (TEMPORAL_PAYLOAD_STRICT)" or
+              "unknown encryption-key-id". Rollback: set temporalPayload.strict=false (then fix policy-guard's
+              TEMPORAL_PAYLOAD_KEY if it was the cause) and restart agent-runtime, agent-worker and task-scheduler.
+        {{- end }}
+{{- end }}
+{{- end }}
