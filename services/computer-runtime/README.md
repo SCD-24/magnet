@@ -600,6 +600,8 @@ answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and aut
 `MoveSharedFile` and `DeleteSharedFile` still change the rows. The
 `IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PROGRAM_KEEP_AWAKE_MIN_MINUTES` and `PROGRAM_KEEP_AWAKE_MAX_MINUTES` must be whole numbers from 1 to 10080, `PROGRAM_KEEP_AWAKE_GRACE_SECS` a whole number greater than zero, `PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX` a whole number from 0 to 10, `PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES` a whole number from 1 to 100800, `RUN_JOB_MAX_MINUTES` a whole number from 1 to 120, and a minimum above the maximum also refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.
 
+Each keep-awake renewal made without the agent (`PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX` above 0) appends one `computer.keep_awake_auto_renewed` event (trust `system`; payload `vm_id`, `agent_id`, `name`, `task_id`, `previous_check_at`, `check_at`, `renewals`; never log content) in the transaction of the guarded update, so two scans racing on one renewal append one.
+
 `VM_DRIVER` accepts `fake`, `firecracker` or empty (`fake`); any other value refuses to start. The
 `FIRECRACKER_*` variables are read only when `VM_DRIVER=firecracker`; `*` marks the ones that are
 then required, as are `VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY` and, as an absolute path, `COMPUTER_TLS_BUNDLE`

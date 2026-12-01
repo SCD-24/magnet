@@ -75,6 +75,11 @@ fn row_of(rows: &MemKeepAwake) -> KeepAwakeRow {
     all[0].clone()
 }
 
+/// How many renewal events were appended.
+fn renewal_events(rows: &MemKeepAwake) -> i64 {
+    i64::try_from(rows.renewals().len()).unwrap()
+}
+
 fn marks_asked(e: &Env<Fixture>) -> usize {
     let calls = e.desktops.calls();
     calls.iter().filter(|c| c.op == "program_log_marks").count()
@@ -108,6 +113,10 @@ async fn a_due_check_whose_log_grew_is_renewed_by_the_stored_minutes_and_asks_no
     );
     assert_eq!(row.log_mark, Some(mark(2)), "the new baseline");
     assert_eq!(rows.events(), [], "no check-in event, so no task");
+    let renewals: Vec<_> = (rows.renewals().into_iter())
+        .map(|(before, to)| (before.check_at, to))
+        .collect();
+    assert_eq!(renewals, [(check_at, renewed)], "one audit event");
     assert_eq!(e.f.store.rows()[0].state, VmState::Running, "still held");
 }
 
@@ -136,6 +145,7 @@ async fn the_cap_forces_a_real_check_even_though_the_log_keeps_growing() {
         due += MINUTES * SECS_PER_MINUTE;
         let row = row_of(&rows);
         assert_eq!((row.check_at, row.auto_renewals), (due, n), "renewal {n}");
+        assert_eq!(renewal_events(&rows), n, "one event per renewal");
     }
     assert_eq!(rows.events(), []);
     advance_to(&e, due);
@@ -147,6 +157,7 @@ async fn the_cap_forces_a_real_check_even_though_the_log_keeps_growing() {
         (due, due, CAP)
     );
     assert_eq!(rows.events().len(), 1, "the 4th due check asks the agent");
+    assert_eq!(renewal_events(&rows), CAP, "the ask is not a renewal");
 }
 
 #[tokio::test]

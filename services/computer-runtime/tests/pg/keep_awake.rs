@@ -2,7 +2,10 @@
 //! isolation, the check-due event and its insert rule, and the cascade on VM delete.
 
 use computer_runtime::clock::Clock;
-use computer_runtime::keep_awake::{KeepAwakeStore, CHECK_DUE_EVENT};
+use computer_runtime::desktop::ProgramLogMark;
+use computer_runtime::keep_awake::{
+    KeepAwakeRow, KeepAwakeStore, AUTO_RENEWED_EVENT, CHECK_DUE_EVENT,
+};
 use computer_runtime::machine::DeleteReason;
 use computer_runtime::store::{VmRow, VmStore};
 use serde_json::json;
@@ -95,6 +98,44 @@ async fn a_due_check_appends_one_system_event_with_the_contract_payload() {
 }
 
 #[tokio::test]
+async fn a_renewal_appends_one_system_event_even_when_two_scans_race() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent, vm) = running(&e).await;
+    let task = ulid();
+    let web = KeepAwakeRow {
+        minutes: Some(30),
+        ..row(&vm, &agent, "web", &task)
+    };
+    e.store.put_keep_awake(&web).await.unwrap();
+    let mark = ProgramLogMark {
+        size: 9,
+        mtime_ns: 77,
+    };
+    let (a, b) = tokio::join!(
+        e.store.auto_renew(&web, CHECK_AT + 1_800, mark),
+        e.store.auto_renew(&web, CHECK_AT + 1_800, mark)
+    );
+    let renewed = [a.unwrap(), b.unwrap()];
+    assert_eq!(renewed.iter().filter(|r| **r).count(), 1, "{renewed:?}");
+
+    let rows: Vec<(serde_json::Value, String)> = read_events(
+        &e.admin,
+        &user,
+        "SELECT payload, user_id::text FROM event_log.event WHERE type = $1 \
+         AND source = 'computer-runtime' AND trust = 'system' AND agent_id IS NULL \
+         AND task_id IS NULL",
+        AUTO_RENEWED_EVENT,
+    )
+    .await;
+    let expected = json!({
+        "vm_id": vm.id, "agent_id": agent, "name": "web", "task_id": task,
+        "previous_check_at": CHECK_AT, "check_at": CHECK_AT + 1_800, "renewals": 1,
+    });
+    assert_eq!(rows, [(expected, user)]);
+}
+
+#[tokio::test]
 async fn another_tenant_can_neither_read_nor_write_the_rows() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
@@ -148,11 +189,15 @@ async fn computer_service_may_append_the_check_due_type_only_as_a_system_event()
             .await
         }
     };
-    let ok = insert(CHECK_DUE_EVENT, "computer-runtime", "system").await;
-    assert_eq!(ok, Ok(1));
+    for kind in [CHECK_DUE_EVENT, AUTO_RENEWED_EVENT] {
+        let ok = insert(kind, "computer-runtime", "system").await;
+        assert_eq!(ok, Ok(1), "{kind}");
+    }
     for (kind, source, trust) in [
         (CHECK_DUE_EVENT, "computer-runtime", "untrusted"),
         (CHECK_DUE_EVENT, "agent:a1", "system"),
+        (AUTO_RENEWED_EVENT, "computer-runtime", "untrusted"),
+        (AUTO_RENEWED_EVENT, "agent:a1", "system"),
         ("computer.keep_awake_unlisted", "computer-runtime", "system"),
     ] {
         let denied = insert(kind, source, trust).await;

@@ -15,6 +15,10 @@ use crate::store::{StoreError, VmRow, VmStore};
 /// Type of the event appended when a keep-awake check is due; read by agent-runtime.
 pub const CHECK_DUE_EVENT: &str = "computer.keep_awake_check_due";
 
+/// Type of the event appended with each keep-awake renewal made without the agent (the program's
+/// log changed); an audit record, read by no service.
+pub const AUTO_RENEWED_EVENT: &str = "computer.keep_awake_auto_renewed";
+
 /// One keep-awake program of one agent on one VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeepAwakeRow {
@@ -81,7 +85,8 @@ pub trait KeepAwakeStore: Send + Sync {
     ) -> Result<bool, StoreError>;
     /// In one guarded update: while `row` is still unasked, still due at `row.check_at` and has
     /// still made `row.auto_renewals` renewals, moves its check to `check_at`, counts one more
-    /// renewal and stores `mark`. Appends no event. Answers whether it renewed.
+    /// renewal and stores `mark`, and in the same transaction appends [`AUTO_RENEWED_EVENT`]. Two
+    /// scans racing on one renewal append one event. Answers whether it renewed.
     async fn auto_renew(
         &self,
         row: &KeepAwakeRow,
@@ -96,6 +101,7 @@ type Key = (String, String, String);
 struct MemState {
     rows: BTreeMap<Key, KeepAwakeRow>,
     events: Vec<KeepAwakeRow>,
+    renewed: Vec<(KeepAwakeRow, i64)>,
     writes_fail: bool,
     rows_fail: bool,
     events_fail: bool,
@@ -165,6 +171,13 @@ impl MemKeepAwake {
     #[must_use]
     pub fn events(&self) -> Vec<KeepAwakeRow> {
         self.state.lock().map_or_default(|s| s.events.clone())
+    }
+
+    /// The renewals an [`AUTO_RENEWED_EVENT`] was appended for, in order: the row as it was before
+    /// the renewal and the check time it moved to.
+    #[must_use]
+    pub fn renewals(&self) -> Vec<(KeepAwakeRow, i64)> {
+        self.state.lock().map_or_default(|s| s.renewed.clone())
     }
 
     /// Runs `change` on the rows unless writes fail.
@@ -305,9 +318,11 @@ impl KeepAwakeStore for MemKeepAwake {
         {
             return Ok(false);
         }
+        let before = stored.clone();
         stored.check_at = check_at;
         stored.auto_renewals += 1;
         stored.log_mark = Some(mark);
+        s.renewed.push((before, check_at));
         Ok(true)
     }
 }

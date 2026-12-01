@@ -6,7 +6,7 @@ use serde_json::json;
 use sqlx::Row;
 
 use crate::desktop::ProgramLogMark;
-use crate::keep_awake::{KeepAwakeRow, KeepAwakeStore, CHECK_DUE_EVENT};
+use crate::keep_awake::{KeepAwakeRow, KeepAwakeStore, AUTO_RENEWED_EVENT, CHECK_DUE_EVENT};
 use crate::store::{StoreError, VmRow};
 
 use super::{backend, PgStore, EVENT_SOURCE};
@@ -94,6 +94,38 @@ impl PgStore {
         )
         .bind(ulid::Ulid::generate().to_string())
         .bind(CHECK_DUE_EVENT)
+        .bind(payload)
+        .bind(&row.user_id)
+        .bind(EVENT_SOURCE)
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+    }
+
+    /// Appends the auto-renewed event of `row`, renewed to `check_at`, inside `tx`: the row's
+    /// own ids and name, the check time it had and has now, and the renewals made including this
+    /// one. Only metadata; never the log's content.
+    async fn append_auto_renewed(
+        tx: &mut super::Tx,
+        row: &KeepAwakeRow,
+        check_at: i64,
+    ) -> Result<(), sqlx::Error> {
+        let payload = json!({
+            "vm_id": row.vm_id,
+            "agent_id": row.agent_id,
+            "name": row.name,
+            "task_id": row.task_id,
+            "previous_check_at": row.check_at,
+            "check_at": check_at,
+            "renewals": row.auto_renewals + 1,
+        });
+        sqlx::query(
+            "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
+             user_id, source, trust) VALUES ($1::text, NULL, NULL, $2, $3, now(), $4::text, $5, \
+             'system')",
+        )
+        .bind(ulid::Ulid::generate().to_string())
+        .bind(AUTO_RENEWED_EVENT)
         .bind(payload)
         .bind(&row.user_id)
         .bind(EVENT_SOURCE)
@@ -266,7 +298,19 @@ impl KeepAwakeStore for PgStore {
             &renewals,
         ];
         let binds = binds.map(String::as_str);
-        let done = self.keep_awake_write(&row.user_id, sql, &binds).await?;
-        Ok(done == 1)
+        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
+        let mut query = sqlx::query(sql);
+        for bind in binds {
+            query = query.bind(bind);
+        }
+        let done = query.execute(&mut *tx).await.map_err(|e| backend(&e))?;
+        if done.rows_affected() != 1 {
+            return Ok(false);
+        }
+        Self::append_auto_renewed(&mut tx, row, check_at)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(true)
     }
 }

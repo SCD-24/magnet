@@ -172,7 +172,7 @@ schemas:
         tables:
           event: [INSERT]
       computer_service:
-        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154, computer.programs_restored in 0160) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154, 0160).'
+        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154, computer.programs_restored in 0160, computer.keep_awake_auto_renewed in 0298) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154, 0160, 0298).'
         tables:
           event: [INSERT]
       event_ingestion_writer:
