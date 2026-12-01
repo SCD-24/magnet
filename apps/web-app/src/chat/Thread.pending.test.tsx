@@ -202,10 +202,10 @@ describe('Thread pending states', () => {
 
   it('shows the context card with no Retry and no link: a resend would fail the same way', () => {
     renderThread({ turns: [USER, failure('context_too_long')] });
-    expect(screen.getByRole('group')).toHaveAccessibleName(
-      'This conversation is too long for the model.',
+    expect(screen.getByRole('group')).toHaveAccessibleName('This chat is too long for the model.');
+    expect(document.querySelector('.failure-body')).toHaveTextContent(
+      'Start a new chat to continue. Sending the same message again would fail the same way.',
     );
-    expect(document.querySelector('.failure-body')).toHaveTextContent('Start a new chat');
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
   });
@@ -280,6 +280,14 @@ describe('Thread pending states', () => {
     expect(
       screen.getByText('Still failing. Try again later or check service status.'),
     ).toBeInTheDocument();
+  });
+
+  it('never adds the still-failing line to a card that has no Retry', () => {
+    renderThread({ turns: [USER, failure('context_too_long', 3)] });
+    expect(
+      screen.queryByText('Still failing. Try again later or check service status.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('disables Retry while a send is in flight', () => {

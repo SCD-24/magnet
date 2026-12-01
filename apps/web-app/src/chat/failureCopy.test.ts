@@ -71,7 +71,7 @@ describe('failureCopy', () => {
     output_limit: '@atlas ran out of room before replying.',
     no_active_version: '@atlas has no active version, so it did not get your message.',
     budget: 'This agent reached its spending limit.',
-    context_too_long: 'This conversation is too long for the model.',
+    context_too_long: 'This chat is too long for the model.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {

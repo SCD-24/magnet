@@ -240,7 +240,7 @@ export function FailureCard(props: FailureCardProps) {
             {copy.message}
           </p>
           {copy.hint && <p className="failure-body">{copy.hint}</p>}
-          {retryCount >= STILL_FAILING_AFTER && (
+          {copy.action === 'retry' && retryCount >= STILL_FAILING_AFTER && (
             <p className="failure-body">{STILL_FAILING_TEXT}</p>
           )}
           <CardActions {...props} action={copy.action} panelId={`${titleId}-details`} />
