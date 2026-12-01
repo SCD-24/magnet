@@ -33,7 +33,7 @@ pub struct KeepAwakeRow {
     /// When the agent was asked, in epoch seconds; 0 while it was not.
     pub notified_at: i64,
     /// The minutes the agent last chose with `start_program` or `keep_program_awake`: how far an
-    /// automatic renewal moves the check. `None` (a row from before migration 0295, or a job)
+    /// automatic renewal moves the check. `None` (a row from before migration 0296, or a job)
     /// means the row is never renewed without the agent.
     pub minutes: Option<i64>,
     /// The size and modification time of the program's log when the sweep last looked, the agent's
