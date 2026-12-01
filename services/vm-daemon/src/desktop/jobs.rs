@@ -57,6 +57,10 @@ pub struct RunJob {
     pub cwd_rel: Option<String>,
     /// Whether the job may reach the package registries.
     pub registries: bool,
+    /// Whether no user attends the task. Set from the Guard's token, never from the arguments;
+    /// the unit does not depend on it yet (a job always has the fence), the companion-user
+    /// change (#860) will.
+    pub unattended: bool,
 }
 
 /// Whether `command` has 1 to [`PROGRAM_COMMAND_MAX_CHARS`] characters and no NUL.
@@ -128,6 +132,7 @@ pub(super) fn parse(args: &[String]) -> Result<RunJob, DesktopError> {
         minutes,
         cwd_rel: (!cwd.is_empty()).then(|| cwd.clone()),
         registries,
+        unattended: false,
     })
 }
 

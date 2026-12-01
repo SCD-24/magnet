@@ -40,6 +40,8 @@ pub(crate) fn status_of(e: &DesktopError) -> Status {
         Status::failed_precondition("install_already_running")
     } else if matches!(e, DesktopError::UnattendedRefused) {
         Status::failed_precondition("unattended_refused")
+    } else if matches!(e, DesktopError::UnattendedNeedsVsock) {
+        Status::failed_precondition("unattended_needs_vsock")
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")
@@ -100,5 +102,12 @@ mod unattended_status_tests {
         let status = status_of(&DesktopError::UnattendedRefused);
         assert_eq!(status.code(), tonic::Code::FailedPrecondition);
         assert_eq!(status.message(), "unattended_refused");
+    }
+
+    #[test]
+    fn an_unattended_tcp_refusal_is_failed_precondition_with_its_reason() {
+        let status = status_of(&DesktopError::UnattendedNeedsVsock);
+        assert_eq!(status.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(status.message(), "unattended_needs_vsock");
     }
 }

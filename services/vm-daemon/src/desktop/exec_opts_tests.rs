@@ -1,5 +1,6 @@
 //! Tests of the `exec` options: their validation, the unit of each mode, and the call flow.
 
+use super::super::programs_tests::vsock_running;
 use super::super::programs_unit::{pid_namespace_prefix, WRAPPER_CAPABILITIES};
 use super::super::session::{DesktopConfig, DesktopManager};
 use super::super::session_tests::{healthy_host, running, strings, AGENT, USER};
@@ -373,7 +374,8 @@ fn an_attended_exec_unit_is_unchanged_by_the_fence() {
 #[tokio::test]
 async fn only_an_unattended_token_fences_the_exec_and_the_arguments_cannot_ask_for_it() {
     let host = healthy_host();
-    let (m, before) = running(&host).await;
+    // Unattended work runs on vsock only (#860), so the manager is the vsock one.
+    let (m, before) = vsock_running(&host).await;
     host.reply_limited("systemd-run --unit=magnet-exec-", LimitedReply::default());
     host.reply_limited("systemd-run --unit=magnet-exec-", LimitedReply::default());
     let args = strings(&["true", "30"]);

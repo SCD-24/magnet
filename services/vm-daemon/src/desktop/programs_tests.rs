@@ -134,7 +134,8 @@ fn the_unit_has_the_limits_and_none_of_the_desktop_access() {
         format!("InaccessiblePaths={run_dir}"),
         format!("ReadWritePaths={home}"),
         "RestrictAddressFamilies=AF_INET AF_INET6".into(),
-        "SystemCallFilter=~@debug".into(),
+        "SystemCallFilter=~@debug process_vm_readv process_vm_writev".into(),
+        "SystemCallErrorNumber=EPERM".into(),
         "Environment=NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost".into(),
     ] {
         assert!(args.contains(&arg), "missing {arg}\n{args:?}");

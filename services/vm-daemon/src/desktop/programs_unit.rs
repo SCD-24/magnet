@@ -317,7 +317,8 @@ impl DesktopManager {
         props.push(format!("ReadWritePaths={writable}"));
         props.extend(self.display_access(user, screen));
         props.extend([
-            "SystemCallFilter=~@debug".into(),
+            FENCED_SYSCALL_FILTER.into(),
+            FENCED_SYSCALL_ERRNO.into(),
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);

@@ -13,6 +13,7 @@ use super::wait::{self, WaitFor};
 use crate::displays::{UNIT_PREFIX, UNIT_SUFFIX, USER_PREFIX};
 use crate::error::DesktopError;
 use crate::install;
+use crate::transport::Transport;
 use token_verify::input::{is_control_free, is_home_file, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
 
 /// Media type of `exec`, observation and `ui_tree` results (a `ui_tree` result is plain text).
@@ -257,7 +258,6 @@ impl DesktopManager {
         let mut action = action_of(kind, args)?;
         if unattended {
             match &mut action {
-                Action::Exec { req, .. } => req.unattended = true,
                 // The Guard never lets an unattended task use these, and no grant can cover
                 // them: a Guard regression must not hand a routine root (#860).
                 Action::ExecRoot { .. } | Action::Install(_) => {
@@ -267,6 +267,20 @@ impl DesktopManager {
                     );
                     return Err(DesktopError::UnattendedRefused);
                 }
+                // Unattended work runs on vsock only, however the platform was deployed (a
+                // Helm guard cannot cover Compose or a hand-written manifest): over tcp it has
+                // no egress relay and keeps `AF_UNIX` (#860).
+                Action::Exec { .. } | Action::StartProgram(_)
+                    if self.cfg.transport != Transport::Vsock =>
+                {
+                    tracing::warn!(
+                        kind,
+                        "unattended_needs_vsock: unattended input refused on the tcp transport"
+                    );
+                    return Err(DesktopError::UnattendedNeedsVsock);
+                }
+                Action::Exec { req, .. } => req.unattended = true,
+                Action::RunJob(job) => job.unattended = true,
                 _ => {}
             }
         }

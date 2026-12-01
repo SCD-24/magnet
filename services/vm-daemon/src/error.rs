@@ -29,6 +29,10 @@ pub enum DesktopError {
     /// The Guard's token says no user attends the task, and the input is one that never runs
     /// unattended (`exec_root`, `install`): refused here as well as by the Guard (#860).
     UnattendedRefused,
+    /// The Guard's token says no user attends the task, and the daemon runs on the tcp transport:
+    /// an unattended `exec` or `start_program` there has no egress identity and a weaker fence
+    /// (`AF_UNIX` stays), so unattended work runs on vsock only (#860).
+    UnattendedNeedsVsock,
 }
 
 impl fmt::Display for DesktopError {
@@ -42,6 +46,7 @@ impl fmt::Display for DesktopError {
             Self::DisplayMismatch => f.write_str("display_mismatch"),
             Self::InstallRunning => f.write_str("install_already_running"),
             Self::UnattendedRefused => f.write_str("unattended_refused"),
+            Self::UnattendedNeedsVsock => f.write_str("unattended_needs_vsock"),
         }
     }
 }

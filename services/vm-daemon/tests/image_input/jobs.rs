@@ -25,6 +25,7 @@ fn job(name: &str, command: &str, cwd_rel: Option<&str>) -> RunJob {
         minutes: 1,
         cwd_rel: cwd_rel.map(String::from),
         registries: false,
+        unattended: false,
     }
 }
 

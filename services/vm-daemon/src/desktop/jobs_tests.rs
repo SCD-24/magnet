@@ -23,6 +23,7 @@ fn job(cwd_rel: Option<&str>, registries: bool) -> RunJob {
         minutes: 30,
         cwd_rel: cwd_rel.map(String::from),
         registries,
+        unattended: false,
     }
 }
 
@@ -45,6 +46,7 @@ fn parse_accepts_the_five_arguments_with_and_without_a_folder_and_the_registries
         minutes: 30,
         cwd_rel: None,
         registries: false,
+        unattended: false,
     };
     assert_eq!(plain, expected);
 
