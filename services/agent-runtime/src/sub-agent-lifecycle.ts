@@ -8,6 +8,7 @@ import type {
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { clipped } from './agent-reply-return.js';
+import { progressOf } from './delegation-progress.js';
 import { replySchema } from './room-reply-subscriber.js';
 import { workspaceNote } from './sub-agent-workspace.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
@@ -214,7 +215,8 @@ export function collectSubAgentResult(
     const ws = await finishOne(deps, input);
     const note = ws === undefined ? '' : ` ${workspaceNote(ws)}`;
     if (outcome === 'timed_out') {
-      return { content: `${TIMED_OUT_TEXT(input.name)}${note}`, isError: true };
+      const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
+      return { content: `${TIMED_OUT_TEXT(input.name)}${progress}${note}`, isError: true };
     }
     if (reply === undefined) return { content: `${FAILED_TEXT(input.name)}${note}`, isError: true };
     const text = `${clipped(reply.text)}${note === '' ? '' : `\n\n${note.trim()}`}`;

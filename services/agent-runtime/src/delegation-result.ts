@@ -7,14 +7,13 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
+import { progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
 import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { clipped } from './agent-reply-return.js';
 import type { DelegationAgents } from './delegation.js';
 import { replySchema } from './room-reply-subscriber.js';
-
-const MAX_NAME_LENGTH = 64;
 
 /** Dependencies of the collectDelegationResult activity. */
 export interface DelegationResultDeps {
@@ -44,16 +43,6 @@ interface Delegation {
 const SELECT_REPLY = `SELECT payload FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'
     AND payload->>'via' IS NULL
-  ORDER BY id DESC LIMIT 1`;
-
-// What a child that was cancelled at the wait limit had done: its tool.outcome rows carry only the
-// tool, the action and a status (never an input or a result), so nothing a page or a file said
-// can ride along. The last row and the counts come from one scan of the child's own rows.
-const SELECT_PROGRESS = `SELECT payload->>'toolRef' AS tool_ref, payload->>'action' AS action,
-    payload->>'status' AS status, count(*) OVER () AS total,
-    count(*) FILTER (WHERE payload->>'status' = 'ok') OVER () AS ok
-  FROM event_log.event
-  WHERE task_id = $1 AND type = '${EVENT_TYPES.toolOutcome}'
   ORDER BY id DESC LIMIT 1`;
 
 const SELECT_DELEGATION = `SELECT m.correlation_id, m.hop, e.payload->>'senderThreadId' AS sender_thread_id
@@ -90,41 +79,6 @@ function failure(
       ? `@${handle} could not complete the task (failed)`
       : `@${handle} did not finish within ${String(DELEGATION_WAIT_MINUTES)} minutes; the task was cancelled${progress}`;
   return { content, isError: true };
-}
-
-interface ProgressRow {
-  tool_ref: string | null;
-  action: string | null;
-  status: string | null;
-  total: string | number;
-  ok: string | number;
-}
-
-/** A tool name kept to the characters a tool ref and action use, so it cannot carry a sentence. */
-function plainName(value: string | null): string {
-  const name = (value ?? '').replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, MAX_NAME_LENGTH);
-  return name === '' ? 'unknown' : name;
-}
-
-/**
- * One sentence on how far a cancelled child got, from its tool.outcome rows: how many tool calls
- * finished, how many of those succeeded and which was the last. Empty when it finished none or
- * the rows cannot be read: the fixed text alone is then the answer, as before.
- */
-async function progressOf(pool: pg.Pool, input: CollectDelegationResultInput): Promise<string> {
-  try {
-    const row = await withUserContext(pool, input.userId, async (c) => {
-      const res = await c.query<ProgressRow>(SELECT_PROGRESS, [input.childTaskId]);
-      return res.rows[0];
-    });
-    if (row === undefined) return '';
-    const [total, ok] = [Number(row.total), Number(row.ok)];
-    if (!Number.isSafeInteger(total) || !Number.isSafeInteger(ok)) return '';
-    const last = `${plainName(row.tool_ref)} ${plainName(row.action)} (${plainName(row.status)})`;
-    return `. Before it was cancelled it finished ${String(total)} tool calls (${String(ok)} ok); the last was ${last}. Its own words and results are not returned.`;
-  } catch {
-    return '';
-  }
 }
 
 /** The child's final reply; undefined when it has none or it names another task or agent. */
@@ -214,7 +168,8 @@ export function collectDelegationResult(
   return async (input) => {
     const handle = await handleOf(deps, input);
     if (input.outcome === 'timed_out') {
-      return failure(handle, input.outcome, await progressOf(deps.pool, input));
+      const progress = await progressOf(deps.pool, input.userId, input.childTaskId);
+      return failure(handle, input.outcome, progress);
     }
     if (input.outcome !== 'completed') return failure(handle, input.outcome);
     const reply = await loadReply(deps.pool, input);

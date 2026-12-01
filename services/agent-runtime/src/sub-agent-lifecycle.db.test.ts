@@ -247,6 +247,61 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
   );
 
   it(
+    'a timed-out sub-agent reports its own tool calls under row-level security, and no other task',
+    async () => {
+      const root = await newTask('running');
+      const of = () =>
+        spawn({
+          taskStatus: 'running',
+          subStatus: 'running',
+          parentTaskId: root,
+          rootTaskId: root,
+        });
+      const [busy, idle, foreign] = [await of(), await of(), await of()];
+      const outcome = (owner: string, taskId: string, status: string, action: string) =>
+        withUserContext(admin, owner, (c) =>
+          c.query(
+            `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+             VALUES ($1, $2, $3, 'tool.outcome', $4, now(), $5, 'agent-worker', 'system')`,
+            [
+              ...[ulid(), agentId, taskId, JSON.stringify({ toolRef: 'files', action, status })],
+              owner,
+            ],
+          ),
+        );
+      await outcome(userId, busy.childTaskId, 'ok', 'read');
+      await outcome(userId, busy.childTaskId, 'error', 'write');
+      await outcome(userId, busy.childTaskId, 'ok', 'edit');
+      await outcome(userId, idle.childTaskId, 'ok', 'delete');
+      // A row of another tenant under the same task id is invisible to this user.
+      const otherUser = ulid();
+      await withUserContext(admin, otherUser, (c) =>
+        c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          otherUser,
+          `subagent-${otherUser}`,
+        ]),
+      );
+      await outcome(otherUser, foreign.childTaskId, 'ok', 'delete');
+
+      const collect = collectSubAgentResult(deps);
+      const res = await collect(collectInput(root, busy, 'timed_out'));
+      expect(res.isError).toBe(true);
+      expect(res.content).toBe(
+        'sub-agent researcher did not finish in time; it was cancelled. Before it was cancelled it ' +
+          'finished 3 tool calls (2 ok); the last was files edit (ok). Its own words and results are not returned.',
+      );
+      // Only its own task's rows count: the one-call sibling, and a task with no rows at all.
+      expect((await collect(collectInput(root, idle, 'timed_out'))).content).toContain(
+        'finished 1 tool calls (1 ok); the last was files delete (ok).',
+      );
+      expect((await collect(collectInput(root, foreign, 'timed_out'))).content).toBe(
+        'sub-agent researcher did not finish in time; it was cancelled',
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'leaves the agent without an unfinished task once a failed spawn step ended its tree',
     async () => {
       const lonelyAgent = ulid();
