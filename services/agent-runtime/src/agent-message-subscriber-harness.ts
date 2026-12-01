@@ -47,7 +47,10 @@ export function message(hop = 0, taint?: string[]): Msg {
 }
 
 /** Stateful fake of the tables the subscribers touch; the unique key mirrors the task index. */
-export function fakeDb(msgs: Msg[], opts: { withText?: boolean } = {}) {
+export function fakeDb(
+  msgs: Msg[],
+  opts: { withText?: boolean; archivedThreads?: string[]; failArchiveRead?: boolean } = {},
+) {
   const tasks = new Map<string, { id: string; params: unknown[] }>();
   const cursors = new Map<string, string>();
   const sql: string[] = [];
@@ -55,6 +58,11 @@ export function fakeDb(msgs: Msg[], opts: { withText?: boolean } = {}) {
   let createdEvents = 0;
   const run = (text: string, params: unknown[] = []): Promise<{ rows: unknown[] }> => {
     sql.push(text);
+    if (text.includes('FROM runtime.thread_state')) {
+      if (opts.failArchiveRead === true) return Promise.reject(new Error('thread_state down'));
+      const archived = (opts.archivedThreads ?? []).includes(params[0] as string);
+      return Promise.resolve({ rows: [{ archived_at: archived ? new Date() : null }] });
+    }
     if (text.startsWith('SELECT 1 FROM event_log.event')) {
       const seen = dropped.some((d) => d.messageId === params[1]);
       return Promise.resolve({ rows: seen ? [{ '?column?': 1 }] : [] });
@@ -150,6 +158,7 @@ export function subscriber(
     Promise.resolve({ id: r.agentId, definitionVersion: '4' }),
   ),
   agentMessageLimits?: AgentMessageLimits,
+  log: Logger = logger,
 ): SubscriberFixture {
   const agents = {
     getAgent,
@@ -161,7 +170,7 @@ export function subscriber(
     listenClientFactory: () => Promise.reject(new Error('unused')),
     agents,
     temporal: t.temporal,
-    logger,
+    logger: log,
     ...(agentMessageLimits === undefined ? {} : { agentMessageLimits }),
   };
   return { sub: createAgentMessageSubscriber(deps), deps, agents };

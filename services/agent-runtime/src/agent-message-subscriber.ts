@@ -16,6 +16,7 @@ import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { isThreadArchived } from './thread-archived.js';
 
 /** Default cursor name of the agent-message router. */
 export const AGENT_MESSAGE_CURSOR_NAME = 'agent-message-router';
@@ -120,12 +121,39 @@ async function wakeFor(
   return { ...toWake(row, payload, recipient, text, maxWakes), senderHandle };
 }
 
+/**
+ * Whether a direct message targets a thread the user archived (/archive, /rewind). A room message
+ * is never checked here: its thread is the room, which has its own archive rule. The skip is
+ * logged with ids only, so it is not a silent drop. A failed read throws, so the drain retries.
+ */
+async function targetsArchivedThread(
+  deps: RoutingDeps,
+  row: EventRow,
+  payload: AgentMessageEventPayload,
+): Promise<boolean> {
+  if (payload.roomId !== undefined) return false;
+  if (!(await isThreadArchived(deps.pool, row.user_id, payload.threadId))) return false;
+  deps.logger.info(
+    {
+      event: 'agent_message.thread_archived',
+      eventId: row.id,
+      messageId: payload.messageId,
+      senderAgentId: payload.senderAgentId,
+      recipientAgentId: payload.recipientAgentId,
+    },
+    'agent message not delivered: its thread is archived',
+  );
+  return true;
+}
+
 async function deliver(
   deps: RoutingDeps,
   row: EventRow,
   payload: AgentMessageEventPayload,
 ): Promise<void> {
   const limits = deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS;
+  // /archive and /rewind retire a chat: a message written before, or a reply after, starts no task in it (#1214).
+  if (await targetsArchivedThread(deps, row, payload)) return;
   if (payload.hop > limits.maxHops) {
     await dropOverHop(deps, row, payload, limits.maxHops);
     return;
