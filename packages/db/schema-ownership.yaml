@@ -625,7 +625,7 @@ schemas:
       'runtime.purge_done_work_items(interval)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
-        reason: 'Removes done work items whose done_at is older than the interval in the current tenant; agent-runtime runs it hourly per user (0285); runtime_service holds no privilege on the work-item store (0260).'
+        reason: 'Removes up to 500 done work items (oldest first) whose done_at is older than the interval in the current tenant (0291; the caller repeats while a call deletes a full batch); agent-runtime runs it hourly per user (0285); runtime_service holds no privilege on the work-item store (0260).'
       'runtime.work_item_purge_users(interval,integer,ulid)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]

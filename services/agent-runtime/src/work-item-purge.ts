@@ -16,8 +16,17 @@ const USER_PAGE = 100;
 /** The users with a done item past the retention, after `$3` (NULL for the first page). */
 const PURGE_USERS = 'SELECT user_id FROM runtime.work_item_purge_users($1::interval, $2, $3)';
 
-/** Delete one tenant's done items past the retention (0260). Runs in that tenant's context. */
+/**
+ * Delete one batch of a tenant's done items past the retention (0260, bounded by 0291). Runs in
+ * that tenant's context.
+ */
 const PURGE_DONE = 'SELECT runtime.purge_done_work_items($1::interval) AS purged';
+
+/** Rows one call of the purge function deletes at most (0291). A full batch means "maybe more". */
+export const PURGE_BATCH = 500;
+
+/** Batches one user gets in one pass, so a huge backlog cannot hold the pass for long (100 000 items). */
+export const MAX_BATCHES_PER_USER = 200;
 
 /** What one purge pass did. */
 export interface WorkItemPurgeResult {
@@ -59,7 +68,20 @@ async function usersAfter(
   return res.rows.map((r) => r.user_id);
 }
 
-/** Purge one user's done items and add to `result`; a failure is counted (and reported by code). */
+/** One batch for `userId`, in a transaction of its own under that user's tenant context. */
+function purgeBatch(pool: pg.Pool, retentionDays: number, userId: string): Promise<number> {
+  return withUserContext(pool, userId, async (c) => {
+    const res = await c.query<{ purged: number }>(PURGE_DONE, [retentionInterval(retentionDays)]);
+    return res.rows[0]?.purged ?? 0;
+  });
+}
+
+/**
+ * Purge one user's done items and add to `result`; a failure is counted (and reported by code).
+ * Each call of the function deletes one batch in a transaction of its own, so no statement is long
+ * and a failure keeps the batches already committed. It goes on while a batch is full, up to
+ * {@link MAX_BATCHES_PER_USER}; a user with more left is listed again by the next pass.
+ */
 async function purgeUser(
   pool: pg.Pool,
   retentionDays: number,
@@ -68,12 +90,12 @@ async function purgeUser(
   codes: Set<string>,
 ): Promise<void> {
   try {
-    const purged = await withUserContext(pool, userId, async (c) => {
-      const res = await c.query<{ purged: number }>(PURGE_DONE, [retentionInterval(retentionDays)]);
-      return res.rows[0]?.purged ?? 0;
-    });
+    for (let batch = 0; batch < MAX_BATCHES_PER_USER; batch += 1) {
+      const n = await purgeBatch(pool, retentionDays, userId);
+      result.items += n;
+      if (n < PURGE_BATCH) break;
+    }
     result.users += 1;
-    result.items += purged;
   } catch (error) {
     result.failed += 1;
     codes.add(errorCode(error));

@@ -160,6 +160,32 @@ describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)
     expect(children).toEqual({ access: 0, facts: 0 });
   });
 
+  it('one pass purges a backlog of more than one batch for a user (0291)', async () => {
+    const u = ulid();
+    await withUserContext(admin, u, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        u,
+        `purge-big-`,
+      ]);
+      await c.query(
+        `INSERT INTO runtime.work_item (id, user_id, title, state, owner_agent_id, done_at)
+         SELECT runtime.plan_new_id(), $1, 'bulk ' || n, 'done', $2, now() - make_interval(days => 40 + n)
+         FROM generate_series(1, 1100) AS n`,
+        [u, agent],
+      );
+    });
+    try {
+      const result = await purgeDoneWorkItems(runtime, logger);
+      expect(result.failed).toBe(0);
+      expect(result.items).toBeGreaterThanOrEqual(1100);
+      expect(await itemIds(u)).toEqual([]);
+    } finally {
+      await withUserContext(admin, u, (c) =>
+        c.query('DELETE FROM registry."user" WHERE id = $1', [u]),
+      );
+    }
+  });
+
   it('a second pass deletes nothing, and the lister then names none of these users', async () => {
     const result = await purgeDoneWorkItems(runtime, logger);
     expect(result.items).toBe(0);
