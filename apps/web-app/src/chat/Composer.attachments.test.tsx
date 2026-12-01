@@ -167,7 +167,7 @@ describe('Composer attachments', () => {
     renderTray();
     expect(
       screen.getByText(
-        'Agents can read attached files. Up to 10 files per message, 25 MB each. Images over 3.9 MB will not reach the model.',
+        'Agents can read attached files. Up to 10 files per message, 25 MB each. Images over 3.9 MB are made smaller; a GIF that large will not reach the model.',
       ),
     ).toBeInTheDocument();
   });

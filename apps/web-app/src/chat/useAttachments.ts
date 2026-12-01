@@ -20,6 +20,7 @@ import {
 } from './attachmentLimits';
 import { type FilesBlock } from './filesBlock';
 import { useSharedImageAccess } from './sharedImageContext';
+import { needsShrinking, shrinkImage } from './shrinkImage';
 
 /** The server allows 4 uploads per user at once and answers 429 beyond; the rest wait here. */
 const MAX_CONCURRENT = 3;
@@ -59,6 +60,8 @@ export interface TrayItem {
   ref?: AttachmentRef;
   /** Set only on a file made from pasted text. */
   paste?: PasteStats;
+  /** Set only on an image over the model limit: being made smaller, or the result. */
+  shrink?: 'working' | 'done' | 'kept';
 }
 
 /** The files waiting to go with the next message. */
@@ -165,23 +168,41 @@ function failed(ctx: Ctx, job: Job, error: unknown): void {
   ctx.setNotices((notices) => [...notices, text]);
 }
 
+function upload(ctx: Ctx, job: Job, signal: AbortSignal): Promise<void> {
+  const onProgress = (loaded: number): void => patch(ctx, job.id, { loaded });
+  return ctx.api.uploadChatAttachment(job.threadId, job.file, { onProgress, signal }).then(
+    (row) => finished(ctx, job, row),
+    (error: unknown) => failed(ctx, job, error),
+  );
+}
+
+/** Makes a big image smaller, then uploads what came back (the original, if it could not). */
+async function shrinkThenUpload(ctx: Ctx, job: Job, signal: AbortSignal): Promise<void> {
+  // shrinkImage never rejects: a file it cannot make smaller comes back as it was.
+  const file = await shrinkImage(job.file);
+  if (signal.aborted) return;
+  if (file === job.file) {
+    patch(ctx, job.id, { shrink: 'kept' });
+    return upload(ctx, job, signal);
+  }
+  patch(ctx, job.id, { size: file.size, loaded: 0, shrink: 'done' });
+  return upload(ctx, { ...job, file }, signal);
+}
+
 function run(ctx: Ctx, job: Job): void {
   const { live } = ctx;
   const controller = new AbortController();
   live.active += 1;
   live.aborts.set(job.id, controller);
-  const onProgress = (loaded: number): void => patch(ctx, job.id, { loaded });
-  void ctx.api
-    .uploadChatAttachment(job.threadId, job.file, { onProgress, signal: controller.signal })
-    .then(
-      (row) => finished(ctx, job, row),
-      (error: unknown) => failed(ctx, job, error),
-    )
-    .finally(() => {
-      live.active -= 1;
-      live.aborts.delete(job.id);
-      pump(ctx);
-    });
+  // A file that needs no shrinking goes straight to the upload, in the same tick.
+  const done = needsShrinking(job.file)
+    ? shrinkThenUpload(ctx, job, controller.signal)
+    : upload(ctx, job, controller.signal);
+  void done.finally(() => {
+    live.active -= 1;
+    live.aborts.delete(job.id);
+    pump(ctx);
+  });
 }
 
 function pump(ctx: Ctx): void {
@@ -201,7 +222,8 @@ function enqueue(ctx: Ctx, file: File, threadId: string, paste?: PasteStats): Tr
   live.held.add(id);
   live.queue.push({ id, file, threadId, paste });
   const { name, type, size } = file;
-  const extra = { ...(previewUrl ? { previewUrl } : {}), ...(paste ? { paste } : {}) };
+  const shrink = needsShrinking(file) ? { shrink: 'working' as const } : {};
+  const extra = { ...(previewUrl ? { previewUrl } : {}), ...(paste ? { paste } : {}), ...shrink };
   return { id, name, type, size, loaded: 0, ...extra };
 }
 

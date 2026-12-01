@@ -17,6 +17,8 @@ const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
 /** What browsers name an image taken from the clipboard, which says nothing about it. */
 const GENERIC_CLIPBOARD_NAME = /^(image\.[a-z0-9]+)?$/i;
 
+/** Largest image, in bytes, the model is sent; a bigger one is shrunk, or does not reach it. */
+export const MODEL_IMAGE_MAX_BYTES = MODEL_IMAGE_MAX_MIB * MIB;
 /** Most bytes one attached file may hold. */
 export const MAX_FILE_BYTES = MAX_FILE_MIB * MIB;
 /** Most files one message may carry. */
@@ -32,7 +34,7 @@ const SECOND_COPY = 2;
 /** Media type of a pasted-text file; the server accepts a paste reference with exactly this. */
 export const PASTE_MEDIA_TYPE = 'text/plain';
 /** Line that states the limits before anything is uploaded. */
-export const LIMITS_TEXT = `Agents can read attached files. Up to ${String(MAX_FILES)} files per message, ${String(MAX_FILE_MIB)} MB each. Images over ${String(MODEL_IMAGE_MAX_MIB)} MB will not reach the model.`;
+export const LIMITS_TEXT = `Agents can read attached files. Up to ${String(MAX_FILES)} files per message, ${String(MAX_FILE_MIB)} MB each. Images over ${String(MODEL_IMAGE_MAX_MIB)} MB are made smaller; a GIF that large will not reach the model.`;
 
 const FAILURE_TEXT: Readonly<Record<number, string>> = {
   [HTTP_BAD_REQUEST]: 'This conversation cannot take that file.',
@@ -82,7 +84,7 @@ export function hasPreview(mediaType: string): boolean {
  * @param file - type and size of the file.
  */
 export function overModelLimit(file: { type: string; size: number }): boolean {
-  return hasPreview(file.type) && file.size > MODEL_IMAGE_MAX_MIB * MIB;
+  return hasPreview(file.type) && file.size > MODEL_IMAGE_MAX_BYTES;
 }
 
 /**

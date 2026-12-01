@@ -94,15 +94,20 @@ interface TrayFileProps {
   onView: () => void;
 }
 
+/** What the chip says about the size of an image, if anything. */
+function noteOf({ shrink, ...file }: TrayItem): string | undefined {
+  if (shrink === 'working') return 'Making it smaller for the model…';
+  if (shrink === 'done') return 'Made smaller for the model';
+  return overModelLimit(file) ? 'Too large for the model to see' : undefined;
+}
+
 function TrayFile({ item, onRemove, onView }: TrayFileProps) {
   const { name, previewUrl, ref, size, loaded, paste } = item;
   return (
     <li className="composer-file" aria-label={paste && pasteLabel(paste)}>
       <Thumb name={name} url={previewUrl} />
       <span className="composer-file-name">{name}</span>
-      {overModelLimit(item) && (
-        <span className="composer-file-note">Too large for the model to see</span>
-      )}
+      {noteOf(item) && <span className="composer-file-note">{noteOf(item)}</span>}
       {!ref && <progress max={size || 1} value={loaded} aria-label={`Uploading ${name}`} />}
       {paste && <ViewPasteButton paste={paste} onView={onView} />}
       <button
