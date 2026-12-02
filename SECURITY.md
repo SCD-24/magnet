@@ -51,6 +51,21 @@ Out of scope:
   upstream project.
 - Findings that need an already-compromised host, or a deliberately insecure configuration.
 
+## Test keys in this repository
+
+Five files contain private keys on purpose. They are test fixtures. No deployment uses them, and
+they protect nothing:
+
+- `crates/service-kit/src/fixtures/openssl-vm-ca.key`
+- `services/policy-guard/src/oidc/rsa_keys.json`
+- `packages/service-kit/src/__fixtures__/test-allowed.key`
+- `packages/service-kit/src/__fixtures__/test-other.key`
+- `packages/service-kit/src/__fixtures__/test-server.key`
+
+They are excluded from GitHub secret scanning in `.github/secret_scanning.yml`. Reports about these
+five keys are out of scope. A private key anywhere else in the repository is not a known test key:
+please report it.
+
 ## Safe harbour
 
 We support good-faith security research. If you act in good faith and follow this policy, we will
