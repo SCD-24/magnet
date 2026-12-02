@@ -49,7 +49,7 @@ describe('changes jobs fetch only the paths they read', () => {
   // ci.yml: scripts/affected.mjs diffs against the base, so the changes job needs full history
   // (fetch-depth: 0) rather than a blobless sparse checkout.
   it('ci.yml checks out with full history so affected.mjs can diff against the base', () => {
-    expect(checkoutOf(ci)?.with).toEqual({ 'fetch-depth': 0 });
+    expect(checkoutOf(ci)?.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
   });
 
   // infra.yml: dorny/paths-filter with inline filters reads no files (API on pull_request, git

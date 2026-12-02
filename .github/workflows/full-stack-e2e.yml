@@ -40,6 +40,11 @@ jobs:
       # The steps below read no working-tree files: dorny/paths-filter with inline filters reads no files (API on pull_request, git objects on push).
       # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
       # root-level file).
+      # The token stays persisted here (no persist-credentials opt-out), on purpose. The next step,
+      # dorny/paths-filter, runs `git fetch origin <before sha>` on push events
+      # (src/main.ts, src/git.ts ensureRefAvailable at the pinned sha) and that fetch needs the
+      # persisted token while the repo is private. This job holds only contents: read and
+      # pull-requests: read and checks out one file.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -117,6 +122,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
