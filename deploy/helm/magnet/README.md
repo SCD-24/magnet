@@ -324,7 +324,7 @@ environment variables, never as arguments.
 - The Job can retry for 20 minutes (`activeDeadlineSeconds` 1500) but `helm install/upgrade` waits
   5 minutes for a hook by default: pass `--timeout 25m` on a slow first install or while the admin is locked. With `--atomic`, a
   refused realm (exit 3) rolls the upgrade back.
-- To accept a deliberate weakening, run the script by hand with `--force` (see the root README). To skip
+- To accept a deliberate weakening, run the script by hand with `--force` (see [Upgrading](../../../docs/self-hosting.md#existing-keycloak-compose-and-helm)). To skip
   the hook, set `realmSecurity.enabled=false`.
 
 ### Open sign-up (#819)

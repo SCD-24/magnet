@@ -1,0 +1,308 @@
+# Self-hosting
+
+Two ways to run Magnet from a clean checkout: Docker Compose (development and single-user use) and
+Kubernetes with the Helm chart.
+
+Docker Compose is for development and single-user, loopback-only use. It is not supported for
+internet-facing or multi-user use. See [Compose production mode](#compose-production-mode).
+
+## A. Docker Compose
+
+### 1. Env file and published ports
+
+Run `cp .env.example .env` and fill in every value.
+
+- Published ports bind to `127.0.0.1` by default (`MAGNET_BIND_ADDR`, see `.env.example`).
+- Do not expose this stack directly to the internet (Docker bypasses ufw). Put a reverse proxy with TLS
+  in front of 5173, 4000 and 8080. Set `MAGNET_BIND_ADDR` only when a browser on another host must
+  reach them.
+- Most internal gRPC ports, SPIRE and the egress proxy are not published. The agent-registry,
+  model-gateway and memory-engine gRPC ports (4101-4103) stay published on loopback for `dev:all`.
+
+### 2. Start the stack
+
+`docker compose up -d --build` does this, in order:
+
+1. Starts the infrastructure.
+2. Re-applies the idempotent role/database bootstrap (`infra/postgres/init/01-databases.sh`) via the
+   one-shot `db-bootstrap` service. An existing `postgres18-data` volume then picks up role changes such
+   as `CREATEDB` on `magnet`, which initdb scripts would otherwise only apply to an empty volume.
+3. Applies `db/migrations` via the one-shot `migrate` service.
+4. Generates dev mTLS material with the one-shot `tls-init` service.
+5. Starts the default application services, including policy-guard and computer-runtime.
+
+`MAGNET_INSECURE_DEV_AUTH` is off in both modes: every service serves mTLS and every caller presents a
+SPIFFE certificate.
+
+Postgres runs 18 (`pgvector/pgvector:0.8.7-pg18-trixie`) on the `postgres18-data` volume. Compose,
+CloudNativePG, AWS RDS and GCP Cloud SQL all run Postgres 18. See `infra/tofu/modules/postgres/variables.tf`
+(`postgresql:18.7`), `infra/tofu/providers/aws/main.tf` (`engine_version = "18"`) and
+`infra/tofu/providers/gcp/main.tf` (`POSTGRES_18`).
+
+#### Compose production mode
+
+Production mode sets `NODE_ENV=production`:
+
+```sh
+docker compose --env-file .env --env-file deploy/compose/production.env up -d --build
+```
+
+The file's header lists the `.env` values production needs.
+
+Compose production mode is not supported for internet-facing or multi-user use. It only turns on the
+Node production checks. These parts stay dev-grade:
+
+- Vault. Each Vault client (model-gateway, oauth-broker, egress-proxy) has its own least-privilege token
+  (see [development](development.md#vault)). Vault in Compose is still dev-grade because the tokens
+  live 10 years by default (`VAULT_SERVICES_TOKEN_TTL` and `VAULT_SERVICES_TOKEN_MAX_TTL`, 87600h) and
+  the old shared token can still read every user's secrets until the operator sets
+  `VAULT_REVOKE_SHARED_TOKEN=1`.
+  - A TLS listener on 8210 with a dev-CA cert from `tls-init` serves `vault-init`, the healthcheck,
+    model-gateway, oauth-broker and egress-proxy (`VAULT_ADDR=https://vault:8210`). They trust only that
+    dev CA: `VAULT_CACERT` for the Rust services, `NODE_EXTRA_CA_CERTS` for model-gateway.
+  - There is no plain-HTTP listener, and nothing publishes 8200. `pnpm dev:all` reaches Vault on the
+    published TLS port 8210 and trusts the Compose dev CA, `<MAGNET_TLS_DIR>/ca.crt`, so run
+    `pnpm infra:up` first, which creates it.
+  - The server runs as the non-root `vault` user. The one-shot `vault-volume-init` chowns the
+    `vault-data` volume, which also migrates a volume that a root-run Vault created. `vault-init` hands
+    the unseal key file to that user.
+  - The unseal key sits in `vault-init-data`, so host root can make a Vault root token with
+    `vault operator generate-root`.
+  - The initial root token is not stored. `vault-init` makes a short-lived root token from the unseal
+    key on each `up` and revokes it when it exits. An install with an old `root-token` file has the
+    token revoked and the file deleted on the next `up`.
+- Keycloak. Production mode runs `start`, not `start-dev`, but serves plain HTTP and needs
+  `KC_HOSTNAME` set to a full URL in `.env`.
+- computer-runtime and spire-agent. The privileged computer-runtime and spire-agent's Docker-socket
+  mount stay dev-grade. The Docker socket is root on the host. This is an accepted risk, explained
+  in the comment above `spire-agent` in `docker-compose.yml`.
+
+Use the Helm chart for such deployments. Never set `MAGNET_BIND_ADDR` to a non-loopback address in
+`deploy/compose/production.env`. In production mode the one-shot `bind-guard` service refuses a
+non-loopback `MAGNET_BIND_ADDR` (also one from `.env`): it exits 1 and no service that publishes a port
+starts. Only empty, `127.x.x.x`, `::1` and `localhost` pass, and there is no opt-out.
+
+An experimental, untested opt-in override runs computer-runtime without `privileged: true` (`/dev/kvm`
+plus a short capability list). The default stays privileged. See the comments in that file.
+
+```sh
+docker compose -f docker-compose.yml -f deploy/compose/computer-runtime-unprivileged.yml up -d
+```
+
+#### Dev TLS material
+
+`tls-init` creates a throw-away dev CA, per-service certificates (each with SPIFFE id
+`spiffe://magnet.local/<service>`) and the policy-guard signing key under `MAGNET_TLS_DIR` (default
+`infra/tls/dev`, git-ignored) when they are missing.
+
+- It hands each service directory to the uid that image runs as (Node services: 10001; Rust: 65532).
+- It re-applies ownership on every run, so an older all-65532 tree still works without `down -v`.
+- Certificate contents are left alone when present. To regenerate, delete the directory. It is
+  root-owned, so `sudo rm -rf infra/tls/dev`.
+- Hand-provided material that lacks `ca.crt`/`ca.key` makes `tls-init` fail with a message saying so.
+  Supply every file or remove the directory.
+
+agent-runtime reaches policy-guard at `https://policy-guard:4201` with its own client certificate, so
+`send_agent_message` works on the default stack.
+
+#### Image version
+
+To stamp the platform-api and web-app images with a version, set `MAGNET_GIT_SHA` and `MAGNET_BUILT_AT`
+when building, for example:
+
+```sh
+MAGNET_GIT_SHA=$(git rev-parse HEAD) MAGNET_BUILT_AT=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ) docker compose up -d --build
+```
+
+Without them the version banner stays off.
+
+#### computer-runtime
+
+computer-runtime runs the real Firecracker driver by default. It needs `/dev/kvm` on the host (its
+container is privileged) and the agent VM image.
+
+- Build the image once with `pnpm vm:image:dev`. It runs `tls-init` first and bakes the dev policy-guard
+  key-set root public key into the image under `.agent-vm-image/`. See
+  [deploy/agent-vm/firecracker/README.md](../deploy/agent-vm/firecracker/README.md) for the tools it
+  needs.
+- Run `pnpm vm:image:dev` before the first `docker compose up`. Otherwise Docker creates
+  `.agent-vm-image` root-owned and `pnpm vm:image:dev` stops with a chown hint.
+- On a host without KVM set `VM_DRIVER=fake` and `COMPUTER_VMS_AVAILABLE=false` in `.env` together. Under
+  Compose the flag does not follow the driver automatically, and a blank flag means `true`.
+  computer-runtime then starts no real VMs and agents are not offered computer tools.
+- Without KVM or the image (and `VM_DRIVER` unset) computer-runtime stops at startup while the rest of the
+  stack runs. Nothing waits for it.
+- platform-api, agent-runtime, agent-worker and policy-guard all point at it. Set `COMPUTER_TICKET_SECRET`
+  in `.env` (at least 32 characters).
+
+#### Restart policy
+
+Long-running services default to restart policy `no`, except spire-agent, which defaults to
+`on-failure:5` (at most 5 retries after a failure). The stack therefore stays down after a Docker restart
+or host reboot.
+
+A deployment sets `MAGNET_RESTART_POLICY=unless-stopped` in `.env` so the stack comes back on its own.
+With it set, a service that cannot start keeps restarting until you fix the cause. For computer-runtime
+without KVM, the fix is `VM_DRIVER=fake`.
+
+### 3. First run: destination gate
+
+Compose enforces the destination gate for every tool call, not only VM egress.
+
+- Add the sites your agents use under Allowed sites in Settings, or approve the cards that appear, before
+  running unattended or routine agents. A call to a host that is neither allowed nor approved asks first.
+- Web search needs `api.search.brave.com` allowed or approved.
+- The VM system allowlist (`EGRESS_VM_SYSTEM_ALLOWLIST`) defaults to `deb.debian.org,deb.nodesource.com`.
+- To roll back, set `vmGateMode.compose` in `deploy/services.yaml` and the Guard's `GATE_MODE`
+  (policy-guard env) to the same mode, `shadow` or `off`, then run `pnpm deploy:gen`.
+- To let agent VMs reach a private host, set `EGRESS_VM_PRIVATE_HOST_ALLOWLIST` in `.env` to exact
+  lowercase `host:port` entries, for example `magnet.home.arpa:443`. Matching is exact: another port or
+  the IP literal is not opened.
+- To trust a private CA, set `EGRESS_EXTRA_CA_CERTS_HOST_PATH` (egress-proxy) and/or
+  `COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH` (computer-runtime) in `.env` to a PEM file of CA certificates,
+  for example the `rootCA.pem` that mkcert writes. Use a certificate-only file: a file with a private
+  key stops the service at startup.
+
+All three settings are off by default.
+
+### 4. Optional services and web search
+
+- `docker compose --profile apps up -d --build` adds the opt-in channel-gateway service.
+- connector-runner and egress-proxy are in the default stack.
+- tool-mcp-registry is in the default stack, with its own `magnet_tool_registry` role. agent-runtime and
+  platform-api both get `TOOL_REGISTRY_URL` over mTLS, so agents have the tool catalogue and
+  `/v1/agents/:id/tools` works. platform-api's client certificate comes from `tls-init` through its
+  `GUARD_TLS_*` variables, and it still starts if the registry is down.
+- policy-guard starts without its gRPC peers (they connect lazily), but calls that need them fail until
+  they are up.
+
+Web search:
+
+- `WEB_SEARCH_PROVIDER` defaults to `brave` on platform-api, agent-runtime and connector-runner. Web
+  search stays off for each user until they add their own Brave Search key in Settings > Account > Web
+  search. Remove there turns it off again.
+- Helm defaults to `brave` on the same three services. In Compose an empty `WEB_SEARCH_PROVIDER` also
+  falls back to `brave`.
+- A deployment with no provider at all hides the Settings row and does not offer agents `web_search`.
+
+Database passwords:
+
+- `TOOL_REGISTRY_DB_PASSWORD` is required like the other `*_DB_PASSWORD` values. Compose refuses to run
+  without it (there is no dev default). Helm and `deploy/ci/seed-vault.sh` require it too.
+- Changing it needs no manual `ALTER ROLE`. `db-bootstrap` re-applies the role password on every `up`
+  (`infra/postgres/init/01-databases.sh`), and tool-mcp-registry waits for `migrate`, which waits for
+  `db-bootstrap`.
+
+Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus
+`RUNTIME_TLS_*` pointing at a reachable policy-guard. Compose sets them. Helm leaves them unset unless
+you configure them.
+
+## B. Kubernetes (providers/none)
+
+Prerequisites: `kubectl`, `helm`, OpenTofu >= 1.10 (`tofu`), and a cluster with a kubeconfig.
+
+1. Install the add-ons (CloudNativePG, Vault, External Secrets). Either apply `infra/tofu/envs/dev`
+   (copy `backend.hcl.example` to `backend.hcl`, then
+   `tofu init -backend-config=backend.hcl && tofu apply`), or apply `infra/tofu/providers/none` directly
+   for a cluster that needs no remote state. The first apply with an in-cluster dev Vault is two-phase;
+   see `infra/tofu/providers/none/README.md`.
+2. Seed Vault with every path listed in `deploy/services.yaml` (`secretEnv`, `mtls`, `secretFiles`), the
+   `magnet/migrator/db` DSN and the `magnet/postgres/roles` passwords.
+   - `deploy/ci/seed-vault.sh` is the reference implementation. It derives the paths from the manifest
+     and generates throw-away values for the kind smoke test.
+   - `magnet/postgres/admin` is written by OpenTofu.
+   - platform-api reads its shared-folder S3 credentials from Vault `magnet/platform-api/s3`
+     (`access_key`, `secret_key`).
+3. Install the chart:
+
+   ```sh
+   deploy/ci/helm-deps.sh
+   helm install magnet deploy/helm/magnet -f deploy/helm/magnet/values-selfhost.yaml \
+     --set temporal.server.image.tag=<tag of the temporal-server image you pushed>
+   ```
+
+   The overlay's Temporal server tag `0.0.0-dev` is a placeholder that no workflow publishes. The render
+   refuses it (#1025).
+
+Read the chart notes printed after install. They contain an ACTION REQUIRED step: the imported Keycloak
+realm only allows redirect URIs and web origins for `http://localhost:5173`. Add your ingress host to the
+web-app client in the Keycloak admin console, or login through the ingress fails.
+
+In these overlays the Node services run with `NODE_ENV=production`. Every service that calls or serves
+another service uses inter-service mTLS with its certificate from Vault (`magnet/<svc>/tls`). The static
+web-app has none. Callers present their SPIFFE ID (`spiffe://magnet.local/<service-name>`), which servers
+check where they keep a caller allowlist.
+
+## Single server with TLS
+
+`deploy/proxy/` is a Caddy reverse proxy for a single-server Compose install. It terminates TLS and
+publishes an allow-list of routes. See [deploy/proxy/README.md](../deploy/proxy/README.md). For backups,
+see [deploy/backup/README.md](../deploy/backup/README.md).
+
+`deploy/install.sh`, `deploy/update.sh`, `deploy/status.sh` and `deploy/uninstall.sh` install and manage
+that setup. **The installer has not run on a real host yet.** Do not treat it as supported. The "Not
+verified" section of `deploy/proxy/README.md` lists what is untested.
+
+## Upgrading
+
+### Existing Keycloak (Compose and Helm)
+
+`docker compose up` runs the one-shot `keycloak-realm-security` service. The Helm chart runs a
+post-install/post-upgrade hook Job (`realmSecurity.enabled`). Both run the script below through
+`infra/keycloak-upgrade/apply-realm-security-retry.sh`, which retries while Keycloak starts and passes
+exit 2, 3 and 4 through. No manual step is needed.
+
+If the realm is stricter or unreadable, that service/Job fails (exit 3/4) and changes nothing.
+
+The manual commands remain for `--force`. Keycloak keeps its realm in Postgres and `--import-realm` skips
+a realm that already exists. The brute-force lockout and password policy in
+`infra/keycloak/magnet-realm.json` therefore apply to fresh installs only. Apply them once to an existing
+deployment:
+
+```sh
+docker compose exec -T keycloak sh -s < infra/keycloak-upgrade/apply-realm-security.sh
+```
+
+For Helm:
+
+```sh
+kubectl -n <ns> exec -i <keycloak-pod> -- env KC_URL=http://localhost:8080/auth sh -s < infra/keycloak-upgrade/apply-realm-security.sh
+```
+
+How the script behaves:
+
+- It is idempotent and prints the resulting values.
+- It never weakens a stricter realm. If the realm already has a stricter lockout or password policy, it
+  changes nothing and exits 3.
+- To apply the values anyway, re-run with `--force` (after `sh -s`, e.g. `sh -s -- --force`) or
+  `KC_ALLOW_WEAKER=1` (`true` also works; any other value does not force).
+- If it cannot read the realm's current values, it changes nothing and exits 4.
+- It also hardens the `master` realm (#933; it holds the admin accounts) with the same values. It reads
+  both realms before changing either. `KC_REALMS` (names of `[A-Za-z0-9._-]` only) overrides the list and
+  makes `KC_REALM` ignored. A stricter or unreadable `master` realm stops the run with nothing changed.
+- Confirm with `GET /admin/realms/magnet` and `GET /admin/realms/master` (`bruteForceProtected: true`).
+- The password policy only affects passwords set after that. Existing short passwords stay valid until
+  changed.
+
+### NULL-action fail-closed grants (#832)
+
+After the migrations (`docker compose run --rm migrate`) and before policy-guard serves traffic, run
+`infra/policy-upgrade/check-null-grant-actions.sql` as the Postgres admin role:
+
+```sh
+docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d magnet' < infra/policy-upgrade/check-null-grant-actions.sql
+```
+
+It must exit 0. Otherwise every action of the tools it lists is blocked with `action_not_granted`. See
+[services/policy-guard/README.md](../services/policy-guard/README.md#grants-without-an-action-list).
+
+### Before a release that changes `FIRST_PARTY_ACTION_RENAMES`
+
+Before a release that changes `FIRST_PARTY_ACTION_RENAMES` or removes a seed action, also run
+`db/checks/stored-first-party-actions.sql` and `db/checks/stored-tool-actions.sql`. The first one:
+
+```sh
+docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d magnet' < db/checks/stored-first-party-actions.sql
+```
+
+Both are read-only and must return no rows. See `db/checks/README.md` (#841, #861).
