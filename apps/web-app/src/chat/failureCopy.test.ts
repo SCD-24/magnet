@@ -1,5 +1,6 @@
 import {
   FAILURE_CODES,
+  failureCardClass,
   failureCopy,
   parseFailureCode,
   parseFailureFacts,
@@ -72,7 +73,7 @@ describe('failureCopy', () => {
     no_active_version: '@atlas has no active version, so it did not get your message.',
     budget: 'This agent reached its spending limit.',
     context_too_long: 'This chat is too long for the model.',
-    too_many_tools: 'Too many tools for one model call',
+    too_many_tools: '@atlas has too many tools switched on, so it could not answer.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {
@@ -121,12 +122,37 @@ describe('failureCopy', () => {
     );
   });
 
-  it('explains a too_many_tools stop and points at the agent settings, not a resend', () => {
+  it('explains a too_many_tools stop and points at the agent details, not a resend', () => {
     expect(failureCopy('too_many_tools', '@atlas')).toEqual({
-      message: 'Too many tools for one model call',
-      hint: "This agent has more tools than a model call allows. Remove a setup or turn off tools it does not need in the agent's settings.",
+      message: '@atlas has too many tools switched on, so it could not answer.',
+      hint: 'Turn off tools it does not need, or remove a setup, in the agent details. Until you do, asking again fails the same way.',
       action: 'none',
     });
+  });
+
+  it.each(['Agent', 'The agent'])(
+    'says This agent for too_many_tools when the handle is %s',
+    (handle) => {
+      expect(failureCopy('too_many_tools', handle).message).toMatch(
+        /^This agent has too many tools/,
+      );
+    },
+  );
+
+  it('never builds the too_many_tools words from the recorded message', () => {
+    const message = 'This agent has 130 tools for one model call; the limit is 128.';
+    const copy = failureCopy('too_many_tools', '@atlas', { message });
+    expect(copy).toEqual(failureCopy('too_many_tools', '@atlas'));
+    expect(JSON.stringify(copy)).not.toContain('130');
+  });
+
+  it('gives the warning edge only to the failures caused by the agent setup', () => {
+    const setup: OutcomeKind[] = ['no_active_version', 'too_many_tools'];
+    for (const kind of kinds) {
+      expect(failureCardClass(kind)).toBe(
+        setup.includes(kind) ? 'failure-card failure-card-config' : 'failure-card',
+      );
+    }
   });
 
   it('uses the handle', () => {

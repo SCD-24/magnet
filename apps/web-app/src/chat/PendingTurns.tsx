@@ -14,6 +14,7 @@ import {
   queuedBehindQuestionText,
   STILL_WORKING_TEXT,
   WAITING_TEXT,
+  failureCardClass,
   failureCopy,
   pausedText,
   statusText,
@@ -37,7 +38,7 @@ const AGENT_BUDGET_HREF = `${SETTINGS_BASE}#agent-budget`;
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget', 'context_too_long' or 'stalled'). */
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget', 'context_too_long', 'too_many_tools' or 'stalled'). */
   reason: OutcomeKind;
   /** ISO time of the failure. */
   at?: string;
@@ -214,11 +215,6 @@ function FailureIcon() {
   );
 }
 
-/** The card's class: a failure caused by the agent's setup, not the platform, gets the warning edge. */
-function cardClass(kind: OutcomeKind): string {
-  return kind === 'no_active_version' ? 'failure-card failure-card-config' : 'failure-card';
-}
-
 /**
  * A task that ended without a reply, in the agent's reply slot: what happened, what to do next,
  * and the reason code, recorded message, time and id under Details. The recorded message is
@@ -234,7 +230,7 @@ export function FailureCard(props: FailureCardProps) {
     <li className="turn turn-agent turn-failure">
       {agent && <AgentAvatar agent={agent} />}
       <div className="turn-main">
-        <div className={cardClass(kind)} role="group" aria-labelledby={titleId}>
+        <div className={failureCardClass(kind)} role="group" aria-labelledby={titleId}>
           <p id={titleId} className="failure-title">
             <FailureIcon />
             {copy.message}

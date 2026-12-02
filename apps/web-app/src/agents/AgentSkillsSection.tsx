@@ -74,7 +74,12 @@ async function saveSwitch(
 
 function savedNotice(skill: AgentSkillItem, on: boolean, agent: Agent): Notice {
   const state = on ? 'on' : 'off';
-  return { text: `${skill.name} is ${state} for ${formatHandle(agent.handle)}.`, failed: false };
+  const idle = on && (skill.missing ?? []).length > 0;
+  const tail = idle ? ', but it will not work until the agent has the tool actions it needs.' : '.';
+  return {
+    text: `${skill.name} is ${state} for ${formatHandle(agent.handle)}${tail}`,
+    failed: false,
+  };
 }
 
 function failedNotice(skill: AgentSkillItem): Notice {
@@ -82,6 +87,10 @@ function failedNotice(skill: AgentSkillItem): Notice {
 }
 
 type AgentSkills = ReturnType<typeof useAgentSkills>;
+
+/** The section intro: what the switch does, and what the Needs tools badge means. */
+const SKILLS_INTRO =
+  'Switch a skill on to let this agent load it, or off to keep the agent from loading it. A skill marked Needs tools is not loaded until the agent has the tool actions it needs.';
 
 /** Skills listed before Show all, and the count from which the search field appears. */
 const SHOW_FIRST = 6;
@@ -97,7 +106,7 @@ function SkillBadges({ skill }: { skill: AgentSkillItem }) {
   return (
     <>
       {skill.source === 'setup' && <span className="system-badge">from setup</span>}
-      {(skill.missing ?? []).length > 0 && <span className="skill-limited">Limited</span>}
+      {(skill.missing ?? []).length > 0 && <span className="skill-limited">Needs tools</span>}
     </>
   );
 }
@@ -130,6 +139,9 @@ function SkillRow(props: SkillRowProps) {
     <li className="skill-row" data-open={open}>
       <SkillRowHead {...props} />
       <p className="skill-row-line settings-help">{skill.description}</p>
+      {skill.enabled && missing.length > 0 && (
+        <p className="skill-row-line settings-help">Not working yet</p>
+      )}
       <div id={detailId} className="skill-row-detail" hidden={!open}>
         <p className="settings-help">{skill.description}</p>
         {missing.length > 0 && <p className="settings-help">{missingText(missing)}</p>}
@@ -140,21 +152,22 @@ function SkillRow(props: SkillRowProps) {
 
 /**
  * Why a skill cannot work: the tool actions it needs that the agent's grants lack. Its switch
- * stays enabled either way, so a limited skill can be switched on or off.
+ * stays enabled either way, so a skill that needs tools can be switched on or off.
  * Runtime availability, such as the computer being off, is not reflected.
  */
 function missingText(missing: string[]): string {
-  return 'Needs tool actions this agent is not granted: ' + missing.join(', ');
+  return `This agent lacks tool actions the skill needs: ${missing.join(', ')}. To add them, apply a setup that includes them in the Setup section above.`;
 }
 
-/** The state in a few words: how many skills are on, and how many cannot fully work. */
+/** The state in a few words: how many skills are on, and how many need tools they lack. */
 function summaryOf(skills: readonly AgentSkillItem[]): { summary: string; detail: string } {
   if (skills.length === 0) return { summary: 'No skills', detail: '' };
   const on = skills.filter((s) => s.enabled).length;
-  const limited = skills.filter((s) => (s.missing ?? []).length > 0).length;
+  const needTools = skills.filter((s) => (s.missing ?? []).length > 0).length;
   return {
     summary: String(on) + ' on, ' + String(skills.length - on) + ' off',
-    detail: limited > 0 ? String(limited) + ' limited' : '',
+    detail:
+      needTools > 0 ? String(needTools) + (needTools === 1 ? ' needs' : ' need') + ' tools' : '',
   };
 }
 
@@ -257,7 +270,7 @@ function SkillsContent({
 }) {
   return (
     <>
-      <p className="settings-help">Switch a skill off to keep this agent from loading it.</p>
+      <p className="settings-help">{SKILLS_INTRO}</p>
       <div className="skills-permission">
         <SkillsProposeSwitch
           api={section.api}

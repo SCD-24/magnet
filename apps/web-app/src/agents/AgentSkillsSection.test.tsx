@@ -122,16 +122,21 @@ describe('AgentSkillsSection', () => {
     const { api } = renderSection([{ ...NOTES, missing }, RESEARCH]);
     const notes = await screen.findByRole('switch', { name: 'Use Release notes' });
     expect(notes).toBeEnabled();
-    expect(within(section()).getByText('Limited')).toBeVisible();
+    expect(within(section()).getByText('Needs tools')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'Use web-research' })).toBeEnabled();
+    expect(within(section()).queryByText('Not working yet')).toBeNull();
     api.setAgentSkill.mockResolvedValue({ ...NOTES, enabled: true, missing });
     await act(async () => fireEvent.click(notes));
     expect(api.setAgentSkill).toHaveBeenCalledWith('A1', 'release-notes', true);
     expect(notes).toHaveAttribute('aria-checked', 'true');
+    expect(within(section()).getByRole('status').textContent).toBe(
+      'Release notes is on for @atlas, but it will not work until the agent has the tool actions it needs.',
+    );
+    expect(within(section()).getByText('Not working yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /details of Release notes/ }));
     expect(
       within(section()).getByText(
-        'Needs tool actions this agent is not granted: files:write, web_fetch:fetch',
+        'This agent lacks tool actions the skill needs: files:write, web_fetch:fetch. To add them, apply a setup that includes them in the Setup section above.',
       ),
     ).toBeVisible();
   });
@@ -140,10 +145,35 @@ describe('AgentSkillsSection', () => {
     const { api } = renderSection([{ ...RESEARCH, missing: ['files:write'] }]);
     const research = await screen.findByRole('switch', { name: 'Use web-research' });
     expect(research).toBeEnabled();
+    expect(within(section()).getByText('Not working yet')).toBeInTheDocument();
     api.setAgentSkill.mockResolvedValue({ ...RESEARCH, enabled: false });
     await act(async () => fireEvent.click(research));
     expect(api.setAgentSkill).toHaveBeenCalledWith('A1', 'web-research', false);
     expect(research).toHaveAttribute('aria-checked', 'false');
+    expect(within(section()).queryByText('Not working yet')).toBeNull();
+    expect(within(section()).getByRole('status').textContent).toBe(
+      'web-research is off for @atlas.',
+    );
+  });
+
+  it('announces a skill without missing tool actions as plainly on', async () => {
+    const { api } = renderSection();
+    const notes = await screen.findByRole('switch', { name: 'Use Release notes' });
+    api.setAgentSkill.mockResolvedValue({ ...NOTES, enabled: true });
+    await act(async () => fireEvent.click(notes));
+    expect(within(section()).getByRole('status').textContent).toBe(
+      'Release notes is on for @atlas.',
+    );
+  });
+
+  it('explains the Needs tools badge in the section intro', async () => {
+    renderSection();
+    await screen.findByRole('switch', { name: 'Use web-research' });
+    expect(
+      within(section()).getByText(
+        'Switch a skill on to let this agent load it, or off to keep the agent from loading it. A skill marked Needs tools is not loaded until the agent has the tool actions it needs.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows an error with retry when loading fails', async () => {
@@ -163,10 +193,24 @@ describe('AgentSkillsSection', () => {
       ...(i === 3 ? { missing: ['files:write'] } : {}),
     }));
 
-  it('starts closed with counts of skills on, off and limited', async () => {
+  it('names two skills that need tools in the closed summary', async () => {
+    window.localStorage.clear();
+    const skills = [
+      { ...RESEARCH, missing: ['files:write'] },
+      { ...NOTES, missing: ['plan:read'] },
+    ];
+    renderSection(skills);
+    expect(
+      await screen.findByRole('button', { name: 'Skills: 1 on, 1 off, 2 need tools' }),
+    ).toBeInTheDocument();
+  });
+
+  it('starts closed with counts of skills on, off and needing tools', async () => {
     window.localStorage.clear();
     renderSection(many(8));
-    const toggle = await screen.findByRole('button', { name: 'Skills: 4 on, 4 off, 1 limited' });
+    const toggle = await screen.findByRole('button', {
+      name: 'Skills: 4 on, 4 off, 1 needs tools',
+    });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('switch', { name: 'Use skill-0' })).toBeNull();
     fireEvent.click(toggle);
@@ -194,10 +238,11 @@ describe('AgentSkillsSection', () => {
     expect(screen.getAllByRole('switch', { name: /^Use skill/ })).toHaveLength(6);
   });
 
-  it('marks a limited skill and opens one detail row at a time', async () => {
+  it('marks a skill that needs tools and opens one detail row at a time', async () => {
     renderSection(many(4));
     await screen.findByRole('switch', { name: 'Use skill-0' });
-    expect(screen.getByText('Limited')).toBeVisible();
+    expect(screen.getByText('Needs tools')).toBeVisible();
+    expect(screen.queryByText('Not working yet')).toBeNull();
     const one = screen.getByRole('button', { name: /details of skill-1/ });
     const three = screen.getByRole('button', { name: /details of skill-3/ });
     fireEvent.click(three);

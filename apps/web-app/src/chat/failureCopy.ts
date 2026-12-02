@@ -200,6 +200,11 @@ function budgetHint(message: string | undefined): string {
   return period && amount ? `The ${period} limit of ${amount} is used up. ${raise}` : raise;
 }
 
+/** The agent's name in a sentence: 'This agent' where the caller does not know the handle. */
+function agentName(handle: string): string {
+  return UNKNOWN_HANDLES.includes(handle) ? 'This agent' : handle;
+}
+
 const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => FailureCopy> = {
   no_worker: (handle) => ({
     message: `${handle} couldn't start. The agent service may be down.`,
@@ -221,7 +226,7 @@ const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => Failure
     action: 'retry',
   }),
   no_active_version: (handle) => ({
-    message: `${UNKNOWN_HANDLES.includes(handle) ? 'This agent' : handle} has no active version, so it did not get your message.`,
+    message: `${agentName(handle)} has no active version, so it did not get your message.`,
     hint: 'Nothing was sent to it. Fix the agent, then send your message again.',
     action: 'retry',
   }),
@@ -235,9 +240,9 @@ const COPY: Record<OutcomeKind, (handle: string, facts: FailureFacts) => Failure
     hint: 'Type /compact to summarise older messages, or start a new chat. Sending the same message again would fail the same way.',
     action: 'none',
   }),
-  too_many_tools: () => ({
-    message: 'Too many tools for one model call',
-    hint: "This agent has more tools than a model call allows. Remove a setup or turn off tools it does not need in the agent's settings.",
+  too_many_tools: (handle) => ({
+    message: `${agentName(handle)} has too many tools switched on, so it could not answer.`,
+    hint: 'Turn off tools it does not need, or remove a setup, in the agent details. Until you do, asking again fails the same way.',
     action: 'none',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
@@ -261,6 +266,18 @@ export function failureCopy(
   facts: FailureFacts = {},
 ): FailureCopy {
   return COPY[kind](handle, facts);
+}
+
+/** Failures caused by the agent's setup, not by a platform fault; their card gets the warning edge. */
+const SETUP_KINDS: readonly OutcomeKind[] = ['no_active_version', 'too_many_tools'];
+
+/**
+ * The class of a failure card: a failure caused by the agent's setup gets the warning edge.
+ * @param kind - reported failure code or 'stalled'.
+ * @returns the class names of the card.
+ */
+export function failureCardClass(kind: OutcomeKind): string {
+  return SETUP_KINDS.includes(kind) ? 'failure-card failure-card-config' : 'failure-card';
 }
 
 /**

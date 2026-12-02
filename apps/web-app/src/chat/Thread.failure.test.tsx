@@ -83,6 +83,24 @@ describe('Thread pending states', () => {
     expect(screen.queryByRole('link', { name: /settings/i })).not.toBeInTheDocument();
   });
 
+  it('shows the too-many-tools card with the warning edge, its hint, no Retry and no link', () => {
+    const recorded = 'This agent has 130 tools for one model call; the limit is 128.';
+    renderThread({ turns: [USER, { ...failure('too_many_tools'), failureMessage: recorded }] });
+    const group = screen.getByRole('group');
+    expect(group).toHaveAccessibleName(
+      '@atlas has too many tools switched on, so it could not answer.',
+    );
+    expect(group).toHaveClass('failure-card-config');
+    expect(document.querySelector('.failure-body')).toHaveTextContent(
+      'Turn off tools it does not need, or remove a setup, in the agent details. Until you do, asking again fails the same way.',
+    );
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/130 tools/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText(/130 tools/)).toBeInTheDocument();
+  });
+
   it('says the provider rate limits for upstream status 429 and keeps the old copy otherwise', () => {
     const view = renderThread({ turns: [USER, { ...failure('provider'), upstreamStatus: 429 }] });
     expect(screen.getByRole('group')).toHaveAccessibleName(
