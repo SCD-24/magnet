@@ -179,3 +179,45 @@ dev port (`deploy/services.yaml`), so a plain `test:e2e` would collide with the 
 
 On CI a failing screenshot uploads the expected, actual and diff images in the `playwright-report`
 artifact.
+
+## README screenshots
+
+`readme-screenshots.spec.ts` takes the ten images in the repository README: chat, room, routines,
+tools and a phone chat, each in a light and a dark theme. It runs in the `chromium` project and is
+skipped unless `E2E_README_SHOTS=1`. The files land in `apps/web-app/test-results/readme/`.
+Desktop shots are 1280x800 except the tools shots, which are cropped to 1280x560 (`TOOLS_SHOT_HEIGHT`) so they stop above the long Computer card, phone shots 390x844, all at 1x. They show fixture data only.
+
+On a workstation:
+
+```sh
+pnpm install
+pnpm --filter @magnet/web-app exec playwright install chromium
+E2E_README_SHOTS=1 pnpm --filter @magnet/web-app test:e2e --project=chromium e2e/readme-screenshots.spec.ts
+cp apps/web-app/test-results/readme/*.png docs/images/
+```
+
+Expect `10 passed`. Look at every image before you commit it. Never edit one by hand. These are
+not visual baselines, so the system Chromium is fine; say which browser made them in the PR.
+
+On a host where a plain command cannot bind a port (the shared agent VM), start the two servers
+as a background program and run Playwright from a normal shell. Playwright reuses servers that
+already answer, so leave `CI` and `E2E_REUSE_SERVER=0` unset.
+
+```sh
+# 1. Background program, run from apps/web-app (mock on 41800, Vite on 41873)
+export PATH="$PWD/node_modules/.bin:$PATH"
+MOCK=http://localhost:41800
+PORT=41800 node --conditions=development --import tsx e2e/mock/server.ts &
+VITE_OIDC_ISSUER="$MOCK/oidc" VITE_OIDC_CLIENT_ID=magnet-web-e2e VITE_PLATFORM_API_URL="$MOCK" \
+  VITE_PLATFORM_WS_URL=ws://localhost:41800 VITE_EVENT_INGESTION_URL="$MOCK" \
+  VITE_APP_VERSION=e2e-1.0.0 VITE_APP_BUILT_AT=2026-01-15T12:00:00.000Z E2E_RFB_STUB=1 \
+  exec vite --port 41873 --strictPort
+
+# 2. Normal shell, in apps/web-app
+PATH="$PWD/node_modules/.bin:$PATH" E2E_README_SHOTS=1 E2E_CHROMIUM_PATH="$(command -v chromium)" \
+  E2E_MOCK_PORT=41800 E2E_WEB_PORT=41873 \
+  playwright test -c e2e/playwright.config.ts --project=chromium e2e/readme-screenshots.spec.ts
+
+# 3. From the repository root, then stop the background program
+cp apps/web-app/test-results/readme/*.png docs/images/
+```
