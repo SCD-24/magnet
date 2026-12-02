@@ -6,7 +6,7 @@
 
 ## Context
 
-Glenn's vision is that every agent can run on a different model. Most of the machinery is already merged. This ADR records the decisions so they stay stable, and it names the few gaps that are left.
+The product goal is that every agent can run on a different model. Most of the machinery is already merged. This ADR records the decisions so they stay stable, and it names the few gaps that are left.
 
 **What exists today (verified in the repo):**
 

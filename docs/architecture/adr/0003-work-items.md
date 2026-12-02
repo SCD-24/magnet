@@ -127,7 +127,7 @@ Read at `c82e15a60a254a98b344f9e9448ee5b83e00550f`. Citations are `path:line`.
 **Where the drop note renders (read at main 508281d0).**
 - `applyDropped` shows the note only when the payload's `threadId` equals the thread being viewed, or when the payload has no `threadId` and its sender task belongs to the viewed thread (`apps/web-app/src/chat/droppedNotes.ts:60-66`). The thread events query likewise selects `agent.message.dropped` by `payload->>'threadId'` (`services/platform-api/src/events.ts:194-196`).
 - A plain 1:1 chat opens the agent's latest thread from `listAgentThreads` (`apps/web-app/src/chat/useThreadChoice.ts:23-27`, `:87-91`). That list holds only threads with a `message.received` aimed at the agent, or an `agent.reply` with `via = routine_delivery` (`packages/db/src/agent-threads.ts:16-25`). A fresh item thread has neither, so it is never the one a chat opens.
-- **Answer:** for a work item with no room, the note would appear only inside the item's fresh thread, which Glenn would see only by opening that thread id directly. A held wake creates no task (see `droppedNotes.ts:55-58`), so the sender-task path does not help either. A room item is different: the room is the thread, and the note shows there.
+- **Answer:** for a work item with no room, the note would appear only inside the item's fresh thread, which the user would see only by opening that thread id directly. A held wake creates no task (see `droppedNotes.ts:55-58`), so the sender-task path does not help either. A room item is different: the room is the thread, and the note shows there.
 
 ### 2. Null correlation id is tolerated by every reader found; `hop = 0` needs `requested_by` to stay untrusted
 

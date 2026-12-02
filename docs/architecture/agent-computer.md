@@ -1,6 +1,6 @@
 # Agent computer: live view, user takeover and the shared folder
 
-Status: accepted (decision by Glenn, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Nov 5 2026 to match what has merged.
+Status: accepted (owner decision, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Nov 5 2026 to match what has merged.
 
 ## 1. Summary
 
@@ -30,7 +30,7 @@ This doc replaces the "one persistent microVM per agent" line in `docs/architect
 
 ## 2. Requirements
 
-From #95, Design's take-over comment, QA's criteria and Glenn's decision:
+From #95, Design's take-over comment, QA's criteria and the owner's decision:
 
 1. One VM per user. Separate desktop, home and browser profile per agent.
 2. `/shared` is read-write for every agent desktop on the user's VM. It survives sleep, wake and snapshots.

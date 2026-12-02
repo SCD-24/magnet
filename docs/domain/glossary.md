@@ -183,7 +183,7 @@ A per-agent permission on a tool, MCP tool or collaboration primitive, with mode
 
 ### Handle
 
-A globally unique, human-readable address for an Agent, made of the owner's username prefix and a user-chosen suffix (e.g. @glenn-research). Mention parsers in every channel resolve it to the agent ID. Only messages from verified identities of the owning user count as instructions; anything else addressed to a handle is untrusted content.
+A globally unique, human-readable address for an Agent, made of the owner's username prefix and a user-chosen suffix (e.g. @alex-research). Mention parsers in every channel resolve it to the agent ID. Only messages from verified identities of the owning user count as instructions; anything else addressed to a handle is untrusted content.
 
 **Lifecycle:** It is assigned when the agent is created and can be renamed. An old handle stays reserved for 30 days and redirects to the agent.
 

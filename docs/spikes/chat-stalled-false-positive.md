@@ -1,6 +1,6 @@
 # Chat "No response" (stalled) cards on healthy room tasks
 
-Incident: room chat on magnet.home.arpa, 2026-11-10. Two cards, "No response from @coordinator-mag."
+Incident: room chat on a self-hosted instance, 2026-11-10. Two cards, "No response from @coordinator-mag."
 and "No response from @dev-mag.", reason `stalled`, Time 3:21 PM CET (14:21 UTC). Tasks:
 `<coordinator-task-id>` (coordinator-mag, agent `<coordinator-agent-id>`) and
 `<dev-task-id>` (dev-mag, agent `<dev-agent-id>`). Both tasks completed
@@ -196,8 +196,7 @@ needs no delivery failure.
 - dev-mag: mount at about 14:21:42 matches `task.created`. It is not a puzzle once Time is
   understood as mount time. The stall came about 150 s later.
 - coordinator-mag: `task.created` was at 14:09:58, yet Time is 14:21. So this browser's room view
-  mounted in 14:21 (inference). Traefik shows only one `magnet.home.arpa` (web-app,
-  `172.20.0.8:5173`) backend selection in 14:00-14:40, at 14:16. So it was likely not a page load
+  mounted in 14:21 (inference). Traefik shows only one web-app backend selection in 14:00-14:40, at 14:16. So it was likely not a page load
   at 14:21: more likely an in-app open of the room. This affects which coordinator stall the user
   saw (section 2), not whether one happened.
 - Could have disagreed: `details.at` taken from `occurred_at` or set at stall time. It is neither.
