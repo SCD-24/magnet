@@ -34,8 +34,11 @@
 #   --out DIR               directory for backups and update.log (mode 700). Required. Put it OUTSIDE the
 #                           repository: the lock file, update.log or a backup inside it make the git tree dirty,
 #                           and the next update refuses to run.
-#   --recipient KEY         age public key for the backup; repeatable. MAGNET_BACKUP_RECIPIENT also works.
-#   --recipient-file FILE   age recipients file; repeatable.
+#   --recipient KEY         age post-quantum public key (age1pq1..., age 1.3.0 or newer) for the backup; repeatable.
+#                           MAGNET_BACKUP_RECIPIENT also works.
+#   --recipient-file FILE   age recipients file (post-quantum keys only); repeatable.
+#   --allow-legacy-recipient  pass to backup.sh: accept a classical age1..., ssh-ed25519 or ssh-rsa recipient. Without it
+#                           such a recipient stops the update at step 3 (the backup), before anything is changed.
 #   --skip-vm-image         pass to backup.sh: leave out .agent-vm-image.
 #   --light                 the install runs the light override (deploy/compose/light.yml, #1017): add it to every
 #                           Compose command of this script (update and rollback) and pass --light to backup.sh.
@@ -211,14 +214,16 @@ start_stack() {
 }
 
 do_update() {
-  local ref="$1" out="$2" skip_vm="$3" build_ck="$4" keep="$5"
-  shift 5
+  local ref="$1" out="$2" skip_vm="$3" build_ck="$4" keep="$5" legacy="$6"
+  shift 6
   local -a backup_args=("$@")
   [ -n "$ref" ] || die "--ref is required: the tag or commit to update to"
   [ -n "$out" ] || die "--out DIR is required: backups and update.log go there"
   [ "${#backup_args[@]}" -gt 0 ] || [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ] || die "a backup is taken first and is always encrypted: give --recipient or --recipient-file"
   # --keep is added only after the recipient check above: on its own it is not a recipient (#1020, infosec I1/N1).
   [ -z "$keep" ] || backup_args+=(--keep "$keep")
+  # Like --keep, the legacy flag is not a recipient (the check above); it reaches backup.sh unchanged, next to --recipient.
+  [ "$legacy" != 1 ] || backup_args+=(--allow-legacy-recipient)
   command -v git >/dev/null || die "git is not installed"
   command -v docker >/dev/null || die "docker is not installed"
   [ -f "$ROOT/.env" ] || die "no $ROOT/.env: this is not an install made by deploy/install.sh"
@@ -260,7 +265,7 @@ do_update() {
   local text file path
   if ! text="$(bash "$ROOT/deploy/backup/backup.sh" "${backup_args[@]}" "${vm[@]}" --out "$out")"; then
     log_rec "backup-failed from=$old to=$new"
-    die "the backup failed: the update is stopped and nothing was changed"
+    die "the backup failed: the update is stopped and nothing was changed (backup.sh refuses a classical or ssh recipient, and an age older than 1.3.0, unless --allow-legacy-recipient is given; its message is above)"
   fi
   printf '%s\n' "$text"
   file="$(printf '%s\n' "$text" | sed -n 's/^backup: wrote \(.*\) (mode .*/\1/p' | tail -n 1)"
@@ -379,7 +384,7 @@ do_rollback() {
 }
 
 main() {
-  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0 keep=""
+  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0 keep="" legacy=0
   local -a backup_args=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -387,6 +392,7 @@ main() {
       --out) [ "$#" -ge 2 ] || die "--out needs a value"; out="$2"; shift 2 ;;
       --recipient) [ "$#" -ge 2 ] || die "--recipient needs a value"; backup_args+=(--recipient "$2"); shift 2 ;;
       --recipient-file) [ "$#" -ge 2 ] || die "--recipient-file needs a value"; backup_args+=(--recipient-file "$2"); shift 2 ;;
+      --allow-legacy-recipient) legacy=1; shift ;;
       --skip-vm-image) skip_vm=1; shift ;;
       --light) LIGHT=1; shift ;;
       --keep)
@@ -415,7 +421,7 @@ main() {
     do_rollback "$out" "$identity" "$sha" "$yes"
   else
     [ -z "$identity" ] && [ -z "$sha" ] && [ "$yes" = 0 ] || die "--identity, --sha256 and --yes are for --rollback"
-    do_update "$ref" "$out" "$skip_vm" "$build_ck" "$keep" "${backup_args[@]}"
+    do_update "$ref" "$out" "$skip_vm" "$build_ck" "$keep" "$legacy" "${backup_args[@]}"
   fi
 }
 

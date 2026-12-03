@@ -160,6 +160,8 @@ suite('deploy/uninstall.sh', () => {
         join(inst.repo, 'deploy/backup/backup.sh'),
         '--recipient',
         pub,
+        // classical test key: this suite tests uninstall, not which keys backup.sh accepts (see backup.test.mjs)
+        '--allow-legacy-recipient',
         '--out',
         inst.out,
         '--keep-running',

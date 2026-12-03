@@ -21,26 +21,46 @@ So:
 - The tar stream goes from the container straight into `age`. No plaintext tarball or temporary file is written.
   The output is created as `*.partial` (mode 600, inside a mode 700 directory) and renamed when `age` has finished.
 - A private key given as the recipient is rejected, so the backup is never encrypted to a key stored on this server.
+- The recipient must be a **post-quantum** age key (`age1pq1...` or `age1tagpq1...`). A classical `age1...` key, an
+  `ssh-ed25519` key and an `ssh-rsa` key are refused unless you pass `--allow-legacy-recipient` (see below). A backup
+  is kept for years and holds every secret of the install, so a copy taken today could be read later by a quantum
+  computer if it was encrypted to a classical key.
 
 ## Back up
+
+You need **age 1.3.0 or newer** on the server (to encrypt) and on the machine that makes the key. Debian trixie ships 1.2.1,
+which cannot make or use a post-quantum key (check the version your distribution ships), so `apt install age` may not be
+enough: download a release from https://github.com/FiloSottile/age/releases (or use your distribution's
+newer package if it has one) and check `age --version`. `backup.sh` stops before it touches anything if `age` is older than 1.3.0.
 
 Create a key pair **on your own machine, not on the server**, and keep the private key somewhere else
 (password manager, offline medium):
 
 ```sh
-age-keygen -o magnet-backup-key.txt     # prints the public key (age1...); keep the file off the server
+age-keygen -pq -o magnet-backup-key.txt  # prints the public key (age1pq1...); keep the file off the server
 ```
 
-On the server (needs `age`: `apt install age`):
+`-pq` makes a post-quantum key (ML-KEM-768 plus X25519) in age 1.3.x; age 1.4.0 and newer make one without the flag. The
+public key is long (about 2 KB). A backup can have more than one recipient, but age does not allow a post-quantum and
+a classical recipient in the same file, so every recipient must be post-quantum. Restore needs the private key and an
+age 1.3.0 or newer (`restore.sh --identity magnet-backup-key.txt ...`).
+
+On the server:
 
 ```sh
-deploy/backup/backup.sh --recipient age1... --out /var/backups/magnet
+deploy/backup/backup.sh --recipient age1pq1... --out /var/backups/magnet
 ```
+
+**An old key.** `--allow-legacy-recipient` makes `backup.sh` accept a classical `age1...`, `ssh-ed25519` or `ssh-rsa`
+recipient again, and an `age` older than 1.3.0. It prints a warning and the backup is **not** protected against a future
+quantum computer. It is a flag and not an environment variable on purpose, so it cannot stay on unseen. Use it
+only until you have a post-quantum key. `deploy/update.sh` takes the same flag and hands it to `backup.sh`.
 
 The script stops the stack for a consistent copy, starts it again (also when the copy fails), and prints the path of
 the file. Record the printed sha256 somewhere that is not this server (restore needs it). Copy the file off the server. The directory is not rotated: delete old backups yourself. Each one is a copy
 of everything above, so treat each as sensitive even though it is encrypted. `--recipient-file` takes a file of
-public keys, so more than one person or key can open a backup. `--keep-running` skips the stop and may produce an
+public keys, so more than one person or key can open a backup; every line must be a post-quantum key (one classical
+line stops the backup, unless `--allow-legacy-recipient` is given). `--keep-running` skips the stop and may produce an
 inconsistent copy; use it only on a stack that is already stopped.
 
 **The light stack (#1017).** The override `deploy/compose/light.yml` has no `minio`, `computer-runtime` or
@@ -50,7 +70,7 @@ the same files as your `up`):
 
 ```sh
 export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml
-deploy/backup/backup.sh --light --recipient age1... --out /var/backups/magnet
+deploy/backup/backup.sh --light --recipient age1pq1... --out /var/backups/magnet
 ```
 
 With `--light`, each of the three volumes is saved if it exists and skipped with a printed line if not. The five core
@@ -182,13 +202,36 @@ it says which checkout made the backup and is not a signature.
 An older `restore.sh` refuses a new archive as a whole ("unexpected member 'files/VERSION'", nothing is changed), the
 same way it refuses `proxy-data`: restore with the `restore.sh` of the release that made the backup or a newer one.
 
+## Backups made before this change
+
+Backups made before `backup.sh` required a post-quantum recipient, and backups made with `--allow-legacy-recipient`, are
+encrypted to a classical key. They still restore: `restore.sh` and `update.sh --rollback` accept any age identity. What
+changes is the risk. Whoever kept a copy of one of them (an off-site store, a cloud bucket, a laptop, a stolen or
+retired disk) may be able to decrypt it later with a quantum computer, and it holds every secret of the install. So:
+
+- **Re-encrypt or destroy the copies you control.** To re-encrypt one, decrypt it on a trusted machine with the old
+  private key and encrypt it again to a post-quantum key (`age -d -i old-key.txt FILE | age -r age1pq1... -o NEW`),
+  then delete the old file. Neither script does this for you, and `backup.sh --keep` deletes only the backups in `--out`.
+- **Decide whether to rotate the secrets they contain** (Vault data and unseal key, `.env` passwords, the Temporal payload key,
+  the CA and signing keys, provider API keys). That is your call. A copy you cannot find or delete stays readable to whoever holds it.
+- When `restore.sh` finds `age-inspect` (shipped with newer age releases) and the archive is classical, it prints one
+  note saying so. Without `age-inspect` it prints nothing.
+
+This is about the key exchange of the file encryption only. It does not make the install quantum-safe: see
+`docs/security/pqc-status.md`.
+
 ## Update and roll back
 
 `deploy/update.sh` updates a Compose install made with `deploy/install.sh` (#1020):
 
 ```sh
-deploy/update.sh --ref v1.2.3 --out /srv/magnet-backups --recipient age1...
+deploy/update.sh --ref v1.2.3 --out /srv/magnet-backups --recipient age1pq1...
 ```
+
+The backup is taken with `backup.sh`, so it follows the same recipient rule: a classical or SSH recipient, or an `age`
+older than 1.3.0, stops the update at the backup step, **before anything on the install is changed**. Either use a
+post-quantum key and age 1.3.0 or newer, or add `--allow-legacy-recipient` to the `update.sh` command (it is passed to
+`backup.sh` unchanged). `--rollback` decrypts, so it accepts any identity, post-quantum or not.
 
 Put `--out` **outside the repository** (as above, not under the checkout): the lock file, `update.log` or a backup
 inside it makes the git tree dirty, and the next update refuses to run.
@@ -268,4 +311,6 @@ output, `docker volume rm` of volumes in use, root-owned files in the TLS direct
   fake; it does not start a stack, so Keycloak, `signup-guard` and the proxy are not exercised by it.
 
 Tests: `node --test scripts/backup.test.mjs` (real `age` and `tar`, Docker replaced by
-`deploy/backup/test/fake-docker.mjs`).
+`deploy/backup/test/fake-docker.mjs`). The post-quantum cases need age 1.3.0 or newer and skip with a warning on an older
+`age` (they cannot run on Debian trixie's 1.2.1); a real backup and restore with a post-quantum key on a Docker host is not
+verified by them.

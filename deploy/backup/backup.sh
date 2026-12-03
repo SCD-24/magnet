@@ -7,15 +7,20 @@
 # the container into `age`; no plaintext tarball or temporary file is created, and there is no
 # option to turn the encryption off.
 #
-#   deploy/backup/backup.sh --recipient age1... --out /path/to/dir
+#   deploy/backup/backup.sh --recipient age1pq1... --out /path/to/dir
 #   deploy/backup/backup.sh --recipient-file operator.pub --out /path/to/dir
 #
-# The recipient is a PUBLIC key (age1... or ssh-ed25519/ssh-rsa). Keep the private key off this
+# The recipient is a PUBLIC post-quantum age key (age1pq1... or age1tagpq1..., from age 1.3.0:
+# `age-keygen -pq`). A classical age1... key, an ssh-ed25519 or an ssh-rsa key is refused unless
+# --allow-legacy-recipient is given (D2 in docs/security/pqc-status.md). Keep the private key off this
 # server: restore needs it, nothing else does. See deploy/backup/README.md.
 #
 # Options and environment:
-#   --recipient KEY         age public key; repeatable. MAGNET_BACKUP_RECIPIENT also works.
-#   --recipient-file FILE   age recipients file (one public key per line); repeatable.
+#   --recipient KEY         age post-quantum public key; repeatable. MAGNET_BACKUP_RECIPIENT also works.
+#   --recipient-file FILE   age recipients file (one public key per line; every line must be post-quantum); repeatable.
+#   --allow-legacy-recipient  also accept a classical age1..., ssh-ed25519 or ssh-rsa recipient, and an age older than
+#                           1.3.0. The backup is then NOT protected against a future quantum computer. A flag on
+#                           purpose: there is no environment variable, so it cannot be left on unseen.
 #   --out DIR               directory for the backup (created with mode 700). Required.
 #                           One backup.sh runs per --out at a time (a lock on the directory); a second one stops.
 #   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
@@ -68,6 +73,7 @@ skip_vm=0
 keep_running=0
 light=0
 keep=
+legacy=0
 
 if [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ]; then recipients+=("$MAGNET_BACKUP_RECIPIENT"); fi
 while [ $# -gt 0 ]; do
@@ -77,6 +83,7 @@ while [ $# -gt 0 ]; do
     --out) [ $# -ge 2 ] || die "--out needs a value"; out=$2; shift 2 ;;
     --skip-vm-image) skip_vm=1; shift ;;
     --light) light=1; shift ;;
+    --allow-legacy-recipient) legacy=1; shift ;;
     --keep)
       [ $# -ge 2 ] || die "--keep needs a value"
       [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
@@ -91,11 +98,18 @@ done
 if [ ${#recipients[@]} -eq 0 ] && [ ${#recipient_files[@]} -eq 0 ]; then
   die "an age public key is required (--recipient or --recipient-file); a backup is never written unencrypted"
 fi
+# Post-quantum age recipients: age1pq1... (hybrid ML-KEM-768 + X25519) and age1tagpq1... (age 1.3.0 and newer).
+PQ_RECIPIENT_RE='^(age1pq1|age1tagpq1)[a-z0-9]+$'
+legacy_hint="to accept a classical recipient anyway, pass --allow-legacy-recipient (the backup is then not protected against a future quantum computer)"
 # Reject anything that is not a public key. Most important: a private key given by mistake would
 # encrypt the backup to a key that sits on this server, and would print nothing wrong.
 for r in "${recipients[@]}"; do
   case "$r" in
-    *AGE-SECRET-KEY* | *PRIVATE\ KEY*) die "recipient is a private key; give the PUBLIC key (age1...)" ;;
+    *AGE-SECRET-KEY* | *PRIVATE\ KEY*) die "recipient is a private key; give the PUBLIC key (age1pq1...)" ;;
+  esac
+  if [[ "$r" =~ $PQ_RECIPIENT_RE ]]; then continue; fi
+  [ "$legacy" -eq 1 ] || die "recipient is not a post-quantum age public key (age1pq1... or age1tagpq1..., made with age-keygen -pq, age 1.3.0 or newer). A classical age1... key, ssh-ed25519 and ssh-rsa can be decrypted later by a quantum computer, and a backup is kept for years. $legacy_hint. Nothing was changed."
+  case "$r" in
     age1[a-z0-9]*) ;;
     ssh-ed25519\ * | ssh-rsa\ *) ;;
     *) die "recipient is not an age public key (age1...) or an ssh public key" ;;
@@ -106,9 +120,32 @@ for f in "${recipient_files[@]}"; do
   if grep -q 'AGE-SECRET-KEY\|PRIVATE KEY' "$f"; then
     die "recipient file $f holds a private key; give a file with public keys only"
   fi
-  grep -qE '^(age1|ssh-ed25519 |ssh-rsa )' "$f" || die "recipient file $f holds no public key"
+  if [ "$legacy" -eq 1 ]; then
+    grep -qE '^(age1|ssh-ed25519 |ssh-rsa )' "$f" || die "recipient file $f holds no public key"
+    continue
+  fi
+  # Every line that is not blank or a comment must be post-quantum: one classical line would let that key open the backup.
+  pq_lines=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    case "$line" in '' | '#'*) continue ;; esac
+    [[ "$line" =~ $PQ_RECIPIENT_RE ]] || die "recipient file $f holds a recipient that is not a post-quantum age public key (age1pq1... or age1tagpq1...). Every line must be one. $legacy_hint. Nothing was changed."
+    pq_lines=$((pq_lines + 1))
+  done < "$f"
+  [ "$pq_lines" -gt 0 ] || die "recipient file $f holds no public key"
 done
-command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
+command -v age > /dev/null || die "age is not installed (age 1.3.0 or newer is needed for a post-quantum key: https://github.com/FiloSottile/age/releases; Debian trixie ships 1.2.1, which cannot)"
+if [ "$legacy" -eq 1 ]; then
+  echo "backup: WARNING: --allow-legacy-recipient: a classical recipient can be decrypted later by a quantum computer; this backup is not protected against that" >&2
+else
+  # Before anything is stopped or written. An age that cannot make post-quantum files would fail later with a less clear message.
+  age_version=$(age --version 2> /dev/null | head -n 1) || age_version=
+  if [[ "$age_version" =~ ([0-9]+)\.([0-9]+) ]] && { [ "${BASH_REMATCH[1]}" -gt 1 ] || [ "${BASH_REMATCH[2]}" -ge 3 ]; }; then :; else
+    die "age ${age_version:-(version unknown)} cannot encrypt to a post-quantum key: age 1.3.0 or newer is needed. Install it from https://github.com/FiloSottile/age/releases (Debian trixie ships 1.2.1). $legacy_hint. Nothing was changed."
+  fi
+fi
 command -v docker > /dev/null || die "docker is not installed"
 
 age_args=()

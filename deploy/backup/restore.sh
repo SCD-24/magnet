@@ -338,3 +338,12 @@ The proxy starts only if sign-up is closed in the restored database (signup-guar
 proxy stays down: close it in the Keycloak admin console (ssh -L 8080:127.0.0.1:8080), then run 2 again.
 A Compose install without the bundled proxy: docker compose up -d
 MSG
+# Say so when the archive was made for a classical recipient (made before the post-quantum default, or with
+# --allow-legacy-recipient). age-inspect is not in every age release (the plan says 1.4.0; 1.3.1 has it); when it is missing, or on any doubt, say
+# nothing. Information only: a restore never refuses an old backup.
+if command -v age-inspect > /dev/null; then
+  inspected=$(age-inspect --json "$snap" 2> /dev/null) || inspected=
+  if printf '%s\n' "$inspected" | grep -Eq '"postquantum": *"no"'; then
+    echo "restore: NOTE: this backup was encrypted to a classical (not post-quantum) recipient. Whoever keeps a copy of it can decrypt it later with a quantum computer. See deploy/backup/README.md, \"Backups made before this change\"." >&2
+  fi
+fi

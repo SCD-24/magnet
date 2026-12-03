@@ -171,7 +171,18 @@ suite('deploy/update.sh', () => {
       encoding: 'utf8',
       input: '',
     });
-  const base_args = (inst, ref) => ['--ref', ref, '--out', inst.out, '--recipient', pub];
+  // The keys of this suite are classical age keys, and the flag is always given: these tests check what update.sh does,
+  // not which keys backup.sh accepts, so they behave the same on every age version. It also proves update.sh passes
+  // the flag on to backup.sh. The post-quantum default of backup.sh is tested in scripts/backup.test.mjs.
+  const base_args = (inst, ref) => [
+    '--ref',
+    ref,
+    '--out',
+    inst.out,
+    '--recipient',
+    pub,
+    '--allow-legacy-recipient',
+  ];
   const calls = (inst) =>
     existsSync(join(inst.state, 'calls.log'))
       ? readFileSync(join(inst.state, 'calls.log'), 'utf8').split('\n').filter(Boolean)
@@ -257,13 +268,37 @@ suite('deploy/update.sh', () => {
     assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /backup-failed/);
   });
 
+  test('a classical recipient without --allow-legacy-recipient stops at the backup and changes nothing', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--recipient', pub]);
+    assert.notEqual(r.status, 0, r.stdout + r.stderr);
+    // The refusal comes from backup.sh: its recipient check, or on an age older than 1.3.0 its version check. Both
+    // name --allow-legacy-recipient and both come before anything is touched.
+    assert.match(r.stderr, /--allow-legacy-recipient/);
+    assert.match(r.stderr, /the backup failed: the update is stopped and nothing was changed/);
+    assert.equal(head(inst), inst.v1);
+    assert.equal(backups(inst).length, 0);
+    assert.equal(calls(inst).length, 0, 'no docker call: the stack is untouched');
+    assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /backup-failed/);
+  });
+
+  test('--allow-legacy-recipient reaches backup.sh: the update goes on and backup.sh printed its warning', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stderr, /backup: WARNING: --allow-legacy-recipient/);
+    assert.equal(backups(inst).length, 1);
+  });
+
   test('refuses an update without a recipient, a ref, an out directory, or with rollback options', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
     for (const args of [
       ['--ref', 'v2.0.0', '--out', inst.out],
-      ['--out', inst.out, '--recipient', pub],
-      ['--ref', 'v2.0.0', '--recipient', pub],
+      ['--out', inst.out, '--recipient', pub, '--allow-legacy-recipient'],
+      ['--ref', 'v2.0.0', '--recipient', pub, '--allow-legacy-recipient'],
       [...base_args(inst, 'v2.0.0'), '--identity', identity],
       [...base_args(inst, 'v2.0.0'), '--skip-backup'],
     ]) {
@@ -278,7 +313,15 @@ suite('deploy/update.sh', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
     const secret = /AGE-SECRET-KEY-\S+/.exec(readFileSync(identity, 'utf8'))[0];
-    const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--recipient', secret]);
+    const r = upd(inst, [
+      '--ref',
+      'v2.0.0',
+      '--out',
+      inst.out,
+      '--recipient',
+      secret,
+      '--allow-legacy-recipient',
+    ]);
     assert.notEqual(r.status, 0);
     assert.equal(head(inst), inst.v1);
     assert.ok(!calls(inst).some((c) => /^compose (pull|up)/.test(c)));

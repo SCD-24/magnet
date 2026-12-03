@@ -51,6 +51,22 @@ if (!hasAge)
   );
 const suite = hasAge ? describe : describe.skip;
 
+// backup.sh accepts only post-quantum recipients (age1pq1..., age 1.3.0 and newer) unless --allow-legacy-recipient is
+// given (PQC-2). With age 1.3.0 or newer the suite makes post-quantum keys. With an older age (Debian trixie ships
+// 1.2.1) it makes classical keys and passes the flag, so the old cases still run; the cases that need a real
+// post-quantum key skip with a warning. `sh` adds the flag for backup.sh only when it is needed; `strict` turns that off.
+const ageVersion = /(\d+)\.(\d+)/.exec(
+  hasAge ? (spawnSync('age', ['--version'], { encoding: 'utf8' }).stdout ?? '') : '',
+);
+const hasPq = !!ageVersion && (Number(ageVersion[1]) > 1 || Number(ageVersion[2]) >= 3);
+if (hasAge && !hasPq)
+  console.warn(
+    `WARNING: age ${ageVersion?.[0] ?? '(unknown version)'} is older than 1.3.0: the post-quantum cases of scripts/backup.test.mjs are skipped, and the rest run with classical keys and --allow-legacy-recipient`,
+  );
+const keygen = (file) =>
+  spawnSync('age-keygen', hasPq ? ['-pq', '-o', file] : ['-o', file], { encoding: 'utf8' });
+const pqTest = (name, fn) => test(name, { skip: !hasPq && 'needs age 1.3.0 or newer' }, fn);
+
 /** Build an isolated fake install: repo copy with the scripts, .env, TLS dir, volumes, a fake docker. */
 function makeInstall(base, name) {
   const dir = join(base, name);
@@ -98,11 +114,16 @@ const backupIn = (out) =>
     readdirSync(out).find((n) => n.endsWith('.tar.age')),
   );
 
-const sh = (inst, script, args) =>
-  spawnSync('bash', [join(inst.repo, 'deploy/backup', script), ...args], {
-    env: inst.env,
-    encoding: 'utf8',
-  });
+const sh = (inst, script, args, { strict = false, env = inst.env } = {}) =>
+  spawnSync(
+    'bash',
+    [
+      join(inst.repo, 'deploy/backup', script),
+      ...args,
+      ...(script === 'backup.sh' && !hasPq && !strict ? ['--allow-legacy-recipient'] : []),
+    ],
+    { env, encoding: 'utf8' },
+  );
 const calls = (inst) =>
   readFileSync(join(inst.state, 'calls.log'), 'utf8').split('\n').filter(Boolean);
 
@@ -125,8 +146,8 @@ suite('backup.sh and restore.sh', () => {
     base = mkdtempSync(join(tmpdir(), 'magnet-backup-test-'));
     identity = join(base, 'key.txt');
     otherIdentity = join(base, 'other.txt');
-    spawnSync('age-keygen', ['-o', identity], { encoding: 'utf8' });
-    spawnSync('age-keygen', ['-o', otherIdentity], { encoding: 'utf8' });
+    keygen(identity);
+    keygen(otherIdentity);
     pub = spawnSync('age-keygen', ['-y', identity], { encoding: 'utf8' }).stdout.trim();
   });
   after(() => rmSync(base, { recursive: true, force: true }));
@@ -170,6 +191,265 @@ suite('backup.sh and restore.sh', () => {
     ]);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /unknown option/);
+  });
+
+  // PQC-2: post-quantum recipients by default. The refusals happen before age runs, so they need no post-quantum age.
+  const FAKE_PQ = `age1pq1${'q'.repeat(60)}`;
+  const classicPub = () => {
+    const key = join(base, 'classic-key.txt');
+    if (!existsSync(key)) spawnSync('age-keygen', ['-o', key], { encoding: 'utf8' });
+    return spawnSync('age-keygen', ['-y', key], { encoding: 'utf8' }).stdout.trim();
+  };
+  /** A refusal: exit 1 before the stack is touched, nothing written, the reason and the override named. */
+  const assertRefusedByDefault = (inst, out, r) => {
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /post-quantum/);
+    assert.match(r.stderr, /--allow-legacy-recipient/);
+    assert.match(r.stderr, /Nothing was changed/);
+    assert.equal(existsSync(out), false, 'nothing is created before the recipient is accepted');
+    assert.equal(
+      existsSync(join(inst.state, 'calls.log')),
+      false,
+      'no docker call: the stack is untouched',
+    );
+  };
+
+  pqTest(
+    'accepts a post-quantum recipient (age1pq1...) with no flag and prints no legacy warning',
+    () => {
+      const inst = makeInstall(base, 'pq-accept');
+      seed(inst);
+      const out = join(inst.dir, 'out');
+      assert.match(pub, /^age1pq1/);
+      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub], { strict: true });
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(r.stderr, /allow-legacy-recipient/);
+      const info = spawnSync('age-inspect', ['--json', backupIn(out)], { encoding: 'utf8' });
+      // age-inspect ships with newer age releases; when it is there, the file really is post-quantum
+      if (info.status === 0) assert.match(info.stdout, /"postquantum": *"yes"/);
+      const back = sh(
+        inst,
+        'restore.sh',
+        ['--identity', identity, '--skip-checksum', backupIn(out)],
+        {
+          strict: true,
+        },
+      );
+      assert.doesNotMatch(back.stderr, /not post-quantum/);
+    },
+  );
+
+  test('refuses a classical age1... recipient by default, and writes nothing', () => {
+    const inst = makeInstall(base, 'classic-refused');
+    seed(inst);
+    inst.env.FAKE_DOCKER_RUNNING = '1';
+    const out = join(inst.dir, 'out');
+    const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', classicPub()], { strict: true });
+    assertRefusedByDefault(inst, out, r);
+    // the environment variable is a recipient like any other: it does not bypass the rule
+    const viaEnv = sh(inst, 'backup.sh', ['--out', out], {
+      strict: true,
+      env: { ...inst.env, MAGNET_BACKUP_RECIPIENT: classicPub() },
+    });
+    assertRefusedByDefault(inst, out, viaEnv);
+  });
+
+  test('an environment variable cannot turn the legacy check off', () => {
+    const inst = makeInstall(base, 'no-legacy-env');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    const env = { ...inst.env, MAGNET_ALLOW_LEGACY_RECIPIENT: '1', ALLOW_LEGACY_RECIPIENT: '1' };
+    const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', classicPub()], {
+      strict: true,
+      env,
+    });
+    assertRefusedByDefault(inst, out, r);
+  });
+
+  test('refuses an ssh-ed25519 and an ssh-rsa recipient by default', () => {
+    const inst = makeInstall(base, 'ssh-refused');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    for (const key of [
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl test@example',
+      'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 test@example',
+    ]) {
+      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', key], { strict: true });
+      assertRefusedByDefault(inst, out, r);
+    }
+  });
+
+  test('refuses a recipient file with one classical line among post-quantum lines', () => {
+    const inst = makeInstall(base, 'file-mixed');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    const file = join(inst.dir, 'recipients.txt');
+    // comments, blank lines and CRLF are fine; the one classical line is not
+    writeFileSync(
+      file,
+      `# operators\r\n${FAKE_PQ}\r\n\r\n${FAKE_PQ}x\n${classicPub()}\n${FAKE_PQ}y\n`,
+    );
+    const r = sh(inst, 'backup.sh', ['--out', out, '--recipient-file', file], { strict: true });
+    assertRefusedByDefault(inst, out, r);
+    // ssh keys in a file, and a file of comments only, are refused too
+    writeFileSync(file, `${FAKE_PQ}\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMq t\n`);
+    assertRefusedByDefault(
+      inst,
+      out,
+      sh(inst, 'backup.sh', ['--out', out, '--recipient-file', file], { strict: true }),
+    );
+    writeFileSync(file, '# nothing here\n\n');
+    const empty = sh(inst, 'backup.sh', ['--out', out, '--recipient-file', file], { strict: true });
+    assert.notEqual(empty.status, 0);
+    assert.match(empty.stderr, /holds no public key/);
+    assert.equal(existsSync(out), false);
+  });
+
+  test('--allow-legacy-recipient accepts a classical recipient, an ssh key list line and prints one warning', () => {
+    const inst = makeInstall(base, 'legacy-ok');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    const r = sh(
+      inst,
+      'backup.sh',
+      ['--out', out, '--recipient', classicPub(), '--allow-legacy-recipient'],
+      {
+        strict: true,
+      },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const warnings = r.stderr.split('\n').filter((l) => /allow-legacy-recipient/.test(l));
+    assert.equal(warnings.length, 1, r.stderr);
+    assert.match(warnings[0], /quantum computer; this backup is not protected/);
+    const bytes = readFileSync(backupIn(out));
+    assert.ok(bytes.subarray(0, 21).toString().startsWith('age-encryption.org/v1'));
+    // an old backup still restores: restore.sh has no recipient rule
+    const dst = makeInstall(base, 'legacy-restore');
+    const keyFile = join(base, 'classic-key.txt');
+    const back = sh(dst, 'restore.sh', ['--identity', keyFile, '--skip-checksum', backupIn(out)], {
+      strict: true,
+    });
+    assert.equal(back.status, 0, back.stderr);
+    // the flag alone is not a recipient
+    const alone = sh(
+      inst,
+      'backup.sh',
+      ['--out', join(inst.dir, 'out2'), '--allow-legacy-recipient'],
+      {
+        strict: true,
+      },
+    );
+    assert.notEqual(alone.status, 0);
+    assert.match(alone.stderr, /never written unencrypted/);
+  });
+
+  test('--allow-legacy-recipient still refuses a private key and writes nothing', () => {
+    const inst = makeInstall(base, 'legacy-private');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    const secret = readFileSync(identity, 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith('AGE-SECRET-KEY'));
+    const r = sh(
+      inst,
+      'backup.sh',
+      ['--out', out, '--recipient', secret, '--allow-legacy-recipient'],
+      {
+        strict: true,
+      },
+    );
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /private key/);
+    assert.equal(existsSync(out), false);
+  });
+
+  /** A directory with an `age` that answers --version and nothing else (never encrypts), first on PATH. */
+  const withAgeVersion = (inst, version) => {
+    const bin = join(inst.dir, 'oldage');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, 'age'),
+      `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "stub age: refuses to encrypt" >&2\nexit 3\n`,
+    );
+    chmodSync(join(bin, 'age'), 0o755);
+    return { ...inst.env, PATH: `${bin}:${inst.env.PATH}` };
+  };
+
+  test('refuses an age older than 1.3.0 without the flag, before the stack is touched', () => {
+    const inst = makeInstall(base, 'old-age');
+    seed(inst);
+    inst.env.FAKE_DOCKER_RUNNING = '1';
+    const out = join(inst.dir, 'out');
+    for (const version of ['1.2.1', 'v1.0.0', '1.2.99']) {
+      const env = withAgeVersion(inst, version);
+      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', FAKE_PQ], {
+        strict: true,
+        env,
+      });
+      assert.notEqual(r.status, 0, version);
+      assert.match(r.stderr, /age 1\.3\.0 or newer is needed/, version);
+      assert.match(r.stderr, /github\.com\/FiloSottile\/age\/releases/);
+      assert.match(r.stderr, /trixie ships 1\.2\.1/);
+      assert.equal(existsSync(out), false, version);
+      assert.equal(existsSync(join(inst.state, 'calls.log')), false, 'the stack is untouched');
+    }
+  });
+
+  test('the age version check accepts 1.3.0 and newer (it reaches the encryption step)', () => {
+    const inst = makeInstall(base, 'new-age-version');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    for (const version of ['1.3.0', 'v1.4.0', '1.10.2', '2.0.0']) {
+      const env = withAgeVersion(inst, version);
+      const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', FAKE_PQ], {
+        strict: true,
+        env,
+      });
+      assert.notEqual(r.status, 0, 'the stub age never encrypts');
+      assert.doesNotMatch(r.stderr, /or newer is needed/, version);
+      assert.match(r.stderr, /stub age/, version);
+    }
+  });
+
+  test('--allow-legacy-recipient does not require age 1.3.0', () => {
+    const inst = makeInstall(base, 'legacy-old-age');
+    seed(inst);
+    const env = withAgeVersion(inst, '1.2.1');
+    const r = sh(
+      inst,
+      'backup.sh',
+      ['--out', join(inst.dir, 'out'), '--recipient', classicPub(), '--allow-legacy-recipient'],
+      { strict: true, env },
+    );
+    assert.doesNotMatch(r.stderr, /or newer is needed/);
+    assert.match(r.stderr, /stub age/, 'it went on to the encryption step');
+  });
+
+  test('restore.sh says so when the archive is classical and age-inspect can tell, and never refuses it', () => {
+    const inst = makeInstall(base, 'restore-note');
+    seed(inst);
+    const out = join(inst.dir, 'out');
+    assert.equal(
+      sh(
+        inst,
+        'backup.sh',
+        ['--out', out, '--recipient', classicPub(), '--allow-legacy-recipient'],
+        {
+          strict: true,
+        },
+      ).status,
+      0,
+    );
+    const dst = makeInstall(base, 'restore-note-dst');
+    const keyFile = join(base, 'classic-key.txt');
+    const r = sh(dst, 'restore.sh', ['--identity', keyFile, '--skip-checksum', backupIn(out)], {
+      strict: true,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const hasInspect =
+      spawnSync('age-inspect', ['--help'], { encoding: 'utf8' }).error === undefined;
+    if (hasInspect) assert.match(r.stderr, /not post-quantum/);
+    else assert.doesNotMatch(r.stderr, /not post-quantum/);
   });
 
   test('writes one 0600 age file in a 0700 directory with no plaintext, and restarts the stack', () => {
@@ -933,7 +1213,8 @@ suite('backup.sh and restore.sh', () => {
     seed(inst);
     inst.env.FAKE_DOCKER_RUNNING = '1';
     const out = join(inst.dir, 'out');
-    const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', 'age1notarealrecipientkey']);
+    // post-quantum in form, so the recipient check passes and age itself fails on it
+    const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', 'age1pq1notarealrecipientkey']);
     assert.notEqual(r.status, 0);
     assert.deepEqual(readdirSync(out), []);
     assert.ok(calls(inst).includes('compose start'), 'stack must be started again');
