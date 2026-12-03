@@ -1,0 +1,147 @@
+# Post-quantum cryptography status
+
+This page says what Magnet's connections and signatures use today, and what is not covered. It is an inventory. It is not a claim that Magnet is protected against quantum computers. Read [What we do not claim](#what-we-do-not-claim) before you quote anything from it.
+
+- **Written against:** `origin/main` `2ea08564a73533ae928241845fca3370181508a6`. The inventory was first read at `33f6909b`. The 9 files that changed between the two are contribution documents, the PR template and two infra tests, not the code listed here.
+- **Source of the inventory:** the PQC plan of 3 Dec 2026 (not stored in the repo), package PQC-1.
+- **Live checks:** none yet. Every "Verified on a live install" cell below is empty. It is filled only when an operator runs the [probe](#running-the-probe) on a running install and pastes the output.
+
+## Not covered
+
+Today the following are **not** protected by a hybrid key exchange, or are not encrypted at all.
+
+- **Rust services.** All TLS in the five Rust services uses rustls with the `ring` provider. That provider has no ML-KEM group. This includes the egress proxy's connections to the internet (R1) and all internal mTLS (R2 to R4).
+- **Postgres.** No TLS is configured from the Rust services (R5), and the bundled Postgres has no `ssl=on` (I5). On Compose the connection is plain text on the Compose network. On tofu installs (CloudNativePG, RDS, Cloud SQL) the Node `pg` clients depend on `sslmode` in `DATABASE_URL`, which comes from a secret outside the repo, so that is unverified.
+- **Temporal worker connection from Node (N2).** It uses the Temporal SDK's Rust core with `ring`. We cannot change it.
+- **Keycloak's own listener (I3).** The image runs OpenJDK 21. The connection from the reverse proxy to Keycloak is not hybrid.
+- **The bundled object store (I12).** Plain HTTP inside the Compose network.
+- **Backups (I10).** Encrypted with `age` to classical `age1...`, `ssh-ed25519` or `ssh-rsa` recipients. Every backup made so far is in this group.
+- **Every signature.** Certificates (SPIRE, the dev CA, Let's Encrypt), exec and action tokens (Ed25519), Keycloak tokens (RS256, ES256) and licence leases (EdDSA) all use classical algorithms. A hybrid key exchange does not change that.
+- **Any peer that lacks the hybrid group.** The connection falls back to a classical key exchange.
+- **SSH used by operators (I11).** Depends on the operator's own OpenSSH version. Not checked.
+
+## What we do not claim
+
+Until each item above is done **and** shown on a live install with the probe or the named test, no README, website, UI text, sales answer, pull request or issue may say that Magnet is safe against quantum computers, in any wording. That covers the phrases "quantum" with "safe", "proof" or "resistant", and "post-quantum" with "secure". It also covers saying that Magnet complies with FIPS 203, 204 or 205, CNSA 2.0, or CISA or NIST guidance.
+
+- **No "Magnet uses post-quantum cryptography".** At best, a hybrid key exchange is offered on connections where both ends support it. Authentication stays classical everywhere.
+- **No "FIPS 203 compliant" or "FIPS validated".** ML-KEM-768 inside X25519MLKEM768, through aws-lc-rs or OpenSSL, is not a validated module and is not a compliance statement.
+- **No "all traffic".** Postgres, the Temporal worker connection, Keycloak behind the proxy, the bundled object store and any peer without the group are outside.
+- **No "backups are protected against future decryption"** for a backup made before the planned backup change, or made with the legacy flag.
+- **No "tested"** for anything an agent sandbox could not run, until the owner has run it.
+- **What may be said, only after the Rust and Node TLS work is verified live:** "Magnet's own services prefer the hybrid key exchange X25519MLKEM768 and fall back to classical key exchange with peers that do not support it. Certificates and tokens still use classical signatures." That sentence is **not true today**.
+
+## How to read the tables
+
+Class:
+
+- **KEX**: key exchange or public-key encryption. Recorded traffic or files can be decrypted later, so these come first.
+- **SIG**: signatures. They cannot be forged after the fact, so these come later.
+- **SYM**: symmetric cryptography only. Listed so nobody plans work on it.
+- **none**: no cryptography on this path.
+
+Basis (how sure we are):
+
+- **repo**: read in this repository (file or `Cargo.lock`, `Cargo.toml`, a grep with 0 hits).
+- **external**: taken from a web page or a project's source. Not read again for this page.
+- **unconfirmed**: inferred, or the page could not be read.
+
+"Planned" names a work package of the PQC plan. A planned change is not a done change.
+
+## Rust services
+
+Pins in `Cargo.toml`: rustls `ring`, tokio-rustls `ring`, tonic `tls-ring`, reqwest `rustls-no-provider`, rcgen `ring`, sqlx without a TLS feature, jsonwebtoken `rust_crypto`. `Cargo.lock`: rustls 0.23.46, tokio-rustls 0.26.6, tonic 0.14.9, reqwest 0.13.5, rcgen 0.14.10, ring 0.17.14, rustls-webpki 0.103.17, sqlx 0.9.0. The text `aws-lc` does not appear in `Cargo.lock` (repo, checked on the commit above).
+
+| # | Where | What | Class | Basis | State today | Verified on a live install |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| R1 | `crates/service-kit/src/http_client.rs` | Every outbound HTTPS call from Rust: egress proxy to the internet, oauth-broker token endpoints and Vault, policy-guard JWKS, computer-runtime object store. Built with the `ring` provider. | KEX | repo | Classical. Needs code (planned). | |
+| R2 | `crates/service-kit/src/mtls_stream.rs`, `mtls.rs` | Internal mTLS. tonic servers in `services/{computer-runtime,policy-guard,oauth-broker,egress-proxy,vm-daemon}/src/main.rs`; tonic clients and raw rustls in the same crates. | KEX | repo | Classical. Needs code (planned). | |
+| R3 | `services/egress-proxy/src/vm/ca.rs` | TLS the egress proxy terminates for agent VMs (the VM CA). | KEX | repo | Classical. Needs code (planned). | |
+| R4 | `services/vm-daemon` | Guest side of the desktop gRPC, over vsock or TCP. Built into the agent-VM image. | KEX | repo | Classical. Needs code and a new VM image (planned). | |
+| R5 | sqlx, every Rust service with `DATABASE_URL` | Postgres. No TLS feature compiled in. | KEX | repo | **No TLS.** Needs code, config and an owner decision. | |
+| R6 | `services/egress-proxy/src/vm/ca.rs`, `services/computer-runtime/src/driver/firecracker/identity.rs` | Leaf certificates made with rcgen, classical keys. | SIG | repo | Classical. Waiting on upstream. | |
+| R7 | `crates/exec-token`, `crates/token-verify`, `services/policy-guard/src/token/`, `services/vm-daemon/src/{keys,token}.rs`, `proto/guard/v1/key_distribution.proto`, build arg `KEYSET_ROOT_PUBKEY` in `deploy/docker/agent-vm.Dockerfile` | Exec and action tokens: PASETO v4.public, Ed25519. The root public key is baked into the VM image. | SIG | repo | Classical. Not planned yet. | |
+| R8 | `services/policy-guard/src/oidc.rs` | Verifies Keycloak user tokens. Accepts RS256 and ES256 only. | SIG | repo | Classical. Waiting on upstream. | |
+| R9 | `services/policy-guard/src/clients/payload_codec.rs`, `services/policy-guard/src/eval/routine_grant.rs` | AES-256-GCM and SHA-256 from `ring`. | SYM | repo | Nothing to do. | |
+
+## Node and TypeScript services
+
+| # | Where | What | Class | Basis | State today | Verified on a live install |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| N1 | Every `fetch`, `@grpc/grpc-js`, `pg` and `ws` call; `packages/service-kit/src/{grpc,grpc-client,http}.ts` | Node's own TLS. No file in `packages`, `services`, `apps` or `scripts` sets `ecdhCurve`, `minVersion`, `ciphers` or `DEFAULT_ECDH_CURVE`, so the OpenSSL default of the Node build applies. The service image is pinned to `node:24-bookworm-slim` by digest. | KEX | repo (no settings); external (which OpenSSL is inside the image) | Probably offers the hybrid group when the Node build has OpenSSL 3.5. **Not confirmed on Node 24.** | |
+| N2 | `@temporalio/*` 1.25.0 | The worker connection to Temporal does not use Node's TLS. It uses the SDK's Rust core, whose default is `ring`. | KEX | external | Classical. We cannot change it. | |
+| N3 | `package.json` `engines.node` is `>=24`; `.nvmrc` is `24` | Node 24.0.0 bundled OpenSSL 3.0.16. OpenSSL 3.5 arrived in 24.5.0. A developer on 24.0 to 24.4 has no ML-KEM. | KEX | repo (the settings); external (the Node release history) | A Node floor is planned. | |
+| N4 | `packages/service-kit/src/oidc.ts`, `jose` | Verifies Keycloak tokens. Accepts RS256 and ES256 only. | SIG | repo | Classical. Waiting on upstream. | |
+| N5 | `packages/service-kit/src/license.ts`, `docs/license.md` | Licence lease signature, EdDSA. The signer is the licence server, outside this repo. | SIG | repo | Classical. Not planned yet. | |
+| N6 | `packages/service-kit/src/temporal-codec.ts`, `packages/db/src/s3-sign.ts` | AES-256-GCM payload codec and HMAC request signing. | SYM | repo | Nothing to do. | |
+
+## Infrastructure and deploy config
+
+| # | Where | What | Class | Basis | State today | Verified on a live install |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| I1 | `deploy/proxy/Caddyfile`, `deploy/compose/proxy.yml` (`caddy:2.11.9-alpine`) | Public TLS for the single-server install. The Caddyfile sets no `curves` or `protocols`. Caddy 2.11.9's default curve list starts with X25519MLKEM768. | KEX | repo (no settings); external (Caddy default) | Offers the hybrid group by default. Never run by us. | |
+| I2 | `infra/tofu/modules/cluster/main.tf` (Traefik chart 42.4.3), `deploy/helm/magnet/templates/ingress.yaml` | Public TLS on Kubernetes. No `tlsOption` or `curvePreferences` in the repo. Which Traefik the chart installs is not confirmed. | KEX | repo (no settings); unconfirmed (the default) | Probably the Go default. Unknown. | |
+| I3 | `infra/keycloak/`, `deploy/compose/proxy.yml` (`KC_URL: https://keycloak:8443`), `quay.io/keycloak/keycloak:26.8.2` | Keycloak's own TLS listener and token signing. The image runs OpenJDK 21. The hybrid TLS group needs JDK 27 (JEP 527). ML-KEM and ML-DSA classes arrived in JDK 24. | KEX and SIG | external | Not hybrid. Browser traffic reaches Keycloak through I1 or I2, so the public leg is covered there. The leg behind the proxy is not. | |
+| I4 | Temporal server 1.32.2 (`docker-compose.yml`) | Go server with no curve setting in its TLS config. The clients are N2 and R2, both `ring`. | KEX | external | Server side probably ready. Both client kinds are not. | |
+| I5 | Postgres 18, `pgvector/pgvector:0.8.7-pg18-trixie` | No `ssl=on` anywhere in the repo. Its `ssl_groups` default has no ML-KEM even when TLS is on. `infra/tofu` has no `force_ssl` or `sslmode`. | KEX | repo (no TLS in Compose; sqlx without a TLS feature); external (default groups; tofu `DATABASE_URL`) | **No TLS** applies to Compose and to the Rust services only (sqlx is built without a TLS feature). On tofu installs (CloudNativePG, RDS, Cloud SQL) the Node `pg` clients depend on `sslmode` in `DATABASE_URL`, which comes from a secret outside the repo, so whether those connections use TLS is **unverified**. Needs an owner decision. | |
+| I6 | Vault 2.2.2, `infra/vault/config.hcl` | The listener sets `tls_min_version = "tls12"` and no curve list. Node clients would get the hybrid group; Rust clients (R1) cannot. | KEX | repo (listener settings); external (Go default) | Server side probably ready. | |
+| I7 | SPIRE 1.16.0, `infra/spire/{server,agent}.conf` | Issues the workload certificates for all internal mTLS. No `ca_key_type` is set. Classical key types only. | SIG | repo (no setting); external (key types) | Classical. Waiting on upstream. | |
+| I8 | `scripts/dev-tls-init.mjs`, `scripts/dev-all-tls.mjs` | Dev CA and certificates, `prime256v1`. | SIG | repo | Classical. | |
+| I9 | `infra/tofu/modules/dns-tls` (cert-manager, Let's Encrypt) | Public certificates. No public CA issues ML-DSA certificates yet. | SIG | external | Classical. Waiting on upstream. | |
+| I10 | `deploy/backup/{backup.sh,restore.sh,README.md}`, `scripts/backup.test.mjs` | Backups encrypted with `age` to `age1...`, `ssh-ed25519` or `ssh-rsa` recipients. | KEX (file encryption) | repo | Classical. A change is planned. | |
+| I11 | `infra/tofu/providers/hetzner/main.tf` (`tls_private_key` ED25519), SSH tunnels in `deploy/proxy/README.md` and `deploy/install.sh` | SSH is run by the operator's own client and server. The repo sets no SSH algorithms. | KEX and SIG | repo (no settings); unconfirmed (OpenSSH defaults) | Unknown. The operator's OpenSSH decides. | |
+| I12 | `SHARED_FILES_S3_ENDPOINT: http://minio:9000` (`deploy/services.yaml`, `docker-compose.yml`) | Object store over plain HTTP inside the Compose network. | none | repo | **No TLS.** | |
+| I13 | `infra/tofu/envs/prod/encryption.tf` | State encryption, AWS KMS `AES_256`, AES-GCM. | SYM | repo | Nothing to do. | |
+| I14 | `.github/workflows/` | No image or artifact signing: no cosign, sigstore or attestation (0 hits). Images are pinned by sha256 digest. | none | repo | Nothing to migrate. | |
+| I15 | Git | Commits on main carry a signature the plan author's checkout could not check. The repo configures no signing. | SIG | unconfirmed | GitHub's, not ours. | |
+
+The repo has no Redis or Valkey. Passwords are hashed by Keycloak and secrets at rest are in Vault. Both are symmetric or hash-based and are out of scope.
+
+## What was measured
+
+The plan's author measured these on one agent VM on 3 Dec 2026. They are not live-install results and nothing here was re-run for this page. The one exception is the Node line, which was repeated for this page on Node 26.14.0 (see the pull request).
+
+- rustls 0.23.46: the `ring` provider has no ML-KEM. The `aws-lc-rs` provider has the hybrid group in its list, but with its default order two such peers still negotiated X25519. Whether a hybrid group is used depends on the client's group order.
+- Node 26.14.0 with OpenSSL 3.5.9, in-memory handshake, no options: `X25519MLKEM768`. With `ecdhCurve: 'X25519'` on either side: X25519.
+- Outbound from that VM with Node defaults: `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com` gave X25519MLKEM768. `github.com` and `slack.com` gave X25519. `login.microsoftonline.com` gave secp384r1. That VM goes out through Magnet's egress path, so the `github.com` and `slack.com` lines may describe our proxy and not the site.
+- Node 24.22.3 was **not** measured.
+
+## Running the probe
+
+`scripts/pq-probe.mjs` connects to each `host:port` with Node's TLS defaults and prints one line per target:
+
+```
+node scripts/pq-probe.mjs api.anthropic.com:443
+api.anthropic.com:443 protocol=TLSv1.3 group=X25519MLKEM768 (hybrid) certificate-signature=ecdsa-with-SHA256
+```
+
+Options:
+
+- `--servername <name>`: the name to send and check. Needed when you connect by IP address.
+- `--ca <file>`: a CA file to trust, for the dev CA or the SPIRE bundle.
+- `--cert <file> --key <file>`: a client certificate, for mTLS listeners. The key is read and never printed.
+- `--require-hybrid`: also exit with code 2 when a target answers with a group that is not a hybrid.
+
+Exit codes: 0 when every target answered (also when a target is classical), 1 for a usage error, 2 when any target failed (connection refused, timeout, certificate error, an unreadable `--ca`, `--cert` or `--key` file), with or without `--require-hybrid`. With `--require-hybrid`, 2 also covers a target that answered with a group that is not a hybrid.
+
+What the probe tells you, and what it does not:
+
+- It shows what **Node as a client** negotiates with a server. It cannot show what a Rust client negotiates.
+- It reports the key exchange group and the signature algorithm of the server certificate. It says nothing about tokens, backups or data at rest.
+- It cannot test Postgres or the object store, which have no TLS.
+- A group is labelled `hybrid` only when its name is a classical group followed by ML-KEM (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), and `classical` only for well-known classical groups. Any other group name is printed as Node reports it, with no label.
+- A hybrid line means this one connection, from this client, at this moment. It does not mean the service always negotiates it.
+
+To fill the "Verified" column, run the probe against the live install (Caddy on 443, Keycloak on 8443, Vault, the Temporal frontend, each Rust service) and paste the output with the date, the install version and `node --version`. Nobody has done this yet.
+
+## Sources
+
+External pages the plan used. None was re-opened for this page.
+
+- Joint statement of Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI and Oracle, 2 Dec 2026, and the ONCD, NSA and CISA statement of the same day. Neither names an algorithm or a date.
+- NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), FIPS 205 (SLH-DSA).
+- NIST IR 8547, "Transition to Post-Quantum Cryptography Standards".
+- Executive Order 14412: the dates quoted to the plan author have no URL and were not checked.
+- NSA CNSA 2.0: the page could not be read and is not used.
+
+The order "key exchange first, signatures later" comes from NIST's own reasoning about recorded traffic, not from the joint statements.
