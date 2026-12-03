@@ -1,3 +1,5 @@
+<!-- Not the repository owner? Read CONTRIBUTING.md first. We review a pull request only after you post the agreement comment from CONTRIBUTING.md on it. -->
+
 ## Summary
 
 <!-- What changes and why. Link the issue: `Closes #NNN` when this PR fully fixes it (every acceptance item done, so the merge closes it). Use `Refs #NNN` only for partial work, and then list what remains here or in an issue comment. -->

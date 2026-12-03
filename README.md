@@ -109,9 +109,16 @@ before policy-guard serves traffic. See [docs/self-hosting.md](docs/self-hosting
 - [Glossary](docs/domain/glossary.md)
 - [API reference](docs/reference/api.md)
 - [Merge gate](docs/conventions/merge-gate.md)
+- [Outside contributions](docs/conventions/outside-contributions.md): how a pull request from outside is checked
 - [Connect a vendor's MCP server](docs/connectors.md)
 - [License key](docs/license.md)
 - [Release notes](docs/release-notes.md)
+
+## Contributing
+
+Bug reports and feature requests are welcome as issues. We review a pull request only after its
+author has agreed to the contributor agreement, so read [CONTRIBUTING.md](CONTRIBUTING.md) before
+you start. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

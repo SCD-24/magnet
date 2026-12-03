@@ -31,7 +31,7 @@ interface Action {
 const WORKFLOWS_DIR = '../.github/workflows/';
 const ACTIONS_DIR = '../.github/actions/';
 const workflowFiles = readdirSync(fileURLToPath(new URL(WORKFLOWS_DIR, import.meta.url)))
-  .filter((f) => f.endsWith('.yml'))
+  .filter((f) => /\.ya?ml$/.test(f))
   .sort();
 const workflows = workflowFiles.map((file) => ({
   file,

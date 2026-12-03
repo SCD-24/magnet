@@ -66,8 +66,9 @@ service address is given in the signed order form and on request.
 
 - **Third-party software.** Postgres, Temporal, Keycloak, Vault, SPIRE, MinIO and every other
   dependency keep their own licenses. Check them for your use.
-- **Contributions.** We do not accept outside contributions at the moment. Pull requests may be
-  closed without review.
+- **Contributions.** A license does not cover changes you send us. Issues are welcome. We review a
+  pull request only after its author has agreed to the contributor agreement in [CLA.md](CLA.md).
+  See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Warranty.** The software comes as is. Read the agreement for the exact terms.
 
 ## Violations
