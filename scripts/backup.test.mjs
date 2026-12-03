@@ -380,7 +380,7 @@ suite('backup.sh and restore.sh', () => {
     seed(inst);
     inst.env.FAKE_DOCKER_RUNNING = '1';
     const out = join(inst.dir, 'out');
-    for (const version of ['1.2.1', 'v1.0.0', '1.2.99']) {
+    for (const version of ['1.2.1', 'v1.0.0', '1.2.99', 'v0.9.0', '0.10.0']) {
       const env = withAgeVersion(inst, version);
       const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', FAKE_PQ], {
         strict: true,

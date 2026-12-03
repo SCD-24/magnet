@@ -418,6 +418,7 @@ main() {
   if [ "$rollback" = 1 ]; then
     [ -z "$ref" ] || die "--rollback and --ref cannot be combined"
     [ -z "$keep" ] || die "--keep is for an update (it rotates backups after the pre-update backup); a rollback deletes no backup"
+    [ "$legacy" = 0 ] || die "--allow-legacy-recipient is for an update (it is passed to backup.sh); a rollback decrypts and makes no backup"
     do_rollback "$out" "$identity" "$sha" "$yes"
   else
     [ -z "$identity" ] && [ -z "$sha" ] && [ "$yes" = 0 ] || die "--identity, --sha256 and --yes are for --rollback"

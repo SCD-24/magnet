@@ -12,7 +12,7 @@
 #
 # The recipient is a PUBLIC post-quantum age key (age1pq1... or age1tagpq1..., from age 1.3.0:
 # `age-keygen -pq`). A classical age1... key, an ssh-ed25519 or an ssh-rsa key is refused unless
-# --allow-legacy-recipient is given (D2 in docs/security/pqc-status.md). Keep the private key off this
+# --allow-legacy-recipient is given (see deploy/backup/README.md). Keep the private key off this
 # server: restore needs it, nothing else does. See deploy/backup/README.md.
 #
 # Options and environment:
@@ -142,7 +142,7 @@ if [ "$legacy" -eq 1 ]; then
 else
   # Before anything is stopped or written. An age that cannot make post-quantum files would fail later with a less clear message.
   age_version=$(age --version 2> /dev/null | head -n 1) || age_version=
-  if [[ "$age_version" =~ ([0-9]+)\.([0-9]+) ]] && { [ "${BASH_REMATCH[1]}" -gt 1 ] || [ "${BASH_REMATCH[2]}" -ge 3 ]; }; then :; else
+  if [[ "$age_version" =~ ([0-9]+)\.([0-9]+) ]] && { [ "${BASH_REMATCH[1]}" -gt 1 ] || { [ "${BASH_REMATCH[1]}" -eq 1 ] && [ "${BASH_REMATCH[2]}" -ge 3 ]; }; }; then :; else
     die "age ${age_version:-(version unknown)} cannot encrypt to a post-quantum key: age 1.3.0 or newer is needed. Install it from https://github.com/FiloSottile/age/releases (Debian trixie ships 1.2.1). $legacy_hint. Nothing was changed."
   fi
 fi

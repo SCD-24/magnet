@@ -404,6 +404,25 @@ suite('deploy/update.sh', () => {
       assert.equal(backups(inst).length, 0);
     });
 
+    test('rollback refuses --allow-legacy-recipient before anything runs', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      const rb = upd(inst, [
+        '--rollback',
+        '--out',
+        inst.out,
+        '--identity',
+        identity,
+        '--yes',
+        '--allow-legacy-recipient',
+      ]);
+      assert.notEqual(rb.status, 0);
+      assert.match(rb.stderr, /--allow-legacy-recipient is for an update/);
+      assert.equal(head(inst), inst.v1);
+      assert.equal(calls(inst).length, 0);
+      assert.equal(backups(inst).length, 0);
+    });
+
     test('--keep alone is not a recipient: the early "give --recipient" check still stops the run, nothing is called', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
