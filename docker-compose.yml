@@ -78,7 +78,8 @@ services:
       - -c
       - ssl_min_protocol_version=TLSv1.2
       # PQC-5d: the default is the image's own pg_hba.conf (PGDATA), so nothing changes until the host .env sets
-      # MAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf (TLS required for every role except temporal and keycloak).
+      # MAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf (loopback and the local socket trusted; temporal and keycloak
+      # password-only; TLS required for every other role from other hosts).
       - -c
       - hba_file=${MAGNET_PG_HBA_FILE:-/var/lib/postgresql/18/docker/pg_hba.conf}
     # Copy the key into the container: on a Windows or other non-POSIX bind mount the key shows as

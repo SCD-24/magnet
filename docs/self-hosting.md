@@ -147,9 +147,12 @@ printf '\nMAGNET_PG_SSL=off\nMAGNET_DB_SSLMODE=disable\nMAGNET_PG_HBA_FILE=/var/
 `$C` is defined in the checklist below. The `MAGNET_PG_HBA_FILE` line puts enforcement (next section) back to
 the image's own file; it is harmless when enforcement was never turned on.
 
-**Enforcement (off by default).** `infra/postgres/pg_hba.conf` makes Postgres refuse plaintext TCP logins for every
-role except `temporal` and `keycloak`, which keep a password-only rule because they have no TLS yet (a follow-up).
-It lists no role names, so it also covers the superuser that `db-bootstrap` uses and roles added later. It needs
+**Enforcement (off by default).** `infra/postgres/pg_hba.conf` trusts connections from inside the Postgres container
+(the local socket, `127.0.0.1` and `::1`). It lets `temporal` and `keycloak` connect with a password only
+(`scram-sha-256`, from any address, with or without TLS), because they have no TLS yet (a follow-up). It requires TLS
+(`hostssl`, `scram-sha-256`) for every other role connecting from another host, and refuses plaintext TCP from
+those hosts. The TLS rule lists no role names, so it also covers the superuser that `db-bootstrap` uses and roles
+added later. It needs
 `MAGNET_DB_SSLMODE=verify-full` (the default). Turn it on only after checklist steps 1 to 4 show every Magnet role
 on TLS:
 
