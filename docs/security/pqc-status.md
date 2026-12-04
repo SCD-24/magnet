@@ -2,7 +2,7 @@
 
 This page says what Magnet's connections and signatures use today, and what is not covered. It is an inventory. It is not a claim that Magnet is protected against quantum computers. Read [What we do not claim](#what-we-do-not-claim) before you quote anything from it.
 
-- **Written against:** `origin/main` `2ea08564a73533ae928241845fca3370181508a6`. The inventory was first read at `33f6909b`. The 9 files that changed between the two are contribution documents, the PR template and two infra tests, not the code listed here.
+- **Written against:** `origin/main` `2ea08564a73533ae928241845fca3370181508a6`. The inventory was first read at `33f6909b`. The 9 files that changed between the two are contribution documents, the PR template and two infra tests, not the code listed here. Rows changed since then name their own commit: N1 and N3 at `f628d8f4` (#1393), I10 at `0de9b28d` (#1395), R1 to R4, I4 and the Rust pins at `58f9e47a` (#1397).
 - **Source of the inventory:** the PQC plan of 3 Dec 2026 (not stored in the repo), package PQC-1.
 - **Live checks:** none yet. Every "Verified on a live install" cell below is empty. It is filled only when an operator runs the [probe](#running-the-probe) on a running install and pastes the output.
 
@@ -50,7 +50,7 @@ Basis (how sure we are):
 
 ## Rust services
 
-Pins in `Cargo.toml`: rustls `aws_lc_rs`, tokio-rustls `aws_lc_rs`, tonic `tls-aws-lc`, reqwest `rustls-no-provider`, rcgen `ring` (certificate generation) and policy-guard's direct `ring` dependency (R9), sqlx without a TLS feature, jsonwebtoken `rust_crypto`. `Cargo.lock`: rustls 0.23.46, tokio-rustls 0.26.6, tonic 0.14.9, reqwest 0.13.5, rcgen 0.14.10, aws-lc-rs 1.19.0, aws-lc-sys 0.47.0, ring 0.17.14, rustls-webpki 0.103.17, sqlx 0.9.0. `aws-lc-rs` and `aws-lc-sys` are in `Cargo.lock` next to `ring`, which stays for rcgen, policy-guard and the webpki and x509 crates (repo, checked on the commit above).
+Pins in `Cargo.toml`: rustls `aws_lc_rs`, tokio-rustls `aws_lc_rs`, tonic `tls-aws-lc`, reqwest `rustls-no-provider`, rcgen `ring` (certificate generation) and policy-guard's direct `ring` dependency (R9), sqlx without a TLS feature, jsonwebtoken `rust_crypto`. `Cargo.lock`: rustls 0.23.46, tokio-rustls 0.26.6, tonic 0.14.9, reqwest 0.13.5, rcgen 0.14.10, aws-lc-rs 1.19.0, aws-lc-sys 0.47.0, ring 0.17.14, rustls-webpki 0.103.17, sqlx 0.9.0. `aws-lc-rs` and `aws-lc-sys` are in `Cargo.lock` next to `ring`, which stays for rcgen, policy-guard and the webpki and x509 crates (repo, read in `Cargo.toml` and `Cargo.lock` at `58f9e47a`, the merge of #1397; the commit in "Written against" above predates this paragraph).
 
 | # | Where | What | Class | Basis | State today | Verified on a live install |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
