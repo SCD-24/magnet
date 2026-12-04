@@ -18,14 +18,24 @@ use serde::Deserialize;
 #[cfg(test)]
 mod tests;
 
-/// Signature algorithms accepted for user tokens.
-const ACCEPTED_ALGS: [Algorithm; 2] = [Algorithm::RS256, Algorithm::ES256];
+/// Signature algorithms accepted for user tokens. ES384 and RS384 are accepted so the identity
+/// provider's realm keys can move to a P-384 key or a SHA-384 signature (PQC-6a) without downtime;
+/// nothing signs with them yet. Never add `none` or an HMAC algorithm: the token header decides
+/// which algorithm is tried, and the key set only ever holds public keys.
+/// Keep in step with `ACCEPTED_ALGORITHMS` in `packages/service-kit/src/oidc.ts`.
+const ACCEPTED_ALGS: [Algorithm; 4] = [
+    Algorithm::RS256,
+    Algorithm::ES256,
+    Algorithm::ES384,
+    Algorithm::RS384,
+];
 /// Allowed clock skew when checking `exp`, seconds.
 const CLOCK_LEEWAY_SECS: u64 = 5;
 /// Timeout of one JWKS fetch.
 const JWKS_TIMEOUT: Duration = Duration::from_secs(5);
-/// The RSA key bounds ring enforced for RS256 (`RSA_PKCS1_2048_8192_SHA256`): the modulus length
-/// in bits (rounded up to whole bytes) and the range of the public exponent.
+/// The RSA key bounds ring enforced for RS256 (`RSA_PKCS1_2048_8192_SHA256`; also applied to
+/// RS384): the modulus length in bits (rounded up to whole bytes) and the range of the public
+/// exponent.
 const RSA_MIN_MODULUS_BITS: usize = 2048;
 const RSA_MIN_EXPONENT: u64 = 3;
 const RSA_MAX_EXPONENT: u64 = (1 << 33) - 1;

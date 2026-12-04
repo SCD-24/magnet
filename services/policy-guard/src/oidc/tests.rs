@@ -183,6 +183,120 @@ async fn unreachable_jwks_is_unavailable() {
     assert_eq!(v.verify(&token).await, Err(OidcError::Unavailable));
 }
 
+/// A P-384 key made by rcgen; its JWK carries the 48-byte coordinates.
+fn p384_key(kid: &str) -> Key {
+    Key {
+        kid: kid.to_string(),
+        pair: KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap(),
+    }
+}
+
+fn p384_jwk(key: &Key) -> Value {
+    let raw = key.pair.public_key_raw();
+    json!({"kty": "EC", "crv": "P-384", "alg": "ES384", "use": "sig", "kid": key.kid,
+        "x": URL_SAFE_NO_PAD.encode(&raw[1..49]), "y": URL_SAFE_NO_PAD.encode(&raw[49..97])})
+}
+
+fn p384_sign(key: &Key, alg: Algorithm, claims: &Value) -> String {
+    let mut h = Header::new(alg);
+    h.kid = Some(key.kid.clone());
+    let enc = EncodingKey::from_ec_pem(key.pair.serialize_pem().as_bytes()).unwrap();
+    encode(&h, claims, &enc).unwrap()
+}
+
+#[test]
+fn the_accepted_algorithms_are_exactly_the_four_asymmetric_ones() {
+    assert_eq!(
+        ACCEPTED_ALGS,
+        [
+            Algorithm::RS256,
+            Algorithm::ES256,
+            Algorithm::ES384,
+            Algorithm::RS384
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_es384_token_verifies_against_a_p384_jwk() {
+    let key = p384_key("p384");
+    let (stub, url) = serve(&[]).await;
+    *stub.body.lock().unwrap() = json!({"keys": [p384_jwk(&key)]});
+    let token = p384_sign(&key, Algorithm::ES384, &claims(ISS, AUD, now() + 600));
+    let id = verifier(url).verify(&token).await.unwrap();
+    assert_eq!((id.issuer.as_str(), id.subject.as_str()), (ISS, "user-1"));
+}
+
+#[tokio::test]
+async fn an_es384_token_signed_by_another_key_is_invalid() {
+    let (trusted, attacker) = (p384_key("p384"), p384_key("p384"));
+    let (stub, url) = serve(&[]).await;
+    *stub.body.lock().unwrap() = json!({"keys": [p384_jwk(&trusted)]});
+    let forged = p384_sign(&attacker, Algorithm::ES384, &claims(ISS, AUD, now() + 600));
+    assert_eq!(verifier(url).verify(&forged).await, Err(OidcError::Invalid));
+}
+
+#[tokio::test]
+async fn an_es384_token_is_invalid_against_a_p256_key() {
+    let p256 = Key::new("shared-kid");
+    let p384 = p384_key("shared-kid");
+    let (_, url) = serve(&[&p256]).await;
+    let token = p384_sign(&p384, Algorithm::ES384, &claims(ISS, AUD, now() + 600));
+    assert_eq!(verifier(url).verify(&token).await, Err(OidcError::Invalid));
+}
+
+#[tokio::test]
+async fn an_rs384_token_verifies_and_a_wrong_signature_does_not() {
+    let (stub, url) = serve(&[]).await;
+    let mut jwk = rsa_jwk("r384", &rsa_key("rsa2048", "n"), E_65537);
+    jwk["alg"] = json!("RS384");
+    *stub.body.lock().unwrap() = json!({ "keys": [jwk] });
+    let v = verifier(url);
+    let good = claims(ISS, AUD, now() + 600);
+    let mut h = Header::new(Algorithm::RS384);
+    h.kid = Some("r384".into());
+    let enc = EncodingKey::from_rsa_pem(rsa_key("rsa2048", "pem").as_bytes()).unwrap();
+    let token = encode(&h, &good, &enc).unwrap();
+    assert_eq!(v.verify(&token).await.unwrap().subject, "user-1");
+    // The same token signed by another RSA key: that key is not the one in the JWKS.
+    let other = EncodingKey::from_rsa_pem(rsa_key("rsa1024", "pem").as_bytes()).unwrap();
+    let forged = encode(&h, &good, &other).unwrap();
+    assert_eq!(v.verify(&forged).await, Err(OidcError::Invalid));
+}
+
+/// A token header and payload with an arbitrary `alg`, signature part `sig`.
+fn raw_token(alg: &str, kid: &str, sig: &str) -> String {
+    let header = URL_SAFE_NO_PAD.encode(json!({"alg": alg, "typ": "JWT", "kid": kid}).to_string());
+    let payload = URL_SAFE_NO_PAD.encode(claims(ISS, AUD, now() + 600).to_string());
+    format!("{header}.{payload}.{sig}")
+}
+
+#[tokio::test]
+async fn hs256_none_and_unlisted_algorithms_are_still_refused() {
+    let key = Key::new("k1");
+    let (_, url) = serve(&[&key]).await;
+    let v = verifier(url);
+    // A real HS256 token, MACed with the public x coordinate as the secret (key confusion).
+    let mut h = Header::new(Algorithm::HS256);
+    h.kid = Some("k1".into());
+    let secret = key.jwk()["x"].as_str().unwrap().to_string();
+    let mac = EncodingKey::from_secret(secret.as_bytes());
+    let hs256 = encode(&h, &claims(ISS, AUD, now() + 600), &mac).unwrap();
+    assert_eq!(v.verify(&hs256).await, Err(OidcError::Invalid));
+    for alg in [
+        "none", "HS384", "HS512", "ES512", "PS256", "PS384", "RS512", "EdDSA",
+    ] {
+        for sig in ["", "AAAA"] {
+            let token = raw_token(alg, "k1", sig);
+            assert_eq!(
+                v.verify(&token).await,
+                Err(OidcError::Invalid),
+                "{alg} {sig}"
+            );
+        }
+    }
+}
+
 /// Fixed RSA keys made with `openssl genpkey -algorithm RSA`: each its PKCS#8 PEM and its
 /// base64url modulus.
 const RSA_KEYS: &str = include_str!("rsa_keys.json");

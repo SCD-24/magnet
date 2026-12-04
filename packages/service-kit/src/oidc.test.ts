@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { SignJWT, decodeJwt, exportJWK, generateKeyPair } from 'jose';
+import { SignJWT, UnsecuredJWT, decodeJwt, exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthError, createBearerVerifier } from './oidc.js';
 import { listenEphemeral, testSigningKey } from './testing/index.js';
@@ -109,31 +109,87 @@ describe('createBearerVerifier', () => {
     expect(await reasonOf(v.verify(await sign({ exp: '-2s' })))).toBe('ok');
   });
 
-  it('rejects a token signed with an algorithm the Guard does not accept', async () => {
-    const { publicKey, privateKey } = await generateKeyPair('PS256');
-    // No `alg` on the key, so only the verifier's algorithm list can refuse the PS256 token.
-    const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'ps', use: 'sig' }] };
+  /**
+   * Verifies a token made by `makeToken` against a JWKS holding `jwk`, served by a throwaway issuer.
+   * The key carries no `alg`, so only the verifier's algorithm list can refuse the token.
+   */
+  const verifyAgainst = async (
+    jwk: Record<string, unknown>,
+    makeToken: (url: string) => Promise<string>,
+  ): Promise<unknown> => {
     let url = '';
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
-      const doc = req.url?.endsWith('openid-configuration') ? { jwks_uri: `${url}/certs` } : jwks;
+      const doc = req.url?.endsWith('openid-configuration')
+        ? { jwks_uri: `${url}/certs` }
+        : { keys: [{ ...jwk, use: 'sig' }] };
       res.end(JSON.stringify(doc));
     });
     const listening = await listenEphemeral(server);
     url = listening.url;
     try {
-      const token = await new SignJWT({})
-        .setProtectedHeader({ alg: 'PS256', kid: 'ps' })
+      const v = createBearerVerifier({ issuer: url, audience: AUD });
+      return await reasonOf(v.verify(await makeToken(url)));
+    } finally {
+      await listening.close();
+    }
+  };
+
+  const signWith =
+    (alg: string, kid: string, privateKey: Parameters<SignJWT['sign']>[0]) =>
+    (url: string): Promise<string> =>
+      new SignJWT({})
+        .setProtectedHeader({ alg, kid })
         .setIssuer(url)
         .setAudience(AUD)
         .setSubject('user-1')
         .setExpirationTime('5m')
         .sign(privateKey);
-      const v = createBearerVerifier({ issuer: url, audience: AUD });
-      expect(await reasonOf(v.verify(token))).toBe('invalid');
-    } finally {
-      await listening.close();
-    }
+
+  it.each(['ES384', 'RS384'])(
+    'accepts a %s token signed with a key from the JWKS (PQC-6a)',
+    async (alg) => {
+      const { publicKey, privateKey } = await generateKeyPair(alg);
+      const jwk = { ...(await exportJWK(publicKey)), kid: 'k384' };
+      expect(await verifyAgainst(jwk, signWith(alg, 'k384', privateKey))).toBe('ok');
+    },
+  );
+
+  it.each(['ES384', 'RS384'])('still checks the signature of a %s token', async (alg) => {
+    const trusted = await generateKeyPair(alg);
+    const attacker = await generateKeyPair(alg);
+    const jwk = { ...(await exportJWK(trusted.publicKey)), kid: 'k384' };
+    expect(await verifyAgainst(jwk, signWith(alg, 'k384', attacker.privateKey))).toBe('invalid');
+  });
+
+  it.each(['PS256', 'PS384', 'ES512', 'RS512'])(
+    'rejects a token signed with an algorithm the Guard does not accept (%s)',
+    async (alg) => {
+      const { publicKey, privateKey } = await generateKeyPair(alg);
+      const jwk = { ...(await exportJWK(publicKey)), kid: 'ps' };
+      expect(await verifyAgainst(jwk, signWith(alg, 'ps', privateKey))).toBe('invalid');
+    },
+  );
+
+  it('rejects HS256, even when the JWKS holds a symmetric key for the kid', async () => {
+    const secret = new TextEncoder().encode('0123456789abcdef0123456789abcdef');
+    const jwk = { kty: 'oct', kid: 'hs', k: Buffer.from(secret).toString('base64url') };
+    expect(await verifyAgainst(jwk, signWith('HS256', 'hs', secret))).toBe('invalid');
+  });
+
+  it('rejects an unsecured token with alg none', async () => {
+    const { publicKey } = await generateKeyPair('ES384');
+    const jwk = { ...(await exportJWK(publicKey)), kid: 'k384' };
+    const unsecured = (url: string): Promise<string> =>
+      Promise.resolve(
+        new UnsecuredJWT({})
+          .setIssuer(url)
+          .setAudience(AUD)
+          .setSubject('user-1')
+          .setExpirationTime('5m')
+          .encode(),
+      );
+    expect(await verifyAgainst(jwk, unsecured)).toBe('invalid');
   });
 
   it('carries the token exp on an expired AuthError', async () => {

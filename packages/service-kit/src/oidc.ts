@@ -53,8 +53,10 @@ const JWT_PARTS = 3;
 /**
  * Signature algorithms accepted for user tokens, as the Guard's verifier accepts them
  * (services/policy-guard/src/oidc.rs ACCEPTED_ALGS). Keycloak signs with RS256 by default.
+ * ES384 and RS384 are accepted so the realm keys can move to a P-384 or SHA-384 key (PQC-6a) without
+ * downtime; nothing signs with them yet. Never add `none` or an HMAC algorithm here.
  */
-const ACCEPTED_ALGORITHMS = ['RS256', 'ES256'];
+const ACCEPTED_ALGORITHMS = ['RS256', 'ES256', 'ES384', 'RS384'];
 /** Allowed clock skew when checking `exp`, seconds (the Guard's CLOCK_LEEWAY_SECS). */
 const CLOCK_TOLERANCE_SECONDS = 5;
 
