@@ -144,8 +144,23 @@ Set them in `.env` only. `deploy/compose/production.env` is loaded after `.env`,
 printf '\nMAGNET_PG_SSL=off\nMAGNET_DB_SSLMODE=disable\nMAGNET_PG_HBA_FILE=/var/lib/postgresql/18/docker/pg_hba.conf\n' >> .env && $C up -d
 ```
 
-`$C` is defined in the checklist below. The `MAGNET_PG_HBA_FILE` line only matters once enforcement exists
-(see below); it is harmless before that.
+`$C` is defined in the checklist below. The `MAGNET_PG_HBA_FILE` line puts enforcement (next section) back to
+the image's own file; it is harmless when enforcement was never turned on.
+
+**Enforcement (off by default).** `infra/postgres/pg_hba.conf` makes Postgres refuse plaintext TCP logins for every
+role except `temporal` and `keycloak`, which keep a password-only rule because they have no TLS yet (a follow-up).
+It lists no role names, so it also covers the superuser that `db-bootstrap` uses and roles added later. It needs
+`MAGNET_DB_SSLMODE=verify-full` (the default). Turn it on only after checklist steps 1 to 4 show every Magnet role
+on TLS:
+
+```sh
+printf '\nMAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf\n' >> .env && $C up -d postgres
+```
+
+Turn it off with `printf '\nMAGNET_PG_HBA_FILE=/var/lib/postgresql/18/docker/pg_hba.conf\n' >> .env && $C up -d postgres`
+(a later line in `.env` wins), or delete the line you added. A wrong path or a syntax error in the file stops
+Postgres from starting. `pg_isready`, the health check, says "accepting" even when the file rejects a login, so
+health does not prove access: use step 6 below.
 
 **Check it after an upgrade** (from the repository root, bash; nothing here prints a password):
 
@@ -171,9 +186,15 @@ $C exec -T postgres psql -U "$PGU" -d postgres -Atc "select a.usename, s.ssl, s.
 # 5. (optional, restarts Postgres, running tasks fail) prove the Magnet clients negotiate the hybrid group: server offers ONLY X25519MLKEM768
 MAGNET_PG_SSL_GROUPS=X25519MLKEM768 $C up -d postgres && sleep 60 && $C ps -a --format 'table {{.Service}}\t{{.Status}}' && $C exec -T postgres psql -U "$PGU" -d postgres -Atc "select a.usename, s.ssl, count(*) from pg_stat_ssl s join pg_stat_activity a using (pid) where a.backend_type='client backend' group by 1,2 order by 1"
 $C up -d postgres   # restore the default list
+
+# 6. (only after 1-4 are good) turn on enforcement, then check that plaintext is refused and TLS works
+printf '\nMAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf\n' >> .env && $C up -d postgres && sleep 30
+docker run --rm --network "$NET" -e PGPASSWORD=not-the-password pgvector/pgvector:0.8.7-pg18-trixie psql "host=postgres user=magnet_policy_guard dbname=magnet sslmode=disable" -c 'select 1' 2>&1 | head -2   # expect: no pg_hba.conf entry ... no encryption
+docker run --rm --network "$NET" -e PGPASSWORD=not-the-password pgvector/pgvector:0.8.7-pg18-trixie psql "host=postgres user=magnet_policy_guard dbname=magnet sslmode=require" -c 'select 1' 2>&1 | head -2   # expect: password authentication failed (TLS accepted, wrong password)
+$C ps -a --format 'table {{.Service}}\t{{.Status}}'
 ```
 
-If a step fails, run the revert line above.
+Step 6 deliberately uses a wrong password. If a step fails, run the revert line above.
 
 #### Image version
 

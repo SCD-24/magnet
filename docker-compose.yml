@@ -77,6 +77,10 @@ services:
       - 'ssl_groups=${MAGNET_PG_SSL_GROUPS:-?X25519MLKEM768:X25519:prime256v1}'
       - -c
       - ssl_min_protocol_version=TLSv1.2
+      # PQC-5d: the default is the image's own pg_hba.conf (PGDATA), so nothing changes until the host .env sets
+      # MAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf (TLS required for every role except temporal and keycloak).
+      - -c
+      - hba_file=${MAGNET_PG_HBA_FILE:-/var/lib/postgresql/18/docker/pg_hba.conf}
     # Copy the key into the container: on a Windows or other non-POSIX bind mount the key shows as
     # world-readable and Postgres refuses to start; the copy has the right owner and mode on any host.
     entrypoint:
@@ -109,6 +113,7 @@ services:
       - postgres18-data:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
       - ${MAGNET_TLS_DIR:-./infra/tls/dev}/postgres:/var/run/magnet/pg-tls-src:ro
+      - ./infra/postgres/pg_hba.conf:/etc/magnet/pg_hba.conf:ro
     healthcheck:
       # TCP, not the Unix socket: on an empty volume the image runs a temporary init server on the
       # socket only (listen_addresses=''), and clients that connect to it are killed when it stops.

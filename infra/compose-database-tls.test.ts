@@ -134,7 +134,9 @@ describe('Compose database TLS (PQC-5c)', () => {
         .split('\n')
         .filter(
           (line) =>
-            line.includes('printf') && /MAGNET_PG_SSL=/.test(line) && line.includes('>> .env'),
+            line.includes('printf') &&
+            /MAGNET_PG_(SSL|HBA_FILE)=/.test(line) &&
+            line.includes('>> .env'),
         );
       expect(appends.length, file).toBeGreaterThan(0);
       for (const line of appends) expect(line, file).toContain("printf '\\nMAGNET_");

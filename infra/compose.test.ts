@@ -968,6 +968,7 @@ describe('docker-compose.yml', () => {
       'MAGNET_PG_SSL',
       'MAGNET_PG_SSL_GROUPS',
       'MAGNET_DB_SSLMODE',
+      'MAGNET_PG_HBA_FILE', // PQC-5d: same, see infra/postgres-hba.test.ts
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);
   });
