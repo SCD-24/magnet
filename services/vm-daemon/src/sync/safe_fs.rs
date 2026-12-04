@@ -14,8 +14,6 @@ use std::path::{Component, Path};
 
 use sha2::{Digest, Sha256};
 
-use crate::desktop::{MAX_AGENT_UID, MIN_AGENT_UID};
-
 mod list;
 mod remove;
 #[cfg(test)]
@@ -82,18 +80,18 @@ impl std::fmt::Display for NotOurDir {
 
 impl std::error::Error for NotOurDir {}
 
-/// A regular file with more than one name that no agent owns: possibly an agent's hardlink to a
-/// file it may not read.
+/// A regular file with more than one name: its content may be reachable through a name the agent
+/// was not meant to read, so it is not synced.
 #[derive(Debug)]
-struct SharedLink;
+struct MultiplyLinked;
 
-impl std::fmt::Display for SharedLink {
+impl std::fmt::Display for MultiplyLinked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("file has several links and no agent owns it")
+        f.write_str("file has several links")
     }
 }
 
-impl std::error::Error for SharedLink {}
+impl std::error::Error for MultiplyLinked {}
 
 /// Whether `e` means the path itself cannot be used, so retrying will not help: a symlink in it
 /// (`ELOOP`), a file standing in for a directory (`ENOTDIR`), a directory standing in for a file
@@ -106,7 +104,7 @@ pub fn is_unusable_path(e: &io::Error) -> bool {
         Some(libc::ELOOP | libc::ENOTDIR | libc::EISDIR | libc::ENAMETOOLONG)
     ) || e
         .get_ref()
-        .is_some_and(|inner| inner.is::<NotOurDir>() || inner.is::<SharedLink>())
+        .is_some_and(|inner| inner.is::<NotOurDir>() || inner.is::<MultiplyLinked>())
 }
 
 fn cstr(name: &OsStr) -> io::Result<CString> {
@@ -179,12 +177,11 @@ fn is_fresh_own_dir(st: &libc::stat, euid: u32) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == euid && st.st_mode & 0o777 == 0o700
 }
 
-/// Whether `st` is a regular file with several names whose owner is not an agent: reading it
-/// as root could hand an agent the content of a file it may only link to, not read.
-fn is_shared_link(st: &libc::stat) -> bool {
-    st.st_mode & libc::S_IFMT == libc::S_IFREG
-        && st.st_nlink > 1
-        && !(MIN_AGENT_UID..=MAX_AGENT_UID).contains(&st.st_uid)
+/// Whether `st` is a regular file with several names. Whoever owns it, reading it as root could
+/// hand an agent the content of a file it may only link to, not read, so it is refused. This
+/// holds whatever the kernel's `fs.protected_hardlinks` is.
+fn is_multiply_linked(st: &libc::stat) -> bool {
+    st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_nlink > 1
 }
 
 fn fchown_group(fd: RawFd, gid: Option<u32>) -> io::Result<()> {
@@ -303,8 +300,11 @@ fn open_read_inner(root: &Path, rel: &str) -> io::Result<Opened> {
         0,
     )?;
     let st = fstat(fd.as_raw_fd())?;
-    if is_shared_link(&st) {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, SharedLink));
+    if is_multiply_linked(&st) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            MultiplyLinked,
+        ));
     }
     let fmt = st.st_mode & libc::S_IFMT;
     Ok(Opened {
