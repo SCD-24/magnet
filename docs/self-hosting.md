@@ -189,7 +189,7 @@ $C up -d postgres   # restore the default list
 
 # 6. (only after 1-4 are good) turn on enforcement, then check that plaintext is refused and TLS works
 printf '\nMAGNET_PG_HBA_FILE=/etc/magnet/pg_hba.conf\n' >> .env && $C up -d postgres && sleep 30
-docker run --rm --network "$NET" -e PGPASSWORD=not-the-password pgvector/pgvector:0.8.7-pg18-trixie psql "host=postgres user=magnet_policy_guard dbname=magnet sslmode=disable" -c 'select 1' 2>&1 | head -2   # expect: no pg_hba.conf entry ... no encryption
+docker run --rm --network "$NET" -e PGPASSWORD=not-the-password pgvector/pgvector:0.8.7-pg18-trixie psql "host=postgres user=magnet_policy_guard dbname=magnet sslmode=disable" -c 'select 1' 2>&1 | head -2   # expect: pg_hba.conf rejects connection ... no encryption
 docker run --rm --network "$NET" -e PGPASSWORD=not-the-password pgvector/pgvector:0.8.7-pg18-trixie psql "host=postgres user=magnet_policy_guard dbname=magnet sslmode=require" -c 'select 1' 2>&1 | head -2   # expect: password authentication failed (TLS accepted, wrong password)
 $C ps -a --format 'table {{.Service}}\t{{.Status}}'
 ```
