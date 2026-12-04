@@ -42,6 +42,9 @@ dbBootstrap:
   activeDeadlineSeconds: 600
   adminPath: 'magnet/postgres/admin'
   rolesPath: 'magnet/postgres/roles'
+database:
+  tls:
+    caSecret: ''
 secrets:
   vaultAddr: 'https://vault:8210'
   vaultCaConfigMap: ''

@@ -70,6 +70,12 @@ spec:
                 secretKeyRef:
                   name: {{ $secret }}
                   key: PGPASSWORD
+            {{- if include "magnet.dbCaOn" $ }}
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: {{ include "magnet.dbCaMountPath" $ | quote }}
+            {{- end }}
             {{- range splitList " " (include "magnet.dbPasswordEnvs" .) }}
             - name: {{ . }}
               valueFrom:
@@ -82,7 +88,13 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if include "magnet.dbCaOn" $ }}
+            {{- include "magnet.dbCaVolumeMount" $ | nindent 12 }}
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if include "magnet.dbCaOn" $ }}
+        {{- include "magnet.dbCaVolume" $ | nindent 8 }}
+        {{- end }}
 {{- end }}

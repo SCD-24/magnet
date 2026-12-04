@@ -187,6 +187,55 @@ Where the Vault CA file (secrets.vaultCaConfigMap, key secrets.vaultCaKey) is mo
 {{- end -}}
 
 {{/*
+Where the database CA (database.tls.caSecret, key ca.crt) is mounted (PQC-5e). The operator puts this path in the
+sslrootcert parameter of each database_url in Vault; the chart never writes the URL.
+*/}}
+{{- define "magnet.dbCaDir" -}}
+/var/run/magnet/db-ca
+{{- end -}}
+
+{{- define "magnet.dbCaMountPath" -}}
+{{ include "magnet.dbCaDir" . }}/ca.crt
+{{- end -}}
+
+{{/*
+"true" when database.tls.caSecret is set. Empty otherwise: nothing below renders anything then (PQC-5e).
+Context: the root context ($).
+*/}}
+{{- define "magnet.dbCaOn" -}}
+{{- if (dig "tls" "caSecret" "" (default dict .Values.database)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the service reads DATABASE_URL from secretEnv and database.tls.caSecret is set: it then gets the database
+CA Secret mounted at magnet.dbCaDir (PQC-5e). Context: dict "root" $ "name" <service> "svc" <service map>.
+*/}}
+{{- define "magnet.dbCaClient" -}}
+{{- if and (include "magnet.dbCaOn" .root) (hasKey (default dict .svc.secretEnv) "DATABASE_URL") -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/* volumeMounts entry for the database CA (PQC-5e). Context: the root context ($). */}}
+{{- define "magnet.dbCaVolumeMount" -}}
+- name: db-ca
+  mountPath: {{ include "magnet.dbCaDir" . }}
+  readOnly: true
+{{- end -}}
+
+{{/* volumes entry for the database CA: a Secret, only its ca.crt key (PQC-5e). Context: the root context ($). */}}
+{{- define "magnet.dbCaVolume" -}}
+- name: db-ca
+  secret:
+    secretName: {{ .Values.database.tls.caSecret | quote }}
+    items:
+      - key: ca.crt
+        path: ca.crt
+{{- end -}}
+
+{{/*
 "true" when the service is a Vault client (holds VAULT_TOKEN in secretEnv) and secrets.vaultCaConfigMap is set:
 it then gets the CA ConfigMap mounted at magnet.vaultCaMountPath (#819). Empty otherwise.
 Context: dict "root" $ "name" <service> "svc" <service map>.

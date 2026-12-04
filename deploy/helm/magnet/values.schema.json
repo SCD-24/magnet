@@ -59,6 +59,24 @@
         "rolesPath": { "type": "string" }
       }
     },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caSecret": {
+              "description": "Secret (key ca.crt) holding the PEM CA of the database server; empty = off.",
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+              "maxLength": 253
+            }
+          }
+        }
+      }
+    },
     "secrets": {
       "type": "object",
       "required": ["clusterSecretStore"],

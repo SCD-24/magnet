@@ -95,6 +95,16 @@ dbBootstrap:
   adminPath: magnet/postgres/admin
   rolesPath: magnet/postgres/roles
 
+# Optional database CA (PQC-5e). Name of an existing Secret in the release namespace holding the PEM CA of the
+# database server under the key ca.crt; '' = off (nothing is mounted, no env is added). When set, the chart mounts it
+# read-only at /var/run/magnet/db-ca/ca.crt in every service that reads DATABASE_URL from secretEnv and in the migrate
+# and db-bootstrap hook Jobs, and the db-bootstrap Job gets PGSSLMODE=verify-full and PGSSLROOTCERT. The chart does
+# not write the URLs: the operator puts ?sslmode=verify-full&sslrootcert=/var/run/magnet/db-ca/ca.crt in each
+# magnet/<svc>/db database_url in Vault (see the chart README).
+database:
+  tls:
+    caSecret: ''
+
 secrets:
   vaultAddr: https://vault:8210
   # Optional CA for a Vault whose certificate is signed by a private CA (#819). Name of an existing ConfigMap in the

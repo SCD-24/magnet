@@ -624,6 +624,41 @@ secrets:
   vaultCaKey: ca.crt
 ```
 
+## Database CA and `verify-full` (PQC-5e, opt-in)
+
+Off by default: with `database.tls.caSecret` empty the chart renders exactly what it rendered before this option
+existed. The chart cannot see or change what a database URL says, so this option only delivers the CA file; the
+operator turns on verification in the URLs.
+
+1. Create a Secret in the release namespace with the PEM CA of the database server under the key `ca.crt`
+   (certificates only, never a private key), and set `database.tls.caSecret` to its name.
+2. The chart then mounts that key read-only at `/var/run/magnet/db-ca/ca.crt` in every service that reads
+   `DATABASE_URL` from `secretEnv` (the sqlx and `pg` clients), in the `migrate` hook Job, and in the `db-bootstrap`
+   hook Job. The `db-bootstrap` Job also gets `PGSSLMODE=verify-full` and `PGSSLROOTCERT=/var/run/magnet/db-ca/ca.crt`.
+   A Secret that does not exist leaves the pods in `ContainerCreating`, so create it first. The hook Jobs
+   (`db-bootstrap`, `migrate`) mount it too, so a missing Secret also blocks `helm upgrade` at those Jobs.
+   **The `db-bootstrap` host must be on the server certificate.** With `verify-full` the `db-bootstrap` Job checks
+   the name it connects to (`PGHOST`: `dbBootstrap.host`, default `magnet-pg-rw.magnet-data.svc`; when that value
+   is empty, the `host` key of the admin Vault entry) against the database server certificate. If that exact name
+   is not on the certificate, the `db-bootstrap` pre-upgrade hook fails and the whole `helm upgrade` stops. Check
+   the certificate names before you set `database.tls.caSecret`.
+3. In Vault, add `?sslmode=verify-full&sslrootcert=/var/run/magnet/db-ca/ca.crt` to each `magnet/<svc>/db`
+   `database_url` (and `magnet/migrator/db`; use `&` if the URL already has a query). The host in the URL must be
+   the name on the server certificate, because `verify-full` checks it. Services re-read the Secret only at
+   start: restart them after the change. The chart writes no Vault path and no URL.
+4. To go back: set the URLs without the two parameters, then unset `database.tls.caSecret`.
+
+```yaml
+database:
+  tls:
+    caSecret: pg-ca
+```
+
+Where the CA comes from depends on the database. **ASSUMPTION: not verified by the team:** for Amazon RDS, the
+RDS CA bundle for your region; for CloudNativePG, the `<cluster>-ca` Secret that the operator creates; for Cloud
+SQL, the instance's server CA certificate. This section says nothing about which TLS key-exchange groups any of
+them negotiates. A render with the option set was tested; a `helm upgrade` against a real cluster was not.
+
 ## Computer driver guard (#860)
 
 `computer.vmDriver` (`fake` or `firecracker`, default `fake`) is written as `VM_DRIVER` on computer-runtime in every
