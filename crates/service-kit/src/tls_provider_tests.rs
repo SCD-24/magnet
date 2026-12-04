@@ -6,7 +6,7 @@ use rustls::crypto::aws_lc_rs::kx_group;
 use rustls::crypto::{CryptoProvider, SupportedKxGroup};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::{ClientConfig, NamedGroup, RootCertStore, ServerConfig};
+use rustls::{ClientConfig, HandshakeKind, NamedGroup, RootCertStore, ServerConfig};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::test_certs::{TestCa, TEST_DNS_NAME};
@@ -50,6 +50,16 @@ async fn negotiate(
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
 ) -> (NamedGroup, NamedGroup) {
+    let (client_group, server_group, _) = negotiate_with_kind(client, server).await;
+    (client_group, server_group)
+}
+
+/// Like [`negotiate`], also returning the client's view of the handshake kind (full, or full with
+/// a `HelloRetryRequest`, which means the client's first key share was not accepted).
+async fn negotiate_with_kind(
+    client: Arc<ClientConfig>,
+    server: Arc<ServerConfig>,
+) -> (NamedGroup, NamedGroup, Option<HandshakeKind>) {
     let (client_io, server_io) = tokio::io::duplex(64 * 1024);
     let acceptor = TlsAcceptor::from(server);
     let serve = tokio::spawn(async move {
@@ -71,7 +81,8 @@ async fn negotiate(
         .negotiated_key_exchange_group()
         .unwrap()
         .name();
-    (client_group, serve.await.unwrap())
+    let kind = tls.get_ref().1.handshake_kind();
+    (client_group, serve.await.unwrap(), kind)
 }
 
 #[test]
@@ -169,4 +180,47 @@ fn the_variable_is_parsed_as_a_pure_function() {
     assert!(message.contains("hybrid"), "{message}");
     // Case matters: a near miss is an error, not a silent default.
     assert!(parse_mode(Some("Classical")).is_err());
+}
+
+// sqlx 0.9 (feature `tls-rustls-aws-lc-rs`) ignores the process default provider and builds its
+// client config from `rustls::crypto::aws_lc_rs::default_provider()`. The first group of that
+// provider is therefore the first group the Postgres connections offer. It is the hybrid group
+// only because the workspace enables rustls's `prefer-post-quantum` feature: these tests fail if
+// that feature is dropped.
+#[test]
+fn the_aws_lc_rs_default_provider_lists_the_hybrid_group_first() {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    assert_eq!(provider.kx_groups[0].name(), NamedGroup::X25519MLKEM768);
+}
+
+/// A client config built exactly as sqlx builds its own, trusting `ca`.
+fn sqlx_style_client(ca: &TestCa) -> Arc<ClientConfig> {
+    client_on(rustls::crypto::aws_lc_rs::default_provider(), ca)
+}
+
+#[tokio::test]
+async fn an_sqlx_style_client_negotiates_the_hybrid_group_with_a_hybrid_only_server() {
+    let ca = TestCa::new();
+    let mut hybrid_only = provider_for(KxMode::HybridFirst);
+    let hybrid: &'static dyn SupportedKxGroup = kx_group::X25519MLKEM768;
+    hybrid_only.kx_groups = vec![hybrid];
+    let (client, server, kind) =
+        negotiate_with_kind(sqlx_style_client(&ca), server_on(hybrid_only, &ca)).await;
+    assert_eq!(client, NamedGroup::X25519MLKEM768);
+    assert_eq!(server, NamedGroup::X25519MLKEM768);
+    // Without `prefer-post-quantum` the hybrid group is still offered, but last, so the client
+    // sends an X25519 key share first and the hybrid-only server answers with a HelloRetryRequest.
+    // The group then still comes out hybrid; only a Full handshake proves it was the first offer.
+    assert_eq!(kind, Some(HandshakeKind::Full));
+}
+
+#[tokio::test]
+async fn an_sqlx_style_client_falls_back_to_x25519_with_an_x25519_only_server() {
+    let ca = TestCa::new();
+    let mut x25519_only = provider_for(KxMode::Classical);
+    let x25519: &'static dyn SupportedKxGroup = kx_group::X25519;
+    x25519_only.kx_groups = vec![x25519];
+    let (client, server) = negotiate(sqlx_style_client(&ca), server_on(x25519_only, &ca)).await;
+    assert_eq!(client, NamedGroup::X25519);
+    assert_eq!(server, NamedGroup::X25519);
 }

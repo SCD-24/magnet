@@ -307,4 +307,18 @@ mod tests {
         assert!(!principal(3, None, None).goal_trusted());
         assert!(!principal(1, Some("user"), None).goal_trusted());
     }
+
+    #[test]
+    fn a_verify_full_url_with_a_root_certificate_parses() {
+        // The URL shape that the Compose and Helm packages write. No socket is opened.
+        use sqlx::postgres::{PgConnectOptions, PgSslMode};
+        use std::str::FromStr;
+        let options = PgConnectOptions::from_str(
+            "postgres://u@postgres:5432/magnet?sslmode=verify-full&sslrootcert=/var/run/magnet/tls/ca.crt",
+        )
+        .unwrap();
+        assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+        assert_eq!(options.get_host(), "postgres");
+        assert_eq!(options.get_database(), Some("magnet"));
+    }
 }
