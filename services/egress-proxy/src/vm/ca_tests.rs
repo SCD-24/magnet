@@ -38,7 +38,7 @@ pub(crate) fn client_pinned_to(root_pem: &str) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     let der = CertificateDer::from_pem_slice(root_pem.as_bytes()).unwrap();
     roots.add(der).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = service_kit::tls_provider::provider();
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

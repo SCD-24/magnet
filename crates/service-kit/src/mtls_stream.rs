@@ -3,13 +3,14 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rustls::crypto::{ring, CryptoProvider};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
 use crate::mtls::{single_uri_san, MtlsConfig, SpiffeId};
+use crate::tls_provider;
 
 /// Errors building a raw-stream mTLS config. Messages never contain key material.
 #[derive(Debug)]
@@ -36,7 +37,7 @@ fn tls_err(e: impl fmt::Display) -> MtlsStreamError {
 }
 
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(ring::default_provider())
+    tls_provider::provider()
 }
 
 fn own_identity(

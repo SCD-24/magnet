@@ -1,8 +1,9 @@
 # Third-party components
 
-Except for the adapted source in the Open Bot Avatar section below, Magnet runs these components as
-separate, unmodified containers or binaries, and none is linked into Magnet's own code. Each keeps
-its own license.
+Except for the adapted source in the Open Bot Avatar section below, Magnet runs the components in
+the container sections as separate, unmodified containers or binaries, and none of them is linked
+into Magnet's own code. Rust crates are the exception: they are compiled into the Rust service
+binaries (see the Rust crates section below). Each keeps its own license.
 
 ## PGSTY Silo (bundled object store, local/dev Docker Compose only)
 
@@ -14,6 +15,20 @@ its own license.
   modify, rebuild or link it. Its source is at the project URL above, at the release tag.
 - Scope: the Compose dev stack. The Helm chart does not deploy it; production users bring their own
   S3-compatible store.
+
+## Rust crates compiled into the Rust service binaries and the vm-daemon
+
+The Rust services and the vm-daemon statically link the crates in `Cargo.lock`, which keep their own
+licenses. The TLS provider is AWS-LC, a C cryptography library, behind rustls's aws-lc-rs
+provider (the TLS key exchange X25519MLKEM768 and the classical groups come from it):
+
+- `aws-lc-rs` 1.19.0, https://crates.io/crates/aws-lc-rs. SPDX: `ISC AND (Apache-2.0 OR ISC)`.
+- `aws-lc-sys` 0.47.0 (AWS-LC source, built by a C compiler at build time),
+  https://crates.io/crates/aws-lc-sys. SPDX:
+  `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)`.
+- Both are used unmodified, as published on crates.io. The full license texts ship in each crate's
+  `LICENSE` file. The versions are pinned by `Cargo.lock`.
+- Magnet's TLS provider setup is `crates/service-kit/src/tls_provider.rs`.
 
 ## Open Bot Avatar (adapted source, chat avatar UI)
 

@@ -14,6 +14,9 @@ mod mtls_tests;
 pub mod pump;
 #[cfg(any(test, feature = "test-certs"))]
 pub mod test_certs;
+pub mod tls_provider;
+#[cfg(test)]
+mod tls_provider_tests;
 pub mod vault_renew;
 
 use std::future::Future;

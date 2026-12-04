@@ -1,10 +1,7 @@
-//! reqwest clients over rustls with the ring provider, trusting the bundled
+//! reqwest clients over rustls with the aws-lc-rs provider (hybrid key exchange first), trusting the bundled
 //! Mozilla roots (`webpki-roots`) and never the OS store, so trust does not
 //! depend on CA files in the runtime image. HTTP/1.1 only.
 
-use std::sync::Arc;
-
-use rustls::crypto::ring;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
@@ -20,15 +17,17 @@ pub fn web_roots() -> RootCertStore {
     }
 }
 
-/// TLS settings trusting exactly `roots`: ring, TLS 1.2 and 1.3, HTTP/1.1 ALPN.
+/// TLS settings trusting exactly `roots`: the [`crate::tls_provider`] key exchange groups,
+/// TLS 1.2 and 1.3, HTTP/1.1 ALPN.
 ///
 /// # Panics
-/// Never in practice: ring supports the default protocol versions.
+/// Never in practice: aws-lc-rs supports the default protocol versions. Also when
+/// `MAGNET_TLS_KX` is invalid and `tls_provider::install_default` was not called first.
 #[must_use]
 pub fn tls_config(roots: RootCertStore) -> ClientConfig {
-    let mut tls = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let mut tls = ClientConfig::builder_with_provider(crate::tls_provider::provider())
         .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
+        .expect("aws-lc-rs supports the default TLS versions")
         .with_root_certificates(roots)
         .with_no_client_auth();
     tls.alpn_protocols = vec![HTTP1_ALPN.to_vec()];
@@ -100,6 +99,7 @@ pub fn builder_trusting_env_ca(var: &str) -> Result<reqwest::ClientBuilder, CaFi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     #[test]
     fn web_roots_are_the_bundled_mozilla_set() {
@@ -182,7 +182,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_slice(svid.key_pem.as_bytes()).unwrap();
-        let server = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        let server = ServerConfig::builder_with_provider(crate::tls_provider::provider())
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

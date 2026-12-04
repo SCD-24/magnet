@@ -28,6 +28,8 @@ const TLS_ENV_PREFIX: &str = "EGRESS";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // First: every TLS config below, and tonic, take the process default provider.
+    service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);

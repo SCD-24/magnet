@@ -10,7 +10,7 @@ use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose,
 };
-use rustls::crypto::{ring, CryptoProvider};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::sign::CertifiedKey;
@@ -58,8 +58,8 @@ impl fmt::Debug for VmCa {
     }
 }
 
-fn provider() -> CryptoProvider {
-    ring::default_provider()
+fn provider() -> Arc<CryptoProvider> {
+    service_kit::tls_provider::provider()
 }
 
 fn read_pem(env: &str, path: &str) -> Result<String, String> {
@@ -208,7 +208,7 @@ fn tls_config(
     leaf: CertificateDer<'static>,
     key: PrivateKeyDer<'static>,
 ) -> Result<Arc<ServerConfig>, String> {
-    let mut config = ServerConfig::builder_with_provider(Arc::new(provider()))
+    let mut config = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .and_then(|b| b.with_no_client_auth().with_single_cert(vec![leaf], key))
         .map_err(|e| format!("leaf TLS config: {e}"))?;

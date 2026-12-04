@@ -36,9 +36,17 @@ const GUARD_WORKLOAD: &str = "/policy-guard";
 /// Host the guests' sync relay dials: this process's own gRPC listener, over loopback.
 const SYNC_RELAY_HOST: &str = "127.0.0.1";
 
+/// Process-wide setup that must run first: every TLS config built later, and
+/// tonic, take the process default crypto provider.
+fn init_process() -> Result<(), Box<dyn std::error::Error>> {
+    service_kit::tls_provider::install_default()?;
+    service_kit::init_tracing_from_env(SERVICE_NAME);
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    service_kit::init_tracing_from_env(SERVICE_NAME);
+    init_process()?;
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;

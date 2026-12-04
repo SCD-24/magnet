@@ -53,7 +53,7 @@ fn no_cert_client(ca: &TestCa) -> Arc<ClientConfig> {
     for der in CertificateDer::pem_slice_iter(ca.ca_pem().as_bytes()) {
         roots.add(der.unwrap()).unwrap();
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls_provider::provider();
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()

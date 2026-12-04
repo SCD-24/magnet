@@ -23,7 +23,7 @@ publish = false
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
 axum = "0.8"
-tonic = { version = "0.14", features = ["tls-ring"] }
+tonic = { version = "0.14", features = ["tls-aws-lc"] }
 tonic-prost = "0.14"
 x509-parser = "0.18"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
@@ -46,16 +46,16 @@ libc = "0.2"
 tempfile = "3"
 base64 = "0.23"
 jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
-# TLS comes from service_kit::http_client (ring, bundled webpki roots), never reqwest's own
-# rustls setup: `rustls-no-provider` keeps aws-lc-rs out, and a client built without it panics.
+# TLS comes from service_kit::http_client (aws-lc-rs, bundled webpki roots), never reqwest's own
+# rustls setup: `rustls-no-provider` keeps reqwest from choosing a provider, and a client built without it panics.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
 webpki-roots = "1"
 tower = { version = "0.5", features = ["util"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tokio-vsock = { version = "0.7", features = ["tonic014"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 rand = "0.10"
 ring = "0.17"
 futures-util = "0.3"

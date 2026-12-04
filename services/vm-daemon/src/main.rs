@@ -26,6 +26,8 @@ const SAFE_SCRATCH_MAX_BYTES_ENV: &str = "VM_DAEMON_SAFE_SCRATCH_MAX_BYTES";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // First: every TLS config below, and tonic, take the process default provider.
+    service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let transport = Transport::from_env()?;
     tracing::info!(?transport, "transport selected");

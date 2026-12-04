@@ -1039,6 +1039,9 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # TLS key exchange: empty offers X25519MLKEM768 first and falls back to classical groups;
+      # `classical` leaves the hybrid group out. Any other value stops the service at start.
+      MAGNET_TLS_KX: ''
       USER_DIRECTORY_URL: http://agent-registry:4101
       PRINCIPALS_URL: http://agent-registry:4101
       TOOL_RISK_URL: https://tool-mcp-registry:4111
@@ -1102,6 +1105,8 @@ services:
         keys: [root.pem]
     compose:
       env:
+        # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
+        MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Empty = the approvalResolved signal stays plain JSON (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#946).
@@ -1148,6 +1153,9 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # TLS key exchange: empty offers X25519MLKEM768 first and falls back to classical groups;
+      # `classical` leaves the hybrid group out. Any other value stops the service at start.
+      MAGNET_TLS_KX: ''
       VAULT_ADDR: https://vault:8210
       EGRESS_TLS_CERT: /var/run/magnet/tls/tls.crt
       EGRESS_TLS_KEY: /var/run/magnet/tls/tls.key
@@ -1195,6 +1203,8 @@ services:
     # VM listener for the agent desktops. Compose only; 4213 is deliberately not in `ports`, so it is never published on the host.
     compose:
       env:
+        # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
+        MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         # Its own token with its own policy (#819, ADR 0002); vault-init creates it.
         VAULT_TOKEN: '${VAULT_EGRESS_PROXY_TOKEN:?set in .env}'
@@ -1232,6 +1242,9 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # TLS key exchange: empty offers X25519MLKEM768 first and falls back to classical groups;
+      # `classical` leaves the hybrid group out. Any other value stops the service at start.
+      MAGNET_TLS_KX: ''
       # Optional tracing filter read by service-kit (EnvFilter); when set it overrides LOG_LEVEL.
       RUST_LOG: ''
       VAULT_ADDR: https://vault:8210
@@ -1261,6 +1274,8 @@ services:
       mountPath: /var/run/magnet/tls
     compose:
       env:
+        # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
+        MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
         # Its own token with its own policy (#819, ADR 0002); vault-init creates it.
         VAULT_TOKEN: '${VAULT_OAUTH_BROKER_TOKEN:?set in .env}'
         # Vault over its TLS listener (#819), trusting only the dev CA (the mTLS bundle) that signed it.
@@ -1296,6 +1311,9 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # TLS key exchange: empty offers X25519MLKEM768 first and falls back to classical groups;
+      # `classical` leaves the hybrid group out. Any other value stops the service at start.
+      MAGNET_TLS_KX: ''
       COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
       COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
       COMPUTER_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
@@ -1334,6 +1352,8 @@ services:
     # VM_IMAGE_VERSION defaults to `dev` (`pnpm vm:image:dev`); a rollout sets it to the short sha.
     compose:
       env:
+        # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
+        MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
         DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         VM_DRIVER: '${VM_DRIVER:-firecracker}'
         VM_IMAGE_VERSION: '${VM_IMAGE_VERSION:-dev}'

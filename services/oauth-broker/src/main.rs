@@ -39,6 +39,8 @@ const TLS_ENV_PREFIX: &str = "OAUTH";
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
+    // First: every TLS config below, and tonic, take the process default provider.
+    service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let health = tokio::spawn(service_kit::serve(

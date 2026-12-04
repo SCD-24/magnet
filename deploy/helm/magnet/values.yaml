@@ -623,6 +623,7 @@ services:
       INTENT_JUDGE_TIMEOUT_MS: '5000'
       INTENT_JUDGE_URL: 'https://model-gateway:4102'
       LOG_LEVEL: 'info'
+      MAGNET_TLS_KX: ''
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
       PRINCIPALS_URL: 'https://agent-registry:4101'
@@ -684,6 +685,7 @@ services:
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org,deb.nodesource.com'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
+      MAGNET_TLS_KX: ''
       VAULT_ADDR: 'https://vault:8210'
     secretEnv:
       VAULT_TOKEN:
@@ -719,6 +721,7 @@ services:
     healthPath: '/healthz'
     env:
       LOG_LEVEL: 'info'
+      MAGNET_TLS_KX: ''
       OAUTH_CLIENT_ID_GITHUB: ''
       OAUTH_CONNECTORS_DIR: '/var/run/magnet/connectors'
       OAUTH_REDIRECT_URI: 'http://localhost:5173/oauth/callback'
@@ -758,6 +761,7 @@ services:
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       LOG_LEVEL: 'info'
+      MAGNET_TLS_KX: ''
       SHARED_FILES_S3_BUCKET: 'magnet-shared'
       SHARED_SYNC_WRITE_SCOPE: 'off'
       WAKE_MAX_PENDING_PER_AGENT: '5'
