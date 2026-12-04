@@ -9,6 +9,7 @@ import {
   RUST_SERVICE_UID,
   run,
   serviceTlsUid,
+  writePostgresCert,
   writeVaultCert,
 } from '../scripts/dev-tls-init.mjs';
 
@@ -145,6 +146,55 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
     expect(readFileSync(join(dir, 'vault', 'ca.crt'), 'utf8')).toBe(
       readFileSync(join(other, 'ca.crt'), 'utf8'),
     );
+  });
+
+  it('issues a Postgres server cert for postgres, localhost and 127.0.0.1, key 0600 (PQC-5c)', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const pg = join(dir, 'postgres');
+    const ossl = (args: string[]): string =>
+      execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    expect(ossl(['verify', '-CAfile', join(dir, 'ca.crt'), join(pg, 'tls.crt')])).toContain('OK');
+    const ext = ossl([
+      'x509',
+      '-in',
+      join(pg, 'tls.crt'),
+      '-noout',
+      '-ext',
+      'subjectAltName,extendedKeyUsage,basicConstraints',
+    ]);
+    expect(ext).toMatch(/DNS:postgres, DNS:localhost, IP Address:127\.0\.0\.1/);
+    expect(ext).toContain('TLS Web Server Authentication');
+    expect(ext).not.toContain('TLS Web Client Authentication');
+    expect(ext).toContain('CA:FALSE');
+    expect(readFileSync(join(pg, 'ca.crt'), 'utf8')).toBe(
+      readFileSync(join(dir, 'ca.crt'), 'utf8'),
+    );
+    expect(modeOf(join(pg, 'tls.key'))).toBe(MODE_PRIVATE);
+    expect(modeOf(join(pg, 'tls.crt'))).toBe(MODE_PUBLIC);
+  });
+
+  it('keeps the dev CA and a valid Postgres cert on rerun; re-issues the cert after a CA change', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    const [ca, key] = [join(dir, 'ca.key'), join(dir, 'postgres', 'tls.key')];
+    const [caBefore, keyBefore] = [readFileSync(ca, 'utf8'), readFileSync(key, 'utf8')];
+    run(manifestPath, dir);
+    expect(readFileSync(ca, 'utf8')).toBe(caBefore);
+    expect(readFileSync(key, 'utf8')).toBe(keyBefore);
+    const other = tempDir();
+    run(manifestPath, other);
+    for (const f of ['ca.crt', 'ca.key']) execFileSync('cp', [join(other, f), join(dir, f)]);
+    writePostgresCert(dir);
+    expect(readFileSync(key, 'utf8')).not.toBe(keyBefore);
+  });
+
+  it('issues the Postgres cert on an existing install whose CA is already there', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    rmSync(join(dir, 'postgres'), { recursive: true });
+    expect(run(manifestPath, dir).status).toBe('skipped');
+    expect(existsSync(join(dir, 'postgres', 'tls.key'))).toBe(true);
   });
 
   it('leaves the VM CA alone on rerun', () => {

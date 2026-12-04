@@ -15,8 +15,12 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
-      DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-registry/bundle.pem:/var/run/magnet/tls/bundle.pem:ro'
     restart: 'no'
   tls-init:
     image: 'magnet/tls-init-dev:node24'
@@ -62,7 +66,7 @@ services:
       COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
       COMPUTER_URL: 'https://computer-runtime:4241'
       COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
-      DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
@@ -132,7 +136,7 @@ services:
       CHANNEL_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       CHANNEL_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       CHANNEL_TLS_KEY: '/var/run/magnet/tls/tls.key'
-      DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       LOG_LEVEL: 'info'
       NODE_ENV: '${MAGNET_NODE_ENV:-}'
       OIDC_ALLOW_INSECURE_HTTP: '${OIDC_ALLOW_INSECURE_HTTP:-}'
@@ -237,7 +241,7 @@ services:
       CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021'
       COMPUTER_URL: 'https://computer-runtime:4241'
       COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
-      DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
@@ -314,7 +318,7 @@ services:
       COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_URL: 'https://computer-runtime:4241'
-      DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
@@ -380,7 +384,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
@@ -425,7 +429,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GRPC_PORT: '4101'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -469,7 +473,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GRPC_PORT: '4111'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -515,7 +519,7 @@ services:
         condition: 'service_completed_successfully'
     environment:
       BRAIN_JOB_INTERVAL_MS: '${BRAIN_JOB_INTERVAL_MS:-3600000}'
-      DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       GRPC_PORT: '4103'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -668,7 +672,7 @@ services:
         condition: 'service_completed_successfully'
     environment:
       COMPUTER_KEYS_URL: 'https://computer-runtime:4241'
-      DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       EGRESS_KEYS_URL: 'https://egress-proxy:4211'
       EGRESS_VM_GATE_MODE: 'enforce'
       EXECUTOR_URL: 'https://connector-runner:4121'
@@ -818,7 +822,7 @@ services:
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       COMPUTER_VM_EXTRA_CA_CERTS: '${COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH:+/var/run/magnet/extra-ca/ca.pem}'
-      DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       FIRECRACKER_ARCHIVE_DIR: '/var/lib/magnet/cold-tier'
       FIRECRACKER_BIN: '/opt/agent-vm/bin/firecracker'
       FIRECRACKER_EGRESS_PROXY_ADDR: 'egress-proxy:4213'

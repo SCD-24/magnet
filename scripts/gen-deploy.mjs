@@ -56,6 +56,12 @@ const MINIO_INIT = 'minio-init';
 const TLS_INIT = 'tls-init';
 /** Build-arg value that stamps the git sha on an image; the same pattern deploy/services.yaml uses. */
 const GIT_SHA_ARG = '${MAGNET_GIT_SHA:-unknown}';
+// PQC-5c: every Compose DATABASE_URL verifies the bundled Postgres certificate against the dev CA.
+// MAGNET_DB_SSLMODE=disable in .env (no rebuild) reverts to plaintext.
+const DB_CA_FILE = '/var/run/magnet/tls/bundle.pem';
+const MIGRATE_DATABASE_URL =
+  'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet' +
+  `?sslmode=\${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=${DB_CA_FILE}`;
 // Tag of the locally built tls-init image (infra/tls-init/Dockerfile); bump together with it.
 const TLS_INIT_IMAGE = 'magnet/tls-init-dev:node24';
 // Where tls-init finds the repo scripts and manifest (its node_modules holds `yaml`).
@@ -497,10 +503,12 @@ export function renderCompose(services) {
       depends_on: {
         [DB_BOOTSTRAP]: { condition: 'service_completed_successfully' },
         postgres: { condition: 'service_healthy' },
+        [TLS_INIT]: { condition: 'service_completed_successfully' },
       },
-      environment: {
-        DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet',
-      },
+      environment: { DATABASE_URL: MIGRATE_DATABASE_URL },
+      // PQC-5c: only the CA bundle, not the agent-registry key that sits next to it. tls-init
+      // writes it (copy of the dev CA); the migrator needs it for `sslmode=verify-full`.
+      volumes: [`${TLS_DIR}/agent-registry/bundle.pem:${DB_CA_FILE}:ro`],
       restart: 'no',
     },
   };

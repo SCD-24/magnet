@@ -160,7 +160,7 @@ services:
         # Empty in dev and CI; deploy/compose/production.env sets MAGNET_NODE_ENV=production, which
         # turns on each service's production checks. Same line on every Compose service that reads it.
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # Tokens carry the browser-issued `iss` (localhost:8080); discovery goes over the
         # container-reachable URL.
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
@@ -265,7 +265,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
@@ -448,7 +448,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
@@ -603,7 +603,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
@@ -698,7 +698,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # Empty = Temporal payloads stay plaintext (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#906).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         TEMPORAL_PAYLOAD_STRICT: '${TEMPORAL_PAYLOAD_STRICT:-false}'
@@ -749,7 +749,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
@@ -802,7 +802,7 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
       dependsOn: [postgres]
       unpublish: [grpc]
     dependsOnMigrations: true
@@ -878,7 +878,7 @@ services:
         RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'
         # Embed calls present the GRPC_TLS_* certificate (SPIFFE id memory-engine).
         MODEL_GATEWAY_URL: https://model-gateway:4102
-        DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
@@ -1119,7 +1119,7 @@ services:
         # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
         MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
-        DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         # Empty = the approvalResolved signal stays plain JSON (dev and Compose); Helm reads Vault magnet/temporal/payload-codec (#946).
         TEMPORAL_PAYLOAD_KEY: '${TEMPORAL_PAYLOAD_KEY:-}'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
@@ -1368,7 +1368,7 @@ services:
       env:
         # Same variable as above: empty keeps the hybrid key exchange first, `classical` turns it off.
         MAGNET_TLS_KX: '${MAGNET_TLS_KX:-}'
-        DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         VM_DRIVER: '${VM_DRIVER:-firecracker}'
         VM_IMAGE_VERSION: '${VM_IMAGE_VERSION:-dev}'
         FIRECRACKER_BIN: /opt/agent-vm/bin/firecracker

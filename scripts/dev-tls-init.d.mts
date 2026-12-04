@@ -10,3 +10,6 @@ export function applyServiceOwnership(
 export const KEYCLOAK_UID: number;
 export function writeVaultCert(tlsDir: string): void;
 export function writeKeycloakCert(tlsDir: string): void;
+export const POSTGRES_TLS_DIR: string;
+export const POSTGRES_TLS_SAN: string;
+export function writePostgresCert(tlsDir: string): void;

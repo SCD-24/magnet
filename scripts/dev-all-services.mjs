@@ -11,6 +11,9 @@ import { stampVmGate } from './gen-deploy.mjs';
 const INFRA_HOSTS = ['postgres', 'keycloak', 'temporal', 'vault', 'minio', 'spire-server'];
 const DEFAULT_PG_PORT = '5432';
 const COMPOSE_PG_ADDRESS = /postgres:5432/g;
+// Compose's `?sslmode=..&sslrootcert=<container path>` DATABASE_URL query: dropped for host processes (plain localhost URL).
+const COMPOSE_DB_TLS_QUERY =
+  /^(postgres:\/\/[^?]*)\?sslmode=[^&]*&sslrootcert=\/var\/run\/magnet\/tls\/[^&]*$/;
 const LOCALHOST = 'localhost';
 const UNKNOWN_EXIT_CODE = -1;
 const UNIX_SOCKET_SCHEME = 'unix://';
@@ -116,7 +119,7 @@ function localize(value, svc, ctx) {
   const hostPath = localizePath(value, svc, ctx.tlsBase) ?? bindMountHostPath(value, svc, ctx);
   if (hostPath !== undefined) return hostPath;
   const withPg = value.replace(COMPOSE_PG_ADDRESS, `${LOCALHOST}:${ctx.pgPort}`);
-  return localizeHosts(withPg, ctx.hosts);
+  return localizeHosts(withPg.replace(COMPOSE_DB_TLS_QUERY, '$1'), ctx.hosts);
 }
 
 /**

@@ -369,7 +369,7 @@ describe('docker-compose.yml', () => {
     };
     const env = Object.fromEntries(envEntries(registry));
     expect(env.DATABASE_URL).toMatch(
-      /^postgres:\/\/magnet_tool_registry:.+@postgres:5432\/magnet$/,
+      /^postgres:\/\/magnet_tool_registry:.+@postgres:5432\/magnet\?sslmode=\$\{MAGNET_DB_SSLMODE:-verify-full\}&sslrootcert=\/var\/run\/magnet\/tls\/bundle\.pem$/,
     );
     for (const key of ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA']) {
       expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
@@ -964,6 +964,10 @@ describe('docker-compose.yml', () => {
       'MAGNET_INSECURE_DEV_AUTH',
       'MAGNET_KEYCLOAK_COMMAND',
       'KC_ALLOW_WEAKER',
+      // PQC-5c: documented as comment lines in .env.example (see infra/compose-database-tls.test.ts).
+      'MAGNET_PG_SSL',
+      'MAGNET_PG_SSL_GROUPS',
+      'MAGNET_DB_SSLMODE',
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);
   });

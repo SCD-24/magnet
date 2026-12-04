@@ -11,6 +11,7 @@
  * Also issues Vault's server certificate from the dev CA (`vault/`, #819), so the Compose Vault
  * listener can serve TLS that every service already trusts through its `bundle.pem`.
  * Likewise Keycloak's server certificate (`keycloak/`, #919, #933) for its https listener and the realm-security one-shot.
+ * And the bundled Postgres server certificate (`postgres/`, PQC-5c), which every Magnet database client verifies.
  *
  * Usage: node scripts/dev-tls-init.mjs <manifest.yaml> <tlsDir>
  */
@@ -60,6 +61,14 @@ export const KEYCLOAK_TLS_DIR = 'keycloak';
  * one-shot, https://keycloak:8443) and localhost/127.0.0.1 from the host and Keycloak's own container.
  */
 export const KEYCLOAK_TLS_SAN = 'DNS:keycloak,DNS:localhost,IP:127.0.0.1';
+/** Directory (under the TLS dir) of the bundled Postgres server cert, key and CA copy (PQC-5c). */
+export const POSTGRES_TLS_DIR = 'postgres';
+/**
+ * Names Postgres is reached by: `postgres` on the Compose network (every Magnet client verifies this
+ * host name, `sslmode=verify-full`), localhost/127.0.0.1 from the host (published port) and from the
+ * container's own healthcheck.
+ */
+export const POSTGRES_TLS_SAN = 'DNS:postgres,DNS:localhost,IP:127.0.0.1';
 const MODE_PRIVATE = 0o600;
 const MODE_PUBLIC = 0o644;
 /** @deprecated Prefer RUST_SERVICE_UID; kept for callers that still import SERVICE_UID. */
@@ -246,6 +255,24 @@ export function writeKeycloakCert(tlsDir) {
 }
 
 /**
+ * Issue the bundled Postgres server cert (`postgres/tls.crt`, `postgres/tls.key`, `postgres/ca.crt`) from the dev CA
+ * (PQC-5c). The key stays 0600 and root-owned: the postgres container copies it to its own
+ * directory with the right owner and mode (docker-compose.yml entrypoint), so no chown to uid 999 is
+ * needed and a Windows bind mount works too. Clients read only ca.crt (0644, re-copied on every run).
+ * @param {string} tlsDir - TLS directory holding ca.crt and ca.key.
+ * @returns {void}
+ */
+export function writePostgresCert(tlsDir) {
+  const spec = {
+    dir: POSTGRES_TLS_DIR,
+    cn: 'postgres',
+    san: POSTGRES_TLS_SAN,
+    days: VAULT_CERT_DAYS,
+  };
+  writeServerCert(tlsDir, spec);
+}
+
+/**
  * Write the SPIRE material (see the file comment) once the dev CA exists.
  * @param {string} tlsDir - TLS directory.
  * @returns {void}
@@ -256,6 +283,7 @@ export function ensureSpireMaterial(tlsDir) {
   writeSpireAgentCert(tlsDir);
   writeVaultCert(tlsDir);
   writeKeycloakCert(tlsDir);
+  writePostgresCert(tlsDir);
 }
 
 /**

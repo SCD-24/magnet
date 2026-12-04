@@ -105,6 +105,76 @@ docker compose -f docker-compose.yml -f deploy/compose/computer-runtime-unprivil
 agent-runtime reaches policy-guard at `https://policy-guard:4201` with its own client certificate, so
 `send_agent_message` works on the default stack.
 
+#### Database TLS
+
+The bundled Postgres serves TLS, and every Magnet database client checks it:
+
+- **Server.** `tls-init` issues a server certificate from the dev CA (`postgres/` under `MAGNET_TLS_DIR`, names
+  `postgres`, `localhost`, `127.0.0.1`). The container copies the key to its own directory with owner `postgres`
+  and mode 0600 before it starts, so a Windows or other bind mount works. Postgres offers the groups
+  `X25519MLKEM768:X25519:prime256v1`, hybrid post-quantum group first, with TLS 1.2 as the minimum version.
+  A leading `?` on the list makes OpenSSL ignore a name it does not know instead of refusing to start; the
+  cost is a silent fall back to classical groups, which checklist step 3 below catches.
+- **Clients.** Every `DATABASE_URL` (the services, `migrate`, `seed-agent`) ends in
+  `?sslmode=verify-full&sslrootcert=/var/run/magnet/tls/bundle.pem`, and `db-bootstrap` uses
+  `PGSSLMODE=verify-full` with the dev CA. The host name must stay `postgres`, as in the certificate. The Rust
+  services need an image built with TLS support for sqlx (PQC-5b).
+- **Not covered.** Temporal and Keycloak connect to the same Postgres as before, and their settings are
+  unchanged. Roles, grants and migrations are unchanged. `pnpm dev:all` keeps its plain `localhost` URLs.
+- **Existing installs.** `tls-init` issues the Postgres certificate on the next `up`, because the file is missing.
+  Postgres and every database client restart, so running tasks fail.
+- **Certificate lifetime.** The Postgres dev certificate is issued for 365 days. `tls-init` reissues it on `up` once
+  it no longer verifies, so run `up` at least once a year (any routine upgrade does); an expired certificate makes
+  every `verify-full` client refuse the connection.
+
+Three variables in the host `.env` switch it (all are commented out in `.env.example` with their defaults):
+
+| Variable               | Values                      | Default                              |
+| :--------------------- | :-------------------------- | :----------------------------------- |
+| `MAGNET_PG_SSL`        | `on`, `off`                 | `on`                                 |
+| `MAGNET_DB_SSLMODE`    | `verify-full`, `disable`    | `verify-full`                        |
+| `MAGNET_PG_SSL_GROUPS` | an OpenSSL group list       | `?X25519MLKEM768:X25519:prime256v1`  |
+
+Set them in `.env` only. `deploy/compose/production.env` is loaded after `.env`, so it must **not** set them
+(a test checks this); a value there would win over the revert below.
+
+**Revert** to plaintext, with no rebuild (from the repository root):
+
+```sh
+printf '\nMAGNET_PG_SSL=off\nMAGNET_DB_SSLMODE=disable\nMAGNET_PG_HBA_FILE=/var/lib/postgresql/18/docker/pg_hba.conf\n' >> .env && $C up -d
+```
+
+`$C` is defined in the checklist below. The `MAGNET_PG_HBA_FILE` line only matters once enforcement exists
+(see below); it is harmless before that.
+
+**Check it after an upgrade** (from the repository root, bash; nothing here prints a password):
+
+```sh
+C="docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml"   # add "-f deploy/compose/light.yml" if the install uses --light
+PGU="$(grep '^POSTGRES_USER=' .env | cut -d= -f2-)"
+NET="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$($C ps -q postgres)")"
+
+# 1. Every Magnet image carries this checkout's sha (expect the same 40 hex as the first line, never "unknown")
+git rev-parse HEAD
+for id in $($C ps -q); do docker inspect -f '{{.Config.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$id"; done | grep scd-24/magnet | sort -u
+
+# 2. Stack up; one-shots exited 0; no Postgres TLS errors
+$C ps -a --format 'table {{.Service}}\t{{.Status}}'
+$C logs postgres --since 30m 2>&1 | grep -E 'FATAL|ssl|SSL|could not' | tail -20
+
+# 3. Postgres offers the hybrid group (expect: X25519MLKEM768, then X25519)
+docker run --rm --network "$NET" debian:trixie-slim sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y openssl >/dev/null && openssl version && for g in X25519MLKEM768:X25519 X25519; do echo "client $g:"; openssl s_client -starttls postgres -connect postgres:5432 -groups $g </dev/null 2>&1 | grep -E "Negotiated TLS1.3 group|Protocol *:"; done'
+
+# 4. Every Magnet role is on TLS (expect ssl = t for all magnet* rows; temporal/keycloak may be f)
+$C exec -T postgres psql -U "$PGU" -d postgres -Atc "select a.usename, s.ssl, s.version, count(*) from pg_stat_ssl s join pg_stat_activity a using (pid) where a.backend_type='client backend' group by 1,2,3 order by 1"
+
+# 5. (optional, restarts Postgres, running tasks fail) prove the Magnet clients negotiate the hybrid group: server offers ONLY X25519MLKEM768
+MAGNET_PG_SSL_GROUPS=X25519MLKEM768 $C up -d postgres && sleep 60 && $C ps -a --format 'table {{.Service}}\t{{.Status}}' && $C exec -T postgres psql -U "$PGU" -d postgres -Atc "select a.usename, s.ssl, count(*) from pg_stat_ssl s join pg_stat_activity a using (pid) where a.backend_type='client backend' group by 1,2 order by 1"
+$C up -d postgres   # restore the default list
+```
+
+If a step fails, run the revert line above.
+
 #### Image version
 
 To stamp the images with a version, set `MAGNET_GIT_SHA` and `MAGNET_BUILT_AT` when building. `MAGNET_GIT_SHA` is
