@@ -5,7 +5,9 @@ import {
   activityStates,
   agentActivityReducer,
   initialAgentActivity,
+  taskTraceReducer,
   type AgentActivityState,
+  type TaskTraces,
 } from './agentActivity';
 
 let seq = 0;
@@ -159,5 +161,38 @@ describe('agentActivityReducer', () => {
       state = agentActivityReducer(state, ev('task.completed', { taskId: 'X' + String(i) }));
     }
     expect(state.closed).toHaveLength(100);
+  });
+});
+
+describe('taskTraceReducer', () => {
+  const at = (sec: number) => ({
+    occurred_at: `2026-01-02T03:04:${String(sec).padStart(2, '0')}.000Z`,
+  });
+  const trace = (...events: ApiEvent[]): TaskTraces =>
+    events.reduce<TaskTraces>(taskTraceReducer, {});
+  const search = ev('tool.started', { taskId: 'T1', toolRef: 'web_search', action: '' }, at(5));
+
+  it('names the running tool as the step and dates the latest event', () => {
+    const state = trace(ev('task.created', { taskId: 'T1' }, at(1)), search);
+    expect(state).toEqual({ T1: { step: 'Web search', lastAt: at(5).occurred_at } });
+  });
+
+  it('drops the step when the tool ends, keeping the time of that outcome', () => {
+    const outcome = ev('tool.outcome', { taskId: 'T1', status: 'ok' }, at(9));
+    expect(trace(search, outcome)).toEqual({ T1: { lastAt: at(9).occurred_at } });
+  });
+
+  it('forgets a task once it ends, also when cancelled because its parent was', () => {
+    const cancelled = ev('task.cancelled', { taskId: 'T1', reason: 'parent_cancelled' });
+    expect(trace(search, cancelled)).toEqual({});
+    expect(trace(search, ev('task.completed', { taskId: 'T1' }))).toEqual({});
+  });
+
+  it('forgets everything on a reset and ignores the other actions', () => {
+    const state = trace(search);
+    expect(taskTraceReducer(state, ACTIVITY_RESET)).toEqual({});
+    expect(taskTraceReducer(state, ACTIVITY_SETTLE)).toBe(state);
+    expect(taskTraceReducer(state, { selectedAgentId: 'a' })).toBe(state);
+    expect(taskTraceReducer(state, ev('agent.reply', {}))).toBe(state);
   });
 });

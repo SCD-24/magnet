@@ -17,14 +17,20 @@ export interface UseStopArgs extends StopArgs {
   setPosting: (posting: boolean) => void;
 }
 
+/** Selects, from the state at send time, the tasks Send now stops. */
+export type PickTasks = (state: ChatState) => string[];
+
 /** The stop controls of a conversation. */
 export interface StopActions {
   /** Stops the running task of a 1:1 thread; the queued ones then run in order. */
   cancel: () => void;
   /** Stops one task (a room's agent); the others keep going. */
   cancelTask: (taskId: string) => void;
-  /** Stops every pending task, then sends; resolves false (nothing sent) when the stop failed. */
-  sendNow: (text: string, attachments?: Turn['attachments']) => Promise<boolean>;
+  /**
+   * Stops every pending task (or those `pick` selects), then sends; resolves false (nothing sent)
+   * when the stop failed.
+   */
+  sendNow: (text: string, attachments?: Turn['attachments'], pick?: PickTasks) => Promise<boolean>;
 }
 
 /**
@@ -68,12 +74,15 @@ function useStopTimers(stopping: ChatState['stopping'], dispatch: Dispatch<ChatA
   }, []);
 }
 
-/** Send now: stops every pending task (running and queued), then sends unless the stop failed. */
+/**
+ * Send now: stops every pending task (running and queued), or only the picked ones, then sends
+ * unless the stop failed.
+ */
 function useSendNow(args: UseStopArgs, latest: { current: ChatState }): StopActions['sendNow'] {
   const { api, dispatch, onUnauthorized, send, setPosting } = args;
   return useCallback(
-    (text: string, attachments?: Turn['attachments']) => {
-      const ids = latest.current.pending;
+    (text: string, attachments?: Turn['attachments'], pick?: PickTasks) => {
+      const ids = pick ? pick(latest.current) : latest.current.pending;
       if (ids.length === 0) {
         send(text, attachments);
         return Promise.resolve(true);

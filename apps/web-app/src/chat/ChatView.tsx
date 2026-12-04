@@ -16,7 +16,7 @@ import { Conversation, type ConversationProps } from './Conversation';
 import type { ComputerAccess } from '../computerApi';
 import { RailDrawer } from './RailDrawer';
 import { useQuickSwitcherControl } from './quickSwitcherSlot';
-import { RoomPane } from './RoomPane';
+import { RoomPane, type RoomPaneProps } from './RoomPane';
 import { strayFileDrop } from './strayFileDrop';
 import { useAgentPanel } from './useAgentPanel';
 import { useMediaQuery } from './useMediaQuery';
@@ -211,7 +211,7 @@ function useRailLayout(
     working,
     activity,
     sectionDialog,
-    unreadIds: menu.unreadIds,
+    roomRail: { unreadIds: menu.unreadIds, delegates: rail },
     switcher: jump.node,
     rail: railNode({ props, selection: picking, rooms, drawer, menu, jump }),
   };
@@ -274,7 +274,7 @@ function useChatLayout(agentId: string) {
   return { panel, mobile, drawer };
 }
 
-interface MainSlotProps extends ChatViewProps {
+interface MainSlotProps extends ChatViewProps, Pick<RoomPaneProps, 'delegates'> {
   room?: Room;
   layout: ReturnType<typeof useChatLayout>;
   selection: ReturnType<typeof useSelection>;
@@ -375,7 +375,7 @@ function PanelSlot({ props, selection, lifecycle, panel }: PanelSlotArgs) {
  */
 export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
-  const { selection, layout, rooms, rail, working, switcher, unreadIds } = parts;
+  const { selection, layout, rooms, rail, working, switcher, roomRail } = parts;
   const { lifecycle, sectionDialog } = parts;
   const panelOpen = layout.panel.open && !rooms.room && selection.pendingRoomId === undefined;
   return (
@@ -384,7 +384,7 @@ export function ChatView(props: ChatViewProps) {
       <MainSlot
         {...props}
         room={rooms.room}
-        {...{ layout, selection, unreadIds }}
+        {...{ layout, selection, ...roomRail }}
         working={working[selection.agent.id]}
         markState={parts.activity[selection.agent.id]}
         onRoomChange={rooms.control.list.replace}

@@ -76,6 +76,16 @@ describe('useChat Stop', () => {
     expect(ctx.view.result.current.state.pending).toEqual(['T1', 'T2']);
   });
 
+  it('sends now after stopping only the picked tasks', async () => {
+    const ctx = setup();
+    await twoPending(ctx);
+    await act(async () => {
+      await ctx.view.result.current.sendNow('third', undefined, () => ['T2']);
+    });
+    expect(ctx.cancelTasks).toHaveBeenCalledWith(['T2']);
+    expect(ctx.postMessage).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the task pending and shows the error when the cancel request fails', async () => {
     const ctx = setup(jest.fn().mockRejectedValue(new ApiError(500, 'unknown')));
     await twoPending(ctx);

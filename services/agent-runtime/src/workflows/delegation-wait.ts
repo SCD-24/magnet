@@ -26,6 +26,7 @@ import type {
   TaskWorkflowInput,
   ToolResultModelBlock,
 } from '@magnet/runtime-contracts';
+import { cancelDelegates, childScope, fanBeside } from './delegation-parent-cancel.js';
 import { runPlanRuns, splitPlanRuns } from './delegation-plan-run.js';
 import { awaitRuns } from './delegation-runs.js';
 import type { ChildRun } from './delegation-runs.js';
@@ -67,6 +68,8 @@ export interface DelegationDeps {
   waitApprovals(ids: string[]): Promise<void>;
   /** Called once when the step spawns sub-agents, so the workflow ends them on the way out. */
   onSpawn?(): void;
+  /** Whether the task was told why it is being cancelled (TASK_CANCEL_SIGNAL). */
+  toldCancel(): boolean;
 }
 
 /** One call of the step, delegation or spawn. */
@@ -187,15 +190,20 @@ async function prepareAll(
  * Start the child task workflow and wait for it; a Temporal failure means it did not finish. Any
  * other error ends only a sub-agent as failed (its call becomes an error result), never the parent.
  */
-async function childOutcome({ kind, res }: Prepared): Promise<DelegationOutcome> {
+async function childOutcome(
+  { kind, res }: Prepared,
+  onStart: (child: ChildRun['started']) => void,
+): Promise<DelegationOutcome> {
   try {
-    const child = await startChild(TASK_WORKFLOW_NAME, {
+    const starting = startChild(TASK_WORKFLOW_NAME, {
       workflowId: workflowIdFor(res.childTaskId),
       taskQueue: AGENT_RUNTIME_QUEUE,
       parentClosePolicy: ParentClosePolicy.REQUEST_CANCEL,
       workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
       args: [res.childInput],
     });
+    onStart(starting);
+    const child = await starting;
     await child.result();
     return 'completed';
   } catch (error) {
@@ -205,13 +213,17 @@ async function childOutcome({ kind, res }: Prepared): Promise<DelegationOutcome>
   }
 }
 
-/** Run one child in its own cancellable scope (a child of the current one, so it is cancelled
- * with the parent). */
+/** Run one child in its own cancellable scope (childScope). A sub-agent's is a child of the current
+ * one, so it is cancelled with the parent; a delegate's is cancelled by cancelDelegates. */
 function startRun(prepared: Prepared): ChildRun {
-  const scope = new CancellationScope({ cancellable: true });
-  const run: ChildRun = { prepared, scope, done: Promise.resolve() };
+  const { scope, shielded } = childScope(prepared.kind);
+  const run: ChildRun = { prepared, scope, shielded, done: Promise.resolve() };
   run.done = scope
-    .run(() => childOutcome(prepared))
+    .run(() =>
+      childOutcome(prepared, (started) => {
+        run.started = started;
+      }),
+    )
     .then((outcome) => {
       run.outcome = outcome;
     });
@@ -311,7 +323,8 @@ async function earlyResult(collected: Promise<Collected>): Promise<ToolResultMod
 /**
  * Fan out: start every child, wait for all of them (bounded), one result per child in call
  * order. Each spawn is collected when its own run ends; delegations after the whole wait. The
- * round's sub-agent branches are then merged (mergeRound).
+ * round's sub-agent branches are then merged (mergeRound). A coordinator cancelled meanwhile
+ * cancels its delegates before this throws.
  */
 async function fanIn(
   input: TaskWorkflowInput,
@@ -319,6 +332,20 @@ async function fanIn(
   deps: DelegationDeps,
 ): Promise<ToolResultModelBlock[]> {
   const runs = prepared.map(startRun);
+  try {
+    return await waitAndCollect(input, runs, deps);
+  } catch (error) {
+    if (CancellationScope.current().consideredCancelled) await cancelDelegates(runs, deps);
+    throw error;
+  }
+}
+
+/** Wait for the started children and collect their results. */
+async function waitAndCollect(
+  input: TaskWorkflowInput,
+  runs: ChildRun[],
+  deps: DelegationDeps,
+): Promise<ToolResultModelBlock[]> {
   const early = runs.map((run) => collectWhenDone(input, run, deps.acts));
   await deps.setTaskStatus('awaiting_delegations');
   const outcomes = await awaitRuns(input, runs, DEFAULT_DELEGATION_LIMITS.waitMs, deps.acts);
@@ -330,7 +357,11 @@ async function fanIn(
       return collect(input, run.prepared, outcomes[i] ?? 'failed', deps.acts);
     }),
   );
-  return mergeRound(input, prepared, blocks);
+  return mergeRound(
+    input,
+    runs.map((run) => run.prepared),
+    blocks,
+  );
 }
 
 /**
@@ -360,10 +391,10 @@ export async function runDelegations(
   const completed = [...(state.completed ?? [])];
   const spawnStep = { ...step, spawnCalls: spawns };
   const started = await prepareAll(input, base, spawnStep, deps, completed);
-  const [fanned, ran] = await Promise.all([
-    started.length > 0 ? fanIn(input, started, deps) : [],
+  const [fanned, ran] = await fanBeside(
+    started.length > 0 ? fanIn(input, started, deps) : Promise.resolve([]),
     runPlanRuns(input, planRuns),
-  ]);
+  );
   completed.push(...fanned, ...ran);
   return { ...state, completed };
 }

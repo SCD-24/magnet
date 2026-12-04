@@ -1,6 +1,7 @@
 import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMarkState } from './AgentMark';
+import { toolLabel } from './toolProgress';
 
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_TASK_COMPLETED = 'task.completed';
@@ -247,4 +248,44 @@ export function activityStates(state: AgentActivityState): Record<string, AgentM
     for (const entry of entries) if (entry.phase === phase) states[entry.agentId] = phase;
   }
   return states;
+}
+
+/** What one running task is doing now and when anything last happened to it. */
+export interface TaskTrace {
+  /** Label of the tool it runs; absent while it thinks. */
+  step?: string;
+  /** ISO time of its latest event. */
+  lastAt?: string;
+}
+
+/** Traces of the running tasks, by task id. */
+export type TaskTraces = Readonly<Record<string, TaskTrace>>;
+
+function traceOf(previous: TaskTrace | undefined, event: ApiEvent): TaskTrace {
+  const lastAt = event.occurred_at ?? previous?.lastAt;
+  const at = lastAt === undefined ? {} : { lastAt };
+  if (event.type === TYPE_TOOL_STARTED) {
+    return { step: toolLabel(str(event.payload, 'toolRef'), str(event.payload, 'action')), ...at };
+  }
+  // A tool's outcome hands the turn back to the model: it thinks again.
+  if (event.type === TYPE_TOOL_OUTCOME) return at;
+  return { ...previous, ...at };
+}
+
+/**
+ * Folds one stream item into the per-task traces: the running tool's label as the step (none
+ * while the task thinks) and the time of the task's latest event. A task's trace goes when the
+ * task ends, cancelled ones included; a reset forgets all of them.
+ * @param state - current traces.
+ * @param action - the same actions as agentActivityReducer.
+ * @returns the next traces (the same object when nothing changed).
+ */
+export function taskTraceReducer(state: TaskTraces, action: ActivityAction): TaskTraces {
+  if (action === ACTIVITY_RESET) return {};
+  if (action === ACTIVITY_SETTLE || 'selectedAgentId' in action) return state;
+  if (isAgentMessageItem(action) || action.type === 'agent_message') return state;
+  const taskId = taskIdOf(action);
+  if (!taskId) return state;
+  if (OUTCOMES.has(action.type)) return without(state, taskId);
+  return { ...state, [taskId]: traceOf(state[taskId], action) };
 }

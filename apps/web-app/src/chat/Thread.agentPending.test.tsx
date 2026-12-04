@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ThreadItem } from '../api';
 import { chatReducer, initialChatState, type Turn } from './chatState';
 import type { AgentPlaceholder } from './RoomPlaceholders';
@@ -117,6 +117,64 @@ describe('Thread room placeholders', () => {
     const failed = { requestId: 'r1', label: 'Command', state: 'failed' } as const;
     renderRoom({ agentPending: [{ ...placeholder('T1', ATLAS), tools: [failed] }] });
     expect(screen.getByText(/Command/)).toHaveTextContent('Command — failed');
+  });
+});
+
+describe('Thread room placeholders: delegates and last activity', () => {
+  const NOW = Date.parse('2026-01-02T03:04:12.000Z');
+  const lastAt = '2026-01-02T03:04:07.000Z';
+  const link = { agentId: BEA.id, threadId: 'D1', messageId: 'D1' };
+  const waiting: AgentPlaceholder = {
+    ...placeholder('T1', ATLAS),
+    delegates: [{ agent: BEA, step: 'Web search', lastAt, link }],
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('shows the delegate a member waits on, its step and age, and opens its chat', () => {
+    const onOpenAgentChat = jest.fn();
+    renderRoom({ agentPending: [waiting], onOpenAgentChat });
+    expect(screen.getByText('Waiting on @bea: Web search.')).toBeInTheDocument();
+    const age = screen.getByText('5 s');
+    expect(age.tagName).toBe('TIME');
+    expect(age.closest('p')).toHaveTextContent('Last activity 5 s ago.');
+    fireEvent.click(screen.getByRole('button', { name: "View @bea's chat" }));
+    expect(onOpenAgentChat).toHaveBeenCalledWith(link);
+  });
+
+  it('says the delegate thinks when no tool of its runs', () => {
+    const thinking = { ...waiting, delegates: [{ agent: BEA, lastAt, link }] };
+    renderRoom({ agentPending: [thinking] });
+    expect(screen.getByText('Waiting on @bea: thinking.')).toBeInTheDocument();
+  });
+
+  it('ticks every age from one shared timer, outside any live region, and stops it on unmount', () => {
+    const setInterval = jest.spyOn(window, 'setInterval');
+    const clearInterval = jest.spyOn(window, 'clearInterval');
+    const own = { ...placeholder('T2', BEA), facts: { lastAt, tools: [] } };
+    const view = renderRoom({ agentPending: [waiting, own] });
+    expect(screen.getAllByText('5 s')).toHaveLength(2);
+    expect(setInterval).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(1000));
+    expect(screen.getAllByText('6 s')).toHaveLength(2);
+    for (const age of screen.getAllByText('6 s')) {
+      expect(age.closest('[aria-live], [role="status"]')).toBeNull();
+    }
+    view.unmount();
+    expect(clearInterval).toHaveBeenCalledWith(setInterval.mock.results[0].value);
+  });
+
+  it('shows no age for a member that waits on the user or has no event yet', () => {
+    const asking = { ...placeholder('T1', ATLAS, 'waiting'), facts: { lastAt, tools: [] } };
+    renderRoom({ agentPending: [asking, placeholder('T2', BEA)] });
+    expect(screen.queryByText(/Last activity/)).toBeNull();
   });
 });
 

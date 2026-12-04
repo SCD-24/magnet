@@ -1,6 +1,16 @@
 import { ROOM_MAX_AGENTS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { CreateRoom, Room, RoomMember, UpdateRoom } from './index.js';
+import {
+  CreateRoom,
+  Room,
+  ROOM_EVERYONE_MAX_WAKES,
+  RoomMember,
+  UpdateRoom,
+  extractMentions,
+  pickRoomTargets,
+  roomAddressing,
+} from './index.js';
+import type { RoomMessageAddress, RoomRoutingTarget } from './index.js';
 
 const TITLE_MAX = 80;
 const agents = (n: number): string[] => Array.from({ length: n }, (_, i) => `A${i + 1}`);
@@ -98,5 +108,81 @@ describe('UpdateRoom', () => {
     expect(updates({})).toBe(false);
     expect(updates({ title: '' })).toBe(false);
     expect(updates({ id: 'R2' })).toBe(false);
+  });
+});
+
+describe('room target rule', () => {
+  const room = (lead: string | null, wake: Record<string, string> = {}): RoomRoutingTarget => ({
+    leadAgentId: lead,
+    archived: false,
+    members: ['A', 'B', 'C', 'D'].map((agentId) => ({ agentId, wake: wake[agentId] ?? 'mention' })),
+  });
+  const HANDLES: Record<string, string> = { a: 'A', b: 'B', outsider: 'Z' };
+  const pick = (message: RoomMessageAddress, target: RoomRoutingTarget, maxWakes = 3) => {
+    const addressing = roomAddressing(message);
+    const mentions =
+      addressing.targetAgentId === undefined
+        ? addressing.handles.map((handle) => {
+            const agentId = HANDLES[handle];
+            return agentId === undefined ? { handle } : { handle, agentId };
+          })
+        : [{ agentId: addressing.targetAgentId }];
+    return pickRoomTargets(target, addressing, mentions, maxWakes);
+  };
+
+  it('wakes only the first-named member and returns the other handles', () => {
+    const result = pick({ mentions: ['b', 'a'] }, room('C'));
+    expect(result).toMatchObject({ targets: ['B'], alsoNamed: ['a'], dropped: [] });
+  });
+
+  it('wakes every member on @everyone and @all, up to its own cap', () => {
+    for (const handle of ['everyone', 'ALL']) {
+      const result = pick({ mentions: [handle, 'a'] }, room('C'), 1);
+      expect(result.targets).toEqual(['A', 'B', 'C', 'D']);
+      expect(result).toMatchObject({ alsoNamed: [], limit: ROOM_EVERYONE_MAX_WAKES });
+    }
+  });
+
+  it('wakes nobody on @here, silently', () => {
+    expect(roomAddressing({ mentions: ['here'] }).silent).toBe(true);
+    expect(pick({ mentions: ['here'] }, room('C')).targets).toEqual([]);
+  });
+
+  it('ignores a non-member so the first named member wakes', () => {
+    const result = pick({ mentions: ['outsider', 'b'] }, room('C'));
+    expect(result.targets).toEqual(['B']);
+    expect(result.ignored).toEqual([{ handle: 'outsider', agentId: 'Z' }]);
+  });
+
+  it('falls back to the lead; without one to everyone, or to wake-all members', () => {
+    expect(pick({ mentions: [] }, room('C')).targets).toEqual(['C']);
+    expect(pick({ mentions: [] }, room(null), 8).targets).toEqual(['A', 'B', 'C', 'D']);
+    expect(pick({ mentions: ['nobody'] }, room(null, { D: 'all' })).targets).toEqual(['D']);
+  });
+
+  it('caps the wakes and returns the dropped members', () => {
+    const result = pick({ mentions: [] }, room(null), 2);
+    expect(result).toMatchObject({ targets: ['A', 'B'], dropped: ['C', 'D'], limit: 2 });
+  });
+
+  it('wakes only the target agent, or the single mention of a side question', () => {
+    expect(pick({ mentions: ['a'], targetAgentId: 'D' }, room('C')).targets).toEqual(['D']);
+    expect(pick({ mentions: ['a'], side: true }, room('C')).targets).toEqual(['A']);
+    expect(pick({ mentions: ['a', 'b'], side: true }, room('C')).targets).toEqual([]);
+    expect(pick({ mentions: ['all'], side: true }, room('C')).targets).toEqual([]);
+  });
+
+  it('wakes nobody in an archived room', () => {
+    expect(pick({ mentions: ['a'] }, { ...room('C'), archived: true }).targets).toEqual([]);
+  });
+});
+
+describe('extractMentions', () => {
+  it('returns distinct lowercase handles, code blocks included, at most 10', () => {
+    expect(extractMentions('@a @a @B `@c` @d\u20112')).toEqual(['a', 'c', 'd-2']);
+    const many = agents(12)
+      .map((a) => `@${a.toLowerCase()}`)
+      .join(' ');
+    expect(extractMentions(many)).toHaveLength(10);
   });
 });

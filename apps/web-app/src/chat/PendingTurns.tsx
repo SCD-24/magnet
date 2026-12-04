@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { Agent } from '../api';
 import { SETTINGS_BASE } from '../settings/settingsRoutes';
@@ -267,6 +267,8 @@ export interface PendingRowProps {
   taskId?: string;
   /** Reads a task's status from the server; without it 'Ask for status' uses the client's facts only. */
   onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
+  /** Lines under the status (a room member's delegates and last activity). */
+  extra?: ReactNode;
 }
 
 function StopControl({ handle, onCancel }: { handle: string; onCancel: () => void }) {
@@ -387,6 +389,7 @@ export function PendingRow(props: PendingRowProps) {
       <AgentAvatar agent={agent} state={pendingMarkState(pending)} />
       <div className="turn-main">
         <PendingStatus {...props} />
+        {props.extra}
         <PendingAsk {...props} />
         <ToolProgressList tools={pending?.tools} />
         <TaskSubAgents taskId={props.taskId} pending />

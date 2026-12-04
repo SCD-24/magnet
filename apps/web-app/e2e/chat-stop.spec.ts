@@ -2,7 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { AGENT_A_ID, AGENT_B_ID, fixtureId } from './mock/ids';
 import { taskCancelledEvent, toolCallEvents } from './mock/thread';
-import { expectNoSeriousViolations, signInWithStream } from './support/a11y';
+import {
+  expectNoSeriousViolations,
+  resubscribed,
+  signInWithStream,
+  type PushEvent,
+} from './support/a11y';
 import { open, send, start, type Harness } from './support/pending';
 import { MOCK_URL } from './support/visual';
 
@@ -103,7 +108,28 @@ test.describe('Send now', () => {
   });
 });
 
-test.describe('room Stop', () => {
+/** Opens the seeded room with its lead (triage) and the second agent both working. */
+async function openWorkingRoom(page: Page): Promise<PushEvent> {
+  await page.clock.install();
+  const push = await signInWithStream(page);
+  const room = page.getByRole('list', { name: 'Rooms' });
+  await resubscribed(page, () => room.getByRole('button', { name: /Launch plan/ }).click());
+  await expect(page.getByRole('region', { name: 'Room Launch plan' })).toBeVisible();
+  for (const [taskId, owner] of [
+    [RUNNING, AGENT_A_ID],
+    [QUEUED, AGENT_B_ID],
+  ]) {
+    push({
+      id: `room-created-${taskId}`,
+      type: 'task.created',
+      payload: { threadId: LAUNCH_ID, taskId, ownerAgentId: owner },
+    });
+  }
+  await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toBeVisible();
+  return push;
+}
+
+test.describe('room Stop and Send now', () => {
   test.beforeEach(async ({ request }) => {
     await request.post(`${MOCK_URL}/__mock/reset`);
     const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'two' } });
@@ -113,24 +139,8 @@ test.describe('room Stop', () => {
     await request.post(`${MOCK_URL}/__mock/reset`);
   });
 
-  test('stops one agent and leaves the other working; no Send now', async ({ page }) => {
-    await page.clock.install();
-    const push = await signInWithStream(page);
-    await page
-      .getByRole('list', { name: 'Rooms' })
-      .getByRole('button', { name: /Launch plan/ })
-      .click();
-    await expect(page.getByRole('region', { name: 'Room Launch plan' })).toBeVisible();
-    for (const [taskId, owner] of [
-      [RUNNING, AGENT_A_ID],
-      [QUEUED, AGENT_B_ID],
-    ]) {
-      push({
-        id: `room-created-${taskId}`,
-        type: 'task.created',
-        payload: { threadId: LAUNCH_ID, taskId, ownerAgentId: owner },
-      });
-    }
+  test('stops one agent and leaves the other working', async ({ page }) => {
+    const push = await openWorkingRoom(page);
     const triage = page.locator('.turn-streaming').filter({
       has: page.getByRole('img', { name: '@triage-bot is thinking…' }),
     });
@@ -139,10 +149,31 @@ test.describe('room Stop', () => {
     await triage.getByRole('button', { name: 'Stop @triage-bot' }).click();
     expect((await cancel).postDataJSON()).toEqual({ task_ids: [RUNNING] });
     await expect(triage.getByRole('status')).toHaveText('Stopping…');
-    await expect(page.getByRole('button', { name: 'Send now' })).toHaveCount(0);
     push(taskCancelledEvent(LAUNCH_ID, RUNNING));
     await expect(triage).toHaveCount(0);
     await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toBeVisible();
     await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toBeVisible();
+  });
+
+  test('Send now stops only the member the message wakes, then posts', async ({ page }) => {
+    const order: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST') order.push(path);
+    });
+    await openWorkingRoom(page);
+    const box = page.getByRole('textbox', { name: 'Message' });
+    await box.fill('@second-bot do this instead');
+    await expectNoSeriousViolations(page, '.composer');
+    const cancel = page.waitForRequest('**/v1/tasks:cancel');
+    const post = page.waitForRequest('**/v1/messages');
+    await box.press('Control+Enter');
+    expect((await cancel).postDataJSON()).toEqual({ task_ids: [QUEUED] });
+    expect((await post).postDataJSON()).toMatchObject({ text: '@second-bot do this instead' });
+    expect(order.filter((p) => /tasks:cancel|messages/.test(p))).toEqual([
+      '/v1/tasks:cancel',
+      '/v1/messages',
+    ]);
+    await expect(box).toHaveValue('');
   });
 });

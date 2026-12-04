@@ -1,4 +1,5 @@
 import { CancellationScope, condition, isCancellation, log, patched } from '@temporalio/workflow';
+import type { ChildWorkflowHandle, Workflow } from '@temporalio/workflow';
 import { DELEGATION_WRAP_UP_GRACE_MINUTES } from '@magnet/runtime-contracts';
 import type { DelegationOutcome, TaskWorkflowInput } from '@magnet/runtime-contracts';
 import type { DelegationActivities, Prepared } from './delegation-wait.js';
@@ -11,6 +12,10 @@ const MS_PER_MINUTE = 60_000;
 export interface ChildRun {
   prepared: Prepared;
   scope: CancellationScope;
+  /** The scope is shielded from the parent's cancellation (childScope). */
+  shielded?: boolean;
+  /** The child's start, once asked for. */
+  started?: Promise<ChildWorkflowHandle<Workflow>>;
   done: Promise<void>;
   outcome?: DelegationOutcome;
   /** Set when the run was still going at the wait limit and was cancelled for it. */

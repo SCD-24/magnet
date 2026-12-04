@@ -1,12 +1,12 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { extractMentions } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type { AttachmentRef } from '@magnet/runtime-contracts';
 import {
   EVENT_TYPES,
   hasTextOrAttachments,
   messageReceivedBaseSchema,
-  normalizeMentionHyphens,
 } from '@magnet/runtime-contracts';
 import {
   AuthError,
@@ -22,10 +22,10 @@ import { z } from 'zod';
 import type { ZodType } from 'zod';
 import { ulid } from 'ulid';
 
+export { MAX_MENTIONS, extractMentions } from '@magnet/api-contract';
+
 /** Maximum accepted request body size in bytes. */
 export const MAX_BODY_BYTES = 65_536; // 64 KiB
-/** Maximum number of mentions recorded per message. */
-export const MAX_MENTIONS = 10;
 
 const HTTP_ACCEPTED = 202;
 const HTTP_BAD_REQUEST = 400;
@@ -38,7 +38,6 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
 /** Seconds a caller should wait before retrying after an auth discovery failure. */
 export const AUTH_RETRY_AFTER_SECONDS = 5;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
-const MENTION_PATTERN = /@([a-z0-9-]+)/g;
 // channel is set only by the mTLS channel route, never by a web caller.
 const bodySchema = messageReceivedBaseSchema
   .omit({ mentions: true, channel: true })
@@ -74,18 +73,6 @@ export interface MessagesDeps {
   pool: pg.Pool;
   webOrigin: string;
   logger: Logger;
-}
-
-/**
- * Extract unique @mentions from text.
- * @param text - trimmed message text.
- * @returns up to MAX_MENTIONS distinct mention names.
- */
-export function extractMentions(text: string): string[] {
-  const found = [...normalizeMentionHyphens(text).matchAll(MENTION_PATTERN)].map(
-    (m) => m[1] as string,
-  );
-  return [...new Set(found)].slice(0, MAX_MENTIONS);
 }
 
 type Resolved = { userId: string } | { blocked: 'account_pending' | 'account_rejected' } | null;

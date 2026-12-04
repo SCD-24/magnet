@@ -1,3 +1,4 @@
+import { DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE } from '@magnet/api-contract';
 import {
   DEFAULT_AGENT_MESSAGE_LIMITS,
   DEFAULT_WORK_ITEM_WAKE_LIMITS,
@@ -25,8 +26,7 @@ export const SEARCH_PROVIDERS = ['brave'] as const;
 
 /** Default HTTP port for agent-runtime. */
 export const DEFAULT_PORT = 4030;
-/** Default max room members woken by one room message. */
-export const DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE = 3;
+export { DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE };
 /** Default max failed Guard attempts at one event before a wake subscriber gives up on it. */
 export const DEFAULT_WAKE_RETRY_MAX_ATTEMPTS = 20;
 /** Default max age, ms, of a wake event's first failed Guard attempt before it is given up on. */

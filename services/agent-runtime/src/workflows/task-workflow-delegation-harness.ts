@@ -27,7 +27,7 @@ import type {
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
 import type { PlanRunActivities } from '../activities.js';
-import type { TaskCancelActivities } from '../task-cancel-record.js';
+import type { TaskCancelActivities, TaskCancelRecord } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
@@ -69,6 +69,8 @@ export interface DelegationHarness {
   failPlan: Stub<FailPlanRunInput, void>;
   /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
+  /** Payload of every recordTaskCancelled call, in order. */
+  cancelled: TaskCancelRecord['payload'][];
   /** Resolves once the task records the status (now or later). */
   statusReached(taskId: string, status: string): Promise<void>;
   /** Start the coordinator task 'T' (owner 'A', thread 'TH') under a fresh workflow id. */
@@ -152,6 +154,7 @@ function activityStubs(): ActivityStubs {
 function runtimeActivities(
   h: ActivityStubs,
   record: (key: string) => void,
+  cancelled: TaskCancelRecord['payload'][],
 ): Required<RuntimeActivities> & ThreadTurnActivities & TaskCancelActivities & PlanRunActivities {
   return {
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
@@ -181,6 +184,7 @@ function runtimeActivities(
     appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
     recordTaskCancelled: (i) => {
       record(`${i.taskId}:status:cancelled`);
+      cancelled.push(i.payload);
       return Promise.resolve({ kind: 'cancelled' as const });
     },
     mustWaitForTurn: () => Promise.resolve(false),
@@ -215,14 +219,21 @@ export async function startDelegationHarness(): Promise<DelegationHarness> {
   const tracker = statusTracker();
   const step = stub<RunAgentStepInput, unknown>(() => Promise.reject(new Error('unset')));
   const stubs = activityStubs();
+  const cancelled: TaskCancelRecord['payload'][] = [];
   const workers = await startWorkers(env, {
-    'agent-runtime': runtimeActivities(stubs, (k) => tracker.record(k)),
+    'agent-runtime': runtimeActivities(stubs, (k) => tracker.record(k), cancelled),
     'agent-worker': { runAgentStep: recorded(step) },
   });
   const running = Promise.all(workers.map((w) => w.run()));
   let runs = 0;
   return {
-    ...{ step, ...stubs, statuses: tracker.statuses, statusReached: tracker.statusReached },
+    ...{
+      step,
+      ...stubs,
+      statuses: tracker.statuses,
+      statusReached: tracker.statusReached,
+      cancelled,
+    },
     start: () => {
       runs += 1;
       const workflowId = `dwf-${String(runs)}`;

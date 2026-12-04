@@ -52,6 +52,8 @@ export interface ComposerProps {
    * stays). With it the composer offers Send now (Ctrl/Cmd+Enter) beside Send.
    */
   onSendNow?: (text: string, attachments?: AttachmentRef[]) => Promise<boolean>;
+  /** Limits Send now to drafts it accepts (a room: drafts that wake a working member). */
+  sendNowFor?: (text: string) => boolean;
   /** Turns on attaching files (attach, drop, paste) when the shared-files client is there. */
   attachments?: AttachmentTarget;
   /** Fills the textarea and focuses it when its nonce changes; never sends. */
@@ -120,7 +122,7 @@ type Route = (text: string, post: (text: string) => void) => void;
 
 interface SendArgs {
   value: string;
-  props: Pick<ComposerProps, 'busy' | 'onSend' | 'onSendNow' | 'commands'>;
+  props: Pick<ComposerProps, 'busy' | 'onSend' | 'onSendNow' | 'sendNowFor' | 'commands'>;
   clear: () => void;
   tray: Tray;
   io: ComposerIO;
@@ -188,7 +190,8 @@ function useSend({ value, props, clear, tray, io }: SendArgs) {
     event.preventDefault();
     submit();
   };
-  const sendNow = sendNowOf(onSendNow, canSend ? text : null, refs, done, route);
+  const offered = props.sendNowFor?.(text) === false ? undefined : onSendNow;
+  const sendNow = sendNowOf(offered, canSend ? text : null, refs, done, route);
   const submitNow = sendNow && whenOver(sendNow);
   // A picked command is registered, so it never posts.
   const run = (command: string): void => route(command, () => undefined);

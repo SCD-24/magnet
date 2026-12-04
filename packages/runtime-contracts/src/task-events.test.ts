@@ -67,7 +67,12 @@ describe('taskCancelledPayloadSchema', () => {
     taskCancelledPayloadSchema.safeParse({ ...base, ...over }).success;
 
   it('lists the reasons a task is cancelled', () => {
-    expect(TASK_CANCEL_REASONS).toEqual(['user', 'superseded', 'agent_deleted']);
+    expect(TASK_CANCEL_REASONS).toEqual([
+      'user',
+      'superseded',
+      'agent_deleted',
+      'parent_cancelled',
+    ]);
   });
 
   it.each(TASK_CANCEL_REASONS)('parses reason %s', (reason) => {

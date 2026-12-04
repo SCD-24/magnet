@@ -12,6 +12,7 @@ import {
   type DelegationHarness,
   startDelegationHarness,
 } from './task-workflow-delegation-harness.js';
+import { TASK_CANCEL_SIGNAL } from './task-cancel.js';
 
 const ORIGIN = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' }];
 
@@ -27,6 +28,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
   beforeEach(() => {
     tag += 1;
     h.statuses.length = 0;
+    h.cancelled.length = 0;
     h.step.inputs.length = 0;
     h.prepare.inputs.length = 0;
     h.collect.inputs.length = 0;
@@ -187,6 +189,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       ]);
       const late = await h.handleOf(workflowIdFor(child('RQ2'))).describe();
       expect(late.status.name).toBe('CANCELLED');
+      // The wait limit is not a cancel of the coordinator: no cancel reason, nothing recorded.
+      expect(h.cancelled).toEqual([]);
       // Only the child still running at limit minus grace was asked to wrap up (#884 B2b).
       expect(h.wrapUp.inputs).toEqual([
         { userId: 'U', parentTaskId: 'T', childTaskId: child('RQ2') },
@@ -196,18 +200,40 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
   );
 
   it(
-    'cancels the children when the coordinator is cancelled',
+    'cancels a delegate of a user-cancelled coordinator and records it as parent_cancelled',
     async () => {
       h.prepare.impl = byRequest;
       h.step.impl = coordinator(['RQ1'], { RQ1: hangs });
       const handle = await h.start();
       await h.statusReached(child('RQ1'), 'awaiting_approval');
+      await handle.signal(TASK_CANCEL_SIGNAL, { reason: 'user' });
       await handle.cancel();
       await expect(handle.result()).rejects.toThrow();
       const childHandle = h.handleOf(workflowIdFor(child('RQ1')));
       await expect(childHandle.result()).rejects.toThrow();
       expect((await childHandle.describe()).status.name).toBe('CANCELLED');
       expect(h.collect.inputs).toEqual([]);
+      const own = h.cancelled.filter((p) => p.taskId === child('RQ1'));
+      expect(own.map((p) => p.reason)).toEqual(['parent_cancelled']);
+      expect(h.statuses).not.toContain(`${child('RQ1')}:status:failed`);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'cancels a delegate of a coordinator cancelled without a reason, recording nothing for it',
+    async () => {
+      h.prepare.impl = byRequest;
+      h.step.impl = coordinator(['RQ1'], { RQ1: hangs });
+      const handle = await h.start();
+      await h.statusReached(child('RQ1'), 'awaiting_approval');
+      // As the delegation wait limit does to a delegate that has delegates of its own.
+      await handle.cancel();
+      await expect(handle.result()).rejects.toThrow();
+      const childHandle = h.handleOf(workflowIdFor(child('RQ1')));
+      await expect(childHandle.result()).rejects.toThrow();
+      expect((await childHandle.describe()).status.name).toBe('CANCELLED');
+      expect(h.cancelled).toEqual([]);
     },
     SERVER_TIMEOUT_MS,
   );

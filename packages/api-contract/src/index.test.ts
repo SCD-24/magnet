@@ -309,6 +309,11 @@ describe('main entry is browser-safe', () => {
       'AGENT_ARCHIVE_MAX_VERSION',
       'AGENT_TITLE_MAX',
       'ROOM_TITLE_MAX',
+      'ROOM_RESERVED_HANDLES',
+      'ROOM_EVERYONE_HANDLES',
+      'ROOM_EVERYONE_MAX_WAKES',
+      'DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE',
+      'MAX_MENTIONS',
       'AGENT_INSTRUCTIONS_MAX',
       'FIRST_PARTY_TOOL_IDS',
       'DEFAULT_AGENT_TOOLS',
@@ -351,6 +356,11 @@ describe('main entry is browser-safe', () => {
       'renameFirstPartyActions',
       'defaultBudgetLimit',
       'countAgentToolActions',
+      'roomAddressing',
+      'splitRoomMentions',
+      'capRoomWakes',
+      'pickRoomTargets',
+      'extractMentions',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {

@@ -67,6 +67,8 @@ const TS_WRITERS: Record<string, string[]> = {
   'services/agent-runtime/src/workflow-cancel.ts': ['signal'],
   'services/agent-runtime/src/question-answered-subscriber.ts': ['signal'],
   'services/agent-runtime/src/thread-compact-subscriber.ts': ['start'],
+  // Workflow code: signals a child from the runtime Worker, whose data converter encodes it.
+  'services/agent-runtime/src/workflows/delegation-parent-cancel.ts': ['signal'],
   'services/agent-worker/src/main.ts': ['worker'],
   'services/task-scheduler/src/main.ts': ['client'],
   'services/task-scheduler/src/fire.ts': ['start'],

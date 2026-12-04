@@ -18,7 +18,9 @@ import {
   activityStates,
   agentActivityReducer,
   initialAgentActivity,
+  taskTraceReducer,
   type ActivityAction,
+  type TaskTraces,
 } from './agentActivity';
 import type { AgentMarkState } from './AgentMark';
 import { loadIds, saveIds, type RailIdKind } from './railPrefs';
@@ -51,6 +53,8 @@ export interface RailState {
   workingFor: Readonly<Record<string, WorkingFor>>;
   /** What each busy agent is doing, by agent id: thinking, working, waiting, then done for a few seconds or blocked until selected or its next task. Idle agents are absent. */
   activity: Readonly<Record<string, AgentMarkState>>;
+  /** What each running task is doing and when it last did anything, by task id. */
+  taskTraces: TaskTraces;
   hide: (id: string) => void;
   /** Shows a hidden agent in the rail again. */
   unhide: (id: string) => void;
@@ -63,6 +67,7 @@ type IdSet = ReadonlySet<string>;
 type SetIds = Dispatch<SetStateAction<IdSet>>;
 
 const noop = (): void => undefined;
+const NO_TRACES: TaskTraces = {};
 
 /** Action that forgets all working-for state, because stream events may have been missed. */
 const RESET = 'reset';
@@ -112,6 +117,7 @@ function useSettle(ended: object, feed: Dispatch<ActivityAction>): void {
 function useTracking(shownId: string) {
   const [work, feedWork] = useReducer(workReducer, initialWorkingFor);
   const [activity, feedActivity] = useReducer(agentActivityReducer, initialAgentActivity);
+  const [taskTraces, feedTraces] = useReducer(taskTraceReducer, NO_TRACES);
   useSettle(activity.ended, feedActivity);
   const dismissBlocked = useCallback((id: string) => feedActivity({ selectedAgentId: id }), []);
   useEffect(() => dismissBlocked(shownId), [shownId, dismissBlocked]);
@@ -119,11 +125,12 @@ function useTracking(shownId: string) {
     (action: WorkAction) => {
       feedWork(action);
       feedActivity(action);
+      feedTraces(action);
     },
-    [feedWork, feedActivity],
+    [feedWork, feedActivity, feedTraces],
   );
   const states = useMemo(() => activityStates(activity), [activity]);
-  return { feed, workingFor: work.active, activity: states, dismissBlocked };
+  return { feed, workingFor: work.active, activity: states, taskTraces, dismissBlocked };
 }
 
 function useRailStream(

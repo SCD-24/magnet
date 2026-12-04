@@ -64,6 +64,17 @@ describe('Composer Send now', () => {
     },
   );
 
+  it('offers Send now only for drafts sendNowFor accepts', () => {
+    const now = jest.fn();
+    const wakesBusy = (text: string) => text.includes('@busy');
+    render(<Composer busy={false} onSend={jest.fn()} onSendNow={now} sendNowFor={wakesBusy} />);
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(box, { target: { value: 'hi' } });
+    expect(sendNow()).toBeNull();
+    fireEvent.change(box, { target: { value: '@busy hi' } });
+    expect(sendNow()).toBeEnabled();
+  });
+
   it('keeps the draft when Send now sent nothing', async () => {
     const onSendNow = jest.fn().mockResolvedValue(false);
     render(<Composer busy={false} onSend={jest.fn()} onSendNow={onSendNow} />);

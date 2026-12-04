@@ -38,7 +38,13 @@ export function formatDuration(millis: number): string {
   return `${String(seconds)} s`;
 }
 
-function since(iso: string | undefined, now: number): string | undefined {
+/**
+ * The time from an event to now, as formatDuration writes it.
+ * @param iso - ISO time of the event; unknown or unreadable gives no text.
+ * @param now - the current time, in epoch milliseconds.
+ * @returns the text, or undefined.
+ */
+export function since(iso: string | undefined, now: number): string | undefined {
   const at = ms(iso);
   return at === undefined ? undefined : formatDuration(now - at);
 }

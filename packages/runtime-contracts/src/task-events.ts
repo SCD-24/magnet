@@ -146,8 +146,14 @@ export type ParsedTaskFailedPayload = z.infer<typeof taskFailedPayloadSchema>;
  * - `user`: the user stopped it (POST /v1/tasks:cancel).
  * - `superseded`: newer work replaced it.
  * - `agent_deleted`: its agent was permanently deleted.
+ * - `parent_cancelled`: the task that delegated it was cancelled.
  */
-export const TASK_CANCEL_REASONS = ['user', 'superseded', 'agent_deleted'] as const;
+export const TASK_CANCEL_REASONS = [
+  'user',
+  'superseded',
+  'agent_deleted',
+  'parent_cancelled',
+] as const;
 
 /** Reason a task was cancelled. */
 export type TaskCancelReason = (typeof TASK_CANCEL_REASONS)[number];

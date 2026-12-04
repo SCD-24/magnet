@@ -7,17 +7,18 @@ import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { ChatDropScope } from './ChatDropScope';
-import { Composer, type ComposerDraft } from './Composer';
+import type { ComposerDraft } from './Composer';
 import { EmptyRoom } from './EmptyRoom';
 import { agentPendings, showsWorking, workingAgentIds } from './chatState';
 import { pausedTasks } from './controlPause';
+import { RoomComposer } from './RoomComposer';
 import { RoomHeader, headerLead } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
 import { SecretRequests } from './SecretRequestCard';
 import { Thread, type ThreadProps } from './Thread';
 import { readsOf } from './threadReads';
-import type { AgentPlaceholder } from './RoomPlaceholders';
+import { withDelegates, type AgentPlaceholder, type DelegateSources } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
 import { SubAgentSignals } from './TaskSubAgents';
@@ -32,15 +33,11 @@ import { taskFacts } from './statusSnapshot';
 import { withNotices } from './commands/CommandNotices';
 import type { PaneLinks } from './commands/paneContext';
 import type { CommandHost } from './commands/useCommandHost';
-import { PaneCommandExtras, useRoomCommands, type PaneCommands } from './commands/usePaneCommands';
+import { useRoomCommands } from './commands/usePaneCommands';
 import { GoalChip } from './ThreadMetaBar';
 import { useThreadMeta, type ThreadMeta } from './useThreadMeta';
 
-/** Hint shown while a draft would wake nobody. */
-const EVERYONE_HANDLE = 'everyone';
-const MIN_FOR_EVERYONE = 2;
-export const NO_WAKE_HINT = 'No one will be woken. Name an agent by handle or set a lead';
-const ARCHIVED_REASON = 'This room is archived and read-only';
+export { NO_WAKE_HINT, mentionHandles } from './RoomComposer';
 
 /** Props of RoomPane; the PaneLinks (spread in by ChatView) are what slash commands navigate with. */
 export interface RoomPaneProps extends PaneLinks {
@@ -71,6 +68,8 @@ export interface RoomPaneProps extends PaneLinks {
   onRoomChange?: (room: Room) => void;
   /** Opens an agent's chat at a thread and message (a routine delivery's "View run"). */
   onOpenAgentChat?: ThreadProps['onOpenAgentChat'];
+  /** The rail's trackers, from which a member's row shows the delegates it waits on. */
+  delegates?: DelegateSources;
 }
 
 type Chat = ReturnType<typeof useChat>;
@@ -120,7 +119,7 @@ function sendProps(active: boolean, chat: Chat) {
 
 type RoomThreadProps = Pick<
   ConversationProps,
-  'room' | 'agents' | 'api' | 'onOpenAgentChat' | 'members' | 'onNewAgent' | 'detail'
+  'room' | 'agents' | 'api' | 'onOpenAgentChat' | 'members' | 'onNewAgent' | 'detail' | 'delegates'
 > & {
   chat: Chat;
   membership: RoomMembership;
@@ -149,6 +148,11 @@ function RoomEmpty(props: RoomThreadProps) {
   );
 }
 
+/** The placeholders, each with the delegates its member waits on. */
+function pendingRows({ chat, agents, delegates }: RoomThreadProps): AgentPlaceholder[] {
+  return withDelegates(placeholders(chat, agents), chat.state.turns, agents, delegates);
+}
+
 function RoomThread(props: RoomThreadProps) {
   const { room, agents, api, chat, notices } = props;
   const active = room.archived_at === null;
@@ -165,7 +169,7 @@ function RoomThread(props: RoomThreadProps) {
         preflight: <PreflightCards state={chat.state} />,
         empty: <RoomEmpty {...props} />,
       })}
-      agentPending={placeholders(chat, agents)}
+      agentPending={pendingRows(props)}
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
       {...readsOf(api)}
@@ -181,12 +185,6 @@ function RoomThreadWithSubAgents(props: Parameters<typeof RoomThread>[0]) {
       <RoomThread {...props} />
     </SubAgentSignals>
   );
-}
-
-/** The handles the composer offers: every member, plus @everyone once two or more can be woken. */
-export function mentionHandles(members: Agent[]): string[] {
-  const handles = members.map((member) => member.handle.replace(/^@/, ''));
-  return handles.length >= MIN_FOR_EVERYONE ? [...handles, EVERYONE_HANDLE] : handles;
 }
 
 /** The room's membership changes, shared by the Members control and the "Pick a lead" prompt. */
@@ -221,31 +219,6 @@ function MembersControl(props: WithMembership) {
 }
 
 const NO_UNREAD: ReadonlySet<string> = new Set();
-
-function RoomComposer(
-  props: ConversationProps & { chat: Chat; commands: PaneCommands; draft?: ComposerDraft },
-) {
-  const { room, members, chat, focusComposer, commands, draft } = props;
-  const noWake = room.lead_agent_id === null && members.length === 0;
-  return (
-    <>
-      <Composer
-        commands={commands.host.composer}
-        busy={chat.posting}
-        onSend={chat.send}
-        attachments={{ threadId: chat.threadId, onUnauthorized: props.onUnauthorized }}
-        handle={room.title}
-        mentionHandles={mentionHandles(members)}
-        noMentionHint={noWake ? NO_WAKE_HINT : undefined}
-        disabled={room.archived_at !== null}
-        disabledReason={ARCHIVED_REASON}
-        focusOnMount={focusComposer}
-        draft={draft}
-      />
-      <PaneCommandExtras commands={commands} />
-    </>
-  );
-}
 
 /** The room's chat and its membership changes. */
 function useConversation(props: ConversationProps) {

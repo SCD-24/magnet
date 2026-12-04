@@ -190,19 +190,21 @@ type Waiters = {
   control: ControlWaiter;
   questions: QuestionWaiter;
   countWait: () => void;
-  onSpawn: () => void;
+  hooks: Hooks;
 };
+/** What a delegations step asks of, or tells, the workflow's own state. */
+type Hooks = Pick<DelegationDeps, 'onSpawn' | 'toldCancel'>;
 
 /** The task workflow's activities and waits, as a delegations step uses them. */
 function delegationDeps(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
-  { approvals, countWait, onSpawn }: Waiters,
+  { approvals, countWait, hooks }: Waiters,
 ): DelegationDeps {
   const { userId, taskId } = input;
   return {
     acts: delegation,
-    onSpawn,
+    ...hooks,
     setTaskStatus: (status) => runtime.setTaskStatus({ userId, taskId, status }),
     runMessages: (step) => runMessages(input, base, step, approvals, countWait),
     waitApprovals: async (ids) => {
@@ -254,10 +256,10 @@ async function stepUntilReply(
   approvals: ApprovalWaiter,
   control: ControlWaiter,
   questions: QuestionWaiter,
-  onSpawn: () => void,
+  hooks: Hooks,
 ): Promise<string | undefined> {
   let resume: StepState | undefined;
-  const waiters = { approvals, control, questions, countWait: waitCounter(), onSpawn };
+  const waiters = { approvals, control, questions, countWait: waitCounter(), hooks };
   let rounds = 0;
   while (rounds < MAX_STEP_ROUNDS) {
     control.reset();
@@ -294,7 +296,7 @@ async function runStep(
   approvals: ApprovalWaiter,
   control: ControlWaiter,
   questions: QuestionWaiter,
-  onSpawn: () => void,
+  hooks: Hooks,
 ): Promise<string | undefined> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await waitForTurn({ userId, taskId });
@@ -304,7 +306,7 @@ async function runStep(
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);
-  return stepUntilReply(input, step, approvals, control, questions, onSpawn);
+  return stepUntilReply(input, step, approvals, control, questions, hooks);
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
@@ -381,8 +383,11 @@ export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult>
   const cancel = installCancelReasonHandler();
   let spawned = false;
   try {
-    const replyEventId = await runStep(input, approvals, control, questions, () => {
-      spawned = true;
+    const replyEventId = await runStep(input, approvals, control, questions, {
+      onSpawn: () => {
+        spawned = true;
+      },
+      toldCancel: () => cancel.reason() !== undefined,
     });
     // The step committed its end: a user cancel landing from here on is a no-op.
     return await shieldFromUserCancel(cancel, () => complete(input, replyEventId));

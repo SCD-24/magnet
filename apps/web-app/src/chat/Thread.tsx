@@ -221,6 +221,7 @@ function PendingEntry(props: ThreadProps) {
         item={item}
         onCancelTask={props.onCancelTask}
         onAskStatus={props.onAskStatus}
+        onOpenChat={props.onOpenAgentChat}
       />
     ));
     return <>{rows}</>;
