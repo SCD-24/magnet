@@ -355,6 +355,7 @@ describe('docker-compose.yml', () => {
       'COMPUTER_TLS_KEY',
       'COMPUTER_VM_CA_CERT',
       'LOG_LEVEL',
+      'MAGNET_TLS_KX',
       'SHARED_FILES_S3_BUCKET',
       'SHARED_SYNC_WRITE_SCOPE',
       'WAKE_MAX_PENDING_PER_AGENT',
@@ -969,6 +970,8 @@ describe('docker-compose.yml', () => {
       'MAGNET_PG_SSL_GROUPS',
       'MAGNET_DB_SSLMODE',
       'MAGNET_PG_HBA_FILE', // PQC-5d: same, see infra/postgres-hba.test.ts
+      // PQC-3: optional switch for the Rust services (`classical` drops the hybrid group); unset by default.
+      'MAGNET_TLS_KX',
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);
   });
