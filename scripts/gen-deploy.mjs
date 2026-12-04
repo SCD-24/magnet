@@ -54,6 +54,8 @@ const MINIO_INIT = 'minio-init';
 // One-shot generated below: creates the dev CA, per-service certs and policy-guard signing key in
 // TLS_DIR when missing. Services mounting that material wait for it.
 const TLS_INIT = 'tls-init';
+/** Build-arg value that stamps the git sha on an image; the same pattern deploy/services.yaml uses. */
+const GIT_SHA_ARG = '${MAGNET_GIT_SHA:-unknown}';
 // Tag of the locally built tls-init image (infra/tls-init/Dockerfile); bump together with it.
 const TLS_INIT_IMAGE = 'magnet/tls-init-dev:node24';
 // Where tls-init finds the repo scripts and manifest (its node_modules holds `yaml`).
@@ -487,7 +489,11 @@ export function renderCompose(services) {
   const out = {
     migrate: {
       image: `${image}:\${MAGNET_IMAGE_TAG:-dev}`,
-      build: { context: '../..', dockerfile: 'deploy/docker/migrator.Dockerfile' },
+      build: {
+        context: '../..',
+        dockerfile: 'deploy/docker/migrator.Dockerfile',
+        args: { GIT_SHA: GIT_SHA_ARG },
+      },
       depends_on: {
         [DB_BOOTSTRAP]: { condition: 'service_completed_successfully' },
         postgres: { condition: 'service_healthy' },

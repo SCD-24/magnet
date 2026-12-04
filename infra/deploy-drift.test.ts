@@ -221,3 +221,45 @@ describe('helm keycloak image', () => {
     }
   });
 });
+
+describe('git sha stamp on built images (#1391)', () => {
+  const SHA_ARG = '${MAGNET_GIT_SHA:-unknown}';
+  const read = (rel: string): string =>
+    readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  const manifest = parse(read('../deploy/services.yaml')) as {
+    services: { name: string; build?: { dockerfile: string; args?: Record<string, string> } }[];
+  };
+  const compose = parse(read('../deploy/compose/services.generated.yml')) as {
+    services: Record<string, { build?: { dockerfile?: string; args?: Record<string, string> } }>;
+  };
+
+  it('passes the sha build arg from MAGNET_GIT_SHA to every service with a build block', () => {
+    const built = manifest.services.filter((s) => s.build);
+    expect(built.length).toBeGreaterThan(0);
+    for (const svc of built) {
+      expect(svc.build?.args?.GIT_SHA, svc.name).toBe(SHA_ARG);
+    }
+  });
+
+  it('passes it to every generated Compose service built from a deploy/docker Dockerfile, migrate included', () => {
+    const built = Object.entries(compose.services).filter(([, s]) =>
+      s.build?.dockerfile?.startsWith('deploy/docker/'),
+    );
+    expect(built.map(([name]) => name)).toContain('migrate');
+    for (const [name, svc] of built) {
+      expect(svc.build?.args?.GIT_SHA, name).toBe(SHA_ARG);
+    }
+  });
+
+  it('is declared as a build ARG and set as the OCI revision label by every Dockerfile that receives it', () => {
+    const dockerfiles = new Set(
+      manifest.services.flatMap((s) => (s.build ? [s.build.dockerfile] : [])),
+    );
+    dockerfiles.add('deploy/docker/migrator.Dockerfile');
+    for (const dockerfile of dockerfiles) {
+      const text = read(`../${dockerfile}`);
+      expect(text, dockerfile).toContain('ARG GIT_SHA=unknown');
+      expect(text, dockerfile).toContain('org.opencontainers.image.revision="${GIT_SHA}"');
+    }
+  });
+});

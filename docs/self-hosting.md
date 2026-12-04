@@ -107,14 +107,16 @@ agent-runtime reaches policy-guard at `https://policy-guard:4201` with its own c
 
 #### Image version
 
-To stamp the platform-api and web-app images with a version, set `MAGNET_GIT_SHA` and `MAGNET_BUILT_AT`
-when building, for example:
+To stamp the images with a version, set `MAGNET_GIT_SHA` and `MAGNET_BUILT_AT` when building. `MAGNET_GIT_SHA` is
+the `org.opencontainers.image.revision` label of every image Compose builds (the Node and Rust services, web-app,
+the migrator and agent images); platform-api and web-app also show it, with `MAGNET_BUILT_AT`, in the version
+banner. For example:
 
 ```sh
 MAGNET_GIT_SHA=$(git rev-parse HEAD) MAGNET_BUILT_AT=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ) docker compose up -d --build
 ```
 
-Without them the version banner stays off.
+Without them the banner stays off and the revision label reads `unknown`.
 
 #### computer-runtime
 

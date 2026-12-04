@@ -8,6 +8,8 @@ services:
     build:
       context: '../..'
       dockerfile: 'deploy/docker/migrator.Dockerfile'
+      args:
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       db-bootstrap:
         condition: 'service_completed_successfully'
@@ -111,6 +113,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'event-ingestion'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       agent-registry:
         condition: 'service_healthy'
@@ -161,6 +164,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'channel-gateway'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     profiles:
       - 'apps'
     depends_on:
@@ -208,6 +212,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'agent-runtime'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       agent-registry:
         condition: 'service_healthy'
@@ -283,6 +288,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'agent-worker'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -359,6 +365,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'task-scheduler'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       agent-registry:
         condition: 'service_healthy'
@@ -407,6 +414,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'agent-registry'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -450,6 +458,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'tool-mcp-registry'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -492,6 +501,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'memory-engine'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -545,6 +555,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'model-gateway'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -599,6 +610,7 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'connector-runner'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -640,6 +652,7 @@ services:
       dockerfile: 'deploy/docker/rust-service.Dockerfile'
       args:
         BIN: 'policy-guard'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -697,6 +710,7 @@ services:
       dockerfile: 'deploy/docker/rust-service.Dockerfile'
       args:
         BIN: 'egress-proxy'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -746,6 +760,7 @@ services:
       dockerfile: 'deploy/docker/rust-service.Dockerfile'
       args:
         BIN: 'oauth-broker'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'
@@ -783,6 +798,7 @@ services:
       target: 'computer-runtime-firecracker'
       args:
         BIN: 'computer-runtime'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     depends_on:
       bind-guard:
         condition: 'service_completed_successfully'

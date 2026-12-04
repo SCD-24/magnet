@@ -236,6 +236,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: event-ingestion
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4010
       # mTLS listener for channel-gateway (POST /v1/channel-messages); only started with CHANNEL_TLS_*.
@@ -299,6 +300,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: channel-gateway
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4020
       # mTLS listener for agent-runtime (POST /internal/notify); only started with GATEWAY_TLS_*.
@@ -364,6 +366,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: agent-runtime
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4030
     healthPath: /healthz
@@ -509,6 +512,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: agent-worker
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4040
     healthPath: /healthz
@@ -666,6 +670,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: task-scheduler
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4050
     healthPath: /healthz
@@ -721,6 +726,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: agent-registry
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4060
       grpc: 4101
@@ -773,6 +779,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: tool-mcp-registry
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4070
       grpc: 4111
@@ -813,6 +820,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: memory-engine
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4080
       grpc: 4103
@@ -901,6 +909,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: model-gateway
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4090
       grpc: 4102
@@ -977,6 +986,7 @@ services:
       dockerfile: deploy/docker/node-service.Dockerfile
       args:
         SERVICE: connector-runner
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4100
       grpc: 4121
@@ -1033,6 +1043,7 @@ services:
       dockerfile: deploy/docker/rust-service.Dockerfile
       args:
         BIN: policy-guard
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4200
       grpc: 4201
@@ -1146,6 +1157,7 @@ services:
       dockerfile: deploy/docker/rust-service.Dockerfile
       args:
         BIN: egress-proxy
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4210
       grpc: 4211
@@ -1236,6 +1248,7 @@ services:
       dockerfile: deploy/docker/rust-service.Dockerfile
       args:
         BIN: oauth-broker
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4220
       grpc: 4221
@@ -1305,6 +1318,7 @@ services:
       dockerfile: deploy/docker/rust-service.Dockerfile
       args:
         BIN: computer-runtime
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4240
       grpc: 4241
@@ -1413,6 +1427,7 @@ services:
       dockerfile: deploy/docker/rust-service.Dockerfile
       args:
         BIN: vm-daemon
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
     ports:
       http: 4230
     healthPath: /healthz
