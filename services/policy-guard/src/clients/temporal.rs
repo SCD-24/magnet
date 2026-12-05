@@ -47,7 +47,9 @@ pub fn workflow_id_for(task_id: &str) -> String {
 
 /// Builds the `approvalResolved` signal; `request_id` is the approval id for server-side dedup.
 /// With a `payload_key` the payload is encrypted like the TypeScript services' payloads
-/// (`binary/encrypted`, #946); without one it stays `json/plain` (dev and Compose).
+/// (`binary/encrypted`, #946) and bound to the target workflow (`encryption-aad: wf-v1`, step 6:
+/// the associated data is `magnet/v1|<namespace>|<workflowId>`); without one it stays
+/// `json/plain` (dev and Compose).
 pub fn signal_request(
     namespace: &str,
     task_id: &str,
@@ -56,6 +58,7 @@ pub fn signal_request(
     payload_key: Option<&PayloadKey>,
 ) -> Result<SignalWorkflowExecutionRequest, ClientError> {
     let body = json!({"approvalId": approval_id, "approved": approved});
+    let workflow_id = workflow_id_for(task_id);
     let mut payload = Payload {
         metadata: HashMap::from([("encoding".to_string(), ENCODING_JSON.to_vec())]),
         data: body.to_string().into_bytes(),
@@ -63,13 +66,13 @@ pub fn signal_request(
     if let Some(key) = payload_key {
         // The error text names no secret; it is retried like any other signal failure.
         payload = key
-            .encrypt(&payload)
+            .encrypt_for_workflow(&payload, namespace, &workflow_id)
             .map_err(|e| ClientError::Unavailable(e.to_string()))?;
     }
     Ok(SignalWorkflowExecutionRequest {
         namespace: namespace.to_string(),
         workflow_execution: Some(WorkflowExecution {
-            workflow_id: workflow_id_for(task_id),
+            workflow_id,
             run_id: String::new(),
         }),
         signal_name: SIGNAL_APPROVAL_RESOLVED.to_string(),
@@ -277,6 +280,8 @@ mod tests {
         let p = &payloads[0];
         assert_eq!(p.metadata["encoding"], b"binary/encrypted".to_vec());
         assert_eq!(p.metadata["encryption-key-id"], b"k1".to_vec());
+        // Bound to the target workflow (#946 step 6): the Node codec needs the same one to decode.
+        assert_eq!(p.metadata["encryption-aad"], b"wf-v1".to_vec());
         let text = String::from_utf8_lossy(&p.data);
         assert!(!text.contains("approvalId") && !text.contains("A1"));
     }

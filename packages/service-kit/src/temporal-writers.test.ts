@@ -193,6 +193,6 @@ describe('Temporal writers (#946 step 1)', () => {
     expect(found).toEqual(RUST_WRITERS);
     const text = readFileSync(join(ROOT, 'services/policy-guard/src/clients/temporal.rs'), 'utf8');
     expect(text).toMatch(/payload_key:\s*Option<&PayloadKey>/);
-    expect(text).toMatch(/key\s*\.encrypt\(&payload\)/);
+    expect(text).toMatch(/key\s*\.encrypt_for_workflow\(&payload,\s*namespace,\s*&workflow_id\)/);
   });
 });

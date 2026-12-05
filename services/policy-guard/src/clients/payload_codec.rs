@@ -4,6 +4,11 @@
 //! serialised `Payload` is sealed with AES-256-GCM under a random 12-byte IV, and the result is
 //! `iv || ciphertext || tag` with metadata `encoding: binary/encrypted` and `encryption-key-id`.
 //! policy-guard only encodes (its `approvalResolved` signal); it never reads Temporal history.
+//!
+//! Workflow binding (#946 step 6): [`PayloadKey::encrypt_for_workflow`] authenticates
+//! `magnet/v1|<namespace>|<workflowId>` as GCM associated data and adds `encryption-aad: wf-v1`,
+//! exactly like `AesGcmPayloadCodec` does for a payload whose SDK serialization context names that
+//! workflow. A ciphertext copied into another workflow then fails its tag check.
 
 use std::collections::HashMap;
 
@@ -18,6 +23,12 @@ use ring::rand::{SecureRandom, SystemRandom};
 pub const ENCRYPTED_ENCODING: &[u8] = b"binary/encrypted";
 /// Payload metadata key holding the id of the key that encrypted it.
 pub const KEY_ID_METADATA: &str = "encryption-key-id";
+/// Payload metadata key marking a payload sealed with workflow-bound associated data.
+const AAD_METADATA: &str = "encryption-aad";
+/// Value of [`AAD_METADATA`]: the associated data is `magnet/v1|<namespace>|<workflowId>`.
+const AAD_WORKFLOW_V1: &[u8] = b"wf-v1";
+/// Start of the associated data (versioned together with the `wf-v1` marker).
+const AAD_PREFIX: &str = "magnet/v1";
 /// Payload metadata key of the encoding.
 const ENCODING_METADATA: &str = "encoding";
 /// Bytes of an AES-256 key.
@@ -126,19 +137,30 @@ impl PayloadKey {
         &self.id
     }
 
-    /// Encrypts `payload` into the `binary/encrypted` format of the Node codec.
+    /// Encrypts `payload` into the `binary/encrypted` format of the Node codec, bound to no
+    /// workflow (empty associated data, no marker).
     pub fn encrypt(&self, payload: &Payload) -> Result<Payload, PayloadKeyError> {
-        let mut iv = [0u8; NONCE_LEN];
-        SystemRandom::new()
-            .fill(&mut iv)
-            .map_err(|_| PayloadKeyError("no random bytes"))?;
-        self.encrypt_with_iv(payload, iv)
+        self.encrypt_with_iv(payload, random_iv()?, None)
+    }
+
+    /// Encrypts `payload` bound to the workflow `workflow_id` of `namespace` (#946 step 6): the
+    /// associated data is `magnet/v1|<namespace>|<workflowId>` and the payload carries
+    /// `encryption-aad: wf-v1`, which the Node codec decodes only under the same workflow.
+    pub fn encrypt_for_workflow(
+        &self,
+        payload: &Payload,
+        namespace: &str,
+        workflow_id: &str,
+    ) -> Result<Payload, PayloadKeyError> {
+        let aad = workflow_aad(namespace, workflow_id);
+        self.encrypt_with_iv(payload, random_iv()?, Some(aad.as_slice()))
     }
 
     fn encrypt_with_iv(
         &self,
         payload: &Payload,
         iv: [u8; NONCE_LEN],
+        aad: Option<&[u8]>,
     ) -> Result<Payload, PayloadKeyError> {
         let key = LessSafeKey::new(
             UnboundKey::new(&AES_256_GCM, &self.key)
@@ -146,19 +168,35 @@ impl PayloadKey {
         );
         // ring appends the 16-byte tag to the ciphertext: iv || ciphertext || tag.
         let mut sealed = payload.encode_to_vec();
-        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut sealed)
+        let seal_aad = Aad::from(aad.unwrap_or_default());
+        key.seal_in_place_append_tag(Nonce::assume_unique_for_key(iv), seal_aad, &mut sealed)
             .map_err(|_| PayloadKeyError("encryption failed"))?;
         let mut data = Vec::with_capacity(NONCE_LEN + sealed.len());
         data.extend_from_slice(&iv);
         data.extend_from_slice(&sealed);
-        Ok(Payload {
-            metadata: HashMap::from([
-                (ENCODING_METADATA.to_string(), ENCRYPTED_ENCODING.to_vec()),
-                (KEY_ID_METADATA.to_string(), self.id.clone().into_bytes()),
-            ]),
-            data,
-        })
+        let mut metadata = HashMap::from([
+            (ENCODING_METADATA.to_string(), ENCRYPTED_ENCODING.to_vec()),
+            (KEY_ID_METADATA.to_string(), self.id.clone().into_bytes()),
+        ]);
+        if aad.is_some() {
+            metadata.insert(AAD_METADATA.to_string(), AAD_WORKFLOW_V1.to_vec());
+        }
+        Ok(Payload { metadata, data })
     }
+}
+
+fn random_iv() -> Result<[u8; NONCE_LEN], PayloadKeyError> {
+    let mut iv = [0u8; NONCE_LEN];
+    SystemRandom::new()
+        .fill(&mut iv)
+        .map_err(|_| PayloadKeyError("no random bytes"))?;
+    Ok(iv)
+}
+
+/// The associated data of a workflow-bound payload: `magnet/v1|<namespace>|<workflowId>`, the
+/// string `workflowAad` builds in `service-kit`.
+fn workflow_aad(namespace: &str, workflow_id: &str) -> Vec<u8> {
+    format!("{AAD_PREFIX}|{namespace}|{workflow_id}").into_bytes()
 }
 
 #[cfg(test)]
@@ -178,6 +216,10 @@ mod tests {
     }
 
     fn decrypt(key: &PayloadKey, enc: &Payload) -> Payload {
+        decrypt_with_aad(key, enc, b"")
+    }
+
+    fn decrypt_with_aad(key: &PayloadKey, enc: &Payload, aad: &[u8]) -> Payload {
         let data = &enc.data;
         let (iv, rest) = data.split_at(NONCE_LEN);
         let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key.key).unwrap());
@@ -185,11 +227,23 @@ mod tests {
         let plain = k
             .open_in_place(
                 Nonce::try_assume_unique_for_key(iv).unwrap(),
-                Aad::empty(),
+                Aad::from(aad),
                 &mut buf,
             )
             .unwrap();
         Payload::decode(&*plain).unwrap()
+    }
+
+    fn open_fails(key: &PayloadKey, enc: &Payload, aad: &[u8]) -> bool {
+        let (iv, rest) = enc.data.split_at(NONCE_LEN);
+        let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key.key).unwrap());
+        let mut buf = rest.to_vec();
+        k.open_in_place(
+            Nonce::try_assume_unique_for_key(iv).unwrap(),
+            Aad::from(aad),
+            &mut buf,
+        )
+        .is_err()
     }
 
     #[test]
@@ -221,12 +275,53 @@ mod tests {
         let key = PayloadKey::parse(&format!("k1:{}", b64(1))).unwrap();
         let iv: [u8; NONCE_LEN] = core::array::from_fn(|i| u8::try_from(i).unwrap());
         let enc = key
-            .encrypt_with_iv(&json_payload(r#"{"a":1}"#), iv)
+            .encrypt_with_iv(&json_payload(r#"{"a":1}"#), iv, None)
             .unwrap();
         assert_eq!(
             hex::encode(&enc.data),
             include_str!("payload_codec_kat.hex").trim()
         );
+    }
+
+    /// Cross-language test vector for the workflow binding (#946 step 6): same key (32 x 0x01), IV
+    /// (0..11), namespace `magnet`, workflow id `task-T1` and payload as the Node codec's test,
+    /// which holds the same hex: the two codecs must seal to the same bytes.
+    #[test]
+    fn matches_the_node_codec_workflow_bound_known_answer() {
+        let key = PayloadKey::parse(&format!("k1:{}", b64(1))).unwrap();
+        let iv: [u8; NONCE_LEN] = core::array::from_fn(|i| u8::try_from(i).unwrap());
+        let aad = workflow_aad("magnet", "task-T1");
+        assert_eq!(aad, b"magnet/v1|magnet|task-T1".to_vec());
+        let enc = key
+            .encrypt_with_iv(&json_payload(r#"{"a":1}"#), iv, Some(aad.as_slice()))
+            .unwrap();
+        assert_eq!(
+            hex::encode(&enc.data),
+            include_str!("payload_codec_wf_kat.hex").trim()
+        );
+        assert_eq!(enc.metadata[AAD_METADATA], b"wf-v1".to_vec());
+    }
+
+    #[test]
+    fn a_workflow_bound_payload_opens_only_under_its_own_workflow() {
+        let key = PayloadKey::parse(&format!("k1:{}", b64(7))).unwrap();
+        let plain = json_payload(r#"{"approvalId":"A1","approved":true}"#);
+        let enc = key.encrypt_for_workflow(&plain, "ns", "task-T1").unwrap();
+        assert_eq!(enc.metadata["encryption-aad"], b"wf-v1".to_vec());
+        assert_eq!(enc.metadata.len(), 3);
+        let own = workflow_aad("ns", "task-T1");
+        assert_eq!(decrypt_with_aad(&key, &enc, &own), plain);
+        for (ns, id) in [("ns", "task-T2"), ("other", "task-T1")] {
+            assert!(open_fails(&key, &enc, &workflow_aad(ns, id)), "{ns} {id}");
+        }
+        assert!(open_fails(&key, &enc, b""), "unbound AAD must not open it");
+    }
+
+    #[test]
+    fn an_unbound_payload_has_no_marker() {
+        let key = PayloadKey::parse(&format!("k1:{}", b64(7))).unwrap();
+        let enc = key.encrypt(&json_payload("{}")).unwrap();
+        assert!(!enc.metadata.contains_key(AAD_METADATA));
     }
 
     #[test]

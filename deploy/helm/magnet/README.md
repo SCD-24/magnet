@@ -128,7 +128,15 @@ plaintext in Temporal's database, its backups or the Temporal UI.
 - **Reads accept plaintext:** payloads written before the key existed, and policy-guard's `approvalResolved` signal
   (now encrypted by policy-guard when it has the key, #946; plain `json/plain` from a policy-guard without it), are read as they are. An opt-in strict mode (`TEMPORAL_PAYLOAD_STRICT: 'true'`, #946) refuses plaintext on decode in the three TypeScript services; it is off by default because workflows started before the key existed still hold plaintext payloads, and policy-guard must hold the key too (a policy-guard without it sends a plain signal that strict mode rejects). Without strict mode the codec adds confidentiality, not sender authentication:
   a client that can reach the frontend can still inject plaintext signals, starts and activity completions. There
-  is no associated data either: a ciphertext copied from one workflow decrypts in another.
+  is no sender authentication either. **Workflow binding (#946 step 6):** a payload whose SDK serialization context names
+  a workflow is sealed with the associated data `magnet/v1|<namespace>|<workflowId>` and carries `encryption-aad: wf-v1`
+  (client start and signal, worker, policy-guard's `approvalResolved`), so a ciphertext copied from one workflow fails its
+  tag check in another. Payloads without the marker (written before this release, or encoded without a context) still
+  decode, so an attacker who strips the marker from a payload that was never bound is not stopped; refusing those is a
+  later step. **Rollout:** a service of an older version ignores the marker and cannot decode a bound payload, so run
+  the new version on agent-runtime, agent-worker, task-scheduler and policy-guard together, with the same brief drain
+  as for the key, and expect a rollback to need a drain too. The SDK context API is experimental in the pinned 1.25.0;
+  a service-kit test fails if a bump stops passing it. Not verified on a live Temporal.
 - **Strict mode: one value, render checks and rollback (#946).** `temporalPayload.strict` (default `false`) is the one
   switch for `TEMPORAL_PAYLOAD_STRICT` on agent-runtime, agent-worker and task-scheduler: the chart writes it into all
   three. An explicit `services.<name>.env.TEMPORAL_PAYLOAD_STRICT` still wins for that one service (use it to stage a flip,

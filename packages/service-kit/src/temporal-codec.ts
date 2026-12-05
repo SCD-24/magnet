@@ -3,20 +3,26 @@ import { fileURLToPath } from 'node:url';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import proto from '@temporalio/proto';
 import type { temporal } from '@temporalio/proto';
+import type { SerializationContext } from '@temporalio/common';
 import { z } from 'zod';
+import { AAD_METADATA, AAD_WORKFLOW_V1, payloadAad, workflowAad } from './temporal-aad.js';
 import { encodingName, plaintextPayloadReporter } from './temporal-plaintext.js';
 import type { PlaintextWarnLogger } from './temporal-plaintext.js';
 
 /** The SDK's protobuf `Payload` class. A default import: the package is CommonJS and plain Node ESM sees no named exports. */
 const { Payload } = proto.temporal.api.common.v1;
 
+/** The SDK's serialization context, as it reaches a codec (experimental in SDK 1.25.0). */
+export type { SerializationContext };
+export { AAD_METADATA, AAD_WORKFLOW_V1, workflowAad };
+
 /** A Temporal `Payload` (metadata map plus data bytes), as the SDK hands it to a codec. */
 export type CodecPayload = temporal.api.common.v1.IPayload;
 
 /** Structural twin of `@temporalio/common`'s `PayloadCodec` (SDK 1.25.0), so service-kit needs no SDK. */
 export interface TemporalPayloadCodec {
-  encode(payloads: CodecPayload[]): Promise<CodecPayload[]>;
-  decode(payloads: CodecPayload[]): Promise<CodecPayload[]>;
+  encode(payloads: CodecPayload[], context?: SerializationContext): Promise<CodecPayload[]>;
+  decode(payloads: CodecPayload[], context?: SerializationContext): Promise<CodecPayload[]>;
 }
 
 /** Payload `encoding` metadata value of an encrypted payload. */
@@ -185,7 +191,16 @@ export interface CodecOptions {
  * key existed) unless `strict` is set (#946), which refuses them; an encrypted payload with an
  * unknown key id or a failed GCM tag always throws.
  * policy-guard encrypts its `approvalResolved` signal in the same format (Rust).
- * This gives confidentiality only, not sender authentication.
+ *
+ * Workflow binding (#946 step 6): when the SDK passes a serialization context that names a workflow
+ * (`workflowAad`), encode authenticates `magnet/v1|<namespace>|<workflowId>` as GCM associated data
+ * and adds `encryption-aad: wf-v1`. Decode uses the associated data only when the payload carries
+ * that marker, and then needs a context naming a workflow, so a ciphertext copied from one workflow
+ * into another fails its tag check. Payloads without the marker (written before this, or encoded
+ * without a context) decode with empty associated data, as before. An unknown marker value throws.
+ * Not yet enforced: an attacker who can strip the marker from a payload that was never bound still
+ * gets it decoded (a later step refuses unbound payloads in workflow context).
+ * This gives confidentiality, and the binding above; not sender authentication.
  */
 export class AesGcmPayloadCodec implements TemporalPayloadCodec {
   private readonly onPlaintext: ((encoding: string) => void) | undefined;
@@ -214,31 +229,44 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
     this.keysById = new Map(keys.map((k) => [k.id, k.key]));
   }
 
-  /** Encrypt each payload. */
-  async encode(payloads: CodecPayload[]): Promise<CodecPayload[]> {
-    return payloads.map((p) => this.encrypt(p));
+  /**
+   * Encrypt each payload, bound to the workflow the context names (if any).
+   * @param payloads - the payloads to encrypt.
+   * @param context - the SDK's serialization context, when it gives one.
+   */
+  async encode(payloads: CodecPayload[], context?: SerializationContext): Promise<CodecPayload[]> {
+    const aad = workflowAad(context);
+    return payloads.map((p) => this.encrypt(p, aad));
   }
 
-  /** Decrypt each encrypted payload; pass the others through. */
-  async decode(payloads: CodecPayload[]): Promise<CodecPayload[]> {
-    return payloads.map((p) => this.decrypt(p));
+  /**
+   * Decrypt each encrypted payload; pass the others through.
+   * @param payloads - the payloads to decode.
+   * @param context - the SDK's serialization context, when it gives one.
+   * @throws Error when a payload is bound to a workflow and the context names another one (or none).
+   */
+  async decode(payloads: CodecPayload[], context?: SerializationContext): Promise<CodecPayload[]> {
+    const aad = workflowAad(context);
+    return payloads.map((p) => this.decrypt(p, aad));
   }
 
-  private encrypt(payload: CodecPayload): CodecPayload {
+  private encrypt(payload: CodecPayload, aad: Buffer | undefined): CodecPayload {
     const iv = randomBytes(IV_BYTES);
     const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    if (aad !== undefined) cipher.setAAD(aad);
     const plain = Payload.encode(payload).finish();
     const data = Buffer.concat([iv, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
     return {
       metadata: {
         [ENCODING_METADATA]: Buffer.from(ENCRYPTED_ENCODING),
         [KEY_ID_METADATA]: Buffer.from(this.keyId),
+        ...(aad === undefined ? {} : { [AAD_METADATA]: Buffer.from(AAD_WORKFLOW_V1) }),
       },
       data,
     };
   }
 
-  private decrypt(payload: CodecPayload): CodecPayload {
+  private decrypt(payload: CodecPayload, contextAad: Buffer | undefined): CodecPayload {
     const encoding = payload.metadata?.[ENCODING_METADATA];
     if (
       encoding === undefined ||
@@ -253,16 +281,25 @@ export class AesGcmPayloadCodec implements TemporalPayloadCodec {
     const key =
       id === undefined || id === null ? undefined : this.keysById.get(Buffer.from(id).toString());
     if (key === undefined) throw new Error('encrypted payload has an unknown encryption-key-id');
-    const data = Buffer.from(payload.data ?? new Uint8Array());
-    if (data.length < IV_BYTES + TAG_BYTES) throw new Error('encrypted payload is too short');
-    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, IV_BYTES));
-    decipher.setAuthTag(data.subarray(data.length - TAG_BYTES));
-    const plain = Buffer.concat([
-      decipher.update(data.subarray(IV_BYTES, data.length - TAG_BYTES)),
-      decipher.final(),
-    ]);
-    return Payload.decode(plain);
+    return open(key, payload, payloadAad(payload, contextAad));
   }
+}
+
+/**
+ * Open one encrypted payload with its key and associated data.
+ * @throws Error when the payload is too short or its GCM tag does not match.
+ */
+function open(key: Buffer, payload: CodecPayload, aad: Buffer | undefined): CodecPayload {
+  const data = Buffer.from(payload.data ?? new Uint8Array());
+  if (data.length < IV_BYTES + TAG_BYTES) throw new Error('encrypted payload is too short');
+  const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, IV_BYTES));
+  if (aad !== undefined) decipher.setAAD(aad);
+  decipher.setAuthTag(data.subarray(data.length - TAG_BYTES));
+  const plain = Buffer.concat([
+    decipher.update(data.subarray(IV_BYTES, data.length - TAG_BYTES)),
+    decipher.final(),
+  ]);
+  return Payload.decode(plain);
 }
 
 /** The `dataConverter` option of a Temporal `Client` (SDK 1.25.0 `DataConverter`). */
