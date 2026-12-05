@@ -1,4 +1,27 @@
 import type { OriginEntry } from './provenance.js';
+import type { WorkItemState } from './work-item-events.js';
+
+/**
+ * One work item another agent changed, as the next turn of a party to it is told (#1428). Ids,
+ * enums, a revision, a time and the actor's handle only: never an item's title, ref or fact.
+ */
+export interface WorkItemChange {
+  itemId: string;
+  /** The revision after the newest change in the window. */
+  rev: number;
+  /** The state before the oldest change in the window, and the state after the newest. */
+  from: WorkItemState;
+  to: WorkItemState;
+  /** The agent that made the newest change, and its handle (no @) when the registry gave a plain one. */
+  actorId: string;
+  actorHandle?: string;
+  /** ISO time of the newest change. */
+  at: string;
+  /** True when a change in the window set or cleared the item's ref. */
+  refChanged?: boolean;
+  /** True when a change in the window handed the item to another owner. */
+  handedOff?: boolean;
+}
 
 /** Conversation context returned by buildContext. */
 export interface RunContext {
@@ -103,6 +126,12 @@ export interface RunContext {
    * 'web' offers the magnet://upload link. Optional for replay.
    */
   replySurface?: 'web' | 'channel';
+  /**
+   * Work items the agent assigned, owns or waits on that another agent changed since the start of
+   * the agent's previous task, at most 10, newest first. Set only when the agent has the work_item
+   * show action and something changed. Optional for replay.
+   */
+  workItemsChanged?: WorkItemChange[];
   /** Set only on a sub-agent's turn: its depth and the tools it was granted. Optional for replay. */
   subAgent?: {
     depth: number;

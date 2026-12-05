@@ -11,6 +11,7 @@ import { replySurface } from './context-reply-surface.js';
 import { memberRooms } from './context-rooms.js';
 import { routineDelivery } from './context-routine-delivery.js';
 import { threadGoalField } from './context-thread-goal.js';
+import { workItemsChanged } from './context-work-items.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
 import { delegationTargets, roomDelegationFacts } from './room-delegation.js';
 import type { RoomDelegationFacts } from './room-delegation.js';
@@ -276,19 +277,21 @@ type First = Awaited<ReturnType<typeof firstReads>>;
 
 /**
  * The context fields read last: a routine run's delivery, then the thread's goal, then where the
- * reply is read (an agent's own turn only; a sub-agent answers its parent, not the user).
+ * reply is read, then the work items others changed (an agent's own turn only; a sub-agent answers
+ * its parent, not the user, and holds no items of its own).
  */
 async function standingFields(
   deps: RuntimeActivityDeps,
   { userId, agentId, threadId, taskId }: ThreadReq & { taskId: string | undefined },
   routineId: string | undefined,
-  own: boolean,
+  own: { own: boolean; tools: AgentTool[] },
 ) {
   const delivery =
     routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
   const goal = await threadGoalField(deps, userId, threadId);
-  const surface = own ? await replySurface(deps.pool, { userId, taskId }) : {};
-  return { ...delivery, ...goal, ...surface };
+  const surface = own.own ? await replySurface(deps.pool, { userId, taskId }) : {};
+  const items = own.own ? await workItemsChanged(deps, { userId, agentId, taskId }, own.tools) : {};
+  return { ...delivery, ...goal, ...surface, ...items };
 }
 
 /**
@@ -345,7 +348,7 @@ export function buildContextActivity(
     // A sub-agent has no memory and no teammates (it only answers its parent); it keeps its identity.
     const own = sub === undefined;
     const ask = { userId, agentId, threadId, taskId };
-    const standing = await standingFields(deps, ask, routineId, own);
+    const standing = await standingFields(deps, ask, routineId, { own, tools: offer.tools });
     const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {
