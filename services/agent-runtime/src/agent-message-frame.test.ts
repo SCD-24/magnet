@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_MESSAGE_TAG, frameAgentMessage } from './agent-message-frame.js';
+import {
+  AGENT_MESSAGE_TAG,
+  COMPLETION_REPORT_LINE,
+  frameAgentMessage,
+} from './agent-message-frame.js';
 
 const SENDER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const MESSAGE = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -83,6 +87,33 @@ describe('frameAgentMessage', () => {
     expect(framed).toContain(
       `<untrusted_agent_message sender="alice" hop="1" message="${MESSAGE}">\nping\n</untrusted_agent_message>`,
     );
+  });
+
+  it.each(['delegation', 'message', undefined] as const)(
+    'ends the %s line with the fixed completion report line',
+    (kind) => {
+      const framed = frameAgentMessage({
+        ...{ senderAgentId: SENDER, senderHandle: 'alice', hop: 0, text: 'x' },
+        ...(kind === undefined ? {} : { kind }),
+      });
+      if (kind === undefined) expect(framed).not.toContain(COMPLETION_REPORT_LINE);
+      else expect(framed).toContain(` automatically. ${COMPLETION_REPORT_LINE}\n\n<untrusted_`);
+    },
+  );
+
+  it.each(['reply', 'delegation_result', 'sub_agent_brief', 'handoff'] as const)(
+    'does not add the completion report line to a %s',
+    (kind) => {
+      const framed = frameAgentMessage({ senderAgentId: SENDER, hop: 0, text: 'x', kind });
+      expect(framed).not.toContain(COMPLETION_REPORT_LINE);
+    },
+  );
+
+  it('fixes the completion report line text and keeps it free of markup', () => {
+    expect(COMPLETION_REPORT_LINE).toBe(
+      'End this task with a short report: DONE, PARTIAL or BLOCKED; what changed; what you did not verify; the next step. Do this also when you stop early, fail, wait on a wake or run out of rounds; never end it empty or with NO_REPLY.',
+    );
+    expect(COMPLETION_REPORT_LINE).not.toMatch(/[<>"]/);
   });
 
   it('says the text is the handle answer to an earlier message for a reply', () => {

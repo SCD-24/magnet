@@ -13,8 +13,9 @@ export const TOO_MANY_ROUNDS_TEXT =
 /** Added to the last user message of the wrap-up call: a handover the user or a follow-up can continue from. */
 export const WRAP_UP_INSTRUCTION =
   `${PLATFORM_MARK} You have no tool calls left in this step. Do not call any tools. Answer now ` +
-  'with a handover in three parts: (1) what you did and found, (2) what you did not do and why, ' +
-  '(3) the exact next step, so the user or a follow-up message can continue from there.';
+  'with a handover that starts with a status label, DONE, PARTIAL or BLOCKED, then three parts: ' +
+  '(1) what you did and found, (2) what you did not do and why, (3) the exact next step, so the ' +
+  'user or a follow-up message can continue from there.';
 
 /** Reply when the coordinator asked the step to wrap up and the wrap-up call yields no text. */
 export const ASKED_WRAP_UP_TEXT =
@@ -23,9 +24,9 @@ export const ASKED_WRAP_UP_TEXT =
 /** Added to the last user message when the coordinator asked the step to wrap up (#884). */
 export const ASKED_WRAP_UP_INSTRUCTION =
   `${PLATFORM_MARK} Your coordinator is about to stop waiting for you and asks you to wrap up now. ` +
-  'Do not call any tools. Answer now with a handover in three parts: (1) what you did and found, ' +
-  '(2) what you did not do and why, (3) the exact next step, so the coordinator or a follow-up ' +
-  'message can continue from there.';
+  'Do not call any tools. Answer now with a handover that starts with a status label, DONE, ' +
+  'PARTIAL or BLOCKED, then three parts: (1) what you did and found, (2) what you did not do and ' +
+  'why, (3) the exact next step, so the coordinator or a follow-up message can continue from there.';
 
 /** Why the step ends with a handover: it ran out of tool rounds, or its coordinator asked. */
 export type WrapUpReason = 'cap' | 'asked';

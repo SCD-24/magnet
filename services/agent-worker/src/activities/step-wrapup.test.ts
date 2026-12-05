@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CUT_OFF_NOTICE } from './final-reply.js';
 import type { Response } from './step-harness.js';
 import { allow, base, cancelSwitch, harness, textRes, useRes } from './step-harness.js';
-import { TOO_MANY_ROUNDS_TEXT, WRAP_UP_INSTRUCTION } from './step-wrapup.js';
+import {
+  ASKED_WRAP_UP_INSTRUCTION,
+  TOO_MANY_ROUNDS_TEXT,
+  WRAP_UP_INSTRUCTION,
+} from './step-wrapup.js';
 
 /** The cap these tests set; steps have none unless AGENT_MAX_TOOL_ROUNDS sets one. */
 const MAX_TOOL_ROUNDS = 40;
@@ -44,6 +48,14 @@ describe('runAgentStep wrap-up after the tool-round cap', () => {
     expect(WRAP_UP_INSTRUCTION).toContain('(1) what you did and found');
     expect(WRAP_UP_INSTRUCTION).toContain('(2) what you did not do and why');
     expect(WRAP_UP_INSTRUCTION).toContain('(3) the exact next step');
+  });
+
+  it('asks for a DONE, PARTIAL or BLOCKED status label before the three parts (#1428)', () => {
+    for (const text of [WRAP_UP_INSTRUCTION, ASKED_WRAP_UP_INSTRUCTION]) {
+      expect(text).toContain('starts with a status label, DONE');
+      expect(text).toContain('PARTIAL or BLOCKED');
+      expect(text.indexOf('BLOCKED')).toBeLessThan(text.indexOf('(1) what you did and found'));
+    }
   });
 
   it('flags the step.model_call of a step that ended at the cap, and only that one', async () => {
