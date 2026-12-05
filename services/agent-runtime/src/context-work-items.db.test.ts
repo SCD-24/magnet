@@ -187,6 +187,53 @@ describe.skipIf(!DATABASE_URL)('work items changed at task start (postgres)', ()
   );
 
   it(
+    'does not list a transition logged in another tenant, even when its payload names this tenant and its item',
+    async () => {
+      await newTask(lead);
+      const mine = await makeItem(userId, { owner: worker, assigner: lead, state: 'waiting' });
+      // Tenant B's log holds a well-formed transition of tenant A's item, with A's user in the
+      // payload. runtime_subscriber_read lets runtime_service read it across tenants, so only the
+      // tenant filter of the query refuses it: the payload, the role and the actor all pass.
+      await transition(otherUserId, { itemId: mine, actor: worker, userId });
+      const out = await read(await newTask(lead));
+      expect(out.workItemsChanged ?? []).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'lists tenant B’s own change for tenant B’s agent and none of tenant A’s',
+    async () => {
+      const [boss, helper] = [ulid(), ulid()];
+      for (const a of [boss, helper]) {
+        await as(
+          otherUserId,
+          `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`,
+          [a, otherUserId],
+        );
+      }
+      await newTask(boss, otherUserId);
+      const theirs = await makeItem(otherUserId, {
+        owner: helper,
+        assigner: boss,
+        state: 'waiting',
+      });
+      await transition(otherUserId, { itemId: theirs, actor: helper });
+      // A change in tenant A that boss is no party to (and a tenant-A actor named in it).
+      const mine = await makeItem(userId, { owner: worker, assigner: lead, state: 'waiting' });
+      await transition(userId, { itemId: mine, actor: worker });
+      const now = await newTask(boss, otherUserId);
+      const out = await workItemsChanged(
+        deps,
+        { userId: otherUserId, agentId: boss, taskId: now },
+        [showTool],
+      );
+      expect(out.workItemsChanged?.map((c) => c.itemId)).toEqual([theirs]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'ignores events that are not system trust from agent-runtime, and malformed payloads',
     async () => {
       await newTask(lead);
