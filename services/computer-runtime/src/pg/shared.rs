@@ -175,8 +175,12 @@ impl SharedStore for PgStore {
             quota,
         )?;
         let key = object_key(user, &caller.agent_id, &file.sha256);
-        // Under the lock: whatever removes objects takes it too, so the object cannot vanish
-        // between this check and the row's commit.
+        // Under the lock, so nothing that takes the lock first can remove the object between this
+        // check and the row's commit. That holds only if a remover keeps `lock_user` until its
+        // `delete_object` has returned (a requirement of the #1430 sweep). Today's files tool and
+        // web delete decide under the lock but delete after their transaction ends, so they
+        // would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
+        // connection held.
         ensure_object(objects, &key, file.size_bytes, now).await?;
         let row = if current.is_some() {
             let sql = format!(

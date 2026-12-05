@@ -84,7 +84,7 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, restartable program, agent wake and VM-side shared-file rows, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154, 0158)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, restartable program, agent wake and VM-side shared-file rows and their object releases, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154, 0158, 0305)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
@@ -96,6 +96,7 @@ schemas:
           program_keep_awake: [INSERT, UPDATE, DELETE]
           shared_file: [INSERT, UPDATE, DELETE]
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
+          shared_object_release: [INSERT, UPDATE, DELETE]
           user_package_settings: [INSERT, UPDATE, DELETE]
           vm: [INSERT, UPDATE, DELETE]
           vm_program: [INSERT, UPDATE, DELETE]
@@ -107,10 +108,11 @@ schemas:
           view_session: [INSERT, UPDATE, DELETE]
           view_ticket_redemption: [INSERT, DELETE]
       platform_api_files:
-        reason: 'Platform API acts for the signed-in user on the shared folder and its change-feed tombstones (0026, 0059).'
+        reason: 'Platform API acts for the signed-in user on the shared folder, its change-feed tombstones and its object releases (0026, 0059, 0305).'
         tables:
           shared_file: [INSERT, UPDATE, DELETE]
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
+          shared_object_release: [INSERT, UPDATE, DELETE]
     securityDefiner:
       'computer.agent_has_unfinished_task(text)':
         owner: computer_owner

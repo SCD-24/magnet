@@ -128,8 +128,10 @@ pub trait SharedStore: Send + Sync {
 
     /// Creates or replaces the file at `file.path`; appends `shared_file.written`. Once the
     /// per-user lock is held, re-checks with [`ensure_object`](super::ensure_object) that the
-    /// uploaded object still exists in `objects` (read at `now`), so nothing that removes
-    /// objects under the same lock can leave the new row pointing at a missing one.
+    /// uploaded object still exists in `objects` (read at `now`). That keeps the new row from
+    /// pointing at a missing object only if whatever removes objects holds the same lock until
+    /// its `delete_object` has returned. That is a requirement of the future sweep (#1430); the
+    /// delete paths of today do not meet it.
     async fn commit(
         &self,
         caller: &Caller,
