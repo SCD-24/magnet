@@ -385,6 +385,8 @@ deploy/install.sh --create-user you@example.com        # later, on a running ins
 
 - It makes a random temporary password, prints it once, and Keycloak asks for a new password at the first
   login. Nothing stores it: if you lose the scrollback, delete the user in the admin console and run it again.
+  Do not pipe the install output through `tee` or into a log file: the temporary password is in that output
+  and would be written to disk.
 - It runs `kcadm.sh` inside the `keycloak` container with the container's own admin login
   (`KC_BOOTSTRAP_ADMIN_*`). The admin password never leaves the container and is never printed. The user and
   the temporary password go in through stdin, not through a command line.

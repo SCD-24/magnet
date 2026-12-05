@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -269,6 +270,35 @@ describe('deploy/get.sh', () => {
     assert.ok(!existsSync(join(out, 'EVIL')), 'the swapped content was not unpacked');
   });
 
+  test('the temporary directory with the copied tarball is gone before install.sh runs', () => {
+    const tmp = scratch();
+    const rel = release({
+      mutate: (t) =>
+        writeFileSync(
+          join(t, 'deploy/install.sh'),
+          '#!/usr/bin/env bash\nls -A "$TMPDIR" >"$PWD/tmp-listing.txt"\n',
+        ),
+    });
+    const out = outDir();
+    const r = get(
+      ['--tag', 'v1', '--sha256', rel.hash, '--file', rel.tarball, '--dir', out, '--', '--x'],
+      { TMPDIR: tmp },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(out, 'tmp-listing.txt'), 'utf8'), '', 'work dir still there');
+    assert.deepEqual(readdirSync(tmp), [], 'nothing left behind afterwards');
+  });
+
+  test('a failed run still removes the temporary directory (the EXIT trap stays)', () => {
+    const tmp = scratch();
+    const rel = release();
+    const r = get(['--tag', 'v1', '--sha256', 'a'.repeat(64), '--file', rel.tarball], {
+      TMPDIR: tmp,
+    });
+    assert.notEqual(r.status, 0);
+    assert.deepEqual(readdirSync(tmp), []);
+  });
+
   test('a failed download says how to use --file for a private repository', () => {
     const r = get([
       '--tag',
@@ -362,6 +392,43 @@ describe('deploy/get.sh', () => {
         assert.ok(!existsSync(out), 'nothing was unpacked');
       });
     }
+
+    test('the listing is read in the C locale: an escaping hardlink is refused under a German locale', () => {
+      const rel = rawTarball([
+        { name: 'magnet-v1/deploy/install.sh', body: STUB },
+        { name: 'magnet-v1/evil', type: '1', linkname: '../../x' },
+      ]);
+      // A fake tar that is "translated" unless it runs with LC_ALL=C: it prints ` Verknüpfung zu ` for ` link to `.
+      const bin = join(scratch(), 'bin');
+      mkdirSync(bin);
+      const realTar = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim();
+      writeFileSync(
+        join(bin, 'tar'),
+        [
+          '#!/bin/sh',
+          'echo "tar LC_ALL=${LC_ALL:-unset} $*" >>"$FAKE_TAR_LOG"',
+          'case "$LC_ALL" in C) exec ' + realTar + ' "$@" ;; esac',
+          realTar + ' "$@" | sed \'s/ link to / Verknüpfung zu /\'',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(bin, 'tar'), 0o755);
+      const log = join(scratch(), 'tar.log');
+      const out = outDir();
+      const r = get(['--tag', 'v1', '--sha256', rel.hash, '--file', rel.tarball, '--dir', out], {
+        PATH: bin + ':' + process.env.PATH,
+        LANG: 'de_DE.UTF-8',
+        LC_ALL: 'de_DE.UTF-8',
+        FAKE_TAR_LOG: log,
+      });
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /link .* outside the directory; refusing to unpack/);
+      assert.ok(!existsSync(out), 'nothing was unpacked');
+      const calls = readFileSync(log, 'utf8').trim().split('\n');
+      assert.ok(calls.length >= 2, 'the fake tar was used');
+      for (const c of calls.filter((l) => / -t/.test(l)))
+        assert.match(c, /^tar LC_ALL=C /, 'listing run in the C locale: ' + c);
+    });
 
     test('a link that stays inside the tree is accepted', () => {
       const rel = rawTarball([
