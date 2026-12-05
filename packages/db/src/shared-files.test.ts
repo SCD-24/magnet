@@ -304,6 +304,28 @@ describe('deleteSharedFile', () => {
     expect(store.delete).toHaveBeenCalledWith(`${A}/old`);
   });
 
+  // #1430: the two kinds of object are treated differently today. This test pins that difference
+  // (and the documented section of docs/architecture/agent-computer.md) until retention is unified.
+  it('removes the object of a web upload but keeps a content-addressed VM object', async () => {
+    const webKey = `${A}/01HZWEBUPLOAD0000000000000`;
+    const vmKey = `shared/${A}/${agent}/${'ab'.repeat(32)}`;
+    const deleteOne = async (objectKey: string): Promise<void> => {
+      const { pool } = scriptedPool((sql) => {
+        if (sql.includes('FOR UPDATE')) return [{ ...existing(1), object_key: objectKey }];
+        return sql.includes('SELECT EXISTS') ? [{ used: false }] : [];
+      });
+      await deleteSharedFile(
+        { pool, store },
+        { userId: A, path: 'docs/a.txt', actor: { kind: 'user' } },
+      );
+    };
+    await deleteOne(webKey);
+    expect(store.delete.mock.calls).toEqual([[webKey]]);
+    store.delete.mockClear();
+    await deleteOne(vmKey);
+    expect(store.delete).not.toHaveBeenCalled();
+  });
+
   it('keeps the object when the transaction fails or the version is stale', async () => {
     const stale = scriptedPool((sql) => (sql.includes('FOR UPDATE') ? [existing(2)] : []));
     await expect(

@@ -145,6 +145,20 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 - In the VM, the `shared` group described in §5.
 - An isolated VM does not mount `/shared` unless the agent's `shared_enabled` is true. Only the user can set it, through `PUT /v1/agents/{id}/computer/settings` (`computer.agent_settings`, #180).
 
+**What a delete does to the stored object (read from the code at `478be9df`, #1430).** The index row is always removed. Whether the bytes in the `magnet-shared` bucket are removed depends on who wrote them:
+
+| Written by | Object key | After the row is deleted |
+|---|---|---|
+| The web UI or platform-api REST (`putSharedFileDetailed`, `packages/db/src/shared-files.ts`) | `<user_id>/<ulid>` (`buildPlan`) | `deleteSharedFile` removes the object after commit, because `isDiscardable` (`packages/db/src/shared-files-core.ts`) holds: the key is not content-addressed and no row points at it. A failed removal is only reported to `onOrphan` (`shared_files.orphaned_object` warning in `services/platform-api/src/shared-files-service.ts`) and the object stays. |
+| A VM, through `PutSharedFile` + `CommitSharedFile` (vm-daemon sync) | `shared/<user_id>/<agent_id>/<sha256>` (`object_key` in `services/computer-runtime/src/presign.rs`) | The object is **kept**. `DeleteSharedFile` (`remove` in `services/computer-runtime/src/pg/shared.rs`) deletes the row and writes the event, and never asks the object store to delete anything. |
+| An agent's `files` tool write (`write` in `services/computer-runtime/src/files.rs`) | `shared/<user_id>/<ulid>` | The object is removed: `discard_of` (`services/computer-runtime/src/pg/files.rs`) returns the key, because it is not content-addressed and no row uses it, and `discard` deletes it. |
+
+The same rule applies when a write replaces a file: the superseded object of a web or `files`-tool write is removed, and the superseded object of a VM write is kept. A key counts as content-addressed when it matches `shared/<user>/<agent>/<64 lowercase hex>` (`CONTENT_ADDRESSED_KEY_RE` in `shared-files-core.ts`, `is_content_addressed` in `presign.rs`). Such an object is never removed inline because identical bytes from one agent share one key, and a VM can reference it before its row exists.
+
+So today, after a delete, the bytes of a file written from a VM are still in the bucket at `shared/<user_id>/<agent_id>/<sha256>`, and the bytes of a file written through the web UI are not. Nothing in this repository removes a kept object later: a search of the services and packages at this commit found no sweep or garbage-collection job, and the deploy files set no bucket lifecycle rule (an operator could set one outside this repository; that was not checked). A kept object has no index row, so neither the UI nor the sync feed lists it.
+
+**Retention is not decided.** The intended retention for deleted files (keep them for a set period, or delete both kinds) is under decision in #1430. This section describes the behaviour only; it is not a retention policy, and nothing here promises that a deleted file can be recovered or that it is gone. The difference is pinned by a unit test (`removes the object of a web upload but keeps a content-addressed VM object` in `packages/db/src/shared-files.test.ts`, no live store). It was read from the code and not run against a live server or object store.
+
 **Audit events** (`event_log.event`):
 
 | type | trust | source | payload |
