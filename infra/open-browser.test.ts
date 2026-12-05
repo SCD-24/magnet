@@ -69,4 +69,24 @@ describe('open-browser launch context', () => {
     expect(r.stderr).toContain('desktop: true');
     expect(r.stderr).not.toContain('parameter not set');
   });
+
+  it('points an unattended exec (no XAUTHORITY, exec cgroup) at read_page and starts nothing', () => {
+    const r = run({}, EXEC_CGROUP);
+    expect(r.status).toBe(2);
+    expect(r.launched).toBe(false);
+    expect(r.stderr).toContain('read_page');
+    expect(r.stderr).toContain('desktop: true');
+    expect(r.stderr).not.toContain('no desktop here');
+    expect(r.stderr).not.toContain('parameter not set');
+  });
+
+  it('keeps the start_program message for a plain program (no XAUTHORITY, program cgroup)', () => {
+    const r = run({}, PROGRAM_CGROUP);
+    expect(r.status).toBe(2);
+    expect(r.launched).toBe(false);
+    expect(r.stderr).toContain(
+      'no desktop here. Start it with start_program {name: "browser", command: "open-browser", desktop: true}.',
+    );
+    expect(r.stderr).not.toContain('read_page');
+  });
 });

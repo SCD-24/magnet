@@ -6,18 +6,25 @@
 # directory of XAUTHORITY, where desktop-session puts the bus).
 set -eu
 
-# Without XAUTHORITY this is not a desktop unit (a plain or own-display program, or an unattended
-# exec): there is no desktop to draw on and no session bus. Say so instead of dying on an unset
-# variable, which the agent reads as "the browser started and vanished".
+# Without XAUTHORITY this is not a desktop unit: it is a plain program (no XAUTHORITY) or an
+# unattended exec (unattended_x_fence strips it), so there is no desktop to draw on and no session
+# bus. An own-display program (display: true) does have its own XAUTHORITY, a temporary cookie of
+# its hidden display, so it is not caught here. Say so instead of dying on an unset variable, which
+# the agent reads as "the browser started and vanished". An unattended task cannot start a desktop
+# program, so it is pointed at read_page instead.
+# OPEN_BROWSER_CGROUP_FILE only exists so the test can fake /proc/self/cgroup.
 if [ -z "${XAUTHORITY:-}" ]; then
-  echo "open-browser: no desktop here. Start it with start_program {name: \"browser\", command: \"open-browser\", desktop: true}." >&2
+  if grep -q 'magnet-exec-' "${OPEN_BROWSER_CGROUP_FILE:-/proc/self/cgroup}" 2>/dev/null; then
+    echo "open-browser: no desktop in this run (an unattended task has none). In an attended task, start it with start_program {name: \"browser\", command: \"open-browser\", desktop: true}; in an unattended task, use read_page." >&2
+  else
+    echo "open-browser: no desktop here. Start it with start_program {name: \"browser\", command: \"open-browser\", desktop: true}." >&2
+  fi
   exit 2
 fi
 
 # Chromium started from exec lives in the exec's own systemd unit, which stops when the command
 # ends, so the browser vanishes and the desktop stays empty. Warn, but keep going: an exec that
 # opens a page and uses it before it ends is fine.
-# OPEN_BROWSER_CGROUP_FILE only exists so the test can fake /proc/self/cgroup.
 if grep -q 'magnet-exec-' "${OPEN_BROWSER_CGROUP_FILE:-/proc/self/cgroup}" 2>/dev/null; then
   echo "open-browser: running inside exec; Chromium stops when this command ends. For a browser that stays, use start_program with desktop: true." >&2
 fi
