@@ -6,7 +6,7 @@
 
 **A workspace for AI teammates.** Run agents on sandboxed VMs, each on the model you choose, with a policy service that asks you before anything sensitive happens.
 
-[Quick start](#quick-start) · [Self-host](docs/self-hosting.md) · [Architecture](docs/architecture/overview.md) · [Docs](docs/)
+[Try it (self-host)](#try-it-self-host) · [Quick start](#quick-start) · [Self-host](docs/self-hosting.md) · [Architecture](docs/architecture/overview.md) · [Docs](docs/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
@@ -30,6 +30,29 @@
 _Screenshots come from the web app running against its fixture mock API, so the agents and messages are sample data._
 
 Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a license: see [COMMERCIAL.md](COMMERCIAL.md).
+
+## Try it (self-host)
+
+For one server with a real domain. This is the installer path. The developer [Quick start](#quick-start) below runs Magnet from a checkout on your own machine instead.
+
+**The installer has not run on a real host yet.** Do not treat it as supported, and do not use it for anything you cannot lose. The installer's own checks and tests run against fake `docker` and `/etc/os-release`, not on a real machine.
+
+What you need (these are the installer's own minimums, not measured):
+
+- A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64, with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
+- A domain you control. Four DNS names must point at the server before you start: `<domain>`, `api.<domain>`, `events.<domain>` and `auth.<domain>`. Ports 80 and 443 must be free and reachable from the internet (certificates are issued automatically).
+- KVM (`/dev/kvm`) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
+- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk. Both numbers are guesses of the installer, not measurements.
+
+The short form, from a checkout of the repository on the server:
+
+```sh
+deploy/install.sh --domain magnet.example.com --create-user you@example.com
+```
+
+It builds every image from source (the first build takes a while), starts the stack with the bundled TLS proxy and creates your first user with a temporary password that it prints once. `--pull` uses prebuilt images instead, once they are published to a registry you can read. Self-sign-up is off, so there is no other way to get the first user than this option or the Keycloak admin console.
+
+Everything else is in [docs/self-hosting.md](docs/self-hosting.md#single-server-with-tls): the options, a release tarball with a checked hash, backups, updates and how to remove it again.
 
 ## Prerequisites
 

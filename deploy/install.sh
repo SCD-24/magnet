@@ -2,9 +2,12 @@
 # Install Magnet on one server with Docker Compose and the bundled TLS proxy (#1020, S4).
 #
 #   deploy/install.sh --domain magnet.example.com [--no-kvm] [--public-ip IP] [--skip-dns-check]
+#   deploy/install.sh --domain magnet.example.com --pull --image-tag TAG   # prebuilt ghcr images, see below
 #   deploy/install.sh --render-only --domain magnet.example.com   # write .env and the realm, start nothing
 #   deploy/install.sh --verify [--domain magnet.example.com]      # check an existing install's files
 #   deploy/install.sh --render-realm                              # re-render the realm file of an existing .env
+#   deploy/install.sh --domain magnet.example.com --create-user you@example.com [--name "Your Name"]
+#   deploy/install.sh --create-user you@example.com [--name "Your Name"]   # on a running install: just the user
 #
 # What it does, in this order, and stops at the first failure:
 #   1. Validates --domain as a plain lowercase DNS name (it is written into .env, the Caddyfile
@@ -21,9 +24,25 @@
 #      started otherwise.
 #   6. docker compose up -d --build with the production and proxy overlays.
 #
+# --pull (default off: the default builds every image from this checkout) uses the prebuilt Magnet images of
+# ghcr.io/scd-24 instead. It needs --image-tag TAG or MAGNET_IMAGE_TAG (a published tag; CI tags images with the
+# commit sha; empty, dev and latest are refused) and a checkout at that same commit. The images are pulled in
+# the preflight, before anything is written: if a pull fails (private image, no `docker login ghcr.io`) the
+# script stops with nothing written. The web-app image is the exception: the domain is baked into it at build
+# time (VITE_* build arguments), so it is always built here from the checkout. --pull is written to .env as
+# MAGNET_IMAGE_TAG; the images are not signed or pinned by digest.
+#
 # It never overwrites an existing .env, and refuses a host that already has Magnet volumes: a new domain
 # changes the issuer, so it is a new install (see deploy/proxy/README.md, "Changing the domain").
 # Needs bash, getent, ss and coreutils; docker only for the real install. Not run on a real host yet.
+#
+# --create-user EMAIL [--name "First Last"] creates the first (or any) user in the realm "magnet", so no SSH-tunnel
+# admin console step is needed. With --domain it runs after the stack was started (it waits up to
+# MAGNET_CREATE_USER_WAIT_S seconds, default 300, for Keycloak); alone it uses the running install of this checkout
+# (default wait 120 s). It makes a random temporary password, prints it ONCE on stdout and makes Keycloak ask for a
+# new one at the first login. It runs kcadm INSIDE the keycloak container with that container's own admin
+# credentials, so the admin secret never leaves the container and is never printed; the user and the temporary
+# password reach the container on stdin, not on a command line. Not run against a real Keycloak yet.
 set -euo pipefail
 umask 077
 
@@ -34,6 +53,8 @@ REALM_DIR="$ROOT/deploy/rendered/realm"
 REALM_OUT="$REALM_DIR/magnet-realm.json"
 MIN_DISK_GIB="${MAGNET_MIN_DISK_GIB:-40}" # not measured yet (open item of #1020); a conservative guess
 MIN_MEM_MIB="${MAGNET_MIN_MEM_MIB:-7000}" # not measured yet; about 8 GiB of RAM
+COMPOSE_SERVICES_FILE="$ROOT/deploy/compose/services.generated.yml" # where the Magnet image names are read from
+IMAGE_REGISTRY_PREFIX="ghcr.io/scd-24/magnet-"
 
 # The systems this installer is meant for (decision 4 of #1020): ID and VERSION_ID of /etc/os-release, x86-64
 # only. Add a release here only after the install has run on it. --render-only skips the preflight, so it
@@ -59,7 +80,7 @@ rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
 # Every value derived from the domain lives here and nowhere else (S4 finding 3).
 render_env() {
-  local d="$1" kvm="$2" tmp
+  local d="$1" kvm="$2" tag="${3:-}" tmp
   local auth="https://auth.$d"
   tmp="$(mktemp "$ROOT/.env.XXXXXX")"
   {
@@ -68,6 +89,10 @@ render_env() {
     echo "MAGNET_DOMAIN=$d"
     echo "MAGNET_RESTART_POLICY=unless-stopped"
     echo "MAGNET_REALM_DIR=./deploy/rendered/realm"
+    if [ -n "$tag" ]; then
+      echo "# --pull: the prebuilt Magnet images of this tag (web-app is still built here, the domain is baked in)."
+      echo "MAGNET_IMAGE_TAG=$tag"
+    fi
     echo
     echo "# Public URLs, all derived from MAGNET_DOMAIN. The VITE_* values are web-app build arguments."
     echo "KC_HOSTNAME=$auth"
@@ -274,22 +299,189 @@ check_prereqs() {
   fi
 }
 
+# An image tag for --pull: plain tag characters, and a real release: empty, dev and latest are what the Compose
+# files use for a local build (same rule as deploy/update.sh). The tag goes into .env and a command line.
+validate_image_tag() {
+  local t="$1"
+  [ -n "$t" ] || die "--pull needs an image tag: pass --image-tag TAG or set MAGNET_IMAGE_TAG (CI tags its images with the commit sha)"
+  case "$(printf '%s' "$t" | tr 'A-Z' 'a-z')" in
+    dev | latest) die "image tag '$t' is not a pinned release (empty, dev and latest are the local-build defaults). Pass the tag of a published build." ;;
+  esac
+  [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "image tag '$t' is not a valid Docker tag (letters, digits, _ . -; at most 128 characters)"
+}
+
+# A tag that is a full commit sha must be the commit of this checkout: the Compose files, the migrations and the
+# images have to match. Skipped when this is not a git checkout (a release tarball) or git is missing.
+check_tag_matches_checkout() {
+  local t="$1" head
+  [[ "$t" =~ ^[0-9a-f]{40}$ ]] || return 0
+  command -v git >/dev/null || return 0
+  head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" || return 0
+  [ "$head" = "$t" ] || die "image tag $t is not the commit of this checkout ($head). Check out that commit, or pass the tag that belongs to this checkout."
+}
+
+# The Magnet images the Compose files name, except web-app (see the header), one per line, with the tag.
+magnet_images() {
+  [ -f "$COMPOSE_SERVICES_FILE" ] || die "missing $COMPOSE_SERVICES_FILE"
+  { grep -oE "$IMAGE_REGISTRY_PREFIX[a-z0-9-]+:" "$COMPOSE_SERVICES_FILE" || true; } | sort -u | grep -v -- '-web-app:$' | sed 's/:$//' || true
+}
+
+# Pull every prebuilt image, or stop. Nothing has been written when this runs.
+pull_images() {
+  local tag="$1" img n=0
+  while IFS= read -r img; do
+    [ -n "$img" ] || continue
+    say "pulling $img:$tag"
+    if ! docker pull --quiet "$img:$tag" >/dev/null; then
+      die "could not pull $img:$tag (docker's message is above). If the image is private or you are not logged in, run: docker login ghcr.io (a token with read:packages), then run this again. Or build from source: leave out --pull. Nothing was written."
+    fi
+    n=$((n + 1))
+  done < <(magnet_images)
+  [ "$n" -gt 0 ] || die "found no Magnet image names in $COMPOSE_SERVICES_FILE; not pulling"
+  say "pulled $n images"
+}
+
+# Compose with the installer's flags, from the repository root.
+compose_cmd() { (cd "$ROOT" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
+
+# Runs inside the keycloak container as `sh -c SCRIPT sh WAIT_SECONDS`. stdin: line 1 the user JSON, line 2 the
+# reset-password JSON (the temporary password). The admin login comes from the container's own environment
+# (KC_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD, set by docker-compose.yml) and goes to kcadm through KC_CLI_PASSWORD,
+# never an argument. Exit codes: 10 cannot log in to the admin API, 11 user exists, 12 create failed, 13 password
+# not set (the half-made user is deleted again), 14 unexpected answer, 20 no input, 21 no admin credentials.
+read -r -d '' KC_CREATE_USER_SCRIPT <<'EOS' || true
+set -u
+KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
+URL="${KC_ADMIN_URL:-http://localhost:8080}"
+WAIT="${1:-0}"
+IFS= read -r USER_JSON || exit 20
+IFS= read -r PW_JSON || exit 20
+[ -n "${KC_BOOTSTRAP_ADMIN_USERNAME:-}" ] && [ -n "${KC_BOOTSTRAP_ADMIN_PASSWORD:-}" ] || exit 21
+CONFIG="$(mktemp)"
+ERR="$(mktemp)"
+trap 'rm -f "$CONFIG" "$ERR"' EXIT
+trap 'exit 143' HUP INT TERM
+kc() { "$KCADM" "$@" --config "$CONFIG"; }
+waited=0
+while :; do
+  if (
+    KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD"
+    export KC_CLI_PASSWORD
+    kc config credentials --server "$URL" --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME"
+  ) >/dev/null 2>"$ERR"; then
+    break
+  fi
+  if [ "$waited" -ge "$WAIT" ]; then
+    tail -n 1 "$ERR" >&2
+    exit 10
+  fi
+  sleep 5
+  waited=$((waited + 5))
+done
+if ! ID="$(printf '%s' "$USER_JSON" | kc create users -r magnet -f - -i 2>"$ERR")"; then
+  case "$(cat "$ERR")" in *[Ee]xists*) exit 11 ;; esac
+  tail -n 1 "$ERR" >&2
+  exit 12
+fi
+case "$ID" in '' | *[!0-9a-f-]*) exit 14 ;; esac
+if ! printf '%s' "$PW_JSON" | kc update "users/$ID/reset-password" -r magnet -n -f - >/dev/null 2>"$ERR"; then
+  tail -n 1 "$ERR" >&2
+  kc delete "users/$ID" -r magnet >/dev/null 2>&1
+  exit 13
+fi
+EOS
+
+# An email as the user name: one @, a dotted domain, only plain characters (it goes into JSON and a log line).
+validate_email() {
+  local e="$1" re='^[A-Za-z0-9._%+-]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$'
+  [ -n "$e" ] || die "--create-user needs an email address"
+  [ "${#e}" -le 254 ] || die "--create-user: the email address is too long"
+  [[ "$e" =~ $re ]] || die "--create-user '$e' is not a plain email address (letters, digits and . _ % + - before the @, a dotted domain after it)"
+}
+
+# A display name: no quote, backslash or control character (it goes into JSON), at most 100 characters.
+validate_name() {
+  local n="$1" re='^[^"\\[:cntrl:]]{1,100}$'
+  [[ "$n" =~ $re ]] || die "--name must be 1 to 100 characters with no double quote, backslash or control character"
+}
+
+# Create the user in realm "magnet", print the temporary password once. $1 email, $2 name (may be empty), $3 the
+# wait for Keycloak in seconds. Returns 0 or dies with a message; the password is only ever printed on success.
+create_user() {
+  local email="$1" name="$2" wait_s="$3" first="" last="" pw rc=0 user_json pw_json
+  email="$(printf '%s' "$email" | tr 'A-Z' 'a-z')"
+  [[ "$wait_s" =~ ^[0-9]{1,5}$ ]] || die "MAGNET_CREATE_USER_WAIT_S must be a number of seconds"
+  [ -n "$(compose_cmd ps -q keycloak 2>/dev/null)" ] || die "the keycloak container is not running; start the stack first (docker compose ps)"
+  first="${name%% *}"
+  [ "$first" = "$name" ] || last="${name#* }"
+  pw="$(rand_hex 3)-$(rand_hex 3)-$(rand_hex 3)-$(rand_hex 3)"
+  user_json="{\"username\":\"$email\",\"email\":\"$email\",\"enabled\":true,\"emailVerified\":true"
+  [ -z "$first" ] || user_json="$user_json,\"firstName\":\"$first\""
+  [ -z "$last" ] || user_json="$user_json,\"lastName\":\"$last\""
+  user_json="$user_json}"
+  pw_json="{\"type\":\"password\",\"value\":\"$pw\",\"temporary\":true}"
+  say "creating user $email in realm magnet"
+  printf '%s\n%s\n' "$user_json" "$pw_json" | compose_cmd exec -T keycloak sh -c "$KC_CREATE_USER_SCRIPT" sh "$wait_s" || rc=$?
+  case "$rc" in
+    0) ;;
+    10) die "could not log in to the Keycloak admin API inside the container (Keycloak not up yet, or the admin password in $ENV_FILE is not the one Keycloak was first started with). Wait for 'deploy/status.sh --wait 300', then run: deploy/install.sh --create-user $email" ;;
+    11) die "a user '$email' already exists in realm magnet; nothing was changed" ;;
+    12 | 14) die "Keycloak refused to create the user (its last message is above); nothing was created" ;;
+    13) die "the user was created but its password could not be set (message above), so it was deleted again; nothing is left" ;;
+    *) die "creating the user failed (exit $rc); check that the keycloak container is running" ;;
+  esac
+  cat <<EOF
+
+install: user created. Sign in at https://$(env_value MAGNET_DOMAIN)/ with:
+  username:            $email
+  temporary password:  $pw
+This password is shown ONCE and is not stored anywhere. Keycloak asks for a new password at the first login.
+It is now in this terminal's scrollback: clear it after you have signed in.
+EOF
+  # A new account waits for approval unless its verified email is a listed admin (see render step above).
+  if ! printf ',%s,' "$(env_value MAGNET_ADMIN_EMAILS | tr 'A-Z' 'a-z' | tr -d ' ')" | grep -qF ",$email,"; then
+    cat <<EOF
+
+Note: $email is not in MAGNET_ADMIN_EMAILS in $ENV_FILE, so its first sign-in creates a Magnet account that
+waits for approval by an admin. To approve it yourself, add the address to MAGNET_ADMIN_EMAILS and restart
+platform-api and agent-registry (docker compose ... up -d). See docs/development.md, "Sign-in and approval".
+EOF
+  fi
+}
+
 main() {
-  local domain="" kvm=yes render_only=0 verify_only=0 render_realm_only=0 skip_dns=0 public_ip=""
+  local domain="" kvm=yes render_only=0 verify_only=0 render_realm_only=0 skip_dns=0 public_ip="" pull=0 image_tag=""
+  local create_user=0 create_user_name_set=0 create_user_email="" create_user_name=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --domain) [ "$#" -ge 2 ] || die "--domain needs a value"; domain="$2"; shift 2 ;;
       --domain=*) domain="${1#--domain=}"; shift ;;
       --public-ip) [ "$#" -ge 2 ] || die "--public-ip needs a value"; public_ip="$2"; shift 2 ;;
       --no-kvm) kvm=no; shift ;;
+      --pull) pull=1; shift ;;
+      --image-tag) [ "$#" -ge 2 ] || die "--image-tag needs a value"; image_tag="$2"; shift 2 ;;
+      --image-tag=*) image_tag="${1#--image-tag=}"; shift ;;
+      --create-user) [ "$#" -ge 2 ] || die "--create-user needs an email address"; create_user=1; create_user_email="$2"; shift 2 ;;
+      --create-user=*) create_user=1; create_user_email="${1#--create-user=}"; shift ;;
+      --name) [ "$#" -ge 2 ] || die "--name needs a value"; create_user_name_set=1; create_user_name="$2"; shift 2 ;;
+      --name=*) create_user_name_set=1; create_user_name="${1#--name=}"; shift ;;
       --skip-dns-check) skip_dns=1; shift ;;
       --render-only) render_only=1; shift ;;
       --verify) verify_only=1; shift ;;
       --render-realm) render_realm_only=1; shift ;;
-      -h | --help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
+      -h | --help) sed -n '2,/^# What it does/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
       *) die "unknown option '$1' (see --help)" ;;
     esac
   done
+
+  if [ "$create_user" = 1 ]; then
+    [ "$render_only" = 0 ] && [ "$verify_only" = 0 ] && [ "$render_realm_only" = 0 ] \
+      || die "--create-user needs a running stack; it cannot be combined with --render-only, --verify or --render-realm"
+    validate_email "$create_user_email"
+    [ "$create_user_name_set" = 0 ] || validate_name "$create_user_name"
+  elif [ "$create_user_name_set" = 1 ]; then
+    die "--name only goes with --create-user"
+  fi
 
   if [ "$render_realm_only" = 1 ]; then
     # After a restore (#1020, S5): backup.sh does not save deploy/rendered, and the proxy overlay mounts it. The
@@ -312,14 +504,39 @@ main() {
     exit 0
   fi
 
+  if [ "$create_user" = 1 ] && [ -z "$domain" ]; then
+    # Only the user, on the running install of this checkout.
+    [ "$pull" = 0 ] && [ -z "$image_tag" ] || die "--pull and --image-tag are for an install; --create-user alone only adds a user"
+    [ -f "$ENV_FILE" ] || die "no $ENV_FILE: there is no install here. Run the install first, or give --domain to install and create the user in one go."
+    create_user "$create_user_email" "$create_user_name" "${MAGNET_CREATE_USER_WAIT_S:-120}"
+    exit 0
+  fi
+
   validate_domain "$domain"
+  if [ "$pull" = 1 ]; then
+    [ -n "$image_tag" ] || image_tag="${MAGNET_IMAGE_TAG:-}"
+    validate_image_tag "$image_tag"
+  else
+    [ -z "$image_tag" ] || die "--image-tag only goes with --pull"
+    image_tag=""
+  fi
   [ ! -e "$ENV_FILE" ] || die "$ENV_FILE already exists; this script never overwrites secrets. To check it run: deploy/install.sh --verify --domain $domain"
   if [ "$render_only" = 0 ]; then
     check_prereqs "$kvm"
     [ "$skip_dns" = 1 ] || check_dns "$domain" "$public_ip"
+    if [ "$pull" = 1 ]; then
+      check_tag_matches_checkout "$image_tag"
+      pull_images "$image_tag"
+    fi
   fi
 
-  render_env "$domain" "$kvm"
+  render_env "$domain" "$kvm" "$image_tag"
+  if [ "$create_user" = 1 ]; then
+    # A new account stays `pending` unless its VERIFIED email is in MAGNET_ADMIN_EMAILS (migration 0251), and
+    # the stack that is about to start reads this file, so the first user is approved at the first sign-in.
+    printf '\n# --create-user: this address is a Magnet admin (approved at first sign-in).\nMAGNET_ADMIN_EMAILS=%s\n' \
+      "$(printf '%s' "$create_user_email" | tr 'A-Z' 'a-z')" >>"$ENV_FILE"
+  fi
   render_realm "$domain"
   verify_install "$domain"
   say "wrote $ENV_FILE (mode 600) and $REALM_OUT"
@@ -329,17 +546,37 @@ main() {
   fi
 
   cd "$ROOT"
-  say "starting the stack (the first build takes a while)"
-  docker compose --env-file .env --env-file deploy/compose/production.env \
-    -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
+  local -a compose=(docker compose --env-file .env --env-file deploy/compose/production.env
+    -f docker-compose.yml -f deploy/compose/proxy.yml)
+  if [ "$pull" = 1 ]; then
+    # The Magnet images are already here. Build only web-app (the domain is baked in) and let `up` build the few
+    # local-only helper images (tls-init and the spire ones, which are not on any registry) when they are missing.
+    say "building the web-app image for $domain (the other images were pulled)"
+    "${compose[@]}" build web-app
+    say "starting the stack"
+    "${compose[@]}" up -d
+  else
+    say "starting the stack (the first build takes a while)"
+    "${compose[@]}" up -d --build
+  fi
+  local first_user_step
+  first_user_step="  1. Sign-up is off. Create the first user in the Keycloak admin console through an SSH tunnel:
+       ssh -L 8080:127.0.0.1:8080 <this server>   then   http://localhost:8080
+     Sign in as KEYCLOAK_ADMIN_USER (in $ENV_FILE), realm \"magnet\", Users > Add user.
+     Or, on this server, without the tunnel: deploy/install.sh --create-user you@example.com"
+  if [ "$create_user" = 1 ]; then
+    # The stack was only just started: Keycloak may still be coming up, so this waits for it. If it fails, the
+    # stack is still up and the message says how to retry.
+    say "stack started; creating the first user (waits for Keycloak)"
+    create_user "$create_user_email" "$create_user_name" "${MAGNET_CREATE_USER_WAIT_S:-300}"
+    first_user_step="  1. The first user was created above."
+  fi
   cat <<EOF
 
 install: started. Open https://$domain/ once the certificates are issued (a minute or two).
 
 Next, by hand:
-  1. Sign-up is off. Create the first user in the Keycloak admin console through an SSH tunnel:
-       ssh -L 8080:127.0.0.1:8080 <this server>   then   http://localhost:8080
-     Sign in as KEYCLOAK_ADMIN_USER (in $ENV_FILE), realm "magnet", Users > Add user.
+$first_user_step
   2. Check that every service came up (run again any time):  deploy/status.sh --wait 300
      From ANOTHER host check the install from outside:  deploy/acceptance.sh --domain $domain
   3. Make an ENCRYPTED backup: $ENV_FILE is the only copy of the secrets, and a plain copy of it is not a backup.

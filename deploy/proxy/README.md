@@ -39,7 +39,9 @@ deploy/acceptance.sh --domain magnet.example.com         # from ANOTHER host, af
 ```
 
 Options: `--no-kvm` (fake VM driver, no agent computers), `--public-ip IP` (NAT or cloud host),
-`--skip-dns-check`. The script stops at the first failure, in this order:
+`--skip-dns-check`, `--pull --image-tag TAG` (prebuilt images instead of a source build) and
+`--create-user EMAIL [--name NAME]` (the first user, no SSH tunnel); the last two are described in
+[docs/self-hosting.md](../../docs/self-hosting.md#install-options). The script stops at the first failure, in this order:
 
 1. `--domain` must be a plain lowercase DNS name (no scheme, port, path, wildcard, trailing dot, IP). It is
    written into `.env`, the Caddyfile environment and image build arguments.

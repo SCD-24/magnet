@@ -339,6 +339,93 @@ see [deploy/backup/README.md](../deploy/backup/README.md).
 that setup. **The installer has not run on a real host yet.** Do not treat it as supported. The "Not
 verified" section of `deploy/proxy/README.md` lists what is untested.
 
+### Install options
+
+```sh
+deploy/install.sh --domain magnet.example.com [--no-kvm] [--public-ip IP] [--skip-dns-check] \
+  [--pull --image-tag TAG] [--create-user EMAIL [--name "First Last"]]
+```
+
+The checks the script makes, the files it writes and what it refuses are in
+[deploy/proxy/README.md](../deploy/proxy/README.md#install-with-deployinstallsh-s4). This section covers
+the three ways to shorten the first install. None of them has run on a real host.
+
+#### `--pull`: prebuilt images
+
+By default the installer builds every image from the checkout. `--pull` uses the prebuilt Magnet images of
+`ghcr.io/scd-24/magnet-*` instead.
+
+- It needs `--image-tag TAG` (or `MAGNET_IMAGE_TAG` in the environment; the option wins). CI tags its images
+  with the commit sha. An empty tag, `dev` and `latest` are refused, as in `deploy/update.sh`.
+- A tag that is a full 40-character commit sha must be the commit of the checkout (Compose files and
+  migrations have to match the images). This is skipped when the directory is not a git checkout, for
+  example an unpacked release tarball: there the match is yours to check.
+- The images are pulled during the preflight, before anything is written. If one cannot be pulled, the
+  installer stops with nothing written and says to run `docker login ghcr.io` (a token that can read
+  packages) or to build from source by leaving out `--pull`. **The images are private for now**, so expect to
+  log in.
+- The web-app image is still built on the server: the domain is baked into it at build time (`VITE_*` build
+  arguments). `--pull` pulls the other Magnet images and builds that one. The small helper images that no
+  registry holds (`tls-init`, the SPIRE helpers) are built by `up` as before.
+- The tag is written to `.env` as `MAGNET_IMAGE_TAG`, so `deploy/update.sh` sees the install as pinned. The
+  images are not signed and not pinned by digest.
+- What `--pull` does not change: sizes and times were not measured, and whether the pulled images work with
+  the web image built here has not been tried.
+
+#### `--create-user`: the first user without the SSH tunnel
+
+Sign-up is off in an installed realm, so a new install has no user. `--create-user EMAIL` creates one in the
+realm `magnet`, with the email as the user name and, with `--name`, a first and last name (split at the first
+space).
+
+```sh
+deploy/install.sh --domain magnet.example.com --create-user you@example.com --name "Your Name"
+deploy/install.sh --create-user you@example.com        # later, on a running install of this checkout
+```
+
+- It makes a random temporary password, prints it once, and Keycloak asks for a new password at the first
+  login. Nothing stores it: if you lose the scrollback, delete the user in the admin console and run it again.
+- It runs `kcadm.sh` inside the `keycloak` container with the container's own admin login
+  (`KC_BOOTSTRAP_ADMIN_*`). The admin password never leaves the container and is never printed. The user and
+  the temporary password go in through stdin, not through a command line.
+- With `--domain` it runs after `up` and waits up to `MAGNET_CREATE_USER_WAIT_S` seconds (default 300) for
+  Keycloak. Alone, the default wait is 120 seconds. If it fails, the stack is still up: the message says what
+  to run.
+- A new Magnet account stays `pending` until an admin approves it, unless its verified email is in
+  `MAGNET_ADMIN_EMAILS` ([Sign-in and approval](development.md#sign-in-and-approval)). With `--domain`, the
+  installer therefore writes the address to `MAGNET_ADMIN_EMAILS` in `.env` before the first start, and the
+  user is created with "Email verified" on. Alone, on an existing install, it does not touch `.env`: it prints
+  a note when the address is not listed. This follows the migration and the sign-in docs; it has not been
+  tried on a running stack.
+- It refuses a user that already exists, and deletes a user whose password could not be set. The email must be
+  a plain address; the name may not contain a double quote, a backslash or a control character.
+- Tested with a fake `docker` and a fake `kcadm.sh` (`scripts/install-create-user.test.mjs`). It has not run
+  against a real Keycloak 26.8.2: the `kcadm.sh` calls are the part that is unverified. The admin console
+  through an SSH tunnel remains the fallback.
+
+#### `deploy/get.sh`: from a release tarball
+
+`deploy/get.sh` downloads a release tarball for a tag, checks its sha256 against a value you give it,
+unpacks it and runs `deploy/install.sh` from it with the arguments after `--`. The repository and the images
+are private for now, so it is documented here only in the form **download, inspect, then run**:
+
+1. Download the script (or take it from a checkout) and read it. It is a short bash script.
+2. Get the tarball hash from the release notes or from whoever made the release, not from the same place as
+   the tarball.
+3. Run it:
+
+```sh
+bash get.sh --tag TAG --sha256 HASH --file magnet-TAG.tar.gz -- --domain magnet.example.com --pull --image-tag TAG
+```
+
+- `--file` uses a tarball you downloaded yourself (for a private repository, with a tool that has your login).
+  Without `--file` it downloads `https://github.com/SCD-24/magnet/archive/refs/tags/TAG.tar.gz` with curl and
+  no login. Use `--url` for another place.
+- Nothing is unpacked or run when the hash does not match. It also refuses an archive that has an absolute or
+  `..` path, more than one top-level directory, a link pointing outside it, or no `deploy/install.sh`.
+- The hash shows that the file is the one the hash belongs to. It does not show that the release is good.
+- An unpacked tarball is not a git checkout, and `deploy/update.sh` needs one.
+
 ## Upgrading
 
 ### Existing Keycloak (Compose and Helm)
