@@ -25,11 +25,14 @@ impl Syncer {
     }
 
     /// Whether `rel` is on disk, looked up without following symlinks; a path an agent made
-    /// unusable (a symlink in it) counts as gone.
+    /// unusable (a symlink in it) counts as gone. A regular file with several links is there
+    /// (the sync only refuses to read it): a delete event for its path, which `ln -f` or a
+    /// replace by link makes, must not delete the server copy.
     fn exists_locally(&self, rel: &str) -> Result<bool, SyncError> {
         self.abs(rel)?;
         match safe_fs::open_read(&self.cfg.root, rel) {
             Ok(found) => Ok(found.is_some()),
+            Err(e) if safe_fs::is_multiply_linked_err(&e) => Ok(true),
             Err(e) if safe_fs::is_unusable_path(&e) => Ok(false),
             Err(e) => Err(e.into()),
         }

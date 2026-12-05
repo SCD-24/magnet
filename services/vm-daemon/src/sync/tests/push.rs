@@ -374,3 +374,20 @@ async fn an_event_that_used_up_its_retries_is_dropped_with_a_rescan_waiting() {
     env.syncer.flush_due(due + DEBOUNCE).await;
     assert_eq!(env.fake.content("a.txt").as_deref(), Some("x"));
 }
+
+#[tokio::test]
+async fn a_delete_event_for_a_path_now_holding_a_hardlinked_file_is_not_sent() {
+    // `ln -f other a.txt` unlinks the name and links it again: the watcher sees a delete and
+    // no write. The path still holds a regular file, so the server copy must stay.
+    let mut env = env();
+    env.write("a.txt", "v1");
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    env.fake.clear_calls();
+
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    env.settle(deleted("a.txt"), Some(UID_A)).await;
+
+    assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
+    assert_eq!(env.fake.content("a.txt").as_deref(), Some("v1"));
+    assert_eq!(env.syncer.known("a.txt").unwrap().version, 1);
+}

@@ -107,6 +107,15 @@ pub fn is_unusable_path(e: &io::Error) -> bool {
         .is_some_and(|inner| inner.is::<NotOurDir>() || inner.is::<MultiplyLinked>())
 }
 
+/// Whether `e` says the path holds a regular file that is refused only for having several
+/// links: the file is there, it is just not synced.
+#[must_use]
+#[allow(clippy::redundant_closure_for_method_calls)] // `dyn Error::is` has no usable path
+pub fn is_multiply_linked_err(e: &io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|inner| inner.is::<MultiplyLinked>())
+}
+
 fn cstr(name: &OsStr) -> io::Result<CString> {
     CString::new(name.as_bytes()).map_err(|_| io::ErrorKind::InvalidInput.into())
 }
