@@ -4,7 +4,7 @@ use std::fmt;
 
 use async_trait::async_trait;
 
-use super::SharedError;
+use super::{ObjectStore, SharedError};
 
 /// The agent a call acts for, on the VM it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,13 +126,18 @@ pub trait SharedStore: Send + Sync {
         quota: i64,
     ) -> Result<(), SharedError>;
 
-    /// Creates or replaces the file at `file.path`; appends `shared_file.written`.
+    /// Creates or replaces the file at `file.path`; appends `shared_file.written`. Once the
+    /// per-user lock is held, re-checks with [`ensure_object`](super::ensure_object) that the
+    /// uploaded object still exists in `objects` (read at `now`), so nothing that removes
+    /// objects under the same lock can leave the new row pointing at a missing one.
     async fn commit(
         &self,
         caller: &Caller,
         file: &NewFile,
         expected_version: Option<i32>,
         quota: i64,
+        objects: &dyn ObjectStore,
+        now: i64,
     ) -> Result<SharedFile, SharedError>;
 
     /// Renames `from` to `to`; appends `shared_file.moved`.

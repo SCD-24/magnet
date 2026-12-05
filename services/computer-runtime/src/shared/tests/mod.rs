@@ -1,5 +1,6 @@
 mod access;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -90,9 +91,13 @@ impl SharedStore for Mem {
         file: &NewFile,
         expected: Option<i32>,
         quota: i64,
+        objects: &dyn ObjectStore,
+        now: i64,
     ) -> Result<SharedFile, SharedError> {
         self.check_write(&c.user_id, &file.path, file.size_bytes, expected, quota)
             .await?;
+        let key = object_key(&c.user_id, &c.agent_id, &file.sha256);
+        ensure_object(objects, &key, file.size_bytes, now).await?;
         let base = self.live(&file.path).map_or(1, |f| f.version + 1);
         let version = self.next_version(&file.path, base);
         let row = SharedFile {
@@ -394,4 +399,49 @@ async fn bad_arguments_are_invalid() {
         f.svc.changes(c, "", 501).await.unwrap_err(),
         SharedError::Invalid("invalid_limit")
     );
+}
+
+/// An object that exists for the first `present` probes and is gone afterwards, as if a sweep
+/// removed it between the service's early check and the store's check under the user lock.
+struct Vanishing {
+    probes: AtomicUsize,
+    present: usize,
+}
+
+#[async_trait]
+impl ObjectStore for Vanishing {
+    fn put_url(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String, String> {
+        Err("unused".into())
+    }
+    fn get_url(&self, key: &str, _: i64) -> String {
+        key.into()
+    }
+    async fn size(&self, _: &str, _: i64) -> Result<Option<i64>, String> {
+        let n = self.probes.fetch_add(1, Ordering::SeqCst);
+        Ok((n < self.present).then_some(10))
+    }
+}
+
+#[tokio::test]
+async fn commit_rechecks_the_object_in_the_store_and_writes_no_row_when_it_vanished() {
+    for (present, committed) in [(2, true), (1, false)] {
+        let mut f = fixture(VmKind::Shared, None, 100).await;
+        let objects = Arc::new(Vanishing {
+            probes: AtomicUsize::new(0),
+            present,
+        });
+        f.svc = SharedFiles::new(
+            f.vms.clone(),
+            f.store.clone(),
+            Some(objects as Arc<dyn ObjectStore>),
+            Arc::new(FakeClock::new(1_000)),
+            100,
+        );
+        let result = f.svc.commit(&f.caller, "a.txt", SHA, 10, "", None).await;
+        assert_eq!(result.is_ok(), committed, "present for {present} probes");
+        if !committed {
+            assert_eq!(result.unwrap_err(), SharedError::ObjectMissing);
+        }
+        assert_eq!(f.store.live("a.txt").is_some(), committed);
+    }
 }

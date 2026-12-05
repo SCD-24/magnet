@@ -41,6 +41,21 @@ pub const EVENT_MOVED: &str = "shared_file.moved";
 /// See [`EVENT_WRITTEN`].
 pub const EVENT_DELETED: &str = "shared_file.deleted";
 
+/// Fails with [`SharedError::ObjectMissing`] unless `key` exists in `objects` with exactly
+/// `size_bytes` bytes.
+pub async fn ensure_object(
+    objects: &dyn ObjectStore,
+    key: &str,
+    size_bytes: i64,
+    now: i64,
+) -> Result<(), SharedError> {
+    match objects.size(key, now).await {
+        Ok(Some(n)) if n == size_bytes => Ok(()),
+        Ok(_) => Err(SharedError::ObjectMissing),
+        Err(e) => Err(SharedError::Backend(e)),
+    }
+}
+
 /// A presigned upload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Upload {
@@ -214,12 +229,13 @@ impl SharedFiles {
         self.authorize(c).await?;
         let objects = self.objects()?;
         let key = object_key(&c.user_id, &c.agent_id, sha256);
-        match objects.size(&key, self.clock.now_secs()).await {
-            Ok(Some(n)) if n == size_bytes => {}
-            Ok(_) => return Err(SharedError::ObjectMissing),
-            Err(e) => return Err(SharedError::Backend(e)),
-        }
-        self.store.commit(c, &file, expected, self.quota).await
+        let now = self.clock.now_secs();
+        // Early, lock-free check: refuses a missing upload before a transaction is opened. The
+        // store repeats it under the per-user lock.
+        ensure_object(objects.as_ref(), &key, size_bytes, now).await?;
+        self.store
+            .commit(c, &file, expected, self.quota, objects.as_ref(), now)
+            .await
     }
 
     /// Renames a file.

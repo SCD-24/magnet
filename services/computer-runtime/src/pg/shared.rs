@@ -8,8 +8,8 @@ use sqlx::Row;
 use crate::files::{pinned_refs, refuse_upload, AttachmentSource, PinnedRef, UPLOADS_PREFIX};
 use crate::presign::object_key;
 use crate::shared::{
-    check_version, Caller, Change, Cursor, NewFile, SharedError, SharedFile, SharedStore,
-    DEFAULT_CONTENT_TYPE, EVENT_DELETED, EVENT_MOVED, EVENT_WRITTEN,
+    check_version, ensure_object, Caller, Change, Cursor, NewFile, ObjectStore, SharedError,
+    SharedFile, SharedStore, DEFAULT_CONTENT_TYPE, EVENT_DELETED, EVENT_MOVED, EVENT_WRITTEN,
 };
 
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
@@ -154,6 +154,8 @@ impl SharedStore for PgStore {
         file: &NewFile,
         expected_version: Option<i32>,
         quota: i64,
+        objects: &dyn ObjectStore,
+        now: i64,
     ) -> Result<SharedFile, SharedError> {
         refuse_upload(&file.path)?;
         let user = caller.user_id.as_str();
@@ -173,6 +175,9 @@ impl SharedStore for PgStore {
             quota,
         )?;
         let key = object_key(user, &caller.agent_id, &file.sha256);
+        // Under the lock: whatever removes objects takes it too, so the object cannot vanish
+        // between this check and the row's commit.
+        ensure_object(objects, &key, file.size_bytes, now).await?;
         let row = if current.is_some() {
             let sql = format!(
                 "UPDATE computer.shared_file SET object_key = $3, size_bytes = $4::bigint::int, \
