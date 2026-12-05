@@ -54,6 +54,19 @@ It builds every image from source (the first build takes a while), starts the st
 
 Everything else is in [docs/self-hosting.md](docs/self-hosting.md#single-server-with-tls): the options, a release tarball with a checked hash, backups, updates and how to remove it again.
 
+## What is supported
+
+The closest thing to a supported path is one server running Docker Compose, installed with `deploy/install.sh` as described above. It is a preview: it has not been verified on a real host, and its checks and tests run against fakes. Parts of the Compose stack are still dev-grade, for example long-lived Vault tokens and a Docker socket mount that is root on the host. The docs do not support Compose for internet-facing or multi-user use ([details](docs/self-hosting.md#compose-production-mode)). Do not put anything you cannot lose on it.
+
+Experimental or not there yet:
+
+- **Kubernetes.** A Helm chart and OpenTofu modules exist ([self-hosting, part B](docs/self-hosting.md#b-kubernetes-providersnone), [infrastructure](docs/infrastructure.md)). CI renders the chart and runs a smoke test on kind. Treat it as experimental.
+- **Agent computers outside Compose.** The Firecracker VM driver runs on the Compose host and needs KVM. The Helm chart uses the in-memory fake driver by default, so agents get no real computer there ([agent computer](docs/architecture/agent-computer.md)).
+- **Hosted use.** This repository documents self-hosting only. Offering Magnet to others needs a separate agreement ([COMMERCIAL.md](COMMERCIAL.md)).
+- **Prebuilt images.** `--pull` uses images from a GitHub container registry that is private for now. Without access, leave out `--pull` and the installer builds from source ([`--pull`](docs/self-hosting.md#--pull-prebuilt-images)).
+- **Post-quantum cryptography.** Magnet makes no quantum-safe claim. Some connections, such as the bundled Postgres link on Compose, offer a hybrid key exchange. Certificates and signatures stay classical everywhere. See [PQC status](docs/security/pqc-status.md).
+- **License.** [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a paid license ([COMMERCIAL.md](COMMERCIAL.md)).
+
 ## Prerequisites
 
 - Node 24 and pnpm 12 (`packageManager` pins 12.18.0)
@@ -117,7 +130,8 @@ Before merging, run `pnpm gate --pr <n>`. See [merge gate](docs/conventions/merg
 
 Docker Compose is for development and single-user, loopback-only use. It is not supported for
 internet-facing or multi-user use. The `spire-agent` service mounts the Docker socket, which is root on
-the host. Use the Helm chart for other deployments.
+the host. The single-server installer under [Try it](#try-it-self-host) is a preview and is not yet
+verified on a real host. The Helm chart is experimental too. See [What is supported](#what-is-supported).
 
 When upgrading, run `infra/policy-upgrade/check-null-grant-actions.sql` after the migrations and
 before policy-guard serves traffic. See [docs/self-hosting.md](docs/self-hosting.md).
