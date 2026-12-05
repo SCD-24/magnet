@@ -6,6 +6,22 @@
 # directory of XAUTHORITY, where desktop-session puts the bus).
 set -eu
 
+# Without XAUTHORITY this is not a desktop unit (a plain or own-display program, or an unattended
+# exec): there is no desktop to draw on and no session bus. Say so instead of dying on an unset
+# variable, which the agent reads as "the browser started and vanished".
+if [ -z "${XAUTHORITY:-}" ]; then
+  echo "open-browser: no desktop here. Start it with start_program {name: \"browser\", command: \"open-browser\", desktop: true}." >&2
+  exit 2
+fi
+
+# Chromium started from exec lives in the exec's own systemd unit, which stops when the command
+# ends, so the browser vanishes and the desktop stays empty. Warn, but keep going: an exec that
+# opens a page and uses it before it ends is fine.
+# OPEN_BROWSER_CGROUP_FILE only exists so the test can fake /proc/self/cgroup.
+if grep -q 'magnet-exec-' "${OPEN_BROWSER_CGROUP_FILE:-/proc/self/cgroup}" 2>/dev/null; then
+  echo "open-browser: running inside exec; Chromium stops when this command ends. For a browser that stays, use start_program with desktop: true." >&2
+fi
+
 run_dir=${XAUTHORITY%/*}
 export XDG_RUNTIME_DIR="$run_dir"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$run_dir/bus"
