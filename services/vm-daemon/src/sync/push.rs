@@ -43,6 +43,12 @@ pub(super) fn nfc(path: &str) -> String {
     path.nfc().collect()
 }
 
+/// A file with several links is never uploaded (another name could point outside the shared
+/// root); the path is logged, never the content or the other names.
+fn warn_multiply_linked(rel: &str) {
+    tracing::warn!(path = rel, "file has several links: not uploaded");
+}
+
 fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_string()
@@ -105,6 +111,11 @@ impl Syncer {
         let is_dir = match safe_fs::open_read(&self.cfg.root, rel) {
             Ok(Some(opened)) => opened.is_dir,
             Ok(None) => return Ok(()),
+            Err(e) if safe_fs::is_multiply_linked_err(&e) => {
+                warn_multiply_linked(rel);
+                self.keep_local(rel, KeptLocal::Refused { code: None });
+                return Ok(());
+            }
             Err(e) if safe_fs::is_unusable_path(&e) => return Ok(()),
             Err(e) => return Err(e.into()),
         };
@@ -255,6 +266,11 @@ impl Syncer {
         let opened = match safe_fs::open_read(&self.cfg.root, rel) {
             Ok(Some(o)) => o,
             Ok(None) => return Ok(None),
+            // Reported here, recorded by the caller: `None` ends as `Ok(false)` in `note_upload`.
+            Err(e) if safe_fs::is_multiply_linked_err(&e) => {
+                warn_multiply_linked(rel);
+                return Ok(None);
+            }
             Err(e) if safe_fs::is_unusable_path(&e) => return Ok(None),
             Err(e) => return Err(e.into()),
         };

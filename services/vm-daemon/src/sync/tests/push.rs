@@ -391,3 +391,56 @@ async fn a_delete_event_for_a_path_now_holding_a_hardlinked_file_is_not_sent() {
     assert_eq!(env.fake.content("a.txt").as_deref(), Some("v1"));
     assert_eq!(env.syncer.known("a.txt").unwrap().version, 1);
 }
+
+#[tokio::test]
+async fn a_write_event_for_a_hardlinked_file_is_not_uploaded_and_is_kept_local() {
+    let mut env = env();
+    env.write("a.txt", "secret");
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+
+    assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
+    assert!(env.syncer.known("a.txt").is_none());
+    assert_eq!(
+        env.syncer.kept_local["a.txt"],
+        KeptLocal::Refused { code: None }
+    );
+}
+
+#[tokio::test]
+async fn a_hardlinked_file_is_uploaded_once_the_extra_link_is_gone() {
+    let mut env = env();
+    env.write("a.txt", "v1");
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
+    assert!(env.syncer.kept_local.contains_key("a.txt"));
+
+    std::fs::remove_file(env.path("other.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+
+    assert_eq!(env.fake.content("a.txt").as_deref(), Some("v1"));
+    assert_eq!(env.syncer.known("a.txt").unwrap().version, 1);
+    assert!(env.syncer.kept_local.is_empty(), "the record is cleared");
+}
+
+#[tokio::test]
+async fn a_directory_upload_skips_its_hardlinked_file_and_sends_the_others() {
+    let mut env = env();
+    env.write("d/linked.txt", "linked");
+    env.write("d/plain.txt", "plain");
+    std::fs::hard_link(env.path("d/linked.txt"), env.path("outside.txt")).unwrap();
+    env.settle(written("d"), Some(UID_A)).await;
+
+    assert_eq!(env.fake.paths(), ["d/plain.txt"]);
+    assert_eq!(env.fake.content("d/plain.txt").as_deref(), Some("plain"));
+    assert_eq!(
+        env.syncer.kept_local["d/linked.txt"],
+        KeptLocal::Refused { code: None }
+    );
+    assert!(
+        !env.syncer.kept_local.contains_key("d"),
+        "the directory is not marked: {:?}",
+        env.syncer.kept_local
+    );
+}
