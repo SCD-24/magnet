@@ -401,10 +401,7 @@ async fn a_write_event_for_a_hardlinked_file_is_not_uploaded_and_is_kept_local()
 
     assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
     assert!(env.syncer.known("a.txt").is_none());
-    assert_eq!(
-        env.syncer.kept_local["a.txt"],
-        KeptLocal::Refused { code: None }
-    );
+    assert_eq!(env.syncer.kept_local["a.txt"], KeptLocal::MultiplyLinked);
 }
 
 #[tokio::test]
@@ -436,11 +433,46 @@ async fn a_directory_upload_skips_its_hardlinked_file_and_sends_the_others() {
     assert_eq!(env.fake.content("d/plain.txt").as_deref(), Some("plain"));
     assert_eq!(
         env.syncer.kept_local["d/linked.txt"],
-        KeptLocal::Refused { code: None }
+        KeptLocal::MultiplyLinked
     );
     assert!(
         !env.syncer.kept_local.contains_key("d"),
         "the directory is not marked: {:?}",
         env.syncer.kept_local
     );
+}
+
+#[tokio::test]
+async fn removing_the_extra_link_clears_the_record_and_uploads_the_file() {
+    let mut env = env();
+    env.write("a.txt", "v1");
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    assert_eq!(env.syncer.kept_local["a.txt"], KeptLocal::MultiplyLinked);
+
+    // Only the other name's delete event arrives, not a write of `a.txt`.
+    std::fs::remove_file(env.path("other.txt")).unwrap();
+    env.settle(deleted("other.txt"), Some(UID_A)).await;
+
+    assert_eq!(env.fake.content("a.txt").as_deref(), Some("v1"));
+    assert!(
+        env.syncer.kept_local.is_empty(),
+        "{:?}",
+        env.syncer.kept_local
+    );
+}
+
+#[tokio::test]
+async fn a_delete_event_keeps_the_record_while_the_file_still_has_two_links() {
+    let mut env = env();
+    env.write("a.txt", "v1");
+    std::fs::hard_link(env.path("a.txt"), env.path("o1.txt")).unwrap();
+    std::fs::hard_link(env.path("a.txt"), env.path("o2.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+
+    std::fs::remove_file(env.path("o1.txt")).unwrap();
+    env.settle(deleted("o1.txt"), Some(UID_A)).await;
+
+    assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
+    assert_eq!(env.syncer.kept_local["a.txt"], KeptLocal::MultiplyLinked);
 }

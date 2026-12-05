@@ -45,7 +45,7 @@ pub(super) fn nfc(path: &str) -> String {
 
 /// A file with several links is never uploaded (another name could point outside the shared
 /// root); the path is logged, never the content or the other names.
-fn warn_multiply_linked(rel: &str) {
+pub(super) fn warn_multiply_linked(rel: &str) {
     tracing::warn!(path = rel, "file has several links: not uploaded");
 }
 
@@ -113,7 +113,7 @@ impl Syncer {
             Ok(None) => return Ok(()),
             Err(e) if safe_fs::is_multiply_linked_err(&e) => {
                 warn_multiply_linked(rel);
-                self.keep_local(rel, KeptLocal::Refused { code: None });
+                self.keep_local(rel, KeptLocal::MultiplyLinked);
                 return Ok(());
             }
             Err(e) if safe_fs::is_unusable_path(&e) => return Ok(()),

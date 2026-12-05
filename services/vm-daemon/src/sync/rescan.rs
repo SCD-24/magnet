@@ -17,7 +17,7 @@ pub struct Rescanned {
     /// Files whose content the server already held (or that cannot be read).
     pub unchanged: usize,
     /// Files that stayed on this VM only without an error: no agent to attribute them to, too
-    /// large, or kept local by the upload.
+    /// large, too many links, or kept local by the upload.
     pub kept_local: usize,
     /// The first error of a file that failed; every file was still tried.
     pub error: Option<SyncError>,
@@ -69,6 +69,9 @@ impl Syncer {
                 }
             }
         }
+        // A record of a multiply-linked name that is gone has nothing left to say.
+        self.kept_local
+            .retain(|rel, why| *why != KeptLocal::MultiplyLinked || seen.contains(rel));
         let missing = self.known.keys().filter(|k| !seen.contains(*k)).count();
         tracing::info!(
             uploaded = out.uploaded,
@@ -88,6 +91,11 @@ impl Syncer {
             Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {
                 tracing::warn!(path = rel, "file too large to sync");
                 self.keep_local(rel, KeptLocal::Refused { code: None });
+                return Ok(Scanned::KeptLocal);
+            }
+            Err(e) if safe_fs::is_multiply_linked_err(&e) => {
+                super::push::warn_multiply_linked(rel);
+                self.keep_local(rel, KeptLocal::MultiplyLinked);
                 return Ok(Scanned::KeptLocal);
             }
             Err(e) if safe_fs::is_unusable_path(&e) => return Ok(Scanned::Unchanged),

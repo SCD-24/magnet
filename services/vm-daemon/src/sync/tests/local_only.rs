@@ -127,3 +127,44 @@ async fn synced_and_ignored_files_are_never_listed() {
         one("d/a.txt", LocalOnlyReason::Dropped)
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_multiply_linked_file_is_listed_with_its_own_reason_until_the_link_is_gone() {
+    let mut env = env();
+    env.write("a.txt", "x");
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    env.settle(written("a.txt"), Some(UID_A)).await;
+    assert_eq!(
+        listed(&env.syncer),
+        [
+            ("a.txt".to_string(), LocalOnlyReason::MultiplyLinked),
+            ("other.txt".to_string(), LocalOnlyReason::MultiplyLinked),
+        ]
+    );
+
+    // A waiting write still wins over the record.
+    env.event(written("a.txt"), Some(UID_A), 0);
+    assert_eq!(listed(&env.syncer)[0].1, LocalOnlyReason::Pending);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_rescan_counts_a_multiply_linked_file_as_kept_local_and_records_it() {
+    let mut env = env();
+    env.write("a.txt", "x");
+    env.write("ok.txt", "ok");
+    std::fs::hard_link(env.path("a.txt"), env.path("other.txt")).unwrap();
+    let scanned = env.syncer.rescan_counted().await.unwrap();
+    assert_eq!(scanned.uploaded, 1, "{scanned:?}");
+    assert_eq!(scanned.kept_local, 2, "both names of the file: {scanned:?}");
+    assert_eq!(env.fake.paths(), ["ok.txt"]);
+    assert_eq!(env.syncer.kept_local["a.txt"], KeptLocal::MultiplyLinked);
+
+    std::fs::remove_file(env.path("other.txt")).unwrap();
+    let scanned = env.syncer.rescan_counted().await.unwrap();
+    assert_eq!(scanned.uploaded, 1, "{scanned:?}");
+    assert!(
+        env.syncer.kept_local.is_empty(),
+        "{:?}",
+        env.syncer.kept_local
+    );
+}

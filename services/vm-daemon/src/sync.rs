@@ -323,13 +323,17 @@ impl Syncer {
         let uid = due.event.uid;
         match &due.event.change {
             FsChange::Written { path } => self.upload(path, uid).await,
-            FsChange::Deleted { path } => self.remove(path, uid).await,
+            FsChange::Deleted { path } => {
+                self.remove(path, uid).await?;
+                // The name may have been the extra link of a file kept local.
+                self.release_unlinked().await
+            }
             FsChange::Moved { from, to } => {
                 self.rename(from, to, uid).await?;
                 if due.also_write {
                     self.upload(to, uid).await?;
                 }
-                Ok(())
+                self.release_unlinked().await
             }
             FsChange::Rescan => self.rescan().await,
         }

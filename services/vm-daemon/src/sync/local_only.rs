@@ -22,6 +22,9 @@ pub enum KeptLocal {
         /// The server's status code, when the server answered.
         code: Option<Code>,
     },
+    /// The file has several links, so it is never read: another name could point outside the
+    /// shared root. Cleared when the extra link is gone, see [`Syncer::release_unlinked`].
+    MultiplyLinked,
     /// No agent to attribute the write to.
     Unattributable,
     /// The event used up its tries.
@@ -43,6 +46,7 @@ impl KeptLocal {
     pub fn reason(self) -> LocalOnlyReason {
         match self {
             Self::Refused { .. } => LocalOnlyReason::Refused,
+            Self::MultiplyLinked => LocalOnlyReason::MultiplyLinked,
             Self::Unattributable => LocalOnlyReason::Unattributable,
             Self::Dropped => LocalOnlyReason::Dropped,
         }
@@ -56,6 +60,9 @@ pub enum LocalOnlyReason {
     Pending,
     /// The server refused it for good, or it is too large to sync.
     Refused,
+    /// It has several links, so it is never read or uploaded: another name could point outside
+    /// the shared root. It is tried again once the extra link is gone.
+    MultiplyLinked,
     /// No agent to attribute it to.
     Unattributable,
     /// Nothing will try it again: its event used up its tries, or nothing recorded an outcome.
@@ -86,10 +93,17 @@ pub fn list_local_only(
 ) -> io::Result<Vec<LocalOnlyFile>> {
     let mut out = Vec::new();
     for entry in safe_fs::list_files(root, "")? {
-        if !entry.is_file || is_ignored(&entry.rel) || !is_local_only(root, &entry.rel, known)? {
+        if !entry.is_file || is_ignored(&entry.rel) {
             continue;
         }
-        let reason = reason_of(&entry.rel, kept, debouncer);
+        let state = local_state(root, &entry.rel, known)?;
+        if state == LocalState::Synced {
+            continue;
+        }
+        let mut reason = reason_of(&entry.rel, kept, debouncer);
+        if state == LocalState::MultiplyLinked && reason != LocalOnlyReason::Pending {
+            reason = LocalOnlyReason::MultiplyLinked;
+        }
         out.push(LocalOnlyFile {
             path: entry.rel,
             reason,
@@ -98,16 +112,34 @@ pub fn list_local_only(
     Ok(out)
 }
 
-/// Whether the file `rel` holds content the server does not: not the known version, or too
-/// large to sync. A file that is gone or in an unusable path has nothing left to lose.
-fn is_local_only(root: &Path, rel: &str, known: &BTreeMap<String, Known>) -> io::Result<bool> {
+/// How the file `rel` stands against the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocalState {
+    /// The server holds its content, or it is gone or in an unusable path: nothing to lose.
+    Synced,
+    /// It holds content the server does not: not the known version, or too large to sync.
+    LocalOnly,
+    /// It has several links and is never read, so nothing says the server holds its content.
+    MultiplyLinked,
+}
+
+/// How the file `rel` stands against the `known` server versions.
+fn local_state(root: &Path, rel: &str, known: &BTreeMap<String, Known>) -> io::Result<LocalState> {
     match safe_fs::read_file(root, rel, MAX_FILE_BYTES) {
-        Ok(Some(read)) => Ok(known
-            .get(rel)
-            .is_none_or(|k| k.sha256 != sha_hex(&read.bytes))),
-        Ok(None) => Ok(false),
-        Err(e) if e.kind() == io::ErrorKind::FileTooLarge => Ok(true),
-        Err(e) if safe_fs::is_unusable_path(&e) => Ok(false),
+        Ok(Some(read)) => Ok(
+            if known
+                .get(rel)
+                .is_none_or(|k| k.sha256 != sha_hex(&read.bytes))
+            {
+                LocalState::LocalOnly
+            } else {
+                LocalState::Synced
+            },
+        ),
+        Ok(None) => Ok(LocalState::Synced),
+        Err(e) if e.kind() == io::ErrorKind::FileTooLarge => Ok(LocalState::LocalOnly),
+        Err(e) if safe_fs::is_multiply_linked_err(&e) => Ok(LocalState::MultiplyLinked),
+        Err(e) if safe_fs::is_unusable_path(&e) => Ok(LocalState::Synced),
         Err(e) => Err(e),
     }
 }
@@ -159,12 +191,55 @@ impl Syncer {
         self.kept_local.remove(rel);
     }
 
+    /// After a name was freed (a delete or a move away): uploads each multiply-linked file kept
+    /// local whose extra link is gone, which clears its record; forgets the record of one that
+    /// is gone itself. A failed upload leaves the record for the next try.
+    ///
+    /// # Errors
+    /// The first error of an upload that may pass on a later try.
+    pub(super) async fn release_unlinked(&mut self) -> Result<(), SyncError> {
+        let linked: Vec<String> = self
+            .kept_local
+            .iter()
+            .filter(|(_, why)| **why == KeptLocal::MultiplyLinked)
+            .map(|(rel, _)| rel.clone())
+            .collect();
+        let mut first_error = None;
+        for rel in linked {
+            let uid = match safe_fs::open_read(&self.cfg.root, &rel) {
+                Ok(Some(opened)) => opened.uid,
+                Ok(None) => {
+                    self.forget_kept_local(&rel);
+                    continue;
+                }
+                // Still linked, or unusable now: the record stands.
+                Err(_) => continue,
+            };
+            if let Err(e) = self.upload_file(&rel, Some(uid)).await {
+                first_error.get_or_insert(e);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
     /// Records the outcome of an upload of `rel` (`Ok(saved)`: whether the server now holds the
     /// local content). A failure that may pass on a later try leaves the record as it is.
     pub(super) fn note_upload(&mut self, rel: &str, result: Result<bool, &SyncError>) {
         match result {
             Ok(true) => self.forget_kept_local(rel),
-            Ok(false) => self.keep_local(rel, KeptLocal::Refused { code: None }),
+            Ok(false) => {
+                // `read_local` refuses a multiply-linked file with `None`: say why.
+                let linked = matches!(
+                    safe_fs::open_read(&self.cfg.root, rel),
+                    Err(ref e) if safe_fs::is_multiply_linked_err(e)
+                );
+                let why = if linked {
+                    KeptLocal::MultiplyLinked
+                } else {
+                    KeptLocal::Refused { code: None }
+                };
+                self.keep_local(rel, why);
+            }
             Err(e) if e.is_refused() => self.keep_local(rel, KeptLocal::refused(e)),
             Err(_) => {}
         }
