@@ -56,12 +56,17 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
   });
 
   /** A wake task of `owner` continuing `parent`, in `user`'s tenant. */
-  const wakeTask = async (user: string, owner: string, parent: string): Promise<string> => {
+  const wakeTask = async (
+    user: string,
+    owner: string,
+    parent: string,
+    trust = 'system',
+  ): Promise<string> => {
     const id = ulid();
     const eventId = ulid();
     await withUserContext(admin, user, async (c) => {
       const payload = wakeOf(owner, parent);
-      const wake = { id: eventId, user, type: 'computer.wake_fired', trust: 'system', payload };
+      const wake = { id: eventId, user, type: 'computer.wake_fired', trust, payload };
       await insertEvent(c, { ...wake, source: 'computer-runtime' });
       await insertTask(c, { id, user, owner, parent, source: eventId });
     });
@@ -143,11 +148,51 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
     expect(await sourceOf(userId, over, member)).toBeUndefined();
   });
 
+  it('does not accept a wake firing that is not system-trusted', async () => {
+    // Only the trust predicate of the query refuses this: type, owner and tenant all match.
+    const wake = await wakeTask(userId, member, child, 'untrusted');
+    expect(await sourceOf(userId, wake, member)).toBeUndefined();
+  });
+
+  it('does not accept an agent message that is not untrusted', async () => {
+    const forged = ulid();
+    const forgedTask = ulid();
+    await withUserContext(admin, userId, async (c) => {
+      const payload = {
+        ...{ messageId: forged, userId, senderAgentId: lead, recipientAgentId: member },
+        ...{ threadId: forged, correlationId: ulid(), idempotencyKey: `k-${forged}` },
+        ...{ hop: 1, senderTaskId: ulid(), priority: 'normal', kind: 'delegation' },
+        senderThreadId: leadThread,
+      };
+      const event = { id: forged, user: userId, type: 'agent.message', payload };
+      await insertEvent(c, { ...event, trust: 'system', source: `agent:${lead}` });
+      await insertTask(c, {
+        ...{ id: forgedTask, user: userId, owner: member, parent: null },
+        source: forged,
+      });
+    });
+    const wake = await wakeTask(userId, member, forgedTask);
+    expect(await sourceOf(userId, wake, member)).toBeUndefined();
+  });
+
   it("does not follow another agent's task", async () => {
     const wake = await wakeTask(userId, member, child);
     expect(await sourceOf(userId, wake, otherMember)).toBeUndefined();
     const stranger = await wakeTask(userId, otherMember, child);
     expect(await sourceOf(userId, stranger, otherMember)).toBeUndefined();
+  });
+
+  it('does not follow a parent task of another agent of the same user, even when its source is addressed to this agent', async () => {
+    // Only the owner binding of the query refuses this: the message check alone would accept it.
+    const foreignParent = ulid();
+    await withUserContext(admin, userId, (c) =>
+      insertTask(c, {
+        ...{ id: foreignParent, user: userId, owner: otherMember, parent: null },
+        source: delegationEvent,
+      }),
+    );
+    const wake = await wakeTask(userId, member, foreignParent);
+    expect(await sourceOf(userId, wake, member)).toBeUndefined();
   });
 
   it("does not cross to another tenant's task, in either direction", async () => {
