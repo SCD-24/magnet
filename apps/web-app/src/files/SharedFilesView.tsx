@@ -21,6 +21,10 @@ import { useSharedFileRoute } from './useSharedRoute';
 import { useUploads } from './useUploads';
 
 const EMPTY_TEXT = 'Files your agents share show up here';
+/** Under the root's empty text: what an upload is for and the other ways in. */
+const EMPTY_HINT = 'Agents can read what you upload. Drop files here, or attach them in a chat.';
+/** Under the title once there are files: who can read them and the drop path. */
+const LIST_HINT = 'Agents can read these files. Drop files anywhere here to upload.';
 
 /** Props of SharedFilesView. */
 export interface SharedFilesViewProps {
@@ -43,15 +47,18 @@ function NewFolderButton({ onClick }: { onClick: () => void }) {
 
 interface EmptyProps {
   text: string;
+  /** A second, quieter line; the root has one. */
+  hint?: string;
   onFiles: (files: File[]) => void;
   /** Opens New folder; omitted where folders cannot be created. */
   onNewFolder?: () => void;
 }
 
-function EmptyState({ text, onFiles, onNewFolder }: EmptyProps) {
+function EmptyState({ text, hint, onFiles, onNewFolder }: EmptyProps) {
   return (
     <div className="files-empty">
       <p>{text}</p>
+      {hint && <p className="files-hint">{hint}</p>}
       <div className="files-empty-actions">
         <UploadButton primary onFiles={onFiles} />
         {onNewFolder && <NewFolderButton onClick={onNewFolder} />}
@@ -141,12 +148,17 @@ function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string)
   return route;
 }
 
+/** Whether the list shows (so the header carries the upload button and the hint). */
+function hasList(model: ReturnType<typeof useFilesModel>): boolean {
+  return model.state.phase === 'ready' && model.entries.length > 0;
+}
+
 /** The upload and New folder buttons beside the title; the empty state has its own. */
 function HeaderUpload({ model }: { model: ReturnType<typeof useFilesModel> }) {
-  if (model.state.phase !== 'ready' || model.entries.length === 0) return null;
+  if (!hasList(model)) return null;
   return (
     <>
-      <UploadButton primary={false} onFiles={model.upload} />
+      <UploadButton primary onFiles={model.upload} />
       {canCreateFolderIn(model.folder) && <NewFolderButton onClick={model.actions.openNewFolder} />}
     </>
   );
@@ -158,6 +170,7 @@ function EmptyView({ model }: { model: ReturnType<typeof useFilesModel> }) {
   return (
     <EmptyState
       text={model.folder === '' ? EMPTY_TEXT : EMPTY_FOLDER}
+      hint={model.folder === '' ? EMPTY_HINT : undefined}
       onFiles={model.upload}
       onNewFolder={canCreate ? model.actions.openNewFolder : undefined}
     />
@@ -279,6 +292,7 @@ export function SharedFilesView(props: SharedFilesViewProps) {
       <Header onBack={props.onBack}>
         <HeaderUpload model={model} />
       </Header>
+      {hasList(model) && <p className="files-hint">{LIST_HINT}</p>}
       <Breadcrumbs ref={current} crumbs={crumbs} onOpen={model.open} />
       <Content model={model} agents={props.agents} folderName={crumbs.at(-1)?.name ?? ''} />
       <ViewDialogs model={model} api={props.api} onUnauthorized={props.onUnauthorized} />

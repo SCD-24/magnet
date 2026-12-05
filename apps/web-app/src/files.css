@@ -160,6 +160,13 @@
   margin: 0;
 }
 
+/* Helper line: who can read the files and how to add them. */
+.files-hint {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
 .files-error {
   color: var(--color-destructive);
 }

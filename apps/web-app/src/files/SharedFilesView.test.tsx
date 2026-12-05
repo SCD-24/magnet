@@ -70,6 +70,25 @@ describe('SharedFilesView', () => {
     expect(screen.getByRole('button', { name: 'Upload files' })).toBeInTheDocument();
   });
 
+  it('says in the empty state that agents can read uploads and names the other ways in', async () => {
+    setup([]);
+    expect(
+      await screen.findByText(
+        'Agents can read what you upload. Drop files here, or attach them in a chat.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Agents can read these files/)).not.toBeInTheDocument();
+  });
+
+  it('shows a primary upload button and the drop hint above a list', async () => {
+    setup([file('a.txt', ME)]);
+    await screen.findByRole('table');
+    expect(screen.getByRole('button', { name: 'Upload files' })).toHaveClass('button-primary');
+    expect(
+      screen.getByText('Agents can read these files. Drop files anywhere here to upload.'),
+    ).toBeInTheDocument();
+  });
+
   it('renders an accessible table with agent and You rows', async () => {
     setup([file('a.txt', ME), file('b.txt', AGENT)]);
     const table = await screen.findByRole('table');
