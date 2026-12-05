@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 // deploy/get.sh: download (file:// here, never the network), sha256 check, safe unpack, run install.sh.
 // The tarballs are built here around a stub deploy/install.sh that records its arguments. This does not
@@ -59,6 +60,39 @@ function release({
     encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
+  return { dir, tarball, hash: sha(tarball) };
+}
+/** A gzip tarball built by hand, so it can hold a hardlink whose target names no member (tar(1) cannot make one). */
+function rawTarball(entries) {
+  const blocks = [];
+  for (const { name, type = '0', linkname = '', body = '' } of entries) {
+    const h = Buffer.alloc(512);
+    h.write(name, 0, 100);
+    h.write('0000644\0', 100);
+    h.write('0000000\0', 108);
+    h.write('0000000\0', 116);
+    h.write(Buffer.byteLength(body).toString(8).padStart(11, '0') + '\0', 124);
+    h.write('00000000000\0', 136);
+    h.write('        ', 148);
+    h.write(type, 156);
+    h.write(linkname, 157, 100);
+    h.write('ustar\0', 257);
+    h.write('00', 263);
+    h.write(
+      [...h]
+        .reduce((a, b) => a + b, 0)
+        .toString(8)
+        .padStart(6, '0') + '\0 ',
+      148,
+    );
+    blocks.push(h);
+    if (body)
+      blocks.push(Buffer.from(body), Buffer.alloc((512 - (Buffer.byteLength(body) % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  const dir = scratch();
+  const tarball = join(dir, 'raw.tar.gz');
+  writeFileSync(tarball, gzipSync(Buffer.concat(blocks)));
   return { dir, tarball, hash: sha(tarball) };
 }
 const get = (args, env = {}) =>
@@ -208,6 +242,33 @@ describe('deploy/get.sh', () => {
     assert.ok(!existsSync(out2));
   });
 
+  test('--file is copied first: swapping the original after the copy is not unpacked', () => {
+    const rel = release();
+    const evil = release({ mutate: (t) => writeFileSync(join(t, 'EVIL'), 'x') });
+    const out = outDir();
+    // A fake `cp` stands in for the moment right after the copy: it copies, then swaps the caller's file.
+    const bin = join(scratch(), 'bin');
+    mkdirSync(bin);
+    const realCp = spawnSync('which', ['cp'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(
+      join(bin, 'cp'),
+      [
+        '#!/bin/sh',
+        realCp + ' "$@" || exit 1',
+        "cat '" + evil.tarball + "' >'" + rel.tarball + "'",
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'cp'), 0o755);
+    const r = get(['--tag', 'v1', '--sha256', rel.hash, '--file', rel.tarball, '--dir', out], {
+      PATH: bin + ':' + process.env.PATH,
+    });
+    assert.equal(sha(rel.tarball), evil.hash, 'the original was swapped');
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(out, 'README.md')));
+    assert.ok(!existsSync(join(out, 'EVIL')), 'the swapped content was not unpacked');
+  });
+
   test('a failed download says how to use --file for a private repository', () => {
     const r = get([
       '--tag',
@@ -280,6 +341,40 @@ describe('deploy/get.sh', () => {
         assert.ok(!existsSync(join(out, 'install-args.txt')), 'install.sh ran');
       });
     }
+
+    // The listing is checked before anything is written, so the refusal comes with nothing on disk.
+    const linkCases = [
+      ['a symlink to an absolute path', { type: '2', linkname: '/etc/passwd' }],
+      ['a symlink that climbs out', { type: '2', linkname: 'a/../../x' }],
+      ['a hardlink to an absolute path', { type: '1', linkname: '/etc/passwd' }],
+      ['a hardlink that climbs out', { type: '1', linkname: '../../x' }],
+    ];
+    for (const [name, link] of linkCases) {
+      test(name + ' is refused from the listing before anything is unpacked', () => {
+        const rel = rawTarball([
+          { name: 'magnet-v1/deploy/install.sh', body: STUB },
+          { name: 'magnet-v1/evil', ...link },
+        ]);
+        const out = outDir();
+        const r = get(['--tag', 'v1', '--sha256', rel.hash, '--file', rel.tarball, '--dir', out]);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /link .* outside the directory; refusing to unpack/);
+        assert.ok(!existsSync(out), 'nothing was unpacked');
+      });
+    }
+
+    test('a link that stays inside the tree is accepted', () => {
+      const rel = rawTarball([
+        { name: 'magnet-v1/deploy/install.sh', body: STUB },
+        { name: 'magnet-v1/README.md', body: 'x' },
+        { name: 'magnet-v1/readme-link', type: '2', linkname: 'README.md' },
+        { name: 'magnet-v1/readme-hard', type: '1', linkname: 'magnet-v1/README.md' },
+      ]);
+      const out = outDir();
+      const r = get(['--tag', 'v1', '--sha256', rel.hash, '--file', rel.tarball, '--dir', out]);
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(existsSync(join(out, 'readme-link')));
+    });
 
     test('a ../ member', () => {
       const dir = scratch();

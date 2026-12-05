@@ -20,8 +20,9 @@
 #
 # Read it before you run it: it is meant to be downloaded, inspected and then run, not piped into a shell.
 # It checks the tarball against the hash you give it, refuses an archive with an absolute or `..` path, a link
-# that points outside the directory, or no deploy/install.sh, and never runs anything from the archive before
-# the hash matches. The hash proves that the file is the one the hash belongs to; it does not prove the
+# (symlink or hardlink) that points outside the directory, or no deploy/install.sh, and never runs anything from
+# the archive before the hash matches. With --file it copies the file once into a private temporary directory and
+# hashes, lists and unpacks only that copy. The hash proves that the file is the one the hash belongs to; it does not prove the
 # release is good, and the images are not signed. GitHub's automatic source archives are not guaranteed to be
 # byte-identical over time: prefer a release asset whose hash was published, and a hash you took yourself. Needs bash, curl (only to download), tar, sha256sum or shasum.
 # A tarball install is not a git checkout: deploy/update.sh needs one. Not run on a real host yet.
@@ -72,12 +73,15 @@ main() {
     [ -d "$dir" ] && [ -z "$(ls -A "$dir")" ] || die "$dir already exists and is not an empty directory; choose another --dir"
   fi
 
-  local work tarball
+  local work tarball target
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   if [ -n "$file" ]; then
     [ -f "$file" ] || die "--file '$file' is not a file"
-    tarball="$file"
+    # Copy once into the private work dir, then hash, list and unpack only the copy: the caller's path is
+    # never read again, so a swap of it after this point cannot get past the hash check.
+    tarball="$work/release.tar.gz"
+    cp -- "$file" "$tarball" || die "cannot copy --file '$file'"
   else
     [ -n "$url" ] || url="https://github.com/SCD-24/magnet/archive/refs/tags/$tag.tar.gz"
     case "$url" in https://* | file://*) ;; *) die "--url must start with https:// (or file://)" ;; esac
@@ -99,6 +103,26 @@ main() {
   tar -tzf "$tarball" >"$list" || die "$tarball is not a readable gzip tarball"
   [ -s "$list" ] || die "the tarball is empty"
   if grep -qE '(^|/)\.\.(/|$)|^/' "$list"; then die "the tarball has an absolute or '..' path; refusing to unpack it"; fi
+  # Links are checked in the listing too, before anything is written: a symlink or a hardlink whose target is
+  # absolute or has a `..` part is refused. In `tar -tv` a symlink line reads `NAME -> TARGET` and a hardlink
+  # line `NAME link to TARGET`; everything after the first separator is tested, so an odd name only makes the
+  # check stricter. -P: GNU tar would otherwise hide the leading / of an absolute hardlink target. The check
+  # after unpacking stays as a second line.
+  local l
+  while IFS= read -r l; do
+    case "$l" in
+      l* | h*) ;;
+      *) continue ;;
+    esac
+    case "$l" in
+      *" -> "*) target="${l#*" -> "}" ;;
+      *" link to "*) target="${l#*" link to "}" ;;
+      *) continue ;;
+    esac
+    if [[ "$target" =~ (^|/|\ )\.\.(/|$) ]] || [[ "$target" =~ (^|\ )/ ]]; then
+      die "the tarball has a link ($l) that points outside the directory; refusing to unpack it"
+    fi
+  done < <(tar -tvPzf "$tarball")
   local top
   top="$(head -n 1 "$list" | cut -d/ -f1)"
   [ -n "$top" ] || die "the tarball has no top-level directory"
@@ -113,7 +137,6 @@ main() {
     && chmod -R go+rX,go-w "$dir") \
     || die "unpacking failed; $dir may hold a partial copy: remove it before you run this again"
   # A link that points outside the tree would let a later step write elsewhere.
-  local l target
   while IFS= read -r l; do
     target="$(readlink -- "$l")"
     case "$target" in /* | ../* | */../* | .. | */..) die "the tarball has a link ($l) that points outside the directory; remove $dir" ;; esac
