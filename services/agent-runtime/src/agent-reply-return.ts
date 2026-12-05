@@ -4,6 +4,7 @@ import {
   EVENT_TYPES,
   MAX_AGENT_MESSAGE_TEXT_BYTES,
   originField,
+  taskCancelledPayloadSchema,
   taskFailedPayloadSchema,
 } from '@magnet/runtime-contracts';
 import type {
@@ -11,6 +12,7 @@ import type {
   AgentMessageEventPayload,
   OriginEntry,
   SendAgentMessageInput,
+  TaskCancelReason,
 } from '@magnet/runtime-contracts';
 import { deriveRequestId } from './agent-message-recipients.js';
 import { writeReturnMessage } from './agent-message-write.js';
@@ -30,8 +32,12 @@ export const AGENT_REPLY_RETURN_CURSOR_NAME = 'agent-reply-return';
 /** Default cursor name of the task.failed return router. */
 export const TASK_FAILED_RETURN_CURSOR_NAME = 'agent-reply-return-failed';
 
+/** Default cursor name of the task.cancelled return router. */
+export const TASK_CANCELLED_RETURN_CURSOR_NAME = 'agent-reply-return-cancelled';
+
 const SELECT_REPLIES = selectEventsSql(EVENT_TYPES.agentReply, 'untrusted');
 const SELECT_FAILURES = selectEventsSql(EVENT_TYPES.taskFailed, 'system');
+const SELECT_CANCELLATIONS = selectEventsSql(EVENT_TYPES.taskCancelled, 'system');
 
 const SELECT_ANSWERED = `SELECT 1 FROM runtime.agent_message
   WHERE sender_task_id = $1 AND in_reply_to = $2 LIMIT 1`;
@@ -48,8 +54,10 @@ interface Answer {
   taint: readonly string[];
   /** Where the answering round read its content; display only. */
   origin?: readonly OriginEntry[];
-  /** The reply text; undefined for a failed task, which returns a fixed notice instead. */
+  /** The reply text; undefined for a failed or cancelled task, which returns a fixed notice. */
   text?: string;
+  /** Why the task was cancelled; set only for a cancelled task (fixed notice, never a reply). */
+  cancelled?: TaskCancelReason;
 }
 
 /** A return to write: the answer, its text, and the direct message it answers. */
@@ -79,6 +87,22 @@ function failedAnswer(row: EventRow): Answer | undefined {
   // The fixed notice carries none of the task's content, so none of its taint (the task row's
   // inherited_taint stays with that task and is not copied onto the notice).
   return { taskId: parsed.data.taskId, agentId: parsed.data.agentId, taint: [] };
+}
+
+/** The answer a task.cancelled event stands for; undefined when it does not parse. */
+function cancelledAnswer(row: EventRow): Answer | undefined {
+  const parsed = taskCancelledPayloadSchema.safeParse(row.payload);
+  if (!parsed.success) return undefined;
+  const { taskId, agentId, reason } = parsed.data;
+  // Fixed notice: no content of the task, so no taint; the reason is the enum value only.
+  return { taskId, agentId, taint: [], cancelled: reason };
+}
+
+/** The fixed body of a return that carries no reply: a cancelled or a failed task. */
+function noticeOf(handle: string, answer: Answer): string {
+  return answer.cancelled === undefined
+    ? `@${handle} could not answer (the task failed).`
+    : `@${handle} did not answer: its task was cancelled (${answer.cancelled}).`;
 }
 
 /** Whether the task already sent a message answering `messageId` (explicitly, or this return). */
@@ -118,7 +142,7 @@ export function clipped(text: string): string {
 }
 
 /**
- * The return text: the reply, or the fixed notice for a failed task (never its error). A wake_when
+ * The return text: the reply, or the fixed notice for a failed or cancelled task (never its error). A wake_when
  * continuation's return starts with one fixed line, so the delegator knows it is a later answer.
  */
 async function textOf(
@@ -128,7 +152,7 @@ async function textOf(
   continuation: boolean,
 ): Promise<string> {
   const handle = await handleOf(deps, row, answer.agentId);
-  const body = answer.text ?? `@${handle} could not answer (the task failed).`;
+  const body = answer.text ?? noticeOf(handle, answer);
   return continuation ? clipped(`${LATER_ANSWER_LINE(handle)}\n\n${body}`) : clipped(body);
 }
 
@@ -352,6 +376,25 @@ export function createTaskFailedReturnSubscriber(deps: SubscriberDeps): Subscrib
       TASK_FAILED_RETURN_CURSOR_NAME,
       { selectSql: SELECT_FAILURES, type: EVENT_TYPES.taskFailed },
       failedAnswer,
+    ),
+  );
+}
+
+/**
+ * Create the task.cancelled return subscriber: when such a task (woken by a direct agent message,
+ * or a wake_when continuation of one) is cancelled instead of answering, the sender gets a fixed
+ * notice with the cancel reason (never a reply). A delegated task's own cancel is not returned
+ * here: delegate_task reports it. The cursor starts at "now": earlier cancels are not returned.
+ * @param deps - pool, LISTEN client factory, clients and logger.
+ * @returns start/stop/drain controls.
+ */
+export function createTaskCancelledReturnSubscriber(deps: SubscriberDeps): Subscriber {
+  return createEventSubscriberFromNow(
+    deps,
+    returnSpec(
+      TASK_CANCELLED_RETURN_CURSOR_NAME,
+      { selectSql: SELECT_CANCELLATIONS, type: EVENT_TYPES.taskCancelled },
+      cancelledAnswer,
     ),
   );
 }

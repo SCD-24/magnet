@@ -280,7 +280,9 @@ describe('collectDelegationResult', () => {
   // All a failed child costs: the read of its failure code; no write and no progress read.
   const set = expect.stringContaining('set_config') as unknown;
   const read = expect.stringContaining("type = 'task.failed'") as unknown;
-  const REASON_READ_ONLY = ['BEGIN', set, read, 'COMMIT'];
+  // A failed child's task.cancelled is read first (#1428 P5), then its failure code.
+  const cancelRead = expect.stringContaining("type = 'task.cancelled'") as unknown;
+  const REASON_READ_ONLY = ['BEGIN', set, cancelRead, 'COMMIT', 'BEGIN', set, read, 'COMMIT'];
 
   const base: CollectDelegationResultInput = {
     ...{ userId: USER, taskId: TASK, senderAgentId: LEAD, messageId: MESSAGE },

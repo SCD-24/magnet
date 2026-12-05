@@ -8,12 +8,13 @@ import { A, EVENT_SQL, NO_TENANT, asTenant, dbUrl, inTx, randomUlid } from './__
 
 /** services/agent-runtime AGENT_DELETED_EVENT; db cannot import a service package. */
 const AGENT_DELETED_EVENT = 'agent.deleted';
-/** Types runtime_subscriber_read admits across tenants (0110_narrow_event_read.sql, 0148, 0262). */
+/** Types runtime_subscriber_read admits across tenants (0110_narrow_event_read.sql, 0148, 0262, 0307). */
 const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.messageReceived,
   EVENT_TYPES.agentMessage,
   EVENT_TYPES.agentReply,
   EVENT_TYPES.taskFailed,
+  EVENT_TYPES.taskCancelled,
   EVENT_TYPES.approvalDecided,
   EVENT_TYPES.roomPauseResumed,
   COMPUTER_CONTROL_CHANGED_EVENT,

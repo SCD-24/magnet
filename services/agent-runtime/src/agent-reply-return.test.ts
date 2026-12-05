@@ -210,3 +210,76 @@ describe('agent reply return: failed task', () => {
     expect(r.messages).toEqual([]);
   });
 });
+
+describe('agent reply return: cancelled task (#1428 P5)', () => {
+  it('returns a fixed notice with the reason once, in the sender thread, and replays to nothing', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({
+      kind: 'cancelled',
+      handle: 'bee',
+      reason: 'user',
+      guard: g.guard,
+      drains: 2,
+    });
+    expect(r.messages.map((m) => m.text)).toEqual([
+      '@bee did not answer: its task was cancelled (user).',
+    ]);
+    expect(r.messages[0]).toMatchObject({
+      ...{ recipient: SENDER, inReplyTo: MESSAGE, hop: 1, threadId: SENDER_THREAD },
+      key: deriveRequestId(SOURCE_EVENT, SENDER),
+    });
+    expect(g.proposals).toHaveLength(1);
+    expect(g.proposals[0]).toMatchObject({ taint: [] });
+  });
+
+  it.each(['user', 'superseded', 'agent_deleted', 'parent_cancelled'])(
+    'names the %s reason and nothing else',
+    async (reason) => {
+      const r = await run({ kind: 'cancelled', handle: 'bee', reason });
+      expect(r.messages.map((m) => m.text)).toEqual([
+        `@bee did not answer: its task was cancelled (${reason}).`,
+      ]);
+    },
+  );
+
+  it('ignores a cancel event with an unknown reason', async () => {
+    const r = await run({ kind: 'cancelled', reason: 'because I said so' });
+    expect(r.messages).toEqual([]);
+  });
+
+  it('returns nothing for a cancelled user task', async () => {
+    const r = await run({ kind: 'cancelled', source: null });
+    expect(r.messages).toEqual([]);
+  });
+
+  it('returns nothing for a cancelled delegated child: delegate_task reports that one', async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ kind: 'cancelled', source: { kind: 'delegation' }, guard: g.guard });
+    expect(r.messages).toEqual([]);
+    expect(g.proposals).toEqual([]);
+  });
+
+  it('returns nothing when the task already answered the message', async () => {
+    const r = await run({ kind: 'cancelled', answered: true });
+    expect(r.messages).toEqual([]);
+  });
+
+  it("ignores another tenant's cancel event", async () => {
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ kind: 'cancelled', cancelUser: `Z`, guard: g.guard });
+    expect(r.messages).toEqual([]);
+    expect(g.proposals).toEqual([]);
+  });
+
+  it('records a Guard hold as dropped and writes nothing', async () => {
+    const g = guardOf(Outcome.DENY);
+    const r = await run({ kind: 'cancelled', guard: g.guard });
+    expect(r.messages).toEqual([]);
+    expect(droppedReasons(r)).toEqual(['guard_denied']);
+  });
+
+  it('writes nothing into an archived sender thread', async () => {
+    const r = await run({ kind: 'cancelled', archived: [SENDER_THREAD] });
+    expect(r.messages).toEqual([]);
+  });
+});

@@ -11,6 +11,7 @@ import type { EventRow, RoutingDeps } from './routing.js';
 import type { SubscriberDeps } from './subscriber.js';
 import {
   createAgentReplyReturnSubscriber,
+  createTaskCancelledReturnSubscriber,
   createTaskFailedReturnSubscriber,
 } from './agent-reply-return.js';
 import { A, CORR, REPLY, ROOM, SENDER, TASK, USER } from './room-reply-harness.js';
@@ -34,7 +35,7 @@ export const SOURCE = {
 
 export interface Opts {
   /** Which event A's task ended with. */
-  kind?: 'reply' | 'failed';
+  kind?: 'reply' | 'failed' | 'cancelled';
   /** Fields over SOURCE; null: the task was not woken by an agent message (a user task). */
   source?: Record<string, unknown> | null;
   taint?: string[];
@@ -47,6 +48,10 @@ export interface Opts {
   drains?: number;
   /** A's registry handle; an Error makes the lookup fail. */
   handle?: string | Error;
+  /** The cancel reason of a 'cancelled' event (default 'user'). */
+  reason?: string;
+  /** Tenant of a 'cancelled' event, over USER: an event of another tenant. */
+  cancelUser?: string;
   /** The reply text (default 'the answer is 42'). */
   text?: string;
   /** Tasks by id, over the default (TASK started by SOURCE): a wake continuation chain. */
@@ -70,6 +75,16 @@ export interface Written {
 }
 
 function eventRow(opts: Opts) {
+  if (opts.kind === 'cancelled') {
+    const payload = {
+      ...{ taskId: TASK, threadId: DM_THREAD, agentId: A },
+      reason: opts.reason ?? 'user',
+    };
+    return {
+      type: 'task.cancelled',
+      row: { id: REPLY, user_id: opts.cancelUser ?? USER, payload },
+    };
+  }
   if (opts.kind === 'failed') {
     const payload = {
       taskId: TASK,
@@ -203,8 +218,12 @@ export async function run(opts: Opts = {}): Promise<RunResult> {
     agents: { getAgent, resolveHandle: vi.fn(), getDefaultAgent: vi.fn() },
     ...(opts.guard === undefined ? {} : { guard: opts.guard }),
   };
-  const create =
-    opts.kind === 'failed' ? createTaskFailedReturnSubscriber : createAgentReplyReturnSubscriber;
+  const makers = {
+    failed: createTaskFailedReturnSubscriber,
+    cancelled: createTaskCancelledReturnSubscriber,
+    reply: createAgentReplyReturnSubscriber,
+  };
+  const create = makers[opts.kind ?? 'reply'];
   const sub = create(deps);
   for (let i = 0; i < (opts.drains ?? 1); i += 1) await sub.drain();
   const sent = events.filter((e) => e.type === 'agent.message').map((e) => e.payload);

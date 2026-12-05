@@ -227,3 +227,38 @@ describe('agent reply return: a wake_when continuation (#1428 P2)', () => {
     expect(r.messages).toEqual([]);
   });
 });
+
+describe('agent reply return: a cancelled wake_when continuation (#1428 P5)', () => {
+  it('returns the cancel notice of a delegated child continuation to the lead, once', async () => {
+    const g = allow();
+    const opts = { kind: 'cancelled' as const, reason: 'user', handle: 'bee', drains: 2 };
+    const r = await run({ guard: g.guard, ...opts, ...continuation(delegated({ hop: 1 })) });
+    expect(r.messages.map((m) => [m.recipient, m.inReplyTo, m.threadId, m.hop])).toEqual([
+      [SENDER, MESSAGE, SENDER_THREAD, 2],
+    ]);
+    expect(r.messages[0]?.text).toBe(
+      'Later answer from @bee to the task you delegated (after a wait):\n\n' +
+        '@bee did not answer: its task was cancelled (user).',
+    );
+    expect(r.messages[0]?.key).toBe(deriveRequestId(wakeEvent(1), SENDER));
+    expect(g.proposals).toHaveLength(1);
+  });
+
+  it('returns the cancel notice of a direct ask continuation', async () => {
+    const r = await run({ guard: allow().guard, kind: 'cancelled', ...continuation(direct()) });
+    expect(r.messages).toHaveLength(1);
+    expect(r.messages[0]?.recipient).toBe(SENDER);
+  });
+
+  it('returns nothing for a cancelled continuation of a room-woken task', async () => {
+    const room = { ...direct(), payload: { ...SOURCE, roomId: SENDER_THREAD } };
+    const r = await run({ guard: allow().guard, kind: 'cancelled', ...continuation(room) });
+    expect(r.messages).toEqual([]);
+  });
+
+  it("returns nothing when the continuation's parent is another agent's task", async () => {
+    const other = { ...delegated(), owner: B };
+    const r = await run({ guard: allow().guard, kind: 'cancelled', ...continuation(other) });
+    expect(r.messages).toEqual([]);
+  });
+});

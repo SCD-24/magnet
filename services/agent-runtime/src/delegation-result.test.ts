@@ -69,8 +69,9 @@ describe('collectDelegationResult of a failed child: the reason', () => {
   it("reads the child's system task.failed once, scoped to the user", async () => {
     const { query, collect } = setup([]);
     await collect(input);
-    expect(query).toHaveBeenCalledTimes(1);
-    const [text, params] = query.mock.calls[0] ?? [];
+    // The child's task.cancelled is read first (#1428 P5), then its task.failed.
+    expect(query).toHaveBeenCalledTimes(2);
+    const [text, params] = query.mock.calls[1] ?? [];
     expect(text).toContain("type = 'task.failed' AND trust = 'system'");
     expect(text).toContain('task_id = $1 AND user_id = $2');
     expect(params).toEqual(['c1', 'u1']);
@@ -230,5 +231,43 @@ describe('collectDelegationResult of a completed child that ended without an ans
     const read = c.sql.find((q) => q.includes("type = 'agent.reply'")) ?? '';
     expect(read).toContain("payload->>'via' IS NULL");
     expect(read).toContain('task_id = $1');
+  });
+});
+
+describe('collectDelegationResult of a cancelled child (#1428 P5)', () => {
+  const CANCELLED = (reason: string): string =>
+    `@worker's task was cancelled (${reason}) before it answered.`;
+
+  it.each(['user', 'superseded', 'agent_deleted', 'parent_cancelled'])(
+    'says the child was cancelled (%s), not failed',
+    async (reason) => {
+      const { collect } = setup([{ reason, error: ERROR_TEXT }]);
+      expect(await collect(input)).toEqual({ content: CANCELLED(reason), isError: true });
+    },
+  );
+
+  it.each([ERROR_TEXT, '__proto__', 'constructor', null, 'timed_out'])(
+    'ignores the unknown reason %s: the failed text stands',
+    async (reason) => {
+      const { collect } = setup([{ reason, code: null }]);
+      expect(await collect(input)).toEqual({ content: PLAIN, isError: true });
+    },
+  );
+
+  it('keeps the failed text when the read fails', async () => {
+    expect(await setup(new Error(ERROR_TEXT)).collect(input)).toEqual({
+      content: PLAIN,
+      isError: true,
+    });
+  });
+
+  it("reads the child's system task.cancelled, scoped to the user, and writes nothing", async () => {
+    const { query, collect } = setup([{ reason: 'user' }]);
+    await collect(input);
+    expect(query).toHaveBeenCalledTimes(1);
+    const [text, params] = query.mock.calls[0] ?? [];
+    expect(text).toContain("type = 'task.cancelled' AND trust = 'system'");
+    expect(text).toContain('task_id = $1 AND user_id = $2');
+    expect(params).toEqual(['c1', 'u1']);
   });
 });

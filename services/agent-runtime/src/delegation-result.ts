@@ -13,6 +13,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
+import { cancelReasonOf, cancelledResult } from './delegation-cancel.js';
 import { progressFacts, progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
 import {
@@ -329,6 +330,8 @@ async function timedOutResult(
 /**
  * Build the collectDelegationResult activity. A failed or timed-out child returns a fixed error
  * text (never the child's error); a failed one may add a fixed phrase for its failure code. A
+ * child whose task was recorded as cancelled (task.cancelled: the user, the parent, a deleted agent)
+ * returns a distinct fixed "was cancelled (<reason>) before it answered" error, not "failed". A
  * completed child that ended with no reply, an empty one or exactly NO_REPLY returns the fixed
  * no_report error (#1428), with a progress sentence from tool.outcome rows and no row written. A
  * completed child's last agent.reply must name the child task
@@ -350,6 +353,8 @@ export function collectDelegationResult(
     const handle = await handleOf(deps, input);
     if (input.outcome === 'timed_out') return timedOutResult(deps, input, handle);
     if (input.outcome === 'completed') return completedResult(deps, input, handle);
+    const cancelled = await cancelReasonOf(deps.pool, input.userId, input.childTaskId);
+    if (cancelled !== undefined) return cancelledResult(handle, cancelled);
     const detail = await failureDetail(deps.pool, input.userId, input.childTaskId);
     return failure(handle, input.outcome, detail);
   };

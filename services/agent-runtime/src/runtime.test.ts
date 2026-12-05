@@ -58,6 +58,7 @@ vi.mock('./agent-message-subscriber.js', () => ({
 vi.mock('./agent-reply-return.js', () => ({
   createAgentReplyReturnSubscriber: vi.fn(() => fakes.subscriber),
   createTaskFailedReturnSubscriber: vi.fn(() => fakes.subscriber),
+  createTaskCancelledReturnSubscriber: vi.fn(() => fakes.subscriber),
 }));
 vi.mock('./control-subscriber.js', () => ({
   createControlSubscriber: vi.fn(() => fakes.subscriber),
