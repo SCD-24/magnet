@@ -77,7 +77,7 @@ Node production checks. These parts stay dev-grade:
   mount stay dev-grade. The Docker socket is root on the host. This is an accepted risk, explained
   in the comment above `spire-agent` in `docker-compose.yml`.
 
-Use the Helm chart for such deployments. Never set `MAGNET_BIND_ADDR` to a non-loopback address in
+Use the Helm chart for such deployments (part B). The docs record no install of the chart on a real cluster, so treat it as unverified; see [What is supported](../README.md#what-is-supported). Never set `MAGNET_BIND_ADDR` to a non-loopback address in
 `deploy/compose/production.env`. In production mode the one-shot `bind-guard` service refuses a
 non-loopback `MAGNET_BIND_ADDR` (also one from `.env`): it exits 1 and no service that publishes a port
 starts. Only empty, `127.x.x.x`, `::1` and `localhost` pass, and there is no opt-out.
