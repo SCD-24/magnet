@@ -3,7 +3,6 @@ import {
   DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   MAX_AGENT_MESSAGE_TEXT_BYTES,
-  agentMessageEventPayloadSchema,
   originField,
   taskFailedPayloadSchema,
 } from '@magnet/runtime-contracts';
@@ -18,6 +17,7 @@ import { writeReturnMessage } from './agent-message-write.js';
 import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { guardAgentWakeClosed, recordWakeHeld } from './agent-wake.js';
 import type { WakeVerdict } from './agent-wake.js';
+import { returnSourceOf } from './agent-reply-source.js';
 import { alertsOf } from './guard-error.js';
 import { replySchema } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -33,14 +33,12 @@ export const TASK_FAILED_RETURN_CURSOR_NAME = 'agent-reply-return-failed';
 const SELECT_REPLIES = selectEventsSql(EVENT_TYPES.agentReply, 'untrusted');
 const SELECT_FAILURES = selectEventsSql(EVENT_TYPES.taskFailed, 'system');
 
-// The agent.message that woke the task: wakeAgent creates it with source_event_id = that event.
-const SELECT_SOURCE = `SELECT t.definition_version, e.id AS event_id, e.payload
-  FROM runtime.task t JOIN event_log.event e ON e.id = t.source_event_id
-  WHERE t.id = $1 AND t.owner_agent_id = $2
-    AND e.type = '${EVENT_TYPES.agentMessage}' AND e.trust = 'untrusted'`;
-
 const SELECT_ANSWERED = `SELECT 1 FROM runtime.agent_message
   WHERE sender_task_id = $1 AND in_reply_to = $2 LIMIT 1`;
+
+/** The one fixed line that starts the return of a wake_when continuation's answer. */
+const LATER_ANSWER_LINE = (handle: string): string =>
+  `Later answer from @${handle} to the task you delegated (after a wait):`;
 
 /** A finished task whose answer may go back to the agent that messaged it. */
 interface Answer {
@@ -62,6 +60,8 @@ interface Return {
   source: AgentMessageEventPayload;
   sourceEventId: string;
   definitionVersion: string;
+  /** The answer comes from a wake_when continuation of the task that was messaged. */
+  continuation: boolean;
 }
 
 /** The answer an agent.reply event carries; undefined when it does not parse or is a room post. */
@@ -79,37 +79,6 @@ function failedAnswer(row: EventRow): Answer | undefined {
   // The fixed notice carries none of the task's content, so none of its taint (the task row's
   // inherited_taint stays with that task and is not copied onto the notice).
   return { taskId: parsed.data.taskId, agentId: parsed.data.agentId, taint: [] };
-}
-
-/**
- * Whether `source` is a direct, first message to the answering agent (not a room, not a reply,
- * not a delegation: a delegated task's result goes back through the coordinator workflow).
- */
-function isDirectAsk(source: AgentMessageEventPayload, row: EventRow, answer: Answer): boolean {
-  if (source.userId !== row.user_id || source.recipientAgentId !== answer.agentId) return false;
-  if (source.kind !== undefined && source.kind !== 'message') return false;
-  return source.roomId === undefined && source.inReplyTo === undefined;
-}
-
-/** The direct message that woke the answering task; undefined for any other task. */
-async function sourceOf(
-  deps: RoutingDeps,
-  row: EventRow,
-  answer: Answer,
-): Promise<Pick<Return, 'source' | 'sourceEventId' | 'definitionVersion'> | undefined> {
-  return withUserContext(deps.pool, row.user_id, async (c) => {
-    const res = await c.query<{
-      definition_version: number | null;
-      event_id: string;
-      payload: unknown;
-    }>(SELECT_SOURCE, [answer.taskId, answer.agentId]);
-    const found = res.rows[0];
-    if (found === undefined) return undefined;
-    const parsed = agentMessageEventPayloadSchema.safeParse(found.payload);
-    if (!parsed.success || !isDirectAsk(parsed.data, row, answer)) return undefined;
-    const version = found.definition_version === null ? '' : String(found.definition_version);
-    return { source: parsed.data, sourceEventId: found.event_id, definitionVersion: version };
-  });
 }
 
 /** Whether the task already sent a message answering `messageId` (explicitly, or this return). */
@@ -148,10 +117,19 @@ export function clipped(text: string): string {
   return new TextDecoder().decode(bytes.subarray(0, end));
 }
 
-/** The return text: the reply, or the fixed notice for a failed task (never its error). */
-async function textOf(deps: RoutingDeps, row: EventRow, answer: Answer): Promise<string> {
-  if (answer.text !== undefined) return clipped(answer.text);
-  return `@${await handleOf(deps, row, answer.agentId)} could not answer (the task failed).`;
+/**
+ * The return text: the reply, or the fixed notice for a failed task (never its error). A wake_when
+ * continuation's return starts with one fixed line, so the delegator knows it is a later answer.
+ */
+async function textOf(
+  deps: RoutingDeps,
+  row: EventRow,
+  answer: Answer,
+  continuation: boolean,
+): Promise<string> {
+  const handle = await handleOf(deps, row, answer.agentId);
+  const body = answer.text ?? `@${handle} could not answer (the task failed).`;
+  return continuation ? clipped(`${LATER_ANSWER_LINE(handle)}\n\n${body}`) : clipped(body);
 }
 
 /** The return this answer owes; undefined when it owes none or already went back. */
@@ -160,10 +138,11 @@ async function returnOf(
   row: EventRow,
   answer: Answer,
 ): Promise<Return | undefined> {
-  const found = await sourceOf(deps, row, answer);
+  const found = await returnSourceOf(deps, row, answer);
   if (found === undefined) return undefined;
   if (await answered(deps, row, answer.taskId, found.source.messageId)) return undefined;
-  return { row, answer, text: await textOf(deps, row, answer), ...found };
+  const text = await textOf(deps, row, answer, found.continuation);
+  return { row, answer, text, ...found };
 }
 
 /** The return's lineage: the sender's thread, the same conversation, one hop further. */
@@ -307,7 +286,8 @@ export async function returnApprovedAnswer(
   replyRow: EventRow,
 ): Promise<boolean> {
   const answer = replyAnswer(replyRow);
-  if (answer === undefined || (await sourceOf(deps, replyRow, answer)) === undefined) return false;
+  if (answer === undefined || (await returnSourceOf(deps, replyRow, answer)) === undefined)
+    return false;
   await returnAnswer(deps, replyRow, answer);
   return true;
 }

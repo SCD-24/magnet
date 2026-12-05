@@ -3,180 +3,26 @@ import {
   AGENT_REPLY_VIA_ROOM_POST,
   AGENT_REPLY_VIA_ROUTINE_DELIVERY,
 } from '@magnet/runtime-contracts';
-import { createLogger } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { describe, expect, it, vi } from 'vitest';
-import type { GuardClient } from './agent-message-guard.js';
+import { describe, expect, it } from 'vitest';
 import { deriveRequestId } from './agent-message-recipients.js';
-import {
-  createAgentReplyReturnSubscriber,
-  createTaskFailedReturnSubscriber,
-  returnApprovedAnswer,
-} from './agent-reply-return.js';
+import { returnApprovedAnswer } from './agent-reply-return.js';
 import {
   A,
-  APPROVAL,
-  B,
   CORR,
-  REPLY,
+  DM_THREAD,
+  ERROR,
+  MESSAGE,
   ROOM,
   SENDER,
+  SENDER_TASK,
+  SENDER_THREAD,
+  SOURCE,
+  SOURCE_EVENT,
   TASK,
-  USER,
-  droppedReasons,
-  guardOf,
-} from './room-reply-harness.js';
-
-const MESSAGE = '01ARZ3NDEKTSV4RRFFQ69G5FC0';
-const SOURCE_EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FC1';
-const SENDER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FC2';
-const DM_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FC3';
-const SENDER_TASK = '01ARZ3NDEKTSV4RRFFQ69G5FC4';
-const ERROR = 'connect ECONNREFUSED 10.0.0.7:5432 secret-token';
-const logger = createLogger('test', 'silent');
-
-/** The agent.message event payload that woke A's task: a direct message from SENDER. */
-const SOURCE = {
-  ...{ messageId: MESSAGE, userId: USER, senderAgentId: SENDER, recipientAgentId: A },
-  ...{ threadId: DM_THREAD, correlationId: CORR, idempotencyKey: 'k1', hop: 0 },
-  ...{ senderTaskId: SENDER_TASK, priority: 'normal', senderThreadId: SENDER_THREAD },
-};
-
-interface Opts {
-  /** Which event A's task ended with. */
-  kind?: 'reply' | 'failed';
-  /** Fields over SOURCE; null: the task was not woken by an agent message (a user task). */
-  source?: Record<string, unknown> | null;
-  taint?: string[];
-  origin?: unknown;
-  guard?: GuardClient;
-  /** The task already sent a message in reply to the source. */
-  answered?: boolean;
-  /** Thread ids whose state row is archived (/archive, /rewind). */
-  archived?: string[];
-  drains?: number;
-  /** A's registry handle; an Error makes the lookup fail. */
-  handle?: string | Error;
-  /** The reply text (default 'the answer is 42'). */
-  text?: string;
-  /** The event is a room post, or a routine run's delivered result. */
-  via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
-}
-
-interface Written {
-  id: string;
-  sender: string;
-  recipient: string;
-  threadId: string;
-  correlationId: string;
-  inReplyTo: string | null;
-  key: string;
-  hop: number;
-  senderTaskId: string;
-  text: string;
-  roomId: string | null;
-}
-
-function eventRow(opts: Opts) {
-  if (opts.kind === 'failed') {
-    const payload = {
-      taskId: TASK,
-      threadId: DM_THREAD,
-      agentId: A,
-      error: ERROR,
-      code: 'unknown',
-    };
-    return { type: 'task.failed', row: { id: REPLY, user_id: USER, payload } };
-  }
-  const base = {
-    taskId: TASK,
-    threadId: DM_THREAD,
-    agentId: A,
-    text: opts.text ?? 'the answer is 42',
-  };
-  const payload = {
-    ...base,
-    ...(opts.taint === undefined ? {} : { taint: opts.taint }),
-    ...(opts.origin === undefined ? {} : { origin: opts.origin }),
-    ...(opts.via === undefined ? {} : { via: opts.via }),
-  };
-  return { type: 'agent.reply', row: { id: REPLY, user_id: USER, payload } };
-}
-
-function sourceRows(opts: Opts, params: unknown[]) {
-  if (opts.source === null || params[0] !== TASK || params[1] !== A) return [];
-  const payload = Object.fromEntries(
-    Object.entries({ ...SOURCE, ...opts.source }).filter(([, v]) => v !== undefined),
-  );
-  return [{ definition_version: 7, event_id: SOURCE_EVENT, payload }];
-}
-
-function toWritten(p: unknown[]): Written {
-  const [id, , sender, recipient, threadId, correlationId, inReplyTo, key, hop, senderTaskId] = p;
-  return {
-    ...{ id, sender, recipient, threadId, correlationId, inReplyTo, key, hop, senderTaskId },
-    ...{ text: p[10], roomId: p[13] },
-  } as Written;
-}
-
-async function run(opts: Opts = {}) {
-  const messages: Written[] = [];
-  const events: { type: string; payload: Record<string, unknown> }[] = [];
-  const { type, row } = eventRow(opts);
-  const query = (sql: string, params: unknown[] = []): Promise<unknown> => {
-    const rows = (r: unknown[], rowCount = r.length) => Promise.resolve({ rows: r, rowCount });
-    if (sql.startsWith('SELECT id, user_id, payload')) {
-      return rows(sql.includes(`'${type}'`) ? [row] : []);
-    }
-    if (sql.includes('FROM runtime.thread_state')) {
-      const hit = (opts.archived ?? []).includes(params[0] as string);
-      return rows([{ archived_at: hit ? new Date() : null }]);
-    }
-    if (sql.includes('JOIN event_log.event')) return rows(sourceRows(opts, params));
-    if (sql.includes('in_reply_to = $2')) {
-      const hit = messages.some((m) => m.senderTaskId === params[0] && m.inReplyTo === params[1]);
-      return rows(opts.answered === true || hit ? [{}] : []);
-    }
-    if (sql.includes('idempotency_key = $3')) {
-      return rows(messages.filter((m) => m.sender === params[1] && m.key === params[2]));
-    }
-    if (sql.startsWith('INSERT INTO runtime.agent_message')) {
-      messages.push(toWritten(params));
-      return rows([{ id: params[0] }]);
-    }
-    if (sql.startsWith('SELECT 1 FROM event_log.event')) {
-      const dup = events.some((e) => e.type === params[0] && e.payload['messageId'] === params[1]);
-      return rows(dup ? [{}] : []);
-    }
-    if (sql.startsWith('INSERT INTO event_log.event')) {
-      const payload = JSON.parse(params[4] as string) as Record<string, unknown>;
-      const dup = sql.includes('ON CONFLICT') && events.some((e) => e.type === params[3]);
-      if (dup) return rows([], 0);
-      events.push({ type: params[3] as string, payload });
-      return rows([], 1);
-    }
-    return rows([]);
-  };
-  const client = { query, release: vi.fn() };
-  const pool = { query, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  const h = opts.handle;
-  const getAgent = vi.fn(() =>
-    h instanceof Error ? Promise.reject(h) : Promise.resolve({ id: A, handle: h }),
-  );
-  const deps = {
-    ...{ pool, logger, newId: ulid, temporal: { workflow: { start: vi.fn() } } },
-    listenClientFactory: () => Promise.reject(new Error('unused')),
-    agents: { getAgent, resolveHandle: vi.fn(), getDefaultAgent: vi.fn() },
-    ...(opts.guard === undefined ? {} : { guard: opts.guard }),
-  };
-  const create =
-    opts.kind === 'failed' ? createTaskFailedReturnSubscriber : createAgentReplyReturnSubscriber;
-  const sub = create(deps);
-  for (let i = 0; i < (opts.drains ?? 1); i += 1) await sub.drain();
-  const sent = events.filter((e) => e.type === 'agent.message').map((e) => e.payload);
-  return { messages, events, sent, deps, row };
-}
+  run,
+} from './agent-reply-return-harness.js';
+import type { Opts } from './agent-reply-return-harness.js';
+import { APPROVAL, B, REPLY, droppedReasons, guardOf } from './room-reply-harness.js';
 
 describe('agent reply return', () => {
   it('returns a direct message reply to its sender, in the sender thread, one hop further', async () => {

@@ -49,7 +49,8 @@ const REPLY_PAYLOAD = {
 
 /** The task source row for REPLY's task when A messaged SENDER directly (directAsk). */
 const ASK_SOURCE = {
-  ...{ definition_version: SENDER_VERSION, event_id: ASK_EVENT },
+  ...{ definition_version: SENDER_VERSION, event_id: ASK_EVENT, type: 'agent.message' },
+  parent_task_id: null,
   payload: {
     ...{ messageId: ASK, userId: USER, senderAgentId: A, recipientAgentId: SENDER },
     ...{ threadId: A_THREAD, correlationId: CORR, idempotencyKey: 'k1', hop: 0 },
