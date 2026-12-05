@@ -5,7 +5,8 @@ import { isUnauthorized } from '../api';
 import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
-import { firstRoomLabel, firstRoomPreset } from './roomPreset';
+import { MAX_ROOM_MEMBERS } from './roomMembersModel';
+import { firstRoomLabel, firstRoomPreset, type RoomPreset } from './roomPreset';
 import { RenameRoomDialog } from './RenameRoomDialog';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
@@ -74,6 +75,24 @@ function useRenaming() {
   return { renaming, onAskRename: setRenaming, closeRename: () => setRenaming(undefined) };
 }
 
+/**
+ * Whether the New room dialog is open, and the form a New agent detour left behind (a plain
+ * New room starts from the first-room preset instead).
+ */
+function useCreating() {
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<RoomPreset | undefined>(undefined);
+  const reopen = (resumed: RoomPreset): void => {
+    setDraft(resumed);
+    setCreating(true);
+  };
+  const open = (): void => {
+    setDraft(undefined);
+    setCreating(true);
+  };
+  return { open, slot: { creating, draft, reopen, close: () => setCreating(false) } };
+}
+
 /** Rooms list, the create and delete dialog state and the archive toggle. */
 export function useRoomsControl(
   props: RoomsProps,
@@ -82,14 +101,14 @@ export function useRoomsControl(
 ) {
   const { api, onUnauthorized } = props;
   const list = useRooms(api, onUnauthorized);
-  const [creating, setCreating] = useState(false);
+  const create = useCreating();
   const [deleting, setDeleting] = useState<Room | undefined>(undefined);
   const { archiveNotice, onToggleArchive } = useArchiveToggle(api, list.replace, onUnauthorized);
   const control: RoomsControl = {
     list,
     roomId,
     selectRoom,
-    onNewRoom: () => setCreating(true),
+    onNewRoom: create.open,
     onToggleArchive,
     archiveNotice,
     ...useRenaming(),
@@ -98,7 +117,7 @@ export function useRoomsControl(
     closeDelete: () => setDeleting(undefined),
   };
   const room = list.rooms.find((candidate) => candidate.id === roomId);
-  return { control, room, creating, close: () => setCreating(false) };
+  return { control, room, ...create.slot };
 }
 
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
@@ -174,15 +193,35 @@ export function RestoringRoom({ mobile, drawer }: { mobile: boolean; drawer: Rai
 interface CreateSlotProps extends RoomsProps {
   /** Opens the new-agent dialog; the create dialog's one-agent hint offers it. */
   onNewAgent?: () => void;
+  /** Opens it and hands the created agent back, so the dialog can reopen with that agent ticked. */
+  onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
   control: RoomsControl;
   creating: boolean;
+  /** The form to reopen with after New agent; absent for a plain New room. */
+  draft?: RoomPreset;
+  reopen?: (draft: RoomPreset) => void;
   close: () => void;
+}
+
+/**
+ * What the dialog's New agent does: with a way back, the created agent joins the form. The hint
+ * that offers it shows for a user with one agent, who has ticked nothing yet, so that agent is
+ * ticked too: the point of the detour is a room of two.
+ */
+function newAgentFrom(props: CreateSlotProps): ((draft: RoomPreset) => void) | undefined {
+  const { onNewAgent, onNewAgentThen, reopen, agents } = props;
+  if (!onNewAgentThen || !reopen) return onNewAgent;
+  const live = agents.filter((agent) => agent.status !== 'archived').map((agent) => agent.id);
+  return (draft) =>
+    onNewAgentThen((agent) => {
+      const ids = [...new Set([...draft.agentIds, ...live, agent.id])];
+      reopen({ ...draft, agentIds: ids.slice(0, MAX_ROOM_MEMBERS) });
+    });
 }
 
 /** The create-room dialog while open; a created room is listed and opened. */
 export function CreateRoomSlot(props: CreateSlotProps) {
-  const { control, creating, close, api, agents, defaultAgentId, onUnauthorized, onNewAgent } =
-    props;
+  const { control, creating, close, api, agents, defaultAgentId, onUnauthorized, draft } = props;
   if (!creating) return null;
   const onCreated = (created: Room): void => {
     control.list.add(created);
@@ -194,8 +233,10 @@ export function CreateRoomSlot(props: CreateSlotProps) {
       api={api}
       agents={agents}
       defaultAgentId={defaultAgentId}
-      preset={control.list.loaded ? firstRoomPreset(agents, control.list.rooms) : undefined}
-      onNewAgent={onNewAgent}
+      preset={
+        draft ?? (control.list.loaded ? firstRoomPreset(agents, control.list.rooms) : undefined)
+      }
+      onNewAgent={newAgentFrom(props)}
       onUnauthorized={onUnauthorized}
       onClose={close}
       onCreated={onCreated}

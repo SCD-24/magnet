@@ -10,6 +10,8 @@ const PRESET_TITLE = 'Team';
 export interface RoomPreset {
   title: string;
   agentIds: string[];
+  /** The user's own draft, handed back after New agent: its title is theirs, so focus does not select it. */
+  resumed?: boolean;
 }
 
 /**

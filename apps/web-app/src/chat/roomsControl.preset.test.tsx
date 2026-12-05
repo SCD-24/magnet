@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Room } from '@magnet/api-contract';
 import type { Agent, Api } from '../api';
 import { RoomDialogs, useRoomsControl } from './roomsControl';
@@ -21,10 +21,20 @@ interface HarnessProps {
   api: Api;
   agents: Agent[];
   onNewAgent?: () => void;
+  onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
 }
 
-function Harness({ api, agents, onNewAgent }: HarnessProps) {
-  const [props] = useState(() => ({ agents, api, onUnauthorized: noop, onNewAgent }));
+function Harness({ api, agents: first, onNewAgent, onNewAgentThen }: HarnessProps) {
+  // Like the session: an agent made by New agent joins the list.
+  const [agents, setAgents] = useState(first);
+  const then = onNewAgentThen && {
+    onNewAgentThen: (onCreated: (agent: Agent) => void) =>
+      onNewAgentThen((agent) => {
+        setAgents((list) => [...list, agent]);
+        onCreated(agent);
+      }),
+  };
+  const props = { agents, api, onUnauthorized: noop, onNewAgent, ...then };
   const rooms = useRoomsControl(props, undefined, noop);
   return (
     <>
@@ -93,5 +103,47 @@ describe('New room preset and one-agent hint', () => {
     );
     expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('checkbox', { name: '@atlas' })).not.toBeChecked();
+  });
+});
+
+describe('New agent from the New room dialog', () => {
+  const CREATED: Agent = { id: 'A9', handle: 'reviewer', status: 'active', version: 1 };
+
+  /** Renders with one agent and no room; the agent the New agent flow makes is handed over on demand. */
+  async function openOneAgent() {
+    let handOver: ((agent: Agent) => void) | undefined;
+    const onNewAgentThen = jest.fn((onCreated: (agent: Agent) => void) => {
+      handOver = onCreated;
+    });
+    const api = { listRooms: async () => ({ rooms: [], nextPageToken: '' }) } as unknown as Api;
+    const view = render(<Harness api={api} agents={[ATLAS]} onNewAgentThen={onNewAgentThen} />);
+    await screen.findByText('rooms loaded');
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    return { onNewAgentThen, view, created: () => handOver?.(CREATED) };
+  }
+
+  it('reopens New room with the typed title and the new agent ticked, without selecting the title', async () => {
+    const { onNewAgentThen, created } = await openOneAgent();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Launch crew' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
+    expect(onNewAgentThen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => created());
+    const title = (await screen.findByLabelText('Title')) as HTMLInputElement;
+    expect(title.value).toBe('Launch crew');
+    expect(screen.getByRole('checkbox', { name: '@atlas' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '@reviewer' })).toBeChecked();
+    fireEvent.focus(title);
+    expect(title.selectionStart).toBe(title.selectionEnd);
+  });
+
+  it('starts the next plain New room from the first-room preset (Team), not from the old draft', async () => {
+    const { created } = await openOneAgent();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Launch crew' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
+    act(() => created());
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Team');
   });
 });

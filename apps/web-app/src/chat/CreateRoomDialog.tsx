@@ -22,8 +22,11 @@ export interface CreateRoomDialogProps {
   defaultAgentId?: string;
   /** Title and members the form starts with; nothing is created until Create room. */
   preset?: RoomPreset;
-  /** Opens the new-agent dialog; the one-agent hint offers it only when this is given. */
-  onNewAgent?: () => void;
+  /**
+   * Opens the new-agent dialog; the one-agent hint offers it only when this is given. It gets the
+   * form as the user left it, so the caller can reopen the dialog with the new agent added.
+   */
+  onNewAgent?: (draft: RoomPreset) => void;
   onUnauthorized: () => void;
   onClose: () => void;
   /** Called with the new room once the Platform has created it. */
@@ -138,7 +141,12 @@ function TitleField({ form, preset }: { form: Form; preset: boolean }) {
 }
 
 /** Said once when exactly one agent can join: a room needs two to be more than a chat. */
-function OneAgentHint({ onNewAgent, onClose }: { onNewAgent?: () => void; onClose: () => void }) {
+function OneAgentHint(props: {
+  form: Form;
+  onNewAgent?: (draft: RoomPreset) => void;
+  onClose: () => void;
+}) {
+  const { form, onNewAgent, onClose } = props;
   return (
     <div className="create-room-one-agent">
       <p className="settings-help">Rooms work best with two or more agents.</p>
@@ -148,7 +156,7 @@ function OneAgentHint({ onNewAgent, onClose }: { onNewAgent?: () => void; onClos
           className="button"
           onClick={() => {
             onClose();
-            onNewAgent();
+            onNewAgent({ title: form.title, agentIds: form.selected, resumed: true });
           }}
         >
           New agent
@@ -167,7 +175,7 @@ function membersHelp(selected: number): string {
 function MembersField(props: {
   form: Form;
   agents: Agent[];
-  onNewAgent?: () => void;
+  onNewAgent?: (draft: RoomPreset) => void;
   onClose: () => void;
 }) {
   const { form, agents } = props;
@@ -181,7 +189,7 @@ function MembersField(props: {
         <MemberOption key={agent.id} agent={agent} form={form} />
       ))}
       {agents.filter((agent) => agent.status !== 'archived').length === 1 && (
-        <OneAgentHint onNewAgent={props.onNewAgent} onClose={props.onClose} />
+        <OneAgentHint form={form} onNewAgent={props.onNewAgent} onClose={props.onClose} />
       )}
     </fieldset>
   );
@@ -246,7 +254,7 @@ export function CreateRoomDialog(props: CreateRoomDialogProps) {
       onClose={props.onClose}
     >
       <form className="new-agent" onSubmit={form.onSubmit} aria-busy={form.submitting}>
-        <TitleField form={form} preset={props.preset !== undefined} />
+        <TitleField form={form} preset={props.preset !== undefined && !props.preset.resumed} />
         <MembersField form={form} {...props} />
         <LeadField form={form} />
         <p id={ERROR_ID} role="alert" className="field-error">
