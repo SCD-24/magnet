@@ -84,6 +84,14 @@ The image bakes in the key-set root public key, so each environment has its own 
    Komodo configuration live outside this repository; nothing here scripts them.
 4. Existing VMs move to the new version at safe points: on wake, or while idle once the restart
    checks pass. New VMs boot it at once.
+   Files under `agent-vm/` (`open-browser`, `desktop-session.sh`, `vm-daemon.service`) and the
+   `vm-daemon` binary are copied into the root filesystem at build time (`deploy/docker/agent-vm.Dockerfile`).
+   A change to them reaches a VM only when that VM runs a version built after the change. A VM
+   still on the old version keeps the old script, because its system disk is not rewritten until it
+   moves. To see which script a VM has, read it in the VM: for the unattended-run message of
+   `open-browser` (#537), `grep -c read_page /usr/local/bin/open-browser` prints `2` on an
+   image built at or after `72993703` and `0` before it. Check a fix on a VM that is on the new
+   version, not on one that has not moved yet.
 5. Clean up: an old version directory can be deleted once no VM row references it. List the
    versions still in use with `SELECT DISTINCT image_version FROM computer.vm;`.
 
