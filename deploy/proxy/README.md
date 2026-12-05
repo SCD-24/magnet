@@ -227,6 +227,8 @@ Reads `docker compose ps -a` with the installer's flags and judges every service
 `signup-guard` and the other init services) must have `exited` with code 0. A service with no container fails. It prints
 one line per container with `OK` or `FAIL`, never a log line or a value from `.env`. `--wait SECONDS` keeps checking
 until the stack is healthy (for the minutes after an install or update, while healthchecks are `starting`).
+`seed-agent` (profile `tools`) is the one exception: it is run by hand with `docker compose run --rm`, so no container is
+its normal state and it shows `OK` ("no container"); a container of it that exists must have exited 0 like any one-shot.
 A `FAIL` on `proxy` while `signup-guard` failed means the proxy was held back (see "After a restore").
 It checks Compose's view from the server, not the public names: use `deploy/acceptance.sh` for that. The list of
 one-shots is in the script; `scripts/status.test.mjs` fails when it drifts from the Compose files.

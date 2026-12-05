@@ -11,7 +11,9 @@
 # `apps`, `temporal-ui` and `tools` services count only when COMPOSE_PROFILES asks for them):
 #   long-running  must be `running`, and when it has a healthcheck, `healthy` (not `starting`, not `unhealthy`).
 #   one-shot      must have run and `exited` with code 0 (ONESHOTS below; the services with `restart: 'no'`).
-#   either        a service with no container at all fails: it was never started.
+#   either        a service with no container at all fails: it was never started. The one exception is an
+#                 on-demand one-shot (ONDEMAND below: seed-agent), which is run by hand with `--rm` and leaves
+#                 no container: it shows OK "no container" when COMPOSE_PROFILES=tools lists it.
 #
 # --wait SECONDS   keep checking, every MAGNET_STATUS_POLL_S seconds (default 3), until the stack is healthy or
 #                  SECONDS have passed (0 to 3600, default 0 = check once). Use it right after install or update,
@@ -40,6 +42,10 @@ ONESHOTS=(
   seed-agent minio-init computer-cold-tier-init spire-socket-init spire-agent-preflight spire-bootstrap
   migrate tls-init proxy-guard signup-guard
 )
+# One-shots that an operator starts by hand with `docker compose run --rm` (seed-agent, profile `tools`). The
+# container is removed when the run ends, so having no container is the normal state, not a failure. A container
+# that does exist (a run without --rm, or one still running) is judged like any other one-shot.
+ONDEMAND=(seed-agent)
 
 die() { echo "status: $*" >&2; exit 2; }
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
@@ -66,6 +72,12 @@ done
 
 [ -f "$ROOT/.env" ] || die "no .env in $ROOT: this is not an install made by deploy/install.sh"
 command -v docker >/dev/null 2>&1 || die "docker is not installed or not on PATH"
+
+is_ondemand() {
+  local s
+  for s in "${ONDEMAND[@]}"; do [ "$s" != "$1" ] || return 0; done
+  return 1
+}
 
 is_oneshot() {
   local s
@@ -138,7 +150,9 @@ check_once() {
       esac
       REPORT+="$(printf '%-5s %-24s %s' "$label" "$svc" "$line")"$'\n'
     done <<<"$ps_out"
-    if [ "$found" = 0 ]; then
+    if [ "$found" = 0 ] && is_ondemand "$svc"; then
+      REPORT+="$(printf '%-5s %-24s %s' OK "$svc" "no container (started on demand with docker compose run --rm)")"$'\n'
+    elif [ "$found" = 0 ]; then
       bad=1
       REPORT+="$(printf '%-5s %-24s %s' FAIL "$svc" "no container: never started or removed")"$'\n'
     fi

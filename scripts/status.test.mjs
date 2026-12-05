@@ -189,6 +189,31 @@ describe('deploy/status.sh', () => {
     assert.doesNotMatch(r.stdout, /temporal-ui|channel-gateway/);
   });
 
+  test('seed-agent (profile tools, run with --rm) with no container is OK; a container that exists is judged', () => {
+    const services = [...LONG, ...ONESHOT, 'seed-agent'];
+    const ok = run(makeInstall({ services }));
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /OK\s+seed-agent\s+no container \(started on demand/);
+    assert.match(ok.stdout, /status: healthy: all 9 services/);
+    const failed = run(makeInstall({ services, ps: [...healthyRows(), 'seed-agent|exited||1'] }));
+    assert.equal(failed.status, 1);
+    assert.match(failed.stdout, /FAIL\s+seed-agent\s+exited with code 1/);
+    const running = run(makeInstall({ services, ps: [...healthyRows(), 'seed-agent|running||0'] }));
+    assert.equal(running.status, 1);
+    assert.match(running.stdout, /FAIL\s+seed-agent\s+one-shot is running/);
+  });
+
+  test('only on-demand services are excused from having a container, and they are one-shots', () => {
+    const onDemand = SCRIPT.match(/ONDEMAND=\(([^)]*)\)/s)[1]
+      .split(/\s+/)
+      .filter(Boolean);
+    const oneShots = SCRIPT.match(/ONESHOTS=\(([^)]*)\)/s)[1]
+      .split(/\s+/)
+      .filter(Boolean);
+    assert.deepEqual(onDemand, ['seed-agent']);
+    for (const s of onDemand) assert.ok(oneShots.includes(s), `${s} is not in ONESHOTS`);
+  });
+
   test('an empty ps (nothing was started) fails every service', () => {
     const r = run(makeInstall({ ps: [] }));
     assert.equal(r.status, 1);

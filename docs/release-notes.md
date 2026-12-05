@@ -156,6 +156,7 @@ Details are in [docs/license.md](license.md).
 **Who:** Compose installs made with `deploy/install.sh`. Optional; nothing changes if you do not run it.
 
 - `deploy/status.sh [--wait SECONDS] [--light]` lists every service with `OK` or `FAIL` and exits 0 only when each long-running service is running (and healthy, where it has a healthcheck) and each one-shot (`migrate`, `vault-init`, `signup-guard`, ...) exited 0. Exit 1 is not healthy, 2 is "cannot tell" (no `.env`, Docker or Compose unreadable). It prints no logs or secrets. See `deploy/proxy/README.md`, "Stack health".
+- With `COMPOSE_PROFILES=tools`, `seed-agent` no longer shows `FAIL` ("no container"): it is started with `docker compose run --rm`, which leaves no container, so the script now shows it as `OK` unless a container of it exists and did not exit 0.
 - Tested with a fake `docker` (`node --test scripts/status.test.mjs`). **Not run:** a real Docker host; the exact `docker compose ps --format` output of your Compose version is assumed, not observed.
 
 ## Compose: `vault-init` revokes a per-service Vault token that `.env` no longer names (#819)
