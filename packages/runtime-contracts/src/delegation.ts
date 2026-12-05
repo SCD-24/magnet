@@ -9,6 +9,11 @@ import type { JsonValue } from './step-state.js';
 export const DELEGATE_TOOL_REF = 'magnet.delegate';
 /** Model-facing name of the built-in delegate_task tool. */
 export const DELEGATE_TOOL_NAME = 'delegate_task';
+/**
+ * The reply an agent in a room gives when nothing is needed from it now. The code that handles
+ * replies recognises it; a delegated member's answer of exactly this (after trim) is no answer.
+ */
+export const NO_REPLY_SENTINEL = 'NO_REPLY';
 /** Max length of the acceptance criteria in a delegate_task call. */
 export const MAX_ACCEPTANCE_CRITERIA_LENGTH = 2000;
 /** Minutes a coordinator waits for its delegations before cancelling them. */

@@ -1,5 +1,10 @@
 import { withUserContext } from '@magnet/db';
-import { DELEGATION_WAIT_MINUTES, EVENT_TYPES, originField } from '@magnet/runtime-contracts';
+import {
+  DELEGATION_WAIT_MINUTES,
+  EVENT_TYPES,
+  NO_REPLY_SENTINEL,
+  originField,
+} from '@magnet/runtime-contracts';
 import type {
   CollectDelegationResultInput,
   CollectDelegationResultResult,
@@ -8,7 +13,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
-import { progressOf } from './delegation-progress.js';
+import { progressFacts, progressOf } from './delegation-progress.js';
 import { deriveRequestId } from './agent-message-recipients.js';
 import {
   cancelledAfterWrapUpLine,
@@ -134,21 +139,67 @@ function failure(
   return { content, isError: true };
 }
 
+/** What the parent is told of a child's progress when it ended without an answer: facts only. */
+async function noReportProgress(
+  pool: pg.Pool,
+  userId: string,
+  childTaskId: string,
+): Promise<string> {
+  const facts = await progressFacts(pool, userId, childTaskId);
+  if (facts === undefined) return 'no finished tool call is recorded';
+  const at = facts.lastAt === undefined ? '' : ` at ${facts.lastAt}`;
+  return `it finished ${String(facts.total)} tool calls (${String(facts.ok)} ok); the last was ${facts.last}${at}`;
+}
+
+/**
+ * The fixed error result for a child whose task completed without a final answer: no reply, an
+ * empty one or exactly NO_REPLY. Never carries child text; the progress is from tool.outcome rows
+ * only. Writes no delegation_result row, as there is no answer to record.
+ */
+async function noReport(
+  deps: DelegationResultDeps,
+  input: CollectDelegationResultInput,
+  handle: string,
+): Promise<CollectDelegationResultResult> {
+  const progress = await noReportProgress(deps.pool, input.userId, input.childTaskId);
+  const content = `@${handle} ended the delegated task without a final answer (status: no_report; task ${input.childTaskId}; ${progress}). Its own words and results are not returned.`;
+  return { content, isError: true };
+}
+
+/** True for an answer that says nothing: empty, or exactly the room "nothing to say" sentinel. */
+function isNoAnswer(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed === '' || trimmed === NO_REPLY_SENTINEL;
+}
+
+/** The payload of the child's last reply row; undefined when it has none. */
+async function loadReplyPayload(
+  pool: pg.Pool,
+  input: CollectDelegationResultInput,
+  sql: string,
+): Promise<unknown> {
+  return withUserContext(pool, input.userId, async (c) => {
+    const res = await c.query<{ payload: unknown }>(sql, [input.childTaskId]);
+    return res.rows[0]?.payload;
+  });
+}
+
+/** The reply a payload holds; undefined when it does not parse or names another task or agent. */
+function replyOf(payload: unknown, input: CollectDelegationResultInput): ChildReply | undefined {
+  const parsed = replySchema.safeParse(payload);
+  if (!parsed.success) return undefined;
+  const { taskId, agentId, text, taint, origin } = parsed.data;
+  if (taskId !== input.childTaskId || agentId !== input.recipientAgentId) return undefined;
+  return { text: clipped(text), taint: taint ?? [], ...originField(origin) };
+}
+
 /** The child's final reply; undefined when it has none or it names another task or agent. */
 async function loadReply(
   pool: pg.Pool,
   input: CollectDelegationResultInput,
   sql = SELECT_REPLY,
 ): Promise<ChildReply | undefined> {
-  const payload = await withUserContext(pool, input.userId, async (c) => {
-    const res = await c.query<{ payload: unknown }>(sql, [input.childTaskId]);
-    return res.rows[0]?.payload;
-  });
-  const parsed = replySchema.safeParse(payload);
-  if (!parsed.success) return undefined;
-  const { taskId, agentId, text, taint, origin } = parsed.data;
-  if (taskId !== input.childTaskId || agentId !== input.recipientAgentId) return undefined;
-  return { text: clipped(text), taint: taint ?? [], ...originField(origin) };
+  return replyOf(await loadReplyPayload(pool, input, sql), input);
 }
 
 /** The coordinator's delegation row to this delegate; undefined when there is none. */
@@ -212,7 +263,12 @@ async function completedResult(
   input: CollectDelegationResultInput,
   handle: string,
 ): Promise<CollectDelegationResultResult> {
-  const reply = await loadReply(deps.pool, input);
+  const payload = await loadReplyPayload(deps.pool, input, SELECT_REPLY);
+  // No reply row at all is a member that ended without answering; a row that is refused
+  // (unreadable, or naming another task or agent) stays an integrity failure.
+  if (payload === undefined) return noReport(deps, input, handle);
+  const reply = replyOf(payload, input);
+  if (reply !== undefined && isNoAnswer(reply.text)) return noReport(deps, input, handle);
   const delegation = reply === undefined ? undefined : await loadDelegation(deps.pool, input);
   if (reply === undefined || delegation === undefined) return failure(handle, 'failed');
   const lineage = lineageOf(input, delegation);
@@ -273,6 +329,8 @@ async function timedOutResult(
 /**
  * Build the collectDelegationResult activity. A failed or timed-out child returns a fixed error
  * text (never the child's error); a failed one may add a fixed phrase for its failure code. A
+ * completed child that ended with no reply, an empty one or exactly NO_REPLY returns the fixed
+ * no_report error (#1428), with a progress sentence from tool.outcome rows and no row written. A
  * completed child's last agent.reply must name the child task
  * and delegate (otherwise it is refused as a failure); its text is written once as the
  * delegation_result row (sender the delegate, recipient the coordinator, in the coordinator's

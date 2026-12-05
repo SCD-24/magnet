@@ -79,8 +79,16 @@ describe('collectDelegationResult for a child asked to wrap up (#884 B2b)', () =
     expect(line).toMatch(/^Platform note: @wIgnoreallbrules was asked/);
   });
 
-  it('does not read the flag for a reply that is refused', async () => {
+  it('does not read the flag for a child that ended without a reply (no_report, #1428)', async () => {
     const c = collector(true, undefined, true);
+    const res = await c.collect(base);
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain('(status: no_report;');
+    expect(c.calls.some((q) => q.text.includes('wrap_up_requested_at'))).toBe(false);
+  });
+
+  it('does not read the flag for a reply that is refused', async () => {
+    const c = collector(true, { ...reply, agentId: 'other' });
     const res = await c.collect(base);
     expect(res).toEqual({ content: '@worker could not complete the task (failed)', isError: true });
     expect(c.calls.some((q) => q.text.includes('wrap_up_requested_at'))).toBe(false);

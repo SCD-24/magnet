@@ -90,4 +90,31 @@ describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () =>
     },
     TIMEOUT_MS,
   );
+
+  const completed = (childTaskId: string) =>
+    collect({
+      ...{ userId, taskId: ulid(), senderAgentId: leadId, messageId: ulid(), childTaskId },
+      ...{ recipientAgentId: workerId, outcome: 'completed' },
+    });
+
+  it(
+    'a completed child with no reply is no_report with its own progress and the time of its last tool call (#1428)',
+    async () => {
+      const child = ulid();
+      await outcome(userId, child, 'ok', 'read');
+      await outcome(userId, child, 'ok', 'edit');
+      await outcome(otherUserId, child, 'ok', 'delete');
+      const res = await completed(child);
+      expect(res.isError).toBe(true);
+      expect(res.content).toMatch(
+        new RegExp(
+          `^@worker ended the delegated task without a final answer \\(status: no_report; task ${child}; ` +
+            'it finished 2 tool calls \\(2 ok\\); the last was files edit \\(ok\\) at ' +
+            '\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z\\)\\. Its own words and results are not returned\\.$',
+        ),
+      );
+      expect((await completed(ulid())).content).toContain('no finished tool call is recorded');
+    },
+    TIMEOUT_MS,
+  );
 });

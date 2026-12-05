@@ -76,3 +76,159 @@ describe('collectDelegationResult of a failed child: the reason', () => {
     expect(params).toEqual(['c1', 'u1']);
   });
 });
+
+describe('collectDelegationResult of a completed child that ended without an answer (#1428)', () => {
+  const completed: CollectDelegationResultInput = { ...input, outcome: 'completed' };
+  // A real answer is written as a delegation_result row, whose payload needs real ids.
+  const ids = ['FAV', 'FAW', 'FAX', 'FAY', 'FB1', 'FB2', 'FB3'].map(
+    (c) => `01ARZ3NDEKTSV4RRFFQ69G5${c}`,
+  );
+  const answered: CollectDelegationResultInput = {
+    ...{ userId: ids[0] ?? '', taskId: ids[1] ?? '', senderAgentId: ids[2] ?? '' },
+    ...{ messageId: ids[4] ?? '', threadId: ids[5] ?? '', childTaskId: ids[6] ?? '' },
+    outcome: 'completed',
+    ...{ recipientAgentId: ids[3] ?? '', recipientHandle: '@worker' },
+  };
+  const CHILD_TASK = 'c1';
+  const reply = (text: string) => ({ taskId: CHILD_TASK, threadId: 'm1', agentId: 'a2', text });
+  const NO_TOOLS = '(status: no_report; task c1; no finished tool call is recorded)';
+  const SUFFIX = 'Its own words and results are not returned.';
+
+  /** A fake pool: `replyRow` answers the reply read, `progress` the tool.outcome read. */
+  function collector(replyRow: unknown, progress: unknown[] | Error = [], newId = 'n1') {
+    const sql: string[] = [];
+    const query = vi.fn<Query>((text) => {
+      sql.push(text);
+      if (text.includes("type = 'agent.reply'")) {
+        return Promise.resolve({ rows: replyRow === undefined ? [] : [{ payload: replyRow }] });
+      }
+      if (text.includes("type = 'tool.outcome'")) {
+        return progress instanceof Error
+          ? Promise.reject(progress)
+          : Promise.resolve({ rows: progress });
+      }
+      if (text.includes('FROM runtime.agent_message m')) {
+        return Promise.resolve({
+          rows: [
+            {
+              correlation_id: '01ARZ3NDEKTSV4RRFFQ69G5FB4',
+              hop: 1,
+              sender_thread_id: '01ARZ3NDEKTSV4RRFFQ69G5FB3',
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const collect = collectDelegationResult({
+      pool: { client: { query } } as never,
+      agents: { getAgent: vi.fn() },
+      newId: () => newId,
+    });
+    return { collect, sql };
+  }
+
+  const writes = (sql: string[]) => sql.filter((q) => /INSERT|UPDATE/.test(q));
+
+  it('no reply: says no_report as an error with the task id, and writes nothing', async () => {
+    const c = collector(undefined);
+    expect(await c.collect(completed)).toEqual({
+      content: `@worker ended the delegated task without a final answer ${NO_TOOLS}. ${SUFFIX}`,
+      isError: true,
+    });
+    expect(writes(c.sql)).toEqual([]);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['blank', ' \n\t '],
+    ['NO_REPLY', 'NO_REPLY'],
+    ['padded NO_REPLY', '  NO_REPLY \n'],
+  ])('a %s reply is no_report, not an answer, and writes nothing', async (_why, text) => {
+    const c = collector(reply(text));
+    const res = await c.collect(completed);
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain('(status: no_report; task c1;');
+    expect(res.content).not.toContain('could not complete');
+    expect(res.taint).toBeUndefined();
+    expect(writes(c.sql)).toEqual([]);
+  });
+
+  it.each(['NO_REPLY because the build is still running', 'no_reply', 'NO_REPLY NO_REPLY'])(
+    'a longer or different text (%s) is a real answer, framed and written',
+    async (text) => {
+      const c = collector({ ...reply(text), agentId: ids[3], taskId: ids[6] }, [], ids[4]);
+      const res = await c.collect(answered);
+      expect(res.isError).toBe(false);
+      expect(res.content).toContain(text);
+      expect(res.content).not.toContain('no_report');
+      expect(writes(c.sql).length).toBeGreaterThan(0);
+    },
+  );
+
+  it('includes the progress and the time of the last tool call, and no child text', async () => {
+    const row = {
+      ...{ tool_ref: 'files', action: 'write', status: 'ok', total: '4', ok: '3' },
+      occurred_at: new Date('2026-12-05T12:34:56.000Z'),
+    };
+    const res = await collector(reply('NO_REPLY'), [row]).collect(completed);
+    expect(res.content).toBe(
+      '@worker ended the delegated task without a final answer (status: no_report; task c1; ' +
+        'it finished 4 tool calls (3 ok); the last was files write (ok) at 2026-12-05T12:34:56.000Z). ' +
+        SUFFIX,
+    );
+    expect(res.content).not.toContain('<untrusted_agent_message');
+  });
+
+  it('keeps the progress sentence to plain name characters', async () => {
+    const row = { tool_ref: 'f<b>i\nles', action: 'w rite', status: 'ok', total: 1, ok: 1 };
+    const res = await collector(reply(''), [row]).collect(completed);
+    expect(res.content).toContain('the last was fbiles write (ok))');
+    expect(res.content.split('\n')).toHaveLength(1);
+  });
+
+  it.each([
+    ['the progress read fails', new Error(ERROR_TEXT)],
+    ['a count is not a number', [{ tool_ref: 'a', action: 'b', status: 'ok', total: 'x', ok: 1 }]],
+  ])('still says no_report when %s', async (_why, progress) => {
+    const res = await collector(undefined, progress as unknown[] | Error).collect(completed);
+    expect(res.content).toContain(NO_TOOLS);
+    expect(res.content).not.toContain(ERROR_TEXT);
+  });
+
+  it('a missing time is left out', async () => {
+    const row = { tool_ref: 'a', action: 'b', status: 'ok', total: 1, ok: 1, occurred_at: 'junk' };
+    const res = await collector(undefined, [row]).collect(completed);
+    expect(res.content).toContain('the last was a b (ok)).');
+  });
+
+  it('a reply naming another task is still the integrity failure, not no_report', async () => {
+    const other = { ...reply('x'), taskId: 'other' };
+    expect(await collector(other).collect(completed)).toEqual({
+      content: PLAIN,
+      isError: true,
+    });
+  });
+
+  it('a real answer without a delegation row is still the integrity failure', async () => {
+    const query = vi.fn<Query>((text) =>
+      Promise.resolve({
+        rows: text.includes("type = 'agent.reply'") ? [{ payload: reply('done') }] : [],
+      }),
+    );
+    const collect = collectDelegationResult({
+      pool: { client: { query } } as never,
+      agents: { getAgent: vi.fn() },
+      newId: () => 'n1',
+    });
+    expect(await collect(completed)).toEqual({ content: PLAIN, isError: true });
+  });
+
+  it('reads only the last reply that is not a room post, scoped to the child task', async () => {
+    const c = collector(undefined);
+    await c.collect(completed);
+    const read = c.sql.find((q) => q.includes("type = 'agent.reply'")) ?? '';
+    expect(read).toContain("payload->>'via' IS NULL");
+    expect(read).toContain('task_id = $1');
+  });
+});

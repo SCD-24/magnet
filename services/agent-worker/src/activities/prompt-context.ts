@@ -2,6 +2,7 @@ import {
   DELEGATION_WAIT_MINUTES,
   escapeMarkup,
   neutralisePlatformMark,
+  NO_REPLY_SENTINEL,
 } from '@magnet/runtime-contracts';
 import type { AgentTool, AttachmentRef, RunContext } from '@magnet/runtime-contracts';
 import { askUserBlock } from './ask-user-block.js';
@@ -128,11 +129,9 @@ function delegationBlock(context: RunContext): string {
   ].join('\n');
 }
 
-/**
- * The reply an agent in a room gives when nothing is needed from it now. Exported so the code
- * that handles replies can recognise it.
- */
-export const NO_REPLY_SENTINEL = 'NO_REPLY';
+// The reply an agent in a room gives when nothing is needed from it now; defined in the contracts
+// so agent-runtime recognises the same string, and re-exported for the code that handles replies.
+export { NO_REPLY_SENTINEL };
 
 /** The one line naming members the waking message also named; empty when there are none. */
 function alsoNamedLine(alsoNamed: readonly string[] | undefined): string {

@@ -384,7 +384,6 @@ describe('collectDelegationResult', () => {
   it.each([
     ['another task', { taskId: OTHER, threadId: MESSAGE, agentId: WORKER, text: 'x' }],
     ['another agent', { taskId: CHILD, threadId: MESSAGE, agentId: OTHER, text: 'x' }],
-    ['no reply', undefined],
   ])('a reply naming %s is refused as a failure and writes nothing', async (_why, reply) => {
     const c = collector(reply);
     const res = await c.collect(base);
