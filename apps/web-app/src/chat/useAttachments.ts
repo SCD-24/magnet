@@ -18,7 +18,7 @@ import {
   screenFiles,
   uploadFailureText,
 } from './attachmentLimits';
-import { type FilesBlock } from './filesBlock';
+import { FILES_NOT_READY_TEXT, type FilesBlock } from './filesBlock';
 import { useSharedImageAccess } from './sharedImageContext';
 import { needsShrinking, shrinkImage } from './shrinkImage';
 
@@ -26,7 +26,6 @@ import { needsShrinking, shrinkImage } from './shrinkImage';
 const MAX_CONCURRENT = 3;
 const OCTET_STREAM = 'application/octet-stream';
 const MAX_REF_TEXT = 255;
-const NOT_READY = 'This conversation is not ready for files yet. Try again in a moment.';
 
 type UploadClient = Pick<SharedFilesApi, 'uploadChatAttachment' | 'deleteSharedFile'>;
 
@@ -276,7 +275,7 @@ const NO_ACTIONS: Pick<Tray, 'add' | 'addPaste' | 'remove' | 'clear'> = {
 function actionsOf(ctx: Ctx | undefined, threadId: string | undefined, items: TrayItem[]) {
   if (!ctx) return NO_ACTIONS;
   const add = (files: readonly File[], paste?: PasteStats): void => {
-    if (threadId === undefined) ctx.setNotices([NOT_READY]);
+    if (threadId === undefined) ctx.setNotices([FILES_NOT_READY_TEXT]);
     else addFiles(ctx, files, threadId, paste);
   };
   return {
@@ -329,6 +328,18 @@ function refusedDrops(disabled: boolean, drop: DropZone): DropZone['handlers'] |
   return disabled ? drop.handlers : undefined;
 }
 
+/** Paste of files into the box: keeps rich text, refuses while a command leaves the chat. */
+function pasteHandler(tray: Tray, block: FilesBlock) {
+  return (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    const files = Array.from(event.clipboardData.files);
+    if (files.length === 0) return;
+    // Rich copies carry text and an image of it: keep the text, the image can be removed.
+    if (!event.clipboardData.types.includes('text/plain')) event.preventDefault();
+    if (block.command !== undefined) return block.refuse();
+    tray.add(namePasted(files, Date.now()));
+  };
+}
+
 /**
  * Wires a composer's tray to the shared-files client and to paste and drop.
  * @param target - the thread and the unauthorized handler; omit for a composer without files.
@@ -342,18 +353,20 @@ export function useComposerTray(
 ): ComposerTray {
   const access = useSharedImageAccess();
   const tray = useAttachments(access?.api, target);
-  const refusal = { active: block.command !== undefined || disabled, refuse: block.refuse };
-  const drop = useDropZone(tray.add, refusal);
   const enabled = access !== undefined && target !== undefined && !disabled;
+  // A chat with no thread yet cannot take a file: the drag says so, as a disabled one does.
+  const notReady = enabled && !tray.ready;
+  const active = block.command !== undefined || disabled || notReady;
+  const drop = useDropZone(tray.add, { active, refuse: block.refuse });
   if (!enabled)
     return { enabled, tray, block, dragging: false, dropHandlers: refusedDrops(disabled, drop) };
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
-    const files = Array.from(event.clipboardData.files);
-    if (files.length === 0) return;
-    // Rich copies carry text and an image of it: keep the text, the image can be removed.
-    if (!event.clipboardData.types.includes('text/plain')) event.preventDefault();
-    if (block.command !== undefined) return block.refuse();
-    tray.add(namePasted(files, Date.now()));
+  const onPaste = pasteHandler(tray, block);
+  return {
+    enabled,
+    tray,
+    block,
+    dragging: drop.dragging && !notReady,
+    dropHandlers: drop.handlers,
+    onPaste,
   };
-  return { enabled, tray, block, dragging: drop.dragging, dropHandlers: drop.handlers, onPaste };
 }

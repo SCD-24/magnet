@@ -202,7 +202,8 @@ function useBox(props: ComposerProps) {
   const { draft, focusOnMount, mentionHandles, attachments, disabled, commands } = props;
   const { disabledReason } = props;
   const [value, setValue] = useState('');
-  const block = useFilesBlock(commands?.leaving, disabled === true, disabledReason);
+  const noThread = attachments !== undefined && attachments.threadId === undefined;
+  const block = useFilesBlock(commands?.leaving, disabled === true, disabledReason, noThread);
   const files = useComposerTray(attachments, disabled === true, block);
   const input = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);

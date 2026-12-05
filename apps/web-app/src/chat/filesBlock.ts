@@ -25,6 +25,16 @@ export function filesDisabledText(reason?: string): string {
     : `Can't add files here. ${reason}`;
 }
 
+/** Said for a drop on a chat whose thread is not known yet. */
+export const FILES_NOT_READY_TEXT =
+  'This conversation is not ready for files yet. Try again in a moment.';
+
+/** The sentence of the refusal that applies: a running command, a disabled composer, or no thread. */
+function refusalText(command: string | undefined, disabled: boolean, reason?: string): string {
+  if (command !== undefined) return filesBlockedText(command);
+  return disabled ? filesDisabledText(reason) : FILES_NOT_READY_TEXT;
+}
+
 /** A refusal on screen; a new id is announced again. */
 export interface FilesBlockNote {
   id: number;
@@ -49,23 +59,23 @@ export interface FilesBlock {
  * @param command - the running leaving command, if any.
  * @param disabled - the composer is disabled: files are refused with its reason, `command` stays unset.
  * @param disabledReason - the composer's own disabled reason.
+ * @param notReady - the chat has no thread yet: files are refused until it has one.
  * @returns the block.
  */
 export function useFilesBlock(
   command: string | undefined,
   disabled = false,
   disabledReason?: string,
+  notReady = false,
 ): FilesBlock {
   const [note, setNote] = useState<FilesBlockNote>();
   const shownAt = useRef(0);
   const lastId = useRef(0);
   const refuse = (): void => {
-    if (command === undefined && !disabled) return;
+    if (command === undefined && !disabled && !notReady) return;
     lastId.current += 1;
     shownAt.current = Date.now();
-    const text =
-      command === undefined ? filesDisabledText(disabledReason) : filesBlockedText(command);
-    setNote({ id: lastId.current, text });
+    setNote({ id: lastId.current, text: refusalText(command, disabled, disabledReason) });
   };
   useEffect(() => {
     if (command !== undefined || note === undefined) return undefined;
