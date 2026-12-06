@@ -5,7 +5,7 @@ import type {
   TaskStatusResponse,
 } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
-import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
+import { isGateCode, isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import { OVER_LIMIT_TEXT } from './chat/messageLimit';
 import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
@@ -67,6 +67,7 @@ export type ApiCode =
   | 'account_pending'
   | 'account_rejected'
   | 'account_suspended'
+  | 'account_erasure_pending'
   | 'unknown';
 
 /** Error raised for any non-2xx response. */
@@ -206,9 +207,7 @@ function codeFor(status: number, serverCode: unknown): ApiCode {
   if (stepUp && serverCode === 'step_up_required') return 'step_up_required';
   if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
   if (status === HTTP_FORBIDDEN && serverCode === 'user_not_provisioned') return 'not_provisioned';
-  if (status === HTTP_FORBIDDEN && serverCode === 'account_pending') return 'account_pending';
-  if (status === HTTP_FORBIDDEN && serverCode === 'account_rejected') return 'account_rejected';
-  if (status === HTTP_FORBIDDEN && serverCode === 'account_suspended') return 'account_suspended';
+  if (status === HTTP_FORBIDDEN && isGateCode(serverCode)) return serverCode;
   if (status === HTTP_CONFLICT) return 'conflict';
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
@@ -374,6 +373,7 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   account_pending: 'Your account is awaiting approval.',
   account_rejected: 'Your account does not have access.',
   account_suspended: 'Your account is suspended.',
+  account_erasure_pending: 'Your account is scheduled for deletion.',
   unknown: 'Could not send your message.',
 };
 

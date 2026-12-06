@@ -34,6 +34,8 @@ export interface StepUpState {
   bundleId?: string;
   /** Agent whose Allow root save started the redirect; its root switch says verified. */
   rootAgentId?: string;
+  /** Set when the redirect started at "Cancel deletion", so the screen says it is verified on return (the user clicks again). */
+  cancelErasure?: boolean;
 }
 
 /** Settings for the OIDC client. */

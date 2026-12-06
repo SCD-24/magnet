@@ -64,6 +64,7 @@ import { connectionsApi } from './connections/connectionsApi';
 import { preferencesApi } from './theme/preferencesApi';
 import { reviewApi } from './review/reviewApi';
 import { developmentApi } from './development/developmentApi';
+import { accountErasureApi } from './accountErasureApi';
 import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
@@ -96,6 +97,19 @@ async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
   return result;
 }
 
+/** The Computer tab's clients and its stream address. */
+function computerAccess(env: Env, auth: RenewableAuth) {
+  const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
+  const { getToken } = auth;
+  return {
+    api: computerApi({ apiUrl, ingestionUrl, getToken }),
+    shared: sharedComputerApi({ apiUrl, ingestionUrl, getToken }),
+    streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
+    getToken,
+    renew: () => auth.renew(),
+  };
+}
+
 /** Builds the HTTP clients the app talks to, plus the Computer tab's stream address. */
 function services(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
@@ -113,13 +127,8 @@ function services(env: Env, auth: RenewableAuth) {
     review: reviewApi({ apiUrl, ingestionUrl, getToken }),
     preferences: preferencesApi({ apiUrl, ingestionUrl, getToken }),
     development: developmentApi({ apiUrl, ingestionUrl, getToken }),
-    computer: {
-      api: computerApi({ apiUrl, ingestionUrl, getToken }),
-      shared: sharedComputerApi({ apiUrl, ingestionUrl, getToken }),
-      streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
-      getToken,
-      renew: () => auth.renew(),
-    },
+    computer: computerAccess(env, auth),
+    accountErasure: accountErasureApi({ apiUrl, ingestionUrl, getToken }),
   };
 }
 

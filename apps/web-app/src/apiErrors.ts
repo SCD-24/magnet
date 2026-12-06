@@ -1,6 +1,23 @@
 import type { Skew } from './version/skew';
 import { getSkew } from './version/skewState';
 
+/** The 403 codes that mean the account may not use the app (see gatePhases.ts). */
+const GATE_CODES = [
+  'account_pending',
+  'account_rejected',
+  'account_suspended',
+  'account_erasure_pending',
+] as const;
+
+/**
+ * Whether a 403 body code is an account gate code.
+ * @param code - the `code` of the error body.
+ * @returns true for the codes in GATE_CODES; narrows to them.
+ */
+export function isGateCode(code: unknown): code is (typeof GATE_CODES)[number] {
+  return GATE_CODES.some((known) => known === code);
+}
+
 const HTTP_NOT_FOUND = 404;
 const HTTP_NOT_IMPLEMENTED = 501;
 

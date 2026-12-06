@@ -10,12 +10,13 @@ import {
 import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type Api } from './api';
 import type { License } from './apiTypes';
 import type { AuthClient } from './auth';
+import { gatePhaseOf, type GatePhase } from './gatePhases';
 import { parseLicense } from './license/licenseModel';
 import { savedOver } from './savedAgent';
 import { applyServerBuild, resetSkew } from './version/skewState';
 
 /** Lifecycle of the signed-in session. */
-export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | AccountPhase;
+export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | AccountPhase | GatePhase;
 /** The account states that stop the app at the status screen. */
 export type AccountPhase = 'pending' | 'rejected' | 'suspended';
 
@@ -114,15 +115,8 @@ export async function loadSession(api: Api): Promise<Session> {
 
 function failed(error: unknown): Session {
   if (isUnauthorized(error)) return SIGNED_OUT;
-  if (error instanceof ApiError && error.code === 'account_pending') {
-    return { ...LOADING, phase: 'pending' };
-  }
-  if (error instanceof ApiError && error.code === 'account_rejected') {
-    return { ...LOADING, phase: 'rejected' };
-  }
-  if (error instanceof ApiError && error.code === 'account_suspended') {
-    return { ...LOADING, phase: 'suspended' };
-  }
+  const gate = gatePhaseOf(error);
+  if (gate !== undefined) return { ...LOADING, phase: gate };
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
   const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;
   return { ...LOADING, phase: 'error', error: message };
@@ -249,7 +243,7 @@ function useRetry(
   const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
   return useCallback(() => {
-    if (phaseRef.current !== 'error') return;
+    if (phaseRef.current !== 'error' && phaseRef.current !== 'erasure_pending') return;
     phaseRef.current = 'loading';
     const id = ++latest.current;
     setSession(LOADING);

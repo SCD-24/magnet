@@ -129,7 +129,7 @@ read fails the proposal (`Unavailable`), never `approved`. The agent worker maps
 
 - Revoking sessions and tokens, archiving agents (slice 2).
 - The email notice (slice 2).
-- The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet (design: [account-erasure-keycloak.md](account-erasure-keycloak.md)); the web app does not know `account_erasure_pending` yet (it shows its generic error).
+- The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet (design: [account-erasure-keycloak.md](account-erasure-keycloak.md)).
 - The erasure job and its stages (slice 3 and later). Design of the worker (gate, short-lived Vault
   token, delete-count alert): [account-erasure-worker.md](account-erasure-worker.md).
 - UI.
@@ -205,3 +205,18 @@ are listed here so they are not lost.
 - **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell
   found none), the `channel_*` columns beyond the migration, and the Vault init script beyond the policy
   wiring.
+
+## Web app (slice 2, part 5)
+
+A 403 with code `account_erasure_pending` is its own `ApiCode` and session phase (`erasure_pending`),
+not `unknown`. The app then shows `ErasurePendingScreen` instead of the app: the notice, the end of
+the grace period (from `GET /v1/account/erasure`; left out when that read fails) and two buttons.
+
+- **Cancel deletion** calls `DELETE /v1/account/erasure`. When the sign-in is not fresh the API answers
+  `step_up_required`; the app then starts the step-up redirect with `cancelErasure: true` in the
+  carried state. On return the screen says to select Cancel deletion again (no request is sent
+  without a click). A 404 (nothing pending any more) and a success both reload the session.
+- **Sign out.**
+- The screen uses only those two routes, which platform-api allows in `erasure_pending`; it opens no
+  stream and loads no agents. Without the erasure client the screen has no cancel button.
+- Nothing about the request is stored in the browser beyond the step-up state (`cancelErasure`).

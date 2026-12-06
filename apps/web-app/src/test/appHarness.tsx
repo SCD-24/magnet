@@ -102,6 +102,7 @@ interface RenderAppOptions {
   agentTemplates?: ReturnType<typeof makeAgentTemplates>;
   admin?: unknown;
   stream?: () => () => void;
+  accountErasure?: unknown;
 }
 
 /**
@@ -119,6 +120,7 @@ export function renderApp(options: RenderAppOptions) {
       api={api as never}
       stream={stream as never}
       admin={admin as never}
+      accountErasure={options.accountErasure as never}
       newId={() => 'N1'}
       resume={resume as never}
       agentTemplates={agentTemplates}

@@ -22,6 +22,7 @@ import { SubAgentsProvider } from './agents/SubAgentsSection';
 import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
+import type { AccountErasureApi } from './accountErasureApi';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
 import { GateProvider } from './gate/GateContext';
@@ -29,6 +30,7 @@ import { DevelopmentProvider, useDevelopmentProbe } from './development/Developm
 import type { DevelopmentApi } from './development/developmentApi';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
+import { ErasureGate } from './ErasurePendingScreen';
 import { AgentOpenerProvider, type AgentOpener } from './agentOpener';
 import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
 import type { SettingsPageId } from './settings/settingsRoutes';
@@ -75,6 +77,8 @@ export interface AppProps {
   toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
   computer?: ComputerAccess;
+  /** Account erasure client; without it the deletion notice has no cancel button. */
+  accountErasure?: AccountErasureApi;
   newId: () => string;
   /** Shown on the sign-in prompt, e.g. after a failed redirect callback. */
   signInError?: string;
@@ -314,6 +318,7 @@ function Body(props: BodyProps) {
     const message = session.error ?? 'Could not load your agents.';
     return <ChatShell mode="error" message={message} onRetry={props.onRetry} />;
   }
+  if (session.phase === 'erasure_pending') return <ErasureGate {...props} />;
   if (isAccountPhase(session.phase)) {
     return (
       <AccountStatusScreen status={session.phase} onSignOut={() => void props.auth.signOut()} />
