@@ -135,7 +135,7 @@ check_once() {
   [ -n "$services" ] || die "docker compose lists no services: is deploy/compose/proxy.yml and docker-compose.yml intact?"
   ps_out="$(compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null | clean)" ||
     die "docker compose ps failed: is the Docker daemon running?"
-  REPORT="" FAILED=0 TOTAL=0
+  REPORT="" FAILED=0 TOTAL=0 UNCHECKED=0
   while IFS= read -r svc; do
     TOTAL=$((TOTAL + 1))
     if is_oneshot "$svc"; then kind=oneshot; else kind=long; fi
@@ -151,6 +151,7 @@ check_once() {
       REPORT+="$(printf '%-5s %-24s %s' "$label" "$svc" "$line")"$'\n'
     done <<<"$ps_out"
     if [ "$found" = 0 ] && is_ondemand "$svc"; then
+      UNCHECKED=$((UNCHECKED + 1))
       REPORT+="$(printf '%-5s %-24s %s' OK "$svc" "no container (started on demand with docker compose run --rm)")"$'\n'
     elif [ "$found" = 0 ]; then
       bad=1
@@ -172,8 +173,14 @@ while :; do
 done
 
 printf '%s' "$REPORT"
-if [ "$FAILED" = 0 ]; then
+if [ "$FAILED" = 0 ] && [ "$UNCHECKED" = 0 ]; then
   echo "status: healthy: all $TOTAL services are running and healthy, or finished with exit code 0"
+  exit 0
+fi
+if [ "$FAILED" = 0 ]; then
+  # An on-demand one-shot run with --rm leaves no container, so whether its last run succeeded is unknown here.
+  echo "status: healthy: $((TOTAL - UNCHECKED)) of $TOTAL services are running and healthy, or finished with exit code 0;" \
+    "$UNCHECKED on-demand service(s) have no container, so their last run was not checked"
   exit 0
 fi
 echo "status: NOT healthy: $FAILED of $TOTAL services failed (the lines marked FAIL above)" >&2
