@@ -41,9 +41,22 @@ Each request and cancel appends one event, `account.erasure_requested` or `accou
 path. Both are platform-internal types, so triggers never fire on them. Logs carry the event name
 and outcome only.
 
+## Derived status `erasure_pending` (slice 2, part 1, 0313)
+
+`registry.get_account_status` answers `erasure_pending` for an `approved` account while the user has a
+request in state `pending` or `running`. It is derived and never stored (`registry.account_status` is
+unchanged), so an admin approve or restore cannot lift it and a cancel lifts it at once. Precedence:
+`rejected` > `suspended` > `erasure_pending` > `pending`; a `done` or `cancelled` request does not
+block. `registry_owner` reads the request table through a SELECT-only policy; `registry_service` and
+`scheduler_service` still cannot read it. Consumers of `get_account_status` today: Agent Registry
+(`resolveUser`, `getAccountStatus`, so Policy Guard and Event Ingestion refuse the status because
+they accept only `approved`) and the Task Scheduler, whose gate is now an allow-list (`approved`,
+`pending`, `rejected` run; `suspended`, `erasure_pending` and anything unknown start no run).
+
 ## Not in this slice
 
 - Revoking sessions and tokens, archiving agents, stopping VMs (slice 2).
-- The email notice, and the login block during the grace period (slice 2).
+- The email notice (slice 2).
+- The rest of the login block (slice 2, later parts): Platform API's `ensure_user` still returns the stored status, so the API gate, the erasure-route allow-list, session revoke and cancelling running tasks are not wired yet.
 - The erasure job and its stages (slice 3 and later).
 - UI.

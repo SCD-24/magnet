@@ -27,6 +27,8 @@ export interface Seed {
   scheduler: pg.Pool;
   /** `registry_owner`: only for retiring an agent, which no service role may do. */
   registryOwner: pg.Pool;
+  /** `platform_api_erasure`: files and cancels an erasure request, as Platform API does (0310). */
+  erasure: pg.Pool;
   /** Close every pool. */
   close(): Promise<void>;
 }
@@ -68,6 +70,7 @@ export function createSeed(url: string): Seed {
     reader: rolePool(url, 'platform_api_reader'),
     scheduler: rolePool(url, 'scheduler_service'),
     registryOwner: rolePool(url, 'registry_owner'),
+    erasure: rolePool(url, 'platform_api_erasure'),
   };
   return {
     ...pools,
@@ -232,6 +235,59 @@ export async function setAccountStatus(
     `INSERT INTO registry.account_status (user_id, status) VALUES ($1, $2)
      ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status`,
     [userId, status],
+  );
+}
+
+/**
+ * Put the user's account under an erasure request, as Platform API does (0310): one open request
+ * (pending or running), or a cancelled one. The role cannot delete, so rows stay (the ids are
+ * fresh per test).
+ * @param seed - the pools.
+ * @param userId - the account.
+ * @param state - `pending`/`running` (open, blocks the account, 0313) or `cancelled` (lifts it).
+ * @returns the request id.
+ */
+export async function setErasureRequest(
+  seed: Seed,
+  userId: string,
+  state: 'pending' | 'running' | 'cancelled',
+): Promise<string> {
+  const id = ulid();
+  await execAs(
+    seed.erasure,
+    userId,
+    'INSERT INTO registry.erasure_request (id, user_id, reauth_at) VALUES ($1, $2, now())',
+    [id, userId],
+  );
+  if (state !== 'pending') await updateErasureRequest(seed, userId, id, state);
+  return id;
+}
+
+/**
+ * Move a request to another state. The API role (`platform_api_erasure`) can only cancel a
+ * pending request, as Platform API does (state and cancelled_at only); 0312 rejects anything
+ * else for it, so every other move (pending to running, running to cancelled) is made as the
+ * table owner, standing in for the erasure worker.
+ * @param seed - the pools.
+ * @param userId - the account.
+ * @param id - the request.
+ * @param state - the new state.
+ * @param from - the state the request is in now (default `pending`).
+ */
+export async function updateErasureRequest(
+  seed: Seed,
+  userId: string,
+  id: string,
+  state: 'running' | 'cancelled',
+  from: 'pending' | 'running' = 'pending',
+): Promise<void> {
+  await execAs(
+    state === 'cancelled' && from === 'pending' ? seed.erasure : seed.registryOwner,
+    userId,
+    `UPDATE registry.erasure_request
+        SET state = $3, cancelled_at = CASE WHEN $3 = 'cancelled' THEN now() END
+      WHERE id = $1 AND user_id = $2`,
+    [id, userId, state],
   );
 }
 

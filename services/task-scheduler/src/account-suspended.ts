@@ -1,21 +1,33 @@
 import type pg from 'pg';
 
 // SECURITY DEFINER read (0136); scheduler_service may execute it from 0252. No row reads 'pending'.
+// 0313 derives 'erasure_pending' from an open erasure request (pending or running).
 const ACCOUNT_STATUS = 'SELECT registry.get_account_status($1) AS status';
 
 /**
- * Whether the user's account is suspended (approved beyond the account cap, 0250). While it is,
- * the scheduler starts no new run for the user's agents; restoring the account resumes them.
- * Only 'suspended' is gated: pending and rejected are not (an admin with a rejected status may
- * still use the API, see platform-api account-gate.ts). A lookup error propagates, so the caller's
- * transaction rolls back and the firing is retried on the next tick or drain.
+ * The statuses that do NOT stop a run: an explicit allow-list, so a status added later (such as
+ * 'erasure_pending', 0313) blocks until someone decides it should not. Pending and rejected are
+ * not gated here (an admin with a rejected status may still use the API, see platform-api
+ * account-gate.ts).
+ */
+const RUNNABLE_STATUSES: ReadonlySet<string> = new Set(['approved', 'pending', 'rejected']);
+
+/**
+ * Whether the account is blocked from new runs: suspended (approved beyond the account cap, 0250)
+ * or erasure_pending (an open erasure request, 0313), and any status this file does not know. While
+ * it is, the scheduler starts no new run for the user's agents; restoring the account or
+ * cancelling the erasure request resumes them. Only approved, pending and rejected are let
+ * through (an allow-list). A lookup error propagates, so the caller's transaction rolls back and
+ * the firing is retried on the next tick or drain. An empty result (never expected: the function
+ * always returns one row) counts as blocked, never as approved.
  * @param c - a client inside the caller's user-scoped transaction.
  * @param userId - the account to check.
- * @returns true when the account is suspended.
+ * @returns true when the account is blocked (suspended, erasure_pending or unknown).
  */
 export async function accountSuspended(c: pg.PoolClient, userId: string): Promise<boolean> {
   const res = await c.query<{ status: string }>(ACCOUNT_STATUS, [userId]);
-  return res.rows[0]?.status === 'suspended';
+  const status = res.rows[0]?.status;
+  return status === undefined || !RUNNABLE_STATUSES.has(status);
 }
 
 const INSERT_SUSPENDED_SKIP = `INSERT INTO scheduling.suspended_skip (trigger_id, matched_event_id, user_id)

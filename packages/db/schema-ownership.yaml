@@ -457,7 +457,7 @@ schemas:
       'registry.get_account_status(ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service, scheduler_service]
-        reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136). The scheduler reads it to start no new run for a suspended account (0252)."
+        reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136). The scheduler reads it to start no new run for a suspended account (0252). It answers erasure_pending for an approved account with an open (pending or running) erasure request, derived and never stored; registry_owner reads registry.erasure_request through a SELECT-only policy for that (0313)."
       'registry.list_account_decisions(integer,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]

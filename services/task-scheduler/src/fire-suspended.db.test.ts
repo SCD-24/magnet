@@ -4,7 +4,14 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { fireTrigger, sweepUnstarted } from './fire.js';
 import type { MatchedEvent, TriggerRow } from './fire.js';
-import { createSeed, execAs, purge, setAccountStatus } from './routines-seed.js';
+import {
+  createSeed,
+  execAs,
+  purge,
+  setAccountStatus,
+  setErasureRequest,
+  updateErasureRequest,
+} from './routines-seed.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
@@ -163,6 +170,103 @@ describe.skipIf(!DATABASE_URL)('no new scheduler run for a suspended account (po
       await setAccountStatus(seed, trigger.user_id, 'approved');
       await sweepUnstarted({ ...depsWith(start, later), startSweepGraceMs: 0 });
       expect(startedOurs()).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'an erasure-pending account: a schedule fire is consumed with no task, and runs after a cancel',
+    async () => {
+      const trigger = await seedTrigger('schedule', new Date('2025-05-01T00:00:00Z'));
+      await setAccountStatus(seed, trigger.user_id, 'approved');
+      const request = await setErasureRequest(seed, trigger.user_id, 'pending');
+      const start = okStart();
+      expect(await fireTrigger(depsWith(start, new Date('2025-06-01T10:30:00Z')), trigger)).toBe(
+        'skipped',
+      );
+      expect(await taskIds(trigger.user_id)).toEqual([]);
+      expect(await eventTypes(trigger.user_id)).toEqual([]);
+      const after = await reread(trigger);
+      expect(after.next_fire_at?.toISOString()).toBe('2025-06-01T11:00:00.000Z');
+      expect(start).not.toHaveBeenCalled();
+
+      await updateErasureRequest(seed, trigger.user_id, request, 'cancelled');
+      const restoredAt = new Date('2025-06-01T11:05:00Z');
+      expect(await fireTrigger(depsWith(start, restoredAt), after)).toBe('fired');
+      expect(await taskIds(trigger.user_id)).toHaveLength(1);
+      expect(start).toHaveBeenCalledTimes(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each([
+    ['definition', null, 'pending'],
+    ['routine', ulid(), 'pending'],
+    ['definition', null, 'running'],
+    ['routine', ulid(), 'running'],
+  ] as const)(
+    'an erasure-pending account (%s trigger, request %s%s): an event never runs, even after a cancel',
+    async (_kind, routineId, state) => {
+      const trigger = await seedTrigger('event', null, routineId);
+      await setAccountStatus(seed, trigger.user_id, 'approved');
+      const request = await setErasureRequest(seed, trigger.user_id, 'pending');
+      if (state === 'running')
+        await updateErasureRequest(seed, trigger.user_id, request, 'running');
+      const start = okStart();
+      const stale = ping();
+      expect(await fireTrigger(depsWith(start), trigger, { matchedEvent: stale })).toBe('skipped');
+      expect(await taskIds(trigger.user_id)).toEqual([]);
+      expect(await eventTypes(trigger.user_id)).toEqual([]);
+      expect(await skipMarkers(trigger)).toBe(1);
+
+      await updateErasureRequest(seed, trigger.user_id, request, 'cancelled', state);
+      expect(await fireTrigger(depsWith(start), trigger, { matchedEvent: stale })).toBe('skipped');
+      expect(await taskIds(trigger.user_id)).toEqual([]);
+      expect(await fireTrigger(depsWith(start), trigger, { matchedEvent: ping() })).toBe('fired');
+      expect(await taskIds(trigger.user_id)).toHaveLength(1);
+      expect(start).toHaveBeenCalledTimes(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'the sweep leaves an unstarted task queued during an erasure grace period',
+    async () => {
+      const trigger = await seedTrigger('event', null);
+      await setAccountStatus(seed, trigger.user_id, 'approved');
+      const failing = vi.fn().mockRejectedValue(new Error('temporal down'));
+      await expect(
+        fireTrigger(depsWith(failing), trigger, { matchedEvent: ping() }),
+      ).rejects.toThrow();
+      const [taskId] = await taskIds(trigger.user_id);
+      const request = await setErasureRequest(seed, trigger.user_id, 'pending');
+      const later = new Date(Date.now() + MINUTE_MS);
+      const start = okStart();
+      const startedOurs = () =>
+        start.mock.calls.filter(
+          (call) => (call[1] as { args: [{ taskId: string }] }).args[0].taskId === taskId,
+        );
+      await sweepUnstarted({ ...depsWith(start, later), startSweepGraceMs: 0 });
+      expect(startedOurs()).toHaveLength(0);
+
+      await updateErasureRequest(seed, trigger.user_id, request, 'cancelled');
+      await sweepUnstarted({ ...depsWith(start, later), startSweepGraceMs: 0 });
+      expect(startedOurs()).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a suspended account stays suspended with an open erasure request (precedence)',
+    async () => {
+      const trigger = await seedTrigger('schedule', new Date('2025-05-01T00:00:00Z'));
+      await setAccountStatus(seed, trigger.user_id, 'suspended');
+      await setErasureRequest(seed, trigger.user_id, 'pending');
+      const start = okStart();
+      expect(await fireTrigger(depsWith(start, new Date('2025-06-01T10:30:00Z')), trigger)).toBe(
+        'skipped',
+      );
+      expect(start).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );
