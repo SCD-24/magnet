@@ -560,10 +560,15 @@ main() {
     "${compose[@]}" up -d --build
   fi
   local first_user_step
-  first_user_step="  1. Sign-up is off. Create the first user in the Keycloak admin console through an SSH tunnel:
+  first_user_step="  1. Sign-up is off, so you need a first user. On this server, run:
+       deploy/install.sh --create-user you@example.com --name \"Your Name\"
+     It prints a temporary password once. Do not save the output to a file.
+     Or use the Keycloak admin console. First do the one-time step in deploy/proxy/README.md (\"Sign in to the
+     admin console\"): without it the console sends you to https://auth.$domain, which the proxy does not serve.
+     Then open an SSH tunnel:
        ssh -L 8080:127.0.0.1:8080 <this server>   then   http://localhost:8080
-     Sign in as KEYCLOAK_ADMIN_USER (in $ENV_FILE), realm \"magnet\", Users > Add user.
-     Or, on this server, without the tunnel: deploy/install.sh --create-user you@example.com"
+     Sign in as KEYCLOAK_ADMIN_USER with KEYCLOAK_ADMIN_PASSWORD (both in $ENV_FILE; do not print the whole file,
+     it holds every secret), realm \"magnet\", Users > Add user."
   if [ "$create_user" = 1 ]; then
     # The stack was only just started: Keycloak may still be coming up, so this waits for it. If it fails, the
     # stack is still up and the message says how to retry.

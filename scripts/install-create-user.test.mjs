@@ -295,6 +295,10 @@ describe('install.sh --domain ... --create-user (install, then the first user)',
     assert.match(r.stdout, /age-keygen -pq -o magnet-backup-key\.txt/);
     assert.match(r.stdout, /backup\.sh --recipient-file public-key\.txt --out DIR/);
     assert.doesNotMatch(r.stdout, /--recipient age1\.\.\./);
+    // The easy route comes first, and the console route names its one-time prerequisite (#1020, wording finding 1).
+    assert.ok(r.stdout.indexOf('--create-user you@example.com') < r.stdout.indexOf('ssh -L'));
+    assert.match(r.stdout, /one-time step in deploy\/proxy\/README\.md/);
+    assert.match(r.stdout, /do not print the whole file/);
     assert.equal(h.dockerCalls().filter((c) => /\[exec\]/.test(c)).length, 0);
   });
 });

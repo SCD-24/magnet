@@ -129,7 +129,7 @@ The admin console stays off the internet (`KC_HOSTNAME_ADMIN=http://localhost:80
 
 ### Sign in to the admin console: one-time step (#933)
 
-Do this once, after the installer has finished and Keycloak is running, before you first open the admin console.
+You do not need this if you created your first user with `--create-user`. Do this once, only if you want to use the admin console: after the installer has finished and Keycloak is running, before you first open it.
 
 Why: the admin console signs in through the public address of the `master` realm. Here that is `https://auth.<domain>`, and the proxy does not route `/realms/master` there (see the table above). This step makes the `master` realm use `http://localhost:8080` instead. The Helm chart README describes the same step ("Keycloak admin console URL").
 
