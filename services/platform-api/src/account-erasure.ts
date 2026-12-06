@@ -7,13 +7,31 @@ import { z } from 'zod';
 import { hasFreshStepUp } from './channels.js';
 import { fail, invalidBody, readBody, send } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
+import type { UserCache } from './user-cache.js';
 
 /** Path of the account erasure request (POST files it, GET reads it, DELETE cancels it). */
 export const ACCOUNT_ERASURE_PATH = '/v1/account/erasure';
 
+/**
+ * Whether an account in `erasure_pending` may use the route: exactly `GET` or `DELETE` of
+ * {@link ACCOUNT_ERASURE_PATH}, so the user can read and cancel the request. `POST` is not
+ * allowed (a request is already open) and no prefix or variant of the path matches.
+ * @param method - HTTP method.
+ * @param path - request path.
+ */
+export function isErasureGateRoute(method: string | undefined, path: string): boolean {
+  return path === ACCOUNT_ERASURE_PATH && (method === 'GET' || method === 'DELETE');
+}
+
 /** Dependencies of the account erasure routes. */
 export interface AccountErasureDeps {
   pool: pg.Pool;
+  /**
+   * EnsureUser cache of this replica. A POST or DELETE drops the user's entry after it commits,
+   * so the next request sees the new status here at once; other replicas converge within
+   * `USER_CACHE_TTL_MS` (30 s).
+   */
+  userCache?: Pick<UserCache, 'invalidateUser'> | undefined;
   /** Clock in epoch milliseconds, for the step-up age; defaults to `Date.now`. */
   now?: (() => number) | undefined;
   /** Receives one line per outcome: the event name only, never an id or an address. */
@@ -169,7 +187,12 @@ async function run(
   let out: Outcome & { event?: string };
   try {
     out = await withUserContext(deps.pool, userId, work);
+    // After the commit and before the answer: a request or cancel changes the status, so this
+    // replica's cached `approved` answer goes and the user's next request reads afresh.
+    if (out.event !== undefined) deps.userCache?.invalidateUser(userId);
   } catch (err) {
+    // The outcome of a failed commit is unknown, so the entry goes too.
+    deps.userCache?.invalidateUser(userId);
     // The error text can carry SQL and ids; the log line has the code only.
     const code = (err as { code?: string }).code ?? 'error';
     deps.logger?.error({ event: 'account.erasure_failed', code }, 'account erasure request failed');

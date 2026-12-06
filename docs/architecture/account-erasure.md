@@ -53,10 +53,29 @@ block. `registry_owner` reads the request table through a SELECT-only policy; `r
 they accept only `approved`) and the Task Scheduler, whose gate is now an allow-list (`approved`,
 `pending`, `rejected` run; `suspended`, `erasure_pending` and anything unknown start no run).
 
+## Platform API gate (slice 2, part 2, 0314)
+
+`registry.ensure_user` (what Platform API's gate reads) now returns `registry.get_account_status` for an
+existing user, so it answers `erasure_pending` too. `assertAccountApproved` maps it to 403
+`account_erasure_pending` (`AccountGateCode`), for HTTP routes, the event stream, the computer stream
+and the 30 s `AccountWatch` re-check (which closes open sockets with that code).
+
+- **Allow-list.** `authenticate` lets an `erasure_pending` account through on exactly `GET` and
+  `DELETE /v1/account/erasure` (`isErasureGateRoute`: exact method, exact normalised path, no prefix),
+  so the user can read and cancel the request. `POST` is refused (a request is open). `/v1/me` is not
+  allowed. No other status gets the exception: `suspended`, `rejected` and `pending` stay refused on
+  these routes too. The cancel keeps its fresh step-up check.
+- **Cache.** `POST` and `DELETE /v1/account/erasure` drop the user's EnsureUser cache entry in the
+  serving replica after the transaction (also when it fails, as the outcome of a failed commit is
+  unknown), so that replica's next request sees the new status at once. Other replicas may serve a
+  cached `approved` answer for up to `USER_CACHE_TTL_MS` (30 s), and a cancel is seen by them at once
+  because only `approved` is ever cached.
+- **Lookup failure** stays fail closed (503 from the gate, as today); nothing defaults to `approved`.
+
 ## Not in this slice
 
 - Revoking sessions and tokens, archiving agents, stopping VMs (slice 2).
 - The email notice (slice 2).
-- The rest of the login block (slice 2, later parts): Platform API's `ensure_user` still returns the stored status, so the API gate, the erasure-route allow-list, session revoke and cancelling running tasks are not wired yet.
+- The rest of the login block (slice 2, later parts): session revoke (Keycloak), cancelling running tasks (`account.erasure_requested` subscriber) and stopping VMs are not wired yet; the web app does not know `account_erasure_pending` yet (it shows its generic error).
 - The erasure job and its stages (slice 3 and later).
 - UI.

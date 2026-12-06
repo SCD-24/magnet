@@ -3,6 +3,7 @@ import type { Client } from '@connectrpc/connect';
 import { isSystemUserId } from '@magnet/db';
 import { AuthError } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
+import { isErasureGateRoute } from './account-erasure.js';
 import { assertAccountApproved } from './account-gate.js';
 import type { Verifier } from './routes.js';
 import { ensureUserRequest } from './stream-auth.js';
@@ -33,14 +34,23 @@ export interface AuthDeps {
 /**
  * Verify the bearer token, ensure the user exists, and gate on account approval. The token is
  * verified on every request; only the EnsureUser answer comes from `deps.userCache` when set.
+ * An account with an open erasure request (`erasure_pending`) passes only on `GET` and `DELETE`
+ * of the erasure route, so the user can still read and cancel it (#1430 E2 slice 2); the check
+ * is the exact method and the exact path, and no other status gets an exception.
  * @param deps - verifier and user directory.
  * @param req - request.
+ * @param path - the normalised request path the route table matched; omitted means no exception.
  */
-export async function authenticate(deps: AuthDeps, req: IncomingMessage): Promise<Caller> {
+export async function authenticate(
+  deps: AuthDeps,
+  req: IncomingMessage,
+  path?: string,
+): Promise<Caller> {
   const id = await deps.verifier.verify(req.headers.authorization);
   const load = (): Promise<EnsuredUser> => ensureUserRequest(deps.userDirectory, id);
   const user = await (deps.userCache?.get(identityKey(id.issuer, id.subject), load) ?? load());
-  assertAccountApproved(user.status);
+  const erasureRoute = path !== undefined && isErasureGateRoute(req.method, path);
+  if (!(user.status === 'erasure_pending' && erasureRoute)) assertAccountApproved(user.status);
   const { userId, username, defaultAgentId } = user;
   if (isSystemUserId(userId)) throw new AuthError('invalid', 'system user id');
   return {

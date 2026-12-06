@@ -386,7 +386,7 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
     if (!isRoute(req, path)) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
     let caller: Caller;
     try {
-      caller = await authenticate(deps, req);
+      caller = await authenticate(deps, req, path);
     } catch (err) {
       if (err instanceof AccountGateError) {
         return sendError(res, HTTP_FORBIDDEN, err.code, err.message, { error: err.code });

@@ -56,6 +56,25 @@ async function seedRequest(c: pg.Client, userId: string, state: string): Promise
   await c.query('RESET ROLE');
 }
 
+/** The status registry.ensure_user returns for an existing user (what Platform API's gate reads). */
+async function ensureStatusAs(c: pg.Client, userId: string): Promise<string> {
+  await c.query('RESET ROLE');
+  await c.query("SELECT set_config('app.user_id', '', true)");
+  await c.query('SET LOCAL ROLE registry_service');
+  const res = await c.query<{ status: string }>(ensure, [
+    userId,
+    'iss',
+    `er-${userId}`,
+    'ignored',
+    null,
+    false,
+    null,
+    false,
+  ]);
+  await c.query('RESET ROLE');
+  return res.rows[0]?.status ?? '';
+}
+
 /** The status as the registry and the scheduler read it: no tenant context, their own roles. */
 async function statusAs(c: pg.Client, role: string, userId: string): Promise<string> {
   await c.query('RESET ROLE');
@@ -185,6 +204,67 @@ describe.skipIf(!dbUrl)('get_account_status with an erasure request (0313) (inte
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE platform_api_reader');
       await expectDenied(c, statusSql, [fixture('1')], PG_INSUFFICIENT_PRIVILEGE);
+    });
+  });
+
+  it.each(OPEN_STATES)(
+    'ensure_user answers erasure_pending for an approved account with a %s request (0314)',
+    async (state) => {
+      await inTx(async (c) => {
+        await seedUser(c, fixture('1'), 'approved');
+        await seedRequest(c, fixture('1'), state);
+        expect(await ensureStatusAs(c, fixture('1'))).toBe('erasure_pending');
+      });
+    },
+  );
+
+  it.each([...CLOSED_STATES, 'none'])(
+    'ensure_user keeps approved with a %s request (0314)',
+    async (state) => {
+      await inTx(async (c) => {
+        await seedUser(c, fixture('1'), 'approved');
+        if (state !== 'none') await seedRequest(c, fixture('1'), state);
+        expect(await ensureStatusAs(c, fixture('1'))).toBe('approved');
+      });
+    },
+  );
+
+  it.each(['rejected', 'suspended', 'pending'])(
+    'ensure_user keeps %s with an open request, and a new user is pending (0314)',
+    async (status) => {
+      await inTx(async (c) => {
+        await seedUser(c, fixture('1'), status);
+        await seedRequest(c, fixture('1'), 'pending');
+        expect(await ensureStatusAs(c, fixture('1'))).toBe(status);
+        const fresh = await c.query<{ status: string }>(ensure, [
+          fixture('2'),
+          'iss',
+          `er-${fixture('2')}`,
+          'newone',
+          null,
+          false,
+          null,
+          false,
+        ]);
+        expect(fresh.rows[0]?.status).toBe('pending');
+      });
+    },
+  );
+
+  it('ensure_user and get_account_status agree after a cancel', async () => {
+    await inTx(async (c) => {
+      await seedUser(c, fixture('1'), 'approved');
+      await seedRequest(c, fixture('1'), 'pending');
+      expect(await ensureStatusAs(c, fixture('1'))).toBe('erasure_pending');
+      await asTenant(c, fixture('1'));
+      await c.query('SET LOCAL ROLE platform_api_erasure');
+      await c.query(
+        "UPDATE registry.erasure_request SET state = 'cancelled', cancelled_at = now() WHERE user_id = $1",
+        [fixture('1')],
+      );
+      await c.query('RESET ROLE');
+      expect(await ensureStatusAs(c, fixture('1'))).toBe('approved');
+      expect(await statusAs(c, 'registry_service', fixture('1'))).toBe('approved');
     });
   });
 });

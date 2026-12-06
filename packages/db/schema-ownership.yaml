@@ -453,7 +453,7 @@ schemas:
       'registry.ensure_user(ulid,text,text,text,text,boolean,text,boolean,integer)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136); admin auto-approve stays pending at the passed account cap (0250); stores the verified email of an approved or suspended account at sign-in (0251).'
+        reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136); admin auto-approve stays pending at the passed account cap (0250); stores the verified email of an approved or suspended account at sign-in (0251); returns registry.get_account_status, so an approved account with an open erasure request reads erasure_pending (0314).'
       'registry.get_account_status(ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service, scheduler_service]
