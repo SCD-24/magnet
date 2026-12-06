@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import { handleAgentDeleted } from './agent-deleted-subscriber.js';
 import type { RoutingDeps } from './routing.js';
+import { TASK_CANCEL_SIGNAL } from './workflows/task-cancel.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -17,15 +18,25 @@ function setup(tasks: { id: string; workflow_id: string }[], withHandle = true) 
     release: () => undefined,
   };
   const cancel = vi.fn<() => Promise<unknown>>(() => Promise.resolve());
-  const getHandle = vi.fn<(id: string) => { signal: () => Promise<void>; cancel: typeof cancel }>(
-    () => ({ signal: () => Promise.resolve(), cancel }),
-  );
+  const calls: string[] = [];
+  const signal = vi.fn<(name: string, arg: unknown) => Promise<void>>(() => {
+    calls.push('signal');
+    return Promise.resolve();
+  });
+  const cancelled = cancel.mockImplementation(() => {
+    calls.push('cancel');
+    return Promise.resolve();
+  });
+  const getHandle = vi.fn<(id: string) => { signal: typeof signal; cancel: typeof cancel }>(() => ({
+    signal,
+    cancel: cancelled,
+  }));
   const deps = {
     pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool,
     logger: createLogger('test', 'silent'),
     temporal: { workflow: { start: vi.fn(), ...(withHandle ? { getHandle } : {}) } },
   } as unknown as RoutingDeps;
-  return { deps, queries, cancel, getHandle };
+  return { deps, queries, cancel, getHandle, signal, calls };
 }
 
 const row = (payload: object) => ({ id: 'E', user_id: USER, payload });
@@ -43,6 +54,13 @@ describe('agent.deleted subscriber', () => {
     expect(updates.map((q) => q.params)).toEqual([['T1'], ['T2']]);
     const select = t.queries.find((q) => q.sql.includes('SELECT id, workflow_id'));
     expect(select?.params).toEqual([AGENT]);
+  });
+
+  it('tells each workflow it is cancelled because its agent was deleted, before it cancels it (#1476)', async () => {
+    const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
+    await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
+    expect(t.signal).toHaveBeenCalledWith(TASK_CANCEL_SIGNAL, { reason: 'agent_deleted' });
+    expect(t.calls).toEqual(['signal', 'cancel']);
   });
 
   it('purges the deleted agent plans once, after the cancels', async () => {

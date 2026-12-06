@@ -189,8 +189,12 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       ]);
       const late = await h.handleOf(workflowIdFor(child('RQ2'))).describe();
       expect(late.status.name).toBe('CANCELLED');
-      // The wait limit is not a cancel of the coordinator: no cancel reason, nothing recorded.
-      expect(h.cancelled).toEqual([]);
+      // The wait limit is not a cancel of the coordinator: no cancel reason, nothing recorded for
+      // it. The child it cancels records its own row as cancelled by its parent (#1476).
+      expect(h.cancelled.filter((p) => p.taskId === 'T')).toEqual([]);
+      expect(
+        h.cancelled.filter((p) => p.taskId === child('RQ2')).map((p) => p.reason),
+      ).toEqual(['parent_cancelled']);
       // Only the child still running at limit minus grace was asked to wrap up (#884 B2b).
       expect(h.wrapUp.inputs).toEqual([
         { userId: 'U', parentTaskId: 'T', childTaskId: child('RQ2') },
@@ -221,7 +225,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
   );
 
   it(
-    'cancels a delegate of a coordinator cancelled without a reason, recording nothing for it',
+    'records a delegate of a coordinator cancelled without a reason as cancelled (parent_cancelled) (#1476)',
     async () => {
       h.prepare.impl = byRequest;
       h.step.impl = coordinator(['RQ1'], { RQ1: hangs });
@@ -233,7 +237,14 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       const childHandle = h.handleOf(workflowIdFor(child('RQ1')));
       await expect(childHandle.result()).rejects.toThrow();
       expect((await childHandle.describe()).status.name).toBe('CANCELLED');
-      expect(h.cancelled).toEqual([]);
+      // The child was never told why, yet its row ends: it must not stay 'running' (#1476).
+      const own = h.cancelled.filter((p) => p.taskId === child('RQ1'));
+      expect(own.map((p) => p.reason)).toEqual(['parent_cancelled']);
+      // Its own row is closed as cancelled, never routed through the failure path.
+      expect(h.statuses).toContain(`${child('RQ1')}:status:cancelled`);
+      expect(h.statuses).not.toContain(`${child('RQ1')}:status:failed`);
+      // The coordinator itself, a top-level task cancelled without a reason, records nothing.
+      expect(h.cancelled.filter((p) => p.taskId === 'T')).toEqual([]);
     },
     SERVER_TIMEOUT_MS,
   );

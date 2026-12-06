@@ -5,6 +5,7 @@ import {
   patched,
   proxyActivities,
   setHandler,
+  workflowInfo,
 } from '@temporalio/workflow';
 import { AGENT_RUNTIME_QUEUE, TASK_CANCEL_REASONS } from '@magnet/runtime-contracts';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
@@ -20,8 +21,9 @@ import type {
 
 /**
  * Signal a canceller sends just before it cancels a task workflow, naming why. Only a workflow
- * that got it records the task as cancelled; a cancel without it (a deleted agent, a parent that
- * closed) ends the workflow as before and leaves the status to whoever cancelled it.
+ * that got it records the task as cancelled. A cancel without it records a child task (one a
+ * parent started) as cancelled by its parent (TASK_CANCEL_UNTOLD_PATCH); a top-level task so
+ * cancelled (a deleted agent) leaves its status to whoever cancelled it.
  */
 export const TASK_CANCEL_SIGNAL = 'taskCancelReason';
 
@@ -33,6 +35,13 @@ export const TASK_USER_CANCEL_PATCH = 'task-user-cancel-v1';
  * finishes normally). Workflows from before it replay with the cancel always winning.
  */
 export const TASK_USER_CANCEL_V2_PATCH = 'task-user-cancel-v2';
+
+/**
+ * Gate: a child task workflow cancelled without a reason (at its parent's delegation wait limit,
+ * or by a parent that closed) records its task as cancelled too. Workflows from before it replay
+ * as they ran: the failure write threw inside the cancelled scope and the task stayed 'running'.
+ */
+export const TASK_CANCEL_UNTOLD_PATCH = 'task-cancel-untold-v1';
 
 /** Argument of TASK_CANCEL_SIGNAL. */
 export interface TaskCancelSignal {
@@ -97,8 +106,23 @@ export type CancelEnd =
   { kind: 'failure' } | { kind: 'cancelled' } | { kind: 'finish'; replyEventId?: string };
 
 /**
- * When `error` is the cancellation of a task told why it is cancelled, record the task as
- * cancelled unless it already finished or its step's reply committed first, and say how it ends.
+ * The reason to record for a cancellation nobody told the task about. Only a task a parent
+ * started (a delegate, a sub-agent) has one: it was cancelled with its parent or at the
+ * delegation wait limit, so `parent_cancelled`. A top-level task cancelled without a reason (a
+ * deleted agent) keeps its row to its canceller. Undefined for workflows from before
+ * TASK_CANCEL_UNTOLD_PATCH.
+ */
+function untoldReason(): TaskCancelReason | undefined {
+  if (workflowInfo().parent === undefined || !patched(TASK_CANCEL_UNTOLD_PATCH)) return undefined;
+  return 'parent_cancelled';
+}
+
+/**
+ * When `error` is the cancellation of a task, record the task as cancelled unless it already
+ * finished or its step's reply committed first, and say how it ends. The reason is the one the
+ * task was told, else the one its canceller implies (untoldReason). Without it the end is the
+ * failure path, whose writes are scheduled from the cancelled scope and rejected before they run:
+ * the task would stay 'running' behind an ended workflow (#1476).
  * @param input - task input.
  * @param holder - the received cancel reason.
  * @param error - what ended the task's run.
@@ -109,8 +133,9 @@ export async function cancelEnd(
   holder: CancelReasonHolder,
   error: unknown,
 ): Promise<CancelEnd> {
-  const reason = holder.reason();
-  if (reason === undefined || !isCancellation(error)) return { kind: 'failure' };
+  if (!isCancellation(error)) return { kind: 'failure' };
+  const reason = holder.reason() ?? untoldReason();
+  if (reason === undefined) return { kind: 'failure' };
   if (!patched(TASK_USER_CANCEL_PATCH)) return { kind: 'failure' };
   const replyWins = patched(TASK_USER_CANCEL_V2_PATCH);
   const outcome = await recordCancelled(input, reason);

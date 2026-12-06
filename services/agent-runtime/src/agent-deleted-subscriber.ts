@@ -5,6 +5,8 @@ import type { SpireEntries } from './spire-entries.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 import { cancelWorkflow } from './workflow-cancel.js';
+import { TASK_CANCEL_SIGNAL } from './workflows/task-cancel.js';
+import type { TaskCancelSignal } from './workflows/task-cancel.js';
 
 /** Default cursor name of the agent-deleted router. */
 export const AGENT_DELETED_CURSOR_NAME = 'agent-deleted-router';
@@ -27,10 +29,20 @@ const PURGE_PLANS = 'SELECT runtime.purge_agent_plans($1)';
 /** Removes the agent's work items and access rows; returns the number of items removed. */
 const PURGE_WORK_ITEMS = 'SELECT runtime.purge_agent_work_items($1)';
 
+/**
+ * Sent to each workflow before it is cancelled, so it records its task as cancelled for the right
+ * reason. Without it a child task would be recorded as cancelled by its parent (#1476).
+ */
+const DELETED_SIGNAL = {
+  name: TASK_CANCEL_SIGNAL,
+  arg: { reason: 'agent_deleted' } satisfies TaskCancelSignal,
+};
+
 const payloadSchema = z.object({ agent_id: z.string().min(1) });
 
 /**
- * Cancel the Temporal workflows of a permanently deleted agent's open tasks and mark the tasks
+ * Cancel the Temporal workflows of a permanently deleted agent's open tasks (each told the
+ * `agent_deleted` reason first, so it records its own cancel with that reason) and mark the tasks
  * cancelled, so nothing keeps running for an agent that no longer exists. Then remove the agent's
  * plans, repo maps and work items and its SPIRE entry. A failure in any step is not caught, so the subscriber
  * retries the event.
@@ -50,7 +62,7 @@ export async function handleAgentDeleted(
     c.query<{ id: string; workflow_id: string }>(SELECT_OPEN_WORKFLOWS, [parsed.data.agent_id]),
   );
   for (const { id, workflow_id: workflowId } of open.rows) {
-    await cancelWorkflow(deps, workflowId, 'agent_deleted');
+    await cancelWorkflow(deps, workflowId, 'agent_deleted', DELETED_SIGNAL);
     await withUserContext(deps.pool, row.user_id, (c) => c.query(MARK_CANCELLED, [id]));
   }
   await withUserContext(deps.pool, row.user_id, (c) =>
