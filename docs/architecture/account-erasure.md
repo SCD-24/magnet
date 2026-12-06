@@ -107,12 +107,23 @@ login wakes the VM as usual.
 A VM that cannot be paused (still `STARTING`, or any other computer-runtime error or timeout) does
 **not** fail the event. The subscriber retries a failing event without a cap, so one stuck VM would
 hold the cursor and delay every later erasure request of every user. Instead the handler records the
-alert `account_erasure.vm_pause_failed` (`userId`, `agentId`, the Connect code name or `vm_starting`;
-never the error message), goes on to the user's other agents and completes the event. The VM is
-not retried by this subscriber: it stays up until the idle loop pauses it or an operator acts on the
-alert. The task cancels run first and are unaffected. A database error reading the agents still
+alert `account_erasure.vm_pause_failed` (`agentId`, the Connect code name or `vm_starting`; never
+the error message), goes on to the user's other agents and completes the event. In production the
+alert is one error-level log line (`alert: true`) without the `userId`, not an Event Log row; the
+agent id identifies the VM. The VM is not retried by this subscriber: it stays up until the idle loop
+pauses it (which a keep-awake program or a new task can postpone, because agent-runtime has no
+erasure gate yet) or an operator acts on the alert. The task cancels run first and are unaffected. A database error reading the agents still
 throws and the event is retried like any database error. The 60 s `Sleep` deadline bounds one call,
 so a user with many agents on slow VMs can take that long per agent.
+
+## Policy Guard (slice 2, part 4)
+
+`ProposeAction` and `ProposeActions` read `UserDirectory.GetAccountStatus` for the task's owner and BLOCK every
+action (stage `hard_rules`, reason `account_erasure_pending`) while it answers `erasure_pending`, so a workflow that is
+still running cannot obtain Execution Tokens until the task cancels reach it. Only `erasure_pending` is refused by this
+rule; other statuses are decided as before. One registry read per single proposal and one per batch, not cached; a failed
+read fails the proposal (`Unavailable`), never `approved`. The agent worker maps the reason to a hint. See
+`services/policy-guard/README.md`, "The owner's account status".
 
 ## Not in this slice
 

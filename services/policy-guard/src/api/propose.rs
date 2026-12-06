@@ -198,6 +198,10 @@ pub(super) async fn process(
     if let Some(blocked) = task_checks(tp, req) {
         return call.record_block(&blocked).await;
     }
+    // The owner's account: an open erasure request refuses every action, before any other gate.
+    if let Some(blocked) = call.account_gate().await? {
+        return call.record_block(&blocked).await;
+    }
     let gated = plan_gate(&call)
         .or_else(|| reviewer_gate(&call))
         .or_else(|| workspace_gate(&call));

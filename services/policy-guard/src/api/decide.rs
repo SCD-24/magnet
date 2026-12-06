@@ -121,6 +121,8 @@ pub(super) struct Prefetched {
     pub grants: Result<Vec<PbGrant>, ClientError>,
     /// Risk lookups by `tool_ref`.
     pub risks: HashMap<String, Result<ToolRiskInfo, LookupError>>,
+    /// The account status of the task's owner (or why it could not be read).
+    pub account_status: Result<String, ClientError>,
 }
 
 struct Facts {

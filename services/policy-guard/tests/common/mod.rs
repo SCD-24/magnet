@@ -433,6 +433,8 @@ pub struct FakeUsers {
     pub users: Mutex<std::collections::HashMap<String, (String, String)>>,
     /// When set, `account_status` reports the registry unavailable.
     pub down: AtomicBool,
+    /// How many times `account_status` was called.
+    pub status_calls: AtomicUsize,
 }
 
 impl FakeUsers {
@@ -459,6 +461,7 @@ impl UserDirectory for FakeUsers {
 
     /// Like the registry: an unlinked user reads as `pending`.
     async fn account_status(&self, user_id: &str) -> Result<String, ClientError> {
+        self.status_calls.fetch_add(1, Ordering::SeqCst);
         if self.down.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("registry down".into()));
         }

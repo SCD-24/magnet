@@ -74,6 +74,7 @@ describe('settle', () => {
     'pr_args_unreadable',
     'pr_expected_head_mismatch',
     'run_job_minutes_over_setting',
+    'account_erasure_pending',
     ...GRANT_REASONS,
   ])('gives the Guard refusal %s a hint that names no product', (reason) => {
     const text = settled(Outcome.BLOCK, reason) ?? '';

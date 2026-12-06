@@ -101,12 +101,15 @@ async fn prefetch(
         };
         d.tool_risk.get_tool_risks(req).await.map(|r| r.results)
     };
-    let (principal, grants, risks) = tokio::join!(principal, grants, risks);
+    let account = d.users.account_status(&tp.user_id);
+    let (principal, grants, risks, account_status) =
+        tokio::join!(principal, grants, risks, account);
     let grants = grants.map(|g| g.grants);
     let failed = [
         principal.as_ref().err(),
         grants.as_ref().err(),
         risks.as_ref().err(),
+        account_status.as_ref().err(),
     ];
     if let Some(status) = failed.into_iter().flatten().find_map(unavailable) {
         return Err(status);
@@ -116,6 +119,7 @@ async fn prefetch(
         principal,
         grants,
         risks: risk_map(&refs, results),
+        account_status,
     })
 }
 

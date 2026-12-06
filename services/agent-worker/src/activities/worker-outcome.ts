@@ -78,6 +78,8 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'the merge names another head commit than the pull request has now: do not send expectedHeadSha, or send the current head, then propose the merge again',
   pr_args_unreadable:
     'give owner, repo and the head branch as plain names; to merge, send the pull request number as a JSON integer',
+  account_erasure_pending:
+    'the owner has asked to erase this account, so no action can run now: stop, and say so in your reply',
   run_job_minutes_over_setting:
     'this user caps a job at fewer minutes than you asked for (or than the default of 30): ask for fewer minutes, or split the work',
 };
