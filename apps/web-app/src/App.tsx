@@ -36,7 +36,7 @@ import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
 import type { SettingsPageId } from './settings/settingsRoutes';
 import type { StreamFactory } from './stream';
 import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
-import { ThemeProvider } from './theme/ThemeProvider';
+import { ThemedMain } from './ThemedMain';
 import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
 import type { AccountPhase, Phase } from './useSession';
@@ -355,17 +355,6 @@ function agentEditProps(control: SessionControl) {
     onAgentRemoved: control.removeAgent,
     onDefaultChanged: control.setDefaultAgentId,
   };
-}
-
-function ThemedMain(props: { api?: PreferencesApi; ready: boolean; children: ReactNode }) {
-  const { api, ready, children } = props;
-  const main = <main className="app">{children}</main>;
-  if (!api) return main;
-  return (
-    <ThemeProvider api={api} ready={ready}>
-      {main}
-    </ThemeProvider>
-  );
 }
 
 /**
