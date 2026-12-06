@@ -16,6 +16,7 @@ pub const LIMITS: WakeLimits = WakeLimits {
     user_pending: 3,
     agent_daily: 3,
     window_secs: 100,
+    max_hold_secs: 1_000,
 };
 
 /// A fresh pending wake of `agent` on `vm` for `task`: a program wake on `web` when `program`,

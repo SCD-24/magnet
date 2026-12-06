@@ -41,6 +41,24 @@ export interface PendingWake {
   note: string;
   deadline_at: number;
   created_at: number;
+  /**
+   * Set only for a due wake that the runtime's sweep is holding back because a task of its agent
+   * is queued or running; null when it is not due, nothing holds it or that could not be read.
+   */
+  hold: WakeHold | null;
+}
+
+/** The task holding a due wake back. All times are epoch seconds; 0 means unknown. */
+export interface WakeHold {
+  task_id: string;
+  /** `queued` or `running`. */
+  task_status: string;
+  /** When that task was created. */
+  task_since: number;
+  /** Seconds since the wake was due. */
+  held_secs: number;
+  /** The wake has been held for the runtime's maximum hold age (six hours): flagged only. */
+  stale: boolean;
 }
 
 /**
@@ -63,6 +81,19 @@ function toWake(w: RuntimeWake): PendingWake {
     note: w.note,
     deadline_at: Number(w.deadlineAt),
     created_at: Number(w.createdAt),
+    hold: toHold(w.hold),
+  };
+}
+
+/** The runtime's hold on a due wake as the REST answer has it; null when the wake has none. */
+function toHold(h: RuntimeWake['hold']): WakeHold | null {
+  if (h === undefined) return null;
+  return {
+    task_id: h.taskId,
+    task_status: h.taskStatus,
+    task_since: Number(h.taskSince),
+    held_secs: Number(h.heldSecs),
+    stale: h.stale,
   };
 }
 

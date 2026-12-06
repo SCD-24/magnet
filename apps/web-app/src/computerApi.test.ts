@@ -298,6 +298,31 @@ describe('wakes', () => {
     });
   });
 
+  it('keeps the hold of a due wake and reads a null hold', async () => {
+    const hold = {
+      task_id: 't1',
+      task_status: 'queued',
+      task_since: 5,
+      held_secs: 9,
+      stale: false,
+    };
+    reply(200, {
+      wakes: [
+        { ...wake, hold },
+        { ...wake, id: 'w2', hold: null },
+      ],
+    });
+    const listed = await api.listWakes('a1');
+    expect(listed.map((w) => w.hold)).toEqual([hold, null]);
+  });
+
+  it('reads a hold without a stale flag as not stale', async () => {
+    const hold = { task_id: 't1', task_status: 'queued', task_since: 5, held_secs: 9 };
+    reply(200, { wakes: [{ ...wake, hold }] });
+    const listed = await api.listWakes('a1');
+    expect(listed[0]?.hold?.stale).toBe(false);
+  });
+
   it('POSTs the cancel of one wake', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 204 });
     await api.cancelWake('w/1');

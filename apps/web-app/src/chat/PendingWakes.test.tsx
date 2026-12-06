@@ -127,7 +127,20 @@ it('signs out on a 401', async () => {
   expect(props.onUnauthorized).toHaveBeenCalled();
 });
 
-const OVERDUE = `Due since ${deadlineLabel} · starting when @atlas finishes current work`;
+const OVERDUE = `Overdue since ${deadlineLabel}`;
+const HOUR = 3600;
+/** A hold by a running task created an hour before the deadline. */
+const HELD_BY_RUNNING = {
+  task_id: 't1',
+  task_status: 'running',
+  task_since: DEADLINE - HOUR,
+  held_secs: 60,
+  stale: false,
+};
+const taskLabel = new Date((DEADLINE - HOUR) * 1000).toLocaleTimeString(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 it('shows an overdue timer wake as a notice, with a truthful Cancel name', async () => {
   jest.setSystemTime(DEADLINE * 1000);
@@ -146,12 +159,98 @@ it('shows an overdue program wake as timed out, never as running, the note cut s
   setup([{ ...PROGRAM, note: 'n'.repeat(100) }]);
   await flush();
   expect(
-    screen.getByText(
-      `Wait on make timed out at ${deadlineLabel} · starting when @atlas finishes current work`,
-    ),
+    screen.getByText(`Wait on make timed out at ${deadlineLabel}`, { exact: false }),
   ).toBeInTheDocument();
   expect(screen.queryByText(/still running/)).toBeNull();
+  expect(screen.queryByText(/waiting for/)).toBeNull();
   expect(screen.getByText(`${'n'.repeat(79)}…`, { exact: false })).toBeInTheDocument();
+});
+
+it('says what a due wake waits for, and since when, only when the runtime reports a hold', async () => {
+  jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
+  setup([
+    { ...TIMER, hold: HELD_BY_RUNNING },
+    { ...PROGRAM, hold: { ...HELD_BY_RUNNING, task_status: 'queued' } },
+  ]);
+  await flush();
+  expect(screen.getByText(OVERDUE)).toBeInTheDocument();
+  expect(
+    screen.getByText(`· waiting for @atlas to finish a task started at ${taskLabel}`),
+  ).toBeInTheDocument();
+  expect(screen.getByText(`Wait on make timed out at ${deadlineLabel}`)).toBeInTheDocument();
+  expect(
+    screen.getByText(`· waiting for @atlas to get through a queued task from ${taskLabel}`, {
+      exact: false,
+    }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/held/i)).toBeNull();
+});
+
+it('puts the overdue hours with the deadline and flags a stale hold in its own words', async () => {
+  jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
+  const stale = { ...HELD_BY_RUNNING, held_secs: 7 * HOUR + 120, stale: true };
+  setup([{ ...TIMER, hold: stale }]);
+  await flush();
+  expect(screen.getByText(`Overdue for 7 h (since ${deadlineLabel})`)).toBeInTheDocument();
+  const notice = screen.getByText('Longer than expected.');
+  expect(notice).toHaveAttribute('role', 'status');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText(/held/i)).toBeNull();
+});
+
+it('puts a stale program wake hours after its timeout, never as running', async () => {
+  jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
+  const stale = { ...HELD_BY_RUNNING, held_secs: 7 * HOUR, stale: true };
+  setup([{ ...PROGRAM, hold: stale }]);
+  await flush();
+  expect(
+    screen.getByText(`Wait on make timed out at ${deadlineLabel} (7 h ago)`),
+  ).toBeInTheDocument();
+});
+
+it('does not say longer than expected for a hold that is not stale', async () => {
+  jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
+  setup([{ ...TIMER, hold: { ...HELD_BY_RUNNING, stale: false } }]);
+  await flush();
+  expect(screen.queryByText(/longer than expected/i)).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('leaves the start out of a hold whose task time is unknown', async () => {
+  jest.setSystemTime(DEADLINE * 1000);
+  setup([{ ...TIMER, hold: { ...HELD_BY_RUNNING, task_since: 0 } }]);
+  await flush();
+  expect(screen.getByText('· waiting for @atlas to finish a running task')).toBeInTheDocument();
+});
+
+it('reads an unknown or empty task status as a plain task, without a gap', async () => {
+  jest.setSystemTime(DEADLINE * 1000);
+  setup([
+    { ...TIMER, id: 'w5', hold: { ...HELD_BY_RUNNING, task_status: '', task_since: 0 } },
+    { ...TIMER, id: 'w6', hold: { ...HELD_BY_RUNNING, task_status: 'paused', task_since: 0 } },
+  ]);
+  await flush();
+  expect(screen.getAllByText('· waiting for @atlas to finish a task')).toHaveLength(2);
+});
+
+it('names the weekday of a task that started on another day', async () => {
+  jest.setSystemTime(DEADLINE * 1000);
+  const dayBefore = DEADLINE - 24 * HOUR;
+  setup([{ ...TIMER, hold: { ...HELD_BY_RUNNING, task_since: dayBefore } }]);
+  await flush();
+  const at = new Date(dayBefore * 1000);
+  const day = at.toLocaleDateString(undefined, { weekday: 'short' });
+  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  expect(
+    screen.getByText(`· waiting for @atlas to finish a task started at ${day} ${time}`),
+  ).toBeInTheDocument();
+});
+
+it('leaves the time out of an overdue line whose deadline is unreadable', async () => {
+  jest.setSystemTime(DEADLINE * 1000);
+  setup([{ ...TIMER, deadline_at: -Infinity }]);
+  await flush();
+  expect(screen.getByText('Overdue')).toBeInTheDocument();
 });
 
 it('turns a line overdue as time passes, without reading again', async () => {

@@ -80,10 +80,35 @@ describe('GET /v1/computer/wakes', () => {
           note: '<b>build</b>',
           deadline_at: 1_700_000_600,
           created_at: 1_700_000_000,
+          hold: null,
         },
       ],
     });
     expect(requests).toEqual([{ rpc: 'list', req: { userId: USER, agentId: '' } }]);
+  });
+
+  it('passes the hold on a due wake as snake_case numbers, null when there is none', async () => {
+    const hold = {
+      taskId: 'T1',
+      taskStatus: 'running',
+      taskSince: 1_700_000_100n,
+      heldSecs: 90n,
+      stale: true,
+    };
+    listWakes = () => Promise.resolve({ wakes: [{ ...runtimeWake, hold }, runtimeWake] });
+    const body = (await (await call('GET', '/v1/computer/wakes')).json()) as {
+      wakes: { hold: unknown }[];
+    };
+    expect(body.wakes.map((w) => w.hold)).toEqual([
+      {
+        task_id: 'T1',
+        task_status: 'running',
+        task_since: 1_700_000_100,
+        held_secs: 90,
+        stale: true,
+      },
+      null,
+    ]);
   });
 
   it('scopes to the session user, never a user id from the query', async () => {

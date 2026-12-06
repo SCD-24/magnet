@@ -28,6 +28,12 @@ pub const MAX_WAKES_PER_AGENT_PER_DAY: i64 = 48;
 /// The rolling window of [`MAX_WAKES_PER_AGENT_PER_DAY`]: 24 hours.
 pub const WAKE_DAILY_WINDOW_SECS: i64 = 86_400;
 
+/// Seconds a due wake may be held by a task of its agent before the listing flags it stale and the
+/// sweep logs it at warn (six hours). Only a flag: a held wake is never fired, dropped or cancelled
+/// for its age, because firing it would start a second task for an agent whose task is still
+/// working, and dropping it would lose the user's intent. Not configurable.
+pub const MAX_WAKE_HOLD_SECS: i64 = 21_600;
+
 const AGENT_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_AGENT";
 const USER_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_USER";
 const AGENT_DAILY_KEY: &str = "WAKE_MAX_PER_AGENT_PER_DAY";
@@ -47,6 +53,8 @@ pub struct WakeLimits {
     pub agent_daily: i64,
     /// The rolling window of `agent_daily`, in seconds.
     pub window_secs: i64,
+    /// Seconds a due wake may be held before it is flagged stale ([`MAX_WAKE_HOLD_SECS`]).
+    pub max_hold_secs: i64,
 }
 
 impl Default for WakeLimits {
@@ -58,6 +66,7 @@ impl Default for WakeLimits {
             user_pending: MAX_PENDING_WAKES_PER_USER,
             agent_daily: MAX_WAKES_PER_AGENT_PER_DAY,
             window_secs: WAKE_DAILY_WINDOW_SECS,
+            max_hold_secs: MAX_WAKE_HOLD_SECS,
         }
     }
 }
@@ -98,7 +107,7 @@ impl WakeLimits {
     /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER`, `WAKE_MAX_PENDING_PER_AGENT` and
     /// `WAKE_MAX_PER_AGENT_PER_DAY` read through `get` (an environment lookup). A value that is
     /// unset keeps its default; one that is empty, zero, negative or not a whole number does too,
-    /// and logs a warning. The timeouts and the window are not configurable.
+    /// and logs a warning. The timeouts, the window and the hold ages are not configurable.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
         let defaults = Self::default();
         Self {

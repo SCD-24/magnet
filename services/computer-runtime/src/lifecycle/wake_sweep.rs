@@ -31,10 +31,18 @@ const WAKE_PAGE: usize = 100;
 const WAKE_VM_CONCURRENCY: usize = 8;
 
 /// Logs each of the `due` wakes that `task` holds at `now`, with the seconds past its deadline (0
-/// for one due before it, after a cold boot). Never the note.
-fn log_held_wakes(due: &[WakeRow], task: &HoldingTask, now: i64) {
+/// for one due before it, after a cold boot). Never the note. A wake held for `max_hold_secs` or
+/// more is logged at warn, as past the maximum hold age: it is still only held, never fired or
+/// dropped for its age.
+fn log_held_wakes(due: &[WakeRow], task: &HoldingTask, now: i64, max_hold_secs: i64) {
     for row in due {
         let overdue_secs = now.saturating_sub(row.deadline_at).max(0);
+        if now.saturating_sub(row.due_since()) >= max_hold_secs {
+            tracing::warn!(wake_id = %row.id, agent_id = %row.agent_id, overdue_secs,
+                max_hold_secs, holding_task_id = %task.task_id,
+                holding_task_status = %task.status, "due wake held past the maximum hold age");
+            continue;
+        }
         tracing::info!(wake_id = %row.id, agent_id = %row.agent_id, overdue_secs,
             holding_task_id = %task.task_id, holding_task_status = %task.status,
             "due wake held by a task");
@@ -209,7 +217,7 @@ impl Lifecycle {
         match self.programs.wake_holding_task(&vm.user_id, agent_id).await {
             Ok(None) => false,
             Ok(Some(task)) => {
-                log_held_wakes(due, &task, now);
+                log_held_wakes(due, &task, now, self.wake_limits.max_hold_secs);
                 true
             }
             Err(e) => {

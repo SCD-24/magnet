@@ -36,6 +36,23 @@ export const PendingWake = z.object({
   /** When it fires at the latest, epoch seconds. */
   deadline_at: z.number(),
   created_at: z.number(),
+  /**
+   * Set only for a wake that is past its deadline and that the runtime holds back because a task
+   * of its agent is queued or running. Absent or null: not due, nothing holds it, or unknown.
+   */
+  hold: z
+    .object({
+      task_id: z.string(),
+      /** `queued` or `running`. */
+      task_status: z.string(),
+      /** When that task was created, epoch seconds; 0 when unknown. */
+      task_since: z.number(),
+      /** Seconds since the wake was due. */
+      held_secs: z.number(),
+      /** Held for the runtime's maximum hold age (six hours): flagged only, still pending. */
+      stale: z.boolean().default(false),
+    })
+    .nullish(),
 });
 export type PendingWake = z.infer<typeof PendingWake>;
 const PendingWakes = z.object({ wakes: z.array(PendingWake) });

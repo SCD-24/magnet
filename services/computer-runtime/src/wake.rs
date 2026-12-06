@@ -126,6 +126,46 @@ impl WakeRow {
     }
 }
 
+impl WakeRow {
+    /// When it became due, in epoch seconds: its deadline, or the cold boot that ended its program
+    /// when that came first.
+    #[must_use]
+    pub fn due_since(&self) -> i64 {
+        if self.restarted() {
+            self.restarted_at.min(self.deadline_at)
+        } else {
+            self.deadline_at
+        }
+    }
+}
+
+/// The task that holds a due wake back: the wake sweep defers a wake while its agent has a queued
+/// or running task. Facts only; nothing here fires, drops or changes a wake or a task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeHold {
+    /// The queued or running task.
+    pub task_id: String,
+    /// Its status: `queued` or `running`.
+    pub task_status: String,
+    /// When the task was created, in epoch seconds; 0 when unknown.
+    pub task_since: i64,
+    /// Seconds since the wake became due.
+    pub held_secs: i64,
+    /// Whether `held_secs` reached the maximum hold age ([`WakeLimits::max_hold_secs`]): a flag
+    /// only, the wake stays pending.
+    pub stale: bool,
+}
+
+/// A pending wake of a listing, with the hold on it when it is due and a task holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldWake {
+    /// The pending wake.
+    pub wake: WakeRow,
+    /// `None` while the wake is not due, or no task holds it, or the holding task could not be
+    /// read.
+    pub hold: Option<WakeHold>,
+}
+
 impl std::fmt::Debug for WakeRow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WakeRow")

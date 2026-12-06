@@ -3,7 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isUnauthorized, type ApiEvent, type ThreadItem } from '../api';
 import type { ComputerApi, PendingWake } from '../computerApi';
 import type { StreamFactory } from '../stream';
-import { timeOf } from './turnTime';
+import { dayTimeOf } from './wakeTime';
+
+/** The runtime's hold on a due wake. */
+type WakeHold = NonNullable<PendingWake['hold']>;
 
 /** Longest note shown; longer notes are cut and end with an ellipsis. */
 const NOTE_MAX_CHARS = 80;
@@ -43,15 +46,74 @@ function waitText(wake: PendingWake, label: string): string {
   return `Waiting until ${label}`;
 }
 
+const SECS_PER_HOUR = 3600;
+
+/** '7 h' for a hold of `secs`, rounded down to whole hours. */
+function hoursText(secs: number): string {
+  return `${Math.floor(secs / SECS_PER_HOUR)} h`;
+}
+
+/** ' 3:10 PM' for a task created at `epochSecs` (with the day when not today), '' when unknown. */
+function taskTime(epochSecs: number, now: number): string {
+  if (epochSecs <= 0) return '';
+  const at = dayTimeOf(new Date(epochSecs * MS_PER_SECOND).toISOString(), now);
+  return at ? ` ${at.label}` : '';
+}
+
 /**
- * The text of a wake whose deadline passed. The wake is due whatever its kind: the sweep fires a
- * due program wake as a timeout without asking whether the program still runs, and defers it only
- * while the agent has a queued or running task. So the program is never claimed to run here.
+ * What a due wake waits for, in the user's terms: the agent finishing its current task. The
+ * runtime's status is free text, so only `queued` and `running` are named; anything else (or
+ * nothing) reads as a plain task and never leaves a gap in the sentence.
  */
-function dueText(wake: PendingWake, label: string, agentHandle: string): string {
-  const tail = `starting when ${agentHandle} finishes current work`;
-  if (onProgram(wake)) return `Wait on ${wake.program_name} timed out at ${label} · ${tail}`;
-  return `Due since ${label} · ${tail}`;
+function waitingFor(agentHandle: string, hold: WakeHold, now: number): string {
+  const at = taskTime(hold.task_since, now);
+  if (hold.task_status === 'queued') {
+    return `waiting for ${agentHandle} to get through a queued task${at && ` from${at}`}`;
+  }
+  const kind = hold.task_status === 'running' && at === '' ? 'a running task' : 'a task';
+  return `waiting for ${agentHandle} to finish ${kind}${at && ` started at${at}`}`;
+}
+
+/**
+ * The part of a due line that carries the deadline: 'Overdue since 3:40 PM', 'Wait on make timed
+ * out at 3:40 PM', and for a hold that lasted `staleSecs` the time overdue too. Without a
+ * readable deadline the time is left out rather than leaving a dangling 'since'.
+ */
+function dueLead(wake: PendingWake, label: string, staleSecs: number | undefined): string {
+  const ago = staleSecs === undefined ? '' : hoursText(staleSecs);
+  if (onProgram(wake)) {
+    const base = `Wait on ${wake.program_name} timed out`;
+    return `${base}${label && ` at ${label}`}${ago && ` (${ago} ago)`}`;
+  }
+  if (ago !== '') return `Overdue for ${ago}${label && ` (since ${label})`}`;
+  return `Overdue${label && ` since ${label}`}`;
+}
+
+/** The parts of the line of a wake whose deadline passed. */
+interface DueParts {
+  /** What is overdue, since when: the part that is the deadline's `<time>`. */
+  lead: string;
+  /** What the wake waits for, or '' when the runtime reports no hold. */
+  waiting: string;
+  /** Whether the hold lasted longer than the runtime expects. */
+  stale: boolean;
+}
+
+/**
+ * The line of a wake whose deadline passed. It is due whatever its kind: the sweep fires a due
+ * program wake as a timeout without asking whether the program still runs. It defers a due wake
+ * only while its agent has a queued or running task, and only then does the line say it is
+ * waiting for that agent; without a hold it is plainly overdue and the program is never claimed
+ * to run.
+ */
+function dueParts(wake: PendingWake, label: string, now: number, agentHandle: string): DueParts {
+  const { hold } = wake;
+  if (!hold) return { lead: dueLead(wake, label, undefined), waiting: '', stale: false };
+  return {
+    lead: dueLead(wake, label, hold.stale ? hold.held_secs : undefined),
+    waiting: waitingFor(agentHandle, hold, now),
+    stale: hold.stale,
+  };
 }
 
 /**
@@ -199,19 +261,39 @@ interface WakeLineProps {
   cancel: (wakeId: string) => Promise<void>;
 }
 
+/** The deadline as a time for display, or undefined when it is not a readable time. */
+function deadlineOf(wake: PendingWake, now: number) {
+  const ms = wake.deadline_at * MS_PER_SECOND;
+  return Number.isFinite(ms) ? dayTimeOf(new Date(ms).toISOString(), now) : undefined;
+}
+
+/** The notice of a hold that lasted longer than expected: announced once, politely, when it appears. */
+function StaleNotice() {
+  return (
+    <span>
+      {' · '}
+      <strong className="pending-wake-stale" role="status">
+        Longer than expected.
+      </strong>
+    </span>
+  );
+}
+
 /** One pending wake: what it waits for, its note as plain text, and its Cancel button. */
 function WakeLine({ wake, now, agentHandle, cancel }: WakeLineProps) {
-  const deadlineMs = wake.deadline_at * MS_PER_SECOND;
-  const deadline = timeOf(new Date(deadlineMs).toISOString());
+  const deadline = deadlineOf(wake, now);
   const label = deadline?.label ?? '';
   const note = shortNote(wake.note);
-  const due = deadlineMs <= now;
-  const name = due ? `Cancel overdue wake due since ${label}` : `Cancel wait until ${label}`;
+  const due = wake.deadline_at * MS_PER_SECOND <= now;
+  const name = due
+    ? `Cancel overdue wake${label && ` due since ${label}`}`
+    : `Cancel wait until ${label}`;
+  const parts = due ? dueParts(wake, label, now, agentHandle) : undefined;
   return (
     <div className={due ? 'pending-wake status-snapshot' : 'pending-wake'}>
-      <time dateTime={deadline?.iso}>
-        {due ? dueText(wake, label, agentHandle) : waitText(wake, label)}
-      </time>
+      <time dateTime={deadline?.iso}>{parts ? parts.lead : waitText(wake, label)}</time>
+      {parts?.waiting && <span> · {parts.waiting}</span>}
+      {parts?.stale && <StaleNotice />}
       {note !== '' && <span> · {note}</span>}{' '}
       <CancelButton wakeId={wake.id} name={name} cancel={cancel} />
     </div>

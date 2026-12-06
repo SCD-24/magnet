@@ -851,6 +851,26 @@ message Wake {
   int64 deadline_at = 6;
   // When it was registered, epoch seconds.
   int64 created_at = 7;
+  // Set only for a wake that is due and that the wake sweep holds back because a task of its
+  // agent is queued or running. Unset: the wake is not due, or nothing holds it (or the runtime
+  // could not tell).
+  WakeHold hold = 8;
+}
+
+// The task that holds a due wake back, as the wake sweep sees it. Read-only facts: the sweep
+// fires a held wake once its agent has no queued or running task.
+message WakeHold {
+  // The queued or running task of the wake's agent (a running one first, then the lowest id).
+  string task_id = 1;
+  // "queued" or "running".
+  string task_status = 2;
+  // When that task was created, epoch seconds (the time in its ULID); 0 when unknown.
+  int64 task_since = 3;
+  // Seconds since the wake was due; it has not fired because of this hold.
+  int64 held_secs = 4;
+  // held_secs reached the runtime's maximum hold age (six hours): flagged only. The wake stays
+  // pending and is neither fired nor dropped for its age.
+  bool stale = 5;
 }
 
 message ListWakesResponse {

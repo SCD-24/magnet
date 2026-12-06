@@ -57,6 +57,15 @@ pub struct HoldingTask {
     pub status: String,
 }
 
+impl HoldingTask {
+    /// When the task was created, in epoch seconds: the time in its ULID. 0 when its id is no ULID.
+    #[must_use]
+    pub fn created_at(&self) -> i64 {
+        let parsed = ulid::Ulid::from_string(&self.task_id).ok();
+        parsed.map_or(0, |u| i64::try_from(u.timestamp_ms() / 1000).unwrap_or(0))
+    }
+}
+
 /// Persistence of [`ProgramOwner`] rows and the owner facts. A read that fails must never be
 /// taken to mean "stop".
 #[async_trait]

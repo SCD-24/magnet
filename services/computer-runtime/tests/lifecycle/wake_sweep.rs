@@ -388,3 +388,122 @@ async fn an_unreadable_wake_store_holds_a_running_vm() {
     assert_eq!(tick(&e).await, 0);
     assert_eq!(state_of(&e), VmState::Running);
 }
+
+/// A task id whose ULID time is `secs` (epoch seconds), as `HoldingTask::created_at` reads it.
+fn task_born_at(secs: i64) -> String {
+    let ms = u64::try_from(secs).unwrap() * 1000;
+    ulid::Ulid::from_parts(ms, 7).to_string()
+}
+
+fn hold_by(e: &Env<Fixture>, task_id: String, status: &str) {
+    let task = HoldingTask {
+        task_id,
+        status: status.into(),
+    };
+    e.programs.set_holding_task(AGENT, Some(task));
+}
+
+#[tokio::test]
+async fn the_listing_says_which_task_holds_a_due_wake_and_for_how_long() {
+    let (e, _) = wake_env();
+    let (id, deadline) = registered(&e, None).await;
+    let task_at = deadline - 120;
+    hold_by(&e, task_born_at(task_at), "running");
+    advance_to(&e, deadline - 1);
+    let before = e.lifecycle.list_wakes_held(USER, None).await.unwrap();
+    assert_eq!(before[0].hold, None, "not due: nothing is held");
+    advance_to(&e, deadline + 90);
+    let listed = e.lifecycle.list_wakes_held(USER, None).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].wake.id, id);
+    let hold = listed[0].hold.as_ref().expect("due and held");
+    assert_eq!(hold.task_id, task_born_at(task_at));
+    assert_eq!(hold.task_status, "running");
+    assert_eq!((hold.task_since, hold.held_secs), (task_at, 90));
+}
+
+#[tokio::test]
+async fn the_listing_shows_a_due_wake_with_no_holding_task_as_plainly_due() {
+    let (e, _) = wake_env();
+    let (_, deadline) = registered(&e, None).await;
+    advance_to(&e, deadline + 5);
+    let listed = e.lifecycle.list_wakes_held(USER, None).await.unwrap();
+    assert_eq!(listed[0].hold, None);
+}
+
+#[tokio::test]
+async fn the_listing_leaves_the_hold_out_when_the_holding_task_cannot_be_read() {
+    let (e, _) = wake_env();
+    let (_, deadline) = registered(&e, None).await;
+    hold(&e, "running");
+    e.programs.fail_facts(true);
+    advance_to(&e, deadline + 5);
+    let listed = e.lifecycle.list_wakes_held(USER, None).await.unwrap();
+    assert_eq!((listed.len(), &listed[0].hold), (1, &None));
+}
+
+#[tokio::test]
+async fn the_listing_changes_nothing_a_held_wake_stays_pending() {
+    let (e, wakes) = wake_env();
+    let (_, deadline) = registered(&e, None).await;
+    hold(&e, "queued");
+    advance_to(&e, deadline + 10 * 3_600);
+    e.lifecycle.list_wakes_held(USER, None).await.unwrap();
+    tick(&e).await;
+    assert_eq!(fired(&wakes), [], "no age fires or drops a held wake");
+    assert_eq!(e.lifecycle.list_wakes(USER, None).await.unwrap().len(), 1);
+}
+
+const MAX_HOLD_SECS: i64 = 6 * 3_600;
+
+#[tokio::test]
+async fn a_wake_held_for_the_maximum_hold_age_is_flagged_stale_but_stays_pending() {
+    let (e, wakes) = wake_env();
+    let (id, deadline) = registered(&e, None).await;
+    hold(&e, "running");
+    let stale = |e: &Env<Fixture>| {
+        let lifecycle = e.lifecycle.clone();
+        async move {
+            let listed = lifecycle.list_wakes_held(USER, None).await.unwrap();
+            listed[0].hold.as_ref().map(|h| (h.held_secs, h.stale))
+        }
+    };
+    advance_to(&e, deadline + MAX_HOLD_SECS - 1);
+    assert_eq!(stale(&e).await, Some((MAX_HOLD_SECS - 1, false)));
+    advance_to(&e, deadline + MAX_HOLD_SECS);
+    assert_eq!(stale(&e).await, Some((MAX_HOLD_SECS, true)));
+    tick(&e).await;
+    assert_eq!(fired(&wakes), [], "a stale hold is a flag, not a fire");
+    assert_eq!(e.lifecycle.list_wakes(USER, None).await.unwrap()[0].id, id);
+}
+
+#[tokio::test]
+async fn a_wake_held_past_the_maximum_hold_age_is_logged_at_warn_without_its_note() {
+    let (e, _) = wake_env();
+    let args = json!({ "note": SECRET_NOTE, "timeout_minutes": MINUTES });
+    let id = register(&e, args).await;
+    let deadline = e.f.clock.now_secs() + MINUTES * SECS_PER_MINUTE;
+    hold(&e, "running");
+    let logs = Captured::default();
+    let _guard = logs.capture();
+    advance_to(&e, deadline + MAX_HOLD_SECS - 1);
+    tick(&e).await;
+    assert_eq!(logs.lines_with("held past the maximum hold age").len(), 0);
+    assert_eq!(logs.lines_with(HELD_MESSAGE).len(), 1);
+    advance_to(&e, deadline + MAX_HOLD_SECS);
+    tick(&e).await;
+    let warned = logs.lines_with("due wake held past the maximum hold age");
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains(" WARN "), "{warned:?}");
+    let fields = [
+        id.as_str(),
+        "holding_task_id=holding-task",
+        "max_hold_secs=21600",
+    ];
+    assert!(fields.iter().all(|f| warned[0].contains(f)), "{warned:?}");
+    assert_eq!(
+        logs.lines_with(HELD_MESSAGE).len(),
+        1,
+        "no info line for it any more"
+    );
+}

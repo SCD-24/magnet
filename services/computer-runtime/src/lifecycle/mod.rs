@@ -105,6 +105,7 @@ mod startup_wake;
 mod state;
 mod summary;
 mod wake;
+mod wake_hold;
 mod wake_sweep;
 
 use desktop::DaemonGate;

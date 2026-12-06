@@ -439,6 +439,10 @@
   font-size: var(--font-size-sm);
 }
 
+.pending-wake-stale {
+  font-weight: var(--weight-semibold);
+}
+
 .status-snapshot p {
   margin: 0;
   overflow-wrap: anywhere;

@@ -4,17 +4,30 @@
 
 use guard_proto::computer::v1::{
     CancelWakeRequest, CancelWakeResponse, ListWakesRequest, ListWakesResponse, Wake,
+    WakeHold as WireHold,
 };
 use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
 
-use crate::wake::WakeRow;
+use crate::wake::{HeldWake, WakeHold};
 
 use super::auth::{check_platform_api, ids, is_ulid, user_id};
 use super::ComputerService;
 
+/// The wire form of the hold on a due wake.
+fn hold_of(hold: WakeHold) -> WireHold {
+    WireHold {
+        task_id: hold.task_id,
+        task_status: hold.task_status,
+        task_since: hold.task_since,
+        held_secs: hold.held_secs,
+        stale: hold.stale,
+    }
+}
+
 /// The wire form of a pending wake.
-fn wake_of(row: WakeRow) -> Wake {
+fn wake_of(held: HeldWake) -> Wake {
+    let HeldWake { wake: row, hold } = held;
     Wake {
         id: row.id,
         agent_id: row.agent_id,
@@ -23,6 +36,7 @@ fn wake_of(row: WakeRow) -> Wake {
         note: row.note,
         deadline_at: row.deadline_at,
         created_at: row.created_at,
+        hold: hold.map(hold_of),
     }
 }
 
@@ -39,7 +53,7 @@ impl ComputerService {
             Some(agent) => ids(&r.user_id, agent)?,
             None => user_id(&r.user_id)?,
         }
-        let rows = self.lifecycle.list_wakes(&r.user_id, agent).await?;
+        let rows = self.lifecycle.list_wakes_held(&r.user_id, agent).await?;
         let wakes = rows.into_iter().map(wake_of).collect();
         Ok(Response::new(ListWakesResponse { wakes }))
     }

@@ -449,3 +449,10 @@ fn an_invalid_wake_limit_falls_back_to_its_default_without_failing_startup() {
     };
     assert_eq!(cfg.wake, expected);
 }
+
+#[test]
+fn a_held_wake_is_flagged_stale_after_six_hours_by_default() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.wake.max_hold_secs, 6 * 3_600);
+    assert_eq!(cfg.wake.max_hold_secs, MAX_WAKE_HOLD_SECS);
+}
