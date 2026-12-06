@@ -16,7 +16,10 @@ use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::{log_image_versions, Lifecycle};
 use computer_runtime::pg::PgStore;
 use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
-use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
+use computer_runtime::shared::{
+    run_release_sweep_loop, ObjectStore, ReleaseSweepMode, S3Objects, SharedFiles,
+    RELEASE_SWEEP_INTERVAL,
+};
 use computer_runtime::shutdown::{shutdown_on, stop_servers, termination_signal};
 use computer_runtime::store::VmRow;
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
@@ -62,14 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         image_installed(&driver_cfg, v)
     })
     .await;
-    let objects: Option<Arc<dyn ObjectStore>> = if let Some(s3) = &cfg.shared_s3 {
-        Some(Arc::new(
-            S3Objects::new(s3).ok_or("invalid SHARED_FILES_S3_* endpoint")?,
-        ))
-    } else {
-        tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
-        None
-    };
+    let objects = shared_objects(&cfg)?;
     let lifecycle = Arc::new(
         Lifecycle::new(
             pg.clone(),
@@ -109,8 +105,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shared = Arc::new(
         SharedFiles::new(
             pg.clone(),
-            pg,
-            objects,
+            pg.clone(),
+            objects.clone(),
             Arc::new(SystemClock),
             cfg.shared_quota_bytes,
         )
@@ -119,7 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (release, stop) = stop_servers();
     tokio::spawn(shutdown_on(
         termination_signal()?,
-        spawn_loops(&lifecycle, &cfg),
+        spawn_loops(&lifecycle, &cfg, pg, objects),
         lifecycle.clone(),
         cfg.shutdown_hibernate_deadline,
         release,
@@ -150,6 +146,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The object store of the shared files, or `None` (with a warning) when `SHARED_FILES_S3_*` is
+/// not set.
+fn shared_objects(cfg: &Config) -> Result<Option<Arc<dyn ObjectStore>>, &'static str> {
+    let Some(s3) = &cfg.shared_s3 else {
+        tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
+        return Ok(None);
+    };
+    let objects = S3Objects::new(s3).ok_or("invalid SHARED_FILES_S3_* endpoint")?;
+    Ok(Some(Arc::new(objects)))
+}
+
 /// Starts the one-off startup recovery tasks: booting the VMs the reconcile failed that have
 /// recorded programs, and waking the hibernated VMs that have them. Both are best effort.
 fn spawn_startup_recovery(lifecycle: &Arc<Lifecycle>, lost: Vec<VmRow>) {
@@ -162,8 +169,14 @@ fn spawn_startup_recovery(lifecycle: &Arc<Lifecycle>, lost: Vec<VmRow>) {
     });
 }
 
-/// Starts the background loops: the idle loop, the control lock scan and the orphan reconcile.
-fn spawn_loops(lifecycle: &Arc<Lifecycle>, cfg: &Config) -> Vec<tokio::task::JoinHandle<()>> {
+/// Starts the background loops: the idle loop, the control lock scan, the orphan reconcile and,
+/// unless `SHARED_RELEASE_SWEEP` is `off`, the sweep of released shared objects.
+fn spawn_loops(
+    lifecycle: &Arc<Lifecycle>,
+    cfg: &Config,
+    sweep_store: Arc<PgStore>,
+    sweep_objects: Option<Arc<dyn ObjectStore>>,
+) -> Vec<tokio::task::JoinHandle<()>> {
     let idle_loop = tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,
@@ -174,7 +187,18 @@ fn spawn_loops(lifecycle: &Arc<Lifecycle>, cfg: &Config) -> Vec<tokio::task::Joi
         CONTROL_SCAN_INTERVAL,
     ));
     let orphan_loop = tokio::spawn(run_orphan_loop(lifecycle.clone(), ORPHAN_SCAN_INTERVAL));
-    vec![idle_loop, control_loop, orphan_loop]
+    let mut loops = vec![idle_loop, control_loop, orphan_loop];
+    if cfg.shared_release_sweep != ReleaseSweepMode::Off {
+        tracing::info!(mode = ?cfg.shared_release_sweep, "shared release sweep loop started");
+        loops.push(tokio::spawn(run_release_sweep_loop(
+            cfg.shared_release_sweep,
+            sweep_store,
+            sweep_objects,
+            Arc::new(SystemClock),
+            RELEASE_SWEEP_INTERVAL,
+        )));
+    }
+    loops
 }
 
 /// The driver configuration as the binary runs it: with Firecracker, the guests' sync relay

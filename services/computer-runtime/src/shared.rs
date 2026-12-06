@@ -34,8 +34,9 @@ pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, Shar
 pub use objects::{BucketVersioning, DeleteFailure, ObjectStore, S3Objects};
 pub use scope::{may_write, SyncWriteScope};
 pub use sweep::{
-    key_belongs_to, sweep_releases, Discarded, ReleaseHealth, ReleaseStore, SweepLimits,
-    SweepReport, DELETE_SETTLE_SECS, MARK_ALERT_SECS, RELEASE_WINDOW_SECS, STALL_ALERT_SECS,
+    key_belongs_to, run_release_sweep_loop, sweep_pass, sweep_releases, Discarded, ReleaseHealth,
+    ReleaseStore, ReleaseSweepMode, SweepLimits, SweepReport, DELETE_SETTLE_SECS, MARK_ALERT_SECS,
+    RELEASE_SWEEP_INTERVAL, RELEASE_WINDOW_SECS, STALL_ALERT_SECS,
 };
 
 /// Content type when a write names none.

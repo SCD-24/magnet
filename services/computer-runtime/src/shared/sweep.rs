@@ -356,5 +356,8 @@ async fn sweep_user(
     }
 }
 
+mod schedule;
 #[cfg(test)]
 mod tests;
+
+pub use schedule::{run_release_sweep_loop, sweep_pass, ReleaseSweepMode, RELEASE_SWEEP_INTERVAL};

@@ -766,6 +766,7 @@ services:
       LOG_LEVEL: 'info'
       MAGNET_TLS_KX: ''
       SHARED_FILES_S3_BUCKET: 'magnet-shared'
+      SHARED_RELEASE_SWEEP: 'off'
       SHARED_SYNC_WRITE_SCOPE: 'off'
       WAKE_MAX_PENDING_PER_AGENT: '5'
       WAKE_MAX_PENDING_PER_USER: '30'

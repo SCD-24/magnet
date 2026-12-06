@@ -1098,3 +1098,94 @@ async fn a_sweep_that_refuses_to_run_still_reports_the_health() {
     );
     assert!(text.contains("bucket is versioned"), "{text}");
 }
+
+/// A store with one object due for deletion, and the bucket that holds it.
+fn due_object() -> (Arc<FakeClock>, Arc<MemRelease>, Bucket) {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    (clock, store, bucket)
+}
+
+#[tokio::test]
+async fn the_sweep_loop_mode_defaults_to_off_and_names_three_values() {
+    assert_eq!(ReleaseSweepMode::default(), ReleaseSweepMode::Off);
+    assert_eq!(ReleaseSweepMode::parse("off"), Some(ReleaseSweepMode::Off));
+    assert_eq!(ReleaseSweepMode::parse("log"), Some(ReleaseSweepMode::Log));
+    assert_eq!(
+        ReleaseSweepMode::parse("delete"),
+        Some(ReleaseSweepMode::Delete)
+    );
+    assert_eq!(ReleaseSweepMode::parse("Delete"), None);
+    assert_eq!(ReleaseSweepMode::parse(""), None);
+}
+
+#[tokio::test]
+async fn a_pass_in_mode_off_or_log_deletes_nothing_and_never_touches_the_object_store() {
+    for mode in [ReleaseSweepMode::Off, ReleaseSweepMode::Log] {
+        let (clock, store, bucket) = due_object();
+        *store.health.lock().unwrap() = Some(Ok(ReleaseHealth::default()));
+        // Even handed a bucket, nothing may be deleted and no key may be looked at.
+        let out = sweep_pass(
+            mode,
+            store.as_ref(),
+            Some(&bucket as &dyn ObjectStore),
+            clock.as_ref(),
+            SweepLimits::default(),
+        )
+        .await;
+        assert!(out.is_none(), "{mode:?}");
+        assert_eq!(store.discards.load(Ordering::SeqCst), 0, "{mode:?}");
+        assert!(bucket.has(&key(1)), "{mode:?}");
+        assert_eq!(store.releases_of(USER), vec![key(1)], "{mode:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_pass_in_mode_delete_sweeps_what_is_due() {
+    let (clock, store, bucket) = due_object();
+    let report = sweep_pass(
+        ReleaseSweepMode::Delete,
+        store.as_ref(),
+        Some(&bucket as &dyn ObjectStore),
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await
+    .expect("a report");
+    assert_eq!(report.deleted, 1);
+    assert!(!bucket.has(&key(1)));
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_pass_in_mode_delete_still_refuses_a_versioned_bucket_and_without_a_store() {
+    let (clock, store, _) = due_object();
+    let versioned = Bucket {
+        versioning: Some(BucketVersioning::Enabled),
+        ..Bucket::with(&[key(1)])
+    };
+    let out = sweep_pass(
+        ReleaseSweepMode::Delete,
+        store.as_ref(),
+        Some(&versioned as &dyn ObjectStore),
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    assert!(out.is_none());
+    assert!(versioned.has(&key(1)));
+    assert_eq!(store.releases_of(USER), vec![key(1)]);
+
+    let none = sweep_pass(
+        ReleaseSweepMode::Delete,
+        store.as_ref(),
+        None,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    assert!(none.is_none());
+    assert_eq!(store.discards.load(Ordering::SeqCst), 0);
+}

@@ -104,6 +104,26 @@ fn the_sync_write_scope_defaults_to_off_and_takes_off_or_enforce() {
 }
 
 #[test]
+fn the_release_sweep_defaults_to_off_and_takes_off_log_or_delete() {
+    let mode_of = |v: &str| {
+        parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("SHARED_RELEASE_SWEEP", v),
+        ])
+        .map(|c| c.shared_release_sweep)
+    };
+    let unset = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(unset.shared_release_sweep, ReleaseSweepMode::Off);
+    assert_eq!(mode_of("").unwrap(), ReleaseSweepMode::Off);
+    assert_eq!(mode_of("off").unwrap(), ReleaseSweepMode::Off);
+    assert_eq!(mode_of("log").unwrap(), ReleaseSweepMode::Log);
+    assert_eq!(mode_of("delete").unwrap(), ReleaseSweepMode::Delete);
+    for bad in ["on", "true", "Delete", "enforce"] {
+        assert_eq!(mode_of(bad).unwrap_err().0, "SHARED_RELEASE_SWEEP");
+    }
+}
+
+#[test]
 fn defaults_apply_when_optional_vars_are_unset() {
     let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
     assert_eq!(cfg.idle, IdleTimers::default());

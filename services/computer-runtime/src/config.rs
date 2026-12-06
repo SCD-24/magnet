@@ -7,7 +7,7 @@ use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::grow::grow_budget;
 use crate::lifecycle::DEADLINE_LEASES;
 use crate::presign::S3Config;
-use crate::shared::SyncWriteScope;
+use crate::shared::{ReleaseSweepMode, SyncWriteScope};
 
 mod keep_awake;
 mod wake;
@@ -63,6 +63,7 @@ pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
 pub const DEFAULT_SHUTDOWN_HIBERNATE_DEADLINE_SECS: u64 = 120;
 const SHUTDOWN_HIBERNATE_DEADLINE_KEY: &str = "SHUTDOWN_HIBERNATE_DEADLINE_SECS";
 const SHARED_SYNC_WRITE_SCOPE_KEY: &str = "SHARED_SYNC_WRITE_SCOPE";
+const SHARED_RELEASE_SWEEP_KEY: &str = "SHARED_RELEASE_SWEEP";
 
 /// Workload path prefix of a VM's own identity: `/vm/<vm_id>`.
 pub const VM_WORKLOAD_PREFIX: &str = "/vm/";
@@ -156,6 +157,9 @@ pub struct Config {
     /// Whether the VM sync RPCs keep an agent out of other agents' folders
     /// (`SHARED_SYNC_WRITE_SCOPE`: `off`, the default, or `enforce`).
     pub shared_sync_write_scope: SyncWriteScope,
+    /// What the hourly sweep of released shared objects does (`SHARED_RELEASE_SWEEP`: `off`, the
+    /// default, `log` or `delete`; #1430).
+    pub shared_release_sweep: ReleaseSweepMode,
     /// Seconds a VM claim lives without renewal (`VM_CLAIM_TIMEOUT_SECS`, at least
     /// [`MIN_VM_CLAIM_TIMEOUT_SECS`]); a driver call is abandoned after three of them.
     pub claim_timeout: i64,
@@ -193,6 +197,18 @@ fn shared_sync_write_scope(
         None => Ok(SyncWriteScope::default()),
         Some(v) => {
             SyncWriteScope::parse(&v).ok_or_else(|| ConfigError(SHARED_SYNC_WRITE_SCOPE_KEY.into()))
+        }
+    }
+}
+
+/// `SHARED_RELEASE_SWEEP`, or [`ReleaseSweepMode::Off`] when unset or empty.
+fn shared_release_sweep(
+    get: &impl Fn(&str) -> Option<String>,
+) -> Result<ReleaseSweepMode, ConfigError> {
+    match get(SHARED_RELEASE_SWEEP_KEY).filter(|v| !v.is_empty()) {
+        None => Ok(ReleaseSweepMode::default()),
+        Some(v) => {
+            ReleaseSweepMode::parse(&v).ok_or_else(|| ConfigError(SHARED_RELEASE_SWEEP_KEY.into()))
         }
     }
 }
@@ -295,6 +311,7 @@ impl Config {
                 DEFAULT_FILES_AGENT_QUOTA_BYTES,
             )?,
             shared_sync_write_scope: shared_sync_write_scope(&get)?,
+            shared_release_sweep: shared_release_sweep(&get)?,
             claim_timeout,
             vm_ready_timeout,
             keep_awake: KeepAwakeLimits::from_lookup(&get)?,

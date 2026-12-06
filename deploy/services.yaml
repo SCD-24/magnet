@@ -1339,6 +1339,9 @@ services:
       # off | enforce: keep VM sync writes out of other agents' folders. Set enforce only once
       # every VM runs an image with the vm-daemon attribution fix.
       SHARED_SYNC_WRITE_SCOPE: 'off'
+      # off | log | delete: the hourly sweep of released shared-file objects (#1430). log only reads
+      # and logs the release table's health; delete removes objects 7 days after their release.
+      SHARED_RELEASE_SWEEP: 'off'
       # wake_when caps (integers >= 1; an invalid or zero value falls back to the default with a
       # warning): pending wakes per user across all their agents, pending wakes per agent, and
       # wakes one agent may register in 24 hours (the loop backstop).
@@ -1390,6 +1393,7 @@ services:
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         SHARED_SYNC_WRITE_SCOPE: '${SHARED_SYNC_WRITE_SCOPE:-off}'
+        SHARED_RELEASE_SWEEP: '${SHARED_RELEASE_SWEEP:-off}'
         WAKE_MAX_PENDING_PER_USER: '${WAKE_MAX_PENDING_PER_USER:-30}'
         WAKE_MAX_PENDING_PER_AGENT: '${WAKE_MAX_PENDING_PER_AGENT:-5}'
         WAKE_MAX_PER_AGENT_PER_DAY: '${WAKE_MAX_PER_AGENT_PER_DAY:-48}'
