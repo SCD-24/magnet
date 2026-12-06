@@ -313,3 +313,63 @@ async fn an_own_folder_edit_keeps_the_agent_quota() {
     assert_eq!(over["error"], "quota_exceeded", "{over}");
     assert_eq!(stored(&e, "x.txt"), "abcde");
 }
+
+/// A store whose deletes fail with a text naming the key, as a careless backend's would.
+struct FailingDelete;
+
+#[async_trait::async_trait]
+impl ObjectStore for FailingDelete {
+    fn put_url(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String, String> {
+        Err("unused".into())
+    }
+
+    fn get_url(&self, key: &str, _: i64) -> String {
+        key.into()
+    }
+
+    async fn size(&self, _: &str, _: i64) -> Result<Option<i64>, String> {
+        Ok(None)
+    }
+
+    async fn delete_object(&self, _: &str, _: i64) -> Result<(), String> {
+        Err("object store answered 500".into())
+    }
+}
+
+#[derive(Clone, Default)]
+struct Logged(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logged {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_failed_discard_logs_the_error_and_not_the_object_key() {
+    let e = env();
+    let key = format!("shared/{USER}/01ARZ3NDEKTSV4RRFFQ69G5FAX");
+    let logs = Logged::default();
+    let sink = logs.clone();
+    let guard = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(move || sink.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish(),
+    );
+    e.svc.discard(&FailingDelete, &key).await;
+    drop(guard);
+    let text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    assert!(text.contains(" WARN "), "{text}");
+    assert!(text.contains("object not removed"), "{text}");
+    assert!(text.contains("object store answered 500"), "{text}");
+    for part in [USER, "shared/", "01ARZ3NDEKTSV4RRFFQ69G5FAX"] {
+        assert!(!text.contains(part), "{part:?} in {text}");
+    }
+}

@@ -772,3 +772,203 @@ async fn a_run_gives_up_on_a_user_after_several_failures_in_a_row() {
     *bucket.fail.lock().unwrap() = true;
     assert_eq!(run(&store, &bucket, &clock).await.failed, 3);
 }
+
+/// What a test subscriber writes, one text for all lines.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    /// Installs a subscriber for the current thread that ends with the returned guard.
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let lines = self.clone();
+        let sub = tracing_subscriber::fmt()
+            .with_writer(move || lines.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO);
+        tracing::subscriber::set_default(sub.finish())
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// An S3 client whose endpoint refuses connections: every request fails inside `reqwest`, whose
+/// error text names the request URL, a presigned one with the key and the signature.
+fn refusing_s3() -> crate::shared::S3Objects {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    crate::shared::S3Objects::new(&crate::presign::S3Config {
+        endpoint: format!("http://127.0.0.1:{port}"),
+        public_endpoint: None,
+        bucket: "bucket-name".into(),
+        region: "us-east-1".into(),
+        access_key: "ACCESSKEYID".into(),
+        secret_key: "SECRETACCESSKEY".into(),
+    })
+    .unwrap()
+}
+
+/// What no log line or error of the sweep may carry: a key (or any part of its path), and what a
+/// presigned URL holds.
+fn assert_no_key_or_url(text: &str, keys: &[String]) {
+    let lower = text.to_lowercase();
+    for part in keys.iter().map(String::as_str).chain([
+        "shared/",
+        "x-amz",
+        "signature",
+        "accesskeyid",
+        "bucket-name",
+        "127.0.0.1",
+    ]) {
+        assert!(!lower.contains(&part.to_lowercase()), "{part:?} in {text}");
+    }
+}
+
+/// An unversioned bucket whose deletes fail at transport: the version check passes, the delete
+/// goes to a real `S3Objects` that cannot connect.
+struct UnversionedUnreachable(crate::shared::S3Objects);
+
+#[async_trait]
+impl ObjectStore for UnversionedUnreachable {
+    fn put_url(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String, String> {
+        Err("unused".into())
+    }
+    fn get_url(&self, key: &str, _: i64) -> String {
+        key.into()
+    }
+    async fn size(&self, _: &str, _: i64) -> Result<Option<i64>, String> {
+        Ok(None)
+    }
+    async fn delete_object(&self, key: &str, now: i64) -> Result<(), String> {
+        self.0.delete_object(key, now).await
+    }
+    async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
+        self.0.try_delete_object(key, now).await
+    }
+    async fn bucket_versioning(&self, _: i64) -> Result<BucketVersioning, String> {
+        Ok(BucketVersioning::Unversioned)
+    }
+}
+
+#[tokio::test]
+async fn a_refused_run_logs_and_returns_no_url() {
+    let (clock, store) = setup();
+    let keys = [key(1), key(2)];
+    for k in &keys {
+        store.release(USER, k);
+    }
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let logs = Captured::default();
+    let guard = logs.capture();
+    let s3 = refusing_s3();
+    let err = sweep_releases(store.as_ref(), &s3, clock.as_ref(), SweepLimits::default())
+        .await
+        .unwrap_err();
+    drop(guard);
+
+    let err = err.to_string();
+    assert!(err.contains("could not be checked"), "{err}");
+    assert_no_key_or_url(&err, &keys);
+    let text = logs.text();
+    assert!(text.contains(" WARN "), "the refusal is logged: {text}");
+    assert!(text.contains("bucket versioning unknown"), "{text}");
+    assert_no_key_or_url(&text, &keys);
+    assert_eq!(store.releases_of(USER).len(), 2, "nothing was touched");
+}
+
+#[tokio::test]
+async fn a_failed_delete_logs_and_reports_no_key_and_no_url() {
+    let (clock, store) = setup();
+    let keys = [key(1), key(2)];
+    for k in &keys {
+        store.release(USER, k);
+    }
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let logs = Captured::default();
+    let guard = logs.capture();
+    let objects = UnversionedUnreachable(refusing_s3());
+    let direct = objects.delete_object(&keys[0], clock.now_secs()).await;
+    let report = sweep_releases(
+        store.as_ref(),
+        &objects,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await
+    .unwrap();
+    drop(guard);
+
+    let err = direct.unwrap_err();
+    assert_no_key_or_url(&err, &keys);
+    assert_eq!((report.failed, report.deleted), (2, 0));
+    let text = logs.text();
+    assert!(text.contains(" WARN "), "the failure is logged: {text}");
+    assert!(
+        text.contains("discarding a released object failed"),
+        "{text}"
+    );
+    assert_no_key_or_url(&text, &keys);
+    assert_eq!(
+        store.releases_of(USER).len(),
+        2,
+        "the rows stay for a retry"
+    );
+}
+
+#[tokio::test]
+async fn the_other_object_calls_fail_without_the_key_or_url_too() {
+    let s3 = refusing_s3();
+    let k = key(3);
+    let keys = [k.clone()];
+    assert_no_key_or_url(&s3.size(&k, T0).await.unwrap_err(), &keys);
+    assert_no_key_or_url(&s3.get_object(&k, 10, T0).await.unwrap_err(), &keys);
+    let put = s3
+        .put_object(&k, b"content".to_vec(), "text/plain", T0)
+        .await;
+    assert_no_key_or_url(&put.unwrap_err(), &keys);
+    assert_no_key_or_url(&s3.bucket_versioning(T0).await.unwrap_err(), &keys);
+    match s3.try_delete_object(&k, T0).await.unwrap_err() {
+        DeleteFailure::Refused(e) | DeleteFailure::Unclear(e) => assert_no_key_or_url(&e, &keys),
+    }
+}
+
+#[tokio::test]
+async fn a_refused_key_and_the_summary_log_no_key() {
+    let (clock, store) = setup();
+    let foreign = format!("shared/{OTHER}/agent/aa");
+    let bucket = Bucket::with(&[foreign.clone(), key(1)]);
+    store.release(USER, &foreign);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let logs = Captured::default();
+    let guard = logs.capture();
+    let report = run(&store, &bucket, &clock).await;
+    drop(guard);
+
+    assert_eq!((report.refused, report.deleted), (1, 1));
+    let text = logs.text();
+    assert!(
+        text.contains("release row outside the user's prefix refused"),
+        "{text}"
+    );
+    assert!(text.contains("shared object sweep finished"), "{text}");
+    assert_no_key_or_url(&text, &[foreign, key(1)]);
+}

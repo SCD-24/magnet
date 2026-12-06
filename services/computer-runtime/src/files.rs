@@ -457,10 +457,12 @@ impl FileActions {
         }
     }
 
-    /// Removes an object nothing refers to; a failure only leaves an orphan.
+    /// Removes an object nothing refers to; a failure only leaves an orphan. The log line carries
+    /// the store's error text and never the key: it holds the user's id, and the error text is
+    /// kept free of the URL by the store.
     async fn discard(&self, objects: &dyn ObjectStore, key: &str) {
         if let Err(e) = objects.delete_object(key, self.clock.now_secs()).await {
-            tracing::warn!(error = %e, key, "object not removed");
+            tracing::warn!(error = %e, "object not removed");
         }
     }
 }
