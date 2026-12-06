@@ -121,3 +121,75 @@ so a user with many agents on slow VMs can take that long per agent.
 - The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet; the web app does not know `account_erasure_pending` yet (it shows its generic error).
 - The erasure job and its stages (slice 3 and later).
 - UI.
+
+## Secrets inventory (slice 2, part 5)
+
+What the erasure job (slice 3) must delete, from a read of the code at this commit. Nothing here deletes
+anything: the only code added is the policy file `infra/vault/erasure-worker.hcl` and a test, and
+neither is wired to a token, a chart or a job yet.
+
+### Vault KV v2 (mount `secret/`), all under `users/<uid>/`
+
+| Family | Written by | Read by | Delete that exists today (metadata DELETE, all versions) |
+| --- | --- | --- | --- |
+| `users/<uid>/llm/<provider>` (model provider key or OAuth token) | model-gateway | model-gateway | model-gateway, `llm/*` |
+| `users/<uid>/llm-pending/<provider>` (sign-in flow state) | model-gateway | model-gateway | model-gateway, `llm-pending/*` |
+| `users/<uid>/creds/web-search` | model-gateway | egress-proxy | model-gateway |
+| `users/<uid>/creds/user.<name>` (one per `runtime.user_secret` row) | model-gateway | egress-proxy | model-gateway, `creds/user.*` |
+| `users/<uid>/hosts/<host>` (routes per host) | model-gateway | egress-proxy | model-gateway, when the last route goes |
+| `users/<uid>/creds/conn.<id>` (connector credential) | oauth-broker | egress-proxy | oauth-broker, `creds/conn.*` |
+| `users/<uid>/oauth/conn.<id>` (OAuth refresh record) | oauth-broker | oauth-broker | oauth-broker, `oauth/conn.*` |
+
+Each service can delete its own families; that is the revoke path and it stays as it is. **No Helm
+policy can list `users/<uid>/` or delete across families**: oauth-broker lists `users/` and
+`users/+/oauth/` only, model-gateway and egress-proxy list nothing. Only the Compose-wide
+`magnet-services` policy has `read, list, delete` on `secret/metadata/users/*`. So nothing today finds a
+family that is not in this table, and a family added later would be left behind silently.
+
+**The erasure identity.** `infra/vault/erasure-worker.hcl` (policy `magnet-erasure-worker`) is the
+policy of the job that will sweep the whole of `users/<uid>/`: `list` on `secret/metadata/users/+/` and
+`secret/metadata/users/+/*`, `delete` on `secret/metadata/users/+/*`. It has **no `secret/data/` path**,
+no `read`, `create` or `update`, no `users/` list and no `sys/` or `auth/`: a compromised worker can
+destroy credentials but never read or plant one. It is deliberately not given to oauth-broker or
+model-gateway (they face the internet) and is not in `deploy/helm/magnet/files/vault-policies/`, so
+nothing ships it and no token carries it. Slice 3 adds the worker, its own Kubernetes service account
+role and the token wiring. `infra/vault-erasure-policy.test.ts` pins the shape and fails when a
+service policy gains a key family that is not listed here.
+
+### Postgres rows that hold or point at a secret
+
+| Table | Holds | Erasure |
+| --- | --- | --- |
+| `runtime.user_secret` | name, host, scheme, header, username, status: no value (that is in Vault `creds/user.<name>`). Revoked rows stay | delete the rows (slice 3), do not keep a name-only tombstone |
+| `tools.oauth_connection` | `vault_ref`, provider, scopes, status (a pointer, not a secret) | delete the rows; a revoke only marks them |
+| `tools.mcp_server` | url, auth method, pinned tools, status, `credential_handle` (a handle name) | no value column; delete with the user's connections |
+| `policy.execution_token` | jti, user, agent, action hash, destination, `credential_handle` name, expiry | no secret; policy-guard's sweep deletes a token 24 h after it expires |
+
+`registry.channel_identity` (address), `registry.channel_link_code` (a hash) and
+`registry.channel_thread` are personal data, not secrets; they belong to the personal-data inventory and
+are listed here so they are not lost.
+
+### Not covered by code yet (decisions for slice 3 and later)
+
+- **Provider-side revocation.** Deleting our copy does not invalidate a token that sits in a backup or
+  a log. Before the Vault delete, revoke OAuth refresh tokens at the provider where it has an endpoint.
+  A pasted API key cannot be revoked by us: the confirmation must tell the user to rotate it.
+- **Caches.** A deleted secret stays usable until the cache drops it: model-gateway credential cache
+  300 s (`CACHE_TTL_MS`), 30 s for a miss and for the presence check; egress-proxy host index 30 s
+  (`INDEX_TTL`), VM credential record 5 s. The credential cache of egress-proxy and oauth-broker was
+  not read. The stage must invalidate or wait out the longest bound before it reports `done`; the
+  gates cover the window only while the status is `erasure_pending`.
+- **Hold the request.** The request stays `running`, and the account `erasure_pending`, until a
+  re-list of `users/<uid>/` is empty and the row counts above are zero. A stage that keeps failing
+  alerts; it never times out to `done`.
+- **Database function.** The function that deletes the rows takes the user id and refuses unless an
+  erasure request for that user is `running`, checked inside it, so a role with EXECUTE cannot use it to
+  delete someone's secrets.
+- **Logs.** The Vault stage logs counts and the request id only: path segments carry connector ids and
+  names the user chose.
+- **Keycloak, backups.** The Keycloak user is deleted last, after Postgres and Vault are clean, by a
+  service account with `manage-users` only. A backup statement ("kept N days, then gone; never restored
+  without re-applying completed erasures") must match the real retention, which is not in the repo.
+- **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell
+  found none), the `channel_*` columns beyond the migration, and the Vault init script beyond the policy
+  wiring.
