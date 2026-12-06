@@ -290,6 +290,11 @@ describe('install.sh --domain ... --create-user (install, then the first user)',
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /ssh -L 8080:127\.0\.0\.1:8080/);
     assert.match(r.stdout, /deploy\/install\.sh --create-user you@example\.com/);
+    // The printed backup route is one backup.sh accepts: a post-quantum key made with age 1.3.0 or newer (#1020, wording finding 3).
+    assert.match(r.stdout, /age 1\.3\.0 or newer/);
+    assert.match(r.stdout, /age-keygen -pq -o magnet-backup-key\.txt/);
+    assert.match(r.stdout, /backup\.sh --recipient-file public-key\.txt --out DIR/);
+    assert.doesNotMatch(r.stdout, /--recipient age1\.\.\./);
     assert.equal(h.dockerCalls().filter((c) => /\[exec\]/.test(c)).length, 0);
   });
 });

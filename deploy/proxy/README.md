@@ -88,7 +88,7 @@ that is not in the list.
 - The list is `SUPPORTED_OS` at the top of `deploy/install.sh`. The releases are the ones that the research
   agent proposed for decision 4; **the install has not run on any of them yet** (see "Not verified").
   Add a release only after the install, update and rollback have run on it.
-- Docker Engine with the Compose v2 plugin, `age` (for backups, `apt install age`), `getent`, `ss` and
+- Docker Engine with the Compose v2 plugin, `age` 1.3.0 or newer (for backups; the package in some distributions is older, so `apt install age` may not be enough, see "Back up" in `deploy/backup/README.md`), `getent`, `ss` and
   `/dev/kvm` are installed by the operator; the script does not install them.
 - Minimum memory, CPU and disk are not measured yet. The script's disk (40 GiB) and memory (about 7000 MiB)
   checks are guesses.

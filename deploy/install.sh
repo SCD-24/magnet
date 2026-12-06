@@ -580,7 +580,14 @@ $first_user_step
   2. Check that every service came up (run again any time):  deploy/status.sh --wait 300
      From ANOTHER host check the install from outside:  deploy/acceptance.sh --domain $domain
   3. Make an ENCRYPTED backup: $ENV_FILE is the only copy of the secrets, and a plain copy of it is not a backup.
-       deploy/backup/backup.sh --recipient age1... --out DIR    (the private key stays off this server)
+     a. On YOUR computer, not this server, with age 1.3.0 or newer (https://github.com/FiloSottile/age/releases;
+        the age package of some distributions is older, so check "age --version"), run:
+          age-keygen -pq -o magnet-backup-key.txt
+        Keep that file in a password manager. Put the public key it prints (it starts with age1pq1) in a file
+        called public-key.txt.
+     b. Copy public-key.txt to this server, then run:
+          deploy/backup/backup.sh --recipient-file public-key.txt --out DIR
+        The stack stops while it copies and starts again. Details: deploy/backup/README.md, "Back up".
 EOF
 }
 
