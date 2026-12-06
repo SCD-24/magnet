@@ -18,7 +18,23 @@ export const ADMIN_PASSWORD = 'AdminSecretShouldNeverAppear0123';
 const FAKE_DOCKER = `#!/bin/sh
 { printf 'CALL'; for a in "$@"; do printf ' [%s]' "$a"; done; printf '\\n'; } >>"$FAKE_DOCKER_LOG"
 case "$1" in
-  info | volume) exit 0 ;;
+  info) exit 0 ;;
+  volume)
+    # A state file, so a \`volume rm\` really removes: \`volume ls -q\` lists it, \`volume rm [--] NAME...\` deletes lines
+    # and fails like Docker when a name is not there.
+    case "$2" in
+      ls) [ ! -f "$FAKE_DOCKER_VOLUME_FILE" ] || cat "$FAKE_DOCKER_VOLUME_FILE"; exit 0 ;;
+      rm)
+        shift 2; [ "$1" != -- ] || shift; rc=0
+        for n in "$@"; do
+          if grep -Fxq -- "$n" "$FAKE_DOCKER_VOLUME_FILE" 2>/dev/null; then
+            grep -Fxv -- "$n" "$FAKE_DOCKER_VOLUME_FILE" >"$FAKE_DOCKER_VOLUME_FILE.new"; mv "$FAKE_DOCKER_VOLUME_FILE.new" "$FAKE_DOCKER_VOLUME_FILE"
+            echo "$n"
+          else echo "Error response from daemon: get $n: no such volume" >&2; rc=1; fi
+        done
+        exit $rc ;;
+    esac
+    exit 0 ;;
   pull)
     case "$FAKE_DOCKER_PULL_FAIL" in
       "") exit 0 ;;
@@ -101,7 +117,8 @@ export function makeHarness(tmpDirs) {
   const dockerLog = join(dir, 'docker.log');
   const kcadmLog = join(dir, 'kcadm.log');
   const kcadmStdin = join(dir, 'kcadm.stdin');
-  for (const f of [dockerLog, kcadmLog, kcadmStdin]) writeFileSync(f, '');
+  const volumeFile = join(dir, 'docker.volumes');
+  for (const f of [dockerLog, kcadmLog, kcadmStdin, volumeFile]) writeFileSync(f, '');
   const baseEnv = {
     PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
     HOME: dir,
@@ -110,6 +127,7 @@ export function makeHarness(tmpDirs) {
     MAGNET_MIN_MEM_MIB: '0',
     MAGNET_CREATE_USER_WAIT_S: '0',
     FAKE_DOCKER_LOG: dockerLog,
+    FAKE_DOCKER_VOLUME_FILE: volumeFile,
     FAKE_KCADM_LOG: kcadmLog,
     FAKE_KCADM_STDIN: kcadmStdin,
     FAKE_ADMIN_USER: ADMIN_USER,
@@ -137,5 +155,10 @@ export function makeHarness(tmpDirs) {
     dockerLogText: () => readFileSync(dockerLog, 'utf8'),
     env: () => readFileSync(join(dir, '.env'), 'utf8'),
     envFile: join(dir, '.env'),
+    /** The fake Docker's volumes: set with a list of names, read back as an array. */
+    setVolumes: (names) => writeFileSync(volumeFile, names.map((n) => `${n}\n`).join('')),
+    volumes: () => readFileSync(volumeFile, 'utf8').split('\n').filter(Boolean),
+    /** The env a command needs to reach the fakes, e.g. one copied out of an error message. */
+    shell: (cmd) => spawnSync('sh', ['-c', cmd], { encoding: 'utf8', cwd: dir, env: baseEnv }),
   };
 }

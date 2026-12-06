@@ -294,8 +294,18 @@ check_prereqs() {
   [ "$mem_mib" -ge "$MIN_MEM_MIB" ] || die "only ${mem_mib} MiB of memory, need $MIN_MEM_MIB (an estimate, not measured yet)"
   check_ports
   # Earlier Magnet state: the realm is imported only once and an old volume would keep sign-up open.
-  if docker volume ls -q | grep -qE '(^|_)(postgres18-data|vault-init-data)$'; then
-    die "this host already has Magnet volumes. The install is for a new server: Keycloak imports the realm only once, so an existing realm would keep its old sign-up and redirect settings. Back up with deploy/backup/backup.sh and remove the old stack first."
+  # main() stops on an existing .env before this, so here there is no .env: uninstall.sh and backup.sh both need
+  # one and cannot help. The message names the exact volumes instead, only those of the project that was found.
+  local all vols="" p v
+  all="$(docker volume ls -q)"
+  if grep -qE '(^|_)(postgres18-data|vault-init-data)$' <<<"$all"; then
+    while IFS= read -r p; do
+      for v in postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data \
+        computer-runtime-state computer-runtime-cold-tier proxy-data proxy-config; do
+        if grep -Fxq -- "${p}${v}" <<<"$all"; then vols="$vols ${p}${v}"; fi
+      done
+    done < <(grep -E '(^|_)(postgres18-data|vault-init-data)$' <<<"$all" | sed -E 's/(postgres18-data|vault-init-data)$//' | sort -u)
+    die "this server already has Magnet data in Docker volumes:${vols}. The installer is for a clean server: Keycloak reads its sign-up and redirect settings only once, so an old realm would keep the old ones. If this is a failed first install with nothing to keep, remove those volumes and run this again: docker volume rm${vols} (Docker refuses while a container still uses one: stop that stack first). If the data matters, do not remove them: vault-init-data holds the Vault unseal key, and without it every provider API key stored in Vault is gone for good. There is no .env here, so deploy/backup/backup.sh and deploy/uninstall.sh cannot work on them; restore the .env of that install first. Nothing was written."
   fi
 }
 
@@ -520,7 +530,7 @@ main() {
     [ -z "$image_tag" ] || die "--image-tag only goes with --pull"
     image_tag=""
   fi
-  [ ! -e "$ENV_FILE" ] || die "$ENV_FILE already exists; this script never overwrites secrets. To check it run: deploy/install.sh --verify --domain $domain"
+  [ ! -e "$ENV_FILE" ] || die "$ENV_FILE already exists, so this looks like a second run, and this script never overwrites secrets. To finish a start that failed: deploy/status.sh --wait 300, then read the log of any service marked FAIL. To start over (only if you have no data to keep): deploy/uninstall.sh --purge --no-backup, then run the installer again. To check the file: deploy/install.sh --verify --domain $domain. Nothing was changed."
   if [ "$render_only" = 0 ]; then
     check_prereqs "$kvm"
     [ "$skip_dns" = 1 ] || check_dns "$domain" "$public_ip"

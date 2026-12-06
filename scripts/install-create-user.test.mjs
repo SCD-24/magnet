@@ -334,3 +334,53 @@ describe('install.sh --help', () => {
     assert.match(r.stdout, /--create-user you@example\.com \[--name "Your Name"\]/);
   });
 });
+
+describe('install.sh refuses a second run, and says how to finish or start over (#1020, wording finding 2)', () => {
+  test('an existing .env: names both routes and that nothing was changed', () => {
+    const h = installed();
+    const before = h.env();
+    const r = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /never overwrites secrets/);
+    assert.match(r.stderr, /deploy\/status\.sh --wait 300/);
+    assert.match(r.stderr, /deploy\/uninstall\.sh --purge --no-backup/);
+    assert.match(r.stderr, /Nothing was changed\./);
+    assert.equal(h.env(), before);
+  });
+
+  test('existing Magnet volumes, no .env: the message names the exact volumes; running its docker command clears them and the installer goes on', () => {
+    const h = makeHarness(tmpDirs);
+    const mine = ['magnet_postgres18-data', 'magnet_vault-init-data', 'magnet_minio-data', 'magnet_proxy-data'];
+    const other = ['magnet_unrelated-data', 'magnet_postgres18-data-old', 'someone_elses_db'];
+    h.setVolumes([...mine, ...other]);
+    const r = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /already has Magnet data in Docker volumes:/);
+    assert.match(r.stderr, /Nothing was written\./);
+    assert.throws(() => h.env());
+    // There is no .env, so the two scripts the old message named cannot work; it must not send the operator there.
+    assert.doesNotMatch(r.stderr, /deploy\/uninstall\.sh --purge/);
+    assert.match(r.stderr, /vault-init-data holds the Vault unseal key/);
+    assert.match(r.stderr, /cannot work on them/);
+    // The command is in the message: run exactly that text.
+    const cmd = r.stderr.match(/: (docker volume rm [^(\n]+?) \(Docker refuses/)?.[1];
+    assert.ok(cmd, r.stderr);
+    assert.deepEqual(cmd.split(' ').slice(3).sort(), [...mine].sort(), 'exactly this install\'s volumes, no prune, no pattern');
+    const rm = h.shell(cmd);
+    assert.equal(rm.status, 0, rm.stderr);
+    assert.deepEqual(h.volumes().sort(), [...other].sort());
+    // The retry is not stopped by the volumes any more.
+    const again = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
+    assert.doesNotMatch(again.stderr, /already has Magnet data/);
+  });
+
+  test('existing volumes of two projects: both are named, each with its own prefix', () => {
+    const h = makeHarness(tmpDirs);
+    h.setVolumes(['postgres18-data', 'vault-init-data', 'two_postgres18-data', 'two_vault-data']);
+    const r = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
+    assert.notEqual(r.status, 0);
+    const cmd = r.stderr.match(/: (docker volume rm [^(\n]+?) \(Docker refuses/)?.[1];
+    assert.ok(cmd, r.stderr);
+    assert.deepEqual(cmd.split(' ').slice(3).sort(), ['postgres18-data', 'two_postgres18-data', 'two_vault-data', 'vault-init-data']);
+  });
+});
