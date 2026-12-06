@@ -192,9 +192,10 @@ Decision 2 of #1020 for this install: it unseals itself from a file on the same 
   the key in any backup made since the install opens the current `vault-data`: a leaked old backup is as bad as a new
   one. A key from a different install opens nothing.
 - **Losing it.** If the file is gone and Vault is already initialised, `vault-init` stops with
-  "vault-init: Vault is initialised but /vault/init/unseal-key is missing." and "vault-init: the vault-init-data volume
-  was lost; run 'docker compose down -v' to reset the dev Vault.", and the services that wait for it stay down.
-  **Do not follow that advice on a production install: `down -v` deletes every volume, including Postgres.**
+  "vault-init: Vault is initialised but /vault/init/unseal-key is missing." and three more lines: "do NOT run
+  'docker compose down -v' on a server with data: it deletes the database too", "restore the vault-init-data volume
+  from a backup" (this section) and "on a throw-away development stack only, 'docker compose down -v' resets
+  everything", and the services that wait for it stay down. `down -v` deletes every volume, including Postgres.
   Do this instead:
   1. Restore `vault-init-data` from a backup with `deploy/backup/restore.sh`. It restores the whole backup, not one
      volume: it refuses volumes that are not empty, and with `--force` it replaces all of them, the database too, with

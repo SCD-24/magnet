@@ -169,7 +169,9 @@ new_root_token() {
 if vault status -format=json 2>/dev/null | grep -q '"initialized": *true'; then
   if [ ! -s "$key_file" ]; then
     echo "vault-init: Vault is initialised but $key_file is missing." >&2
-    echo "vault-init: the vault-init-data volume was lost; run 'docker compose down -v' to reset the dev Vault." >&2
+    echo "vault-init: do NOT run 'docker compose down -v' on a server with data: it deletes the database too." >&2
+    echo "vault-init: restore the vault-init-data volume from a backup (deploy/proxy/README.md, 'The Vault unseal key', 'Losing it')." >&2
+    echo "vault-init: on a throw-away development stack only, 'docker compose down -v' resets everything." >&2
     exit 1
   fi
 else

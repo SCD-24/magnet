@@ -472,11 +472,16 @@ describe('infra/vault/init.sh', () => {
     expect(calls().some((c) => c.startsWith('token create'))).toBe(false);
   });
 
-  it('fails with a reset hint when Vault is initialised but the key volume is gone', () => {
+  it('fails with a restore hint, and a down -v warning first, when Vault is initialised but the key volume is gone', () => {
     writeFileSync(join(state, 'initialized'), '');
     const res = run(INIT);
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain('down -v');
+    // `down -v` deletes every volume, Postgres included: the message must warn against it before it
+    // mentions it, and name the restore route (#1020, wording finding 4).
+    expect(res.stderr).toContain("do NOT run 'docker compose down -v'");
+    expect(res.stderr).toContain('restore the vault-init-data volume from a backup');
+    expect(res.stderr).toContain('throw-away development stack only');
+    expect(res.stderr.indexOf('do NOT')).toBeLessThan(res.stderr.indexOf('throw-away'));
     expect(calls().some((c) => c.startsWith('operator init'))).toBe(false);
   });
 
