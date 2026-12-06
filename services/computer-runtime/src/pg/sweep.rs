@@ -116,6 +116,29 @@ async fn write_mark_ahead(store: &PgStore, user_id: &str, key: &str) -> Result<b
     Ok(done.rows_affected() > 0)
 }
 
+/// Ends the transaction of a discard whose delete the store refused for good. A mark this attempt
+/// set is taken back and committed; one from an earlier unclear attempt stays (rollback). Either
+/// way the transaction is ended explicitly so that the user's lock is free when this returns.
+async fn end_after_refusal(mut tx: Tx, user_id: &str, key: &str, mark_was_set: bool) {
+    if mark_was_set {
+        let _ = tx.rollback().await;
+        return;
+    }
+    let cleared = sqlx::query(
+        "UPDATE computer.shared_object_release SET delete_attempted_at = NULL \
+         WHERE user_id = $1::text AND object_key = $2",
+    )
+    .bind(user_id)
+    .bind(key)
+    .execute(&mut *tx)
+    .await;
+    if cleared.is_ok() {
+        let _ = tx.commit().await;
+    } else {
+        let _ = tx.rollback().await;
+    }
+}
+
 #[async_trait]
 impl ReleaseStore for PgStore {
     async fn release_health(
@@ -183,12 +206,15 @@ impl ReleaseStore for PgStore {
                 .await
                 .map_err(|e| shared_err(&e))?;
         }
-        // The lock is held from here to the commit below, across `delete_object`: dropping `tx`
-        // on any early return rolls back and releases it.
+        // The lock is held from here to the commit below, across `delete_object`. Every early
+        // return ends `tx` with an explicit `rollback`: a dropped `Transaction` is rolled back
+        // lazily, so the lock could still be held on an idle pooled connection when the next
+        // caller (the next sweep of the same user) asks for it and finds the user `Busy`.
         if !try_lock_user(&mut tx, user_id)
             .await
             .map_err(|e| shared_err(&e))?
         {
+            let _ = tx.rollback().await;
             return Ok(Discarded::Busy);
         }
         let due: bool = sqlx::query_scalar(
@@ -201,6 +227,7 @@ impl ReleaseStore for PgStore {
         .await
         .map_err(|e| shared_err(&e))?;
         if !due {
+            let _ = tx.rollback().await;
             return Ok(Discarded::NotDue);
         }
         let referenced: bool = sqlx::query_scalar(
@@ -222,14 +249,18 @@ impl ReleaseStore for PgStore {
                 .await
                 .map_err(|e| shared_err(&e))?
             else {
+                let _ = tx.rollback().await;
                 return Ok(Discarded::NotDue);
             };
             if before.recent {
+                let _ = tx.rollback().await;
                 return Ok(Discarded::Unsettled);
             }
             // Durable before the request leaves (F1 of the #1451 review).
-            if !write_mark_ahead(self, user_id, key).await? {
-                return Ok(Discarded::NotDue);
+            let marked = write_mark_ahead(self, user_id, key).await;
+            if !matches!(marked, Ok(true)) {
+                let _ = tx.rollback().await;
+                return marked.map(|_| Discarded::NotDue);
             }
             match tokio::time::timeout(DELETE_TIMEOUT, objects.try_delete_object(key, now)).await {
                 Ok(Ok(())) => Discarded::Deleted,
@@ -238,20 +269,7 @@ impl ReleaseStore for PgStore {
                     // is taken back (under the lock, so no commit sees it in between); one from
                     // an earlier unclear attempt stays. If this fails the mark stays, which only
                     // keeps the key refused for commits until a later run gets a clear result.
-                    if !before.set {
-                        let cleared = sqlx::query(
-                            "UPDATE computer.shared_object_release \
-                             SET delete_attempted_at = NULL \
-                             WHERE user_id = $1::text AND object_key = $2",
-                        )
-                        .bind(user_id)
-                        .bind(key)
-                        .execute(&mut *tx)
-                        .await;
-                        if cleared.is_ok() {
-                            let _ = tx.commit().await;
-                        }
-                    }
+                    end_after_refusal(tx, user_id, key, before.set).await;
                     return Err(SharedError::Backend(e));
                 }
                 Ok(Err(DeleteFailure::Unclear(e))) => {

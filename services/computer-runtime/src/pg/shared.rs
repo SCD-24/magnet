@@ -240,6 +240,10 @@ impl SharedStore for PgStore {
             .await
             .map_err(|e| shared_err(&e))?
         {
+            // End `tx` now: a dropped `Transaction` is rolled back lazily, and until then the
+            // user's lock stays held on an idle pooled connection (a sweep of this user in that
+            // window finds it `Busy`).
+            let _ = tx.rollback().await;
             return Err(SharedError::ObjectMissing);
         }
         ensure_object(objects, &key, file.size_bytes, now).await?;

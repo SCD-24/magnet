@@ -197,14 +197,19 @@ impl ReleaseStore for OnlyUser<'_> {
 }
 
 async fn sweep(e: &Env, bucket: &Bucket, user: &str) -> computer_runtime::shared::SweepReport {
-    sweep_releases(
+    let report = sweep_releases(
         &OnlyUser(e.store.as_ref(), user),
         bucket,
         e.clock.as_ref(),
         SweepLimits::default(),
     )
     .await
-    .unwrap()
+    .unwrap();
+    // Each test has its own user, so nobody else holds this user's lock: a `busy` here is a lock
+    // that an earlier discard of this test did not release, and it would show up as a missing
+    // `deleted` somewhere else (#1455 flake). Fail at the cause.
+    assert_eq!(report.busy, 0, "the user's lock was still held: {report:?}");
+    report
 }
 
 #[tokio::test]
@@ -524,6 +529,44 @@ async fn a_young_mark_survives_a_clear_result_and_a_settled_one_does_not() {
     assert_eq!(late.deleted, 1, "the settled mark's sweep: {late:?}");
     assert!(!bucket.has(&key));
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+}
+
+/// An early return of `discard_release` frees the user's lock before it returns: the next key of
+/// the same user, in the same run, is not found `Busy` by its own predecessor (#1455).
+#[tokio::test]
+async fn an_unsettled_key_does_not_hold_the_users_lock_against_the_next_key() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    for (n, path) in [(1, "a.txt"), (2, "b.txt")] {
+        write_object(&bucket, &c, n);
+        svc.commit(&c, path, &sha(n), bucket.size, "", Some(0))
+            .await
+            .unwrap();
+        svc.delete(&c, path, Some(1)).await.unwrap();
+    }
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    // The first key to be tried carries a fresh mark (an earlier unclear attempt), so it is
+    // `Unsettled` and returns early; the second is clean and due.
+    let (first, second) = (key_of(&c, 1), key_of(&c, 2));
+    let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
+    sqlx::query(
+        "UPDATE computer.shared_object_release SET delete_attempted_at = clock_timestamp(), \
+         delete_after = delete_after - interval '1 hour' \
+         WHERE user_id = $1::text AND object_key = $2",
+    )
+    .bind(&c.user_id)
+    .bind(&first)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let report = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((report.unsettled, report.deleted), (1, 1), "{report:?}");
+    assert!(bucket.has(&first) && !bucket.has(&second));
+    assert_eq!(released(&e, &c.user_id).await, vec![first]);
 }
 
 #[tokio::test]

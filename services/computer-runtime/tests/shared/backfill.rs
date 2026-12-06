@@ -447,8 +447,11 @@ async fn the_health_counts_see_every_tenant_and_count_only_marks_older_than_the_
         1,
         "{before:?} {after:?}"
     );
-    assert!(after.marks_total - before.marks_total >= 3);
-    assert!(after.release_rows - before.release_rows >= 3);
+    // The counts are global and other tests add and remove rows while this one runs, so a
+    // difference to `before` could be hit by their deletes: only this test's own three rows are
+    // certain to be there, as a lower bound.
+    assert!(after.marks_total >= 3, "{after:?}");
+    assert!(after.release_rows >= 3, "{after:?}");
     assert!(
         after.oldest_mark_age_secs >= 2 * MARK_ALERT_SECS,
         "{after:?}"
