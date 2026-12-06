@@ -28,6 +28,7 @@ logins:
       - platform_api_bootstrap
       - platform_api_budgets
       - platform_api_computer
+      - platform_api_erasure
       - platform_api_feedback
       - platform_api_files
       - platform_api_guidance
@@ -45,7 +46,7 @@ logins:
       - platform_api_threads
       - platform_api_tool_defaults
       - platform_api_usage_report
-    reason: "Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063); platform_api_plans reads the plan store and executes the user's plan actions (0184)."
+    reason: "Platform API holds one least-privilege role per feature; files, erasure and room events are SET-only (0012, 0027, 0063, 0310); platform_api_plans reads the plan store and executes the user's plan actions (0184)."
   magnet_policy_guard:
     memberOf: [policy_owner]
     reason: 'Policy Guard connects as its own role and inherits policy_owner only (0108).'
@@ -191,6 +192,10 @@ schemas:
           event: [INSERT]
       magnet_policy_guard:
         reason: "Policy Guard's event append, granted to the role itself so the grant and its RESTRICTIVE policy stay on one role (0108, 0113)."
+        tables:
+          event: [INSERT]
+      platform_api_erasure:
+        reason: 'Platform API appends account.erasure_requested and account.erasure_cancelled (trust user, source platform-api; request id and grace_until only) next to the erasure request row; no SELECT, so inserts must not use RETURNING (0310).'
         tables:
           event: [INSERT]
       platform_api_files:
@@ -404,6 +409,16 @@ schemas:
   registry:
     owner: registry_owner
     writers:
+      platform_api_erasure:
+        reason: "Platform API files and cancels the user's account erasure request (#1430 E2 slice 1): it inserts id, user_id and reauth_at only (the grace period and the times come from column defaults) and may change only state and cancelled_at; rows are never deleted (0310)."
+        tables: {}
+        columns:
+          erasure_request:
+            cancelled_at: [UPDATE]
+            id: [INSERT]
+            reauth_at: [INSERT]
+            state: [UPDATE]
+            user_id: [INSERT]
       registry_service:
         reason: "Agent Registry's role: agents, definitions, users, handles, deployments, evals, agent requests and channel identities (0012, 0017)."
         tables:

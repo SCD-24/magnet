@@ -61,6 +61,7 @@ import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
 import type { ModelRoutingDeps } from './model-routing.js';
 import { dispatchRetrieval, isRetrievalRoute } from './retrieval-settings.js';
 import type { RetrievalDeps } from './retrieval-settings.js';
+import { isAccountErasureRoute } from './account-erasure.js';
 import { dispatchUserPreferences, isUserPreferencesRoute } from './user-preferences.js';
 import type { UserPreferencesDeps } from './user-preferences.js';
 
@@ -96,9 +97,13 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
   );
 }
 
-/** Whether a request is a routines route or a routine grant route. */
+/** Whether a request is a routines route, a routine grant route or an account erasure route. */
 function isRoutineOrGrantRoute(method: string | undefined, path: string): boolean {
-  return isRoutineRoute(method, path) || isRoutineGrantRoute(method, path);
+  return (
+    isRoutineRoute(method, path) ||
+    isRoutineGrantRoute(method, path) ||
+    isAccountErasureRoute(method, path)
+  );
 }
 
 /** Whether a request is a Plan view route (with its gate) or a development settings route. */

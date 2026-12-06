@@ -277,6 +277,8 @@ provision the login yourself under another name, grant it once (as a superuser o
 `GET /v1/me` leaves `license` out and the save answers 500; a key from Vault (above) still works. See
 `docs/release-notes.md` (#977 slice E).
 
+**Database role for the account erasure request (migration 0310).** `POST`, `GET` and `DELETE /v1/account/erasure` (#1430 E2) run as the `NOLOGIN` role `platform_api_erasure`, through `SET LOCAL ROLE`. Migration 0310 grants it to the login `magnet_platform_api` when that login exists when `migrate` runs. With `dbBootstrap.enabled`, the `db-bootstrap` Job (weight -10) creates that login before `migrate` (weight 0), so nothing more is needed. If you provision the login yourself under another name, grant it once (as a superuser or the role's admin): `GRANT platform_api_erasure TO <platform-api login> WITH INHERIT FALSE, SET TRUE;`. Check with `select pg_has_role('<platform-api login>', 'platform_api_erasure', 'SET')`. Without it the three routes answer 503 `erasure_unavailable` and write nothing; nothing else breaks. This slice only records the request: it deletes and disables nothing.
+
 **Database role for the daily usage report (migration 0248).** The same applies to `platform_api_usage_report`: grant it
 with `GRANT platform_api_usage_report TO <platform-api login> WITH INHERIT FALSE, SET TRUE;` when the login is not
 `magnet_platform_api`. The report is off unless `MAGNET_LICENSE_HEARTBEAT_URL` is set, and the chart never sets it (a test

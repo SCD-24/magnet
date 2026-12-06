@@ -78,6 +78,8 @@ export const EVENT_TYPES = {
   brainLessonServed: 'brain.lesson_served',
   accountApproved: 'account.approved',
   accountRejected: 'account.rejected',
+  accountErasureRequested: 'account.erasure_requested',
+  accountErasureCancelled: 'account.erasure_cancelled',
   questionAsked: 'question.asked',
   questionAnswered: 'question.answered',
   questionExpired: 'question.expired',

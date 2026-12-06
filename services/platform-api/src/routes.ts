@@ -52,6 +52,7 @@ import { parseHistoryPaging } from './thread-paging.js';
 import { dispatchUserSettings, isFeatureRoute, isUserSettingsRoute } from './route-match.js';
 import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
+import { handleAccountErasure, isAccountErasureRoute } from './account-erasure.js';
 import { handleRoutineGrant, isRoutineGrantRoute } from './routine-grants.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
@@ -269,6 +270,17 @@ function dispatchRoutineGrant(
   return isRoutineGrantRoute(req.method, path) ? handleRoutineGrant(deps, c, req, path, res) : null;
 }
 
+/** Route to the account erasure handler, or null when the request is not an erasure route. */
+function dispatchAccountErasure(
+  deps: RoutesDeps,
+  c: Caller,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  return isAccountErasureRoute(req.method, path) ? handleAccountErasure(deps, c, req, res) : null;
+}
+
 /** Route to the model-provider, routine, computer and room handlers, or null when none matches. */
 function dispatchFeature(
   deps: RoutesDeps,
@@ -318,6 +330,7 @@ function dispatchRouted(
     dispatchAgentPins(deps, c.userId, req, path, res) ??
     dispatchDefaultAgent(deps, c.userId, req, path, res) ??
     dispatchRoutineGrant(deps, c, req, path, res) ??
+    dispatchAccountErasure(deps, c, req, path, res) ??
     dispatchFeature(deps, c, req, path, q, res)
   );
 }
