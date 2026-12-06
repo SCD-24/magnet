@@ -162,6 +162,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service, memory_engine_reader]
         reason: 'The runtime reads an attachment only when its reference is on a human message this agent was woken by (0090); the Memory & Context Engine reads it to decide which uploads a task may search (0189).'
+      'computer.users_with_due_releases(integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The shared-object sweep must learn which tenants have a release due before any app.user_id is known; returns user ids only, never keys or times (0306).'
   event_log:
     owner: event_log_owner
     writers:

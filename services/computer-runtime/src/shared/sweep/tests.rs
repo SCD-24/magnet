@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use super::*;
 use crate::clock::FakeClock;
-use crate::shared::ensure_object;
+use crate::shared::{ensure_object, DeleteFailure};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -25,6 +25,8 @@ struct State {
     refs: Vec<(String, String)>,
     /// `(user, key, delete_after)` of every release row.
     releases: Vec<(String, String, i64)>,
+    /// `(user, key, at)` of every release row marked `delete_attempted_at`.
+    attempted: Vec<(String, String, i64)>,
 }
 
 /// `computer.shared_file` and `computer.shared_object_release` with the per-user lock.
@@ -59,6 +61,7 @@ impl MemRelease {
         let due = self.clock.now_secs() + RELEASE_WINDOW_SECS;
         let mut s = self.state.lock().unwrap();
         s.releases.retain(|(u, k, _)| !(u == user && k == key));
+        s.attempted.retain(|(u, k, _)| !(u == user && k == key));
         s.releases.push((user.into(), key.into(), due));
     }
 
@@ -81,6 +84,14 @@ impl MemRelease {
     ) -> Result<(), SharedError> {
         let lock = self.lock_of(user);
         let _held = lock.lock().await;
+        let marked = {
+            let s = self.state.lock().unwrap();
+            s.attempted.iter().any(|(u, k, _)| u == user && k == key)
+                && !s.refs.iter().any(|(u, k)| u == user && k == key)
+        };
+        if marked {
+            return Err(SharedError::ObjectMissing);
+        }
         ensure_object(objects, key, 1, self.clock.now_secs()).await?;
         self.reference(user, key);
         Ok(())
@@ -155,7 +166,10 @@ impl ReleaseStore for MemRelease {
         {
             return Ok(Discarded::NotDue);
         }
-        let drop_row = |s: &mut State| s.releases.retain(|(u, k, _)| !(u == user_id && k == key));
+        let drop_row = |s: &mut State| {
+            s.releases.retain(|(u, k, _)| !(u == user_id && k == key));
+            s.attempted.retain(|(u, k, _)| !(u == user_id && k == key));
+        };
         let referenced = self
             .state
             .lock()
@@ -167,11 +181,36 @@ impl ReleaseStore for MemRelease {
             drop_row(&mut self.state.lock().unwrap());
             return Ok(Discarded::StillReferenced);
         }
+        let now_s = self.clock.now_secs();
+        let before = self
+            .state
+            .lock()
+            .unwrap()
+            .attempted
+            .iter()
+            .find(|(u, k, _)| u == user_id && k == key)
+            .map(|(_, _, at)| *at);
+        if before.is_some_and(|at| at > now_s - DELETE_SETTLE_SECS) {
+            return Ok(Discarded::Unsettled);
+        }
+        // The mark is written, as the real store does, before the request is sent.
+        {
+            let mut s = self.state.lock().unwrap();
+            s.attempted.retain(|(u, k, _)| !(u == user_id && k == key));
+            s.attempted.push((user_id.into(), key.into(), now_s));
+        }
         // The lock is held across the delete: `_held` lives to the end of the function.
-        objects
-            .delete_object(key, now)
-            .await
-            .map_err(SharedError::Backend)?;
+        match objects.try_delete_object(key, now).await {
+            Ok(()) => {}
+            Err(DeleteFailure::Refused(e)) => {
+                if before.is_none() {
+                    let mut s = self.state.lock().unwrap();
+                    s.attempted.retain(|(u, k, _)| !(u == user_id && k == key));
+                }
+                return Err(SharedError::Backend(e));
+            }
+            Err(DeleteFailure::Unclear(e)) => return Err(SharedError::Backend(e)),
+        }
         drop_row(&mut self.state.lock().unwrap());
         Ok(Discarded::Deleted)
     }
@@ -184,6 +223,10 @@ struct Bucket {
     objects: Mutex<HashSet<String>>,
     deleted: Mutex<Vec<String>>,
     fail: Mutex<bool>,
+    /// Deletes of these keys fail (500) while the others work.
+    fail_keys: Mutex<HashSet<String>>,
+    /// Every delete is refused for good (a 403), not left unclear.
+    refuse: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
@@ -211,12 +254,20 @@ impl ObjectStore for Bucket {
     async fn size(&self, key: &str, _: i64) -> Result<Option<i64>, String> {
         Ok(self.has(key).then_some(1))
     }
+    async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
+        if *self.refuse.lock().unwrap() {
+            return Err(DeleteFailure::Refused("object store answered 403".into()));
+        }
+        self.delete_object(key, now)
+            .await
+            .map_err(DeleteFailure::Unclear)
+    }
     async fn delete_object(&self, key: &str, _: i64) -> Result<(), String> {
         if let Some((entered, go)) = &self.gate {
             entered.notify_one();
             go.notified().await;
         }
-        if *self.fail.lock().unwrap() {
+        if *self.fail.lock().unwrap() || self.fail_keys.lock().unwrap().contains(key) {
             return Err("object store answered 500".into());
         }
         self.objects.lock().unwrap().remove(key);
@@ -335,7 +386,8 @@ async fn a_delete_error_keeps_the_row_and_the_next_run_deletes() {
 
     *bucket.fail.lock().unwrap() = true;
     let failed = run(&store, &bucket, &clock).await;
-    assert_eq!((failed.failed, failed.deleted), (1, 0));
+    // Both keys are tried: one failure does not stop the user's other keys (F3).
+    assert_eq!((failed.failed, failed.deleted), (2, 0));
     assert!(bucket.has(&key(1)) && bucket.has(&key(2)));
     assert_eq!(
         store.releases_of(USER).len(),
@@ -344,6 +396,7 @@ async fn a_delete_error_keeps_the_row_and_the_next_run_deletes() {
     );
 
     *bucket.fail.lock().unwrap() = false;
+    clock.advance(DELETE_SETTLE_SECS + 1);
     let retried = run(&store, &bucket, &clock).await;
     assert_eq!(retried.deleted, 2);
     assert!(!bucket.has(&key(1)) && !bucket.has(&key(2)));
@@ -501,4 +554,119 @@ async fn users_are_swept_one_at_a_time_within_their_limits() {
         (0, 0),
         "an exhausted budget starts nothing"
     );
+}
+
+#[tokio::test]
+async fn an_unclear_delete_marks_the_row_and_a_commit_treats_the_key_as_missing() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    *bucket.fail.lock().unwrap() = true;
+    assert_eq!(run(&store, &bucket, &clock).await.failed, 1);
+    assert!(bucket.has(&key(1)), "the object is still there");
+    // The object exists, but a late DELETE may still remove it: the commit must not trust it.
+    assert_eq!(
+        store.commit(USER, &key(1), &bucket).await,
+        Err(SharedError::ObjectMissing)
+    );
+    assert_eq!(store.state.lock().unwrap().refs.len(), 0);
+
+    // A later run gets a clear result: the row and the mark go, and the key can be uploaded again.
+    *bucket.fail.lock().unwrap() = false;
+    clock.advance(DELETE_SETTLE_SECS + 1);
+    assert_eq!(run(&store, &bucket, &clock).await.deleted, 1);
+    assert_eq!(store.state.lock().unwrap().attempted.len(), 0);
+    *bucket.objects.lock().unwrap() = HashSet::from([key(1)]);
+    store.commit(USER, &key(1), &bucket).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_clear_refusal_marks_nothing_and_the_commit_still_works() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    *bucket.refuse.lock().unwrap() = true;
+    assert_eq!(run(&store, &bucket, &clock).await.failed, 1);
+    assert_eq!(store.state.lock().unwrap().attempted.len(), 0);
+    store.commit(USER, &key(1), &bucket).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_marked_key_that_is_referenced_again_loses_row_and_mark() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    *bucket.fail.lock().unwrap() = true;
+    run(&store, &bucket, &clock).await;
+
+    store.reference(USER, &key(1));
+    *bucket.fail.lock().unwrap() = false;
+    clock.advance(DELETE_SETTLE_SECS + 1);
+    assert_eq!(run(&store, &bucket, &clock).await.kept, 1);
+    assert!(bucket.has(&key(1)));
+    assert_eq!(store.state.lock().unwrap().attempted.len(), 0);
+    assert_eq!(store.releases_of(USER).len(), 0);
+}
+
+/// F2 of the #1451 review: a clear result right after an unclear one must not drop the mark, as the
+/// earlier DELETE may still arrive within its presign life.
+#[tokio::test]
+async fn a_clear_result_does_not_clear_a_young_mark() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    *bucket.fail.lock().unwrap() = true;
+    assert_eq!(run(&store, &bucket, &clock).await.failed, 1);
+
+    *bucket.fail.lock().unwrap() = false;
+    clock.advance(DELETE_SETTLE_SECS - 1);
+    let early = run(&store, &bucket, &clock).await;
+    assert_eq!((early.unsettled, early.deleted), (1, 0));
+    assert!(bucket.has(&key(1)), "nothing was sent");
+    assert_eq!(store.releases_of(USER).len(), 1);
+    assert_eq!(
+        store.commit(USER, &key(1), &bucket).await,
+        Err(SharedError::ObjectMissing)
+    );
+
+    clock.advance(2);
+    assert_eq!(run(&store, &bucket, &clock).await.deleted, 1);
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+}
+
+/// F3: a key the store keeps failing does not hold back the user's other keys.
+#[tokio::test]
+async fn a_failed_key_does_not_stop_the_users_other_keys() {
+    let (clock, store) = setup();
+    let bucket = Bucket {
+        fail_keys: Mutex::new(HashSet::from([key(1)])),
+        ..Bucket::with(&[key(1), key(2), key(3)])
+    };
+    for n in 1..=3 {
+        store.release(USER, &key(n));
+    }
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    let report = run(&store, &bucket, &clock).await;
+    assert_eq!((report.failed, report.deleted), (1, 2));
+    assert!(bucket.has(&key(1)) && !bucket.has(&key(2)) && !bucket.has(&key(3)));
+}
+
+/// F3: several failures in a row (a store that is down) end the user's run.
+#[tokio::test]
+async fn a_run_gives_up_on_a_user_after_several_failures_in_a_row() {
+    let (clock, store) = setup();
+    let keys: Vec<String> = (1..=6).map(key).collect();
+    let bucket = Bucket::with(&keys);
+    for k in &keys {
+        store.release(USER, k);
+    }
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    *bucket.fail.lock().unwrap() = true;
+    assert_eq!(run(&store, &bucket, &clock).await.failed, 3);
 }

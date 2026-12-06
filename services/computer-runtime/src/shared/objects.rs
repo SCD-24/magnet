@@ -45,6 +45,35 @@ pub trait ObjectStore: Send + Sync {
     async fn delete_object(&self, _key: &str, _now: i64) -> Result<(), String> {
         Err("delete_object is not supported".to_string())
     }
+
+    /// [`delete_object`](Self::delete_object) that says whether a failure was a clear refusal.
+    /// The default cannot tell, so every failure is [`DeleteFailure::Unclear`], the safe reading.
+    async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
+        self.delete_object(key, now)
+            .await
+            .map_err(DeleteFailure::Unclear)
+    }
+}
+
+/// How a delete that failed ended, for the sweep (#1450).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeleteFailure {
+    /// The store answered and refused (a 4xx other than 408 and 429): it did not delete the
+    /// object and has nothing in flight.
+    Refused(String),
+    /// No clear answer (timeout, reset connection, 5xx, 408, 429): the store may have carried the
+    /// DELETE out, or may still do so.
+    Unclear(String),
+}
+
+impl DeleteFailure {
+    /// The reason, without the URL.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Refused(m) | Self::Unclear(m) => m,
+        }
+    }
 }
 
 /// S3/MinIO reached over HTTP; URLs for VMs are signed for the public endpoint.
@@ -113,7 +142,7 @@ impl ObjectStore for S3Objects {
             .head(self.internal.head_url(key, now))
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         match res.status() {
             s if s.is_success() => Ok(res
                 .headers()
@@ -149,7 +178,7 @@ impl ObjectStore for S3Objects {
             .body(bytes)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         if res.status().is_success() {
             Ok(())
         } else {
@@ -169,14 +198,14 @@ impl ObjectStore for S3Objects {
             .timeout(OBJECT_TIMEOUT)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         match res.status() {
             reqwest::StatusCode::NOT_FOUND => return Ok(None),
             s if !s.is_success() => return Err(format!("object store answered {s}")),
             _ => {}
         }
         let mut body = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
             if body.len() + chunk.len() > max_bytes {
                 return Err("object exceeds the read limit".to_string());
             }
@@ -186,18 +215,39 @@ impl ObjectStore for S3Objects {
     }
 
     async fn delete_object(&self, key: &str, now: i64) -> Result<(), String> {
+        self.try_delete_object(key, now)
+            .await
+            .map_err(|e| e.message().to_string())
+    }
+
+    async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
         let res = self
             .client
             .delete(self.internal.url("DELETE", key, now))
             .timeout(OBJECT_TIMEOUT)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
-        match res.status() {
-            s if s.is_success() || s == reqwest::StatusCode::NOT_FOUND => Ok(()),
-            s => Err(format!("object store answered {s}")),
-        }
+            .map_err(|e| DeleteFailure::Unclear(e.without_url().to_string()))?;
+        classify_delete(res.status())
     }
+}
+
+/// What a delete's HTTP status means. A 2xx or a 404 is done. A 4xx other than 408 and 429 is a
+/// clear refusal. Anything else (5xx, 408, 429, a status that is not an answer to a DELETE) leaves
+/// it unclear whether the store acted on the request.
+fn classify_delete(status: reqwest::StatusCode) -> Result<(), DeleteFailure> {
+    if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    let reason = format!("object store answered {status}");
+    let clear = status.is_client_error()
+        && status != reqwest::StatusCode::REQUEST_TIMEOUT
+        && status != reqwest::StatusCode::TOO_MANY_REQUESTS;
+    Err(if clear {
+        DeleteFailure::Refused(reason)
+    } else {
+        DeleteFailure::Unclear(reason)
+    })
 }
 
 #[cfg(test)]
@@ -236,6 +286,67 @@ mod tests {
             .await
             .unwrap();
         (head, buf[head_end..].to_vec())
+    }
+
+    #[test]
+    fn a_delete_status_is_done_refused_or_unclear() {
+        let status = |n: u16| reqwest::StatusCode::from_u16(n).unwrap();
+        for done in [200, 204, 404] {
+            assert_eq!(classify_delete(status(done)), Ok(()), "{done}");
+        }
+        for refused in [400, 401, 403, 405, 409] {
+            assert!(
+                matches!(
+                    classify_delete(status(refused)),
+                    Err(DeleteFailure::Refused(_))
+                ),
+                "{refused}"
+            );
+        }
+        for unclear in [408, 429, 500, 502, 503, 504, 301, 100] {
+            assert!(
+                matches!(
+                    classify_delete(status(unclear)),
+                    Err(DeleteFailure::Unclear(_))
+                ),
+                "{unclear}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_never_puts_the_presigned_url_in_the_error() {
+        // Nothing listens on port 1: every call fails to connect, and reqwest's error would
+        // carry the request URL (with its signature) unless it is stripped.
+        let objects = S3Objects::new(&S3Config {
+            endpoint: "http://127.0.0.1:1".into(),
+            public_endpoint: None,
+            bucket: "bucket".into(),
+            region: "us-east-1".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+        })
+        .unwrap();
+        let now = 1_700_000_000;
+        let errors = [
+            objects.size("key", now).await.unwrap_err(),
+            objects
+                .put_object("key", b"x".to_vec(), "text/plain", now)
+                .await
+                .unwrap_err(),
+            objects.get_object("key", 10, now).await.unwrap_err(),
+            objects.delete_object("key", now).await.unwrap_err(),
+            objects
+                .try_delete_object("key", now)
+                .await
+                .unwrap_err()
+                .message()
+                .to_string(),
+        ];
+        for e in &errors {
+            assert!(!e.contains("X-Amz") && !e.contains("x-amz"), "{e}");
+            assert!(!e.contains("/bucket/key"), "{e}");
+        }
     }
 
     #[tokio::test]

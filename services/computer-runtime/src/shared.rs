@@ -24,11 +24,11 @@ use crate::store::{shared_access, DesktopState, VmStore};
 
 pub use error::SharedError;
 pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, SharedStore};
-pub use objects::{ObjectStore, S3Objects};
+pub use objects::{DeleteFailure, ObjectStore, S3Objects};
 pub use scope::{may_write, SyncWriteScope};
 pub use sweep::{
     key_belongs_to, sweep_releases, Discarded, ReleaseStore, SweepLimits, SweepReport,
-    RELEASE_WINDOW_SECS,
+    DELETE_SETTLE_SECS, RELEASE_WINDOW_SECS,
 };
 
 /// Content type when a write names none.

@@ -15,12 +15,24 @@ use async_trait::async_trait;
 
 use super::{ObjectStore, SharedError};
 use crate::clock::Clock;
+use crate::presign::EXPIRES_SECS;
 
 /// The retention window: an object is deleted this long after the last release of its key. The
 /// authoritative value is the default of `computer.shared_object_release.delete_after`
 /// (migration 0306), which the writers leave to the database clock; a Postgres test pins the two
 /// together. Seven days.
 pub const RELEASE_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
+
+/// How long a release row's `delete_attempted_at` mark must have been there before a later clear
+/// result may remove the row (#1451, F2). A DELETE of an earlier, unclear attempt is signed for
+/// [`EXPIRES_SECS`] and the store rejects it once the signature has expired, so after twice that
+/// time it can no longer be carried out.
+pub const DELETE_SETTLE_SECS: i64 = 600;
+const _: () = assert!(DELETE_SETTLE_SECS >= 2 * EXPIRES_SECS);
+
+/// Failed keys in a row after which a run gives up on the user (a store outage would otherwise
+/// cost one delete timeout per key).
+const MAX_CONSECUTIVE_FAILURES: usize = 3;
 
 /// What [`ReleaseStore::discard_release`] did with one release row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +47,9 @@ pub enum Discarded {
     NotDue,
     /// Another writer of this user holds the lock: nothing was changed.
     Busy,
+    /// An earlier delete of the key had no clear result less than [`DELETE_SETTLE_SECS`] ago: it
+    /// may still be on its way to the store, so nothing was sent and the row stays.
+    Unsettled,
 }
 
 /// Persistence seam of the sweep, implemented by `PgStore`.
@@ -53,11 +68,19 @@ pub trait ReleaseStore: Send + Sync {
     /// 3. look for a shared file of the user with this key: if there is one, delete the release
     ///    row and return `StillReferenced` without touching the object;
     /// 4. refuse a key outside the user's own prefix ([`key_belongs_to`]);
-    /// 5. `objects.delete_object(key)`, **holding the lock until it has returned**;
-    /// 6. delete the release row and commit: `Deleted`.
+    /// 5. if the row carries a `delete_attempted_at` mark younger than [`DELETE_SETTLE_SECS`],
+    ///    return `Unsettled` and send nothing;
+    /// 6. set the mark in a transaction of its own and commit it **before** the request is sent;
+    /// 7. `objects.try_delete_object(key)`, **holding the lock until it has returned**;
+    /// 8. delete the release row (the mark goes with it) and commit: `Deleted`.
     ///
-    /// Any error (the delete included) rolls everything back: the release row stays and a later
-    /// run retries.
+    /// Any error rolls the main transaction back: the release row stays and a later run retries.
+    /// The mark of step 6 is already committed (#1450): a delete with no clear result
+    /// (`DeleteFailure::Unclear`, no answer within the sweep's timeout) or a crash may leave a
+    /// DELETE the store carries out after the lock is free, and `SharedStore::commit` refuses the
+    /// key as missing while the row is marked and no file references it. A clear refusal
+    /// (`DeleteFailure::Refused`) removes the mark this attempt set (one from an earlier attempt
+    /// stays: a refusal says nothing about that request).
     async fn discard_release(
         &self,
         user_id: &str,
@@ -123,8 +146,10 @@ pub struct SweepReport {
     pub busy: usize,
     /// Keys refused because they lie outside the user's prefix.
     pub refused: usize,
-    /// Users stopped at an error (store or object delete); their rows stay for the next run.
+    /// Keys whose discard failed (store or object delete); their rows stay for the next run.
     pub failed: usize,
+    /// Keys left alone because an earlier unclear delete is younger than [`DELETE_SETTLE_SECS`].
+    pub unsettled: usize,
 }
 
 /// Deletes the objects whose release is due, one user at a time and one key per transaction. See
@@ -151,6 +176,7 @@ pub async fn sweep_releases(
         busy = report.busy,
         refused = report.refused,
         failed = report.failed,
+        unsettled = report.unsettled,
         "shared object sweep finished"
     );
     Ok(report)
@@ -173,6 +199,7 @@ async fn sweep_user(
             return;
         }
     };
+    let mut failures = 0;
     for key in keys {
         if started.elapsed() >= limits.deadline {
             return;
@@ -185,21 +212,33 @@ async fn sweep_user(
             report.refused += 1;
             continue;
         }
-        match store
+        let outcome = store
             .discard_release(user, &key, objects, clock.now_secs())
-            .await
-        {
-            Ok(Discarded::Deleted) => report.deleted += 1,
-            Ok(Discarded::StillReferenced) => report.kept += 1,
-            Ok(Discarded::NotDue) => report.not_due += 1,
+            .await;
+        match outcome {
             Ok(Discarded::Busy) => {
                 report.busy += 1;
                 return;
             }
             Err(e) => {
+                // Go on with the next key (#1451, F3): one key the store keeps refusing must not
+                // hold back the user's others. Several in a row mean the store is down.
                 tracing::warn!(user_id = user, error = %e, "discarding a released object failed");
                 report.failed += 1;
-                return;
+                failures += 1;
+                if failures >= MAX_CONSECUTIVE_FAILURES {
+                    return;
+                }
+            }
+            Ok(done) => {
+                failures = 0;
+                match done {
+                    Discarded::Deleted => report.deleted += 1,
+                    Discarded::StillReferenced => report.kept += 1,
+                    Discarded::NotDue => report.not_due += 1,
+                    Discarded::Unsettled => report.unsettled += 1,
+                    Discarded::Busy => {}
+                }
             }
         }
     }

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use computer_runtime::pg::PgStore;
 use computer_runtime::shared::{
-    sweep_releases, Caller, Discarded, ReleaseStore, SharedError, SharedFiles, SweepLimits,
-    RELEASE_WINDOW_SECS,
+    sweep_releases, Caller, DeleteFailure, Discarded, ReleaseStore, SharedError, SharedFiles,
+    SweepLimits, DELETE_SETTLE_SECS, RELEASE_WINDOW_SECS,
 };
 use tokio::sync::Notify;
 
@@ -23,6 +23,8 @@ struct Bucket {
     deletes: AtomicUsize,
     fail: Mutex<bool>,
     hang: Mutex<bool>,
+    /// Every delete is refused for good (a 403): the store did nothing and has nothing in flight.
+    refuse: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
@@ -34,6 +36,7 @@ impl Bucket {
             deletes: AtomicUsize::new(0),
             fail: Mutex::new(false),
             hang: Mutex::new(false),
+            refuse: Mutex::new(false),
             gate: None,
         }
     }
@@ -53,6 +56,15 @@ impl ObjectStore for Bucket {
     }
     async fn size(&self, key: &str, _: i64) -> Result<Option<i64>, String> {
         Ok(self.has(key).then_some(self.size))
+    }
+    async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
+        if *self.refuse.lock().unwrap() {
+            self.deletes.fetch_add(1, Ordering::SeqCst);
+            return Err(DeleteFailure::Refused("object store answered 403".into()));
+        }
+        self.delete_object(key, now)
+            .await
+            .map_err(DeleteFailure::Unclear)
     }
     async fn delete_object(&self, key: &str, _: i64) -> Result<(), String> {
         self.deletes.fetch_add(1, Ordering::SeqCst);
@@ -80,6 +92,43 @@ fn files(e: &Env, bucket: &Arc<Bucket>) -> SharedFiles {
         e.clock.clone(),
         1_000,
     )
+}
+
+/// The VM's upload of content `n`: the object is in the bucket.
+fn write_object(bucket: &Bucket, c: &Caller, n: u8) {
+    bucket.keys.lock().unwrap().insert(key_of(c, n));
+}
+
+/// Whether the release row of `key` is marked `delete_attempted_at` (an unclear delete).
+async fn attempted(e: &Env, user: &str, key: &str) -> bool {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    let marked = sqlx::query_scalar(
+        "SELECT delete_attempted_at IS NOT NULL FROM computer.shared_object_release \
+         WHERE user_id = $1::text AND object_key = $2",
+    )
+    .bind(user)
+    .bind(key)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    marked
+}
+
+/// Moves the `delete_attempted_at` mark of `user`'s rows `secs` into the past.
+async fn age_mark(e: &Env, user: &str, secs: i64) {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    sqlx::query(
+        "UPDATE computer.shared_object_release \
+         SET delete_attempted_at = delete_attempted_at - $2 * interval '1 second' \
+         WHERE user_id = $1::text AND delete_attempted_at IS NOT NULL",
+    )
+    .bind(user)
+    .bind(secs)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// Writes `a.txt` with content `n`, as the VM would: the object is uploaded, then committed.
@@ -268,6 +317,7 @@ async fn a_delete_error_leaves_the_row_and_the_next_run_deletes_the_object() {
     assert_eq!(released(&e, &c.user_id).await, vec![key_of(&c, 1)]);
 
     *bucket.fail.lock().unwrap() = false;
+    age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
     assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
     assert!(!bucket.has(&key_of(&c, 1)));
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
@@ -306,8 +356,165 @@ async fn a_delete_that_never_answers_is_given_up_before_the_lock_can_expire_and_
     assert!(bucket.has(&key), "the object was not deleted");
     assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
 
-    // The lock went with the rolled-back transaction: the next run deletes and removes the row.
+    // The lock went with the rolled-back transaction: once the mark has settled, the next run deletes and removes the row.
     *bucket.hang.lock().unwrap() = false;
+    age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
+    assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
+    assert!(!bucket.has(&key));
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+}
+
+/// #1450: a delete with no clear result may still be carried out by the store afterwards, with no
+/// lock held. Until a later run gets a clear result for the key, a commit must not point a row at it.
+async fn commit_is_refused_after_an_unclear_delete(unclear: impl Fn(&Bucket, bool)) {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    svc.delete(&c, "a.txt", Some(1)).await.unwrap();
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let key = key_of(&c, 1);
+
+    unclear(&bucket, true);
+    let err = e
+        .store
+        .discard_release(&c.user_id, &key, bucket.as_ref(), 0)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, SharedError::Backend(_)), "{err:?}");
+    assert!(bucket.has(&key), "the HEAD would still find the object");
+    // The mark was committed, not rolled back with the failed call, and the row stays.
+    assert!(attempted(&e, &c.user_id, &key).await);
+    assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
+
+    // A commit of the same bytes must not be accepted on that HEAD: it is told to upload again.
+    let refused = svc
+        .commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
+        .await
+        .unwrap_err();
+    assert_eq!(refused, SharedError::ObjectMissing);
+    let live = svc.changes(&c, "", 0).await.unwrap();
+    assert!(
+        live.files.iter().all(|(ch, _)| ch.deleted),
+        "no live row points at an object a late DELETE may remove"
+    );
+
+    // A later run gets a clear result: row and mark go, and a commit after a fresh upload works.
+    unclear(&bucket, false);
+    age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
+    assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+    write_object(&bucket, &c, 1);
+    svc.commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_commit_is_refused_while_a_timed_out_delete_is_unconfirmed() {
+    commit_is_refused_after_an_unclear_delete(|b, on| *b.hang.lock().unwrap() = on).await;
+}
+
+#[tokio::test]
+async fn a_commit_is_refused_while_a_failed_delete_is_unconfirmed() {
+    commit_is_refused_after_an_unclear_delete(|b, on| *b.fail.lock().unwrap() = on).await;
+}
+
+/// A clear refusal (a 4xx) means nothing was deleted and nothing is in flight: no mark, and the
+/// commit still works.
+#[tokio::test]
+async fn a_clear_refusal_leaves_no_mark_and_commits_still_work() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    svc.delete(&c, "a.txt", Some(1)).await.unwrap();
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let key = key_of(&c, 1);
+
+    *bucket.refuse.lock().unwrap() = true;
+    assert_eq!(sweep(&e, &bucket, &c.user_id).await.failed, 1);
+    assert!(!attempted(&e, &c.user_id, &key).await);
+    assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
+    svc.commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
+        .await
+        .unwrap();
+}
+
+/// F1 of the #1451 review: the mark is committed before the request leaves, so a sweep that dies
+/// during the delete (its transaction dropped, nothing committed) still leaves the key refused.
+#[tokio::test]
+async fn a_sweep_that_dies_during_the_delete_still_leaves_the_mark() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let (entered, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let mut gated = Bucket::new(10);
+    gated.gate = Some((entered.clone(), go));
+    let bucket = Arc::new(gated);
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    svc.delete(&c, "a.txt", Some(1)).await.unwrap();
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let key = key_of(&c, 1);
+
+    let discard = tokio::spawn({
+        let (store, bucket) = (e.store.clone(), bucket.clone());
+        let (user, key) = (c.user_id.clone(), key.clone());
+        async move { store.discard_release(&user, &key, bucket.as_ref(), 0).await }
+    });
+    entered.notified().await; // inside the delete, holding lock_user
+    discard.abort(); // the process dies: the transaction is dropped and rolled back
+    let _ = discard.await;
+
+    assert!(
+        attempted(&e, &c.user_id, &key).await,
+        "the mark outlived the sweep"
+    );
+    assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
+    assert!(bucket.has(&key));
+    let refused = svc
+        .commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
+        .await
+        .unwrap_err();
+    assert_eq!(refused, SharedError::ObjectMissing);
+}
+
+/// F2 of the #1451 review: a clear result right after an unclear one must not drop the mark while
+/// the first DELETE (signed for 300 s) may still arrive.
+#[tokio::test]
+async fn a_young_mark_survives_a_clear_result_and_a_settled_one_does_not() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    svc.delete(&c, "a.txt", Some(1)).await.unwrap();
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let key = key_of(&c, 1);
+
+    *bucket.fail.lock().unwrap() = true;
+    assert_eq!(sweep(&e, &bucket, &c.user_id).await.failed, 1);
+    *bucket.fail.lock().unwrap() = false;
+    let deletes = bucket.deletes.load(Ordering::SeqCst);
+
+    let early = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((early.unsettled, early.deleted), (1, 0));
+    assert_eq!(
+        bucket.deletes.load(Ordering::SeqCst),
+        deletes,
+        "no request was sent"
+    );
+    assert!(bucket.has(&key));
+    assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
+    let refused = svc
+        .commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
+        .await
+        .unwrap_err();
+    assert_eq!(refused, SharedError::ObjectMissing);
+
+    age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
     assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
     assert!(!bucket.has(&key));
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());

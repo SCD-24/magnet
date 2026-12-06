@@ -12,6 +12,7 @@ use crate::shared::{
     SharedFile, SharedStore, DEFAULT_CONTENT_TYPE, EVENT_DELETED, EVENT_MOVED, EVENT_WRITTEN,
 };
 
+use super::sweep::delete_attempted;
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
 
 pub(super) const FILE_COLUMNS: &str =
@@ -206,6 +207,17 @@ impl SharedStore for PgStore {
         // tool and web delete decide under the lock but delete after their transaction ends, so
         // they would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
         // connection held.
+        //
+        // The sweep may have left a delete without a clear result (timeout, reset, 5xx; #1450):
+        // the store can still carry it out after the lock is free. A key whose release row is
+        // marked and that no file references is treated as missing, so the VM uploads again once
+        // a sweep run has got a clear result and removed the row.
+        if delete_attempted(&mut tx, user, &key)
+            .await
+            .map_err(|e| shared_err(&e))?
+        {
+            return Err(SharedError::ObjectMissing);
+        }
         ensure_object(objects, &key, file.size_bytes, now).await?;
         let row = if current.is_some() {
             let sql = format!(

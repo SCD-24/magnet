@@ -131,7 +131,11 @@ pub trait SharedStore: Send + Sync {
     /// uploaded object still exists in `objects` (read at `now`). That keeps the new row from
     /// pointing at a missing object only if whatever removes objects holds the same lock until
     /// its `delete_object` has returned. The sweep (`ReleaseStore::discard_release`) meets that
-    /// requirement; the inline discards of the files tool and the web delete do not.
+    /// requirement; the inline discards of the files tool and the web delete do not. A key whose
+    /// release row is marked `delete_attempted_at` (the sweep's delete had no clear result) and that
+    /// no file references is refused as `ObjectMissing` without asking the store: that delete may
+    /// still be carried out, so the object's presence proves nothing until a later sweep run gets
+    /// a clear result and removes the row (#1450).
     async fn commit(
         &self,
         caller: &Caller,
