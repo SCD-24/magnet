@@ -203,3 +203,30 @@ fn the_versioning_url_signs_the_subresource_after_the_x_amz_parameters() {
     let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
     assert_ne!(sig(&url), sig(&plain));
 }
+
+#[test]
+fn the_list_url_signs_its_parameters_in_name_order_after_the_x_amz_parameters() {
+    let url = aws_example().list_url(None, 1000, 1_369_353_600);
+    assert!(
+        url.starts_with("https://examplebucket.s3.amazonaws.com/examplebucket?X-Amz-Algorithm="),
+        "{url}"
+    );
+    assert!(
+        url.contains("&X-Amz-SignedHeaders=host&list-type=2&max-keys=1000&X-Amz-Signature="),
+        "{url}"
+    );
+    let after = aws_example().list_url(Some("shared/a b/é"), 5, 1_369_353_600);
+    assert!(
+        after.contains(
+            "&list-type=2&max-keys=5&start-after=shared%2Fa%20b%2F%C3%A9&X-Amz-Signature="
+        ),
+        "{after}"
+    );
+    // Each parameter is part of the signature.
+    let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
+    assert_ne!(sig(&url), sig(&after));
+    assert_ne!(
+        sig(&url),
+        sig(&aws_example().list_url(None, 999, 1_369_353_600))
+    );
+}

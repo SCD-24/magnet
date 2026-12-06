@@ -262,7 +262,29 @@ impl Presigner {
             now,
             EXPIRES_SECS,
             None,
-            Some("versioning"),
+            "&versioning=",
+        )
+    }
+
+    /// Presigned GET URL for one `ListObjectsV2` page of the bucket: up to `max_keys` keys after
+    /// `start_after` (none: from the first key). The parameter names sort after every `X-Amz-*`
+    /// name and, among themselves, in the order written below, which the signature needs. The
+    /// URL carries `start-after`, which is a key: callers never log it.
+    #[must_use]
+    pub fn list_url(&self, start_after: Option<&str>, max_keys: u32, now: i64) -> String {
+        let path = format!("/{}", encode(&self.bucket, false));
+        let mut query = format!("&list-type=2&max-keys={max_keys}");
+        if let Some(key) = start_after {
+            let _ = write!(query, "&start-after={}", encode(key, false));
+        }
+        self.sign_with(
+            "GET",
+            &self.authority,
+            &path,
+            now,
+            EXPIRES_SECS,
+            None,
+            &query,
         )
     }
 
@@ -277,11 +299,13 @@ impl Presigner {
         expires: i64,
         body: Option<&Body<'_>>,
     ) -> String {
-        self.sign_with(method, authority, path, now, expires, body, None)
+        self.sign_with(method, authority, path, now, expires, body, "")
     }
 
-    /// [`sign`](Self::sign) for a request that also names one valueless subresource such as
-    /// `versioning`. It sorts after every `X-Amz-*` parameter, so it ends the canonical query.
+    /// [`sign`](Self::sign) for a request with more query parameters: `query` is `&name=value`
+    /// pairs, names and values already encoded, in the order of their names. Lower-case names
+    /// (`versioning`, `list-type`, ...) sort after every `X-Amz-*` parameter, so they end the
+    /// canonical query.
     #[allow(clippy::too_many_arguments)]
     fn sign_with(
         &self,
@@ -291,7 +315,7 @@ impl Presigner {
         now: i64,
         expires: i64,
         body: Option<&Body<'_>>,
-        subresource: Option<&str>,
+        extra_query: &str,
     ) -> String {
         let (date, stamp) = amz_dates(now);
         let scope = format!("{date}/{}/{SERVICE}/aws4_request", self.region);
@@ -317,8 +341,8 @@ impl Presigner {
             encode(&credential, false),
             encode(signed, false)
         );
-        let sub = subresource.map_or_else(String::new, |name| format!("&{}=", encode(name, false)));
-        let canonical = format!("{method}\n{path}\n{query}{sub}\n{headers}\n{signed}\n{payload}");
+        let canonical =
+            format!("{method}\n{path}\n{query}{extra_query}\n{headers}\n{signed}\n{payload}");
         let to_sign = format!(
             "{ALGORITHM}\n{stamp}\n{scope}\n{}",
             hex::encode(Sha256::digest(canonical.as_bytes()))
@@ -333,7 +357,7 @@ impl Presigner {
         }
         let signature = hex::encode(hmac(&key, to_sign.as_bytes()));
         format!(
-            "{}://{authority}{path}?{query}{sub}&X-Amz-Signature={signature}",
+            "{}://{authority}{path}?{query}{extra_query}&X-Amz-Signature={signature}",
             self.scheme
         )
     }

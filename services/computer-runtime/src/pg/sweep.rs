@@ -6,8 +6,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::shared::{
-    key_belongs_to, DeleteFailure, Discarded, ObjectStore, ReleaseStore, SharedError,
-    DELETE_SETTLE_SECS,
+    key_belongs_to, DeleteFailure, Discarded, ListedObject, ObjectStore, OrphanCounts, OrphanStore,
+    ReleaseHealth, ReleaseStore, SharedError, DELETE_SETTLE_SECS,
 };
 
 use super::shared::shared_err;
@@ -118,6 +118,28 @@ async fn write_mark_ahead(store: &PgStore, user_id: &str, key: &str) -> Result<b
 
 #[async_trait]
 impl ReleaseStore for PgStore {
+    async fn release_health(
+        &self,
+        mark_age_secs: i64,
+    ) -> Result<Option<ReleaseHealth>, SharedError> {
+        let age = i32::try_from(mark_age_secs.clamp(0, i64::from(i32::MAX))).unwrap_or(i32::MAX);
+        let row: (i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT release_rows, marks_total, marks_stale, oldest_mark_age_secs, \
+                    oldest_overdue_age_secs FROM computer.shared_release_health($1)",
+        )
+        .bind(age)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| shared_err(&e))?;
+        Ok(Some(ReleaseHealth {
+            release_rows: row.0,
+            marks_total: row.1,
+            marks_stale: row.2,
+            oldest_mark_age_secs: row.3,
+            oldest_overdue_age_secs: row.4,
+        }))
+    }
+
     async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError> {
         let limit = i32::try_from(limit.clamp(1, 1000)).unwrap_or(1000);
         sqlx::query_scalar("SELECT user_id FROM computer.users_with_due_releases($1)")
@@ -256,5 +278,92 @@ impl ReleaseStore for PgStore {
         .map_err(|e| shared_err(&e))?;
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(outcome)
+    }
+}
+
+#[async_trait]
+impl OrphanStore for PgStore {
+    async fn record_orphans(
+        &self,
+        user_id: &str,
+        objects: &[ListedObject],
+        min_age_secs: i64,
+        dry_run: bool,
+    ) -> Result<OrphanCounts, SharedError> {
+        // Before anything else, in code and whatever the table's CHECK says (R6: a mutant that
+        // drops this is caught by the CHECK, and a test pins both).
+        if objects.iter().any(|o| !key_belongs_to(user_id, &o.key)) {
+            return Err(SharedError::Invalid("key_outside_prefix"));
+        }
+        let keys: Vec<&str> = objects.iter().map(|o| o.key.as_str()).collect();
+        let modified: Vec<i64> = objects.iter().map(|o| o.last_modified).collect();
+        let sizes: Vec<i64> = objects.iter().map(|o| o.size).collect();
+        let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
+        for setting in tx_settings() {
+            sqlx::query(sqlx::AssertSqlSafe(setting))
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| shared_err(&e))?;
+        }
+        // Classifies every listed key at the database clock, in one statement, then (unless a dry
+        // run) inserts the candidates. `ON CONFLICT DO NOTHING`, never an upsert: an existing
+        // row keeps its `delete_after` and its `delete_attempted_at` mark.
+        let classified = "WITH listed AS ( \
+               SELECT k AS object_key, m AS modified, s AS size_bytes \
+               FROM unnest($2::text[], $3::bigint[], $4::bigint[]) AS t(k, m, s)), \
+             judged AS ( \
+               SELECT l.object_key, l.size_bytes, \
+                 to_timestamp(l.modified) >= clock_timestamp() - $5 * interval '1 second' AS young, \
+                 EXISTS (SELECT 1 FROM computer.shared_file f \
+                         WHERE f.user_id = $1::text AND f.object_key = l.object_key) AS referenced, \
+                 EXISTS (SELECT 1 FROM computer.shared_object_release r \
+                         WHERE r.user_id = $1::text AND r.object_key = l.object_key) AS released \
+               FROM listed l)";
+        let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{classified} SELECT count(*) FILTER (WHERE young), \
+                count(*) FILTER (WHERE NOT young AND referenced), \
+                count(*) FILTER (WHERE NOT young AND NOT referenced AND released), \
+                count(*) FILTER (WHERE NOT young AND NOT referenced AND NOT released), \
+                coalesce(sum(size_bytes) FILTER (WHERE NOT young AND NOT referenced \
+                                                  AND NOT released), 0)::bigint \
+             FROM judged"
+        )))
+        .bind(user_id)
+        .bind(&keys)
+        .bind(&modified)
+        .bind(&sizes)
+        .bind(min_age_secs)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
+        let mut inserted = 0;
+        if !dry_run {
+            let done = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{classified} INSERT INTO computer.shared_object_release (user_id, object_key) \
+                 SELECT $1::text, object_key FROM judged \
+                 WHERE NOT young AND NOT referenced AND NOT released \
+                 ON CONFLICT (user_id, object_key) DO NOTHING"
+            )))
+            .bind(user_id)
+            .bind(&keys)
+            .bind(&modified)
+            .bind(&sizes)
+            .bind(min_age_secs)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| shared_err(&e))?;
+            inserted = done.rows_affected();
+        }
+        tx.commit().await.map_err(|e| shared_err(&e))?;
+        let n = |v: i64| u64::try_from(v).unwrap_or(0);
+        Ok(OrphanCounts {
+            seen: objects.len() as u64,
+            too_young: n(counts.0),
+            referenced: n(counts.1),
+            already_released: n(counts.2),
+            candidates: n(counts.3),
+            candidate_bytes: n(counts.4),
+            inserted,
+        })
     }
 }

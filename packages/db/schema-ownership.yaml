@@ -166,6 +166,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: 'The shared-object sweep must learn which tenants have a release due before any app.user_id is known; returns user ids only, never keys or times (0306).'
+      'computer.shared_release_health(integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The sweep logs counts over all tenants'' release rows and delete_attempted_at marks (the alert on marks that are never cleared) without knowing a tenant first; returns counts and ages only, never keys or user ids (0309).'
   event_log:
     owner: event_log_owner
     writers:

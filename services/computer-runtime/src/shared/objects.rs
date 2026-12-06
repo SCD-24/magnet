@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
+use super::listing::ListPage;
 use crate::presign::{Presigner, S3Config};
 
 /// The versioning state of the bucket, as `GetBucketVersioning` reports it.
@@ -127,6 +128,19 @@ pub trait ObjectStore: Send + Sync {
     async fn bucket_versioning(&self, _now: i64) -> Result<BucketVersioning, String> {
         Err("bucket_versioning is not supported".to_string())
     }
+
+    /// One `ListObjectsV2` page: up to `max_keys` objects in key order after `start_after`
+    /// (`None`: from the first). The orphan backfill (#1430, R6) lists the whole bucket this way,
+    /// the last key of a page being the `start_after` of the next. The page is parsed fail-closed
+    /// ([`ListPage::parse`]) and the error text carries no bucket, key or URL.
+    async fn list_objects(
+        &self,
+        _start_after: Option<&str>,
+        _max_keys: usize,
+        _now: i64,
+    ) -> Result<ListPage, String> {
+        Err("list_objects is not supported".to_string())
+    }
 }
 
 /// How a delete that failed ended, for the sweep (#1450).
@@ -155,12 +169,17 @@ pub struct S3Objects {
     client: reqwest::Client,
     internal: Presigner,
     public: Presigner,
+    /// The configured bucket: a listing answer must name it.
+    bucket: String,
 }
 
 /// Longest wait for the object store on a HEAD probe.
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Largest `GetBucketVersioning` answer read; the real one is under 200 bytes.
 const VERSIONING_MAX_BYTES: usize = 16 * 1024;
+/// Largest `ListObjectsV2` page read: 1000 keys of at most 512 bytes (the table's CHECK) with
+/// their `LastModified`, `ETag`, `Size` and `StorageClass`, entity-escaped, fit in a fraction of it.
+const LIST_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Longest wait for the object store on a server-side upload, download or delete.
 const OBJECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -193,6 +212,7 @@ impl S3Objects {
             client,
             internal,
             public,
+            bucket: cfg.bucket.clone(),
         })
     }
 }
@@ -329,6 +349,34 @@ impl ObjectStore for S3Objects {
         }
         let text = String::from_utf8(body).map_err(|_| "versioning answer is not UTF-8")?;
         BucketVersioning::parse(&text).ok_or_else(|| "versioning answer is not understood".into())
+    }
+
+    async fn list_objects(
+        &self,
+        start_after: Option<&str>,
+        max_keys: usize,
+        now: i64,
+    ) -> Result<ListPage, String> {
+        let asked = u32::try_from(max_keys.clamp(1, 1000)).unwrap_or(1000);
+        let mut res = self
+            .client
+            .get(self.internal.list_url(start_after, asked, now))
+            .timeout(OBJECT_TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        if !res.status().is_success() {
+            return Err(format!("object store answered {}", res.status()));
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+            if body.len() + chunk.len() > LIST_MAX_BYTES {
+                return Err("listing answer is too large".to_string());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8(body).map_err(|_| "listing answer is not UTF-8")?;
+        ListPage::parse(&text, &self.bucket, start_after, asked as usize)
     }
 }
 
@@ -672,5 +720,99 @@ mod tests {
         assert_eq!(got.unwrap_err(), "versioning answer is not understood");
         let (got, _) = versioning_via("200 OK", "<html>proxy ok</html>").await;
         assert!(got.is_err());
+    }
+
+    async fn list_via(
+        status: &'static str,
+        body: String,
+        start_after: Option<&'static str>,
+    ) -> (Result<ListPage, String>, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let objects = S3Objects::new(&S3Config {
+            endpoint,
+            public_endpoint: None,
+            bucket: "b".into(),
+            region: "us-east-1".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+        })
+        .unwrap();
+        let body: &'static str = Box::leak(body.into_boxed_str());
+        let server = tokio::spawn(answer_one(listener, status, body));
+        let got = objects.list_objects(start_after, 1000, 1_700_000_000).await;
+        (got, server.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_listing_asks_for_one_v2_page_after_the_start_key_and_reads_the_answer() {
+        let body = format!(
+            "<ListBucketResult {NS}><Name>b</Name><IsTruncated>false</IsTruncated>\
+             <Contents><Key>u/k</Key><LastModified>2026-12-05T10:20:30.000Z</LastModified>\
+             <Size>7</Size></Contents></ListBucketResult>"
+        );
+        let (got, head) = list_via("200 OK", body, Some("t")).await;
+        let page = got.unwrap();
+        assert_eq!(page.objects.len(), 1);
+        assert!(!page.truncated);
+        assert!(head.starts_with("get /b?"), "{head}");
+        assert!(
+            head.contains("&list-type=2&max-keys=1000&start-after=t&x-amz-signature="),
+            "{head}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_odd_or_redirected_listing_is_an_error_without_url_or_key() {
+        let (got, _) = list_via("403 Forbidden", "<Error/>".into(), None).await;
+        assert_eq!(got.unwrap_err(), "object store answered 403 Forbidden");
+        let (got, _) = list_via("200 OK", "<html>proxy ok</html>".into(), None).await;
+        assert!(got.unwrap_err().starts_with("listing answer refused"));
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!("http://{}/elsewhere", target.local_addr().unwrap());
+        let status: &'static str =
+            Box::leak(format!("302 Found\r\nlocation: {location}").into_boxed_str());
+        let (got, _) = list_via(status, "<x/>".into(), Some("secret-key")).await;
+        assert_eq!(got.unwrap_err(), "object store answered 302 Found");
+        let followed =
+            tokio::time::timeout(std::time::Duration::from_millis(200), target.accept()).await;
+        assert!(followed.is_err(), "the redirect was followed");
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_cannot_connect_names_no_url_bucket_or_start_key() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let objects = S3Objects::new(&S3Config {
+            endpoint,
+            public_endpoint: None,
+            bucket: "secret-bucket".into(),
+            region: "us-east-1".into(),
+            access_key: "AKIDEXAMPLE".into(),
+            secret_key: "sk".into(),
+        })
+        .unwrap();
+        let err = objects
+            .list_objects(Some("secret-start-key"), 10, 1_700_000_000)
+            .await
+            .unwrap_err();
+        for leak in [
+            "secret-bucket",
+            "secret-start-key",
+            "AKIDEXAMPLE",
+            "X-Amz",
+            "http://",
+            "127.0.0.1",
+        ] {
+            assert!(!err.contains(leak), "{leak}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listing_larger_than_the_cap_is_refused() {
+        let big = "x".repeat(LIST_MAX_BYTES + 1);
+        let (got, _) = list_via("200 OK", big, None).await;
+        assert_eq!(got.unwrap_err(), "listing answer is too large");
     }
 }

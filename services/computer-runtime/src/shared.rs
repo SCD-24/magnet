@@ -6,7 +6,9 @@
 //! metadata row (`computer.shared_file`) and one untrusted `shared_file.*` audit event per
 //! change are written here.
 
+mod backfill;
 mod error;
+mod listing;
 mod model;
 mod objects;
 mod scope;
@@ -22,13 +24,18 @@ use crate::presign::{is_sha256, object_key, EXPIRES_SECS};
 use crate::shared_path;
 use crate::store::{shared_access, DesktopState, VmStore};
 
+pub use backfill::{
+    backfill_orphans, classify_key, BackfillLimits, BackfillReport, BackfillStop, KeyDisposition,
+    KeyShape, ListCursor, OrphanCounts, OrphanStore, BACKFILL_MIN_AGE_SECS,
+};
 pub use error::SharedError;
+pub use listing::{ListPage, ListedObject};
 pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, SharedStore};
 pub use objects::{BucketVersioning, DeleteFailure, ObjectStore, S3Objects};
 pub use scope::{may_write, SyncWriteScope};
 pub use sweep::{
-    key_belongs_to, sweep_releases, Discarded, ReleaseStore, SweepLimits, SweepReport,
-    DELETE_SETTLE_SECS, RELEASE_WINDOW_SECS,
+    key_belongs_to, sweep_releases, Discarded, ReleaseHealth, ReleaseStore, SweepLimits,
+    SweepReport, DELETE_SETTLE_SECS, MARK_ALERT_SECS, RELEASE_WINDOW_SECS, STALL_ALERT_SECS,
 };
 
 /// Content type when a write names none.

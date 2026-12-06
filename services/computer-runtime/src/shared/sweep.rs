@@ -30,6 +30,15 @@ pub const RELEASE_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
 pub const DELETE_SETTLE_SECS: i64 = 600;
 const _: () = assert!(DELETE_SETTLE_SECS >= 2 * EXPIRES_SECS);
 
+/// A `delete_attempted_at` mark older than this is an unclear delete the sweep has not cleared in
+/// a day: it keeps VM commits of that key refused (`ObjectMissing`) until it is cleared, so it
+/// raises the warning "shared release mark not cleared". 24 hours (#1430, infosec R6 section 5).
+pub const MARK_ALERT_SECS: i64 = 24 * 60 * 60;
+/// A release that has been due longer than this means the sweep is not running or not keeping up
+/// (it should clear anything due within one run, a run being minutes): the warning "shared release
+/// sweep stalled". Two days.
+pub const STALL_ALERT_SECS: i64 = 2 * 24 * 60 * 60;
+
 /// Failed keys in a row after which a run gives up on the user (a store outage would otherwise
 /// cost one delete timeout per key).
 const MAX_CONSECUTIVE_FAILURES: usize = 3;
@@ -88,6 +97,32 @@ pub trait ReleaseStore: Send + Sync {
         objects: &dyn ObjectStore,
         now: i64,
     ) -> Result<Discarded, SharedError>;
+
+    /// Counts over every tenant's release rows (`computer.shared_release_health`): numbers only,
+    /// never a key or a user id. `Ok(None)` for a store that cannot tell (the default). A failure
+    /// is logged by [`sweep_releases`] and never stops a run.
+    async fn release_health(
+        &self,
+        _mark_age_secs: i64,
+    ) -> Result<Option<ReleaseHealth>, SharedError> {
+        Ok(None)
+    }
+}
+
+/// Counts and ages over all release rows, for the alert on marks that are never cleared. See
+/// migration 0309.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ReleaseHealth {
+    /// Rows in `computer.shared_object_release`.
+    pub release_rows: i64,
+    /// Rows with `delete_attempted_at` set.
+    pub marks_total: i64,
+    /// Marks older than [`MARK_ALERT_SECS`].
+    pub marks_stale: i64,
+    /// Age of the oldest mark in seconds; 0 when there is none.
+    pub oldest_mark_age_secs: i64,
+    /// How long the longest-overdue row has been due, in seconds; 0 when none is due.
+    pub oldest_overdue_age_secs: i64,
 }
 
 /// Whether `key` lies under `user_id`'s own prefix: `shared/<user_id>/…` or `<user_id>/…`, with at
@@ -150,6 +185,8 @@ pub struct SweepReport {
     pub failed: usize,
     /// Keys left alone because an earlier unclear delete is younger than [`DELETE_SETTLE_SECS`].
     pub unsettled: usize,
+    /// The release table's health read before the run; `None` when it could not be read.
+    pub health: Option<ReleaseHealth>,
 }
 
 /// Deletes the objects whose release is due, one user at a time and one key per transaction. See
@@ -165,9 +202,14 @@ pub async fn sweep_releases(
     clock: &dyn Clock,
     limits: SweepLimits,
 ) -> Result<SweepReport, SharedError> {
+    // Before the guard, so a sweep that refuses to run still reports that its rows are piling up.
+    let health = read_health(store).await;
     ensure_unversioned(objects, clock.now_secs()).await?;
     let started = Instant::now();
-    let mut report = SweepReport::default();
+    let mut report = SweepReport {
+        health,
+        ..SweepReport::default()
+    };
     for user in store.users_with_due_releases(limits.max_users).await? {
         if started.elapsed() >= limits.deadline {
             break;
@@ -188,11 +230,50 @@ pub async fn sweep_releases(
     Ok(report)
 }
 
+/// Reads [`ReleaseStore::release_health`] and logs it once: the numbers at info, and one warning
+/// for each alert condition. Alerts are log based (no metrics exporter exists in
+/// computer-runtime); match the two warning messages, which are stable. Logs counts only.
+async fn read_health(store: &dyn ReleaseStore) -> Option<ReleaseHealth> {
+    let health = match store.release_health(MARK_ALERT_SECS).await {
+        Ok(Some(h)) => h,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::warn!(error = %e, "shared release health not read");
+            return None;
+        }
+    };
+    tracing::info!(
+        release_rows = health.release_rows,
+        marks_total = health.marks_total,
+        marks_stale = health.marks_stale,
+        oldest_mark_age_secs = health.oldest_mark_age_secs,
+        oldest_overdue_age_secs = health.oldest_overdue_age_secs,
+        "shared release health"
+    );
+    if health.marks_stale > 0 {
+        tracing::warn!(
+            marks_stale = health.marks_stale,
+            oldest_mark_age_secs = health.oldest_mark_age_secs,
+            "shared release mark not cleared"
+        );
+    }
+    if health.oldest_overdue_age_secs > STALL_ALERT_SECS {
+        tracing::warn!(
+            oldest_overdue_age_secs = health.oldest_overdue_age_secs,
+            "shared release sweep stalled"
+        );
+    }
+    Some(health)
+}
+
 /// The bucket check of every run: `GetBucketVersioning` must answer, and must say versioning was
 /// never enabled. `Enabled`, `Suspended` (older versions may remain), an error or an answer not
 /// understood (a missing `s3:GetBucketVersioning` right included) all refuse the run with
 /// [`SharedError::Backend`]. Only the state is logged, never a bucket, key or path.
-async fn ensure_unversioned(objects: &dyn ObjectStore, now: i64) -> Result<(), SharedError> {
+pub(super) async fn ensure_unversioned(
+    objects: &dyn ObjectStore,
+    now: i64,
+) -> Result<(), SharedError> {
     let state = match objects.bucket_versioning(now).await {
         Ok(BucketVersioning::Unversioned) => return Ok(()),
         Ok(BucketVersioning::Enabled) => "enabled",

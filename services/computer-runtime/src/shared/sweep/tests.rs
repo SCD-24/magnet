@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use super::*;
 use crate::clock::FakeClock;
-use crate::shared::{ensure_object, DeleteFailure};
+use crate::shared::{ensure_object, DeleteFailure, ReleaseHealth};
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
@@ -35,6 +35,8 @@ struct MemRelease {
     state: Mutex<State>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     discards: AtomicUsize,
+    /// What `release_health` answers; `Err` makes it fail, `None` is a store that cannot tell.
+    health: Mutex<Option<Result<ReleaseHealth, ()>>>,
 }
 
 impl MemRelease {
@@ -44,6 +46,7 @@ impl MemRelease {
             state: Mutex::default(),
             locks: Mutex::default(),
             discards: AtomicUsize::new(0),
+            health: Mutex::new(None),
         }
     }
 
@@ -125,6 +128,21 @@ impl MemRelease {
 
 #[async_trait]
 impl ReleaseStore for MemRelease {
+    async fn release_health(
+        &self,
+        mark_age_secs: i64,
+    ) -> Result<Option<ReleaseHealth>, SharedError> {
+        assert_eq!(
+            mark_age_secs, MARK_ALERT_SECS,
+            "the alert age is the constant"
+        );
+        match *self.health.lock().unwrap() {
+            None => Ok(None),
+            Some(Ok(h)) => Ok(Some(h)),
+            Some(Err(())) => Err(SharedError::Backend("database down".into())),
+        }
+    }
+
     async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError> {
         let mut users = Vec::new();
         for (u, _) in self.due(None, i64::MAX) {
@@ -971,4 +989,112 @@ async fn a_refused_key_and_the_summary_log_no_key() {
     );
     assert!(text.contains("shared object sweep finished"), "{text}");
     assert_no_key_or_url(&text, &[foreign, key(1)]);
+}
+
+fn health(stale: i64, overdue: i64) -> ReleaseHealth {
+    ReleaseHealth {
+        release_rows: 7,
+        marks_total: 3,
+        marks_stale: stale,
+        oldest_mark_age_secs: if stale > 0 { MARK_ALERT_SECS + 5 } else { 60 },
+        oldest_overdue_age_secs: overdue,
+    }
+}
+
+/// Runs a sweep with `answer` as the store's health and returns the report and the log text.
+async fn run_with_health(
+    answer: Option<Result<ReleaseHealth, ()>>,
+) -> (Result<SweepReport, SharedError>, String) {
+    let (clock, store) = setup();
+    *store.health.lock().unwrap() = answer;
+    let bucket = Bucket::default();
+    let logs = Captured::default();
+    let guard = logs.capture();
+    let got = sweep_releases(
+        store.as_ref(),
+        &bucket,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    drop(guard);
+    (got, logs.text())
+}
+
+#[tokio::test]
+async fn a_healthy_table_is_logged_as_numbers_without_a_warning() {
+    let (got, text) = run_with_health(Some(Ok(health(0, 60)))).await;
+    assert_eq!(got.unwrap().health, Some(health(0, 60)));
+    assert!(text.contains("shared release health"), "{text}");
+    assert!(text.contains("release_rows=7"), "{text}");
+    assert!(!text.contains(" WARN "), "{text}");
+}
+
+#[tokio::test]
+async fn a_mark_older_than_a_day_warns_with_counts_only() {
+    let (got, text) = run_with_health(Some(Ok(health(2, 60)))).await;
+    got.unwrap();
+    let warn: Vec<_> = text.lines().filter(|l| l.contains(" WARN ")).collect();
+    assert_eq!(warn.len(), 1, "{text}");
+    assert!(
+        warn[0].contains("shared release mark not cleared"),
+        "{text}"
+    );
+    assert!(warn[0].contains("marks_stale=2"), "{text}");
+    assert!(!text.contains("sweep stalled"), "{text}");
+    assert_no_key_or_url(&text, &[USER.to_string(), key(1)]);
+}
+
+#[tokio::test]
+async fn a_release_overdue_for_more_than_two_days_warns_that_the_sweep_stalled() {
+    let (_, at_limit) = run_with_health(Some(Ok(health(0, STALL_ALERT_SECS)))).await;
+    assert!(
+        !at_limit.contains(" WARN "),
+        "exactly two days is not yet a stall: {at_limit}"
+    );
+    let (_, text) = run_with_health(Some(Ok(health(0, STALL_ALERT_SECS + 1)))).await;
+    assert!(text.contains("shared release sweep stalled"), "{text}");
+    assert!(!text.contains("mark not cleared"), "{text}");
+    let (_, both) = run_with_health(Some(Ok(health(1, STALL_ALERT_SECS + 1)))).await;
+    assert_eq!(
+        both.lines().filter(|l| l.contains(" WARN ")).count(),
+        2,
+        "{both}"
+    );
+}
+
+#[tokio::test]
+async fn an_unreadable_or_unknown_health_does_not_stop_the_sweep() {
+    let (got, text) = run_with_health(Some(Err(()))).await;
+    assert_eq!(got.unwrap().health, None);
+    assert!(text.contains("shared release health not read"), "{text}");
+    let (got, _) = run_with_health(None).await;
+    assert_eq!(got.unwrap().health, None);
+}
+
+#[tokio::test]
+async fn a_sweep_that_refuses_to_run_still_reports_the_health() {
+    let (clock, store) = setup();
+    *store.health.lock().unwrap() = Some(Ok(health(1, STALL_ALERT_SECS + 1)));
+    let bucket = Bucket {
+        versioning: Some(BucketVersioning::Enabled),
+        ..Bucket::default()
+    };
+    let logs = Captured::default();
+    let guard = logs.capture();
+    let got = sweep_releases(
+        store.as_ref(),
+        &bucket,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    drop(guard);
+    assert!(got.is_err());
+    let text = logs.text();
+    assert!(
+        text.contains("mark not cleared") && text.contains("sweep stalled"),
+        "{text}"
+    );
+    assert!(text.contains("bucket is versioned"), "{text}");
 }

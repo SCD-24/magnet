@@ -520,7 +520,8 @@ async fn a_young_mark_survives_a_clear_result_and_a_settled_one_does_not() {
     assert_eq!(refused, SharedError::ObjectMissing);
 
     age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
-    assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
+    let late = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!(late.deleted, 1, "the settled mark's sweep: {late:?}");
     assert!(!bucket.has(&key));
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }

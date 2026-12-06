@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod backfill;
 mod changes;
 mod sweep;
 mod uploads;
