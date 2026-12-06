@@ -1,5 +1,6 @@
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
+import { AttachLine, EMPTY_CHAT_ATTACH } from './AttachLine';
 import { examplePrompts, FIRST_AGENT_PROMPTS } from './examplePrompts';
 import { formatHandle } from './handle';
 
@@ -52,6 +53,7 @@ export function EmptyChat({ agent, onPick, greeting = false }: EmptyChatProps) {
           : 'Try one of these, or type your own message.'}
       </p>
       <Prompts prompts={prompts} onPick={onPick} />
+      <AttachLine text={EMPTY_CHAT_ATTACH} />
     </section>
   );
 }

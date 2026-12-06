@@ -185,7 +185,41 @@
   background: var(--color-accent-soft);
 }
 
+.empty-chat-attach {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.empty-chat-attach p {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.empty-chat-attach .button[aria-disabled='true'] {
+  cursor: not-allowed;
+  /* 0.5, not the 0.4 of --opacity-disabled: the icon stays at 3:1 contrast in both themes. */
+  opacity: 0.5;
+}
+
+.empty-chat-attach .button[aria-disabled='true']:hover,
+.empty-chat-attach .button[aria-disabled='true']:active {
+  background: var(--color-surface);
+  transform: none;
+}
+
 @media (max-width: 639px) {
+  .empty-chat-attach {
+    align-self: stretch;
+  }
+
+  .empty-chat-attach .button {
+    align-self: stretch;
+    min-height: var(--control-height-touch);
+  }
+
   /* The rail lives in the drawer on phones, so its loading placeholder is not shown. */
   .rail[aria-busy='true'] {
     display: none;

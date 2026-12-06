@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
+import { AttachLine, EMPTY_ROOM_ATTACH } from './AttachLine';
 import {
   addCandidates,
   emptyRoomView,
@@ -246,6 +247,7 @@ export function EmptyRoom(props: EmptyRoomProps) {
       {small && !archived && (
         <AddShortcuts {...props} failure={failure} failed={failed} track={track} />
       )}
+      {!archived && <AttachLine text={EMPTY_ROOM_ATTACH} />}
     </section>
   );
 }
