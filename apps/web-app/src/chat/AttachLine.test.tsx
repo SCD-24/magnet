@@ -133,6 +133,18 @@ describe('the attach line in an empty chat or room', () => {
     expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull();
   });
 
+  it('shows nothing in a room with no active member', () => {
+    chat(roomEmpty({ members: [], agents: [atlas, bea] }));
+    expect(screen.queryByText(EMPTY_ROOM_ATTACH)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Attach file' })).toBeNull();
+  });
+
+  it('shows nothing in a room whose members are all archived', () => {
+    const gone = { ...atlas, status: 'archived' } as Agent;
+    chat(roomEmpty({ members: [gone], agents: [gone, bea] }));
+    expect(screen.queryByText(EMPTY_ROOM_ATTACH)).toBeNull();
+  });
+
   it('shows nothing in an archived room', () => {
     chat(roomEmpty({ archived: true }), { files: false });
     expect(screen.queryByText(EMPTY_ROOM_ATTACH)).toBeNull();

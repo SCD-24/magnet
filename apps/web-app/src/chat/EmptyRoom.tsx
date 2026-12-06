@@ -247,7 +247,7 @@ export function EmptyRoom(props: EmptyRoomProps) {
       {small && !archived && (
         <AddShortcuts {...props} failure={failure} failed={failed} track={track} />
       )}
-      {!archived && <AttachLine text={EMPTY_ROOM_ATTACH} />}
+      {!archived && view.active.length > 0 && <AttachLine text={EMPTY_ROOM_ATTACH} />}
     </section>
   );
 }
