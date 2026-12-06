@@ -60,6 +60,15 @@ pub(super) async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Er
     Ok(())
 }
 
+/// The release upsert. The platform API writes the same statement (`RELEASE_SQL` in
+/// `packages/db/src/shared-files-core.ts`); the `release_sql_matches_the_platform_api` test fails
+/// when the two drift apart.
+const RELEASE_SQL: &str =
+    "INSERT INTO computer.shared_object_release (user_id, object_key, released_at) \
+     VALUES ($1::text, $2, clock_timestamp()) \
+     ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at, \
+     delete_after = EXCLUDED.delete_after";
+
 /// Records, in the caller's transaction and under its `lock_user`, that a row of `user_id` stopped
 /// referring to `key` (migrations 0305 and 0306): an upsert, so a repeated release moves
 /// `released_at` and `delete_after` forward (`delete_after` is the column default, the database
@@ -71,17 +80,12 @@ pub(super) async fn record_release(
     user_id: &str,
     key: &str,
 ) -> Result<(), SharedError> {
-    sqlx::query(
-        "INSERT INTO computer.shared_object_release (user_id, object_key, released_at) \
-         VALUES ($1::text, $2, clock_timestamp()) \
-         ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at, \
-         delete_after = EXCLUDED.delete_after",
-    )
-    .bind(user_id)
-    .bind(key)
-    .execute(&mut **tx)
-    .await
-    .map_err(|e| shared_err(&e))?;
+    sqlx::query(RELEASE_SQL)
+        .bind(user_id)
+        .bind(key)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
     Ok(())
 }
 
@@ -421,5 +425,30 @@ impl AttachmentSource for PgStore {
                 .map_err(|e| shared_err(&e))?;
         tx.rollback().await.map_err(|e| shared_err(&e))?;
         Ok(found.as_ref().map_or_else(Vec::new, pinned_refs))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RELEASE_SQL;
+
+    fn normalised(sql: &str) -> String {
+        sql.replace("::text", "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Both writers must upsert the same way: a second release moves `released_at` and
+    /// `delete_after` forward. A drift in either statement fails here.
+    #[test]
+    fn release_sql_matches_the_platform_api() {
+        let ts = include_str!("../../../../packages/db/src/shared-files-core.ts");
+        let start = ts
+            .find("const RELEASE_SQL = `")
+            .expect("RELEASE_SQL in shared-files-core.ts")
+            + "const RELEASE_SQL = `".len();
+        let end = start + ts[start..].find('`').expect("end of RELEASE_SQL");
+        assert_eq!(normalised(&ts[start..end]), normalised(RELEASE_SQL));
     }
 }

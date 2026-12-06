@@ -1,6 +1,12 @@
-use computer_runtime::files::{FileStore, FileWrite};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use computer_runtime::files::{FileActions, FileStore, FileWrite};
 use computer_runtime::presign::object_key;
-use computer_runtime::shared::Caller;
+use computer_runtime::shared::ObjectStore;
+use computer_runtime::shared::{
+    key_belongs_to, sweep_releases, BucketVersioning, Caller, Discarded, ReleaseStore, SharedError,
+    SweepLimits, RELEASE_WINDOW_SECS,
+};
 
 use super::*;
 
@@ -156,4 +162,175 @@ async fn an_overwrite_and_a_delete_record_a_release_even_for_kept_objects() {
     let mut got = released(&e, &user).await;
     got.sort();
     assert_eq!(got, both);
+}
+
+/// `MemObjects` whose deletes can be made to fail, and that says its bucket was never versioned,
+/// so the sweep runs against it.
+struct Flaky {
+    inner: Arc<MemObjects>,
+    fail_delete: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for Flaky {
+    fn put_url(&self, key: &str, sha: &str, size: i64, now: i64) -> Result<String, String> {
+        self.inner.put_url(key, sha, size, now)
+    }
+    fn get_url(&self, key: &str, now: i64) -> String {
+        self.inner.get_url(key, now)
+    }
+    async fn size(&self, key: &str, now: i64) -> Result<Option<i64>, String> {
+        self.inner.size(key, now).await
+    }
+    async fn put_object(&self, key: &str, b: Vec<u8>, ct: &str, now: i64) -> Result<(), String> {
+        self.inner.put_object(key, b, ct, now).await
+    }
+    async fn get_object(&self, key: &str, max: usize, now: i64) -> Result<Option<Vec<u8>>, String> {
+        self.inner.get_object(key, max, now).await
+    }
+    async fn delete_object(&self, key: &str, now: i64) -> Result<(), String> {
+        if self.fail_delete.load(Ordering::SeqCst) {
+            return Err("object store answered 500".into());
+        }
+        self.inner.delete_object(key, now).await
+    }
+    async fn bucket_versioning(&self, _: i64) -> Result<BucketVersioning, String> {
+        Ok(BucketVersioning::Unversioned)
+    }
+}
+
+/// The real store, but listing only one user: the tests share a database and run in parallel, so
+/// a sweep must not pick up another test's aged rows.
+struct OnlyUser<'a>(&'a PgStore, &'a str);
+
+#[async_trait::async_trait]
+impl ReleaseStore for OnlyUser<'_> {
+    async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError> {
+        let all = self.0.users_with_due_releases(1_000).await?;
+        Ok(all
+            .into_iter()
+            .filter(|u| u == self.1)
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect())
+    }
+    async fn due_releases(&self, user_id: &str, limit: i64) -> Result<Vec<String>, SharedError> {
+        self.0.due_releases(user_id, limit).await
+    }
+    async fn discard_release(
+        &self,
+        user_id: &str,
+        key: &str,
+        objects: &dyn ObjectStore,
+        now: i64,
+    ) -> Result<Discarded, SharedError> {
+        self.0.discard_release(user_id, key, objects, now).await
+    }
+}
+
+/// Moves every release row of `user` `secs` into the past, as if that much time had gone by.
+async fn age(e: &Env, user: &str, secs: i64) {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    sqlx::query(
+        "UPDATE computer.shared_object_release \
+         SET released_at = released_at - $2 * interval '1 second', \
+             delete_after = delete_after - $2 * interval '1 second' WHERE user_id = $1::text",
+    )
+    .bind(user)
+    .bind(secs)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// R10 of #1430, the files tool when its inline discard fails: the old per-row object stays in
+/// the bucket and its release row is all that brings it back. Still there at the window minus a
+/// minute, gone at the window plus a minute. `remove` picks a delete over an overwrite.
+async fn failed_inline_discard_is_swept_after_the_window(remove: bool) {
+    let Some(e) = env().await else { return };
+    let (user, agents) = seed(&e.admin, 1).await;
+    let agent = &agents[0];
+    let objects = Arc::new(Flaky {
+        inner: e.objects.clone(),
+        fail_delete: AtomicBool::new(false),
+    });
+    let svc = Arc::new(FileActions::new(
+        Arc::new(e.store.clone()),
+        Arc::new(e.store.clone()),
+        Some(objects.clone() as Arc<dyn ObjectStore>),
+        e.control.clone(),
+        e.clock.clone(),
+        Arc::new(e.store.clone()),
+        computer_runtime::files::FileLimits {
+            agent_quota: 1_000_000,
+            user_quota: 1_000_000,
+        },
+    ));
+    let write = |content: &str| json!({ "path": "a.md", "content": content });
+    e.run(&svc, &user, agent, "files@1:write", &write("one"))
+        .await
+        .unwrap();
+
+    objects.fail_delete.store(true, Ordering::SeqCst);
+    if remove {
+        e.run(
+            &svc,
+            &user,
+            agent,
+            "files@1:delete",
+            &json!({ "path": "a.md" }),
+        )
+        .await
+        .unwrap();
+    } else {
+        e.run(&svc, &user, agent, "files@1:write", &write("two"))
+            .await
+            .unwrap();
+    }
+    objects.fail_delete.store(false, Ordering::SeqCst);
+
+    let [old] = released(&e, &user).await.try_into().unwrap();
+    assert!(
+        key_belongs_to(&user, &old) && old.starts_with(&format!("shared/{user}/")),
+        "the files tool's key shape is one the sweep accepts"
+    );
+    assert!(
+        e.objects.bytes(&old).is_some(),
+        "the failed discard left the object"
+    );
+
+    let sweep = || async {
+        sweep_releases(
+            &OnlyUser(&e.store, &user),
+            objects.as_ref(),
+            e.clock.as_ref(),
+            SweepLimits::default(),
+        )
+        .await
+        .unwrap()
+    };
+    age(&e, &user, RELEASE_WINDOW_SECS - 60).await;
+    let early = sweep().await;
+    assert_eq!((early.users, early.deleted, early.refused), (0, 0, 0));
+    assert!(e.objects.bytes(&old).is_some());
+    assert_eq!(released(&e, &user).await, vec![old.clone()]);
+
+    age(&e, &user, 120).await;
+    let late = sweep().await;
+    assert_eq!((late.deleted, late.failed, late.refused), (1, 0, 0));
+    assert!(
+        e.objects.bytes(&old).is_none(),
+        "gone at the window plus a minute"
+    );
+    assert_eq!(released(&e, &user).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn t3_a_failed_inline_discard_on_overwrite_is_swept_after_the_window() {
+    failed_inline_discard_is_swept_after_the_window(false).await;
+}
+
+#[tokio::test]
+async fn t4_a_failed_inline_discard_on_delete_is_swept_after_the_window() {
+    failed_inline_discard_is_swept_after_the_window(true).await;
 }

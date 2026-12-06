@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use computer_runtime::files::{FileStore, FileWrite};
 use computer_runtime::pg::PgStore;
 use computer_runtime::shared::{
     sweep_releases, BucketVersioning, Caller, DeleteFailure, Discarded, ReleaseStore, SharedError,
@@ -646,4 +647,228 @@ async fn a_commit_that_waits_on_the_sweep_finds_the_object_gone_and_writes_no_ro
         live.files.iter().all(|(ch, _)| ch.deleted),
         "no live row points at the deleted object"
     );
+}
+
+// ---- R10 of #1430: one test per writer path, each at the window minus and plus a minute. ----
+
+/// The files tool's write: a new object under `shared/<user>/<ulid>` replaces the stored file at
+/// `a.txt` (`FileStore::write`, the call `files@1:write` makes). Returns what the tool would
+/// discard inline.
+async fn tool_overwrite(e: &Env, bucket: &Bucket, c: &Caller) -> Option<String> {
+    let key = format!("shared/{}/{}", c.user_id, ulid());
+    bucket.keys.lock().unwrap().insert(key.clone());
+    let write = FileWrite {
+        path: "a.txt".into(),
+        folder: String::new(),
+        object_key: key,
+        sha256: sha(9),
+        size_bytes: 4,
+        content_type: "text/plain".into(),
+        expected_version: None,
+        folder_quota: 1_000_000,
+        user_quota: 1_000_000,
+    };
+    e.store.write(c, &write).await.unwrap().discard
+}
+
+/// A content-addressed file made by VM sync, then dropped by the files tool (overwritten, or
+/// removed with `remove`). The inline discard skips such a key, so only the window protects it:
+/// still there at the window minus a minute, gone at the window plus a minute.
+async fn content_addressed_file_dropped_by_the_files_tool(remove: bool) {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    let ca = key_of(&c, 1);
+
+    let discard = if remove {
+        e.store.remove(&c, "a.txt", None).await.unwrap().discard
+    } else {
+        tool_overwrite(&e, &bucket, &c).await
+    };
+    assert_eq!(
+        discard, None,
+        "no inline discard of a content-addressed key"
+    );
+    assert_eq!(bucket.deletes.load(Ordering::SeqCst), 0);
+    assert!(
+        released(&e, &c.user_id).await.contains(&ca),
+        "a release row for it"
+    );
+
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS - 60).await;
+    let early = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((early.users, early.deleted, early.kept), (0, 0, 0));
+    assert!(bucket.has(&ca));
+    assert!(released(&e, &c.user_id).await.contains(&ca));
+    // The window is checked again per key, not only when the users are listed.
+    assert_eq!(
+        e.store.due_releases(&c.user_id, 50).await.unwrap(),
+        Vec::<String>::new()
+    );
+    let now = computer_runtime::clock::Clock::now_secs(e.clock.as_ref());
+    assert_eq!(
+        e.store
+            .discard_release(&c.user_id, &ca, bucket.as_ref(), now)
+            .await
+            .unwrap(),
+        Discarded::NotDue
+    );
+    assert!(bucket.has(&ca));
+
+    age(&e, &c.user_id, 120).await;
+    let late = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((late.deleted, late.failed, late.refused), (1, 0, 0));
+    assert_eq!(bucket.deletes.load(Ordering::SeqCst), 1);
+    assert!(!bucket.has(&ca), "gone at the window plus a minute");
+    assert!(!released(&e, &c.user_id).await.contains(&ca));
+}
+
+#[tokio::test]
+async fn t1_a_files_tool_overwrite_of_a_vm_synced_file_keeps_the_object_for_the_window() {
+    content_addressed_file_dropped_by_the_files_tool(false).await;
+}
+
+#[tokio::test]
+async fn t2_a_files_tool_delete_of_a_vm_synced_file_keeps_the_object_for_the_window() {
+    content_addressed_file_dropped_by_the_files_tool(true).await;
+}
+
+/// The sweep, listing only `user`, with `extra` added to the keys it finds due: a row the
+/// database would refuse to hold, as a bug elsewhere might leave one.
+struct WithExtraKey<'a>(OnlyUser<'a>, String);
+
+#[async_trait]
+impl ReleaseStore for WithExtraKey<'_> {
+    async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError> {
+        self.0.users_with_due_releases(limit).await
+    }
+    async fn due_releases(&self, user_id: &str, limit: i64) -> Result<Vec<String>, SharedError> {
+        let mut keys = self.0.due_releases(user_id, limit).await?;
+        keys.push(self.1.clone());
+        Ok(keys)
+    }
+    async fn discard_release(
+        &self,
+        user_id: &str,
+        key: &str,
+        objects: &dyn ObjectStore,
+        now: i64,
+    ) -> Result<Discarded, SharedError> {
+        self.0.discard_release(user_id, key, objects, now).await
+    }
+}
+
+/// The platform API's release statement (`RELEASE_SQL`, `packages/db/src/shared-files-core.ts`,
+/// `recordRelease`), copied verbatim: nothing in Rust writes `<user>/<ulid>` keys.
+const WEB_RELEASE_SQL: &str =
+    "INSERT INTO computer.shared_object_release (user_id, object_key, released_at)
+  VALUES ($1, $2, clock_timestamp())
+  ON CONFLICT (user_id, object_key) DO UPDATE
+    SET released_at = EXCLUDED.released_at, delete_after = EXCLUDED.delete_after";
+
+/// Releases `key` as the web writer does, in a transaction as `platform_api_files`.
+async fn web_release(e: &Env, user: &str, key: &str) {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    sqlx::query(WEB_RELEASE_SQL)
+        .bind(user)
+        .bind(key)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn t5_a_web_key_is_kept_at_the_window_minus_a_minute_and_swept_at_the_window_plus_a_minute() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let web_key = format!("{}/{}", c.user_id, ulid());
+    bucket.keys.lock().unwrap().insert(web_key.clone());
+    web_release(&e, &c.user_id, &web_key).await;
+    assert_eq!(released(&e, &c.user_id).await, vec![web_key.clone()]);
+
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS - 60).await;
+    let early = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((early.users, early.deleted, early.refused), (0, 0, 0));
+    assert!(bucket.has(&web_key));
+    assert_eq!(released(&e, &c.user_id).await, vec![web_key.clone()]);
+
+    age(&e, &c.user_id, 120).await;
+    let late = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((late.deleted, late.failed, late.refused), (1, 0, 0));
+    assert!(!bucket.has(&web_key));
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn t5_another_users_web_key_is_refused_and_never_reaches_the_store() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let other_key = format!("{}/{}", ulid(), ulid());
+    bucket.keys.lock().unwrap().insert(other_key.clone());
+
+    // The table refuses such a row to begin with (migration 0305's CHECK) ...
+    let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
+    let insert = sqlx::query(WEB_RELEASE_SQL)
+        .bind(&c.user_id)
+        .bind(&other_key)
+        .execute(&mut *tx)
+        .await;
+    assert!(insert.is_err(), "the key of another user is not accepted");
+    tx.rollback().await.unwrap();
+
+    // ... and the sweep refuses it too if one ever came back from the store.
+    let own = format!("{}/{}", c.user_id, ulid());
+    bucket.keys.lock().unwrap().insert(own.clone());
+    web_release(&e, &c.user_id, &own).await;
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let report = sweep_releases(
+        &WithExtraKey(OnlyUser(e.store.as_ref(), &c.user_id), other_key.clone()),
+        bucket.as_ref(),
+        e.clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!((report.refused, report.deleted), (1, 1));
+    assert!(
+        bucket.has(&other_key),
+        "the other user's object was not touched"
+    );
+    assert_eq!(
+        bucket.deletes.load(Ordering::SeqCst),
+        1,
+        "only the user's own key"
+    );
+}
+
+#[tokio::test]
+async fn t9_an_overwrite_releases_a_key_another_path_still_uses_and_the_sweep_keeps_the_object() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    // The same bytes at a second path: both rows hold the one object.
+    svc.commit(&c, "b.txt", &sha(1), 10, "", Some(0))
+        .await
+        .unwrap();
+    write(&svc, &bucket, &c, 2, Some(1)).await; // a.txt moves on to other bytes
+    let shared = key_of(&c, 1);
+    assert_eq!(released(&e, &c.user_id).await, vec![shared.clone()]);
+
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS - 60).await;
+    let early = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((early.users, early.deleted, early.kept), (0, 0, 0));
+
+    age(&e, &c.user_id, 120).await;
+    let late = sweep(&e, &bucket, &c.user_id).await;
+    assert_eq!((late.kept, late.deleted), (1, 0));
+    assert!(bucket.has(&shared), "b.txt still points at it");
+    assert_eq!(bucket.deletes.load(Ordering::SeqCst), 0);
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
