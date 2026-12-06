@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { AttachLine, EMPTY_CHAT_ATTACH } from './AttachLine';
@@ -10,6 +11,8 @@ export interface EmptyChatProps {
   onPick: (text: string) => void;
   /** True for the Assistant Magnet created for a new user: greets them and suggests a first task. */
   greeting?: boolean;
+  /** Shown under the prompts (the first-room card on narrow screens). */
+  children?: ReactNode;
 }
 
 function Prompts({
@@ -38,7 +41,7 @@ function Prompts({
  * @param props - the agent, the pick callback and whether to greet a new user.
  * @returns the empty state.
  */
-export function EmptyChat({ agent, onPick, greeting = false }: EmptyChatProps) {
+export function EmptyChat({ agent, onPick, greeting = false, children }: EmptyChatProps) {
   const handle = formatHandle(agent.handle);
   const prompts = greeting ? FIRST_AGENT_PROMPTS : examplePrompts(agent);
   return (
@@ -53,6 +56,7 @@ export function EmptyChat({ agent, onPick, greeting = false }: EmptyChatProps) {
           : 'Try one of these, or type your own message.'}
       </p>
       <Prompts prompts={prompts} onPick={onPick} />
+      {children}
       <AttachLine text={EMPTY_CHAT_ATTACH} />
     </section>
   );

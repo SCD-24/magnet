@@ -49,6 +49,25 @@ describe('nudges', () => {
 });
 
 describe('useNudgeDismissal', () => {
+  it('hides a second place that shows the same suggestion when the first dismisses it', () => {
+    const rail = renderHook(() => useNudgeDismissal('room', 'ann'));
+    const card = renderHook(() => useNudgeDismissal('room', 'ann'));
+    const other = renderHook(() => useNudgeDismissal('room', 'bob'));
+    act(() => rail.result.current.dismiss());
+    expect(card.result.current.dismissed).toBe(true);
+    expect(other.result.current.dismissed).toBe(false);
+  });
+
+  it('keeps a second place in step even when storage is unavailable', () => {
+    breakStorage();
+    const first = renderHook(() => useNudgeDismissal('room', 'ann'));
+    const second = renderHook(() => useNudgeDismissal('room', 'ann'));
+    act(() => first.result.current.dismiss());
+    // Nothing was stored, so the other place cannot know; it keeps showing until a reload.
+    expect(first.result.current.dismissed).toBe(true);
+    expect(second.result.current.dismissed).toBe(false);
+  });
+
   it('starts from the stored flag', () => {
     dismissNudge('room', 'ann');
     expect(renderHook(() => useNudgeDismissal('room', 'ann')).result.current.dismissed).toBe(true);

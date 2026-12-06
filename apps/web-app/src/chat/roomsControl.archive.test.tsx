@@ -89,6 +89,20 @@ describe('first-room hint in the rail', () => {
     expect(screen.getByRole('checkbox', { name: '@bolt' })).toBeChecked();
   });
 
+  it('hands the same label to a conversation card as to the rail', async () => {
+    const api = { listRooms: async () => ({ rooms: [], nextPageToken: '' }) } as unknown as Api;
+    const seen: Array<string | undefined> = [];
+    function Probe() {
+      const [props] = useState(() => ({ agents: two, api, onUnauthorized: noop }));
+      const rooms = useRoomsControl(props, undefined, noop);
+      seen.push(rooms.roomHint?.label);
+      return null;
+    }
+    render(<Probe />);
+    expect(seen[0]).toBeUndefined();
+    await waitFor(() => expect(seen.at(-1)).toBe('New room with all agents'));
+  });
+
   it('is absent with one agent, and once a room exists', async () => {
     mount([two[0]], []);
     await screen.findByRole('button', { name: /New room/ });

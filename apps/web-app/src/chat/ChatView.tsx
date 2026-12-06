@@ -10,7 +10,6 @@ import { AgentHeader } from './AgentHeader';
 import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { AgentDialogs, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
-import { MOBILE_QUERY } from './breakpoints';
 import { ChatPanel, thenClose, type PanelConnections } from './ChatPanelSlot';
 import { Conversation, type ConversationProps } from './Conversation';
 import type { ComputerAccess } from '../computerApi';
@@ -19,8 +18,8 @@ import { useQuickSwitcherControl } from './quickSwitcherSlot';
 import { RoomPane, type RoomPaneProps } from './RoomPane';
 import { strayFileDrop } from './strayFileDrop';
 import { useAgentPanel } from './useAgentPanel';
-import { useMediaQuery } from './useMediaQuery';
-import { useRailDrawer, type RailDrawer as RailDrawerState } from './useRailDrawer';
+import { useChatLayout } from './useChatLayout';
+import type { RailDrawer as RailDrawerState } from './useRailDrawer';
 import { loadIds } from './railPrefs';
 import { useRailState } from './useRailState';
 import { useRailSectionWiring } from './railSectionViews';
@@ -266,15 +265,8 @@ function ChatMain(props: ChatMainProps) {
   );
 }
 
-/** The agent panel, the phone breakpoint and the phone drawer. */
-function useChatLayout(agentId: string) {
-  const panel = useAgentPanel(agentId);
-  const mobile = useMediaQuery(MOBILE_QUERY);
-  const drawer = useRailDrawer(mobile);
-  return { panel, mobile, drawer };
-}
-
-interface MainSlotProps extends ChatViewProps, Pick<RoomPaneProps, 'delegates'> {
+interface MainSlotProps
+  extends ChatViewProps, Pick<RoomPaneProps & ConversationProps, 'delegates' | 'roomHint'> {
   room?: Room;
   layout: ReturnType<typeof useChatLayout>;
   selection: ReturnType<typeof useSelection>;
@@ -352,7 +344,8 @@ function useChatParts(props: ChatViewProps) {
   const lifecycle = props.onAgentPlaced && props.onAgentRemoved ? all : undefined;
   const shown = railSelection(selection);
   const railLayout = useRailLayout(props, shown, layout, rooms.control, lifecycle);
-  return { selection, layout, rooms, lifecycle, ...railLayout };
+  const roomRail = { ...railLayout.roomRail, roomHint: rooms.roomHint };
+  return { selection, layout, rooms, lifecycle, ...railLayout, roomRail };
 }
 
 type PanelSlotArgs = {

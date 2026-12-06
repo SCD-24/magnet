@@ -11,7 +11,7 @@ export interface TeammateNudgeProps {
 }
 
 /** Moves focus to the conversation's composer: the card's buttons are about to go. */
-function focusComposer(from: HTMLElement): void {
+export function focusComposer(from: HTMLElement): void {
   const scope = from.closest('.chat-main') ?? document;
   scope.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
 }

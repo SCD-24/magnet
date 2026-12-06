@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { ComputerAccess } from '../computerApi';
@@ -30,7 +30,7 @@ import { ForkActionProvider } from './forkAction';
 import { ArchivedChatNotice, GoalChip } from './ThreadMetaBar';
 import { ARCHIVED_CHAT_TEXT } from './sendFailure';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
-import { useTeammateNudge } from './teammateNudgeSlot';
+import { useThreadNudges, type RoomHint, type ThreadNudges } from './teammateNudgeSlot';
 import { useThreadMeta } from './useThreadMeta';
 
 /** The ChatViewProps a conversation uses. */
@@ -64,6 +64,8 @@ export interface ConversationProps extends ConversationBaseProps, PaneLinks {
   onNewAgentFrom?: (template: string) => void;
   /** Who per-user choices (the card's "Not now") are stored for: the username. */
   storageScope?: string;
+  /** The first-room hint; set while the preset applies. Under 1024px it shows as a card. */
+  roomHint?: RoomHint;
 }
 
 function useDraft() {
@@ -87,8 +89,8 @@ interface ConversationThreadProps {
   notices: CommandHost;
   /** A fork's inherited turns, shown muted above the thread's own. */
   forked: Turn[];
-  /** The "Add a teammate" card, or null; it goes last in the thread's list. */
-  teammate: ReactNode;
+  /** The one-time cards: "Add a teammate" and the first-room card. */
+  nudges: ThreadNudges;
 }
 
 /** The thread's pre-flight cards and empty state, each with the slash command notices. */
@@ -96,14 +98,19 @@ function threadSlots(props: ConversationThreadProps) {
   const { agent, chat, onPick, notices } = props;
   const slots = withNotices(notices, {
     preflight: <PreflightCards state={chat.state} />,
-    empty: <EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />,
+    empty: (
+      <EmptyChat agent={agent} onPick={onPick} greeting={props.greeting}>
+        {props.nudges.roomHint('div')}
+      </EmptyChat>
+    ),
   });
   return {
     ...slots,
     preflight: (
       <>
         {slots.preflight}
-        {props.teammate}
+        {props.nudges.teammate}
+        {props.nudges.roomHint('li')}
       </>
     ),
   };
@@ -332,12 +339,9 @@ function useConversation(props: ConversationProps) {
   const onThreadState = meta.setState;
   const args = { agent, agents, api, onUnauthorized, links: props, chat, onThreadState };
   const [secretWaiting, onSecretWaiting] = useState(false);
-  const teammate = useTeammateNudge({
-    ...{ agent, agents, chat, secretWaiting, scope: props.storageScope },
-    onNewAgentFrom: props.onNewAgentFrom,
-  });
+  const nudges = useThreadNudges({ ...props, chat, secretWaiting });
   const commands = useChatCommands(args);
-  return { chat, draft, pick, commands, meta, signals, teammate, onSecretWaiting };
+  return { chat, draft, pick, commands, meta, signals, nudges, onSecretWaiting };
 }
 
 type ConversationParts = ReturnType<typeof useConversation>;
@@ -358,7 +362,7 @@ function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadPr
     reads: readsOf(api),
     greeting: agent.id === conversation.greetAgentId,
     notices: parts.commands.host,
-    teammate: parts.teammate,
+    nudges: parts.nudges,
   };
 }
 

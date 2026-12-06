@@ -49,3 +49,10 @@
     flex-direction: column;
   }
 }
+
+/* The first-room card inside the empty state: left-aligned text in the centred column. */
+.empty-chat .room-hint-item {
+  width: 100%;
+  margin: var(--space-2) 0 0;
+  text-align: left;
+}

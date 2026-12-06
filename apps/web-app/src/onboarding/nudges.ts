@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /** Which one-time suggestion: the teammate card in a 1:1 chat, or the rail hint to make a first room. */
 export type NudgeKind = 'teammate' | 'room';
 
 /** Prefix of the localStorage keys: `magnet.nudge.<kind>.<scope>`. */
 export const NUDGE_KEY_PREFIX = 'magnet.nudge.';
+
+/** Said under New room (rail) or in a thread card (narrow screens) to a user with several agents and no room. */
+export const FIRST_ROOM_HINT = 'Put your agents in one room so they can work together.';
+
+/** Fired on `window` after a dismissal, so a second place that shows the same suggestion hides it too. */
+const DISMISSED_EVENT = 'magnet:nudge-dismissed';
 
 /** The one stored value. A suggestion that ends on a fact the app knows (a second agent, a first room) needs no other flag. */
 const DISMISSED = 'dismissed';
@@ -45,6 +51,7 @@ export function dismissNudge(kind: NudgeKind, scope: string): void {
   } catch {
     // The flag lives in component state for this session; it may come back after a reload.
   }
+  window.dispatchEvent(new Event(DISMISSED_EVENT));
 }
 
 /**
@@ -56,9 +63,14 @@ export function dismissNudge(kind: NudgeKind, scope: string): void {
  */
 export function useNudgeDismissal(kind: NudgeKind, scope: string) {
   const [dismissed, setDismissed] = useState(() => isNudgeDismissed(kind, scope));
+  useEffect(() => {
+    const sync = (): void => setDismissed((was) => was || isNudgeDismissed(kind, scope));
+    window.addEventListener(DISMISSED_EVENT, sync);
+    return () => window.removeEventListener(DISMISSED_EVENT, sync);
+  }, [kind, scope]);
   const dismiss = (): void => {
-    dismissNudge(kind, scope);
     setDismissed(true);
+    dismissNudge(kind, scope);
   };
   return { dismissed, dismiss };
 }

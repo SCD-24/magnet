@@ -7,6 +7,7 @@ import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
 import { MAX_ROOM_MEMBERS } from './roomMembersModel';
 import { firstRoomLabel, firstRoomPreset, type RoomPreset } from './roomPreset';
+import type { RoomHint } from './teammateNudgeSlot';
 import { RenameRoomDialog } from './RenameRoomDialog';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
@@ -117,17 +118,23 @@ export function useRoomsControl(
     closeDelete: () => setDeleting(undefined),
   };
   const room = list.rooms.find((candidate) => candidate.id === roomId);
-  return { control, room, ...create.slot };
+  return { control, room, roomHint: roomHintOf(control, props.agents), ...create.slot };
+}
+
+/** The first-room hint as a conversation card needs it: the button's label and how to open the dialog. */
+export function roomHintOf(control: RoomsControl, agents: Agent[]): RoomHint | undefined {
+  const { list, onNewRoom } = control;
+  const preset = list.loaded ? firstRoomPreset(agents, list.rooms) : undefined;
+  return preset && { label: firstRoomLabel(preset, agents), onNewRoom };
 }
 
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
 export function railRooms(control: RoomsControl, drawer: RailDrawerState, agents: Agent[] = []) {
   const { list, roomId, selectRoom, onNewRoom, onToggleArchive } = control;
   const notice = control.archiveNotice;
-  const preset = list.loaded ? firstRoomPreset(agents, list.rooms) : undefined;
   return {
     rooms: list.rooms,
-    firstRoomLabel: preset && firstRoomLabel(preset, agents),
+    firstRoomLabel: roomHintOf(control, agents)?.label,
     selectedRoomId: roomId,
     onSelect: (id: string): void => {
       selectRoom(id);

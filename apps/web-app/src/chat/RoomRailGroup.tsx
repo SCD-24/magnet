@@ -1,5 +1,5 @@
 import { useRef, type RefObject } from 'react';
-import { useNudgeDismissal } from '../onboarding/nudges';
+import { FIRST_ROOM_HINT, useNudgeDismissal } from '../onboarding/nudges';
 import type { Room } from '@magnet/api-contract';
 import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
@@ -34,9 +34,6 @@ export const DISMISS_ROOM_HINT_LABEL = 'Dismiss room suggestion';
 
 /** Scope of the dismissal when the caller names none, as `ChatView` defaults its storage scope. */
 const DEFAULT_NUDGE_SCOPE = 'default';
-
-/** Said under New room to a user with several agents and no room. */
-const FIRST_ROOM_HINT = 'Put your agents in one room so they can work together.';
 
 /** Closes the menu; after Escape the row it came from gets focus back. */
 function closeMenu(close: () => void, group: RefObject<HTMLDivElement | null>, roomId: string) {
