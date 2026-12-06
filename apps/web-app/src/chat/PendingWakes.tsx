@@ -43,10 +43,15 @@ function waitText(wake: PendingWake, label: string): string {
   return `Waiting until ${label}`;
 }
 
-/** The text of a wake whose deadline passed while it still waits to start. */
+/**
+ * The text of a wake whose deadline passed. The wake is due whatever its kind: the sweep fires a
+ * due program wake as a timeout without asking whether the program still runs, and defers it only
+ * while the agent has a queued or running task. So the program is never claimed to run here.
+ */
 function dueText(wake: PendingWake, label: string, agentHandle: string): string {
-  if (onProgram(wake)) return `${wake.program_name} still running; due since ${label}`;
-  return `Due since ${label} · starting when ${agentHandle} finishes current work`;
+  const tail = `starting when ${agentHandle} finishes current work`;
+  if (onProgram(wake)) return `Wait on ${wake.program_name} timed out at ${label} · ${tail}`;
+  return `Due since ${label} · ${tail}`;
 }
 
 /**

@@ -141,11 +141,16 @@ it('shows an overdue timer wake as a notice, with a truthful Cancel name', async
   ).toBeInTheDocument();
 });
 
-it('shows an overdue program wake as still running, the note cut short', async () => {
+it('shows an overdue program wake as timed out, never as running, the note cut short', async () => {
   jest.setSystemTime(DEADLINE * 1000 + MINUTE_MS);
   setup([{ ...PROGRAM, note: 'n'.repeat(100) }]);
   await flush();
-  expect(screen.getByText(`make still running; due since ${deadlineLabel}`)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      `Wait on make timed out at ${deadlineLabel} · starting when @atlas finishes current work`,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/still running/)).toBeNull();
   expect(screen.getByText(`${'n'.repeat(79)}…`, { exact: false })).toBeInTheDocument();
 });
 
