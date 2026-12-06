@@ -20,6 +20,13 @@ disabled or revoked yet**: the request is a row, and no job reads it. Later slic
   the user's transaction, granted to the login `INHERIT FALSE, SET TRUE`): SELECT, INSERT of `id`,
   `user_id` and `reauth_at`, UPDATE of `state` and `cancelled_at`, no DELETE. If the role cannot be
   assumed the route answers 503 and writes nothing.
+- **State transitions (migration 0312).** The column grant lets the role write `state`, so a
+  `BEFORE UPDATE` trigger (`registry.erasure_request_guard_state`) lets `platform_api_erasure` make
+  one change only: its own row from `pending` to `cancelled`. Any other state change (`running`,
+  `done`, `pending` again, a reopened `cancelled` row) raises 42501. An update that leaves a
+  `cancelled` row as it is stays allowed. The trigger does not restrict other roles: the job role of
+  the later slice gets its own grant and its own rules. The job must still check
+  `state = 'pending' AND grace_until <= now()` in SQL.
 
 ## Routes (platform-api)
 

@@ -80,6 +80,7 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
   let userC = '';
   let userD = '';
   let userE = '';
+  let userF = '';
 
   /** Runs `fn` as `role` under the tenant `user`, in a transaction that is rolled back. */
   async function asRole<T>(
@@ -123,11 +124,11 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
     await migrate(url);
     userA = ulid();
     userB = ulid();
-    [userC, userD, userE] = [ulid(), ulid(), ulid()];
+    [userC, userD, userE, userF] = [ulid(), ulid(), ulid(), ulid()];
     admin = createPool(url);
     api = createPool(url);
     await insertAgentPair(admin, userA);
-    for (const u of [userB, userC, userD, userE]) await insertAgentPair(admin, u);
+    for (const u of [userB, userC, userD, userE, userF]) await insertAgentPair(admin, u);
     server = await startHttpServer({
       service: 'platform-api',
       port: 0,
@@ -135,7 +136,10 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
       logger: createLogger('test', 'silent'),
       handler: createRoutes({
         verifier,
-        userDirectory: stubDirectory({ a: userA, b: userB, c: userC, d: userD, e: userE }, userA),
+        userDirectory: stubDirectory(
+          { a: userA, b: userB, c: userC, d: userD, e: userE, f: userF },
+          userA,
+        ),
         agents: stubAgents(() => ({})),
         pool: api,
         webOrigin: 'https://app.example',
@@ -339,7 +343,10 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
       logger: createLogger('test', 'silent'),
       handler: createRoutes({
         verifier,
-        userDirectory: stubDirectory({ a: userA, b: userB, c: userC, d: userD, e: userE }, userA),
+        userDirectory: stubDirectory(
+          { a: userA, b: userB, c: userC, d: userD, e: userE, f: userF },
+          userA,
+        ),
         agents: stubAgents(() => ({})),
         pool: failing,
         webOrigin: 'https://app.example',
@@ -358,6 +365,17 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
     }
     expect(await rows(userD)).toEqual([]);
     expect(await events(userD)).toEqual([]);
+  });
+
+  it('two simultaneous requests file one row and one event: one 202, one 409 (double POST)', async () => {
+    const both = await Promise.all([call('POST', 'good-f-stepup'), call('POST', 'good-f-stepup')]);
+    expect(both.map((r) => r.status).sort()).toEqual([HTTP_ACCEPTED, HTTP_CONFLICT]);
+    const loser = both.find((r) => r.status === HTTP_CONFLICT);
+    expect(((await loser?.json()) as { code: string }).code).toBe('erasure_pending');
+    const winner = (await both.find((r) => r.status === HTTP_ACCEPTED)?.json()) as { id: string };
+    const all = await rows(userF);
+    expect(all.map((r) => [r.id, r.state])).toEqual([[winner.id, 'pending']]);
+    expect((await events(userF)).map((e) => e.type)).toEqual(['account.erasure_requested']);
   });
 
   it('limits one user to five requests an hour with 429 and Retry-After', async () => {
