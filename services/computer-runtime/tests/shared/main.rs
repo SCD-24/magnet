@@ -5,6 +5,7 @@
 mod common;
 
 mod changes;
+mod sweep;
 mod uploads;
 mod writes;
 

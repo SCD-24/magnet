@@ -1,0 +1,504 @@
+//! The sweep against an in-memory store that follows the contract of [`ReleaseStore`]: the real
+//! one (`pg/sweep.rs`) is covered by `tests/shared/sweep.rs` against Postgres.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::Notify;
+
+use super::*;
+use crate::clock::FakeClock;
+use crate::shared::ensure_object;
+
+const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const T0: i64 = 1_000_000;
+
+fn key(n: u8) -> String {
+    format!("shared/{USER}/01ARZ3NDEKTSV4RRFFQ69G5FAX/{n:02x}")
+}
+
+#[derive(Default)]
+struct State {
+    /// `(user, key)` of every live shared file.
+    refs: Vec<(String, String)>,
+    /// `(user, key, delete_after)` of every release row.
+    releases: Vec<(String, String, i64)>,
+}
+
+/// `computer.shared_file` and `computer.shared_object_release` with the per-user lock.
+struct MemRelease {
+    clock: Arc<FakeClock>,
+    state: Mutex<State>,
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    discards: AtomicUsize,
+}
+
+impl MemRelease {
+    fn new(clock: Arc<FakeClock>) -> Self {
+        Self {
+            clock,
+            state: Mutex::default(),
+            locks: Mutex::default(),
+            discards: AtomicUsize::new(0),
+        }
+    }
+
+    fn lock_of(&self, user: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.locks
+            .lock()
+            .unwrap()
+            .entry(user.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// A release at the clock's time: the window runs from the last one.
+    fn release(&self, user: &str, key: &str) {
+        let due = self.clock.now_secs() + RELEASE_WINDOW_SECS;
+        let mut s = self.state.lock().unwrap();
+        s.releases.retain(|(u, k, _)| !(u == user && k == key));
+        s.releases.push((user.into(), key.into(), due));
+    }
+
+    /// A row that references `key`, with no check.
+    fn reference(&self, user: &str, key: &str) {
+        self.state
+            .lock()
+            .unwrap()
+            .refs
+            .push((user.into(), key.into()));
+    }
+
+    /// What a VM commit does: under the user's lock, the object must exist before a row points
+    /// at it (`ensure_object`, as `PgStore::commit` does).
+    async fn commit(
+        &self,
+        user: &str,
+        key: &str,
+        objects: &dyn ObjectStore,
+    ) -> Result<(), SharedError> {
+        let lock = self.lock_of(user);
+        let _held = lock.lock().await;
+        ensure_object(objects, key, 1, self.clock.now_secs()).await?;
+        self.reference(user, key);
+        Ok(())
+    }
+
+    fn releases_of(&self, user: &str) -> Vec<String> {
+        let s = self.state.lock().unwrap();
+        s.releases
+            .iter()
+            .filter(|(u, _, _)| u == user)
+            .map(|(_, k, _)| k.clone())
+            .collect()
+    }
+
+    fn due(&self, user: Option<&str>, limit: i64) -> Vec<(String, String)> {
+        let now = self.clock.now_secs();
+        let s = self.state.lock().unwrap();
+        let mut due: Vec<_> = s
+            .releases
+            .iter()
+            .filter(|(u, _, at)| *at <= now && user.is_none_or(|x| x == u))
+            .cloned()
+            .collect();
+        due.sort_by_key(|(_, _, at)| *at);
+        due.into_iter()
+            .map(|(u, k, _)| (u, k))
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect()
+    }
+}
+
+#[async_trait]
+impl ReleaseStore for MemRelease {
+    async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError> {
+        let mut users = Vec::new();
+        for (u, _) in self.due(None, i64::MAX) {
+            if !users.contains(&u) {
+                users.push(u);
+            }
+        }
+        users.truncate(usize::try_from(limit).unwrap_or(0));
+        Ok(users)
+    }
+
+    async fn due_releases(&self, user_id: &str, limit: i64) -> Result<Vec<String>, SharedError> {
+        Ok(self
+            .due(Some(user_id), limit)
+            .into_iter()
+            .map(|(_, k)| k)
+            .collect())
+    }
+
+    async fn discard_release(
+        &self,
+        user_id: &str,
+        key: &str,
+        objects: &dyn ObjectStore,
+        now: i64,
+    ) -> Result<Discarded, SharedError> {
+        self.discards.fetch_add(1, Ordering::SeqCst);
+        if !key_belongs_to(user_id, key) {
+            return Err(SharedError::Invalid("key_outside_prefix"));
+        }
+        let lock = self.lock_of(user_id);
+        let Ok(_held) = lock.try_lock() else {
+            return Ok(Discarded::Busy);
+        };
+        if !self
+            .due(Some(user_id), i64::MAX)
+            .iter()
+            .any(|(_, k)| k == key)
+        {
+            return Ok(Discarded::NotDue);
+        }
+        let drop_row = |s: &mut State| s.releases.retain(|(u, k, _)| !(u == user_id && k == key));
+        let referenced = self
+            .state
+            .lock()
+            .unwrap()
+            .refs
+            .iter()
+            .any(|(u, k)| u == user_id && k == key);
+        if referenced {
+            drop_row(&mut self.state.lock().unwrap());
+            return Ok(Discarded::StillReferenced);
+        }
+        // The lock is held across the delete: `_held` lives to the end of the function.
+        objects
+            .delete_object(key, now)
+            .await
+            .map_err(SharedError::Backend)?;
+        drop_row(&mut self.state.lock().unwrap());
+        Ok(Discarded::Deleted)
+    }
+}
+
+/// An object store of one-byte objects. `fail` makes every delete fail; with `gate`, a delete
+/// announces itself and waits to be let go.
+#[derive(Default)]
+struct Bucket {
+    objects: Mutex<HashSet<String>>,
+    deleted: Mutex<Vec<String>>,
+    fail: Mutex<bool>,
+    gate: Option<(Arc<Notify>, Arc<Notify>)>,
+}
+
+impl Bucket {
+    fn with(keys: &[String]) -> Self {
+        Self {
+            objects: Mutex::new(keys.iter().cloned().collect()),
+            ..Self::default()
+        }
+    }
+
+    fn has(&self, key: &str) -> bool {
+        self.objects.lock().unwrap().contains(key)
+    }
+}
+
+#[async_trait]
+impl ObjectStore for Bucket {
+    fn put_url(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String, String> {
+        Err("unused".into())
+    }
+    fn get_url(&self, key: &str, _: i64) -> String {
+        key.into()
+    }
+    async fn size(&self, key: &str, _: i64) -> Result<Option<i64>, String> {
+        Ok(self.has(key).then_some(1))
+    }
+    async fn delete_object(&self, key: &str, _: i64) -> Result<(), String> {
+        if let Some((entered, go)) = &self.gate {
+            entered.notify_one();
+            go.notified().await;
+        }
+        if *self.fail.lock().unwrap() {
+            return Err("object store answered 500".into());
+        }
+        self.objects.lock().unwrap().remove(key);
+        self.deleted.lock().unwrap().push(key.into());
+        Ok(())
+    }
+}
+
+fn setup() -> (Arc<FakeClock>, Arc<MemRelease>) {
+    let clock = Arc::new(FakeClock::new(T0));
+    (clock.clone(), Arc::new(MemRelease::new(clock)))
+}
+
+async fn run(store: &MemRelease, bucket: &Bucket, clock: &FakeClock) -> SweepReport {
+    sweep_releases(store, bucket, clock, SweepLimits::default())
+        .await
+        .unwrap()
+}
+
+#[test]
+fn the_window_is_seven_days() {
+    assert_eq!(RELEASE_WINDOW_SECS, 604_800);
+}
+
+#[test]
+fn a_key_belongs_to_its_own_user_only() {
+    let own = [
+        format!("shared/{USER}/agent/abc"),
+        format!("shared/{USER}/01ARZ3NDEKTSV4RRFFQ69G5FAX"),
+        format!("{USER}/01ARZ3NDEKTSV4RRFFQ69G5FAX"),
+    ];
+    for k in &own {
+        assert!(key_belongs_to(USER, k), "{k}");
+        assert!(!key_belongs_to(OTHER, k), "{k}");
+    }
+    let refused = [
+        String::new(),
+        USER.to_string(),
+        format!("{USER}/"),
+        format!("shared/{USER}/"),
+        format!("shared/{USER}"),
+        format!("{USER}x/a"),
+        format!("{OTHER}/{USER}/a"),
+        format!("shared/{OTHER}/a"),
+        format!("step-checkpoints/{USER}/a"),
+        format!("{USER}/../{OTHER}/a"),
+        format!("shared/{USER}/./a"),
+        format!("shared/{USER}/a//b"),
+        format!("/shared/{USER}/a"),
+        format!("shared/{USER}/a/.."),
+    ];
+    for k in &refused {
+        assert!(!key_belongs_to(USER, k), "{k:?}");
+    }
+    assert!(!key_belongs_to("", "/a"));
+    assert!(!key_belongs_to("a/b", "a/b/c"), "a user id is one segment");
+}
+
+#[tokio::test]
+async fn an_object_goes_after_the_window_and_not_before() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+
+    clock.advance(RELEASE_WINDOW_SECS - 1);
+    let early = run(&store, &bucket, &clock).await;
+    assert_eq!(early, SweepReport::default());
+    assert!(bucket.has(&key(1)), "one second before the window");
+    assert_eq!(store.releases_of(USER), vec![key(1)]);
+
+    clock.advance(2);
+    let late = run(&store, &bucket, &clock).await;
+    assert_eq!((late.users, late.deleted), (1, 1));
+    assert!(!bucket.has(&key(1)), "one second after the window");
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_second_release_restarts_the_window() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS - 10);
+    store.release(USER, &key(1));
+    clock.advance(20);
+    assert_eq!(run(&store, &bucket, &clock).await.deleted, 0);
+    assert!(bucket.has(&key(1)));
+    clock.advance(RELEASE_WINDOW_SECS);
+    assert_eq!(run(&store, &bucket, &clock).await.deleted, 1);
+}
+
+#[tokio::test]
+async fn a_key_referenced_again_keeps_its_object_and_loses_its_release_row() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1), key(2)]);
+    store.release(USER, &key(1));
+    store.release(USER, &key(2));
+    store.reference(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let report = run(&store, &bucket, &clock).await;
+    assert_eq!((report.kept, report.deleted), (1, 1));
+    assert!(bucket.has(&key(1)), "still referenced");
+    assert!(!bucket.has(&key(2)));
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+    assert_eq!(*bucket.deleted.lock().unwrap(), vec![key(2)]);
+}
+
+#[tokio::test]
+async fn a_delete_error_keeps_the_row_and_the_next_run_deletes() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1), key(2)]);
+    store.release(USER, &key(1));
+    store.release(USER, &key(2));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    *bucket.fail.lock().unwrap() = true;
+    let failed = run(&store, &bucket, &clock).await;
+    assert_eq!((failed.failed, failed.deleted), (1, 0));
+    assert!(bucket.has(&key(1)) && bucket.has(&key(2)));
+    assert_eq!(
+        store.releases_of(USER).len(),
+        2,
+        "no row is dropped on an error"
+    );
+
+    *bucket.fail.lock().unwrap() = false;
+    let retried = run(&store, &bucket, &clock).await;
+    assert_eq!(retried.deleted, 2);
+    assert!(!bucket.has(&key(1)) && !bucket.has(&key(2)));
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_object_already_gone_still_loses_its_release_row() {
+    let (clock, store) = setup();
+    let bucket = Bucket::default();
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    assert_eq!(run(&store, &bucket, &clock).await.deleted, 1);
+    assert_eq!(store.releases_of(USER), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_key_outside_the_users_prefix_is_refused_before_any_store_or_object_call() {
+    let (clock, store) = setup();
+    let foreign = format!("shared/{OTHER}/agent/aa");
+    let bucket = Bucket::with(&[foreign.clone(), key(1)]);
+    // What the database constraint makes impossible: a row of USER naming another tenant's key.
+    store.release(USER, &foreign);
+    store.release(USER, "step-checkpoints/aa");
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let report = run(&store, &bucket, &clock).await;
+    assert_eq!((report.refused, report.deleted), (2, 1));
+    assert_eq!(
+        store.discards.load(Ordering::SeqCst),
+        1,
+        "only the own key reached the store"
+    );
+    assert!(bucket.has(&foreign), "another tenant's object is untouched");
+    assert_eq!(*bucket.deleted.lock().unwrap(), vec![key(1)]);
+
+    // The store refuses on its own too, whatever its caller checked.
+    let err = store
+        .discard_release(USER, &foreign, &bucket, 0)
+        .await
+        .unwrap_err();
+    assert_eq!(err, SharedError::Invalid("key_outside_prefix"));
+    assert!(bucket.has(&foreign));
+}
+
+#[tokio::test]
+async fn a_busy_user_is_skipped_without_waiting() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let lock = store.lock_of(USER);
+    let _writer = lock.lock().await;
+    let report = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        run(&store, &bucket, &clock),
+    )
+    .await
+    .expect("the sweep must not queue behind a writer");
+    assert_eq!((report.busy, report.deleted), (1, 0));
+    assert!(bucket.has(&key(1)));
+    assert_eq!(store.releases_of(USER), vec![key(1)]);
+}
+
+#[tokio::test]
+async fn a_commit_racing_a_delete_never_leaves_a_row_on_a_missing_object() {
+    let (clock, store) = setup();
+    let (entered, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let bucket = Arc::new(Bucket {
+        gate: Some((entered.clone(), go.clone())),
+        ..Bucket::with(&[key(1)])
+    });
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let sweep = tokio::spawn({
+        let (store, bucket, clock) = (store.clone(), bucket.clone(), clock.clone());
+        async move { run(&store, &bucket, &clock).await }
+    });
+    entered.notified().await; // the sweep is inside delete_object, holding the lock
+    let commit = tokio::spawn({
+        let (store, bucket) = (store.clone(), bucket.clone());
+        async move { store.commit(USER, &key(1), bucket.as_ref()).await }
+    });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !commit.is_finished(),
+        "the commit waits for the lock the sweep holds"
+    );
+
+    go.notify_one();
+    assert_eq!(sweep.await.unwrap().deleted, 1);
+    // The commit now takes the lock, finds the object gone and writes no row.
+    assert_eq!(commit.await.unwrap(), Err(SharedError::ObjectMissing));
+    assert_eq!(
+        store.state.lock().unwrap().refs,
+        Vec::<(String, String)>::new()
+    );
+    assert!(!bucket.has(&key(1)));
+}
+
+#[tokio::test]
+async fn a_commit_that_lands_first_makes_the_sweep_keep_the_object() {
+    let (clock, store) = setup();
+    let bucket = Bucket::with(&[key(1)]);
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    store.commit(USER, &key(1), &bucket).await.unwrap();
+    let report = run(&store, &bucket, &clock).await;
+    assert_eq!((report.kept, report.deleted), (1, 0));
+    assert!(bucket.has(&key(1)));
+}
+
+#[tokio::test]
+async fn users_are_swept_one_at_a_time_within_their_limits() {
+    let (clock, store) = setup();
+    let other_key = format!("shared/{OTHER}/agent/aa");
+    let mut all: Vec<String> = (0..5).map(key).collect();
+    all.push(other_key.clone());
+    let bucket = Bucket::with(&all);
+    for n in 0..5 {
+        store.release(USER, &key(n));
+    }
+    store.release(OTHER, &other_key);
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+
+    let limits = SweepLimits {
+        max_keys_per_user: 2,
+        ..SweepLimits::default()
+    };
+    let first = sweep_releases(store.as_ref(), &bucket, clock.as_ref(), limits)
+        .await
+        .unwrap();
+    assert_eq!(
+        (first.users, first.deleted),
+        (2, 3),
+        "two of USER's keys and OTHER's one"
+    );
+    assert_eq!(store.releases_of(USER).len(), 3);
+
+    let none = SweepLimits {
+        deadline: std::time::Duration::ZERO,
+        ..SweepLimits::default()
+    };
+    let idle = sweep_releases(store.as_ref(), &bucket, clock.as_ref(), none)
+        .await
+        .unwrap();
+    assert_eq!(
+        (idle.users, idle.deleted),
+        (0, 0),
+        "an exhausted budget starts nothing"
+    );
+}

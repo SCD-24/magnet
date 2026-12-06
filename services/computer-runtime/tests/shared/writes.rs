@@ -274,7 +274,7 @@ async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
 
 /// Object keys `user` released so far, sorted (read as `platform_api_files`, which may also
 /// write them).
-async fn released(e: &Env, user: &str) -> Vec<String> {
+pub(super) async fn released(e: &Env, user: &str) -> Vec<String> {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let keys: Vec<String> = sqlx::query_scalar(
         "SELECT object_key FROM computer.shared_object_release \

@@ -1,0 +1,209 @@
+//! The retention sweep of released shared-folder objects (#1430): it deletes an object once its
+//! `computer.shared_object_release` row is older than the retention window and no shared file of
+//! the same user references the key.
+//!
+//! A release row says only that a key was released. The decision to delete is made again, per key,
+//! under the user's `lock_user` lock, and that lock is kept until `delete_object` has returned
+//! (see [`ReleaseStore::discard_release`]). VM `commit` checks the object under the same lock, so
+//! a commit that re-references a key either lands before the sweep's re-check (the sweep keeps the
+//! object) or after the delete (its check fails and the VM uploads again). A live row therefore
+//! never points at a deleted object.
+
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+
+use super::{ObjectStore, SharedError};
+use crate::clock::Clock;
+
+/// The retention window: an object is deleted this long after the last release of its key. The
+/// authoritative value is the default of `computer.shared_object_release.delete_after`
+/// (migration 0306), which the writers leave to the database clock; a Postgres test pins the two
+/// together. Seven days.
+pub const RELEASE_WINDOW_SECS: i64 = 7 * 24 * 60 * 60;
+
+/// What [`ReleaseStore::discard_release`] did with one release row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Discarded {
+    /// The object was deleted (or was already gone) and the release row removed.
+    Deleted,
+    /// A shared file of the user references the key again: the object was kept and the release
+    /// row removed.
+    StillReferenced,
+    /// The row is gone or its window has not elapsed (a writer released the key again since the
+    /// scan): nothing was changed.
+    NotDue,
+    /// Another writer of this user holds the lock: nothing was changed.
+    Busy,
+}
+
+/// Persistence seam of the sweep, implemented by `PgStore`.
+#[async_trait]
+pub trait ReleaseStore: Send + Sync {
+    /// Up to `limit` users that have a release due now, the longest overdue first.
+    async fn users_with_due_releases(&self, limit: i64) -> Result<Vec<String>, SharedError>;
+
+    /// Up to `limit` keys of `user_id` whose release is due now, the longest overdue first. Only
+    /// candidates: [`discard_release`](Self::discard_release) decides.
+    async fn due_releases(&self, user_id: &str, limit: i64) -> Result<Vec<String>, SharedError>;
+
+    /// For one key, in a single transaction for `user_id`:
+    /// 1. take the user's `lock_user` lock without waiting (`Busy` when it is held);
+    /// 2. re-read the release row: gone or not due is `NotDue`;
+    /// 3. look for a shared file of the user with this key: if there is one, delete the release
+    ///    row and return `StillReferenced` without touching the object;
+    /// 4. refuse a key outside the user's own prefix ([`key_belongs_to`]);
+    /// 5. `objects.delete_object(key)`, **holding the lock until it has returned**;
+    /// 6. delete the release row and commit: `Deleted`.
+    ///
+    /// Any error (the delete included) rolls everything back: the release row stays and a later
+    /// run retries.
+    async fn discard_release(
+        &self,
+        user_id: &str,
+        key: &str,
+        objects: &dyn ObjectStore,
+        now: i64,
+    ) -> Result<Discarded, SharedError>;
+}
+
+/// Whether `key` lies under `user_id`'s own prefix: `shared/<user_id>/…` or `<user_id>/…`, with at
+/// least one segment after it and no empty, `.` or `..` segment. The sweep checks this before
+/// every delete, whatever the database constraint says.
+#[must_use]
+pub fn key_belongs_to(user_id: &str, key: &str) -> bool {
+    fn own<'a>(user_id: &str, rest: &'a str) -> Option<&'a str> {
+        rest.strip_prefix(user_id)
+            .and_then(|r| r.strip_prefix('/'))
+            .filter(|tail| !tail.is_empty())
+    }
+    if user_id.is_empty() || !user_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let tail = key
+        .strip_prefix("shared/")
+        .and_then(|rest| own(user_id, rest))
+        .or_else(|| own(user_id, key));
+    tail.is_some_and(|t| t.split('/').all(|s| !s.is_empty() && s != "." && s != ".."))
+}
+
+/// How much one run may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SweepLimits {
+    /// Most users per run.
+    pub max_users: i64,
+    /// Most keys per user per run. The user's lock is taken once per key, never across keys.
+    pub max_keys_per_user: i64,
+    /// Total time budget: no new key is started after it.
+    pub deadline: Duration,
+}
+
+impl Default for SweepLimits {
+    fn default() -> Self {
+        Self {
+            max_users: 100,
+            max_keys_per_user: 50,
+            deadline: Duration::from_secs(120),
+        }
+    }
+}
+
+/// Counts of one run (no keys, no paths).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SweepReport {
+    /// Users looked at.
+    pub users: usize,
+    /// Objects deleted.
+    pub deleted: usize,
+    /// Keys referenced again: object kept, release row removed.
+    pub kept: usize,
+    /// Rows gone or not yet due when re-read.
+    pub not_due: usize,
+    /// Users skipped because their lock was held.
+    pub busy: usize,
+    /// Keys refused because they lie outside the user's prefix.
+    pub refused: usize,
+    /// Users stopped at an error (store or object delete); their rows stay for the next run.
+    pub failed: usize,
+}
+
+/// Deletes the objects whose release is due, one user at a time and one key per transaction. See
+/// the module documentation. Fails only when the users cannot be listed.
+pub async fn sweep_releases(
+    store: &dyn ReleaseStore,
+    objects: &dyn ObjectStore,
+    clock: &dyn Clock,
+    limits: SweepLimits,
+) -> Result<SweepReport, SharedError> {
+    let started = Instant::now();
+    let mut report = SweepReport::default();
+    for user in store.users_with_due_releases(limits.max_users).await? {
+        if started.elapsed() >= limits.deadline {
+            break;
+        }
+        report.users += 1;
+        sweep_user(store, objects, clock, limits, started, &user, &mut report).await;
+    }
+    tracing::info!(
+        users = report.users,
+        deleted = report.deleted,
+        kept = report.kept,
+        busy = report.busy,
+        refused = report.refused,
+        failed = report.failed,
+        "shared object sweep finished"
+    );
+    Ok(report)
+}
+
+async fn sweep_user(
+    store: &dyn ReleaseStore,
+    objects: &dyn ObjectStore,
+    clock: &dyn Clock,
+    limits: SweepLimits,
+    started: Instant,
+    user: &str,
+    report: &mut SweepReport,
+) {
+    let keys = match store.due_releases(user, limits.max_keys_per_user).await {
+        Ok(keys) => keys,
+        Err(e) => {
+            tracing::warn!(user_id = user, error = %e, "listing due releases failed");
+            report.failed += 1;
+            return;
+        }
+    };
+    for key in keys {
+        if started.elapsed() >= limits.deadline {
+            return;
+        }
+        if !key_belongs_to(user, &key) {
+            tracing::warn!(
+                user_id = user,
+                "release row outside the user's prefix refused"
+            );
+            report.refused += 1;
+            continue;
+        }
+        match store
+            .discard_release(user, &key, objects, clock.now_secs())
+            .await
+        {
+            Ok(Discarded::Deleted) => report.deleted += 1,
+            Ok(Discarded::StillReferenced) => report.kept += 1,
+            Ok(Discarded::NotDue) => report.not_due += 1,
+            Ok(Discarded::Busy) => {
+                report.busy += 1;
+                return;
+            }
+            Err(e) => {
+                tracing::warn!(user_id = user, error = %e, "discarding a released object failed");
+                report.failed += 1;
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -60,8 +60,10 @@ pub(super) async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Er
 }
 
 /// Records, in the caller's transaction and under its `lock_user`, that a row of `user_id` stopped
-/// referring to `key` (migration 0305): an upsert, so a repeated release moves `released_at`
-/// forward. The time is the database clock. It says only that `key` was released, never that
+/// referring to `key` (migrations 0305 and 0306): an upsert, so a repeated release moves
+/// `released_at` and `delete_after` forward (`delete_after` is the column default, the database
+/// clock plus the 7-day window, so the window runs from the last release). Both times are the
+/// database clock, never a value from a request. It says only that `key` was released, never that
 /// nothing references it now: the retention sweep (#1430) re-checks the rows under the same lock.
 pub(super) async fn record_release(
     tx: &mut Tx,
@@ -71,7 +73,8 @@ pub(super) async fn record_release(
     sqlx::query(
         "INSERT INTO computer.shared_object_release (user_id, object_key, released_at) \
          VALUES ($1::text, $2, clock_timestamp()) \
-         ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at",
+         ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at, \
+         delete_after = EXCLUDED.delete_after",
     )
     .bind(user_id)
     .bind(key)
@@ -199,9 +202,9 @@ impl SharedStore for PgStore {
         let key = object_key(user, &caller.agent_id, &file.sha256);
         // Under the lock, so nothing that takes the lock first can remove the object between this
         // check and the row's commit. That holds only if a remover keeps `lock_user` until its
-        // `delete_object` has returned (a requirement of the #1430 sweep). Today's files tool and
-        // web delete decide under the lock but delete after their transaction ends, so they
-        // would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
+        // `delete_object` has returned, which the #1430 sweep (`pg/sweep.rs`) does. Today's files
+        // tool and web delete decide under the lock but delete after their transaction ends, so
+        // they would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
         // connection held.
         ensure_object(objects, &key, file.size_bytes, now).await?;
         let row = if current.is_some() {

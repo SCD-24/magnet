@@ -75,6 +75,10 @@ describe('release rows', () => {
     const sql = log.find((l) => l.sql.includes('shared_object_release'))?.sql ?? '';
     expect(sql).toContain('ON CONFLICT (user_id, object_key) DO UPDATE');
     expect(sql).toContain('clock_timestamp()');
+    // The window comes from the column default (migration 0306), so the upsert moves it on a
+    // repeated release but never passes a value for it.
+    expect(sql).toContain('delete_after = EXCLUDED.delete_after');
+    expect(sql).not.toMatch(/INSERT INTO[^)]*delete_after/);
     expect(log.at(-1)?.sql).toBe('COMMIT');
   });
 

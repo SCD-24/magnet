@@ -237,12 +237,15 @@ export async function isDiscardable(
 
 const RELEASE_SQL = `INSERT INTO computer.shared_object_release (user_id, object_key, released_at)
   VALUES ($1, $2, clock_timestamp())
-  ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at`;
+  ON CONFLICT (user_id, object_key) DO UPDATE
+    SET released_at = EXCLUDED.released_at, delete_after = EXCLUDED.delete_after`;
 
 /**
  * Record that a row of the tenant stopped referring to `key` (the row was deleted, or its
- * object_key changed). An upsert, so releasing a key again moves `released_at` forward; the time
- * is the database clock. It says only that the key was released, never that nothing references it
+ * object_key changed). An upsert, so releasing a key again moves `released_at` and `delete_after`
+ * forward (`delete_after` is the column default of migration 0306: the database clock plus the
+ * 7-day retention window, so the window runs from the last release); both times are the database
+ * clock. It says only that the key was released, never that nothing references it
  * now: the retention sweep (#1430) re-checks the rows under the same lock. Call under
  * {@link lockUser}, in the transaction that changes the row, so the release and the change
  * commit or roll back together.

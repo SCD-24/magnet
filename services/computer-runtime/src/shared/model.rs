@@ -130,8 +130,8 @@ pub trait SharedStore: Send + Sync {
     /// per-user lock is held, re-checks with [`ensure_object`](super::ensure_object) that the
     /// uploaded object still exists in `objects` (read at `now`). That keeps the new row from
     /// pointing at a missing object only if whatever removes objects holds the same lock until
-    /// its `delete_object` has returned. That is a requirement of the future sweep (#1430); the
-    /// delete paths of today do not meet it.
+    /// its `delete_object` has returned. The sweep (`ReleaseStore::discard_release`) meets that
+    /// requirement; the inline discards of the files tool and the web delete do not.
     async fn commit(
         &self,
         caller: &Caller,

@@ -327,10 +327,12 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     const deps = { pool: userPool, store: memoryStore() };
     const actor = { kind: 'user' } as const;
     const body = new Uint8Array(1);
-    const releasesOf = (): Promise<{ object_key: string; released_at: Date }[]> =>
+    const releasesOf = (): Promise<
+      { object_key: string; released_at: Date; delete_after: Date }[]
+    > =>
       withUserContext(admin, user, async (c) => {
-        const res = await c.query<{ object_key: string; released_at: Date }>(
-          'SELECT object_key, released_at FROM computer.shared_object_release WHERE user_id = $1',
+        const res = await c.query<{ object_key: string; released_at: Date; delete_after: Date }>(
+          'SELECT object_key, released_at, delete_after FROM computer.shared_object_release WHERE user_id = $1',
           [user],
         );
         return res.rows;
@@ -341,6 +343,10 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     const second = await putSharedFile(deps, { userId: user, path: 'r.txt', body, actor });
     const afterOverwrite = await releasesOf();
     expect(afterOverwrite.map((r) => r.object_key)).toEqual([first.objectKey]);
+    // The retention window (migration 0306) is the database's 7 days, set by the column default.
+    const [released] = afterOverwrite;
+    const window = released!.delete_after.getTime() - released!.released_at.getTime();
+    expect(Math.abs(window - 7 * 24 * 60 * 60 * 1000)).toBeLessThan(1000);
     await deleteSharedFile(deps, { userId: user, path: 'r.txt', actor });
     expect((await releasesOf()).map((r) => r.object_key).sort()).toEqual(
       [first.objectKey, second.objectKey].sort(),

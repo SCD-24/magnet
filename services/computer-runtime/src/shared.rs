@@ -10,6 +10,7 @@ mod error;
 mod model;
 mod objects;
 mod scope;
+mod sweep;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,10 @@ pub use error::SharedError;
 pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, SharedStore};
 pub use objects::{ObjectStore, S3Objects};
 pub use scope::{may_write, SyncWriteScope};
+pub use sweep::{
+    key_belongs_to, sweep_releases, Discarded, ReleaseStore, SweepLimits, SweepReport,
+    RELEASE_WINDOW_SECS,
+};
 
 /// Content type when a write names none.
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
