@@ -380,7 +380,7 @@ export function AgentRail(rail: AgentRailProps) {
       <RailTooltip tip={tooltip.tip} />
       {sectionMenu?.node}
       {enabled && target && <RailMenu {...{ rail: wired, target, nav, close, restoreFocus }} />}
-      <RailBottom onSharedFiles={wired.onSharedFiles} footer={wired.footer} />
+      <RailBottom onSharedFiles={wired.onSharedFiles} footer={wired.footer} tooltip={tooltip} />
       <RailLiveRegion message={message} />
     </nav>
   );

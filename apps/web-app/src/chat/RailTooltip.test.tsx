@@ -48,4 +48,17 @@ describe('rail tooltip', () => {
     renderRail();
     expect(screen.getByRole('button', { name: /@bolt/ })).toBeInTheDocument();
   });
+
+  it('names the Shared files item on hover, focus and leave', () => {
+    render(
+      <AgentRail agents={[ATLAS]} selectedId="A1" onSelect={jest.fn()} onSharedFiles={jest.fn()} />,
+    );
+    const item = screen.getByRole('button', { name: 'Shared files' });
+    fireEvent.pointerEnter(item);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Shared files');
+    fireEvent.pointerLeave(item);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => item.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Shared files');
+  });
 });
