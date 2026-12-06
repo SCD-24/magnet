@@ -228,6 +228,10 @@ struct Bucket {
     /// Every delete is refused for good (a 403), not left unclear.
     refuse: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
+    /// What `bucket_versioning` answers; `None` is an unversioned bucket.
+    versioning: Option<BucketVersioning>,
+    /// Makes `bucket_versioning` fail, as a store that denies `s3:GetBucketVersioning` does.
+    versioning_fails: bool,
 }
 
 impl Bucket {
@@ -262,6 +266,13 @@ impl ObjectStore for Bucket {
             .await
             .map_err(DeleteFailure::Unclear)
     }
+
+    async fn bucket_versioning(&self, _: i64) -> Result<BucketVersioning, String> {
+        if self.versioning_fails {
+            return Err("object store answered 403 Forbidden".into());
+        }
+        Ok(self.versioning.unwrap_or(BucketVersioning::Unversioned))
+    }
     async fn delete_object(&self, key: &str, _: i64) -> Result<(), String> {
         if let Some((entered, go)) = &self.gate {
             entered.notify_one();
@@ -285,6 +296,97 @@ async fn run(store: &MemRelease, bucket: &Bucket, clock: &FakeClock) -> SweepRep
     sweep_releases(store, bucket, clock, SweepLimits::default())
         .await
         .unwrap()
+}
+
+/// A store that has an object due for deletion, and a bucket answering as `bucket` is set up.
+async fn sweep_with(bucket: Bucket) -> (Result<SweepReport, SharedError>, Bucket, Arc<MemRelease>) {
+    let (clock, store) = setup();
+    bucket.objects.lock().unwrap().insert(key(1));
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    let out = sweep_releases(
+        store.as_ref(),
+        &bucket,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    (out, bucket, store)
+}
+
+#[tokio::test]
+async fn a_versioned_or_suspended_bucket_refuses_the_run_and_deletes_nothing() {
+    for state in [BucketVersioning::Enabled, BucketVersioning::Suspended] {
+        let bucket = Bucket {
+            versioning: Some(state),
+            ..Bucket::default()
+        };
+        let (out, bucket, store) = sweep_with(bucket).await;
+        let err = out.expect_err("the run must be refused");
+        assert!(matches!(err, SharedError::Backend(_)), "{err}");
+        assert!(bucket.has(&key(1)), "{state:?}: the object stays");
+        assert!(bucket.deleted.lock().unwrap().is_empty());
+        assert_eq!(
+            store.releases_of(USER),
+            vec![key(1)],
+            "{state:?}: the row stays"
+        );
+        assert_eq!(store.discards.load(Ordering::SeqCst), 0, "{state:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_versioning_check_refuses_the_run_and_deletes_nothing() {
+    let bucket = Bucket {
+        versioning_fails: true,
+        ..Bucket::default()
+    };
+    let (out, bucket, store) = sweep_with(bucket).await;
+    let err = out.expect_err("the run must be refused");
+    // The message names neither the failure of the store nor any key.
+    assert_eq!(
+        err.to_string(),
+        "shared files backend: sweep refused: bucket versioning could not be checked"
+    );
+    assert!(bucket.has(&key(1)));
+    assert_eq!(store.releases_of(USER), vec![key(1)]);
+    assert_eq!(store.discards.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn an_unversioned_bucket_is_swept() {
+    let (out, bucket, _) = sweep_with(Bucket::default()).await;
+    assert_eq!(out.unwrap().deleted, 1);
+    assert!(!bucket.has(&key(1)));
+}
+
+#[tokio::test]
+async fn a_store_that_does_not_support_the_check_refuses_the_run() {
+    struct NoCheck;
+    #[async_trait]
+    impl ObjectStore for NoCheck {
+        fn put_url(&self, _: &str, _: &str, _: i64, _: i64) -> Result<String, String> {
+            Err("unused".into())
+        }
+        fn get_url(&self, key: &str, _: i64) -> String {
+            key.into()
+        }
+        async fn size(&self, _: &str, _: i64) -> Result<Option<i64>, String> {
+            Ok(Some(1))
+        }
+    }
+    let (clock, store) = setup();
+    store.release(USER, &key(1));
+    clock.advance(RELEASE_WINDOW_SECS + 1);
+    let out = sweep_releases(
+        store.as_ref(),
+        &NoCheck,
+        clock.as_ref(),
+        SweepLimits::default(),
+    )
+    .await;
+    assert!(out.is_err());
+    assert_eq!(store.releases_of(USER), vec![key(1)]);
 }
 
 #[test]

@@ -75,7 +75,8 @@ EOF
 # computer-runtime (and the VMs holding its presigned URLs) reads any shared-file object and only
 # writes under shared/. It also deletes an object an agent delete or overwrite orphans, which may be
 # a platform-api upload (<user>/<ulid>), so Delete covers every key but the checkpoints. HEAD of a
-# missing object needs ListBucket to read as 404.
+# missing object needs ListBucket to read as 404. GetBucketVersioning (on the bucket only) lets the
+# retention sweep check that the bucket is unversioned before it deletes anything (#1430, R8).
 runtime_policy() {
   cat <<EOF
 {"Version":"2012-10-17","Statement":[
@@ -83,7 +84,8 @@ runtime_policy() {
   "Resource":["arn:aws:s3:::$SHARED_BUCKET/*"]},
  {"Effect":"Allow","Action":["s3:PutObject"],
   "Resource":["arn:aws:s3:::$SHARED_BUCKET/$RUNTIME_PREFIX/*"]},
- {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::$SHARED_BUCKET"]},
+ {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketVersioning"],
+  "Resource":["arn:aws:s3:::$SHARED_BUCKET"]},
  {"Effect":"Deny","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
   "Resource":["arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*"]}]}
 EOF

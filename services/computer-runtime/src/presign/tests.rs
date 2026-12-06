@@ -179,3 +179,27 @@ fn content_addressed_keys_are_told_from_the_other_shapes() {
         assert!(!is_content_addressed(&other), "{other}");
     }
 }
+
+#[test]
+fn the_versioning_url_signs_the_subresource_after_the_x_amz_parameters() {
+    let url = aws_example().versioning_url(1_369_353_600);
+    assert!(
+        url.starts_with("https://examplebucket.s3.amazonaws.com/examplebucket?X-Amz-Algorithm="),
+        "{url}"
+    );
+    assert!(
+        url.contains("&X-Amz-SignedHeaders=host&versioning=&X-Amz-Signature="),
+        "{url}"
+    );
+    // The subresource changes the signature: it is not the plain bucket URL's.
+    let plain = aws_example().sign(
+        "GET",
+        "examplebucket.s3.amazonaws.com",
+        "/examplebucket",
+        1_369_353_600,
+        EXPIRES_SECS,
+        None,
+    );
+    let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
+    assert_ne!(sig(&url), sig(&plain));
+}

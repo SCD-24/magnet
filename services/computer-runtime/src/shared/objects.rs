@@ -5,6 +5,73 @@ use sha2::{Digest, Sha256};
 
 use crate::presign::{Presigner, S3Config};
 
+/// The versioning state of the bucket, as `GetBucketVersioning` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BucketVersioning {
+    /// Versioning was never enabled: the answer carries no `Status`. A `DeleteObject` removes the
+    /// bytes.
+    Unversioned,
+    /// `Status` is `Enabled`: a `DeleteObject` only adds a delete marker and the bytes stay.
+    Enabled,
+    /// `Status` is `Suspended`: versions written while it was enabled may still exist.
+    Suspended,
+}
+
+impl BucketVersioning {
+    /// Reads the body of a `GetBucketVersioning` answer. Fails closed: `None` unless the body is
+    /// a `VersioningConfiguration` document (an optional XML declaration, then the root element
+    /// with any namespace prefix). Only such a document without a `Status` child counts as
+    /// never versioned; an empty body, an HTML page, an `Error` or a `ListBucketResult` is `None`,
+    /// as is a `Status` other than `Enabled` or `Suspended`, an unterminated or repeated `Status`
+    /// element, or a `Status` this reader does not recognise.
+    #[must_use]
+    pub fn parse(xml: &str) -> Option<Self> {
+        let mut doc = xml.trim_start_matches('\u{feff}').trim();
+        if doc.starts_with("<?xml") {
+            doc = doc.split_once("?>")?.1.trim_start();
+        }
+        let rest = doc.strip_prefix('<')?;
+        let name_end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/')?;
+        let root = &rest[..name_end];
+        let prefix = match root.rsplit_once(':') {
+            Some((p, local)) if local == "VersioningConfiguration" && !p.is_empty() => {
+                format!("{p}:")
+            }
+            None if root == "VersioningConfiguration" => String::new(),
+            _ => return None,
+        };
+        let start_tag_end = rest.find('>')?;
+        let body = if rest[..start_tag_end].ends_with('/') {
+            // `<VersioningConfiguration .../>`: nothing may follow it.
+            if rest.len() > start_tag_end + 1 {
+                return None;
+            }
+            ""
+        } else {
+            let inner = &rest[start_tag_end + 1..];
+            inner.strip_suffix(&format!("</{prefix}VersioningConfiguration>"))?
+        };
+        let open = format!("<{prefix}Status>");
+        let Some((_, after)) = body.split_once(&open) else {
+            // No `Status` child; any other mention of one is a form this reader cannot trust.
+            return if body.contains("Status") {
+                None
+            } else {
+                Some(Self::Unversioned)
+            };
+        };
+        let (status, tail) = after.split_once(&format!("</{prefix}Status>"))?;
+        if tail.contains("Status") {
+            return None;
+        }
+        match status.trim() {
+            "Enabled" => Some(Self::Enabled),
+            "Suspended" => Some(Self::Suspended),
+            _ => None,
+        }
+    }
+}
+
 /// The object store holding file bytes.
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
@@ -53,6 +120,13 @@ pub trait ObjectStore: Send + Sync {
             .await
             .map_err(DeleteFailure::Unclear)
     }
+
+    /// The bucket's versioning state (`s3:GetBucketVersioning`). The retention sweep runs only
+    /// while it is [`BucketVersioning::Unversioned`], because a delete on a versioned bucket
+    /// leaves the bytes behind. The error text carries no bucket name, key or path.
+    async fn bucket_versioning(&self, _now: i64) -> Result<BucketVersioning, String> {
+        Err("bucket_versioning is not supported".to_string())
+    }
 }
 
 /// How a delete that failed ended, for the sweep (#1450).
@@ -85,6 +159,8 @@ pub struct S3Objects {
 
 /// Longest wait for the object store on a HEAD probe.
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Largest `GetBucketVersioning` answer read; the real one is under 200 bytes.
+const VERSIONING_MAX_BYTES: usize = 16 * 1024;
 /// Longest wait for the object store on a server-side upload, download or delete.
 const OBJECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -108,6 +184,9 @@ impl S3Objects {
         };
         let client = service_kit::http_client::builder()
             .timeout(PROBE_TIMEOUT)
+            // Every request is presigned for one URL; a redirect would send the answer of
+            // another host through the parser, or the signature to it.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .ok()?;
         Some(Self {
@@ -229,6 +308,27 @@ impl ObjectStore for S3Objects {
             .await
             .map_err(|e| DeleteFailure::Unclear(e.without_url().to_string()))?;
         classify_delete(res.status())
+    }
+
+    async fn bucket_versioning(&self, now: i64) -> Result<BucketVersioning, String> {
+        let mut res = self
+            .client
+            .get(self.internal.versioning_url(now))
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        if !res.status().is_success() {
+            return Err(format!("object store answered {}", res.status()));
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+            if body.len() + chunk.len() > VERSIONING_MAX_BYTES {
+                return Err("versioning answer is too large".to_string());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8(body).map_err(|_| "versioning answer is not UTF-8")?;
+        BucketVersioning::parse(&text).ok_or_else(|| "versioning answer is not understood".into())
     }
 }
 
@@ -387,5 +487,190 @@ mod tests {
             assert!(!head.contains("transfer-encoding"), "{head}");
             assert_eq!(sent, body);
         }
+    }
+
+    /// Answers one request with `status` and `body`, and returns the request head (lowercased).
+    async fn answer_one(listener: TcpListener, status: &str, body: &str) -> String {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 8192];
+        let n = sock.read(&mut buf).await.unwrap();
+        let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+        let reply = format!(
+            "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        sock.write_all(reply.as_bytes()).await.unwrap();
+        head
+    }
+
+    async fn versioning_via(
+        status: &'static str,
+        body: &'static str,
+    ) -> (Result<BucketVersioning, String>, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let objects = S3Objects::new(&S3Config {
+            endpoint,
+            public_endpoint: None,
+            bucket: "b".into(),
+            region: "us-east-1".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+        })
+        .unwrap();
+        let server = tokio::spawn(answer_one(listener, status, body));
+        let got = objects.bucket_versioning(1_700_000_000).await;
+        (got, server.await.unwrap())
+    }
+
+    const NS: &str = "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"";
+
+    #[test]
+    fn a_versioning_answer_is_read_by_its_status() {
+        let empty = format!("<VersioningConfiguration {NS}></VersioningConfiguration>");
+        let self_closed = format!("<VersioningConfiguration {NS}/>");
+        let enabled = format!(
+            "<VersioningConfiguration {NS}><Status>Enabled</Status></VersioningConfiguration>"
+        );
+        let suspended = format!("<VersioningConfiguration {NS}><Status>Suspended</Status><MfaDelete>Disabled</MfaDelete></VersioningConfiguration>");
+        assert_eq!(
+            BucketVersioning::parse(&empty),
+            Some(BucketVersioning::Unversioned)
+        );
+        assert_eq!(
+            BucketVersioning::parse(&self_closed),
+            Some(BucketVersioning::Unversioned)
+        );
+        let declared = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{empty}\n");
+        assert_eq!(
+            BucketVersioning::parse(&declared),
+            Some(BucketVersioning::Unversioned)
+        );
+        assert_eq!(
+            BucketVersioning::parse(&enabled),
+            Some(BucketVersioning::Enabled)
+        );
+        assert_eq!(
+            BucketVersioning::parse(&suspended),
+            Some(BucketVersioning::Suspended)
+        );
+        let wrap = |inner: &str| {
+            format!("<VersioningConfiguration {NS}>{inner}</VersioningConfiguration>")
+        };
+        assert_eq!(
+            BucketVersioning::parse(&wrap("<Status>Maybe</Status>")),
+            None
+        );
+        assert_eq!(BucketVersioning::parse(&wrap("<Status>Enabled")), None);
+        assert_eq!(
+            BucketVersioning::parse(&wrap("<Status>Enabled</Status><Status>Suspended</Status>")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_body_that_is_not_a_versioning_configuration_is_not_understood() {
+        for body in [
+            "",
+            "   \n",
+            "<html>proxy ok</html>",
+            "<ListBucketResult><Name>b</Name></ListBucketResult>",
+            "<Error><Code>NotImplemented</Code></Error>",
+            "<Status>Enabled</Status>",
+            "<s3:Status>Enabled</s3:Status>",
+            "<VersioningConfiguration>",
+            "<VersioningConfiguration><Status>Enabled</Status>",
+            "<VersioningConfigurationX/>",
+            "<VersioningConfiguration/><!-- trailing -->",
+            "<?xml version=\"1.0\"?>",
+            "<Wrapper><VersioningConfiguration/></Wrapper>",
+            "<VersioningConfiguration><Status >Enabled</Status ></VersioningConfiguration>",
+        ] {
+            assert_eq!(BucketVersioning::parse(body), None, "{body:?}");
+        }
+    }
+
+    #[test]
+    fn a_prefixed_versioning_configuration_is_read_by_its_status() {
+        assert_eq!(
+            BucketVersioning::parse(
+                "<s3:VersioningConfiguration xmlns:s3=\"x\"><s3:Status>Enabled</s3:Status></s3:VersioningConfiguration>"
+            ),
+            Some(BucketVersioning::Enabled)
+        );
+        assert_eq!(
+            BucketVersioning::parse("<s3:VersioningConfiguration xmlns:s3=\"x\"/>"),
+            Some(BucketVersioning::Unversioned)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_versioning_request_names_no_url_bucket_or_signature() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let objects = S3Objects::new(&S3Config {
+            endpoint,
+            public_endpoint: None,
+            bucket: "secret-bucket".into(),
+            region: "us-east-1".into(),
+            access_key: "AKIDEXAMPLE".into(),
+            secret_key: "sk".into(),
+        })
+        .unwrap();
+        let err = objects.bucket_versioning(1_700_000_000).await.unwrap_err();
+        for leak in [
+            "secret-bucket",
+            "AKIDEXAMPLE",
+            "X-Amz",
+            "http://",
+            "127.0.0.1",
+        ] {
+            assert!(!err.contains(leak), "{leak}: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_versioning_check_asks_for_the_versioning_subresource_of_the_bucket() {
+        let body = format!("<VersioningConfiguration {NS}/>");
+        let body: &'static str = Box::leak(body.into_boxed_str());
+        let (got, head) = versioning_via("200 OK", body).await;
+        assert_eq!(got, Ok(BucketVersioning::Unversioned));
+        assert!(head.starts_with("get /b?"), "{head}");
+        assert!(head.contains("&versioning=&x-amz-signature="), "{head}");
+    }
+
+    #[tokio::test]
+    async fn a_redirected_versioning_check_is_refused_and_not_followed() {
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!("http://{}/elsewhere", target.local_addr().unwrap());
+        let status: &'static str =
+            Box::leak(format!("302 Found\r\nlocation: {location}").into_boxed_str());
+        let body: &'static str =
+            Box::leak(format!("<VersioningConfiguration {NS}/>").into_boxed_str());
+        let (got, _) = versioning_via(status, body).await;
+        assert_eq!(got.unwrap_err(), "object store answered 302 Found");
+        let followed =
+            tokio::time::timeout(std::time::Duration::from_millis(200), target.accept()).await;
+        assert!(followed.is_err(), "the redirect was followed");
+    }
+
+    #[tokio::test]
+    async fn the_versioning_check_reports_enabled_and_fails_on_a_denied_or_odd_answer() {
+        let (got, _) = versioning_via(
+            "200 OK",
+            "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>",
+        )
+        .await;
+        assert_eq!(got, Ok(BucketVersioning::Enabled));
+        let (got, _) =
+            versioning_via("403 Forbidden", "<Error><Code>AccessDenied</Code></Error>").await;
+        assert_eq!(got.unwrap_err(), "object store answered 403 Forbidden");
+        let (got, _) = versioning_via("200 OK", "<Status>Maybe</Status>").await;
+        assert!(got.is_err());
+        let (got, _) = versioning_via("200 OK", "").await;
+        assert_eq!(got.unwrap_err(), "versioning answer is not understood");
+        let (got, _) = versioning_via("200 OK", "<html>proxy ok</html>").await;
+        assert!(got.is_err());
     }
 }

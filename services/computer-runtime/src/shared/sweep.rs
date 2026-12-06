@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
-use super::{ObjectStore, SharedError};
+use super::{BucketVersioning, ObjectStore, SharedError};
 use crate::clock::Clock;
 use crate::presign::EXPIRES_SECS;
 
@@ -153,13 +153,19 @@ pub struct SweepReport {
 }
 
 /// Deletes the objects whose release is due, one user at a time and one key per transaction. See
-/// the module documentation. Fails only when the users cannot be listed.
+/// the module documentation.
+///
+/// **Refuses to run, deleting nothing, unless the bucket reports that versioning was never enabled**
+/// ([`ensure_unversioned`]; R8 of #1430): on a versioned bucket `DeleteObject` leaves the bytes
+/// as a noncurrent version and a "deleted" file would still exist. Also fails when the users
+/// cannot be listed.
 pub async fn sweep_releases(
     store: &dyn ReleaseStore,
     objects: &dyn ObjectStore,
     clock: &dyn Clock,
     limits: SweepLimits,
 ) -> Result<SweepReport, SharedError> {
+    ensure_unversioned(objects, clock.now_secs()).await?;
     let started = Instant::now();
     let mut report = SweepReport::default();
     for user in store.users_with_due_releases(limits.max_users).await? {
@@ -180,6 +186,31 @@ pub async fn sweep_releases(
         "shared object sweep finished"
     );
     Ok(report)
+}
+
+/// The bucket check of every run: `GetBucketVersioning` must answer, and must say versioning was
+/// never enabled. `Enabled`, `Suspended` (older versions may remain), an error or an answer not
+/// understood (a missing `s3:GetBucketVersioning` right included) all refuse the run with
+/// [`SharedError::Backend`]. Only the state is logged, never a bucket, key or path.
+async fn ensure_unversioned(objects: &dyn ObjectStore, now: i64) -> Result<(), SharedError> {
+    let state = match objects.bucket_versioning(now).await {
+        Ok(BucketVersioning::Unversioned) => return Ok(()),
+        Ok(BucketVersioning::Enabled) => "enabled",
+        Ok(BucketVersioning::Suspended) => "suspended",
+        Err(e) => {
+            tracing::warn!(error = %e, "shared object sweep refused: bucket versioning unknown");
+            return Err(SharedError::Backend(
+                "sweep refused: bucket versioning could not be checked".into(),
+            ));
+        }
+    };
+    tracing::warn!(
+        versioning = state,
+        "shared object sweep refused: bucket is versioned"
+    );
+    Err(SharedError::Backend(format!(
+        "sweep refused: bucket versioning is {state}"
+    )))
 }
 
 async fn sweep_user(

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use computer_runtime::pg::PgStore;
 use computer_runtime::shared::{
-    sweep_releases, Caller, DeleteFailure, Discarded, ReleaseStore, SharedError, SharedFiles,
-    SweepLimits, DELETE_SETTLE_SECS, RELEASE_WINDOW_SECS,
+    sweep_releases, BucketVersioning, Caller, DeleteFailure, Discarded, ReleaseStore, SharedError,
+    SharedFiles, SweepLimits, DELETE_SETTLE_SECS, RELEASE_WINDOW_SECS,
 };
 use tokio::sync::Notify;
 
@@ -65,6 +65,10 @@ impl ObjectStore for Bucket {
         self.delete_object(key, now)
             .await
             .map_err(DeleteFailure::Unclear)
+    }
+
+    async fn bucket_versioning(&self, _: i64) -> Result<BucketVersioning, String> {
+        Ok(BucketVersioning::Unversioned)
     }
     async fn delete_object(&self, key: &str, _: i64) -> Result<(), String> {
         self.deletes.fetch_add(1, Ordering::SeqCst);

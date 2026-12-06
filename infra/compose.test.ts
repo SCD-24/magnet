@@ -606,6 +606,14 @@ describe('docker-compose.yml', () => {
     expect(worker).toContain('arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*');
     expect(worker).not.toContain('Deny');
     expect(worker.match(/"Resource"/g)).toHaveLength(2);
+    // computer-runtime may read the bucket's versioning state (the sweep's R8 check, #1430); no
+    // other service policy names the action
+    const runtimePolicy = script.slice(
+      script.indexOf('runtime_policy()'),
+      script.indexOf('memory_policy()'),
+    );
+    expect(runtimePolicy).toContain('"s3:ListBucket","s3:GetBucketVersioning"');
+    expect(script.match(/"s3:GetBucketVersioning"/g)).toHaveLength(1);
     expect(script).toContain('SHARED_BUCKET="${SHARED_FILES_S3_BUCKET:-magnet-shared}"');
     expect(script).toContain('CHECKPOINT_PREFIX=step-checkpoints');
     expect(script).toContain('RUNTIME_PREFIX=shared');
