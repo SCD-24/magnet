@@ -920,3 +920,87 @@ async fn t9_an_overwrite_releases_a_key_another_path_still_uses_and_the_sweep_ke
     assert_eq!(bucket.deletes.load(Ordering::SeqCst), 0);
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
+
+/// Whether nobody holds the user's quota lock: tried from another connection, so a transaction
+/// that returned early and was only dropped (a pooled sqlx transaction rolls back later) shows
+/// up as `false`.
+async fn lock_is_free(e: &Env, user: &str) -> bool {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    let free: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('shared_file_quota:' || $1::text, 0))",
+    )
+    .bind(user)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    free
+}
+
+/// #1461 follow-up: every writer that returns early with the user's lock taken (a stale version,
+/// a missing file) must end its transaction, so the user's next lock taker is not told `Busy`.
+#[tokio::test]
+async fn a_refused_write_of_any_writer_leaves_the_users_lock_free() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await; // a.txt at version 1
+    write_object(&bucket, &c, 2);
+    let user = c.user_id.as_str();
+
+    let err = svc
+        .commit(&c, "a.txt", &sha(2), bucket.size, "", Some(7))
+        .await
+        .unwrap_err();
+    assert_eq!(err, SharedError::VersionConflict, "commit");
+    assert!(lock_is_free(&e, user).await, "commit left the lock held");
+
+    let err = svc.rename(&c, "nope.txt", "b.txt", None).await.unwrap_err();
+    assert_eq!(err, SharedError::NotFound, "rename");
+    assert!(lock_is_free(&e, user).await, "rename left the lock held");
+
+    let err = svc.delete(&c, "nope.txt", None).await.unwrap_err();
+    assert_eq!(err, SharedError::NotFound, "remove");
+    assert!(lock_is_free(&e, user).await, "remove left the lock held");
+
+    let err = svc
+        .put(&c, "a.txt", &sha(2), bucket.size, "", Some(7))
+        .await
+        .unwrap_err();
+    assert_eq!(err, SharedError::VersionConflict, "check_write");
+    assert!(
+        lock_is_free(&e, user).await,
+        "check_write left the lock held"
+    );
+
+    let stale = FileWrite {
+        path: "a.txt".into(),
+        folder: String::new(),
+        object_key: format!("shared/{user}/{}", ulid()),
+        sha256: sha(9),
+        size_bytes: 4,
+        content_type: "text/plain".into(),
+        expected_version: Some(7),
+        folder_quota: 1_000_000,
+        user_quota: 1_000_000,
+    };
+    let err = e.store.write(&c, &stale).await.map(|_| ()).unwrap_err();
+    assert_eq!(err, SharedError::VersionConflict, "files write");
+    assert!(
+        lock_is_free(&e, user).await,
+        "files write left the lock held"
+    );
+
+    let err = e
+        .store
+        .remove(&c, "nope.txt", None)
+        .await
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(err, SharedError::NotFound, "files remove");
+    assert!(
+        lock_is_free(&e, user).await,
+        "files remove left the lock held"
+    );
+}

@@ -171,6 +171,227 @@ pub(super) fn check_quota(
     }
 }
 
+/// Ends a writer's transaction on purpose: commit on `Ok`, roll back on `Err`. A dropped pooled
+/// transaction is rolled back later, and until then its advisory lock may still be held on an idle
+/// connection, so the same user's next writer or sweep would find it busy (#1461).
+pub(super) async fn end_tx<T>(tx: Tx, done: Result<T, SharedError>) -> Result<T, SharedError> {
+    match done {
+        Ok(v) => {
+            tx.commit().await.map_err(|e| shared_err(&e))?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = tx.rollback().await;
+            Err(e)
+        }
+    }
+}
+
+/// `commit` after the transaction is open: takes the user's lock and writes the row. It never ends
+/// `tx`; the caller commits on `Ok` and rolls back on `Err`, so no early return leaves the lock to
+/// a drop.
+async fn commit_locked(
+    tx: &mut Tx,
+    caller: &Caller,
+    file: &NewFile,
+    expected_version: Option<i32>,
+    quota: i64,
+    objects: &dyn ObjectStore,
+    now: i64,
+) -> Result<SharedFile, SharedError> {
+    let user = caller.user_id.as_str();
+    lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
+    refuse_stopped_agent(tx, &caller.agent_id).await?;
+    let current = file_at(tx, user, &file.path)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    check_version(expected_version, current.as_ref().map(|f| f.version))?;
+    let spent = used_bytes(tx, user).await.map_err(|e| shared_err(&e))?;
+    check_quota(
+        spent,
+        current.as_ref().map_or(0, |f| f.size_bytes),
+        file.size_bytes,
+        quota,
+    )?;
+    let key = object_key(user, &caller.agent_id, &file.sha256);
+    // Under the lock, so nothing that takes the lock first can remove the object between this
+    // check and the row's commit. That holds only if a remover keeps `lock_user` until its
+    // `delete_object` has returned, which the #1430 sweep (`pg/sweep.rs`) does. Today's files
+    // tool and web delete decide under the lock but delete after their transaction ends, so
+    // they would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
+    // connection held.
+    //
+    // The sweep may have left a delete without a clear result (timeout, reset, 5xx; #1450):
+    // the store can still carry it out after the lock is free. A key whose release row is
+    // marked and that no file references is treated as missing, so the VM uploads again once
+    // a sweep run has got a clear result and removed the row.
+    if delete_attempted(tx, user, &key)
+        .await
+        .map_err(|e| shared_err(&e))?
+    {
+        return Err(SharedError::ObjectMissing);
+    }
+    ensure_object(objects, &key, file.size_bytes, now).await?;
+    let row = if current.is_some() {
+        let sql = format!(
+            "UPDATE computer.shared_file SET object_key = $3, size_bytes = $4::bigint::int, \
+                 content_type = $5, sha256 = $6, version = version + 1, updated_by = $7, \
+                 updated_at = clock_timestamp() \
+                 WHERE user_id = $1::text AND path = $2 RETURNING {FILE_COLUMNS}"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(user)
+            .bind(&file.path)
+            .bind(&key)
+            .bind(file.size_bytes)
+            .bind(&file.content_type)
+            .bind(&file.sha256)
+            .bind(caller.actor())
+            .fetch_one(&mut **tx)
+            .await
+    } else {
+        let sql = format!(
+            "INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, \
+                 content_type, sha256, updated_by, created_at, updated_at) \
+                 VALUES ($1::text, $2::text, $3, $4, $5::bigint::int, $6, $7, $8, \
+                 clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(ulid::Ulid::generate().to_string())
+            .bind(user)
+            .bind(&file.path)
+            .bind(&key)
+            .bind(file.size_bytes)
+            .bind(&file.content_type)
+            .bind(&file.sha256)
+            .bind(caller.actor())
+            .fetch_one(&mut **tx)
+            .await
+    }
+    .map_err(|e| {
+        if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
+            SharedError::VersionConflict
+        } else {
+            shared_err(&e)
+        }
+    })?;
+    let row = file_of(&row).map_err(|e| shared_err(&e))?;
+    let payload = json!({
+        "path": row.path, "sha256": row.sha256, "size_bytes": row.size_bytes,
+        "content_type": row.content_type, "version": row.version, "vm_id": caller.vm_id,
+    });
+    insert_shared_event(tx, caller, EVENT_WRITTEN, payload)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    // The overwritten row's object is released unless the new row still has that very key
+    // (the same bytes written again).
+    if let Some(old) = current.as_ref().filter(|f| f.object_key != row.object_key) {
+        record_release(tx, user, &old.object_key).await?;
+    }
+    Ok(row)
+}
+
+/// `rename` after the transaction is open; it never ends `tx` (see [`end_tx`]).
+async fn rename_locked(
+    tx: &mut Tx,
+    caller: &Caller,
+    from: &str,
+    to: &str,
+    expected_version: Option<i32>,
+) -> Result<SharedFile, SharedError> {
+    let user = caller.user_id.as_str();
+    lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
+    refuse_stopped_agent(tx, &caller.agent_id).await?;
+    let source = file_at(tx, user, from)
+        .await
+        .map_err(|e| shared_err(&e))?
+        .ok_or(SharedError::NotFound)?;
+    check_version(expected_version, Some(source.version))?;
+    if file_at(tx, user, to)
+        .await
+        .map_err(|e| shared_err(&e))?
+        .is_some()
+    {
+        return Err(SharedError::Exists);
+    }
+    let sql = format!(
+        "UPDATE computer.shared_file SET path = $3, version = version + 1, updated_by = $4, \
+             updated_at = clock_timestamp() WHERE user_id = $1::text AND path = $2 \
+             RETURNING {FILE_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user)
+        .bind(from)
+        .bind(to)
+        .bind(caller.actor())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| {
+            if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
+                SharedError::Exists
+            } else {
+                shared_err(&e)
+            }
+        })?;
+    let row = file_of(&row).map_err(|e| shared_err(&e))?;
+    let payload = json!({
+        "from": from, "to": to, "sha256": row.sha256, "version": row.version,
+        "vm_id": caller.vm_id,
+    });
+    insert_shared_event(tx, caller, EVENT_MOVED, payload)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    Ok(row)
+}
+
+/// `remove` after the transaction is open; it never ends `tx` (see [`end_tx`]).
+async fn remove_locked(
+    tx: &mut Tx,
+    caller: &Caller,
+    path: &str,
+    expected_version: Option<i32>,
+) -> Result<SharedFile, SharedError> {
+    let user = caller.user_id.as_str();
+    lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
+    let current = file_at(tx, user, path)
+        .await
+        .map_err(|e| shared_err(&e))?
+        .ok_or(SharedError::NotFound)?;
+    check_version(expected_version, Some(current.version))?;
+    sqlx::query("DELETE FROM computer.shared_file WHERE user_id = $1::text AND path = $2")
+        .bind(user)
+        .bind(path)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    let payload = json!({
+        "path": path, "sha256": current.sha256, "version": current.version,
+        "vm_id": caller.vm_id,
+    });
+    insert_shared_event(tx, caller, EVENT_DELETED, payload)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    record_release(tx, user, &current.object_key).await?;
+    Ok(current)
+}
+
+/// What `check_write` reads under the user's lock: the bytes used and the current file. The caller
+/// rolls `tx` back on every exit (see [`end_tx`]).
+async fn check_write_locked(
+    tx: &mut Tx,
+    user_id: &str,
+    path: &str,
+    expected_version: Option<i32>,
+) -> Result<(i64, Option<SharedFile>), SharedError> {
+    lock_user(tx, user_id).await.map_err(|e| shared_err(&e))?;
+    let current = file_at(tx, user_id, path)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    check_version(expected_version, current.as_ref().map(|f| f.version))?;
+    let used = used_bytes(tx, user_id).await.map_err(|e| shared_err(&e))?;
+    Ok((used, current))
+}
+
 #[async_trait]
 impl SharedStore for PgStore {
     async fn check_write(
@@ -183,17 +404,9 @@ impl SharedStore for PgStore {
     ) -> Result<(), SharedError> {
         refuse_upload(path)?;
         let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
-        lock_user(&mut tx, user_id)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        let current = file_at(&mut tx, user_id, path)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        check_version(expected_version, current.as_ref().map(|f| f.version))?;
-        let used = used_bytes(&mut tx, user_id)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        tx.rollback().await.map_err(|e| shared_err(&e))?;
+        let read = check_write_locked(&mut tx, user_id, path, expected_version).await;
+        let _ = tx.rollback().await;
+        let (used, current) = read?;
         check_quota(used, current.map_or(0, |f| f.size_bytes), size_bytes, quota)
     }
 
@@ -209,102 +422,9 @@ impl SharedStore for PgStore {
         refuse_upload(&file.path)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
-        lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
-        refuse_stopped_agent(&mut tx, &caller.agent_id).await?;
-        let current = file_at(&mut tx, user, &file.path)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        check_version(expected_version, current.as_ref().map(|f| f.version))?;
-        let spent = used_bytes(&mut tx, user)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        check_quota(
-            spent,
-            current.as_ref().map_or(0, |f| f.size_bytes),
-            file.size_bytes,
-            quota,
-        )?;
-        let key = object_key(user, &caller.agent_id, &file.sha256);
-        // Under the lock, so nothing that takes the lock first can remove the object between this
-        // check and the row's commit. That holds only if a remover keeps `lock_user` until its
-        // `delete_object` has returned, which the #1430 sweep (`pg/sweep.rs`) does. Today's files
-        // tool and web delete decide under the lock but delete after their transaction ends, so
-        // they would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
-        // connection held.
-        //
-        // The sweep may have left a delete without a clear result (timeout, reset, 5xx; #1450):
-        // the store can still carry it out after the lock is free. A key whose release row is
-        // marked and that no file references is treated as missing, so the VM uploads again once
-        // a sweep run has got a clear result and removed the row.
-        if delete_attempted(&mut tx, user, &key)
-            .await
-            .map_err(|e| shared_err(&e))?
-        {
-            // End `tx` now: a dropped `Transaction` is rolled back lazily, and until then the
-            // user's lock stays held on an idle pooled connection (a sweep of this user in that
-            // window finds it `Busy`).
-            let _ = tx.rollback().await;
-            return Err(SharedError::ObjectMissing);
-        }
-        ensure_object(objects, &key, file.size_bytes, now).await?;
-        let row = if current.is_some() {
-            let sql = format!(
-                "UPDATE computer.shared_file SET object_key = $3, size_bytes = $4::bigint::int, \
-                 content_type = $5, sha256 = $6, version = version + 1, updated_by = $7, \
-                 updated_at = clock_timestamp() \
-                 WHERE user_id = $1::text AND path = $2 RETURNING {FILE_COLUMNS}"
-            );
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(user)
-                .bind(&file.path)
-                .bind(&key)
-                .bind(file.size_bytes)
-                .bind(&file.content_type)
-                .bind(&file.sha256)
-                .bind(caller.actor())
-                .fetch_one(&mut *tx)
-                .await
-        } else {
-            let sql = format!(
-                "INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, \
-                 content_type, sha256, updated_by, created_at, updated_at) \
-                 VALUES ($1::text, $2::text, $3, $4, $5::bigint::int, $6, $7, $8, \
-                 clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
-            );
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(ulid::Ulid::generate().to_string())
-                .bind(user)
-                .bind(&file.path)
-                .bind(&key)
-                .bind(file.size_bytes)
-                .bind(&file.content_type)
-                .bind(&file.sha256)
-                .bind(caller.actor())
-                .fetch_one(&mut *tx)
-                .await
-        }
-        .map_err(|e| {
-            if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
-                SharedError::VersionConflict
-            } else {
-                shared_err(&e)
-            }
-        })?;
-        let row = file_of(&row).map_err(|e| shared_err(&e))?;
-        let payload = json!({
-            "path": row.path, "sha256": row.sha256, "size_bytes": row.size_bytes,
-            "content_type": row.content_type, "version": row.version, "vm_id": caller.vm_id,
-        });
-        insert_shared_event(&mut tx, caller, EVENT_WRITTEN, payload)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        // The overwritten row's object is released unless the new row still has that very key
-        // (the same bytes written again).
-        if let Some(old) = current.as_ref().filter(|f| f.object_key != row.object_key) {
-            record_release(&mut tx, user, &old.object_key).await?;
-        }
-        tx.commit().await.map_err(|e| shared_err(&e))?;
-        Ok(row)
+        let done =
+            commit_locked(&mut tx, caller, file, expected_version, quota, objects, now).await;
+        end_tx(tx, done).await
     }
 
     async fn rename(
@@ -318,49 +438,8 @@ impl SharedStore for PgStore {
         refuse_upload(to)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
-        lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
-        refuse_stopped_agent(&mut tx, &caller.agent_id).await?;
-        let source = file_at(&mut tx, user, from)
-            .await
-            .map_err(|e| shared_err(&e))?
-            .ok_or(SharedError::NotFound)?;
-        check_version(expected_version, Some(source.version))?;
-        if file_at(&mut tx, user, to)
-            .await
-            .map_err(|e| shared_err(&e))?
-            .is_some()
-        {
-            return Err(SharedError::Exists);
-        }
-        let sql = format!(
-            "UPDATE computer.shared_file SET path = $3, version = version + 1, updated_by = $4, \
-             updated_at = clock_timestamp() WHERE user_id = $1::text AND path = $2 \
-             RETURNING {FILE_COLUMNS}"
-        );
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(user)
-            .bind(from)
-            .bind(to)
-            .bind(caller.actor())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|e| {
-                if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
-                    SharedError::Exists
-                } else {
-                    shared_err(&e)
-                }
-            })?;
-        let row = file_of(&row).map_err(|e| shared_err(&e))?;
-        let payload = json!({
-            "from": from, "to": to, "sha256": row.sha256, "version": row.version,
-            "vm_id": caller.vm_id,
-        });
-        insert_shared_event(&mut tx, caller, EVENT_MOVED, payload)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        tx.commit().await.map_err(|e| shared_err(&e))?;
-        Ok(row)
+        let done = rename_locked(&mut tx, caller, from, to, expected_version).await;
+        end_tx(tx, done).await
     }
 
     async fn remove(
@@ -372,28 +451,8 @@ impl SharedStore for PgStore {
         refuse_upload(path)?;
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
-        lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
-        let current = file_at(&mut tx, user, path)
-            .await
-            .map_err(|e| shared_err(&e))?
-            .ok_or(SharedError::NotFound)?;
-        check_version(expected_version, Some(current.version))?;
-        sqlx::query("DELETE FROM computer.shared_file WHERE user_id = $1::text AND path = $2")
-            .bind(user)
-            .bind(path)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        let payload = json!({
-            "path": path, "sha256": current.sha256, "version": current.version,
-            "vm_id": caller.vm_id,
-        });
-        insert_shared_event(&mut tx, caller, EVENT_DELETED, payload)
-            .await
-            .map_err(|e| shared_err(&e))?;
-        record_release(&mut tx, user, &current.object_key).await?;
-        tx.commit().await.map_err(|e| shared_err(&e))?;
-        Ok(current)
+        let done = remove_locked(&mut tx, caller, path, expected_version).await;
+        end_tx(tx, done).await
     }
 
     async fn changes(
