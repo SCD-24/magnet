@@ -131,6 +131,52 @@ impl Lifecycle {
     /// [`crate::store::AgentRows::agent_exists`] says is gone (purged; an archived agent stays).
     /// An agent whose check fails is skipped. Returns how many rows were released.
     pub async fn reconcile_orphans(&self) -> usize {
+        let released = self.reconcile_desktops().await;
+        released + self.reconcile_folders().await
+    }
+
+    /// The second pass of [`Self::release_agent_folder`]: an agent purged from `registry.agent`
+    /// whose shared folder still has rows (a `files@1` call or a sync that landed after the
+    /// delete) is released again. Returns how many files were released.
+    async fn reconcile_folders(&self) -> usize {
+        let mut after: Option<AgentRef> = None;
+        let mut released = 0;
+        loop {
+            let page = match self.store.agents_with_folders(after.as_ref(), BATCH).await {
+                Ok(page) => page,
+                Err(e) => {
+                    tracing::error!(error = %e, "orphan folder scan failed");
+                    return released;
+                }
+            };
+            for agent in &page {
+                released += self.release_folder_if_gone(agent).await;
+            }
+            if page.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
+                return released;
+            }
+            after = page.last().cloned();
+        }
+    }
+
+    /// Releases `agent`'s folder when it no longer exists; 0 when it does or a step failed.
+    async fn release_folder_if_gone(&self, agent: &AgentRef) -> usize {
+        let (user_id, agent_id) = (agent.user_id.as_str(), agent.agent_id.as_str());
+        match self.store.agent_exists(user_id, agent_id).await {
+            Ok(false) => match self.release_agent_folder(user_id, agent_id).await {
+                Ok(done) => done.files,
+                Err(_) => 0, // already logged, with counts only
+            },
+            Ok(true) => 0,
+            Err(e) => {
+                tracing::warn!(error = %e, "agent existence not checked");
+                0
+            }
+        }
+    }
+
+    /// The desktop and control-lock rows of purged agents.
+    async fn reconcile_desktops(&self) -> usize {
         let mut after: Option<AgentRef> = None;
         let mut released = 0;
         loop {

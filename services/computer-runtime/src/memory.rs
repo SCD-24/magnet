@@ -32,6 +32,9 @@ struct Inner {
     desktops: Vec<DesktopRow>,
     /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
+    /// `(user_id, agent_id)` pairs [`MemStore::remove_agent`] purged: the `agent.deleted` evidence
+    /// the folder reconcile requires.
+    purged_agents: HashSet<(String, String)>,
     settings: HashMap<(String, String), Settings>,
     settings_events: Vec<SettingsChange>,
     /// `(user_id, agent_id)` pairs with a `computer.control_lock` row ([`MemStore::add_control_lock`]).
@@ -42,6 +45,14 @@ struct Inner {
     transition_faults: Option<(WriteFault, usize)>,
     touch_faults: Option<(WriteFault, usize)>,
     taint_faults: Option<(WriteFault, usize)>,
+    /// Shared files as `(user_id, path, object_key)` ([`MemStore::add_folder_file`]).
+    folder_files: Vec<(String, String, String)>,
+    /// Release rows as `(user_id, object_key)` recorded by `release_folder_batch`.
+    folder_releases: std::collections::BTreeSet<(String, String)>,
+    /// One entry per non-empty folder release batch: `(user_id, agent_id, counts)`.
+    folder_events: Vec<(String, String, crate::store::FolderBatch)>,
+    /// How many more folder release batches succeed before they fail (`None`: never fail).
+    folder_ok_left: Option<usize>,
 }
 
 /// A VM write whose failures a test injects with [`MemStore::fail_writes`].

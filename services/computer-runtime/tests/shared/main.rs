@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod agent_delete;
 mod backfill;
 mod changes;
 mod sweep;

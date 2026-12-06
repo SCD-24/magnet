@@ -14,7 +14,30 @@ pub struct AgentRef {
     pub agent_id: String,
 }
 
-/// Desktop and control-lock rows by agent. Every call but `agents_with_rows` runs under the
+/// What one [`AgentRows::release_folder_batch`] call did (counts only, never a path or key).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FolderBatch {
+    /// Rows of the agent's folder that were deleted.
+    pub files: usize,
+    /// Distinct object keys that now have a release row.
+    pub keys: usize,
+    /// Distinct keys left without a release row because they lie outside the user's own prefix.
+    pub skipped: usize,
+}
+
+impl FolderBatch {
+    /// This batch's counts added to `other`'s.
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            files: self.files + other.files,
+            keys: self.keys + other.keys,
+            skipped: self.skipped + other.skipped,
+        }
+    }
+}
+
+/// Desktop and control-lock rows by agent, and the files in the agent's own shared folder. Every call but `agents_with_rows` runs under the
 /// user's tenant.
 #[async_trait]
 pub trait AgentRows: Send + Sync {
@@ -38,6 +61,32 @@ pub trait AgentRows: Send + Sync {
     /// Up to `limit` agents with a desktop or control-lock row, across users, ordered by user
     /// then agent and strictly after `after` (`None`: from the start).
     async fn agents_with_rows(
+        &self,
+        after: Option<&AgentRef>,
+        limit: i64,
+    ) -> Result<Vec<AgentRef>, StoreError>;
+
+    /// Releases up to `limit` files of `agent_id`'s own shared folder (`agents/<agent_id>/…`,
+    /// and a bare `agents/<agent_id>` row) in one transaction under the user's `lock_user` lock:
+    /// deletes the rows (the change feed and the retrieval index forget them), records a
+    /// release row (the normal 7-day window) for each distinct object key under the user's own
+    /// prefix, and appends one `shared_file.agent_folder_released` event with counts when any
+    /// row went. Never calls the object store. An empty batch means nothing is left. A malformed
+    /// `agent_id` is refused before any query.
+    async fn release_folder_batch(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        limit: i64,
+    ) -> Result<FolderBatch, StoreError>;
+
+    /// Up to `limit` agents that still have a shared file under `agents/<agent>/` (or a bare
+    /// `agents/<agent>` row) and were permanently deleted (an `agent.deleted` event exists),
+    /// across users, ordered by user then agent and strictly after `after` (`None`: from the
+    /// start). A folder named for any other ulid is never listed: a user can create one. The
+    /// reconcile releases these folders (a write after the delete, or an agent purged before
+    /// the folder release existed) once `agent_exists` agrees the agent is gone.
+    async fn agents_with_folders(
         &self,
         after: Option<&AgentRef>,
         limit: i64,

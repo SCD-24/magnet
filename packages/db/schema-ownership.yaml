@@ -135,6 +135,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: "The reconcile must find deleted agents' desktop and lock rows across tenants before any app.user_id is known (0150)."
+      'computer.list_agents_with_folders(text,text,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The reconcile must find agents with an agent.deleted event that still have shared files under agents/<agent>/ across tenants before any app.user_id is known; returns user and agent ids only, never a path (0316).'
       'computer.list_due_locks(timestamp with time zone,integer,integer)':
         owner: computer_owner
         execute: [computer_owner, computer_service]
@@ -183,7 +187,7 @@ schemas:
         tables:
           event: [INSERT]
       computer_service:
-        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154, computer.programs_restored in 0160, computer.keep_awake_auto_renewed in 0298) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154, 0160, 0298).'
+        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154, computer.programs_restored in 0160, computer.keep_awake_auto_renewed in 0298, shared_file.agent_folder_released in 0316) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154, 0160, 0298, 0316).'
         tables:
           event: [INSERT]
       event_ingestion_writer:

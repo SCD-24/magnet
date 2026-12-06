@@ -252,6 +252,24 @@ describe('deleteAgentPermanently', () => {
     expect(t.sql.join('\n')).not.toMatch(/DELETE/);
   });
 
+  it('answers 503 and purges nothing when the computer runtime could not release the folder', async () => {
+    const t = setup({
+      computerDelete: () =>
+        Promise.reject(new ConnectError('agent_folder_release_failed', Code.Unavailable)),
+    });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(503);
+    expect(t.calls).toEqual(['getAgent', 'deleteOwnComputer']);
+    expect(t.calls).not.toContain('purgeAgent');
+    // The only SQL before the computer call is the read-only archived re-check (`stillArchived`):
+    // nothing is deleted, released or written, and the cleanup transaction never starts.
+    expect(t.sql.filter((s) => /should_stop/.test(s))).toHaveLength(1);
+    expect(t.sql.join('\n')).not.toMatch(
+      /DELETE|INSERT|UPDATE|shared_file|shared_object_release|scheduling\.|room_member|RESET ROLE/,
+    );
+  });
+
   it('fails and purges nothing on a generic computer runtime error', async () => {
     const t = setup({ computerDelete: () => Promise.reject(new Error('boom')) });
     const { res, sent } = fakeRes();

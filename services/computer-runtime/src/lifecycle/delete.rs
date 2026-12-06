@@ -5,10 +5,13 @@ use tonic::Status;
 
 use crate::driver::DriverErrorKind;
 use crate::machine::{DeleteReason, VmKind};
-use crate::store::{Pending, VmKey, VmOp, VmRow};
+use crate::store::{FolderBatch, Pending, VmKey, VmOp, VmRow};
 
 use super::lease::{Fault, Leased};
 use super::{driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
+
+/// Files of an agent's folder released per transaction.
+pub const FOLDER_BATCH: i64 = 500;
 
 fn own_computer_in_use() -> Status {
     Status::failed_precondition("own_computer_in_use")
@@ -38,8 +41,9 @@ impl Lifecycle {
     /// (`delete`), destroyed under the lease, and its row deleted with one `computer.deleted`
     /// event. A destroy that fails leaves the row with its claim released, so a retry may
     /// delete it: `UNAVAILABLE` (`cold_tier_unavailable`) when the cold tier is down.
-    /// Once the own VM is gone (or there was none), `AgentDeleted` also releases the agent's
-    /// desktop on the shared VM and its control lock ([`Self::release_agent`]). That release is
+    /// Once the own VM is gone (or there was none), `AgentDeleted` first releases the agent's own
+    /// shared folder ([`Self::release_agent_folder`]; a failure fails the call, `UNAVAILABLE`),
+    /// then its desktop on the shared VM and its control lock ([`Self::release_agent`]). That release is
     /// best effort and never fails the call: what it leaves, the orphan reconcile releases once
     /// the agent is purged.
     pub async fn delete_own_computer(
@@ -50,9 +54,51 @@ impl Lifecycle {
     ) -> Result<Option<String>, Status> {
         let deleted = self.remove_own_vm(user_id, agent_id, reason).await?;
         if reason == DeleteReason::AgentDeleted {
+            // After the VM is gone (no sync can race), before anything irreversible: a failure
+            // fails the call, so the platform answers 503 and retries the whole delete.
+            self.release_agent_folder(user_id, agent_id).await?;
             self.release_agent(user_id, agent_id).await;
         }
         Ok(deleted)
+    }
+
+    /// Releases `agent_id`'s own shared folder (`agents/<agent_id>/`) through the normal release
+    /// path (#1430 D1): in batches of [`FOLDER_BATCH`] files, each its own transaction, until a
+    /// batch finds nothing. The rows are deleted and each of their object keys gets a release
+    /// row with the 7-day window; no object is deleted here (the sweep does that, and keeps a
+    /// key some other row still references). Files the agent wrote elsewhere stay. Idempotent:
+    /// a retry finds what is left. `UNAVAILABLE` (`agent_folder_release_failed`) on a database
+    /// error; the log carries counts only, never a path, key or URL. Returns the totals.
+    pub async fn release_agent_folder(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<FolderBatch, Status> {
+        let mut total = FolderBatch::default();
+        loop {
+            let done = self
+                .store
+                .release_folder_batch(user_id, agent_id, FOLDER_BATCH)
+                .await;
+            let batch = done.map_err(|e| {
+                tracing::warn!(error = %e, files_released = total.files,
+                    "agent folder not fully released");
+                Status::unavailable("agent_folder_release_failed")
+            })?;
+            if batch.files == 0 {
+                break;
+            }
+            total = total.plus(batch);
+        }
+        if total.files > 0 {
+            tracing::info!(
+                files = total.files,
+                keys = total.keys,
+                skipped = total.skipped,
+                "deleted agent's folder released"
+            );
+        }
+        Ok(total)
     }
 
     /// [`Self::delete_own_computer`] without the release of the agent's shared-VM rows.

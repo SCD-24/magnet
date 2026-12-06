@@ -186,3 +186,94 @@ async fn the_reconcile_releases_only_purged_agents_rows_and_then_finds_nothing()
     assert_eq!(f.lifecycle.reconcile_orphans().await, 0);
     assert_eq!(stops(&desktops, AGENT), 1);
 }
+
+const FOLDER_BATCH: usize = 500;
+
+/// Declares `n` files of `AGENT`'s folder, each with its own key.
+fn add_files(f: &Fixture, n: usize) {
+    for i in 0..n {
+        let path = format!("agents/{AGENT}/f{i}.txt");
+        f.store
+            .add_folder_file(USER, &path, &format!("{USER}/key{i:05}"));
+    }
+}
+
+#[tokio::test]
+async fn a_failed_folder_release_fails_the_delete_and_a_retry_finishes_it() {
+    let (f, desktops) = with_desktops().await;
+    add_files(&f, FOLDER_BATCH + 3);
+    // The first batch lands, the second fails: the call fails and the desktop is not released.
+    f.store.fail_folder_release_after(Some(1));
+    let failed = f
+        .lifecycle
+        .delete_own_computer(USER, AGENT, DeleteReason::AgentDeleted)
+        .await
+        .unwrap_err();
+    assert_eq!(failed.code(), tonic::Code::Unavailable);
+    assert_eq!(failed.message(), "agent_folder_release_failed");
+    assert_eq!(f.store.folder_paths(USER).len(), 3);
+    assert_eq!(f.store.folder_releases(USER).len(), FOLDER_BATCH);
+    assert_eq!(
+        desktop_agents(&f),
+        vec![AGENT, OTHER_AGENT],
+        "nothing after the failure ran"
+    );
+    assert_eq!(stops(&desktops, AGENT), 0);
+
+    f.store.fail_folder_release_after(None);
+    delete_agent(&f).await;
+    assert_eq!(f.store.folder_paths(USER), Vec::<String>::new());
+    assert_eq!(f.store.folder_releases(USER).len(), FOLDER_BATCH + 3);
+    assert_eq!(desktop_agents(&f), vec![OTHER_AGENT]);
+}
+
+#[tokio::test]
+async fn unused_leaves_the_folder_alone_and_agent_deleted_leaves_other_folders() {
+    let (f, _desktops) = with_desktops().await;
+    add_files(&f, 2);
+    f.store.add_folder_file(
+        USER,
+        &format!("agents/{OTHER_AGENT}/keep.txt"),
+        &format!("{USER}/k"),
+    );
+    f.store
+        .add_folder_file(USER, "root.txt", &format!("{USER}/r"));
+    f.lifecycle
+        .delete_own_computer(USER, AGENT, DeleteReason::Unused)
+        .await
+        .unwrap();
+    assert_eq!(f.store.folder_paths(USER).len(), 4);
+    delete_agent(&f).await;
+    assert_eq!(
+        f.store.folder_paths(USER),
+        vec![
+            format!("agents/{OTHER_AGENT}/keep.txt"),
+            "root.txt".to_string()
+        ]
+    );
+    let events = f.store.folder_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!((events[0].2.files, events[0].2.keys), (2, 2));
+}
+
+#[tokio::test]
+async fn the_reconcile_releases_a_purged_agents_late_folder_and_keeps_an_existing_agents() {
+    let (f, _desktops) = with_desktops().await;
+    delete_agent(&f).await;
+    add_files(&f, 2);
+    f.store.add_folder_file(
+        USER,
+        &format!("agents/{OTHER_AGENT}/keep.txt"),
+        &format!("{USER}/k"),
+    );
+    f.lifecycle.reconcile_orphans().await;
+    assert_eq!(f.store.folder_paths(USER).len(), 3, "AGENT still exists");
+
+    f.store.remove_agent(USER, AGENT);
+    assert!(f.lifecycle.reconcile_orphans().await >= 2);
+    assert_eq!(
+        f.store.folder_paths(USER),
+        vec![format!("agents/{OTHER_AGENT}/keep.txt")]
+    );
+    assert_eq!(f.store.folder_releases(USER).len(), 2);
+}

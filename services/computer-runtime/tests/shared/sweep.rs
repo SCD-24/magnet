@@ -18,10 +18,10 @@ use super::writes::released;
 use super::*;
 
 /// Objects by key, each of `size` bytes. A delete can fail, hang, count itself, or stop at a gate.
-struct Bucket {
+pub(super) struct Bucket {
     size: i64,
-    keys: Mutex<HashSet<String>>,
-    deletes: AtomicUsize,
+    pub(super) keys: Mutex<HashSet<String>>,
+    pub(super) deletes: AtomicUsize,
     fail: Mutex<bool>,
     hang: Mutex<bool>,
     /// Every delete is refused for good (a 403): the store did nothing and has nothing in flight.
@@ -30,7 +30,7 @@ struct Bucket {
 }
 
 impl Bucket {
-    fn new(size: i64) -> Self {
+    pub(super) fn new(size: i64) -> Self {
         Self {
             size,
             keys: Mutex::default(),
@@ -42,7 +42,7 @@ impl Bucket {
         }
     }
 
-    fn has(&self, key: &str) -> bool {
+    pub(super) fn has(&self, key: &str) -> bool {
         self.keys.lock().unwrap().contains(key)
     }
 }
@@ -153,7 +153,7 @@ fn key_of(c: &Caller, n: u8) -> String {
 }
 
 /// Moves every release row of `user` `secs` into the past, as if that much time had gone by.
-async fn age(e: &Env, user: &str, secs: i64) {
+pub(super) async fn age(e: &Env, user: &str, secs: i64) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
         "UPDATE computer.shared_object_release \
@@ -196,7 +196,11 @@ impl ReleaseStore for OnlyUser<'_> {
     }
 }
 
-async fn sweep(e: &Env, bucket: &Bucket, user: &str) -> computer_runtime::shared::SweepReport {
+pub(super) async fn sweep(
+    e: &Env,
+    bucket: &Bucket,
+    user: &str,
+) -> computer_runtime::shared::SweepReport {
     let report = sweep_releases(
         &OnlyUser(e.store.as_ref(), user),
         bucket,
