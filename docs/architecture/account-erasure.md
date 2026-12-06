@@ -129,8 +129,9 @@ read fails the proposal (`Unavailable`), never `approved`. The agent worker maps
 
 - Revoking sessions and tokens, archiving agents (slice 2).
 - The email notice (slice 2).
-- The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet; the web app does not know `account_erasure_pending` yet (it shows its generic error).
-- The erasure job and its stages (slice 3 and later).
+- The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet (design: [account-erasure-keycloak.md](account-erasure-keycloak.md)); the web app does not know `account_erasure_pending` yet (it shows its generic error).
+- The erasure job and its stages (slice 3 and later). Design of the worker (gate, short-lived Vault
+  token, delete-count alert): [account-erasure-worker.md](account-erasure-worker.md).
 - UI.
 
 ## Secrets inventory (slice 2, part 5)
