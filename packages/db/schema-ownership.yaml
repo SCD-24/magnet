@@ -121,8 +121,8 @@ schemas:
         reason: 'Whether an agent has an unfinished task; computer_service gets no read of tasks (0102).'
       'computer.agent_programs_should_stop(text)':
         owner: computer_owner
-        execute: [computer_owner, computer_service]
-        reason: "Whether an agent's programs should stop; computer_service gets this one answer and no read of the status (0102)."
+        execute: [computer_owner, computer_service, platform_api_files]
+        reason: "Whether an agent's programs should stop (archived or gone); computer_service gets this one answer and no read of the status (0102), and platform_api_files re-checks it under the user lock before releasing an agent's folder (0311)."
       'computer.agent_wake_holding_task(text)':
         owner: computer_owner
         execute: [computer_owner, computer_service]

@@ -12,7 +12,7 @@ use super::*;
 
 impl Env {
     /// Seeds `path` of `user` pointing at `object_key`, as the platform API's upload does.
-    async fn file_row(&self, user: &str, path: &str, object_key: &str) {
+    pub(super) async fn file_row(&self, user: &str, path: &str, object_key: &str) {
         let mut tx = scoped(&self.admin, "computer_service", user).await;
         sqlx::query(
             "INSERT INTO computer.shared_file (id, user_id, path, object_key, size_bytes, \

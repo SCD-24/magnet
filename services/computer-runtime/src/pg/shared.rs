@@ -69,6 +69,25 @@ const RELEASE_SQL: &str =
      ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at, \
      delete_after = EXCLUDED.delete_after";
 
+/// Refuses a write by an agent that is archived or gone (#1430 E1). A permanent agent delete
+/// needs the agent archived first and releases its folder (`agents/<agent>/`) afterwards under
+/// this same `lock_user`; a write that passes this check under the lock commits before that
+/// release takes the lock, so the release sees its row, and a write that takes the lock later
+/// reads the agent as archived and is refused. So nothing lands in a deleted agent's folder after
+/// the release. Answers [`SharedError::Denied`]; the answer is the one of
+/// `computer.agent_programs_should_stop` (0102, tenant-checked, no other agent data).
+pub(super) async fn refuse_stopped_agent(tx: &mut Tx, agent_id: &str) -> Result<(), SharedError> {
+    let stopped: bool = sqlx::query_scalar("SELECT computer.agent_programs_should_stop($1::text)")
+        .bind(agent_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    if stopped {
+        return Err(SharedError::Denied);
+    }
+    Ok(())
+}
+
 /// Records, in the caller's transaction and under its `lock_user`, that a row of `user_id` stopped
 /// referring to `key` (migrations 0305 and 0306): an upsert, so a repeated release moves
 /// `released_at` and `delete_after` forward (`delete_after` is the column default, the database
@@ -191,6 +210,7 @@ impl SharedStore for PgStore {
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
+        refuse_stopped_agent(&mut tx, &caller.agent_id).await?;
         let current = file_at(&mut tx, user, &file.path)
             .await
             .map_err(|e| shared_err(&e))?;
@@ -295,6 +315,7 @@ impl SharedStore for PgStore {
         let user = caller.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
+        refuse_stopped_agent(&mut tx, &caller.agent_id).await?;
         let source = file_at(&mut tx, user, from)
             .await
             .map_err(|e| shared_err(&e))?

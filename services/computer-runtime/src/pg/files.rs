@@ -8,8 +8,8 @@ use crate::presign::is_content_addressed;
 use crate::shared::{check_version, Caller, SharedError, SharedFile, EVENT_DELETED};
 
 use super::shared::{
-    check_quota, file_at, file_of, insert_shared_event, lock_user, record_release, shared_err,
-    used_bytes, FILE_COLUMNS,
+    check_quota, file_at, file_of, insert_shared_event, lock_user, record_release,
+    refuse_stopped_agent, shared_err, used_bytes, FILE_COLUMNS,
 };
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
 
@@ -88,6 +88,7 @@ impl FileStore for PgStore {
         let user = agent.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         lock_user(&mut tx, user).await.map_err(|e| shared_err(&e))?;
+        refuse_stopped_agent(&mut tx, &agent.agent_id).await?;
         let current = file_at(&mut tx, user, &w.path)
             .await
             .map_err(|e| shared_err(&e))?;

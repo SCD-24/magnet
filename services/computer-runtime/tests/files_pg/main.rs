@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod archived;
 mod attachments;
 mod audit;
 mod decisions;

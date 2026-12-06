@@ -20,6 +20,12 @@ export {
 } from './shared-path.js';
 export { getSharedFile, sharedFilesUsage } from './shared-files-read.js';
 export {
+  AgentNotArchivedError,
+  releaseAgentFolder,
+  requireArchived,
+  type AgentFolderRelease,
+} from './shared-files-agent.js';
+export {
   MAX_SHARED_FILE_BYTES,
   MAX_SHARED_LIST_LIMIT,
   SHARED_BUCKET,

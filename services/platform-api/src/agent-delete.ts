@@ -1,7 +1,12 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
+import {
+  AgentNotArchivedError,
+  releaseAgentFolder,
+  requireArchived,
+  withUserContext,
+} from '@magnet/db';
 import { DeleteOwnComputerReason } from '@magnet/guard-proto';
 import type { Computer, KnowledgeAdmin, MemoryAdmin } from '@magnet/guard-proto';
 import { sendError } from '@magnet/service-kit';
@@ -40,6 +45,7 @@ export interface AgentDeleteDeps extends AgentModelDeps {
 // room policy needs the lead to be a member), then the agent leaves every room; its routines go
 // with it.
 const REMOVE_MEMBERS_SQL = 'DELETE FROM runtime.room_member WHERE user_id = $1 AND agent_id = $2';
+const FILES_ROLE_SQL = 'SET LOCAL ROLE platform_api_files';
 const REMOVE_ROUTINES_SQL = 'DELETE FROM scheduling.routine WHERE user_id = $1 AND agent_id = $2';
 
 /** Delete every memory of the agent, one page at a time. */
@@ -114,16 +120,63 @@ async function deleteComputer(
 }
 
 /**
+ * Release the agent's own shared folder (`agents/<agent>/`) through the normal retention path
+ * (#1430 D1): its rows are deleted and each object key gets a release row, so the sweep removes
+ * the objects after the 7-day window. Runs first in the cleanup transaction, as the role the web
+ * path writes shared files as, then returns to the login role, so the room steps and the deferred
+ * room triggers at commit run as before. A login that may not assume the role fails here and the
+ * whole transaction rolls back (the delete is safe to retry). The object store is not called.
+ *
+ * `RESET ROLE` returns the session to its login role, which is right only while the platform-api
+ * pool sets no session role of its own (it sets none today). If a future change adds `SET ROLE x`
+ * on connect to this pool, save and restore the role here instead: `RESET ROLE` would drop it for
+ * the rest of the transaction and, as it is not LOCAL, after the commit.
+ */
+async function releaseOwnFolder(c: pg.PoolClient, userId: string, agentId: string): Promise<void> {
+  await c.query(FILES_ROLE_SQL);
+  await releaseAgentFolder(c, userId, agentId);
+  await c.query('RESET ROLE');
+}
+
+/**
  * Drop the agent's routines and its room memberships in one transaction, promoting a new lead in
  * each room it led and recording one `room.lead_changed` per room that still has a member.
  */
 function clearOwnedRows(pool: pg.Pool, userId: string, agentId: string): Promise<void> {
   return withUserContext(pool, userId, async (c) => {
+    await releaseOwnFolder(c, userId, agentId);
     await c.query(REMOVE_ROUTINES_SQL, [userId, agentId]);
     const changes = await promoteLead(c, userId, agentId, null);
     await c.query(REMOVE_MEMBERS_SQL, [userId, agentId]);
     await recordLeadChanges(c, userId, agentId, changes, 'agent_deleted');
   });
+}
+
+/**
+ * Re-check, before anything irreversible (the VM, memories and pins), that the agent was not
+ * unarchived since the registry check; answers 409 `not_archived` (or 5xx) and returns false
+ * when it was. The release re-checks under the user lock inside its own transaction, which stays
+ * the authoritative check (#1430 L3, N3).
+ */
+async function stillArchived(
+  deps: AgentDeleteDeps,
+  ids: { userId: string; agentId: string },
+  res: ServerResponse,
+): Promise<boolean> {
+  try {
+    await withUserContext(deps.pool, ids.userId, async (c) => {
+      await c.query(FILES_ROLE_SQL);
+      await requireArchived(c, ids.agentId);
+    });
+    return true;
+  } catch (err) {
+    if (err instanceof AgentNotArchivedError) {
+      sendError(res, HTTP_CONFLICT, 'not_archived', 'archive the agent before deleting it');
+    } else {
+      sendUpstreamError(res, err, 'agent_cleanup_failed');
+    }
+    return false;
+  }
 }
 
 /** Whether the agent is archived; otherwise answers 404 / 409 / 502 / 503 and returns false. */
@@ -168,6 +221,30 @@ async function purge(
 }
 
 /**
+ * Clear the agent's knowledge, then its own rows; otherwise answers 409 or 5xx and returns false.
+ * An agent unarchived after the first check makes the release refuse (the transaction rolls back,
+ * nothing is lost): that is the 409 `not_archived` of the first check (#1430 N3).
+ */
+async function cleanup(
+  deps: AgentDeleteDeps,
+  ids: { userId: string; agentId: string },
+  res: ServerResponse,
+): Promise<boolean> {
+  try {
+    await clearKnowledge(deps, ids.userId, ids.agentId);
+    await clearOwnedRows(deps.pool, ids.userId, ids.agentId);
+    return true;
+  } catch (err) {
+    if (err instanceof AgentNotArchivedError) {
+      sendError(res, HTTP_CONFLICT, 'not_archived', 'archive the agent before deleting it');
+    } else {
+      sendUpstreamError(res, err, 'agent_cleanup_failed');
+    }
+    return false;
+  }
+}
+
+/**
  * Handle `DELETE /v1/agents/:id/permanent`: permanently delete one of the caller's ARCHIVED
  * agents. Its own VM is deleted first, then its memories, routines and room memberships are removed (a room it led gets a new lead), then the registry
  * deletes the agent (definitions, handle claim, deployments) and appends an `agent.deleted`
@@ -195,13 +272,9 @@ export async function deleteAgentPermanently(
   }
   const ids = { userId, agentId };
   if (!(await isArchived(deps, admin, ids, res))) return;
+  if (!(await stillArchived(deps, ids, res))) return;
   if (!(await deleteComputer(deps, ids, res))) return;
-  try {
-    await clearKnowledge(deps, userId, agentId);
-    await clearOwnedRows(deps.pool, userId, agentId);
-  } catch (err) {
-    return sendUpstreamError(res, err, 'agent_cleanup_failed');
-  }
+  if (!(await cleanup(deps, ids, res))) return;
   if (!(await purge(deps, admin, ids, res))) return;
   res.writeHead(HTTP_NO_CONTENT).end();
 }
