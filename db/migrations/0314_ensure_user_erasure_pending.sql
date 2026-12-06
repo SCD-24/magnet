@@ -1,4 +1,4 @@
--- Owning component: operational-store (schema registry; account erasure login block for Platform
+-- Owning component: operational-store (schema registry; account erasure sign-in block for Platform
 -- API, additive, idempotent). Refs #1430 (E2 slice 2, part 2).
 -- registry.ensure_user is what Platform API's gate reads. For an existing user it returned the
 -- STORED account status, so an account with an open erasure request (pending or running, 0310)

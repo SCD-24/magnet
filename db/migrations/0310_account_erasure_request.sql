@@ -21,7 +21,7 @@
 --    packages/runtime-contracts/src/index.ts). No SELECT on event_log.event: inserts must not use
 --    RETURNING.
 -- Platform API reaches the role with SET LOCAL ROLE inside the user's transaction. The grant to
--- the login is INHERIT FALSE, SET TRUE (as 0027, 0063 and 0246), so nothing inherits the role.
+-- the service role is INHERIT FALSE, SET TRUE (as 0027, 0063 and 0246), so nothing inherits the role.
 -- Locks: CREATE TABLE on a new table; DROP POLICY / CREATE POLICY take an ACCESS EXCLUSIVE lock
 -- on event_log.event until this migration commits, bounded by lock_timeout (on a timeout the
 -- transaction rolls back and the next migrate run retries the file).

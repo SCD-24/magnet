@@ -1,4 +1,4 @@
--- Owning component: operational-store (schema registry; account erasure login block, additive,
+-- Owning component: operational-store (schema registry; account erasure sign-in block, additive,
 -- idempotent). Refs #1430 (E2 slice 2, part 1): while an erasure request is open (state pending or
 -- running, 0310) registry.get_account_status answers 'erasure_pending' for an approved account.
 -- 1. The status is DERIVED and never stored. registry.account_status is untouched (its CHECK still
