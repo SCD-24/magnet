@@ -15,8 +15,31 @@ export interface CancelSignal {
 }
 
 /**
+ * Send the reason signal. A failure other than "no such workflow" only costs the reason (the
+ * workflow then records a generic cancel), so it is logged and the cancel still goes out.
+ */
+async function sendSignal(
+  deps: Pick<RoutingDeps, 'logger'>,
+  handle: { signal: (name: string, arg: unknown) => Promise<unknown> },
+  workflowId: string,
+  logPrefix: string,
+  signal: CancelSignal,
+): Promise<void> {
+  try {
+    await handle.signal(signal.name, signal.arg);
+  } catch (error) {
+    if (error instanceof WorkflowNotFoundError) throw error;
+    deps.logger.warn(
+      { event: `${logPrefix}.signal_failed`, workflowId, err: String(error) },
+      'signal failed, cancelling anyway',
+    );
+  }
+}
+
+/**
  * Request cancellation of a workflow, optionally signalling it first. Failures are logged as
- * `<logPrefix>.no_canceller` / `<logPrefix>.cancel_failed` and never thrown.
+ * `<logPrefix>.no_canceller` / `<logPrefix>.cancel_failed` and never thrown; a signal that
+ * fails (not "no such workflow") is logged as `<logPrefix>.signal_failed` and the cancel is still sent.
  * @param deps - routing dependencies (Temporal client and logger).
  * @param workflowId - the workflow to cancel.
  * @param logPrefix - event-name prefix of the log lines.
@@ -35,7 +58,7 @@ export async function cancelWorkflow(
     return 'unsupported';
   }
   try {
-    if (signal !== undefined) await handle.signal(signal.name, signal.arg);
+    if (signal !== undefined) await sendSignal(deps, handle, workflowId, logPrefix, signal);
     await handle.cancel();
     return 'requested';
   } catch (error) {

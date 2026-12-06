@@ -63,6 +63,15 @@ describe('agent.deleted subscriber', () => {
     expect(t.calls).toEqual(['signal', 'cancel']);
   });
 
+  it('still cancels the workflow and marks the task when the reason signal fails (#1476)', async () => {
+    const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
+    t.signal.mockRejectedValueOnce(new Error('signal timed out'));
+    await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
+    expect(t.cancel).toHaveBeenCalledTimes(1);
+    const updates = t.queries.filter((q) => q.sql.includes("status = 'cancelled'"));
+    expect(updates.map((q) => q.params)).toEqual([['T1']]);
+  });
+
   it('purges the deleted agent plans once, after the cancels', async () => {
     const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
     await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
