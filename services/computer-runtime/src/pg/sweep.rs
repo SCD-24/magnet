@@ -10,16 +10,29 @@ use crate::shared::{key_belongs_to, Discarded, ObjectStore, ReleaseStore, Shared
 use super::shared::shared_err;
 use super::{PgStore, Tx};
 
-/// Longest wait for the object store while the user's lock is held. A longer wait fails the
-/// transaction, which rolls back, releases the lock and leaves the release row for the next run.
+/// Longest wait for the object store while the user's lock is held. Deliberately far below
+/// [`IDLE_TX_TIMEOUT`] and below `S3Objects`' own 30 s `OBJECT_TIMEOUT` (which is what a delete
+/// would otherwise get): the server must not end the session, and so free the lock, while the
+/// delete is still in flight. A longer wait drops the delete (which cancels its request), fails
+/// the call, rolls the transaction back and leaves the release row for the next run.
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Server-side bounds of the sweep's transaction: no statement runs long, and a transaction
-/// that sits idle (the object delete is in flight) is ended by the server, which frees the lock
-/// even if this process hangs.
-const TX_SETTINGS: [&str; 2] = [
-    "SET LOCAL statement_timeout = '5s'",
-    "SET LOCAL idle_in_transaction_session_timeout = '20s'",
-];
+/// How long the server lets the sweep's transaction sit idle (the object delete is in flight)
+/// before it ends the session, which frees the lock even if this process hangs.
+const IDLE_TX_TIMEOUT: Duration = Duration::from_secs(20);
+/// The delete must be given up with room to spare before the server ends the session.
+const _: () = assert!(DELETE_TIMEOUT.as_secs() * 2 <= IDLE_TX_TIMEOUT.as_secs());
+
+/// Server-side bounds of the sweep's transaction: no statement runs long, and an idle transaction
+/// is ended by the server after [`IDLE_TX_TIMEOUT`].
+fn tx_settings() -> [String; 2] {
+    [
+        "SET LOCAL statement_timeout = '5s'".to_string(),
+        format!(
+            "SET LOCAL idle_in_transaction_session_timeout = '{}s'",
+            IDLE_TX_TIMEOUT.as_secs()
+        ),
+    ]
+}
 
 /// Takes the user's `lock_user` lock if it is free; `false` when another writer holds it. The very
 /// lock `lock_user` waits for.
@@ -71,8 +84,8 @@ impl ReleaseStore for PgStore {
             return Err(SharedError::Invalid("key_outside_prefix"));
         }
         let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
-        for setting in TX_SETTINGS {
-            sqlx::query(setting)
+        for setting in tx_settings() {
+            sqlx::query(sqlx::AssertSqlSafe(setting))
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| shared_err(&e))?;
@@ -112,7 +125,12 @@ impl ReleaseStore for PgStore {
             match tokio::time::timeout(DELETE_TIMEOUT, objects.delete_object(key, now)).await {
                 Ok(Ok(())) => Discarded::Deleted,
                 Ok(Err(e)) => return Err(SharedError::Backend(e)),
-                Err(_) => return Err(SharedError::Backend("object delete timed out".into())),
+                Err(_) => {
+                    // The delete future is dropped (its request is cancelled). Roll back now, so
+                    // the lock goes while the session is alive and not at the server's idle cap.
+                    let _ = tx.rollback().await;
+                    return Err(SharedError::Backend("object delete timed out".into()));
+                }
             }
         };
         sqlx::query(

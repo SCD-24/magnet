@@ -16,12 +16,13 @@ use tokio::sync::Notify;
 use super::writes::released;
 use super::*;
 
-/// Objects by key, each of `size` bytes. A delete can fail, count itself, or stop at a gate.
+/// Objects by key, each of `size` bytes. A delete can fail, hang, count itself, or stop at a gate.
 struct Bucket {
     size: i64,
     keys: Mutex<HashSet<String>>,
     deletes: AtomicUsize,
     fail: Mutex<bool>,
+    hang: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
@@ -32,6 +33,7 @@ impl Bucket {
             keys: Mutex::default(),
             deletes: AtomicUsize::new(0),
             fail: Mutex::new(false),
+            hang: Mutex::new(false),
             gate: None,
         }
     }
@@ -57,6 +59,10 @@ impl ObjectStore for Bucket {
         if let Some((entered, go)) = &self.gate {
             entered.notify_one();
             go.notified().await;
+        }
+        let hang = *self.hang.lock().unwrap();
+        if hang {
+            std::future::pending::<()>().await; // an object store that never answers
         }
         if *self.fail.lock().unwrap() {
             return Err("object store answered 500".into());
@@ -264,6 +270,46 @@ async fn a_delete_error_leaves_the_row_and_the_next_run_deletes_the_object() {
     *bucket.fail.lock().unwrap() = false;
     assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
     assert!(!bucket.has(&key_of(&c, 1)));
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_delete_that_never_answers_is_given_up_before_the_lock_can_expire_and_keeps_the_row() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let bucket = Arc::new(Bucket::new(10));
+    let svc = files(&e, &bucket);
+    write(&svc, &bucket, &c, 1, Some(0)).await;
+    svc.delete(&c, "a.txt", Some(1)).await.unwrap();
+    age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
+    let key = key_of(&c, 1);
+
+    *bucket.hang.lock().unwrap() = true;
+    let started = std::time::Instant::now();
+    let err = e
+        .store
+        .discard_release(&c.user_id, &key, bucket.as_ref(), 0)
+        .await
+        .unwrap_err();
+    // Real time: the sweep's own limit (10 s) ends it, well before the server's 20 s idle cap
+    // could free the lock under a delete that is still running.
+    assert!(
+        matches!(err, SharedError::Backend(_)),
+        "a timed-out delete is a failure: {err:?}"
+    );
+    assert!(
+        (Duration::from_secs(9)..Duration::from_secs(18)).contains(&started.elapsed()),
+        "gave up after {:?}",
+        started.elapsed()
+    );
+    assert_eq!(bucket.deletes.load(Ordering::SeqCst), 1);
+    assert!(bucket.has(&key), "the object was not deleted");
+    assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
+
+    // The lock went with the rolled-back transaction: the next run deletes and removes the row.
+    *bucket.hang.lock().unwrap() = false;
+    assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
+    assert!(!bucket.has(&key));
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
 
