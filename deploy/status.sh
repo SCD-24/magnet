@@ -184,5 +184,10 @@ if [ "$FAILED" = 0 ]; then
   exit 0
 fi
 echo "status: NOT healthy: $FAILED of $TOTAL services failed (the lines marked FAIL above)" >&2
-echo "status: read the container log of a failed service yourself: this script does not print or save logs" >&2
+# The first FAIL line names the service to read first. The command is the installer's flags plus `logs`, run from the
+# install directory. This script prints no log itself, so no secret is copied by it.
+first_failed="$(printf '%s' "$REPORT" | awk '$1 == "FAIL" { print $2; exit }')"
+echo "status: to read why a service failed, run this in $ROOT (SERVICE is the name on a FAIL line):" >&2
+echo "status:   ${COMPOSE[*]} logs --tail 50 ${first_failed:-SERVICE}" >&2
+echo "status: this script does not print or save logs itself. Read them before you share them: they can hold secrets." >&2
 exit 1

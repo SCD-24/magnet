@@ -168,6 +168,13 @@ describe('deploy/status.sh', () => {
       assert.match(r.stdout, expected);
       assert.match(r.stderr, /NOT healthy: 1 of 8 services failed/);
       assert.doesNotMatch(r.stdout, /status: healthy/);
+      // The failure ends with the command that reads the log of the failed service (#1020, wording finding 10).
+      assert.match(
+        r.stderr,
+        new RegExp(
+          `docker compose --env-file \\.env --env-file deploy/compose/production\\.env -f docker-compose\\.yml -f deploy/compose/proxy\\.yml logs --tail 50 ${row.split('|')[0]}\\n`,
+        ),
+      );
     });
   }
 
