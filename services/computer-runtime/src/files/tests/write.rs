@@ -218,6 +218,38 @@ async fn a_deleted_path_written_again_continues_past_its_version() {
     assert_eq!(again["version"], 2);
 }
 
+/// #1430 step 2: the files tool releases the key an overwrite or a delete drops. The in-memory
+/// store mirrors `PgStore`, whose `tests/files_pg` case checks the real release rows.
+#[tokio::test]
+async fn an_overwrite_and_a_delete_release_the_dropped_object_key() {
+    let e = env();
+    let key_of = |e: &Env| e.files.files_of(USER)[0].object_key.clone();
+    e.call("write", json!({"path": "a.txt", "content": "x"}))
+        .await;
+    let first = key_of(&e);
+    assert!(
+        e.files.released_keys(USER).is_empty(),
+        "a create drops nothing"
+    );
+    e.call("write", json!({"path": "a.txt", "content": "y"}))
+        .await;
+    let second = key_of(&e);
+    assert_ne!(first, second);
+    assert_eq!(e.files.released_keys(USER), vec![first.clone()]);
+    let refused = e
+        .call("delete", json!({"path": "a.txt", "expected_version": 7}))
+        .await;
+    assert_eq!(refused["error"], "version_conflict");
+    assert_eq!(
+        e.files.released_keys(USER).len(),
+        1,
+        "a refused delete releases nothing"
+    );
+    e.call("delete", json!({"path": "a.txt"})).await;
+    assert_eq!(e.files.released_keys(USER), vec![first, second]);
+    assert_eq!(e.files.released_keys("other-user"), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn a_shared_root_write_is_bounded_by_the_shared_quota() {
     let actions = Arc::new(MemActions::new());

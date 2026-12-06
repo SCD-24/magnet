@@ -37,6 +37,8 @@ struct MemFilesInner {
     /// Version of the last file deleted at each (user, path); a re-created path continues past it.
     deleted: HashMap<(String, String), i32>,
     events: Vec<MemFileEvent>,
+    /// `(user, object key)` of every release, as `computer.shared_object_release` records them.
+    released: Vec<(String, String)>,
     clock: i64,
     /// How many of the next `write` and `remove` calls land and then fail (a lost commit reply).
     fail_after_commit: usize,
@@ -97,6 +99,19 @@ impl MemFiles {
             .collect();
         v.sort_by(|a, b| a.path.cmp(&b.path));
         v
+    }
+
+    /// The object keys `user_id` released so far (an overwrite or delete dropped them), in order.
+    #[must_use]
+    pub fn released_keys(&self, user_id: &str) -> Vec<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .released
+            .iter()
+            .filter(|(u, _)| u == user_id)
+            .map(|(_, k)| k.clone())
+            .collect()
     }
 
     /// Every audit event so far, in order.
@@ -224,6 +239,9 @@ impl FileStore for MemFiles {
             &row,
         );
         g.events.push(event);
+        if let Some(old) = old_key.as_ref().filter(|k| **k != w.object_key) {
+            g.released.push((user.to_string(), old.clone()));
+        }
         let discard =
             old_key.filter(|k| !g.files.iter().any(|(u, f)| u == user && &f.object_key == k));
         reply(
@@ -255,6 +273,7 @@ impl FileStore for MemFiles {
             .insert((user.to_string(), file.path.clone()), file.version);
         let event = event_of(agent, EVENT_DELETED, &file);
         g.events.push(event);
+        g.released.push((user.to_string(), file.object_key.clone()));
         let discard = (!g
             .files
             .iter()

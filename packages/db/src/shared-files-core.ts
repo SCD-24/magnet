@@ -235,6 +235,29 @@ export async function isDiscardable(
   return !isContentAddressedKey(key) && !(await objectInUse(client, userId, key));
 }
 
+const RELEASE_SQL = `INSERT INTO computer.shared_object_release (user_id, object_key, released_at)
+  VALUES ($1, $2, clock_timestamp())
+  ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at`;
+
+/**
+ * Record that a row of the tenant stopped referring to `key` (the row was deleted, or its
+ * object_key changed). An upsert, so releasing a key again moves `released_at` forward; the time
+ * is the database clock. It says only that the key was released, never that nothing references it
+ * now: the retention sweep (#1430) re-checks the rows under the same lock. Call under
+ * {@link lockUser}, in the transaction that changes the row, so the release and the change
+ * commit or roll back together.
+ * @param client - scoped transaction client.
+ * @param userId - tenant.
+ * @param key - the object key the row no longer has.
+ */
+export async function recordRelease(
+  client: pg.PoolClient,
+  userId: string,
+  key: string,
+): Promise<void> {
+  await client.query(RELEASE_SQL, [userId, key]);
+}
+
 /**
  * Read and row-lock a file by path.
  * @param client - scoped transaction client.

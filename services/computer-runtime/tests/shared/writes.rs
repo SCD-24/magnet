@@ -271,3 +271,55 @@ async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
         SharedError::VersionConflict
     );
 }
+
+/// Object keys `user` released so far, sorted (read as `platform_api_files`, which may also
+/// write them).
+async fn released(e: &Env, user: &str) -> Vec<String> {
+    let mut tx = scoped(&e.admin, "platform_api_files", user).await;
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT object_key FROM computer.shared_object_release \
+         WHERE user_id = $1::text ORDER BY object_key",
+    )
+    .bind(user)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    keys
+}
+
+#[tokio::test]
+async fn an_overwrite_commit_and_a_delete_record_a_release_in_their_own_transaction() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let svc = service(&e, 10, 1_000);
+    let key = |n: u8| format!("shared/{}/{}/{}", c.user_id, c.agent_id, sha(n));
+
+    svc.commit(&c, "a.txt", &sha(1), 10, "", Some(0))
+        .await
+        .unwrap();
+    assert!(
+        released(&e, &c.user_id).await.is_empty(),
+        "a create drops nothing"
+    );
+    svc.commit(&c, "a.txt", &sha(1), 10, "", None)
+        .await
+        .unwrap();
+    assert!(
+        released(&e, &c.user_id).await.is_empty(),
+        "the same bytes again keep the same key"
+    );
+    // A refused overwrite rolls its release back with the rest.
+    svc.commit(&c, "a.txt", &sha(2), 10, "", Some(1))
+        .await
+        .unwrap_err();
+    assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
+    svc.commit(&c, "a.txt", &sha(2), 10, "", Some(2))
+        .await
+        .unwrap();
+    assert_eq!(released(&e, &c.user_id).await, vec![key(1)]);
+    svc.delete(&c, "a.txt", None).await.unwrap();
+    let mut both = vec![key(1), key(2)];
+    both.sort();
+    assert_eq!(released(&e, &c.user_id).await, both);
+}

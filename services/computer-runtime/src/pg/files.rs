@@ -8,8 +8,8 @@ use crate::presign::is_content_addressed;
 use crate::shared::{check_version, Caller, SharedError, SharedFile, EVENT_DELETED};
 
 use super::shared::{
-    check_quota, file_at, file_of, insert_shared_event, lock_user, shared_err, used_bytes,
-    FILE_COLUMNS,
+    check_quota, file_at, file_of, insert_shared_event, lock_user, record_release, shared_err,
+    used_bytes, FILE_COLUMNS,
 };
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
 
@@ -161,7 +161,12 @@ impl FileStore for PgStore {
             .await
             .map_err(|e| shared_err(&e))?;
         let discard = match &current {
-            Some(old) => discard_of(&mut tx, user, &old.object_key).await?,
+            Some(old) => {
+                if old.object_key != file.object_key {
+                    record_release(&mut tx, user, &old.object_key).await?;
+                }
+                discard_of(&mut tx, user, &old.object_key).await?
+            }
             None => None,
         };
         tx.commit().await.map_err(|e| shared_err(&e))?;
@@ -195,6 +200,7 @@ impl FileStore for PgStore {
         insert_shared_event(&mut tx, agent, EVENT_DELETED, file_event_payload(&current))
             .await
             .map_err(|e| shared_err(&e))?;
+        record_release(&mut tx, user, &current.object_key).await?;
         let discard = discard_of(&mut tx, user, &current.object_key).await?;
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(Removed {

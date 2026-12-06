@@ -59,6 +59,28 @@ pub(super) async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Er
     Ok(())
 }
 
+/// Records, in the caller's transaction and under its `lock_user`, that a row of `user_id` stopped
+/// referring to `key` (migration 0305): an upsert, so a repeated release moves `released_at`
+/// forward. The time is the database clock. It says only that `key` was released, never that
+/// nothing references it now: the retention sweep (#1430) re-checks the rows under the same lock.
+pub(super) async fn record_release(
+    tx: &mut Tx,
+    user_id: &str,
+    key: &str,
+) -> Result<(), SharedError> {
+    sqlx::query(
+        "INSERT INTO computer.shared_object_release (user_id, object_key, released_at) \
+         VALUES ($1::text, $2, clock_timestamp()) \
+         ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at",
+    )
+    .bind(user_id)
+    .bind(key)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| shared_err(&e))?;
+    Ok(())
+}
+
 pub(super) async fn file_at(
     tx: &mut Tx,
     user_id: &str,
@@ -233,6 +255,11 @@ impl SharedStore for PgStore {
         insert_shared_event(&mut tx, caller, EVENT_WRITTEN, payload)
             .await
             .map_err(|e| shared_err(&e))?;
+        // The overwritten row's object is released unless the new row still has that very key
+        // (the same bytes written again).
+        if let Some(old) = current.as_ref().filter(|f| f.object_key != row.object_key) {
+            record_release(&mut tx, user, &old.object_key).await?;
+        }
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(row)
     }
@@ -320,6 +347,7 @@ impl SharedStore for PgStore {
         insert_shared_event(&mut tx, caller, EVENT_DELETED, payload)
             .await
             .map_err(|e| shared_err(&e))?;
+        record_release(&mut tx, user, &current.object_key).await?;
         tx.commit().await.map_err(|e| shared_err(&e))?;
         Ok(current)
     }

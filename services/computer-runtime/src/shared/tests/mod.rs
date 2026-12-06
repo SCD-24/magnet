@@ -16,11 +16,23 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-/// Live files and tombstones, at most one entry per path, each with its feed `seq`.
+/// Live files and tombstones, at most one entry per path, each with its feed `seq`, and the
+/// object keys released so far (what `computer.shared_object_release` records in Postgres).
 #[derive(Default)]
-struct Mem(Mutex<Vec<super::Change>>);
+struct Mem(Mutex<Vec<super::Change>>, Mutex<Vec<String>>);
 
 impl Mem {
+    /// Records that a row stopped referring to `key`, as the Postgres store does in the
+    /// transaction of the change.
+    fn release(&self, key: &str) {
+        self.1.lock().unwrap().push(key.to_string());
+    }
+
+    /// Every key released so far, in order.
+    fn released(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
+
     /// Appends `file` at the next `seq`, replacing whatever entry its path had.
     fn record(&self, file: SharedFile, deleted: bool) {
         let mut all = self.0.lock().unwrap();
@@ -98,7 +110,11 @@ impl SharedStore for Mem {
             .await?;
         let key = object_key(&c.user_id, &c.agent_id, &file.sha256);
         ensure_object(objects, &key, file.size_bytes, now).await?;
-        let base = self.live(&file.path).map_or(1, |f| f.version + 1);
+        let before = self.live(&file.path);
+        if let Some(old) = before.as_ref().filter(|f| f.object_key != key) {
+            self.release(&old.object_key);
+        }
+        let base = before.map_or(1, |f| f.version + 1);
         let version = self.next_version(&file.path, base);
         let row = SharedFile {
             id: format!("id{}", self.0.lock().unwrap().len()),
@@ -147,6 +163,7 @@ impl SharedStore for Mem {
     ) -> Result<SharedFile, SharedError> {
         let current = self.live(path).ok_or(SharedError::NotFound)?;
         check_version(expected, Some(current.version))?;
+        self.release(&current.object_key);
         self.bury(&current);
         Ok(current)
     }
@@ -444,4 +461,46 @@ async fn commit_rechecks_the_object_in_the_store_and_writes_no_row_when_it_vanis
         }
         assert_eq!(f.store.live("a.txt").is_some(), committed);
     }
+}
+
+/// #1430 step 2: the key a VM overwrite-commit or a VM delete drops is recorded as released, and
+/// the key of a change that drops nothing is not. The Mem store mirrors `PgStore`, whose
+/// `tests/shared` case checks the real `computer.shared_object_release` rows.
+#[tokio::test]
+async fn overwrite_commit_and_remove_release_the_dropped_object_key() {
+    let f = fixture(VmKind::Shared, Some(10), 100).await;
+    let (c, other) = (&f.caller, "b".repeat(64));
+    let key = |sha: &str| format!("shared/{USER}/{AGENT}/{sha}");
+    f.svc.commit(c, "a.txt", SHA, 10, "", None).await.unwrap();
+    assert_eq!(
+        f.store.released(),
+        Vec::<String>::new(),
+        "a create drops nothing"
+    );
+    f.svc.commit(c, "a.txt", SHA, 10, "", None).await.unwrap();
+    assert_eq!(
+        f.store.released(),
+        Vec::<String>::new(),
+        "the same bytes again keep the same key"
+    );
+    f.svc
+        .commit(c, "a.txt", &other, 10, "", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.released(),
+        vec![key(SHA)],
+        "an overwrite releases the old key"
+    );
+    f.svc.delete(c, "a.txt", None).await.unwrap();
+    assert_eq!(f.store.released(), vec![key(SHA), key(other.as_str())]);
+    assert_eq!(
+        f.svc.delete(c, "a.txt", None).await.unwrap_err(),
+        SharedError::NotFound
+    );
+    assert_eq!(
+        f.store.released().len(),
+        2,
+        "a refused delete releases nothing"
+    );
 }

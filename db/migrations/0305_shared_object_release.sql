@@ -1,6 +1,7 @@
 -- Owning component: operational-store (shared-folder object releases; additive, idempotent).
--- Refs #1430 (step 1 of the retention outline in the infosec comment 7438042962). Table only:
--- nothing writes or reads it yet, so behaviour is unchanged.
+-- Refs #1430 (steps 1 and 2 of the retention outline in the infosec comment 7438042962). This
+-- migration is the table only; the writers that drop a reference (web delete or overwrite, the
+-- files tool, VM sync remove and overwrite-commit) record a row, and nothing reads it yet.
 --
 -- computer.shared_object_release records that a user's shared-file row stopped referring to an
 -- object: the row was deleted, or its object_key changed (overwrite, or a VM write at the same

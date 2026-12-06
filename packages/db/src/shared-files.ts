@@ -16,6 +16,7 @@ import {
   isDiscardable,
   lockByPath,
   lockUser,
+  recordRelease,
   rethrowUnique,
   toFile,
   type Row,
@@ -138,6 +139,7 @@ async function putInTx(
   checkVersion(path, current, input.expectedVersion);
   await enforceQuota(client, plan, current);
   const saved = toFile(await writeRow(client, current, plan));
+  if (current) await recordRelease(client, input.userId, current.objectKey);
   if (current && (await isDiscardable(client, input.userId, current.objectKey))) {
     state.superseded = current.objectKey;
   }
@@ -284,6 +286,7 @@ async function deleteInTx(
   if (!current) throw new SharedFileNotFoundError(path);
   checkVersion(path, current, input.expectedVersion);
   await client.query('DELETE FROM computer.shared_file WHERE id = $1', [current.id]);
+  await recordRelease(client, input.userId, current.objectKey);
   const discardable = await isDiscardable(client, input.userId, current.objectKey);
   await audit(client, input.userId, input.actor, 'shared_file.deleted', {
     path,

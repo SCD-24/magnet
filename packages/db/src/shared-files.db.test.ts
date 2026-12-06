@@ -321,6 +321,37 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     ]);
   });
 
+  // #1430 step 2: overwrite and delete release the old key, in the same transaction.
+  it('records a release row for the key an overwrite or a delete drops', async () => {
+    const user = randomUlid();
+    const deps = { pool: userPool, store: memoryStore() };
+    const actor = { kind: 'user' } as const;
+    const body = new Uint8Array(1);
+    const releasesOf = (): Promise<{ object_key: string; released_at: Date }[]> =>
+      withUserContext(admin, user, async (c) => {
+        const res = await c.query<{ object_key: string; released_at: Date }>(
+          'SELECT object_key, released_at FROM computer.shared_object_release WHERE user_id = $1',
+          [user],
+        );
+        return res.rows;
+      });
+
+    const first = await putSharedFile(deps, { userId: user, path: 'r.txt', body, actor });
+    expect(await releasesOf()).toEqual([]);
+    const second = await putSharedFile(deps, { userId: user, path: 'r.txt', body, actor });
+    const afterOverwrite = await releasesOf();
+    expect(afterOverwrite.map((r) => r.object_key)).toEqual([first.objectKey]);
+    await deleteSharedFile(deps, { userId: user, path: 'r.txt', actor });
+    expect((await releasesOf()).map((r) => r.object_key).sort()).toEqual(
+      [first.objectKey, second.objectKey].sort(),
+    );
+    // A refused delete releases nothing.
+    await expect(
+      deleteSharedFile(deps, { userId: user, path: 'r.txt', actor }),
+    ).rejects.toMatchObject({ name: 'SharedFileNotFoundError' });
+    expect(await releasesOf()).toHaveLength(2);
+  });
+
   it('isolates tenants through the API', async () => {
     const owner = randomUlid();
     const other = randomUlid();
