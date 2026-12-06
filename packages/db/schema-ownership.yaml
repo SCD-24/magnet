@@ -667,6 +667,10 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
         reason: 'The hourly done-item purge must find the users that have a done item older than the retention across tenants; returns user ids only, in id order, a page at a time. Its read of runtime.work_item is admitted by the done_sweep_read policy: only done items older than 30 days, only for runtime_owner, only while this function holds its transaction-local setting; runtime_service holds no privilege on the work-item store (0285).'
+      'runtime.task_reconcile_candidates(ulid,integer,ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "The task reconciler (#1476) must find unfinished tasks older than a grace period across tenants before any tenant is known; returns id, user_id and workflow_id only, oldest first, a page at a time, and writes nothing. Its read of runtime.task is admitted by task_principal_lookup (0010), which holds only inside a runtime_owner definer function; the caller then reads and closes each task in that tenant's own context (0317)."
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]

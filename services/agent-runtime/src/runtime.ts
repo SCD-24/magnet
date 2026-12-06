@@ -22,6 +22,8 @@ import {
   workItemWakesWarning,
 } from './config.js';
 import type { Config } from './config.js';
+import { taskReconcileSettings, taskReconcileWarning } from './task-reconcile-config.js';
+import { startTaskReconcile } from './task-reconcile-timer.js';
 import { workItemPurgeSettings, workItemPurgeWarning } from './work-item-purge-config.js';
 import { startWorkItemPurge } from './work-item-purge.js';
 import { logAlerts } from './guard-error.js';
@@ -245,7 +247,7 @@ function checkedClients(config: RuntimeConfig, logger: Logger, overrides: Runtim
   return grpcClients(config, logger, overrides);
 }
 
-/** Start the timers: the poller watch on agent-worker's queue (logs only) and the done-item purge. */
+/** Start the timers: the poller watch on agent-worker's queue (logs only), the done-item purge and the stuck-task reconciler (log mode by default). */
 function startTimers(p: {
   temporal: Client;
   config: RuntimeConfig;
@@ -259,7 +261,16 @@ function startTimers(p: {
   const purgeWarning = workItemPurgeWarning(config);
   if (purgeWarning !== undefined)
     logger.warn({ event: 'config.work_item_purge_invalid' }, purgeWarning);
-  return [monitor, startWorkItemPurge(pool, logger, workItemPurgeSettings(config))];
+  const reconcileWarning = taskReconcileWarning(config);
+  if (reconcileWarning !== undefined)
+    logger.warn({ event: 'config.task_reconcile_invalid' }, reconcileWarning);
+  const reconcile = startTaskReconcile({
+    pool,
+    temporal,
+    logger,
+    settings: taskReconcileSettings(config),
+  });
+  return [monitor, startWorkItemPurge(pool, logger, workItemPurgeSettings(config)), reconcile];
 }
 
 interface Parts {
