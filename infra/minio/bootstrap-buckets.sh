@@ -23,6 +23,9 @@ endpoint="${MINIO_ENDPOINT:-http://minio:9000}"
 SHARED_BUCKET="${SHARED_FILES_S3_BUCKET:-magnet-shared}"
 MIN_SECRET_LENGTH=8
 CHECKPOINT_PREFIX=step-checkpoints
+# Checkpoints belong to no user and no release row, so no sweep reaches them: the store expires
+# them (#1430 R7, decision D5).
+CHECKPOINT_EXPIRE_DAYS=7
 RUNTIME_PREFIX=shared
 policy_dir="$(mktemp -d)"
 trap 'rm -rf "$policy_dir"' EXIT
@@ -133,6 +136,18 @@ for bucket in "$@"; do
   # Objects are only reachable with credentials or presigned URLs.
   mc anonymous set none "local/$bucket"
 done
+
+# Expire the worker's checkpoints after CHECKPOINT_EXPIRE_DAYS. The rule names this prefix only
+# (a rule with no prefix would expire the shared files), and the bucket is unversioned, so an
+# expiry removes the bytes. Adding a rule appends one every time, so add one only
+# when the bucket's rules do not already name the prefix. The Silo image has no grep: match with
+# a shell pattern.
+rules="$(mc ilm rule ls "local/$SHARED_BUCKET" 2>/dev/null || true)"
+case "$rules" in
+  *"$CHECKPOINT_PREFIX/"*) ;;
+  *) mc ilm rule add --prefix "$CHECKPOINT_PREFIX/" --expire-days "$CHECKPOINT_EXPIRE_DAYS" \
+       "local/$SHARED_BUCKET" >/dev/null ;;
+esac
 
 provision_user magnet-platform-api "$MINIO_PLATFORM_API_PASSWORD" platform
 provision_user magnet-agent-worker "$MINIO_AGENT_WORKER_PASSWORD" worker

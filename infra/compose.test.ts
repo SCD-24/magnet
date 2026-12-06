@@ -619,6 +619,25 @@ describe('docker-compose.yml', () => {
     expect(script).toContain('RUNTIME_PREFIX=shared');
   });
 
+  it('expires the worker checkpoints after 7 days with one prefixed rule and never touches the shared files (#1430 R7)', () => {
+    const script = read('../infra/minio/bootstrap-buckets.sh');
+    expect(script).toContain('CHECKPOINT_EXPIRE_DAYS=7');
+    const adds = script.match(/^.*mc ilm rule add.*$/gm) ?? [];
+    expect(adds).toHaveLength(1);
+    const rule = script.slice(script.indexOf('mc ilm rule add'));
+    // the rule is scoped to the checkpoint prefix, with the trailing slash, and expires only
+    expect(rule).toContain('--prefix "$CHECKPOINT_PREFIX/"');
+    expect(rule).toContain('--expire-days "$CHECKPOINT_EXPIRE_DAYS"');
+    expect(rule).toContain('"local/$SHARED_BUCKET"');
+    expect(rule).not.toMatch(/--prefix ""|--prefix "\/"/);
+    // re-running adds no second rule: the add sits in the branch where the prefix is not listed
+    expect(script).toContain('rules="$(mc ilm rule ls "local/$SHARED_BUCKET"');
+    expect(script).toContain('*"$CHECKPOINT_PREFIX/"*) ;;');
+    // no other lifecycle command: nothing removes or rewrites rules
+    expect(script).not.toMatch(/mc ilm (rule (rm|remove|edit)|import|export)\b/);
+    expect(script.match(/mc ilm /g)).toHaveLength(2);
+  });
+
   it('wires SHARED_FILES_S3_* into agent-worker for Compose and Kubernetes (#295)', () => {
     const worker = generated['agent-worker'] as Service & {
       depends_on?: Record<string, { condition: string }>;

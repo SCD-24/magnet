@@ -252,6 +252,13 @@ See [services/memory-engine/README.md](../services/memory-engine/README.md).
   `MINIO_COMPUTER_RUNTIME_PASSWORD` and `MINIO_MEMORY_ENGINE_PASSWORD`.
 - agent-worker's user reaches only the `step-checkpoints/` prefix. memory-engine's user only reads every
   shared-file object. No service uses the MinIO root credentials.
+- `minio-init` also sets one lifecycle rule on the bucket: objects under `step-checkpoints/` expire
+  after 7 days (#1430, decision D5). Checkpoints belong to no user, so no release row or sweep reaches
+  them. The rule names that prefix only; it is added once (the script lists the bucket's rules first)
+  and never removed by the script. A production store brings its own rule: the same prefix, 7 days,
+  expiry only (`mc ilm rule add --prefix step-checkpoints/ --expire-days 7 ALIAS/BUCKET`, or the
+  store's console). A bucket that is versioned keeps old versions: the shared-file sweep refuses to
+  run on one, and an expiry rule there needs a noncurrent-version rule as well.
 - The bundled object store (the `minio` service) is [PGSTY Silo](https://github.com/pgsty/silo), the
   maintained MinIO fork (AGPL-3.0). It runs as an unmodified upstream image pinned by tag and digest
   (`docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z`).
