@@ -30,11 +30,11 @@ disabled or revoked yet**: the request is a row, and no job reads it. Later slic
 
 ## Routes (platform-api)
 
-| Method | Path | Behaviour |
-| --- | --- | --- |
-| POST | `/v1/account/erasure` | Needs a fresh step-up (`acr` step-up, `auth_time` at most 300 s old; else 403 `step_up_required`). Body is empty: a field such as `grace_until` or `user_id` is a 400. 202 `{id, grace_until}`; 409 `erasure_pending` with the open request's `grace_until`; 429 `rate_limited` with `Retry-After` after 5 requests in an hour (counted in the table). |
-| DELETE | `/v1/account/erasure` | Same step-up gate. Cancels the pending request: 200 `{id, state: "cancelled"}`; 404 `no_pending_request`. |
-| GET | `/v1/account/erasure` | The latest request `{id, state, requested_at, grace_until, cancelled_at}`, or `{state: "none"}`. No step-up. |
+| Method | Path                  | Behaviour                                                                                                                                                                                                                                                                                                                                              |
+| ------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST   | `/v1/account/erasure` | Needs a fresh step-up (`acr` step-up, `auth_time` at most 300 s old; else 403 `step_up_required`). Body is empty: a field such as `grace_until` or `user_id` is a 400. 202 `{id, grace_until}`; 409 `erasure_pending` with the open request's `grace_until`; 429 `rate_limited` with `Retry-After` after 5 requests in an hour (counted in the table). |
+| DELETE | `/v1/account/erasure` | Same step-up gate. Cancels the pending request: 200 `{id, state: "cancelled"}`; 404 `no_pending_request`.                                                                                                                                                                                                                                              |
+| GET    | `/v1/account/erasure` | The latest request `{id, state, requested_at, grace_until, cancelled_at}`, or `{state: "none"}`. No step-up.                                                                                                                                                                                                                                           |
 
 Each request and cancel appends one event, `account.erasure_requested` or `account.erasure_cancelled`
 (trust `user`, source `platform-api`), with `request_id` and `grace_until` only: no address, no
@@ -72,10 +72,52 @@ and the 30 s `AccountWatch` re-check (which closes open sockets with that code).
   because only `approved` is ever cached.
 - **Lookup failure** stays fail closed (503 from the gate, as today); nothing defaults to `approved`.
 
+## Cancelling running tasks (slice 2, part 3, 0315)
+
+Agent Runtime's `account-erasure-router` subscriber reads `account.erasure_requested` (trust `user`, source `platform-api`;
+migration 0315 adds the type to `runtime_subscriber_read`). For the event's user it lists every
+unfinished task that has a workflow (any agent, 200 per page, ordered by id) and cancels each one
+the way a user's Stop does (`cancelAll`: the `user` reason signal, then the workflow cancel; a task
+whose workflow is gone is closed and `task.cancelled` recorded). A cancel that fails is logged and
+not retried; a database error throws and the subscriber retries the event. Tasks are read under the
+event's user. The cursor starts at "now", so a request from before the subscriber existed cancels
+nothing. Cancelling the request does not bring cancelled tasks back.
+
+Known gaps:
+
+- **No new-task gate in agent-runtime.** The handler only ends work in flight. Agent Runtime has no
+  account-status check of its own: `handleWakeFired` and `createTaskFromSeed` do not read the erasure
+  request, so a wake or message that arrives after the event can still start a task unless a gate
+  upstream of agent-runtime refuses it. A task started after the request is not cancelled here
+  either. Gating task creation on the account status is not part of this change.
+- **Tasks with `workflow_id IS NULL` are skipped.** The lookup lists only tasks that have a workflow
+  (there is no workflow to signal or cancel for the others), so such a task is left as it is.
+
+### Stopping VMs (slice 2, part 3)
+
+After the tasks, the same handler pauses the user's running VMs (`account-erasure-vms.ts`): for each
+agent the user owns (read under the event's user) it asks computer-runtime `GetStatus` and, when the
+VM is `RUNNING`, calls `Sleep` (RUNNING to PAUSED, the step the idle loop takes; the idle loop then
+hibernates it later). Nothing is deleted. No VM, or a VM that is already paused, hibernated, archived
+or failed, is left alone; a VM that left `RUNNING` between the two calls is accepted. Agents on the
+shared VM find it already paused after the first. Without `COMPUTER_URL` the VMs are left (logged
+by count only as `vms: null`). A cancel of the request does not undo the pause: the next task or
+login wakes the VM as usual.
+
+A VM that cannot be paused (still `STARTING`, or any other computer-runtime error or timeout) does
+**not** fail the event. The subscriber retries a failing event without a cap, so one stuck VM would
+hold the cursor and delay every later erasure request of every user. Instead the handler records the
+alert `account_erasure.vm_pause_failed` (`userId`, `agentId`, the Connect code name or `vm_starting`;
+never the error message), goes on to the user's other agents and completes the event. The VM is
+not retried by this subscriber: it stays up until the idle loop pauses it or an operator acts on the
+alert. The task cancels run first and are unaffected. A database error reading the agents still
+throws and the event is retried like any database error. The 60 s `Sleep` deadline bounds one call,
+so a user with many agents on slow VMs can take that long per agent.
+
 ## Not in this slice
 
-- Revoking sessions and tokens, archiving agents, stopping VMs (slice 2).
+- Revoking sessions and tokens, archiving agents (slice 2).
 - The email notice (slice 2).
-- The rest of the login block (slice 2, later parts): session revoke (Keycloak), cancelling running tasks (`account.erasure_requested` subscriber) and stopping VMs are not wired yet; the web app does not know `account_erasure_pending` yet (it shows its generic error).
+- The rest of the login block (slice 2, later parts): session revoke (Keycloak) is not wired yet; the web app does not know `account_erasure_pending` yet (it shows its generic error).
 - The erasure job and its stages (slice 3 and later).
 - UI.

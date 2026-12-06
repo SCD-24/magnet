@@ -88,6 +88,9 @@ vi.mock('./work-item-wake-budget.js', () => ({
 vi.mock('./thread-compact-subscriber.js', () => ({
   createThreadCompactSubscriber: vi.fn(() => fakes.subscriber),
 }));
+vi.mock('./account-erasure-subscriber.js', () => ({
+  createAccountErasureSubscriber: vi.fn(() => fakes.subscriber),
+}));
 vi.mock('./task-cancel-subscriber.js', () => ({
   createTaskCancelSubscriber: vi.fn(() => fakes.subscriber),
 }));

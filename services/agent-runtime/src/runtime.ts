@@ -327,6 +327,7 @@ function subscriberDeps(p: Parameters<typeof allActivities>[0]) {
   return {
     ...{ pool, listenClientFactory, temporal, logger, agentMessageLimits: limits },
     ...{ agents: clients.agents, spire: clients.spire },
+    ...(clients.computer ? { computer: clients.computer } : {}),
     ...wakeSettings(config, logger, pool),
     ...(clients.guard ? { guard: clients.guard } : {}),
   };

@@ -2,6 +2,7 @@ import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { wakeRetryLimits, workItemWakeLimits, workItemWakesEnabled } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
+import { createAccountErasureSubscriber } from './account-erasure-subscriber.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { createAgentMessageSubscriber } from './agent-message-subscriber.js';
 import {
@@ -22,7 +23,7 @@ import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
 import { createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
 import type { RuntimeConfig } from './runtime-clients.js';
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies, failures and cancels), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions, work-item wakes, thread compaction requests. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies, failures and cancels), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions, work-item wakes, thread compaction requests, account erasure requests. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -40,6 +41,7 @@ export const SUBSCRIBERS = [
   createQuestionAnsweredSubscriber,
   createWorkItemWakeSubscriber,
   createThreadCompactSubscriber,
+  createAccountErasureSubscriber,
 ] as const;
 
 /**

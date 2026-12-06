@@ -8,7 +8,7 @@ import { A, EVENT_SQL, NO_TENANT, asTenant, dbUrl, inTx, randomUlid } from './__
 
 /** services/agent-runtime AGENT_DELETED_EVENT; db cannot import a service package. */
 const AGENT_DELETED_EVENT = 'agent.deleted';
-/** Types runtime_subscriber_read admits across tenants (0110_narrow_event_read.sql, 0148, 0262, 0307). */
+/** Types runtime_subscriber_read admits across tenants (0110_narrow_event_read.sql, 0148, 0262, 0307, 0315). */
 const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.messageReceived,
   EVENT_TYPES.agentMessage,
@@ -23,6 +23,7 @@ const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.questionAnswered,
   EVENT_TYPES.workItemTransitioned,
   EVENT_TYPES.threadCompactRequested,
+  EVENT_TYPES.accountErasureRequested,
 ];
 /** Types user event triggers can match: not platform-internal, not policy.*. */
 const EXTERNAL_TYPES: readonly string[] = ['ext.ping', 'webhook.received', 'github.push'];

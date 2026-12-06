@@ -29,7 +29,8 @@ const SELECT_OPEN_TASKS = `SELECT t.id, t.workflow_id, t.owner_agent_id::text AS
   WHERE t.id::text = ANY($1::text[]) AND t.user_id::text = $2 AND t.workflow_id IS NOT NULL
     AND t.status IN (${UNFINISHED_LIST})`;
 
-interface OpenTask {
+/** An unfinished task with a workflow, as the cancel subscribers read it. */
+export interface OpenTask {
   id: string;
   workflow_id: string;
   agent_id: string;
@@ -62,8 +63,11 @@ async function closeOrphan(
     deps.logger.info({ event: 'task_cancel.orphan_closed', taskId: task.id }, 'closed');
 }
 
-/** Signal each task's workflow the reason, then cancel it; a workflow that is gone closes its task. */
-async function cancelAll(
+/**
+ * Signal each task's workflow the reason, then cancel it; a workflow that is gone closes its task.
+ * Shared with the account-erasure subscriber.
+ */
+export async function cancelAll(
   deps: RoutingDeps,
   userId: string,
   tasks: OpenTask[],

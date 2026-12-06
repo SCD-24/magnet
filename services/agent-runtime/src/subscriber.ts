@@ -124,10 +124,12 @@ export interface Subscriber {
  * SQL selecting the next batch of events of one type and trust after the cursor ($1).
  * @param type - event type; a code constant, never user input.
  * @param trust - event trust level; a code constant, never user input.
+ * @param source - when given, only events appended by this source; a code constant, never user input.
  */
-export function selectEventsSql(type: string, trust: string): string {
+export function selectEventsSql(type: string, trust: string, source?: string): string {
+  const bySource = source === undefined ? '' : ` AND source = '${source}'`;
   return `SELECT id, user_id, payload FROM event_log.event
-  WHERE ($1::text IS NULL OR id > $1) AND type = '${type}' AND trust = '${trust}'
+  WHERE ($1::text IS NULL OR id > $1) AND type = '${type}' AND trust = '${trust}'${bySource}
   ORDER BY id LIMIT ${String(BATCH_SIZE)}`;
 }
 
