@@ -171,7 +171,7 @@ service policy gains a key family that is not listed here.
 
 | Table | Holds | Erasure |
 | --- | --- | --- |
-| `runtime.user_secret` | name, host, scheme, header, username, status: no value (that is in Vault `creds/user.<name>`). Revoked rows stay | delete the rows (slice 3), do not keep a name-only tombstone |
+| `runtime.user_secret` | name, host, scheme, header, username, status, `reason` (free text up to 500 characters written by an agent, can carry personal data), `requested_by_agent`, `task_id`: no value (that is in Vault `creds/user.<name>`). Revoked rows stay | delete the rows (slice 3), do not keep a name-only tombstone |
 | `tools.oauth_connection` | `vault_ref`, provider, scopes, status (a pointer, not a secret) | delete the rows; a revoke only marks them |
 | `tools.mcp_server` | url, auth method, pinned tools, status, `credential_handle` (a handle name) | no value column; delete with the user's connections |
 | `policy.execution_token` | jti, user, agent, action hash, destination, `credential_handle` name, expiry | no secret; policy-guard's sweep deletes a token 24 h after it expires |

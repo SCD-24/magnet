@@ -43,6 +43,8 @@ const can = (g: Record<string, string[]>, cap: string, path: string): boolean =>
 
 const ERASURE = './vault/erasure-worker.hcl';
 const SERVICES = ['egress-proxy', 'model-gateway', 'oauth-broker'];
+/** Capabilities that can create or change a key or its custom_metadata. */
+const WRITES = ['create', 'update', 'patch'];
 
 /**
  * The inventory: every key family under `secret/.../users/<uid>/`, the service that writes it and a
@@ -68,7 +70,9 @@ describe('erasure worker Vault policy', () => {
       expect(p).not.toMatch(/(^|\/)(data|sys|auth)\//);
       for (const cap of caps) expect(['list', 'delete']).toContain(cap);
     }
-    expect(code(ERASURE)).not.toMatch(/sudo|root|"read"|"create"|"update"/);
+    expect(code(ERASURE)).not.toMatch(
+      /sudo|root|"read"|"create"|"update"|"patch"|"deny"|"subscribe"/,
+    );
   });
 
   it('may list users/<uid>/ and every folder below it, but not users/ itself', () => {
@@ -110,11 +114,29 @@ describe('secrets inventory', () => {
     const written = new Set<string>();
     for (const s of SERVICES) {
       for (const [p, caps] of Object.entries(grants(`./vault/policies/${s}.hcl`))) {
-        const m = /^secret\/data\/users\/\+\/([^/]+)\//.exec(p);
-        if (m && caps.some((c) => c === 'create' || c === 'update')) written.add(m[1] ?? '');
+        if (!/^secret\/(data|metadata)\/users\//.test(p) || !caps.some((c) => WRITES.includes(c)))
+          continue;
+        // A write grant that is not `users/+/<literal dir>/...` (a wildcard uid, a leaf or a wildcard
+        // directly under users/+/) would be skipped by the family list, so it fails here.
+        const m = /^secret\/data\/users\/\+\/([^/*+]+)\//.exec(p);
+        expect(m, `${s}: ${p} [${caps}] is not a users/+/<dir>/ grant`).not.toBeNull();
+        written.add(m?.[1] ?? '');
       }
     }
     expect([...written].sort()).toEqual([...new Set(FAMILIES.map((f) => f.dir))].sort());
+  });
+
+  it('rejects write grants the family list would skip (guard of the guard)', () => {
+    const skipped = [
+      'secret/data/users/*',
+      'secret/data/users/+/*',
+      'secret/data/users/+/profile',
+      'secret/data/users/+/+/x',
+      'secret/metadata/users/+/notes/*',
+    ];
+    for (const p of skipped) {
+      expect(/^secret\/data\/users\/\+\/([^/*+]+)\//.test(p), p).toBe(false);
+    }
   });
 
   it('is in the doc: every family and owner has a row', () => {
