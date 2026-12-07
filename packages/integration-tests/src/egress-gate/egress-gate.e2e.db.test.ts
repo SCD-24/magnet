@@ -16,20 +16,14 @@ import {
   approveForRun,
   cardsOf,
   decideCard,
-  finishTask,
-  seedAgent,
   startGuard,
   startProxy,
   startWorld,
   stopWorld,
 } from './egress-gate-e2e-harness.js';
-import type {
-  CardRow,
-  GuardHandle,
-  ProxyHandle,
-  SeededAgent,
-  World,
-} from './egress-gate-e2e-harness.js';
+import type { CardRow, GuardHandle, ProxyHandle, World } from './egress-gate-e2e-harness.js';
+import { finishTask, seedAgent } from './egress-gate-e2e-seed-harness.js';
+import type { SeededAgent } from './egress-gate-e2e-seed-harness.js';
 import type { LogLine } from './egress-gate-e2e-processes.js';
 import { waitUntil } from './egress-gate-e2e-processes.js';
 import { connectThroughProxy } from './egress-gate-e2e-vm-client.js';
@@ -79,6 +73,7 @@ function attempt(
     peer: w.pki.leaf(peer),
     userId: seeded.userId,
     agentId: seeded.agentId,
+    vmId: seeded.vmId,
     host: host ?? w.upstream.host,
   });
 }
