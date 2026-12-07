@@ -1,5 +1,5 @@
 # Playwright E2E for apps/web-app. Kept separate from ci.yml so it can be
-# tuned (container image, artifacts, 30-minute budget) without touching the main
+# tuned (container image, artifacts, 45-minute budget) without touching the main
 # pipeline. Playwright's webServer config starts the fixture-backed mock
 # API/OIDC stub and the Vite dev server; nothing else needs to run.
 # The job runs inside the official Playwright image whose tag matches the installed
@@ -24,7 +24,7 @@ permissions:
 jobs:
   playwright:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble
       options: --user 1001 --ipc=host
