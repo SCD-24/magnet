@@ -1,4 +1,5 @@
-//! Atomic writes (temp file plus rename) and no-replace renames.
+//! Atomic, durable writes (temp file, fsync, rename, fsync of the directory) and no-replace
+//! renames.
 
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
@@ -7,7 +8,8 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::path::Path;
 
 use super::{
-    check, cstr, fchmod, fchown_group, fstatat, hash_at, open_parent, open_root, openat, split,
+    check, cstr, fchmod, fchown_group, fstatat, hash_at, open_parent, open_root, openat, retry,
+    split,
 };
 
 /// Attempts at picking an unused temp name before giving up.
@@ -64,11 +66,32 @@ fn tmp_name() -> io::Result<CString> {
     cstr(OsStr::new(&format!(".~sync-{}", hex::encode(buf))))
 }
 
+/// Writes the content and metadata, then fsyncs the temp file, so the rename that follows can
+/// never make a name point at data that is not on disk yet.
 fn fill(fd: OwnedFd, bytes: &[u8], file_mode: u32, gid: Option<u32>) -> io::Result<()> {
     let mut file = File::from(fd);
     file.write_all(bytes)?;
     fchown_group(file.as_raw_fd(), gid)?;
-    fchmod(file.as_raw_fd(), file_mode)
+    fchmod(file.as_raw_fd(), file_mode)?;
+    sync_file(&file)
+}
+
+fn sync_file(file: &File) -> io::Result<()> {
+    #[cfg(test)]
+    order::record(order::Step::SyncFile);
+    file.sync_all()
+}
+
+/// Fsyncs the directory `dir`, so a rename made in it survives a crash. A filesystem that cannot
+/// sync a directory (`EINVAL`) has nothing to flush, so that is not an error.
+fn sync_dir(dir: RawFd) -> io::Result<()> {
+    #[cfg(test)]
+    order::record(order::Step::SyncDir);
+    // SAFETY: `dir` is a live fd for the call.
+    match retry(|| check(unsafe { libc::fsync(dir) })) {
+        Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        other => other,
+    }
 }
 
 /// Whether the entry `name` in `dir` is what `expect` asks for.
@@ -99,16 +122,20 @@ fn commit(pfd: RawFd, tmp: &CStr, last: &CStr, expect: Expect) -> io::Result<()>
     if !matches(pfd, last, expect)? {
         return Err(changed());
     }
+    #[cfg(test)]
+    order::record(order::Step::Rename);
     match renameat2(pfd, tmp, pfd, last, flags) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(changed()),
-        other => other,
+        Err(e) => Err(e),
+        Ok(()) => sync_dir(pfd),
     }
 }
 
-/// Writes `bytes` to `rel` under `root` atomically (temp file plus rename), creating missing
-/// directories with `dir_mode`, and giving files `file_mode`. With `gid` the group is set. The
-/// target is only replaced when, right before the rename, it is what `expect` says. The check
-/// reads the target through the parent fd without following symlinks.
+/// Writes `bytes` to `rel` under `root` atomically and durably (temp file, fsync, rename, fsync
+/// of the parent directory: a crash leaves the old content or the new, never a truncated file),
+/// creating missing directories with `dir_mode`, and giving files `file_mode`. With `gid` the
+/// group is set. The target is only replaced when, right before the rename, it is what `expect`
+/// says. The check reads the target through the parent fd without following symlinks.
 ///
 /// # Errors
 /// As [`super::open_read`], plus any write error; an error that [`is_changed`] recognises when
@@ -166,4 +193,28 @@ pub fn rename_noreplace(root: &Path, from: &str, to: &str) -> io::Result<()> {
         &cstr(to_comps[to_comps.len() - 1])?,
         libc::RENAME_NOREPLACE,
     )
+}
+
+/// The order of the durability steps of one write, recorded on the calling thread for tests.
+#[cfg(test)]
+pub(super) mod order {
+    use std::cell::RefCell;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Step {
+        SyncFile,
+        Rename,
+        SyncDir,
+    }
+
+    thread_local!(static STEPS: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) });
+
+    pub fn record(step: Step) {
+        STEPS.with(|s| s.borrow_mut().push(step));
+    }
+
+    /// Takes and clears the steps recorded on this thread.
+    pub fn take() -> Vec<Step> {
+        STEPS.with(|s| std::mem::take(&mut *s.borrow_mut()))
+    }
 }

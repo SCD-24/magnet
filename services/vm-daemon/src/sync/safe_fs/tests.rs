@@ -217,3 +217,32 @@ fn write_file_if_treats_a_symlink_target_as_not_the_expected_file() {
     assert_eq!(fs::read(outside.path().join("t")).unwrap(), b"current");
     assert_eq!(names(dir.path()), ["f"]);
 }
+
+#[test]
+fn write_file_if_syncs_the_file_before_the_rename_and_the_directory_after_it() {
+    use super::write::order::{take, Step};
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    take();
+    write_file_if(
+        dir.path(),
+        "sub/old",
+        b"x",
+        0o644,
+        0o755,
+        None,
+        Expect::Absent,
+    )
+    .unwrap();
+    assert_eq!(take(), [Step::SyncFile, Step::Rename, Step::SyncDir]);
+    let replace = Expect::Sha(sha_hex(b"x"));
+    write_file_if(dir.path(), "sub/old", b"y", 0o644, 0o755, None, replace).unwrap();
+    assert_eq!(take(), [Step::SyncFile, Step::Rename, Step::SyncDir]);
+    assert_eq!(fs::read(dir.path().join("sub/old")).unwrap(), b"y");
+
+    // A refused write never reaches the rename, so it syncs no directory.
+    let stale = Expect::Sha(sha_hex(b"stale"));
+    let e = write_file_if(dir.path(), "sub/old", b"z", 0o644, 0o755, None, stale).unwrap_err();
+    assert!(is_changed(&e), "{e}");
+    assert_eq!(take(), [Step::SyncFile]);
+}
