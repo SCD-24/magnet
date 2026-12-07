@@ -4,12 +4,16 @@
 //! the guest (`MAGNET-AGENT <ulid>`, written by the VM daemon from the guest's own `/etc/passwd`),
 //! so an agent with root in the guest can name any agent of its user, one of an isolated VM
 //! included, and be given that agent's attached secrets and egress approvals. The Guard knows where
-//! each agent's computer is (`CheckAgentPlacement`); a claim it does not confirm is dropped, and the
-//! connection is served as one with no agent: no attached route, and the enforcing gate refuses it
-//! with `no_agent_identity`.
+//! each agent's computer is (`CheckAgentPlacement`); a claim it answers is not placed is dropped, and
+//! the connection is served as one with no agent: no attached route, and the enforcing gate refuses
+//! it with `no_agent_identity`.
 //!
-//! Fail closed: a Guard error, a timeout, a full check queue and an unknown answer all drop the
-//! claim. Only definite answers are kept, for [`CACHE_TTL`]; an error is never cached.
+//! Fail closed: a Guard error, a timeout and a full check queue mean the Guard could not answer
+//! ([`PlacementGate::check`] is an error). The claim is dropped then too, but the connection is not
+//! served as one that never named an agent: where the gate or the development rules would ask the
+//! Guard about its agent, it is refused as a Guard outage refuses (`gate_unavailable`,
+//! `dev_gate_unavailable`). Only definite answers are kept, for [`CACHE_TTL`]; an error is never
+//! cached.
 //!
 //! This binds an agent to a VM. It does not tell two agents of the same shared VM apart: root there
 //! can act as a sibling (#804, item D). So the Guard also says whether secrets attached only to an
@@ -76,7 +80,8 @@ impl PlacementBackend for GuardCheck {
 /// Most placement checks one VM may have in flight at once. The shared pool
 /// ([`MAX_CONCURRENT_CHECKS`]) is for all VMs; without this share a guest that opens many
 /// connections naming random agents could take all of it and make other VMs' first connections
-/// lose their agent (#903). A VM past its share drops its own claims, as a full pool does.
+/// lose their agent (#903). A VM past its share gets no answer for its own claims, as a full pool
+/// does: its connections are refused where the Guard would be asked, never served as agent-less.
 pub const MAX_CHECKS_PER_VM: usize = 8;
 
 /// How long an answer that lets attached secrets through is reused. Shorter than [`CACHE_TTL`]
@@ -162,32 +167,38 @@ impl PlacementGate {
         self.placement(user, agent, vm).await.placed
     }
 
-    /// What the Guard says of `agent` of `user` on `vm`. Not placed (the default) for a refusal and
-    /// for any failure to ask (logged with its reason); a definite answer is reused for
-    /// [`CACHE_TTL`].
+    /// What the Guard says of `agent` of `user` on `vm`, not placed (the default) when it could not
+    /// answer; see [`Self::check`].
     pub async fn placement(&self, user: &str, agent: &str, vm: &str) -> Placement {
+        self.check(user, agent, vm).await.unwrap_or_default()
+    }
+
+    /// What the Guard says of `agent` of `user` on `vm`.
+    ///
+    /// # Errors
+    /// Why the Guard could not answer, as the gate logs it: a Guard error's code, a timeout, a full
+    /// shared pool or the VM's share in use (each also logged). A definite answer is reused for
+    /// [`CACHE_TTL`]; an error is never kept.
+    pub async fn check(
+        &self,
+        user: &str,
+        agent: &str,
+        vm: &str,
+    ) -> Result<Placement, &'static str> {
         let key = (user.to_owned(), agent.to_owned(), vm.to_owned());
         if let Some(answer) = self.cached(&key) {
-            return answer;
+            return Ok(answer);
         }
         let Some(_slot) = self.take_vm_slot(vm) else {
-            warn_failed(&key, REASON_VM_CAP);
-            return Placement::default();
+            return Err(warn_failed(&key, REASON_VM_CAP));
         };
         let Ok(_permit) = self.permits.try_acquire() else {
-            warn_failed(&key, REASON_CAP);
-            return Placement::default();
+            return Err(warn_failed(&key, REASON_CAP));
         };
         let ask = self.backend.placement(user, agent, vm);
         match timeout(CHECK_TIMEOUT, ask).await {
-            Err(_) => {
-                warn_failed(&key, REASON_TIMEOUT);
-                Placement::default()
-            }
-            Ok(Err(status)) => {
-                warn_failed(&key, code_reason(status.code()));
-                Placement::default()
-            }
+            Err(_) => Err(warn_failed(&key, REASON_TIMEOUT)),
+            Ok(Err(status)) => Err(warn_failed(&key, code_reason(status.code()))),
             Ok(Ok(answer)) => {
                 // Not placed never carries secrets, whatever the field says.
                 let answer = Placement {
@@ -202,7 +213,7 @@ impl PlacementGate {
                     );
                 }
                 self.store(key, answer);
-                answer
+                Ok(answer)
             }
         }
     }
@@ -227,11 +238,13 @@ impl PlacementGate {
 
 const REASON_VM_CAP: &str = "vm_check_cap";
 
-fn warn_failed(key: &Key, reason: &str) {
+/// Logs a check that got no answer and returns its `reason`.
+fn warn_failed(key: &Key, reason: &'static str) -> &'static str {
     tracing::warn!(
         vm_id = %key.2,
         agent_id = %key.1,
         reason,
         "egress.agent_placement_unavailable"
     );
+    reason
 }

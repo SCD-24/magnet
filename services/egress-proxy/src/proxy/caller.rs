@@ -35,6 +35,8 @@ pub enum Caller {
         nocred: bool,
         /// Whether routes attached only to `agent_id` may be used; see [`Who::attached_secrets`].
         attached_secrets: bool,
+        /// Why the Guard could not answer for the named agent; see [`Who::placement_failure`].
+        placement_failure: Option<&'static str>,
     },
 }
 
@@ -47,6 +49,7 @@ impl From<VmHead> for Caller {
             system: head.system,
             nocred: head.nocred,
             attached_secrets: head.attached_secrets,
+            placement_failure: head.placement_failure,
         }
     }
 }
@@ -84,12 +87,14 @@ pub(super) async fn logged(
             system,
             nocred,
             attached_secrets,
+            placement_failure,
         } => {
             let who = Who {
                 user: user_id.as_deref(),
                 agent: agent_id.as_deref(),
                 system,
                 attached_secrets,
+                placement_failure,
             };
             let resp = if nocred {
                 handle_registry(state, &vm_id, who, req).await

@@ -20,7 +20,7 @@ pub(crate) struct FakePlacement {
     /// What a placed answer says of attached secrets.
     attached: Mutex<bool>,
     /// Every call waits forever while set.
-    hang: Mutex<bool>,
+    pub(crate) hang: Mutex<bool>,
     pub(crate) asked: Mutex<Vec<(String, String, String)>>,
     calls: AtomicUsize,
 }
@@ -103,6 +103,39 @@ async fn every_failure_to_ask_drops_the_claim() {
     let fake = FakePlacement::new(Ok(true));
     *fake.hang.lock().unwrap() = true;
     assert!(!fake.gate().is_placed(USER, AGENT, VM).await, "timeout");
+}
+
+/// A failure to ask is no answer at all, told apart from a definite "not placed" (#900 fail closed),
+/// and says why as the gate logs a Guard failure.
+#[tokio::test(start_paused = true)]
+async fn a_failure_to_ask_is_no_answer_and_not_placed_is_an_answer() {
+    for (code, why) in [
+        (Code::Unavailable, "unavailable"),
+        (Code::NotFound, "not_found"),
+        (Code::PermissionDenied, "permission_denied"),
+        (Code::InvalidArgument, "invalid_argument"),
+        (Code::Internal, "grpc_error"),
+    ] {
+        let fake = FakePlacement::new(Err(code));
+        assert_eq!(
+            fake.gate().check(USER, AGENT, VM).await,
+            Err(why),
+            "{code:?}"
+        );
+    }
+    let fake = FakePlacement::new(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    assert_eq!(fake.gate().check(USER, AGENT, VM).await, Err("timeout"));
+    let gate = fake.gate();
+    let held = hang_checks(&gate, VM, MAX_CHECKS_PER_VM, "h");
+    tokio::task::yield_now().await;
+    assert_eq!(gate.check(USER, AGENT, VM).await, Err("vm_check_cap"));
+    for h in held {
+        let _ = h.await;
+    }
+    let fake = FakePlacement::new(Ok(false));
+    let not_placed = fake.gate().check(USER, AGENT, VM).await;
+    assert_eq!(not_placed, Ok(Placement::default()));
 }
 
 #[tokio::test(start_paused = true)]
