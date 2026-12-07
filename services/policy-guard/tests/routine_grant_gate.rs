@@ -401,8 +401,10 @@ async fn a_failed_read_fails_the_proposal_in_enforce_and_never_allows_it() {
             .unwrap(),
         GateMode::Enforce,
     );
+    // Lock the grant table, not `scheduling.routine`: `policy.task_principal` joins the routine
+    // for every call of the task, so locking it fails every proposal before this stage reads.
     let mut tx = f.seed.tx().await;
-    sqlx::query("LOCK TABLE scheduling.routine IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE scheduling.routine_grant IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await
         .unwrap();
