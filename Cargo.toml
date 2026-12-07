@@ -45,7 +45,7 @@ async-trait = "0.1"
 libc = "0.2"
 tempfile = "3"
 base64 = "0.23"
-jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
 # TLS comes from service_kit::http_client (aws-lc-rs, bundled webpki roots), never reqwest's own
 # rustls setup: `rustls-no-provider` keeps reqwest from choosing a provider, and a client built without it panics.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
