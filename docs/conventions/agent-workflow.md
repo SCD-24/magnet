@@ -34,4 +34,4 @@ GitHub Actions also runs CI, but the local gate is still required; see [merge ga
 - Authors run `pnpm gate --pr <n>` after the last push.
 - Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result (`STALE`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>`, `AGENT LINE MISSING`, `AGENT LINE INVALID`, `MALFORMED`).
 - Any push after the gate makes the result stale, so the gate has to be rerun.
-- The block is a self-attestation, not proof. When Actions returns, a small workflow should run `gate:verify` as a required check, and the `Integration` job stays authoritative.
+- The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` job stays authoritative.

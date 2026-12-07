@@ -29,7 +29,8 @@ pull request, a commit that names the owner as its author counts as the work of 
 opened it: that person posts the comment, or the commit is removed.
 
 Code that someone pasted into an issue, a discussion or a comment is not covered by any agreement.
-Do not copy it into Magnet. Ask for a pull request.
+Do not copy it into Magnet. Ask the person to describe the change in an issue, and a collaborator
+writes it.
 
 ## Before anyone reviews
 

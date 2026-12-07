@@ -10,8 +10,8 @@ contributor agreement.
 ## Report a bug or ask for a feature
 
 Anyone with a GitHub account can open an issue at <https://github.com/SCD-24/magnet/issues>. Search
-first, because someone may have reported it already. Use the issue template that fits. You do not
-need to sign anything to open an issue.
+first, because someone may have reported it already. Use the issue template that fits, or a blank
+issue when none does. You do not need to sign anything to open an issue.
 
 For a bug, tell us:
 

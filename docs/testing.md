@@ -1,8 +1,7 @@
 # Testing
 
-GitHub Actions workflows are currently off in this repository. Merges are guarded by the local gate
-(see [merge gate](conventions/merge-gate.md)). The workflows described below show what each one does
-when it is on.
+GitHub Actions runs the workflows described below. `deploy.yml` is turned off. Merges still need
+the local gate (see [merge gate](conventions/merge-gate.md)).
 
 ## Integration tests
 
