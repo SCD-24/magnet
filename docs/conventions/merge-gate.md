@@ -1,6 +1,6 @@
 # Merge gate
 
-GitHub Actions is off, so merging is guarded by one local command that ties its result to the commit it ran on.
+GitHub Actions also runs CI, but merging is still guarded by one local command that ties its result to the commit it ran on.
 
 ## Running it
 
@@ -65,4 +65,4 @@ The affected set is resolved once, before the steps are planned. `affected.mjs` 
 
 - Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result.
 - Any push after the gate makes the result stale; rerun `pnpm gate --pr <n>`.
-- The block is a self-attestation, not proof. When Actions returns, a small workflow should run `gate:verify` as a required check, and the `Integration` job stays authoritative.
+- The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` job stays authoritative.

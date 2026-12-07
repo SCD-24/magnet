@@ -1,0 +1,31 @@
+name: Bug report
+description: Report something that does not work.
+title: 'Bug: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the existing issues first. Do not include secrets, tokens or keys. For a security
+        problem, do not open an issue: follow SECURITY.md instead.
+  - type: input
+    id: version
+    attributes:
+      label: Commit of main you run
+      description: The output of `git rev-parse HEAD`, and whether you use Docker Compose or the Helm chart.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did, what you expected and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines that matter
+      description: Remove passwords, tokens and keys first.
+      render: text
+    validations:
+      required: false

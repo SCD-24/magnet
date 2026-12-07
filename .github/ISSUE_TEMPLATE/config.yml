@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions
+    url: https://github.com/SCD-24/magnet/discussions/categories/q-a
+    about: Ask how to use Magnet in Discussions.
+  - name: Security problem
+    url: https://github.com/SCD-24/magnet/security/advisories/new
+    about: Report it privately. Do not open a public issue.

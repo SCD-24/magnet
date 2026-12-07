@@ -84,7 +84,7 @@ not in `deploy/services.yaml`, so it has no effect under `dev:all`.
 
 ### Smoke run
 
-The `Dev-all smoke` workflow (currently off, see [testing](testing.md)) runs the stack with a generated
+The `Dev-all smoke` workflow (see [testing](testing.md)) runs the stack with a generated
 `.env`. It requires every service's health endpoint to return 200.
 
 Locally, run `node scripts/dev-all-smoke-env.mjs`. It writes a throw-away `.env` and refuses to
