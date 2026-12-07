@@ -164,9 +164,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
-    # Capped at 11 min by infra/ci-integration.test.ts: ~1.5x the ~7 min the Vitest half took inside the
-    # 11m20s combined green run 42008115475 (setup ~55s, Vitest ~344s).
-    timeout-minutes: 11
+    # Capped at 20 min by infra/ci-integration.test.ts: ~1.5x the ~13 min this job needs. Measured in
+    # run 47934217222: setup ~75s, @magnet/db ~138s, integration-tests ~229s, agent-registry ~25s.
+    # agent-runtime ~190s and the services after it ~112s: local times x1.42, the CI/local ratio of
+    # the 57 agent-runtime files that run finished before it was cancelled.
+    timeout-minutes: 20
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:5895949dfcdf308eb0cd31c950c93c14895c77f33fbedfecf1fa511ab1d4bcd2
