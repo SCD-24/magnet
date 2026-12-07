@@ -86,8 +86,10 @@ out=$(kubectl -n "$ns" exec "$tools" -- temporal operator cluster health 2>&1) |
 }
 echo "ok   admin tools on the internal frontend (${out:0:200})"
 
-# 2. The same call without the client certificate must be refused (requireClientAuth).
-if out=$(kubectl -n "$ns" exec "$tools" -- env \
+# 2. The same call without the client certificate must be refused (requireClientAuth). The pod's env carries
+#    the internode client certificate (chained to the same CA), so it is removed, or the CLI would present it.
+if out=$(kubectl -n "$ns" exec "$tools" -- env -u TEMPORAL_TLS_CLIENT_CERT_PATH -u TEMPORAL_TLS_CLIENT_KEY_PATH \
+  -u TEMPORAL_TLS_CLIENT_CERT_DATA -u TEMPORAL_TLS_CLIENT_KEY_DATA \
   TEMPORAL_ADDRESS="$fe_addr" TEMPORAL_CLI_ADDRESS="$fe_addr" TEMPORAL_TLS=true \
   TEMPORAL_TLS_SERVER_NAME="$fe_name" TEMPORAL_TLS_SERVER_CA_CERT_PATH="$certs/ca.crt" \
   temporal operator cluster health 2>&1); then
