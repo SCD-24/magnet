@@ -90,9 +90,12 @@ describe.skipIf(!temporalEnabled)('taskWorkflow turn wait', () => {
    * awaited, so the timer cannot fire first.
    */
   async function sleeping(handle: Started): Promise<void> {
-    await vi.waitFor(async () => {
-      expect(timersOf(await handle.fetchHistory())).toBeGreaterThan(0);
-    });
+    await vi.waitFor(
+      async () => {
+        expect(timersOf(await handle.fetchHistory())).toBeGreaterThan(0);
+      },
+      { timeout: SERVER_TIMEOUT_MS },
+    );
   }
 
   /** Cancel the workflow once `reached` resolves; returns what the cancellation left behind. */
