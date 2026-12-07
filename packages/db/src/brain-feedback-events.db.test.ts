@@ -32,6 +32,7 @@ const OTHER_ROLES = [
   { role: 'agent_worker_writer', source: 'agent-worker', trust: 'untrusted' },
   { role: 'computer_service', source: 'computer-runtime', trust: 'system' },
   { role: 'platform_api_files', source: 'platform-api', trust: 'user' },
+  { role: 'platform_api_erasure', source: 'platform-api', trust: 'user' },
   { role: GUARD_ROLE, source: 'policy-guard', trust: 'system' },
   { role: 'runtime_owner', source: 'agent-runtime', trust: 'system' },
 ] as const;
