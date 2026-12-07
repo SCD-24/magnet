@@ -17,6 +17,7 @@ import {
   composeUpArgs,
   infraReadiness,
   infraServices,
+  oneShotServices,
   parseComposePs,
   parseServiceLines,
 } from './dev-all-services.mjs';
@@ -71,12 +72,13 @@ function composePs(services) {
  * Wait until every service is running (healthy if it has a healthcheck) or, for one-shots, has
  * exited 0. Exits 1 as soon as one exits non-zero or turns unhealthy.
  * @param {string[]} services - service names.
+ * @param {Set<string>} oneShots - services allowed to be ready by exiting 0.
  * @returns {Promise<void>} resolves when all are ready.
  */
-async function waitReady(services) {
+async function waitReady(services, oneShots) {
   let shown = '';
   for (;;) {
-    const { failed, pending } = infraReadiness(services, composePs(services));
+    const { failed, pending } = infraReadiness(services, composePs(services), oneShots);
     if (failed.length > 0) die(`not ready: ${failed.join(', ')}`);
     if (pending.length === 0) return;
     const now = pending.join(', ');
@@ -100,7 +102,8 @@ async function main() {
     console.error('infra:up: docker compose up failed');
     process.exit(result.status ?? EXIT_FAIL);
   }
-  await waitReady(services);
+  const compose = parse(readFileSync(resolve(root, 'docker-compose.yml'), 'utf8'));
+  await waitReady(services, oneShotServices(compose));
   console.log('infra:up: all infrastructure services are ready');
 }
 
