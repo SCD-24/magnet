@@ -513,8 +513,9 @@ jobs:
             exit 1
           fi
 
+      # Completed Temporal Job pods (schema, namespace) stay until their TTL and are never Ready.
       - name: Wait for pods
-        run: kubectl wait --for=condition=Ready pod -l app.kubernetes.io/instance=magnet -n magnet --timeout=5m
+        run: kubectl wait --for=condition=Ready pod -l app.kubernetes.io/instance=magnet --field-selector=status.phase!=Succeeded -n magnet --timeout=5m
 
       - name: Health checks
         run: deploy/ci/check-health.sh

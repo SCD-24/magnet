@@ -2,7 +2,7 @@
 # Kind smoke check for the Temporal frontend mTLS and authorizer (#906, #946): a client with a certificate from
 # the CA the frontend trusts completes the handshake, one without a certificate or in plaintext is refused, the
 # Magnet authorizer (infra/temporal-server, enforce mode) lets each platform client do only what its policy
-# lists, and the platform's own Temporal clients (task-scheduler, agent-runtime) did not crash-loop.
+# lists, and the platform's own Temporal clients (task-scheduler, agent-runtime, agent-worker) do not crash-loop.
 # Uses the admin-tools pod of the Temporal subchart as the CLI. Its default target is the internal frontend
 # (internode certificate, no Magnet authorizer), so every public-frontend call below overrides the address,
 # the server name and the client certificate; the service certificates are the <release>-<svc>-tls Secrets.
@@ -126,17 +126,23 @@ not_denied "agent-runtime may list workflows in the default namespace" "$out"
 out=$(tctl task-scheduler workflow start --namespace default --task-queue authz-smoke --type authz-smoke --workflow-id authz-smoke-allowed) || true
 not_denied "task-scheduler may start workflows" "$out"
 
-# 4. task-scheduler and agent-runtime connect to Temporal on start-up (Connection.connect throws and the
-#    process exits otherwise), so a restart means the handshake with their own <svc>-tls certificate failed.
-#    agent-worker is health-only in kind (no model gateway) and never connects, so it is not checked.
-for svc in task-scheduler agent-runtime; do
+# 4. task-scheduler, agent-runtime and agent-worker connect to Temporal on start-up (Connection.connect
+#    throws and the process exits otherwise), so a crash loop means the handshake with their own <svc>-tls
+#    certificate failed. Restarts while the in-cluster Temporal and its `default` namespace came up during
+#    the install are expected; the client must now be Ready and not restart again.
+restarts_of() { # <svc>
+  kubectl -n "$ns" get pods -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=$1" -o json |
+    jq '[.items[].status.containerStatuses[]?.restartCount] | add // -1'
+}
+for svc in task-scheduler agent-runtime agent-worker; do
   kubectl -n "$ns" wait --for=condition=Ready pod -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=${svc}" --timeout=120s
-  restarts=$(kubectl -n "$ns" get pods -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=${svc}" -o json |
-    jq '[.items[].status.containerStatuses[]?.restartCount] | add // -1')
-  if [ "$restarts" != 0 ]; then
-    echo "::error::${svc}: restartCount ${restarts} (-1 = no pod found); see its logs for the Temporal connection error"
+  before=$(restarts_of "$svc")
+  sleep 30
+  after=$(restarts_of "$svc")
+  if [ "$before" = -1 ] || [ "$after" != "$before" ]; then
+    echo "::error::${svc}: restartCount ${before} -> ${after} in 30s (-1 = no pod found); see its logs for the Temporal connection error"
     kubectl -n "$ns" logs -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=${svc}" --tail=50 --previous || true
     exit 1
   fi
-  echo "ok   ${svc}: no restarts"
+  echo "ok   ${svc}: Ready, no restart in 30s"
 done

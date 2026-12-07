@@ -138,6 +138,9 @@ temporal:
               secretKey: 'password'
               createDatabase: false
               manageSchema: true
+      namespaces:
+        create: true
+        useHelmHooks: false
   schema:
     useHelmHooks: false
   web:

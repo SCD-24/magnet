@@ -50,21 +50,16 @@ spire:
 cleanup:
   enabled: true
 
-# Temporal is enabled (mTLS), so task-scheduler and agent-runtime connect to it with their own
-# <svc>-tls certificates (Connection.connect fails the start-up on a bad handshake). agent-worker has no
-# model gateway in kind, so it stays health-only and blanks the vars below (empty = env var not rendered
-# = unset). agent-runtime starts its runtime (and connects to Temporal) whenever DATABASE_URL,
-# REGISTRY_URL and MEMORY_ENGINE_URL are set (runtime.ts CORE_RUNTIME_KEYS), whatever RUNTIME_TLS_* holds;
-# policy-guard's Temporal channel is lazy.
+# Temporal is enabled (mTLS), so task-scheduler, agent-runtime and agent-worker connect to it with their own
+# <svc>-tls certificates (Connection.connect fails the start-up on a bad handshake). agent-runtime starts
+# its runtime (and connects to Temporal) whenever DATABASE_URL, REGISTRY_URL and MEMORY_ENGINE_URL are set
+# (runtime.ts CORE_RUNTIME_KEYS), whatever RUNTIME_TLS_* holds; policy-guard's Temporal channel is lazy.
 services:
-  # main.ts: without MODEL_GATEWAY_URL the worker serves /healthz only. config.ts refuses
-  # MODEL_GATEWAY_TLS_* without an https:// MODEL_GATEWAY_URL, so they are blanked with it.
+  # agent-worker uses the in-cluster model-gateway (values.yaml MODEL_GATEWAY_*): without MODEL_GATEWAY_URL
+  # its /healthz answers 503 (#258) and the install never gets Ready. platform-api has no https internal
+  # listener in kind, so ROUTINES_API_* are blanked (empty = env var not rendered = unset).
   agent-worker:
     env:
-      MODEL_GATEWAY_URL: ''
-      MODEL_GATEWAY_TLS_CERT: ''
-      MODEL_GATEWAY_TLS_KEY: ''
-      MODEL_GATEWAY_TLS_CA: ''
       ROUTINES_API_URL: ''
       ROUTINES_API_TLS_CERT: ''
       ROUTINES_API_TLS_KEY: ''

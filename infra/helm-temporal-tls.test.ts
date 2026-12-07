@@ -220,8 +220,7 @@ describe('Temporal client mTLS values (#906)', () => {
       expect(secrets).toContain('magnet-temporal-frontend-tls');
       expect(secrets).toContain('magnet-temporal-internode-tls');
       const env = envs(docs);
-      // agent-worker stays health-only in kind (no model gateway); these two connect for real.
-      for (const svc of ['task-scheduler', 'agent-runtime']) {
+      for (const svc of ['task-scheduler', 'agent-runtime', 'agent-worker']) {
         const e = env[`magnet-${svc}`] ?? env[svc];
         expect(e?.['TEMPORAL_ADDRESS'], svc).toBe('temporal-frontend:7233');
         for (const key of TLS_KEYS) expect(e?.[key], `${svc} ${key}`).toBeTruthy();
