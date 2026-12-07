@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tonic::{Code, Status};
 
@@ -20,7 +21,9 @@ pub(crate) struct FakePlacement {
     /// What a placed answer says of attached secrets.
     attached: Mutex<bool>,
     /// Every call waits forever while set.
-    hang: Mutex<bool>,
+    pub(crate) hang: Mutex<bool>,
+    /// Every call waits this long before it answers (a slow Guard).
+    pub(crate) delay: Mutex<Duration>,
     pub(crate) asked: Mutex<Vec<(String, String, String)>>,
     calls: AtomicUsize,
 }
@@ -31,6 +34,7 @@ impl FakePlacement {
             answer: Mutex::new(answer),
             attached: Mutex::new(true),
             hang: Mutex::new(false),
+            delay: Mutex::new(Duration::ZERO),
             asked: Mutex::default(),
             calls: AtomicUsize::new(0),
         })
@@ -62,6 +66,10 @@ impl PlacementBackend for FakePlacement {
         self.asked.lock().unwrap().push(asked);
         if *self.hang.lock().unwrap() {
             std::future::pending::<()>().await;
+        }
+        let delay = *self.delay.lock().unwrap();
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
         }
         let answer = *self.answer.lock().unwrap();
         let attached_secrets = *self.attached.lock().unwrap();
@@ -103,6 +111,39 @@ async fn every_failure_to_ask_drops_the_claim() {
     let fake = FakePlacement::new(Ok(true));
     *fake.hang.lock().unwrap() = true;
     assert!(!fake.gate().is_placed(USER, AGENT, VM).await, "timeout");
+}
+
+/// A failure to ask is no answer at all, told apart from a definite "not placed" (#900 fail closed),
+/// and says why as the gate logs a Guard failure.
+#[tokio::test(start_paused = true)]
+async fn a_failure_to_ask_is_no_answer_and_not_placed_is_an_answer() {
+    for (code, why) in [
+        (Code::Unavailable, "unavailable"),
+        (Code::NotFound, "not_found"),
+        (Code::PermissionDenied, "permission_denied"),
+        (Code::InvalidArgument, "invalid_argument"),
+        (Code::Internal, "grpc_error"),
+    ] {
+        let fake = FakePlacement::new(Err(code));
+        assert_eq!(
+            fake.gate().check(USER, AGENT, VM).await,
+            Err(why),
+            "{code:?}"
+        );
+    }
+    let fake = FakePlacement::new(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    assert_eq!(fake.gate().check(USER, AGENT, VM).await, Err("timeout"));
+    let gate = fake.gate();
+    let held = hang_checks(&gate, VM, MAX_CHECKS_PER_VM, "h");
+    tokio::task::yield_now().await;
+    assert_eq!(gate.check(USER, AGENT, VM).await, Err("vm_check_cap"));
+    for h in held {
+        let _ = h.await;
+    }
+    let fake = FakePlacement::new(Ok(false));
+    let not_placed = fake.gate().check(USER, AGENT, VM).await;
+    assert_eq!(not_placed, Ok(Placement::default()));
 }
 
 #[tokio::test(start_paused = true)]
@@ -282,4 +323,152 @@ async fn an_answer_that_takes_rights_away_keeps_the_long_ttl() {
     tokio::time::sleep(CACHE_TTL).await;
     gate.placement(USER, AGENT, VM).await;
     assert_eq!(fake.calls(), 2);
+}
+
+/// How many connections a package manager may open at once for one agent.
+const BURST: usize = 16;
+const _: () = assert!(BURST > MAX_CHECKS_PER_VM);
+
+/// A Guard slower than the burst but within `CHECK_TIMEOUT`.
+const SLOW: Duration = Duration::from_secs(1);
+const _: () = assert!(SLOW.as_nanos() < CHECK_TIMEOUT.as_nanos());
+
+/// Starts `n` checks for one key at once.
+fn burst(
+    gate: &Arc<PlacementGate>,
+    agent: &'static str,
+    n: usize,
+) -> Vec<tokio::task::JoinHandle<Result<Placement, &'static str>>> {
+    (0..n)
+        .map(|_| {
+            let gate = gate.clone();
+            tokio::spawn(async move { gate.check(USER, agent, VM).await })
+        })
+        .collect()
+}
+
+/// Lets every spawned task run up to its wait (time is paused: it moves only when all are idle).
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_burst_for_one_agent_shares_one_check_and_all_get_its_answer() {
+    let fake = FakePlacement::new(Ok(true));
+    *fake.delay.lock().unwrap() = SLOW;
+    let gate = fake.gate();
+    let held = burst(&gate, AGENT, BURST);
+    settle().await;
+    assert_eq!(fake.calls(), 1, "one Guard question for the burst");
+    for h in held {
+        assert!(h.await.unwrap().unwrap().placed, "every connection placed");
+    }
+    assert_eq!(gate.in_flight(), 0);
+    assert!(gate.is_placed(USER, AGENT, VM).await, "kept");
+    assert_eq!(fake.calls(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_burst_that_gets_no_answer_shares_it_keeps_nothing_and_the_next_asks_again() {
+    let fake = FakePlacement::new(Err(Code::Unavailable));
+    *fake.delay.lock().unwrap() = SLOW;
+    let gate = fake.gate();
+    let held = burst(&gate, AGENT, BURST);
+    for h in held {
+        assert_eq!(h.await.unwrap(), Err("unavailable"), "fail closed");
+    }
+    assert_eq!(fake.calls(), 1, "no stampede of fresh checks");
+    assert_eq!(gate.in_flight(), 0);
+    fake.say(Ok(true));
+    assert!(
+        gate.is_placed(USER, AGENT, VM).await,
+        "not cached: asked again"
+    );
+    assert_eq!(fake.calls(), 2);
+}
+
+/// Waiting on a key's check takes none of the VM's share; distinct keys still take one each.
+#[tokio::test(start_paused = true)]
+async fn waiters_take_no_slot_and_distinct_agents_are_still_capped_per_vm() {
+    let fake = FakePlacement::new(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    let gate = fake.gate();
+    let same = burst(&gate, AGENT, BURST);
+    settle().await;
+    assert_eq!(fake.calls(), 1, "the burst holds one slot");
+    let distinct = hang_checks(&gate, VM, MAX_CHECKS_PER_VM - 1, "d");
+    settle().await;
+    assert_eq!(
+        fake.calls(),
+        MAX_CHECKS_PER_VM,
+        "the rest of the share is free"
+    );
+    assert_eq!(gate.check(USER, "other", VM).await, Err("vm_check_cap"));
+    assert_eq!(fake.calls(), MAX_CHECKS_PER_VM);
+    for h in same {
+        assert_eq!(h.await.unwrap(), Err("timeout"));
+    }
+    for h in distinct {
+        assert!(!h.await.unwrap());
+    }
+    assert_eq!(gate.in_flight(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_check_outlives_the_connection_that_started_it() {
+    let fake = FakePlacement::new(Ok(true));
+    *fake.delay.lock().unwrap() = SLOW;
+    let gate = fake.gate();
+    let leader = burst(&gate, AGENT, 1).remove(0);
+    settle().await;
+    let followers = burst(&gate, AGENT, BURST - 1);
+    settle().await;
+    leader.abort();
+    assert!(leader.await.unwrap_err().is_cancelled());
+    for h in followers {
+        assert!(h.await.unwrap().unwrap().placed);
+    }
+    assert_eq!(fake.calls(), 1);
+    assert_eq!(gate.in_flight(), 0);
+
+    // Every waiter gone: the check still ends, is kept and leaves the map.
+    fake.say_attached(false);
+    tokio::time::sleep(CACHE_TTL).await;
+    let all = burst(&gate, AGENT, BURST);
+    settle().await;
+    for h in &all {
+        h.abort();
+    }
+    tokio::time::sleep(SLOW).await;
+    assert_eq!(gate.in_flight(), 0);
+    assert_eq!(fake.calls(), 2);
+    let kept = gate.placement(USER, AGENT, VM).await;
+    assert!(kept.placed && !kept.attached_secrets);
+    assert_eq!(fake.calls(), 2, "the abandoned check's answer was kept");
+}
+
+/// On a runtime that is shutting down, `spawn` drops the check on the calling thread; the gate
+/// must not be holding its in-flight lock then, or that thread deadlocks and shutdown hangs.
+#[test]
+fn a_check_started_while_the_runtime_shuts_down_fails_closed_and_returns() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let handle = rt.handle().clone();
+    let gate = FakePlacement::new(Ok(true)).gate();
+    rt.shutdown_background();
+    let (done, outcome) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _entered = handle.enter();
+        let mut check = std::pin::pin!(gate.check(USER, AGENT, VM));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        if let std::task::Poll::Ready(result) = std::future::Future::poll(check.as_mut(), &mut cx) {
+            let _ = done.send(result.is_ok());
+        }
+    });
+    let placed = outcome
+        .recv_timeout(Duration::from_secs(3))
+        .expect("the check returned instead of deadlocking");
+    assert!(!placed, "a check that never ran must not place the agent");
 }

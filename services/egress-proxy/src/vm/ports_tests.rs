@@ -215,6 +215,7 @@ async fn system_traffic_stays_web_only_even_when_listed() {
         agent: None,
         system: true,
         attached_secrets: true,
+        placement_failure: None,
     };
     assert!(enforce_at(&cfg, who, GIT, 443).await.is_ok());
     assert_eq!(

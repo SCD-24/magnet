@@ -194,16 +194,23 @@ where
 /// The head with its agent claim kept only when the Guard confirms the agent is placed on the
 /// connection's VM. The VM and the owner come from the host relay; the agent comes from the guest,
 /// where a root agent can name any agent of its user. A claim without an owner cannot be checked
-/// and is dropped. A placed agent whose VM the Guard says may not carry attached secrets (root can act
-/// as a sibling there, #900 part 2) keeps the agent for approvals but loses them. With no placement
-/// check configured (gate mode `off`) the claim is kept as written.
+/// and is dropped. A claim the Guard answers is not placed is dropped. A claim the Guard cannot
+/// answer for (an error, a timeout, a full check queue) is dropped and marked, so the gate and the
+/// development rules refuse it as a Guard outage, never serve it as a connection without an agent.
+/// A placed agent whose VM the Guard says may not carry attached secrets (root can act as a sibling
+/// there, #900 part 2) keeps the agent for approvals but loses them. With no placement check
+/// configured (gate mode `off`) the claim is kept as written.
 pub(super) async fn confirm_agent(config: &VmConfig, head: VmHead) -> VmHead {
     let (Some(gate), Some(agent)) = (&config.placement, head.agent_id.as_deref()) else {
         return head;
     };
     let placement = match head.user_id.as_deref() {
-        Some(user) => gate.placement(user, agent, &head.vm_id).await,
-        None => Placement::default(),
+        Some(user) => gate.check(user, agent, &head.vm_id).await,
+        None => Ok(Placement::default()),
+    };
+    let placement = match placement {
+        Ok(placement) => placement,
+        Err(reason) => return head.with_placement_failure(reason),
     };
     match placement {
         Placement { placed: false, .. } => head.without_agent(),

@@ -23,6 +23,7 @@ const WHO: Who<'static> = Who {
     agent: Some(AGENT),
     system: false,
     attached_secrets: true,
+    placement_failure: None,
 };
 
 /// Answers as scripted and counts the calls it receives.

@@ -57,6 +57,8 @@ mod vm_intercept;
 mod vm_intercept_tests;
 #[cfg(test)]
 mod vm_placement_tests;
+#[cfg(test)]
+mod vm_placement_unknown_tests;
 mod vm_plain;
 mod vm_registry;
 mod vm_serve;
