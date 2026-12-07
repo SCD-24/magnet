@@ -10,7 +10,13 @@ const state = {
   messages: [{ role: 'user', blocks: [{ type: 'text', text: 'ask' }] }],
   pending: [],
 };
-const inAnHour = (): string => new Date(Date.now() + HOUR_MS).toISOString();
+/**
+ * A deadline `ms` from now on the test server's clock, which the workflow reads as Date.now(). Each
+ * earlier test that waited on a result skipped that clock years past the host's, so the host clock
+ * would give a deadline that has long passed.
+ */
+const fromNow = async (h: Harness, ms: number): Promise<string> =>
+  new Date((await h.serverNow()) + ms).toISOString();
 
 /** A step that asks once (question QUESTION, call TU) and replies once it resumes. */
 function asksOnce(h: Harness, expiresAt: string): void {
@@ -39,7 +45,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'waits for the answer, resumes the step with the chosen option as the tool result and replies',
     async () => {
-      asksOnce(h, inAnHour());
+      asksOnce(h, await fromNow(h, HOUR_MS));
       const waiting = h.statusSeen('awaiting_approval');
       const handle = await h.start();
       await waiting;
@@ -72,7 +78,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     'keeps an answer that lands before the task waits',
     async () => {
       const release = h.holdStatus('awaiting_approval');
-      asksOnce(h, inAnHour());
+      asksOnce(h, await fromNow(h, HOUR_MS));
       const waiting = h.statusSeen('awaiting_approval');
       const handle = await h.start();
       await waiting;
@@ -90,7 +96,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'ignores an answer to another question and a malformed one, and waits on',
     async () => {
-      asksOnce(h, inAnHour());
+      asksOnce(h, await fromNow(h, HOUR_MS));
       const waiting = h.statusSeen('awaiting_approval');
       const handle = await h.start();
       await waiting;
@@ -110,7 +116,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'resumes with the timeout text when the deadline passes with no answer',
     async () => {
-      asksOnce(h, inAnHour());
+      asksOnce(h, await fromNow(h, HOUR_MS));
       const before = h.calls.length;
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs.at(-1)?.resume).toEqual({
@@ -135,7 +141,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'does not wait for a question that is already expired',
     async () => {
-      asksOnce(h, new Date(Date.now() - HOUR_MS).toISOString());
+      asksOnce(h, await fromNow(h, -HOUR_MS));
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('did not answer in time');
     },
@@ -145,7 +151,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'records the expiry for a deadline that has already passed',
     async () => {
-      asksOnce(h, new Date(Date.now() - HOUR_MS).toISOString());
+      asksOnce(h, await fromNow(h, -HOUR_MS));
       await h.run(false);
       expect(h.expiry.inputs).toHaveLength(1);
     },
@@ -167,7 +173,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     'uses the answer whose signal lands after the deadline when expireQuestion finds it recorded',
     async () => {
       h.expiry.outcome = 'answered';
-      asksOnce(h, new Date(Date.now() + 60_000).toISOString());
+      // Already past: nothing waits on the result yet, so the test server's clock would not move.
+      asksOnce(h, await fromNow(h, -60_000));
       const handle = await h.start();
       await vi.waitFor(() => expect(h.expiry.inputs).toHaveLength(1));
       await handle.signal('questionAnswered', { questionId: QUESTION, optionIds: ['late'] });
@@ -181,7 +188,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     'resumes with the timeout text when the recorded answer never signals within the grace period',
     async () => {
       h.expiry.outcome = 'answered';
-      asksOnce(h, new Date(Date.now() + 60_000).toISOString());
+      asksOnce(h, await fromNow(h, 60_000));
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(JSON.stringify(h.step.inputs.at(-1)?.resume)).toContain('did not answer in time');
     },
@@ -192,12 +199,13 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     'counts the question wait toward the wait limit',
     async () => {
       // Every resume asks again: the workflow must stop at the limit instead of looping.
+      const expiresAt = await fromNow(h, -HOUR_MS);
       h.step.impl = () =>
         Promise.resolve({
           kind: 'awaiting_question',
           toolUseId: 'TU',
           questionId: QUESTION,
-          expiresAt: new Date(Date.now() - HOUR_MS).toISOString(),
+          expiresAt,
           state,
         });
       await expect(h.run(false)).rejects.toThrow();

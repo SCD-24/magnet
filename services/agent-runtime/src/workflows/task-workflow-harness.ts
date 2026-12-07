@@ -115,6 +115,7 @@ export interface Harness {
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
   /** Replay `workflowId`'s history (encryption binds to the id); rejects on non-determinism. */
   replay(history: unknown, workflowId?: string): Promise<void>;
+  serverNow(): Promise<number>;
   /** Signal a workflow through a client WITHOUT the codec: what policy-guard sends (plain json/plain). */
   signalPlain(workflowId: string, name: string, arg: unknown): Promise<void>;
   close(): Promise<void>;
@@ -384,6 +385,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         history,
         workflowId,
       ),
+    serverNow: () => env.currentTimeMs() as Promise<number>,
     signalPlain: (workflowId, name, arg) =>
       new clientMod.WorkflowClient({ connection: env.connection })
         .getHandle(workflowId)
