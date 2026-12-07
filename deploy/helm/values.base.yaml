@@ -255,12 +255,16 @@ temporal:
               secretKey: password
               createDatabase: false
               manageSchema: true
-      # The subchart's namespace job creates namespace `default` (subchart default list, retention 3d),
-      # which every service's TEMPORAL_NAMESPACE names; workers refuse to start without it. Not a Helm
-      # hook: post-install hooks run only after --wait, which waits on the workers that need the namespace.
+      # The subchart's namespace job creates namespace `default` with 24h retention, like compose's
+      # temporal-init; every service's TEMPORAL_NAMESPACE names it and workers refuse to start without it.
+      # The job only creates a missing namespace: it never changes the retention of an existing one. Not a
+      # Helm hook: post-install hooks run only after --wait, which waits on the workers that need the namespace.
       namespaces:
         create: true
         useHelmHooks: false
+        namespace:
+          - name: default
+            retention: 24h
   # Keep the schema Job and the server Secret regular resources (not Helm hooks): the DB password
   # Secret is an ExternalSecret of this chart, which a pre-install hook would run before.
   schema:

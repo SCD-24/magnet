@@ -127,22 +127,97 @@ out=$(tctl task-scheduler workflow start --namespace default --task-queue authz-
 not_denied "task-scheduler may start workflows" "$out"
 
 # 4. task-scheduler, agent-runtime and agent-worker connect to Temporal on start-up (Connection.connect
-#    throws and the process exits otherwise), so a crash loop means the handshake with their own <svc>-tls
-#    certificate failed. Restarts while the in-cluster Temporal and its `default` namespace came up during
-#    the install are expected; the client must now be Ready and not restart again.
-restarts_of() { # <svc>
-  kubectl -n "$ns" get pods -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=$1" -o json |
-    jq '[.items[].status.containerStatuses[]?.restartCount] | add // -1'
+#    throws and the process exits otherwise), so a crash after namespace `default` exists means the
+#    handshake with their own <svc>-tls certificate failed. They serve /healthz before they connect, so
+#    Ready alone proves nothing, and restartCount only rises after the CrashLoopBackOff delay: the check
+#    reads container identities and termination times instead.
+# 4a. The subchart's namespace Job (temporal-namespace-<chart version>-<revision>, a plain Job) creates
+#     `default`. Crashes before it completed are expected (workers refuse to start without the namespace).
+job=$(kubectl -n "$ns" get jobs -l app.kubernetes.io/instance=magnet -o json |
+  jq -r '[.items[] | select(.metadata.name | startswith("temporal-namespace-"))]
+    | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty')
+if [ -z "$job" ]; then
+  echo "::error::no temporal-namespace-* Job in namespace ${ns}; the chart must create the Temporal namespace"
+  exit 1
+fi
+if ! kubectl -n "$ns" wait --for=condition=complete "job/$job" --timeout=180s; then
+  echo "::error::Job ${job} did not complete in 180s, so Temporal namespace default may not exist"
+  kubectl -n "$ns" get "job/$job" -o jsonpath='{.status}' || true
+  echo
+  kubectl -n "$ns" logs "job/$job" -c create-default-namespace --tail=50 || true
+  exit 1
+fi
+ns_done=$(kubectl -n "$ns" get "job/$job" -o json | jq -er '.status.completionTime | fromdateiso8601')
+echo "ok   ${job} completed at $(date -u -d "@$ns_done" +%FT%TZ)"
+
+# 4b. Timing. grace: a client that asked for the namespace just before the Job created it may still exit
+#     on "namespace not found" until the frontend's namespace cache refreshes (10 s by default), plus 1 s
+#     timestamp resolution; a client container that ends later than that failed for another reason.
+#     min_uptime: every client container must have run this long by the end of the check. A client that
+#     fails its handshake exits within seconds (Connection.connect gives up after its 10 s connectTimeout),
+#     so 90 s also catches one that takes a minute to die. window: the least time between the two reads.
+grace=20
+min_uptime=90
+window=30
+clients=(task-scheduler agent-runtime agent-worker)
+sel() { echo "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=$1"; }
+# One TSV line per client container: pod, containerID, ready, running since (epoch, - if not running),
+# last termination (epoch, 0 if none), its reason.
+containers_of() { # <svc>
+  kubectl -n "$ns" get pods -l "$(sel "$1")" -o json | jq -r --arg c "$1" '
+    .items[] | .metadata.name as $pod | .status.containerStatuses[]? | select(.name == $c)
+    | [$pod, (.containerID // "-"), (.ready | tostring),
+       (if .state.running.startedAt then (.state.running.startedAt | fromdateiso8601) else "-" end),
+       (if .lastState.terminated.finishedAt then (.lastState.terminated.finishedAt | fromdateiso8601) else 0 end),
+       (.lastState.terminated.reason // "-")] | @tsv'
 }
-for svc in task-scheduler agent-runtime agent-worker; do
-  kubectl -n "$ns" wait --for=condition=Ready pod -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=${svc}" --timeout=120s
-  before=$(restarts_of "$svc")
-  sleep 30
-  after=$(restarts_of "$svc")
-  if [ "$before" = -1 ] || [ "$after" != "$before" ]; then
-    echo "::error::${svc}: restartCount ${before} -> ${after} in 30s (-1 = no pod found); see its logs for the Temporal connection error"
-    kubectl -n "$ns" logs -l "app.kubernetes.io/instance=magnet,app.kubernetes.io/name=${svc}" --tail=50 --previous || true
-    exit 1
+fail_client() { # <svc> <message>
+  echo "::error::$1: $2; see its logs for the Temporal connection error"
+  kubectl -n "$ns" logs -l "$(sel "$1")" --tail=50 --previous || true
+  kubectl -n "$ns" logs -l "$(sel "$1")" --tail=50 || true
+  exit 1
+}
+# Fails unless every container of <svc> is running and Ready and none ended after the namespace existed.
+check_client() { # <svc> <containers_of output>
+  local pod ready started finished reason
+  [ -n "$2" ] || fail_client "$1" "no pod found"
+  while IFS=$'\t' read -r pod _ ready started finished reason; do
+    if [ "$finished" -gt $((ns_done + grace)) ]; then
+      fail_client "$1" "${pod} ended (${reason}) at $(date -u -d "@$finished" +%FT%TZ), more than ${grace}s after ${job} completed"
+    fi
+    if [ "$ready" != true ] || [ "$started" = - ]; then
+      fail_client "$1" "${pod} is not running and Ready"
+    fi
+  done <<<"$2"
+}
+
+# First read: Ready (the wait covers a 300 s CrashLoopBackOff left from a crash before the namespace
+# existed), nothing ended after the namespace existed; remember the containers and when they started.
+declare -A first
+latest_start=0
+for svc in "${clients[@]}"; do
+  kubectl -n "$ns" wait --for=condition=Ready pod -l "$(sel "$svc")" --timeout=360s ||
+    fail_client "$svc" "not Ready in 360s"
+  lines=$(containers_of "$svc")
+  check_client "$svc" "$lines"
+  first[$svc]=$(cut -f1,2 <<<"$lines" | sort)
+  while IFS=$'\t' read -r _ _ _ started _ _; do
+    if [ "$started" -gt "$latest_start" ]; then latest_start=$started; fi
+  done <<<"$lines"
+done
+now=$(date +%s)
+until_ts=$((now + window))
+if [ $((latest_start + min_uptime)) -gt "$until_ts" ]; then until_ts=$((latest_start + min_uptime)); fi
+echo "     watching the clients for $((until_ts - now))s (each container must run ${min_uptime}s)"
+sleep $((until_ts - now))
+
+# Second read: the same containers (a restart, a back-off or a replaced pod changes the containerID), still
+# Ready, and none ended after the namespace existed.
+for svc in "${clients[@]}"; do
+  lines=$(containers_of "$svc")
+  check_client "$svc" "$lines"
+  if [ "$(cut -f1,2 <<<"$lines" | sort)" != "${first[$svc]}" ]; then
+    fail_client "$svc" "its container changed while watched: $(tr '\n\t' '; ' <<<"${first[$svc]}") -> $(cut -f1,2 <<<"$lines" | tr '\n\t' '; ')"
   fi
-  echo "ok   ${svc}: Ready, no restart in 30s"
+  echo "ok   ${svc}: same container Ready for at least ${min_uptime}s, none ended after ${job} completed"
 done

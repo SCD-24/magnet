@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
 /**
- * The in-cluster Temporal gets namespace `default` (every service's TEMPORAL_NAMESPACE) from the
- * subchart's namespace job; workers refuse to start without it. It is a plain Job, not a post-install
- * hook: `helm install --wait` runs post-install hooks only after every Deployment is Ready.
+ * The in-cluster Temporal gets namespace `default` (every service's TEMPORAL_NAMESPACE, 24h retention
+ * like compose) from the subchart's namespace job; workers refuse to start without it. It is a plain
+ * Job, not a post-install hook: `helm install --wait` runs post-install hooks only after every
+ * Deployment is Ready.
  */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
@@ -71,7 +72,10 @@ describe.skipIf(!helmAvailable)(
       expect(jobs[0]?.metadata?.annotations?.['helm.sh/hook']).toBeUndefined();
       const init = jobs[0]?.spec?.template?.spec?.initContainers ?? [];
       expect(init.map((c) => c.name)).toEqual(['create-default-namespace']);
-      expect(init[0]?.args?.join(' ')).toContain('temporal operator namespace create -n default');
+      // 24h retention, like compose's temporal-init (TEMPORAL_NAMESPACE_RETENTION), not the subchart's 3d.
+      expect(init[0]?.args?.join(' ')).toMatch(
+        /temporal operator namespace create -n default --retention 24h$/,
+      );
       const env = Object.fromEntries((init[0]?.env ?? []).map((e) => [e.name, e.value ?? '']));
       expect(env['TEMPORAL_ADDRESS']).toMatch(address);
       expect(env['TEMPORAL_TLS']).toBe(tls);
