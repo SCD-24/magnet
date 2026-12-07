@@ -773,6 +773,21 @@ describe('docker-compose.yml', () => {
     expect(ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:8210:8210']);
   });
 
+  it('starts every Temporal client only after temporal-init has created the namespace', () => {
+    const clients = Object.entries(generated).filter(([, svc]) =>
+      envEntries(svc).some(([key]) => key === 'TEMPORAL_ADDRESS'),
+    );
+    expect(clients.map(([name]) => name)).toContain('agent-worker');
+    for (const [name, svc] of clients) {
+      expect(svc.depends_on?.['temporal-init'], name).toEqual({
+        condition: 'service_completed_successfully',
+      });
+    }
+    expect(services['temporal-init']?.depends_on?.temporal).toEqual({
+      condition: 'service_healthy',
+    });
+  });
+
   it('model-gateway, oauth-broker and egress-proxy reach Vault over TLS and trust only the dev CA (#819)', () => {
     for (const name of ['model-gateway', 'oauth-broker', 'egress-proxy']) {
       const env = Object.fromEntries(envEntries(generated[name] as Service));

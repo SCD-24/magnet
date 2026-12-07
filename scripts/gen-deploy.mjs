@@ -51,6 +51,9 @@ const INFRA = ['postgres', 'temporal', 'keycloak', 'vault', 'minio'];
 const VAULT_INIT = 'vault-init';
 // One-shot in docker-compose.yml that creates the private magnet-shared bucket on the MinIO service.
 const MINIO_INIT = 'minio-init';
+// One-shot in docker-compose.yml that creates the `default` Temporal namespace; a Temporal worker
+// started before it exits on "Namespace default is not found".
+const TEMPORAL_INIT = 'temporal-init';
 // One-shot generated below: creates the dev CA, per-service certs and policy-guard signing key in
 // TLS_DIR when missing. Services mounting that material wait for it.
 const TLS_INIT = 'tls-init';
@@ -373,6 +376,8 @@ function oneShotFor(dep) {
   if (dep === 'vault') return VAULT_INIT;
   // Wait for the bucket bootstrap one-shot (it itself waits for the minio container).
   if (dep === 'minio') return MINIO_INIT;
+  // Wait for the namespace one-shot (it itself waits for the temporal container to be healthy).
+  if (dep === 'temporal') return TEMPORAL_INIT;
   return COMPOSE_ONE_SHOTS.includes(dep) ? dep : undefined;
 }
 
