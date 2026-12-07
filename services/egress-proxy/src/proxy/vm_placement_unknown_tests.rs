@@ -25,14 +25,27 @@ const UP: &str = "up.test";
 const HEAD_WAIT: Duration = Duration::from_secs(10);
 
 fn agent_head() -> String {
-    format!("MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT {AGENT}\r\n")
+    agent_head_as(AGENT)
+}
+
+fn agent_head_as(agent: &str) -> String {
+    format!("MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT {agent}\r\n")
 }
 
 fn connect_req() -> String {
+    connect_req_as(AGENT)
+}
+
+fn connect_req_as(agent: &str) -> String {
     format!(
         "{}CONNECT {UP}:443 HTTP/1.1\r\nHost: {UP}:443\r\n\r\n",
-        agent_head()
+        agent_head_as(agent)
     )
+}
+
+/// The `i`th of a set of distinct agent ids.
+fn nth_agent(i: usize) -> String {
+    format!("01ARZ3NDEKTSV4RRFFQ69G5F{i:02}")
 }
 
 fn get_req() -> String {
@@ -134,9 +147,27 @@ async fn a_placed_agent_passes_both_modes_with_these_gates() {
     }
 }
 
-/// #903 from inside the guest, without root: every connection of one agent names that agent, so
-/// opening more connections at once than the VM's share of placement checks leaves the extra ones
-/// without an answer. They must be refused, not served without the development rules.
+/// A package manager opening many sockets at once for one agent: they share one placement check,
+/// so none is refused for want of a slot of the VM's share.
+#[tokio::test]
+async fn a_burst_of_one_agents_connections_shares_one_check_and_is_served() {
+    let fake = FakePlacement::new(Ok(true));
+    *fake.delay.lock().unwrap() = Duration::from_millis(300);
+    let h = echo_harness(wired(GateMode::Shadow, &fake)).await;
+    let vm = h.vm;
+    let burst: Vec<_> = (0..2 * MAX_CHECKS_PER_VM)
+        .map(|_| tokio::spawn(async move { answer(vm, &connect_req()).await }))
+        .collect();
+    for h in burst {
+        let text = h.await.unwrap();
+        assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+    }
+    assert_eq!(fake.calls(), 1, "one Guard question for the burst");
+}
+
+/// #903: a guest naming more distinct agents at once than the VM's share of placement checks
+/// leaves the extra ones without an answer. They must be refused, not served without the
+/// development rules. (Connections naming the same agent share a check and take one slot.)
 #[tokio::test]
 async fn connections_past_the_vms_share_of_checks_are_refused_not_ungoverned() {
     let fake = FakePlacement::new(Ok(true));
@@ -144,7 +175,7 @@ async fn connections_past_the_vms_share_of_checks_are_refused_not_ungoverned() {
     let h = echo_harness(wired(GateMode::Shadow, &fake)).await;
     let vm = h.vm;
     let held: Vec<_> = (0..MAX_CHECKS_PER_VM)
-        .map(|_| tokio::spawn(async move { answer(vm, &connect_req()).await }))
+        .map(|i| tokio::spawn(async move { answer(vm, &connect_req_as(&nth_agent(i))).await }))
         .collect();
     let deadline = tokio::time::Instant::now() + HEAD_WAIT;
     while fake.calls() < MAX_CHECKS_PER_VM {
@@ -154,7 +185,8 @@ async fn connections_past_the_vms_share_of_checks_are_refused_not_ungoverned() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_refused(&answer(vm, &connect_req()).await, "dev_gate_unavailable");
+    let extra = connect_req_as(&nth_agent(MAX_CHECKS_PER_VM));
+    assert_refused(&answer(vm, &extra).await, "dev_gate_unavailable");
     assert_eq!(
         fake.calls(),
         MAX_CHECKS_PER_VM,

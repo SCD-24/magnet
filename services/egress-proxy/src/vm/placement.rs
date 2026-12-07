@@ -15,6 +15,12 @@
 //! `dev_gate_unavailable`). Only definite answers are kept, for [`CACHE_TTL`]; an error is never
 //! cached.
 //!
+//! One check per user, agent and VM at a time: connections that miss the cache while a check for
+//! their key is in flight wait for that check's answer (or its failure) instead of asking again, so
+//! a burst of sockets of one agent takes one of the VM's slots, not one each. The check runs as its
+//! own task, so it finishes, is cached and leaves the in-flight map even when the connection that
+//! started it goes away.
+//!
 //! This binds an agent to a VM. It does not tell two agents of the same shared VM apart: root there
 //! can act as a sibling (#804, item D). So the Guard also says whether secrets attached only to an
 //! agent may be injected (`attached_secrets`): not on the shared VM while any agent placed there has
@@ -29,7 +35,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use guard_proto::guard::v1::CheckAgentPlacementRequest;
-use tokio::sync::Semaphore;
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{timeout, Instant};
 use tonic::Status;
 
@@ -102,34 +108,67 @@ fn ttl(answer: Placement) -> Duration {
 /// User, agent and VM.
 type Key = (String, String, String);
 
+/// What a check gives: the Guard's answer, or why it could not answer.
+type Outcome = Result<Placement, &'static str>;
+
+/// A check in flight: holds `None` until the check ends. Closed without a value when the check's
+/// task ended without one (it panicked, or the runtime shut down).
+type Flight = watch::Receiver<Option<Outcome>>;
+
 /// Confirms, per connection, that the agent a VM names is placed on it.
 pub struct PlacementGate {
+    inner: Arc<Inner>,
+}
+
+/// The gate's state, shared with the checks it runs as tasks.
+struct Inner {
     backend: Arc<dyn PlacementBackend>,
     cache: Mutex<HashMap<Key, (Placement, Instant)>>,
-    permits: Semaphore,
-    /// Checks in flight per VM id; an entry exists only while its count is above zero.
+    permits: Arc<Semaphore>,
+    /// Checks in flight per VM id; an entry exists only while its count is above zero. Counts
+    /// distinct keys: connections waiting on a check already in flight take no slot.
     per_vm: Mutex<HashMap<String, usize>>,
+    /// The check in flight per key; an entry exists only while its check runs.
+    in_flight: Mutex<HashMap<Key, Flight>>,
 }
 
 /// One slot of a VM's share, given back on drop.
-struct VmSlot<'a> {
-    gate: &'a PlacementGate,
-    vm: &'a str,
+struct VmSlot {
+    inner: Arc<Inner>,
+    vm: String,
 }
 
-impl Drop for VmSlot<'_> {
+impl Drop for VmSlot {
     fn drop(&mut self) {
         let mut per_vm = self
-            .gate
+            .inner
             .per_vm
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(n) = per_vm.get_mut(self.vm) {
+        if let Some(n) = per_vm.get_mut(&self.vm) {
             *n -= 1;
             if *n == 0 {
-                per_vm.remove(self.vm);
+                per_vm.remove(&self.vm);
             }
         }
+    }
+}
+
+/// A check's entry in the in-flight map, removed on drop: when the check ends, panics or its task
+/// is dropped. Only this check inserted the entry, and none other is inserted for its key while it
+/// is there, so the entry removed is this check's.
+struct InFlight {
+    inner: Arc<Inner>,
+    key: Key,
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.inner
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.key);
     }
 }
 
@@ -144,22 +183,24 @@ impl PlacementGate {
     #[must_use]
     pub fn new(backend: Arc<dyn PlacementBackend>) -> Self {
         Self {
-            backend,
-            cache: Mutex::new(HashMap::new()),
-            permits: Semaphore::new(MAX_CONCURRENT_CHECKS),
-            per_vm: Mutex::new(HashMap::new()),
+            inner: Arc::new(Inner {
+                backend,
+                cache: Mutex::new(HashMap::new()),
+                permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CHECKS)),
+                per_vm: Mutex::new(HashMap::new()),
+                in_flight: Mutex::new(HashMap::new()),
+            }),
         }
     }
 
-    /// A slot of `vm`'s share of the checks, or `None` when the VM already has its share running.
-    fn take_vm_slot<'a>(&'a self, vm: &'a str) -> Option<VmSlot<'a>> {
-        let mut per_vm = self.per_vm.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = per_vm.entry(vm.to_owned()).or_insert(0);
-        if *n >= MAX_CHECKS_PER_VM {
-            return None;
-        }
-        *n += 1;
-        Some(VmSlot { gate: self, vm })
+    /// How many checks are in flight, for tests.
+    #[cfg(test)]
+    pub(crate) fn in_flight(&self) -> usize {
+        self.inner
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
     }
 
     /// Whether the Guard confirms `agent` of `user` is placed on `vm`; see [`Self::placement`].
@@ -178,27 +219,93 @@ impl PlacementGate {
     /// # Errors
     /// Why the Guard could not answer, as the gate logs it: a Guard error's code, a timeout, a full
     /// shared pool or the VM's share in use (each also logged). A definite answer is reused for
-    /// [`CACHE_TTL`]; an error is never kept.
-    pub async fn check(
-        &self,
-        user: &str,
-        agent: &str,
-        vm: &str,
-    ) -> Result<Placement, &'static str> {
+    /// [`CACHE_TTL`]; an error is never kept. While a check for the same user, agent and VM is in
+    /// flight this waits for it and gives its result, error included, without asking again.
+    pub async fn check(&self, user: &str, agent: &str, vm: &str) -> Outcome {
         let key = (user.to_owned(), agent.to_owned(), vm.to_owned());
+        let mut flight = match self.inner.join_or_start(key) {
+            Ok(answer) => return Ok(answer),
+            Err(Ok(flight)) => flight,
+            Err(Err(reason)) => return Err(reason),
+        };
+        // The check's task ends within `CHECK_TIMEOUT` of its start, so this wait is bounded too.
+        let outcome = match flight.wait_for(Option::is_some).await {
+            Ok(outcome) => *outcome,
+            Err(_) => None,
+        };
+        outcome.unwrap_or(Err(REASON_ABORTED))
+    }
+}
+
+impl Inner {
+    /// The cached answer (`Ok`); else the check in flight for `key`, joined or newly started
+    /// (`Err(Ok)`); else why none could start (`Err(Err)`): the VM's share or the pool is in use.
+    /// Holds the in-flight lock throughout, so two callers never both start a check for one key,
+    /// and a check that ends is seen either in the cache or as no entry, never as neither then both.
+    fn join_or_start(
+        self: &Arc<Self>,
+        key: Key,
+    ) -> Result<Placement, Result<Flight, &'static str>> {
+        let mut in_flight = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(answer) = self.cached(&key) {
             return Ok(answer);
         }
-        let Some(_slot) = self.take_vm_slot(vm) else {
-            return Err(warn_failed(&key, REASON_VM_CAP));
+        if let Some(flight) = in_flight.get(&key) {
+            return Err(Ok(flight.clone()));
+        }
+        let Some(slot) = self.take_vm_slot(&key.2) else {
+            return Err(Err(warn_failed(&key, REASON_VM_CAP)));
         };
-        let Ok(_permit) = self.permits.try_acquire() else {
-            return Err(warn_failed(&key, REASON_CAP));
+        let Ok(permit) = self.permits.clone().try_acquire_owned() else {
+            return Err(Err(warn_failed(&key, REASON_CAP)));
         };
-        let ask = self.backend.placement(user, agent, vm);
+        let (tx, rx) = watch::channel(None);
+        in_flight.insert(key.clone(), rx.clone());
+        let entry = InFlight {
+            inner: self.clone(),
+            key,
+        };
+        tokio::spawn(self.clone().run(entry, slot, permit, tx));
+        Err(Ok(rx))
+    }
+
+    /// One check, run as its own task so it ends even when every connection waiting on it went
+    /// away. Leaves the in-flight map (the answer already cached) before giving its outcome.
+    async fn run(
+        self: Arc<Self>,
+        entry: InFlight,
+        slot: VmSlot,
+        permit: OwnedSemaphorePermit,
+        tx: watch::Sender<Option<Outcome>>,
+    ) {
+        let outcome = self.ask(&entry.key).await;
+        drop((entry, slot, permit));
+        tx.send_replace(Some(outcome));
+    }
+
+    /// A slot of `vm`'s share of the checks, or `None` when the VM already has its share running.
+    fn take_vm_slot(self: &Arc<Self>, vm: &str) -> Option<VmSlot> {
+        let mut per_vm = self.per_vm.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = per_vm.entry(vm.to_owned()).or_insert(0);
+        if *n >= MAX_CHECKS_PER_VM {
+            return None;
+        }
+        *n += 1;
+        Some(VmSlot {
+            inner: self.clone(),
+            vm: vm.to_owned(),
+        })
+    }
+
+    /// Puts the question to the Guard and keeps a definite answer.
+    async fn ask(&self, key: &Key) -> Outcome {
+        let ask = self.backend.placement(&key.0, &key.1, &key.2);
         match timeout(CHECK_TIMEOUT, ask).await {
-            Err(_) => Err(warn_failed(&key, REASON_TIMEOUT)),
-            Ok(Err(status)) => Err(warn_failed(&key, code_reason(status.code()))),
+            Err(_) => Err(warn_failed(key, REASON_TIMEOUT)),
+            Ok(Err(status)) => Err(warn_failed(key, code_reason(status.code()))),
             Ok(Ok(answer)) => {
                 // Not placed never carries secrets, whatever the field says.
                 let answer = Placement {
@@ -212,7 +319,7 @@ impl PlacementGate {
                         "egress.agent_unplaced"
                     );
                 }
-                self.store(key, answer);
+                self.store(key.clone(), answer);
                 Ok(answer)
             }
         }
@@ -237,6 +344,8 @@ impl PlacementGate {
 }
 
 const REASON_VM_CAP: &str = "vm_check_cap";
+/// The check a connection waited on ended without a result (its task panicked or was dropped).
+const REASON_ABORTED: &str = "check_aborted";
 
 /// Logs a check that got no answer and returns its `reason`.
 fn warn_failed(key: &Key, reason: &'static str) -> &'static str {
