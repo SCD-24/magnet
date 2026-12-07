@@ -228,3 +228,192 @@ async fn a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_serv
     assert!(calls.iter().all(|c| c.starts_with("list")), "{calls:?}");
     assert_eq!(fake.paths(), ["a.txt", "d/b.txt"]);
 }
+
+/// A Computer Runtime whose `list` always fails (the pull cannot reach it); the rest is `Fake`.
+struct ListDown(Arc<Fake>);
+
+#[async_trait]
+impl SharedApi for ListDown {
+    async fn put(&self, req: PutSharedFileRequest) -> Result<PutSharedFileResponse, SyncError> {
+        self.0.put(req).await
+    }
+    async fn commit(&self, req: CommitSharedFileRequest) -> Result<SharedFile, SyncError> {
+        self.0.commit(req).await
+    }
+    async fn move_file(&self, req: MoveSharedFileRequest) -> Result<SharedFile, SyncError> {
+        self.0.move_file(req).await
+    }
+    async fn delete(&self, req: DeleteSharedFileRequest) -> Result<(), SyncError> {
+        self.0.delete(req).await
+    }
+    async fn list(
+        &self,
+        _: ListSharedChangesRequest,
+    ) -> Result<ListSharedChangesResponse, SyncError> {
+        Err(SyncError::Rpc {
+            code: Code::Unavailable,
+            message: "runtime down".into(),
+        })
+    }
+}
+
+fn health_syncer(dir: &Path, api: Arc<dyn SharedApi>, health: &SyncHealth) -> Syncer {
+    let fake = Arc::new(Fake::default());
+    let agents = Arc::new(Agents {
+        any: Some(AGENT_A.into()),
+    });
+    Syncer::new(config(dir), api, fake, agents).with_health(health.clone())
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_reports_a_sync_whose_event_source_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+    let health = SyncHealth::default();
+    let api: Arc<dyn SharedApi> = Arc::new(Fake::default());
+    let s = health_syncer(dir.path(), api, &health);
+    let (_, rx) = mpsc::channel::<FsEvent>(1);
+    s.run(rx, std::future::pending()).await;
+    let problem = health.problem().expect("the sync loop exited");
+    assert!(problem.contains("sync stopped"), "{problem}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_stays_ok_across_a_clean_shutdown() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+    let health = SyncHealth::default();
+    let api: Arc<dyn SharedApi> = Arc::new(Fake::default());
+    let s = health_syncer(dir.path(), api, &health);
+    let (_tx, rx) = mpsc::channel::<FsEvent>(1);
+    s.run(rx, std::future::ready(())).await;
+    assert_eq!(health.problem(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_reports_a_sync_whose_pulls_keep_failing_and_not_one_that_pulls() {
+    for (pulls_work, stale) in [(true, false), (false, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+        let health = SyncHealth::default();
+        let fake = Arc::new(Fake::default());
+        let api: Arc<dyn SharedApi> = if pulls_work {
+            fake
+        } else {
+            Arc::new(ListDown(fake))
+        };
+        let s = health_syncer(dir.path(), api, &health);
+        let (_tx, rx) = mpsc::channel::<FsEvent>(1);
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(s.run(rx, async move {
+            let _ = stopped.await;
+        }));
+        tokio::time::sleep(health::PULL_STALE_AFTER + Duration::from_secs(40)).await;
+        let problem = health.problem();
+        assert_eq!(
+            problem.is_some(),
+            stale,
+            "pulls_work={pulls_work}: {problem:?}"
+        );
+        stop.send(()).unwrap();
+        task.await.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_reports_a_pull_whose_list_works_while_every_download_keeps_failing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+    let health = SyncHealth::default();
+    let fake = Arc::new(Fake::default());
+    fake.server_write("a.txt", "one", AGENT_B);
+    fake.st.lock().unwrap().store_down = Some(SyncError::Store { status: 503 });
+    let agents = Arc::new(Agents {
+        any: Some(AGENT_A.into()),
+    });
+    let s = Syncer::new(config(dir.path()), fake.clone(), fake, agents).with_health(health.clone());
+    let (_tx, rx) = mpsc::channel::<FsEvent>(1);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::spawn(s.run(rx, async move {
+        let _ = stopped.await;
+    }));
+    // Every retry lists fine and fails on the same change: the sync gets nowhere.
+    tokio::time::sleep(health::PULL_STALE_AFTER + Duration::from_secs(40)).await;
+    let problem = health.problem();
+    assert!(problem.is_some(), "a sync that writes nothing reads ok");
+    assert!(
+        !dir.path().join("shared/a.txt").exists(),
+        "the download should have failed"
+    );
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
+/// A Computer Runtime and object store that take `PAUSE` for every list and every download (a
+/// fresh disk restoring over a slow link); the rest is `Fake`.
+struct Slow(Arc<Fake>);
+
+const PAUSE: Duration = Duration::from_secs(100);
+
+#[async_trait]
+impl SharedApi for Slow {
+    async fn put(&self, req: PutSharedFileRequest) -> Result<PutSharedFileResponse, SyncError> {
+        self.0.put(req).await
+    }
+    async fn commit(&self, req: CommitSharedFileRequest) -> Result<SharedFile, SyncError> {
+        self.0.commit(req).await
+    }
+    async fn move_file(&self, req: MoveSharedFileRequest) -> Result<SharedFile, SyncError> {
+        self.0.move_file(req).await
+    }
+    async fn delete(&self, req: DeleteSharedFileRequest) -> Result<(), SyncError> {
+        self.0.delete(req).await
+    }
+    async fn list(
+        &self,
+        req: ListSharedChangesRequest,
+    ) -> Result<ListSharedChangesResponse, SyncError> {
+        tokio::time::sleep(PAUSE).await;
+        self.0.list(req).await
+    }
+}
+
+#[async_trait]
+impl ObjectStore for Slow {
+    async fn upload(&self, url: &str, body: Vec<u8>, sha: &str, ty: &str) -> Result<(), SyncError> {
+        self.0.upload(url, body, sha, ty).await
+    }
+    async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError> {
+        tokio::time::sleep(PAUSE).await;
+        self.0.download(url).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_stays_ok_through_a_pull_slower_than_the_stale_threshold_that_keeps_progressing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+    let fake = Arc::new(Fake::default());
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        fake.server_write(name, name, AGENT_B);
+    }
+    let slow = Arc::new(Slow(fake.clone()));
+    let agents = Arc::new(Agents {
+        any: Some(AGENT_A.into()),
+    });
+    let health = SyncHealth::default();
+    let mut s =
+        Syncer::new(config(dir.path()), slow.clone(), slow, agents).with_health(health.clone());
+    health.running(Instant::now());
+    let started = Instant::now();
+    let pull = tokio::spawn(async move { s.pull().await });
+    // Two lists and four downloads: well over the stale threshold in all, never silent for it.
+    while !pull.is_finished() {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let problem = health.problem();
+        assert_eq!(problem, None, "after {:?}", started.elapsed());
+    }
+    assert!(started.elapsed() > health::PULL_STALE_AFTER);
+    assert_eq!(pull.await.unwrap().unwrap(), 4);
+    assert_eq!(fake.paths().len(), 4);
+}

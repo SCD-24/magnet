@@ -32,7 +32,7 @@ use async_trait::async_trait;
 use tokio::io::unix::AsyncFd;
 use tokio::time::Instant;
 
-use super::{safe_fs, EventSource, FsChange, FsEvent};
+use super::{safe_fs, EventSource, FsChange, FsEvent, SyncHealth};
 
 mod fanotify;
 mod inotify;
@@ -108,11 +108,11 @@ fn read_fd(fd: RawFd, buf: &mut [u8]) -> io::Result<usize> {
 }
 
 /// Opens the best available source for `root`, reopened whenever it ends (see [`Reopening`]).
-pub fn open(root: &Path) -> io::Result<Box<dyn EventSource>> {
+/// While it is down, `health` says so.
+pub fn open(root: &Path, health: SyncHealth) -> io::Result<Box<dyn EventSource>> {
     let root = root.to_path_buf();
-    Ok(Box::new(Reopening::new(Box::new(move || {
-        open_once(&root)
-    }))?))
+    let source = Reopening::new(Box::new(move || open_once(&root)))?;
+    Ok(Box::new(source.with_health(health)))
 }
 
 /// Opens the best available source for `root`: fanotify, else inotify (with a warning).
@@ -141,6 +141,7 @@ pub struct Reopening {
     inner: Option<Box<dyn EventSource>>,
     backoff: Duration,
     retry_at: Option<Instant>,
+    health: SyncHealth,
 }
 
 impl Reopening {
@@ -155,7 +156,15 @@ impl Reopening {
             inner: Some(inner),
             backoff: REOPEN_FIRST,
             retry_at: None,
+            health: SyncHealth::default(),
         })
+    }
+
+    /// This source telling `health` while it is down (ended and not yet reopened).
+    #[must_use]
+    pub fn with_health(mut self, health: SyncHealth) -> Self {
+        self.health = health;
+        self
     }
 
     fn back_off(&mut self) {
@@ -174,6 +183,7 @@ impl EventSource for Reopening {
                 }
                 tracing::error!(retry_in = ?self.backoff, "/shared watcher ended: reopening it");
                 self.inner = None;
+                self.health.watcher_down(Instant::now());
                 self.retry_at = Some(Instant::now() + self.backoff);
             }
             let at = *self
@@ -183,6 +193,7 @@ impl EventSource for Reopening {
             match (self.open)() {
                 Ok(inner) => {
                     self.inner = Some(inner);
+                    self.health.watcher_up();
                     self.back_off();
                     self.retry_at = None;
                     let change = FsChange::Rescan;
@@ -204,6 +215,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
+    use super::super::health::WATCHER_DOWN_AFTER;
     use super::*;
 
     fn written(path: &str) -> FsEvent {
@@ -277,6 +289,35 @@ mod tests {
         }
         assert_eq!(got.unwrap().change, FsChange::Rescan);
         assert_eq!(start.elapsed(), REOPEN_FIRST);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_watcher_that_stays_down_is_reported_and_one_that_reopens_is_not() {
+        let health = SyncHealth::default();
+        health.running(Instant::now());
+        let opened = vec![Ok(ending(&[])), Err(io::Error::other("busy"))];
+        let mut source = Reopening::new(opener(opened))
+            .unwrap()
+            .with_health(health.clone());
+        // Every reopen fails from here on, so `next` never returns: look in while it waits.
+        let waited =
+            tokio::time::timeout(WATCHER_DOWN_AFTER + Duration::from_secs(1), source.next());
+        assert!(waited.await.is_err());
+        let problem = health.problem().expect("the watcher stayed down");
+        assert!(problem.contains("watcher down"), "{problem}");
+
+        let (_tx, rx) = mpsc::channel(8);
+        let second: Box<dyn EventSource> = Box::new(rx);
+        let health = SyncHealth::default();
+        health.running(Instant::now());
+        let mut source = Reopening::new(opener(vec![Ok(ending(&[])), Ok(second)]))
+            .unwrap()
+            .with_health(health.clone());
+        assert_eq!(source.next().await.unwrap().change, FsChange::Rescan);
+        health.pull_ok(Instant::now());
+        tokio::time::sleep(WATCHER_DOWN_AFTER * 2).await;
+        health.pull_ok(Instant::now());
+        assert_eq!(health.problem(), None);
     }
 
     #[test]

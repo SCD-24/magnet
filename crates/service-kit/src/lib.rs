@@ -21,9 +21,10 @@ pub mod vault_renew;
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
 use tracing_subscriber::EnvFilter;
 
@@ -31,6 +32,8 @@ use tracing_subscriber::EnvFilter;
 pub const HEALTH_PATH: &str = "/healthz";
 /// Status string reported when healthy.
 pub const STATUS_OK: &str = "ok";
+/// Status string reported by [`health_router_checked`] while its check names a problem.
+pub const STATUS_DEGRADED: &str = "degraded";
 
 /// Initialises JSON tracing with the given default level (overridden by `RUST_LOG`).
 pub fn init_tracing(service: &str, default_level: &str) {
@@ -74,6 +77,41 @@ pub fn health_router(service: &'static str) -> Router {
     Router::new()
         .route(HEALTH_PATH, get(healthz))
         .with_state(service)
+}
+
+/// What [`health_router_checked`] asks on every request.
+struct Checked<F> {
+    service: &'static str,
+    check: F,
+}
+
+async fn healthz_checked<F>(State(state): State<Arc<Checked<F>>>) -> (StatusCode, Json<Value>)
+where
+    F: Fn() -> Option<String> + Send + Sync + 'static,
+{
+    let service = state.service;
+    match (state.check)() {
+        None => (
+            StatusCode::OK,
+            Json(json!({ "status": STATUS_OK, "service": service })),
+        ),
+        Some(reason) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": STATUS_DEGRADED, "service": service, "reason": reason })),
+        ),
+    }
+}
+
+/// Like [`health_router`], but `GET /healthz` first asks `check`: `None` answers as
+/// [`health_router`] does, `Some(reason)` answers 503 with status [`STATUS_DEGRADED`] and the
+/// reason, so a part of the service that stopped working is not reported healthy.
+pub fn health_router_checked<F>(service: &'static str, check: F) -> Router
+where
+    F: Fn() -> Option<String> + Send + Sync + 'static,
+{
+    Router::new()
+        .route(HEALTH_PATH, get(healthz_checked::<F>))
+        .with_state(Arc::new(Checked { service, check }))
 }
 
 /// Serves `router` on `addr` until `shutdown` resolves.
@@ -302,5 +340,32 @@ mod tests {
         let body = to_bytes(res.into_body(), 4096).await.unwrap();
         let v: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(v, json!({"status": "ok", "service": "demo"}));
+    }
+
+    async fn health_of(check: impl Fn() -> Option<String> + Send + Sync + 'static) -> (u16, Value) {
+        let res = health_router_checked("demo", check)
+            .oneshot(Request::get(HEALTH_PATH).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = res.status().as_u16();
+        let body = to_bytes(res.into_body(), 4096).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_checked_health_reports_ok_while_the_check_finds_nothing() {
+        let (status, v) = health_of(|| None).await;
+        assert_eq!(status, 200);
+        assert_eq!(v, json!({"status": "ok", "service": "demo"}));
+    }
+
+    #[tokio::test]
+    async fn a_checked_health_reports_the_problem_the_check_names() {
+        let (status, v) = health_of(|| Some("sync stopped".into())).await;
+        assert_eq!(status, 503);
+        assert_eq!(
+            v,
+            json!({"status": "degraded", "service": "demo", "reason": "sync stopped"})
+        );
     }
 }

@@ -60,6 +60,7 @@
 mod api;
 mod attribution;
 mod events;
+pub mod health;
 mod local_only;
 mod objects;
 mod pull;
@@ -87,6 +88,7 @@ pub use api::{endpoint, GrpcShared, SharedApi, SyncError};
 pub use events::{
     is_ignored, is_ignored_name, normalize, Debouncer, Due, EventSource, FsChange, FsEvent,
 };
+pub use health::SyncHealth;
 pub use local_only::{list_local_only, KeptLocal, LocalOnlyFile, LocalOnlyReason};
 pub use objects::{HttpObjectStore, ObjectStore};
 pub use pull::{conflict_name, handle_of};
@@ -204,6 +206,8 @@ pub struct Syncer {
     in_flight: Option<String>,
     /// Wake pulls asked for from outside (a clock step); see [`WakeHandle`].
     wakes: WakeHandle,
+    /// What `/healthz` says about this sync.
+    health: SyncHealth,
 }
 
 impl Syncer {
@@ -229,6 +233,7 @@ impl Syncer {
             kept_local: BTreeMap::new(),
             in_flight: None,
             wakes: wake_handle(),
+            health: SyncHealth::default(),
         }
     }
 
@@ -237,6 +242,13 @@ impl Syncer {
     #[must_use]
     pub fn with_wakes(mut self, wakes: WakeHandle) -> Self {
         self.wakes = wakes;
+        self
+    }
+
+    /// This syncer reporting its pulls and its end to `health`, the state `/healthz` reads.
+    #[must_use]
+    pub fn with_health(mut self, health: SyncHealth) -> Self {
+        self.health = health;
         self
     }
 
@@ -339,16 +351,24 @@ impl Syncer {
         }
     }
 
+    /// [`Self::pull_logged`], and a pull that went through tells `/healthz` the sync is alive.
+    async fn pull_reported(&mut self, why: &str) {
+        if self.pull_logged(why).await {
+            self.health.pull_ok(Instant::now());
+        }
+    }
+
     /// Runs until `shutdown` resolves or the source closes: rescans then pulls on start, pulls on
     /// wake (a wall-clock jump or a [`WakeHandle::wake`]) and every pull interval, and uploads
     /// debounced local changes in between.
     pub async fn run(mut self, mut source: impl EventSource, shutdown: impl Future<Output = ()>) {
         tokio::pin!(shutdown);
+        self.health.running(Instant::now());
         self.load().await;
         if let Err(e) = self.rescan().await {
             tracing::warn!(error = %e, "shared rescan on start failed");
         }
-        self.pull_logged("start").await;
+        self.pull_reported("start").await;
         let period = self.cfg.pull_interval;
         let mut pulls = tokio::time::interval_at(Instant::now() + period, period);
         pulls.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -360,23 +380,26 @@ impl Syncer {
             let due = self.next_due();
             tokio::select! {
                 () = &mut shutdown => break,
-                ev = source.next() => match ev {
-                    Some(ev) => self.ingest(ev, Instant::now()),
-                    None => break,
-                },
+                ev = source.next() => {
+                    let Some(ev) = ev else {
+                        self.health.failed("the /shared event source closed: sync stopped");
+                        break;
+                    };
+                    self.ingest(ev, Instant::now());
+                }
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                     self.flush_due(Instant::now()).await;
                 }
-                _ = pulls.tick() => self.pull_logged("interval").await,
+                _ = pulls.tick() => self.pull_reported("interval").await,
                 // The clock was just set: pull now, and do not count the step as a second wake.
                 () = wakes.woken() => {
-                    self.pull_logged("wake").await;
+                    self.pull_reported("wake").await;
                     last_wall = SystemTime::now();
                 }
                 _ = clock.tick() => {
                     let now = SystemTime::now();
                     if woke_up(last_wall, now, WAKE_GAP) {
-                        self.pull_logged("wake").await;
+                        self.pull_reported("wake").await;
                     }
                     last_wall = now;
                 }
@@ -384,6 +407,7 @@ impl Syncer {
         }
         // Do not lose what is still waiting out its debounce window.
         self.flush_due(Instant::now() + self.cfg.debounce).await;
+        self.health.finished();
     }
 }
 

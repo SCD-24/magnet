@@ -45,7 +45,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let health = tokio::spawn(service_kit::serve(
         transport.health_addr(port),
-        service_kit::health_router(SERVICE_NAME),
+        service_kit::health_router_checked(SERVICE_NAME, || {
+            vm_daemon::sync::health::sync_health().problem()
+        }),
         service_kit::shutdown_signal(),
     ));
     vm_daemon::trust::install(&SystemHost, Path::new("/")).await;

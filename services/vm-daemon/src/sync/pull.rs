@@ -4,6 +4,7 @@ mod tombstone;
 use std::io::ErrorKind;
 
 use guard_proto::computer::v1::{ListSharedChangesRequest, SharedFileChange};
+use tokio::time::Instant;
 
 use super::push::Pushed;
 use super::safe_fs::{Expect, FileRead};
@@ -73,13 +74,20 @@ impl Syncer {
                 .await?;
             let empty = res.changes.is_empty();
             for change in res.changes {
+                // A pull that restores a whole disk runs far longer than the stale threshold:
+                // only a change written to disk tells health the sync is getting somewhere. A
+                // list that succeeds while every apply keeps failing is not progress.
                 if self.apply_counted(change).await? {
                     applied += 1;
+                    self.health.progress(Instant::now());
                 }
             }
             let advanced = !res.next_cursor.is_empty() && res.next_cursor != self.cursor;
             if advanced {
                 self.cursor = res.next_cursor;
+                // The cursor moving past a page is progress too (a page of changes already
+                // known or skipped).
+                self.health.progress(Instant::now());
             }
             // Persist after every page so a crash resumes there, never before a failed file.
             if advanced || applied > 0 {
@@ -327,11 +335,16 @@ impl Syncer {
         }
     }
 
-    pub(super) async fn pull_logged(&mut self, why: &str) {
+    /// Pulls and logs the outcome; whether the pull went through.
+    pub(super) async fn pull_logged(&mut self, why: &str) -> bool {
         match self.pull().await {
             Ok(0) => tracing::debug!(why, "shared pull: nothing new"),
             Ok(n) => tracing::info!(why, files = n, "shared pull applied changes"),
-            Err(e) => tracing::warn!(why, error = %e, "shared pull failed"),
+            Err(e) => {
+                tracing::warn!(why, error = %e, "shared pull failed");
+                return false;
+            }
         }
+        true
     }
 }
