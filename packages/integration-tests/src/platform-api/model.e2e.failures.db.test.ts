@@ -132,8 +132,8 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       const key = await connect(user, 'anthropic');
       const secretPrompt = `prompt-secret-${ulid()}`;
       expect((await e2e.runStep(user, { userText: secretPrompt })).error).toBeUndefined();
-      e2e.provider.script('anthropic', { status: 500 }, { status: 500 }, { status: 500 });
-      await e2e.runStep(user, { userText: secretPrompt });
+      e2e.provider.script('anthropic', ...Array.from({ length: 5 }, () => ({ status: 500 })));
+      expect((await e2e.runStep(user, { userText: secretPrompt })).error).toBeDefined();
       const cold = await e2e.signIn();
       const coldKey = await connect(cold, 'anthropic');
       e2e.vault.mode = 'unavailable';

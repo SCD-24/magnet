@@ -78,8 +78,10 @@ not in `deploy/services.yaml`, so it has no effect under `dev:all`.
 - `dev:all` always uses `infra/tls/dev-all/`, independent of `MAGNET_TLS_DIR`. It never collides with
   Compose material owned by uid 65532.
 - It skips this when the files exist. Delete the directory to regenerate.
-- The directory is git-ignored via `infra/tls/` (the CA and signing keys are private). The script prints
+- The directory is git-ignored via `infra/tls/*` (the CA and signing keys are private). The script prints
   where the files went.
+- `infra/tls/` itself is tracked (`.gitkeep`) so it belongs to your user. Otherwise Docker creates it as
+  root for the Compose bind mount and `dev:all` cannot create `infra/tls/dev-all/`.
 - `ca.crt` and `ca.key` can mint agent SVIDs via `scripts/dev-agent-svid.mjs`.
 
 ### Smoke run

@@ -254,17 +254,22 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
   });
 
   describe('4. failover through the real adapters', () => {
+    /** The gateway's retry policy (call-provider.ts MAX_RETRIES = 4, #843): 5 attempts, doubling sleeps. */
+    const RETRY_SLEEPS = [500, 1000, 2000, 4000];
+    const ATTEMPTS = RETRY_SLEEPS.length + 1;
+    const outage = (status: number) => Array.from({ length: ATTEMPTS }, () => ({ status }));
+
     it('fails the class default over to the next connected provider after the backoff', async () => {
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
       const openaiKey = await connect(user, 'openai');
-      e2e.provider.script('anthropic', { status: 500 }, { status: 500 }, { status: 500 });
+      e2e.provider.script('anthropic', ...outage(500));
       e2e.provider.script('openai', { text: 'from the fallback' });
 
       const run = await e2e.runStep(user);
       expect(run.error).toBeUndefined();
-      expect(e2e.sleeps).toEqual([500, 1000]);
-      expect(e2e.provider.calls('anthropic', 'generate')).toHaveLength(3);
+      expect(e2e.sleeps).toEqual(RETRY_SLEEPS);
+      expect(e2e.provider.calls('anthropic', 'generate')).toHaveLength(ATTEMPTS);
       const [fallback] = e2e.provider.calls('openai', 'generate');
       expect(fallback?.apiKey).toBe(openaiKey);
       expect((await e2e.usage(user)).by_model.map((m) => m.model)).toEqual(['gpt-5']);
@@ -275,11 +280,11 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       await connect(user, 'anthropic');
       await connect(user, 'openai');
       await pin(user, 'anthropic', 'claude-opus-4-1');
-      e2e.provider.script('anthropic', { status: 503 }, { status: 503 }, { status: 503 });
+      e2e.provider.script('anthropic', ...outage(503));
       const run = await e2e.runStep(user);
       expect(run.error).toBeDefined();
       expect(e2e.provider.calls('openai', 'generate')).toHaveLength(0);
-      expect(e2e.sleeps).toEqual([500, 1000]);
+      expect(e2e.sleeps).toEqual(RETRY_SLEEPS);
       expect((await e2e.usage(user)).totals.calls).toBe(0);
     });
 

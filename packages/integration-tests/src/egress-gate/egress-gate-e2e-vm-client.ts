@@ -19,6 +19,8 @@ export interface VmTarget {
   peer: Leaf;
   userId: string;
   agentId: string;
+  /** The VM the relay names; the Guard must place the agent on it. */
+  vmId: string;
   host: string;
 }
 
@@ -127,7 +129,7 @@ function open(target: VmTarget): TLSSocket {
 function head(target: VmTarget): string {
   const authority = `${target.host}:${String(HTTPS_PORT)}`;
   return (
-    `MAGNET-VM 2 ${target.agentId} ${target.userId}\r\n` +
+    `MAGNET-VM 2 ${target.vmId} ${target.userId}\r\n` +
     `MAGNET-AGENT ${target.agentId}\r\n` +
     `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`
   );
