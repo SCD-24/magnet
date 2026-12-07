@@ -28,12 +28,19 @@ const HEX_RADIX = 16;
 export const SHARED_ROOT = '/v1/shared-files';
 /** Path of the move action. */
 export const SHARED_MOVE_PATH = '/v1/shared-files:move';
+/** Path of the batch delete action. */
+export const SHARED_BATCH_DELETE_PATH = '/v1/shared-files:batchDelete';
 /** Path of the chat-attachment upload action. */
 export const SHARED_UPLOAD_PATH = '/v1/shared-files:upload';
 /** Prefix of per-file routes; the (percent-encoded) file path follows. */
 export const SHARED_FILE_PREFIX = '/v1/shared-files/';
 
 const OPAQUE = 'application/octet-stream';
+const POST_ACTIONS: readonly string[] = [
+  SHARED_MOVE_PATH,
+  SHARED_UPLOAD_PATH,
+  SHARED_BATCH_DELETE_PATH,
+];
 
 /**
  * Whether `method path` belongs to the shared-files API. `path` must be the RAW request path:
@@ -43,7 +50,7 @@ const OPAQUE = 'application/octet-stream';
  */
 export function isSharedFilesRoute(method: string | undefined, path: string): boolean {
   if (path === SHARED_ROOT) return method === 'GET';
-  if (path === SHARED_MOVE_PATH || path === SHARED_UPLOAD_PATH) return method === 'POST';
+  if (POST_ACTIONS.includes(path)) return method === 'POST';
   if (!path.startsWith(SHARED_FILE_PREFIX) || path.length === SHARED_FILE_PREFIX.length) {
     return false;
   }

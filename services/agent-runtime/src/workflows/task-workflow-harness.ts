@@ -15,7 +15,9 @@ import type {
 import type { DeliveryActivities } from '../delivery-types.js';
 import type { QuestionActivities } from '../question-answer.js';
 import type { QuestionExpiryActivities } from '../question-expiry.js';
+import type { ScratchActivities } from '../task-scratch-activity.js';
 import { expiryActivities, newExpiryControl } from './question-expiry-harness.js';
+import { scratchHarnessActivities } from './task-scratch-harness.js';
 import type { ExpiryControl } from './question-expiry-harness.js';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
@@ -140,9 +142,11 @@ function recordingActivities(
   ThreadTurnActivities &
   TaskCancelActivities &
   QuestionActivities &
-  QuestionExpiryActivities {
+  QuestionExpiryActivities &
+  ScratchActivities {
   return {
     ...expiryActivities(expiry),
+    ...scratchHarnessActivities,
     // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     mustWaitForTurn: (i) => {
       turn.inputs.push(i);
@@ -288,14 +292,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     return holds.get(status) ?? Promise.resolve();
   };
   const workerActs = {
-    runAgentStep: (i: {
-      resume?: unknown;
-      model?: unknown;
-      unattended?: unknown;
-      tools?: unknown;
-      context?: unknown;
-      attachments?: unknown;
-    }) => {
+    runAgentStep: (i: StepControl['inputs'][number]) => {
       calls.push('runAgentStep');
       step.inputs.push(i);
       return failStep ? Promise.reject(new Error('boom')) : step.impl(i);

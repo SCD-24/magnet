@@ -3,13 +3,13 @@
 //! A path without a leading `/` is relative to the agent's folder `agents/<agent_id>/`. For
 //! `read`, `list`, `grep` and `glob` only, a single leading `/` makes the rest relative to the user's shared
 //! root instead (`/notes.txt` is the stored path `notes.txt`), with the same validation of the
-//! rest. `write`, `edit` and `delete` accept it too.
+//! rest. `write`, `edit` and `delete` accept it too, within the agents' write scope
+//! ([`check_write`](crate::shared::check_write), applied by the executor).
 
 use serde_json::{Map, Value};
 
 use super::search::{DEFAULT_RESULTS, MAX_GLOB_RESULTS, MAX_GREP_RESULTS};
 use super::{PinnedRef, MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
-use crate::shared::may_write;
 use crate::shared_path::{self, PathError};
 
 /// Expected-failure code of a `~` or `~/...` path that did not make a valid home call (for
@@ -316,14 +316,12 @@ pub(super) fn scope_read(agent_id: &str, path: &str) -> Result<(String, bool), &
     }
 }
 
-/// Like [`scope_read`] for writes, edits and deletes: a leading `/` addresses the shared root. Through
-/// the shared root the tool may reach top-level files and folders and the agent's own folder,
-/// but never another agent's folder, the `agents` name itself, or the reserved `uploads/`.
+/// Like [`scope_read`] for writes, edits and deletes: a leading `/` addresses the shared root,
+/// never the reserved `uploads/`. Where else a write may land is the write scope's to decide.
 pub(super) fn scope_write(agent_id: &str, path: &str) -> Result<(String, bool), &'static str> {
     let (full, shared) = scope_read(agent_id, path)?;
     if shared {
-        let in_uploads = full == "uploads" || full.starts_with(super::attachment::UPLOADS_PREFIX);
-        if in_uploads || !may_write(agent_id, &full) {
+        if full == "uploads" || full.starts_with(super::attachment::UPLOADS_PREFIX) {
             return Err(PATH_OUTSIDE);
         }
         // B9: the agent's own folder through the shared root is the relative path, with the

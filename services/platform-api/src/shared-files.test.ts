@@ -1,7 +1,8 @@
+import { SharedFileConflictError, SharedFileNotFoundError } from '@magnet/db';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SharedFilesService } from './shared-files.js';
 import {
   contentDisposition,
@@ -11,12 +12,13 @@ import {
   rawPath,
   toSharedFileJson,
 } from './shared-files-http.js';
-import { raw, serve } from './shared-files-test-kit.js';
+import { USER_A as CALLER, raw, serve } from './shared-files-test-kit.js';
 
 const storage = vi.hoisted(() => ({
   put: vi.fn(),
   usage: vi.fn(() => Promise.resolve(0)),
   get: vi.fn(() => Promise.resolve(null)),
+  remove: vi.fn(),
 }));
 
 vi.mock('@magnet/db', async (orig) => ({
@@ -24,6 +26,7 @@ vi.mock('@magnet/db', async (orig) => ({
   putSharedFileDetailed: storage.put,
   sharedFilesUsage: storage.usage,
   getSharedFile: storage.get,
+  deleteSharedFile: storage.remove,
 }));
 
 const USER_A = ulid();
@@ -36,6 +39,8 @@ describe('route matching', () => {
     expect(isSharedFilesRoute('POST', '/v1/shared-files')).toBe(false);
     expect(isSharedFilesRoute('POST', '/v1/shared-files:move')).toBe(true);
     expect(isSharedFilesRoute('GET', '/v1/shared-files:move')).toBe(false);
+    expect(isSharedFilesRoute('POST', '/v1/shared-files:batchDelete')).toBe(true);
+    expect(isSharedFilesRoute('DELETE', '/v1/shared-files:batchDelete')).toBe(false);
     for (const m of ['GET', 'PUT', 'DELETE']) {
       expect(isSharedFilesRoute(m, '/v1/shared-files/a/b.txt')).toBe(true);
     }
@@ -216,5 +221,97 @@ describe('shared-files upload status', () => {
     storage.put.mockResolvedValueOnce({ file, created: true });
     const created = await raw(server.port, 'PUT', '/v1/shared-files/a.txt', {}, 'x');
     expect(created.status).toBe(201);
+  });
+});
+
+describe('shared-files batch delete', () => {
+  const log = { error: vi.fn() };
+  let server: HttpServer;
+  beforeAll(async () => {
+    server = await serve({ ...fake, logger: log });
+  });
+  afterAll(async () => {
+    await server.close();
+  });
+  beforeEach(() => {
+    storage.remove.mockReset();
+    log.error.mockReset();
+  });
+
+  const post = (body: unknown) =>
+    raw(server.port, 'POST', '/v1/shared-files:batchDelete', {}, JSON.stringify(body));
+
+  it('deletes each item as the caller, passing the version only when given', async () => {
+    const res = await post({ items: [{ path: 'a.txt' }, { path: 'd/b.txt', version: 3 }] });
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({
+      results: [
+        { path: 'a.txt', status: 'deleted' },
+        { path: 'd/b.txt', status: 'deleted' },
+      ],
+    });
+    const actor = { kind: 'user' };
+    expect(storage.remove.mock.calls.map((c) => c[1] as unknown)).toStrictEqual([
+      { userId: CALLER, path: 'a.txt', actor },
+      { userId: CALLER, path: 'd/b.txt', actor, expectedVersion: 3 },
+    ]);
+  });
+
+  it('reports each failure on its own item, continues, and logs only unexpected ones', async () => {
+    storage.remove
+      .mockRejectedValueOnce(new SharedFileNotFoundError('gone'))
+      .mockRejectedValueOnce(new SharedFileConflictError('old', 2, 'version mismatch'))
+      .mockRejectedValueOnce(new Error('connection to db-host:5432 refused'));
+    const paths = ['gone', 'old', 'boom', '../x', 'ok'];
+    const res = await post({ items: paths.map((path) => ({ path })) });
+    expect(res.status).toBe(200);
+    expect(res.json.results).toEqual([
+      { path: 'gone', status: 'not_found' },
+      { path: 'old', status: 'stale' },
+      { path: 'boom', status: 'error', error: 'internal_error' },
+      { path: '../x', status: 'error', error: 'invalid_path' },
+      { path: 'ok', status: 'deleted' },
+    ]);
+    expect(storage.remove).toHaveBeenCalledTimes(4);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error.mock.calls[0]?.[0]).toMatchObject({
+      event: 'shared_files.batch_delete_failed',
+      userId: CALLER,
+      path: 'boom',
+      err: 'Error: connection to db-host:5432 refused',
+    });
+  });
+
+  it("cannot delete another tenant's path", async () => {
+    const stored = new Set([`${USER_A}/theirs.txt`]);
+    storage.remove.mockImplementation((_deps, input: { userId: string; path: string }) =>
+      stored.delete(`${input.userId}/${input.path}`)
+        ? Promise.resolve()
+        : Promise.reject(new SharedFileNotFoundError(input.path)),
+    );
+    const res = await post({ items: [{ path: 'theirs.txt' }] });
+    expect(res.json.results).toEqual([{ path: 'theirs.txt', status: 'not_found' }]);
+    expect(stored.size).toBe(1);
+  });
+
+  it('accepts 500 items of maximum-length paths', async () => {
+    const path = Array.from({ length: 4 }, () => 'ü'.repeat(127)).join('/');
+    const items = Array.from({ length: 500 }, () => ({ path, version: 999_999_999 }));
+    const escaped = JSON.stringify({ items }).replaceAll('ü', '\\u00fc');
+    const res = await raw(server.port, 'POST', '/v1/shared-files:batchDelete', {}, escaped);
+    expect(res.status).toBe(200);
+    expect(storage.remove).toHaveBeenCalledTimes(500);
+  });
+
+  it.each([
+    ['501 items', { items: Array.from({ length: 501 }, () => ({ path: 'a' })) }],
+    ['no items', { items: [] }],
+    ['a zero version', { items: [{ path: 'a', version: 0 }] }],
+    ['an unknown field', { items: [{ path: 'a', force: true }] }],
+    ['a missing path', { items: [{}] }],
+  ])('rejects %s with 400 invalid_request and deletes nothing', async (_name, body) => {
+    const res = await post(body);
+    expect([res.status, res.json.code]).toEqual([400, 'invalid_request']);
+    expect(storage.remove).not.toHaveBeenCalled();
   });
 });

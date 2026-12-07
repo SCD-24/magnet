@@ -310,6 +310,13 @@ impl Desktop for StubDaemon {
     ) -> Result<Response<guard_proto::vmdaemon::v1::StopVerifyResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+
+    async fn clear_task_scratch(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::ClearTaskScratchRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::ClearTaskScratchResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {

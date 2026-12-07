@@ -84,6 +84,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/shared-files/{path}` | Upload/overwrite a shared file (max 100 MiB; optional If-Match version; 412 version_mismatch, 413 too_large) |
 | **DELETE** | `/v1/shared-files/{path}` | Delete a shared file |
 | **POST** | `/v1/shared-files:move` | Move/rename a shared file (409 exists if destination present) |
+| **POST** | `/v1/shared-files:batchDelete` | Delete 1-500 shared files in one request. Body `{items: [{path, version?}]}`, strict; `version` (1-999999999) must still be current when given. 200 `{results}`, one per item in request order: `{path, status, error?}` with status `deleted`, `not_found` (missing or another user's), `stale` (version moved on) or `error`; `error` is `invalid_path` or `internal_error` and is set only with status `error`. Items run one after another, each as the single delete does; one failure does not stop the rest. 400 `invalid_request` for a bad body; 413 `payload_too_large` above 3,136,000 bytes. |
 | **GET** | `/v1/agents/:id/routines` | List an agent's routines, newest first ({routines, nextPageToken}); each carries next_fire_at. 404 for another user's agent. |
 | **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
 | **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine (with `spec_hash`); 409 on a stale version; 404 for another user's routine. |

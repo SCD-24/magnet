@@ -1,5 +1,6 @@
 /* Shared files view: a header, a folder trail, a table of files and the upload list. */
 @import './files/viewer.css';
+@import './files/selection.css';
 
 .files-view {
   position: relative;

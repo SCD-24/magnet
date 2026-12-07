@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::{
-    GetProgramLogMarksRequest, ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStart,
-    ProgramStartResult, StartAgentProgramsRequest, StopAgentProgramsRequest,
+    ClearTaskScratchRequest, GetProgramLogMarksRequest, ListAgentProgramsRequest,
+    ListAgentProgramsResponse, ProgramStart, ProgramStartResult, StartAgentProgramsRequest,
+    StopAgentProgramsRequest,
 };
 
 use super::{deadline, GrpcDesktopDriver, START_PROGRAM_DEADLINE_S};
@@ -22,8 +23,24 @@ pub const STOP_PROGRAMS_DEADLINE_S: u64 = 60;
 /// daemon only lists units, and an answer that does not come costs nothing but a later scan.
 pub const LIST_PROGRAMS_DEADLINE_S: u64 = 5;
 
+/// How long removing a task's scratch folder may take, connecting included. A wake delivers the
+/// queued clears one by one off the wake's own path, and the API waits for one; a clear past this is
+/// kept and delivered at the next wake.
+pub const CLEAR_SCRATCH_DEADLINE_S: u64 = 60;
+
 /// systemd's `Result` of a unit whose main process ended as it should.
 const RESULT_SUCCESS: &str = "success";
+/// The daemon's refusal of a scratch folder it will not remove (a symlink in the way).
+const SCRATCH_REFUSED: &str = "scratch_refused";
+
+/// The daemon's answer to clearing a task's scratch folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScratchAnswer {
+    /// The folder is gone, or there was none.
+    Cleared,
+    /// The daemon refused the folder (`scratch_refused`): asking again changes nothing.
+    Refused,
+}
 
 /// The daemon's answer to the start of one recorded program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +78,18 @@ impl ProgramExit {
     #[must_use]
     pub fn clean(&self) -> bool {
         self.exit_status == 0 && self.result == RESULT_SUCCESS
+    }
+}
+
+/// The driver's form of the daemon's answer to a scratch clear: `scratch_refused` is its own
+/// answer, any other status an error.
+fn scratch_answer_of(answer: Result<(), tonic::Status>) -> Result<ScratchAnswer, DriverError> {
+    match answer {
+        Ok(()) => Ok(ScratchAnswer::Cleared),
+        Err(s) if s.code() == tonic::Code::FailedPrecondition && s.message() == SCRATCH_REFUSED => {
+            Ok(ScratchAnswer::Refused)
+        }
+        Err(s) => Err(DriverError::new(format!("vm-daemon: {}", s.code()))),
     }
 }
 
@@ -106,6 +135,14 @@ pub trait ProgramDriver: Send + Sync {
         agent_id: &str,
         programs: &[Vec<String>],
     ) -> Result<Vec<ProgramStarted>, DriverError>;
+    /// Removes `agent_id`'s scratch folder `~/scratch/<task_id>` on `vm`, within
+    /// [`CLEAR_SCRATCH_DEADLINE_S`]. A daemon without the RPC answers an error (`Unimplemented`).
+    async fn clear_task_scratch(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        task_id: &str,
+    ) -> Result<ScratchAnswer, DriverError>;
 }
 
 impl GrpcDesktopDriver {
@@ -230,5 +267,26 @@ impl ProgramDriver for GrpcDesktopDriver {
             .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?;
         let results = answer.into_inner().results.into_iter();
         Ok(results.map(started_of).collect())
+    }
+
+    async fn clear_task_scratch(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        task_id: &str,
+    ) -> Result<ScratchAnswer, DriverError> {
+        let ask = async {
+            let mut client = self.client(vm).await?;
+            let request = ClearTaskScratchRequest {
+                agent_id: agent_id.to_string(),
+                task_id: task_id.to_string(),
+            };
+            Ok::<_, DriverError>(client.clear_task_scratch(request).await)
+        };
+        let deadline = Some(Duration::from_secs(CLEAR_SCRATCH_DEADLINE_S));
+        let answer = deadline::within(deadline, ask)
+            .await
+            .ok_or_else(|| DriverError::new("vm-daemon: clear scratch deadline exceeded"))??;
+        scratch_answer_of(answer.map(|_| ()))
     }
 }

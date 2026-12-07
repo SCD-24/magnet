@@ -44,8 +44,8 @@ pub use packages::{
     MAX_PACKAGES_PER_CALL, REINSTALL_DEADLINE_S, REINSTALL_PACKAGES_PER_CALL,
 };
 pub use programs::{
-    ProgramDriver, ProgramExit, ProgramLogMark, ProgramStarted, LIST_PROGRAMS_DEADLINE_S,
-    STOP_PROGRAMS_DEADLINE_S,
+    ProgramDriver, ProgramExit, ProgramLogMark, ProgramStarted, ScratchAnswer,
+    CLEAR_SCRATCH_DEADLINE_S, LIST_PROGRAMS_DEADLINE_S, STOP_PROGRAMS_DEADLINE_S,
 };
 pub use repo_facts::{RepoFacts, RepoFactsDriver, RepoFactsRequest, REPO_FACTS_DEADLINE_S};
 pub use verify::{

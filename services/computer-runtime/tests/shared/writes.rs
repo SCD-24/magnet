@@ -188,39 +188,75 @@ async fn only_agents_with_a_desktop_on_a_shared_vm_may_write() {
     assert!(svc.put(&c, "a", &sha(1), 1, "", None).await.is_ok());
 }
 
+/// Creates room `room` of `c`'s user, archived when `archived`, with `c`'s agent as a member.
+async fn room_with_agent(e: &Env, c: &Caller, room: &str, archived: bool) {
+    let mut tx = e.admin.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(&c.user_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO runtime.room (id, user_id, title, archived_at) VALUES ($1::text, $2::text, \
+         'r', CASE WHEN $3 THEN now() END)",
+    )
+    .bind(room)
+    .bind(&c.user_id)
+    .bind(archived)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO runtime.room_member (room_id, user_id, agent_id) \
+         VALUES ($1::text, $2::text, $3::text)",
+    )
+    .bind(room)
+    .bind(&c.user_id)
+    .bind(&c.agent_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 #[tokio::test]
-async fn enforce_refuses_sync_writes_to_another_agents_folder_and_off_keeps_them() {
+async fn enforce_holds_sync_writes_to_the_own_folder_and_member_rooms_and_off_keeps_any() {
     let Some(e) = env().await else { return };
     let c = caller(&e).await;
+    let (room, archived) = (ulid(), ulid());
+    room_with_agent(&e, &c, &room, false).await;
+    room_with_agent(&e, &c, &archived, true).await;
     let enforce = service(&e, 1, 1_000).with_write_scope(SyncWriteScope::Enforce);
-    let own = format!("agents/{}/", c.agent_id);
-    for dir in ["", own.as_str()] {
+    let (own, in_room) = (format!("agents/{}/", c.agent_id), format!("rooms/{room}/"));
+    for dir in [own.as_str(), in_room.as_str()] {
         let (a, b) = (format!("{dir}a"), format!("{dir}b"));
         enforce.put(&c, &a, &sha(1), 1, "", None).await.unwrap();
         enforce.commit(&c, &a, &sha(1), 1, "", None).await.unwrap();
         enforce.rename(&c, &a, &b, None).await.unwrap();
         enforce.delete(&c, &b, None).await.unwrap();
     }
+    let keep = format!("{own}keep");
     enforce
-        .commit(&c, "keep", &sha(1), 1, "", None)
+        .commit(&c, &keep, &sha(1), 1, "", None)
         .await
         .unwrap();
     let other = format!("agents/{}/a", ulid());
+    let (stranger, gone) = (format!("rooms/{}/a", ulid()), format!("rooms/{archived}/a"));
     let refused = Err(SharedError::OutsideAgentFolder);
-    for bad in [other.as_str(), "agents"] {
+    for bad in ["a", "agents", "rooms", &other, &stranger, &gone] {
         let put = enforce.put(&c, bad, &sha(1), 1, "", None).await;
         assert_eq!(put.map(drop), refused, "{bad}");
         let commit = enforce.commit(&c, bad, &sha(1), 1, "", None).await;
         assert_eq!(commit.map(drop), refused, "{bad}");
-        let to = enforce.rename(&c, "keep", bad, None).await;
+        let to = enforce.rename(&c, &keep, bad, None).await;
         assert_eq!(to.map(drop), refused, "{bad}");
-        let from = enforce.rename(&c, bad, "keep2", None).await;
+        let from = enforce.rename(&c, bad, &keep, None).await;
         assert_eq!(from.map(drop), refused, "{bad}");
         assert_eq!(enforce.delete(&c, bad, None).await.map(drop), refused);
     }
 
-    // Off (the default) still takes the other agent's folder.
-    let off = service(&e, 1, 1_000);
+    // Off (an operator setting) still takes the root and the other agent's folder.
+    let off = service(&e, 1, 1_000).with_write_scope(SyncWriteScope::Off);
     off.put(&c, &other, &sha(2), 1, "", None).await.unwrap();
     off.commit(&c, &other, &sha(2), 1, "", None).await.unwrap();
     off.rename(&c, &other, "moved", None).await.unwrap();

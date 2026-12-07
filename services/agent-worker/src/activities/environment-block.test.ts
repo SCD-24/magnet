@@ -233,7 +233,7 @@ describe('environmentBlock guidance', () => {
     const text = environmentBlock({ tools: COMPUTER, context: { ...base, guidance } });
     expect(text).toContain(`Using the computer: ${own}`);
     expect(text).not.toContain(guidanceDefault('computer_use'));
-    expect(guidanceDefault('files_and_sharing')).toContain('/shared/<name>.png');
+    expect(guidanceDefault('files_and_sharing')).toContain('<folder>/<name>.png');
     expect(text).toContain(`Files and sharing: ${guidanceDefault('files_and_sharing')}`);
   });
 

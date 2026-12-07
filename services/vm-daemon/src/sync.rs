@@ -24,6 +24,7 @@
 //!   uploaded as a new file). A write the server refuses for good (too large,
 //!   name too long, over quota, denied) is not retried. Every RPC times out after 30 s (10 s to
 //!   connect); an object transfer after 60 s without bytes or 15 min in all.
+//!   A change refused for the agent's write scope is moved or restored (see `misplaced`).
 //! - **Rescan**: on start (before the first pull), when a watcher asks and when an event used up
 //!   its tries, every local file whose content is not the version the server holds is uploaded,
 //!   attributed by its owner; nothing is deleted on the server.
@@ -62,24 +63,25 @@ mod attribution;
 mod events;
 pub mod health;
 mod local_only;
+mod misplaced;
 mod objects;
 mod pull;
 mod push;
 mod rescan;
 mod resolver;
+mod run;
 pub(crate) mod safe_fs;
 mod serve;
 mod state;
 pub mod watch;
 
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::Instant;
 
 use crate::clock::{wake_handle, WakeHandle};
 use crate::shared::SHARED_PATH;
@@ -206,6 +208,8 @@ pub struct Syncer {
     in_flight: Option<String>,
     /// Wake pulls asked for from outside (a clock step); see [`WakeHandle`].
     wakes: WakeHandle,
+    /// Scope refusals the rpcs met that are not handled yet.
+    refusals: misplaced::Refusals,
     /// What `/healthz` says about this sync.
     health: SyncHealth,
 }
@@ -220,6 +224,7 @@ impl Syncer {
         agents: Arc<dyn AgentResolver>,
     ) -> Self {
         let debouncer = Debouncer::new(cfg.debounce);
+        let (api, refusals) = misplaced::recording(api);
         Self {
             cfg,
             api,
@@ -233,6 +238,7 @@ impl Syncer {
             kept_local: BTreeMap::new(),
             in_flight: None,
             wakes: wake_handle(),
+            refusals,
             health: SyncHealth::default(),
         }
     }
@@ -318,6 +324,7 @@ impl Syncer {
         } else {
             tracing::warn!(error = %e, change = ?change, "shared sync event failed: will retry");
         }
+        self.relocate_refused(Some(change), now).await;
     }
 
     /// Handles one change right away.
@@ -349,65 +356,6 @@ impl Syncer {
             }
             FsChange::Rescan => self.rescan().await,
         }
-    }
-
-    /// [`Self::pull_logged`], and a pull that went through tells `/healthz` the sync is alive.
-    async fn pull_reported(&mut self, why: &str) {
-        if self.pull_logged(why).await {
-            self.health.pull_ok(Instant::now());
-        }
-    }
-
-    /// Runs until `shutdown` resolves or the source closes: rescans then pulls on start, pulls on
-    /// wake (a wall-clock jump or a [`WakeHandle::wake`]) and every pull interval, and uploads
-    /// debounced local changes in between.
-    pub async fn run(mut self, mut source: impl EventSource, shutdown: impl Future<Output = ()>) {
-        tokio::pin!(shutdown);
-        self.health.running(Instant::now());
-        self.load().await;
-        if let Err(e) = self.rescan().await {
-            tracing::warn!(error = %e, "shared rescan on start failed");
-        }
-        self.pull_reported("start").await;
-        let period = self.cfg.pull_interval;
-        let mut pulls = tokio::time::interval_at(Instant::now() + period, period);
-        pulls.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut clock = tokio::time::interval(Duration::from_secs(1));
-        clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut last_wall = SystemTime::now();
-        let wakes = self.wakes.clone();
-        loop {
-            let due = self.next_due();
-            tokio::select! {
-                () = &mut shutdown => break,
-                ev = source.next() => {
-                    let Some(ev) = ev else {
-                        self.health.failed("the /shared event source closed: sync stopped");
-                        break;
-                    };
-                    self.ingest(ev, Instant::now());
-                }
-                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
-                    self.flush_due(Instant::now()).await;
-                }
-                _ = pulls.tick() => self.pull_reported("interval").await,
-                // The clock was just set: pull now, and do not count the step as a second wake.
-                () = wakes.woken() => {
-                    self.pull_reported("wake").await;
-                    last_wall = SystemTime::now();
-                }
-                _ = clock.tick() => {
-                    let now = SystemTime::now();
-                    if woke_up(last_wall, now, WAKE_GAP) {
-                        self.pull_reported("wake").await;
-                    }
-                    last_wall = now;
-                }
-            }
-        }
-        // Do not lose what is still waiting out its debounce window.
-        self.flush_due(Instant::now() + self.cfg.debounce).await;
-        self.health.finished();
     }
 }
 

@@ -16,7 +16,8 @@ export interface RoomList {
   remove: (roomId: string) => void;
 }
 
-async function loadAll(api: Api): Promise<Room[]> {
+/** Every room of the user, archived ones included, page by page. */
+export async function loadAll(api: Pick<Api, 'listRooms'>): Promise<Room[]> {
   const rooms: Room[] = [];
   let pageToken: string | undefined;
   do {

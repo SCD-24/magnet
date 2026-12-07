@@ -169,6 +169,69 @@ test('creates a folder, moves a file into it and deletes it', async ({ page, req
   expect(errors).toEqual([]);
 });
 
+test.describe('multi-select', () => {
+  const SEEDS: Seed[] = [
+    { path: 'report.txt', actor: 'user' },
+    { path: 'notes/todo.txt', actor: 'user' },
+    { path: 'notes/ideas.txt', actor: 'user' },
+    { path: 'keep.txt', actor: 'user' },
+  ];
+
+  test('selects by keyboard and deletes a file and a folder in one go', async ({
+    page,
+    request,
+  }) => {
+    const errors = collectPageErrors(page);
+    await seedFiles(request, SEEDS);
+    await openView(page);
+    await page.keyboard.press('Control+a');
+    await expect(page.getByText('3 selected')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(/selected$/)).toHaveCount(0);
+
+    await page.getByRole('checkbox', { name: 'Select report.txt' }).focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('checkbox', { name: 'Select notes' }).click();
+    const all = page.getByRole('checkbox', { name: 'Select all in Shared files' });
+    await expect(all).toHaveAttribute('aria-checked', 'mixed');
+    await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
+
+    await page.getByRole('button', { name: 'Delete 2 items' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete 2 items?' });
+    await expect(dialog).toContainText('1 file and 1 folder: 3 files in all');
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByText('2 items deleted')).toBeVisible();
+    await expect(page.getByRole('row', { name: /report\.txt|notes/ })).toHaveCount(0);
+    await expect(page.getByRole('row', { name: /keep\.txt/ })).toBeVisible();
+    await expect(
+      page
+        .getByRole('row', { name: /keep\.txt/ })
+        .getByRole('button', { name: 'More actions for keep.txt' }),
+    ).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+
+  test('lists a file that changed meanwhile and deletes the rest', async ({ page, request }) => {
+    await seedFiles(request, SEEDS);
+    await openView(page);
+    await page.getByRole('checkbox', { name: 'Select notes' }).click();
+    await page.getByRole('checkbox', { name: 'Select report.txt' }).click();
+    await seedFiles(request, [{ path: 'report.txt', content: 'newer' }]);
+    await page.getByRole('button', { name: 'Delete 2 items' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete 2 items?' });
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(dialog.getByRole('list', { name: 'Not deleted' })).toHaveText(
+      'report.txt: changed since you opened the list',
+    );
+    await expect(dialog.getByRole('alert')).toContainText('Deleted 2 files. 1 are left.');
+    await expectNoSeriousViolations(page, '[role="dialog"]');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await expect(page.getByRole('row', { name: /report\.txt/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /notes/ })).toHaveCount(0);
+    await expect(page.getByText('1 selected')).toBeVisible();
+  });
+});
+
 test('keeps name and agent visible on a narrow screen', async ({ page, request }) => {
   await seedFiles(request, [{ path: 'report.txt', actor: 'agent' }]);
   await openView(page);
@@ -176,6 +239,8 @@ test('keeps name and agent visible on a narrow screen', async ({ page, request }
   const row = page.getByRole('row', { name: /report\.txt/ });
   await expect(row.locator('.files-file-name')).toBeVisible();
   await expect(row.locator('.files-by')).toBeVisible();
+  await row.getByRole('checkbox', { name: 'Select report.txt' }).click();
+  await expect(page.getByRole('button', { name: 'Delete 1 item' })).toBeVisible();
   await expect(page.locator('.files-table th.files-size')).toBeHidden();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

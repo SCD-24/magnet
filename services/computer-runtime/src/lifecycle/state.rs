@@ -174,6 +174,7 @@ impl Lifecycle {
         self.stop_due_programs(&woke).await;
         // A restore that booted cold left its programs due to start again.
         self.replay_programs(&woke);
+        self.deliver_scratch_clears(&woke);
         Ok(Some(woke))
     }
 
@@ -390,6 +391,7 @@ impl Lifecycle {
             .ok_or_else(conflict)?;
         self.forget_programs(&booted).await;
         self.replay_programs(&booted);
+        self.deliver_scratch_clears(&booted);
         Ok(booted)
     }
 }

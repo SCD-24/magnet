@@ -1,6 +1,7 @@
 import type { SharedFile } from '@magnet/api-contract';
 import {
   breadcrumbs,
+  entryLabel,
   filesUnder,
   folderTree,
   formatSize,
@@ -10,6 +11,7 @@ import {
   nearestFolder,
   visibleCount,
   wouldVanish,
+  type FolderNames,
 } from './folders';
 import { canCreateFolderIn, canMoveInto, validateFolderName } from './folderRules';
 
@@ -40,18 +42,31 @@ describe('listFolder', () => {
     ]);
   });
 
-  it('lists the agents folder after the user folders and files at the root only', () => {
-    const withAgents = [file('agents/x.md'), file('zed/y.md'), ...files];
-    expect(listFolder(withAgents, '').map((entry) => entry.path)).toEqual([
+  it('lists the agents and rooms folders after the user folders and files at the root only', () => {
+    const withAppFolders = [file('rooms/r1/y.md'), file('agents/x.md'), file('zed/y.md'), ...files];
+    expect(listFolder(withAppFolders, '').map((entry) => entry.path)).toEqual([
       'docs',
       'other',
       'zed',
       'a.txt',
       'b.txt',
       'agents',
+      'rooms',
     ]);
     const nested = listFolder([file('docs/agents/x.md'), file('docs/a.md')], 'docs');
     expect(nested.map((entry) => entry.path)).toEqual(['docs/agents', 'docs/a.md']);
+  });
+
+  it('labels a room with its title and an agent with its handle, the id when unknown', () => {
+    const names: FolderNames = {
+      rooms: new Map([['r1', 'Planning']]),
+      agents: new Map([['ag1', '@researcher']]),
+    };
+    const rooms = listFolder([file('rooms/r1/a.md'), file('rooms/r2/b.md')], 'rooms', names);
+    expect(rooms.map(entryLabel)).toEqual(['Planning', 'r2']);
+    const agents = listFolder([file('agents/ag1/c.md'), file('agents/ag9/d.md')], 'agents', names);
+    expect(agents.map(entryLabel)).toEqual(['@researcher', 'ag9']);
+    expect(listFolder([file('rooms/r1/a.md')], '')[0]).toMatchObject({ label: 'Room folders' });
   });
 
   it('counts files below a folder and reports its newest change', () => {
@@ -102,6 +117,14 @@ describe('folder helpers', () => {
     ]);
   });
 
+  it('folderTree names a room or agent folder by its title or handle', () => {
+    const names: FolderNames = { rooms: new Map([['r1', 'Planning']]), agents: new Map() };
+    expect(folderTree([file('rooms/r1/a.md')], names)).toEqual([
+      { path: 'rooms', name: 'Room folders', depth: 0 },
+      { path: 'rooms/r1', name: 'Planning', depth: 1 },
+    ]);
+  });
+
   it('wouldVanish is true only when every file goes', () => {
     expect(wouldVanish(files, 'x', ['x/.keep'])).toBe(true);
     expect(wouldVanish(files, 'a', ['a/d.md'])).toBe(false);
@@ -114,11 +137,13 @@ describe('folder helpers', () => {
     expect(nearestFolder(files, 'a')).toBe('a');
   });
 
-  it('isProtectedRoot flags uploads and agents only', () => {
+  it('isProtectedRoot flags uploads, agents and rooms only', () => {
     expect(isProtectedRoot('uploads')).toBe(true);
     expect(isProtectedRoot('agents')).toBe(true);
+    expect(isProtectedRoot('rooms')).toBe(true);
     expect(isProtectedRoot('docs')).toBe(false);
     expect(isProtectedRoot('agents/x')).toBe(false);
+    expect(isProtectedRoot('rooms/x')).toBe(false);
   });
 });
 
@@ -168,6 +193,8 @@ describe('canCreateFolderIn and canMoveInto', () => {
     ['uploads/x', false],
     ['agents', false],
     ['agents/x', true],
+    ['rooms', false],
+    ['rooms/x', true],
   ])('%s -> %s', (folder, allowed) => {
     expect(canCreateFolderIn(folder)).toBe(allowed);
     expect(canMoveInto(folder)).toBe(allowed);
@@ -194,6 +221,22 @@ describe('breadcrumbs', () => {
       { name: 'x', path: 'agents/x' },
       { name: 'agents', path: 'agents/x/agents' },
     ]);
+  });
+
+  it('names a room and an agent crumb by its title or handle', () => {
+    const names: FolderNames = {
+      rooms: new Map([['r1', 'Planning']]),
+      agents: new Map([['ag1', '@researcher']]),
+    };
+    expect(breadcrumbs('rooms/r1', names)).toEqual([
+      { name: 'Shared files', path: '' },
+      { name: 'Room folders', path: 'rooms' },
+      { name: 'Planning', path: 'rooms/r1' },
+    ]);
+    expect(breadcrumbs('agents/ag1', names).at(-1)).toEqual({
+      name: '@researcher',
+      path: 'agents/ag1',
+    });
   });
 });
 

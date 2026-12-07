@@ -38,12 +38,14 @@ async fn isolated_agent_without_shared_access_cannot_use_the_shared_root() {
 }
 
 #[tokio::test]
-async fn root_writes_and_deletes_follow_the_same_gate() {
+async fn room_writes_and_deletes_follow_the_same_gate() {
     let e = env();
+    e.files.rooms().join(USER, AGENT, ROOM);
     configure(&e, true, false).await;
+    let path = format!("/rooms/{ROOM}/n.md");
     for (tool, args) in [
-        ("write", json!({"path": "/n.md", "content": "x"})),
-        ("delete", json!({"path": "/n.md"})),
+        ("write", json!({"path": path, "content": "x"})),
+        ("delete", json!({"path": path})),
     ] {
         assert_eq!(e.call(tool, args).await, json!({"error": PATH_OUTSIDE}));
     }
@@ -51,25 +53,119 @@ async fn root_writes_and_deletes_follow_the_same_gate() {
     assert!(e.objects.is_empty());
 
     let e = env();
+    e.files.rooms().join(USER, AGENT, ROOM);
     configure(&e, false, false).await;
-    let w = e
-        .call("write", json!({"path": "/n.md", "content": "x"}))
-        .await;
-    assert_eq!(w["path"], "/n.md");
-    assert_eq!(w["version"], 1);
+    let w = e.call("write", json!({"path": path, "content": "x"})).await;
+    assert_eq!(
+        (w["path"].as_str(), w["version"].as_i64()),
+        (Some(path.as_str()), Some(1))
+    );
     e.call("write", json!({"path": "n.md", "content": "y"}))
         .await;
-    let paths: Vec<String> = e
-        .files
-        .files_of(USER)
-        .iter()
-        .map(|f| f.path.clone())
-        .collect();
-    assert!(paths.contains(&"n.md".to_string()));
-    assert!(paths.contains(&format!("agents/{AGENT}/n.md")));
-    let d = e.call("delete", json!({"path": "/n.md"})).await;
-    assert_eq!(d, json!({"path": "/n.md", "deleted": true}));
+    let paths: Vec<String> = e.files.files_of(USER).into_iter().map(|f| f.path).collect();
+    assert_eq!(
+        paths,
+        [format!("agents/{AGENT}/n.md"), format!("rooms/{ROOM}/n.md")]
+    );
+    let d = e.call("delete", json!({"path": path})).await;
+    assert_eq!(d, json!({"path": path, "deleted": true}));
     assert_eq!(e.files.files_of(USER).len(), 1);
+}
+
+/// A room `AGENT` is made a member of.
+pub(super) const ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
+
+/// Whether `result` is the write scope's refusal, naming the folders an agent may write.
+fn scope_refused(result: &Value) -> bool {
+    let message = result["message"].as_str().unwrap_or_default();
+    result["error"] == PATH_OUTSIDE
+        && message.contains(&format!("agents/{AGENT}/"))
+        && message.contains("/rooms/<room_id>/")
+}
+
+#[tokio::test]
+async fn writes_edits_and_deletes_keep_to_the_own_folder_and_member_rooms() {
+    let e = env();
+    e.files.rooms().join(USER, AGENT, ROOM);
+    let strange = "01ARZ3NDEKTSV4RRFFQ69G5FB3";
+    for p in [
+        format!("agents/{OTHER_AGENT}/x"),
+        format!("rooms/{strange}/x"),
+        "x".into(),
+    ] {
+        e.files.insert(USER, &p, "k", 1);
+    }
+    e.objects.insert("k", b"x", "text/plain");
+    let allowed = [
+        "a.md".to_string(),
+        format!("/agents/{AGENT}/b.md"),
+        format!("/rooms/{ROOM}/c.md"),
+    ];
+    for p in &allowed {
+        let w = e.call("write", json!({"path": p, "content": "x"})).await;
+        assert_eq!(w["version"], 1, "write {p}: {w}");
+        let ed = e
+            .call(
+                "edit",
+                json!({"path": p, "old_string": "x", "new_string": "y"}),
+            )
+            .await;
+        assert_eq!(ed["version"], 2, "edit {p}: {ed}");
+        assert_eq!(
+            e.call("delete", json!({"path": p})).await["deleted"],
+            true,
+            "{p}"
+        );
+    }
+    let refused = [
+        "/x".to_string(),
+        "/notes/x".into(),
+        "/agents".into(),
+        "/rooms".into(),
+        format!("/agents/{OTHER_AGENT}/x"),
+        format!("/rooms/{strange}/x"),
+        format!("/rooms/{ROOM}"),
+        format!("/users/{USER}/x"),
+    ];
+    for p in &refused {
+        let w = e.call("write", json!({"path": p, "content": "y"})).await;
+        assert!(scope_refused(&w), "write {p}: {w}");
+        let ed = e
+            .call(
+                "edit",
+                json!({"path": p, "old_string": "x", "new_string": "y"}),
+            )
+            .await;
+        assert!(scope_refused(&ed), "edit {p}: {ed}");
+        assert!(
+            scope_refused(&e.call("delete", json!({"path": p})).await),
+            "delete {p}"
+        );
+    }
+    assert!(e.files.files_of(USER).iter().all(|f| f.version == 1));
+    assert_eq!(e.files.files_of(USER).len(), 3);
+}
+
+#[tokio::test]
+async fn a_room_write_follows_the_live_membership_and_fails_closed() {
+    let e = env();
+    let path = format!("/rooms/{ROOM}/a.md");
+    let write = || e.call("write", json!({"path": path, "content": "x"}));
+    assert!(scope_refused(&write().await), "not a member");
+    e.files.rooms().join(USER, AGENT, ROOM);
+    assert_eq!(write().await["version"], 1);
+    e.files.rooms().fail(true);
+    let req = e.request("write", &json!({"path": path, "content": "x"}));
+    let action = action_of(&req.tool_ref, &json!({"path": path, "content": "x"})).unwrap();
+    let failed = e.svc.execute(&req, &action).await.unwrap_err();
+    assert_eq!(failed.code(), tonic::Code::Internal, "{failed:?}");
+    e.files.rooms().fail(false);
+    e.files.rooms().leave(USER, AGENT, ROOM);
+    assert!(scope_refused(&write().await), "membership revoked");
+    e.files.rooms().join(USER, AGENT, ROOM);
+    e.files.rooms().archive(USER, ROOM);
+    assert!(scope_refused(&write().await), "archived room");
+    assert_eq!(e.files.files_of(USER)[0].version, 1);
 }
 
 #[tokio::test]

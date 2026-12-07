@@ -1,0 +1,106 @@
+/* Shared files multi-select: the checkbox column, the bulk bar and the delete failure list. */
+
+/* The checkbox column shrinks to its box. */
+.files-table .files-select {
+  width: 0;
+  padding-right: 0;
+}
+
+/* The button is the hit area; the box inside is what shows. */
+.files-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-on-accent);
+  cursor: pointer;
+}
+
+/* The unchecked border uses the secondary text colour, well above 3:1 on the surface. */
+.files-check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-text-2);
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+.files-check[aria-checked='true'] .files-check-box,
+.files-check[aria-checked='mixed'] .files-check-box {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.files-check:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+.files-row-selected > * {
+  background: var(--color-accent-soft);
+}
+
+.files-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+}
+
+/* With nothing selected only the empty live line stays, taking no room. */
+.files-bulk-idle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.files-bulk-count {
+  margin: 0;
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.files-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Files a batch delete left behind; long lists scroll inside the dialog. */
+.files-failures {
+  max-height: 12rem;
+  margin: 0;
+  padding-left: var(--space-4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 719px) {
+  .files-check {
+    width: var(--control-height-touch);
+    height: var(--control-height-touch);
+  }
+
+  .files-table .files-select {
+    padding-left: var(--space-1);
+  }
+
+  .files-bulk-actions .button {
+    min-height: var(--control-height-touch);
+  }
+}

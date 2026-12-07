@@ -19,6 +19,11 @@ pub(super) fn folder_agent(rel: &str) -> Option<&str> {
     (!id.is_empty() && !rest.is_empty()).then_some(id)
 }
 
+/// The folder of `agent`, relative to the shared root, with its trailing `/`.
+pub(super) fn own_folder(agent: &str) -> String {
+    format!("{AGENTS_DIR}{agent}/")
+}
+
 impl Syncer {
     /// The agent a change of `rel` by `uid` is credited to: the agent of `uid`, else the agent
     /// whose folder holds `rel`, else the default agent.

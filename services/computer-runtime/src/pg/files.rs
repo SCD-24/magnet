@@ -5,7 +5,9 @@ use serde_json::json;
 
 use crate::files::{FileStore, FileWrite, Removed, Written, EVENT_CREATED, EVENT_UPDATED};
 use crate::presign::is_content_addressed;
-use crate::shared::{check_version, Caller, SharedError, SharedFile, EVENT_DELETED};
+use crate::shared::{
+    check_version, Caller, RoomMembership, SharedError, SharedFile, EVENT_DELETED,
+};
 
 use super::shared::{
     check_quota, end_tx, file_at, file_of, insert_shared_event, lock_user, record_release,
@@ -223,5 +225,28 @@ impl FileStore for PgStore {
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         let done = remove_locked(&mut tx, agent, path, expected_version).await;
         end_tx(tx, done).await
+    }
+}
+
+#[async_trait]
+impl RoomMembership for PgStore {
+    /// `computer.agent_in_room` (migration 0318) under the user's `app.user_id`, without which
+    /// the function answers false.
+    async fn agent_in_room(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        room_id: &str,
+    ) -> Result<bool, SharedError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| shared_err(&e))?;
+        let member: bool = sqlx::query_scalar("SELECT computer.agent_in_room($1, $2, $3)")
+            .bind(user_id)
+            .bind(agent_id)
+            .bind(room_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| shared_err(&e))?;
+        tx.rollback().await.map_err(|e| shared_err(&e))?;
+        Ok(member)
     }
 }

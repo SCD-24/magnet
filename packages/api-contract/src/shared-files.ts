@@ -6,6 +6,11 @@ const LIST_LIMIT_MAX = 500;
 /** Longest accepted path or prefix, in characters (a byte cap is enforced server-side). */
 const PATH_MAX = 1024;
 
+/** Most files one batch delete names. */
+const BATCH_DELETE_MAX_ITEMS = 500;
+/** Largest version a precondition accepts (nine digits, as `If-Match` does). */
+const VERSION_MAX = 999_999_999;
+
 /** Who last changed a file: the signed-in user, or an agent. */
 export const SharedFileActor = z.object({
   kind: z.enum(['user', 'agent']),
@@ -56,6 +61,47 @@ export const MoveSharedFileRequest = z
   .strict();
 /** Inferred type of {@link MoveSharedFileRequest}. */
 export type MoveSharedFileRequest = z.infer<typeof MoveSharedFileRequest>;
+
+/**
+ * Request body of POST /v1/shared-files:batchDelete. Strict. Path rules are applied per item by the
+ * server, so a bad path fails that item only. `version`, when given, must still be current.
+ */
+export const BatchDeleteSharedFilesRequest = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            path: z.string(),
+            version: z.number().int().min(1).max(VERSION_MAX).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(BATCH_DELETE_MAX_ITEMS),
+  })
+  .strict();
+/** Inferred type of {@link BatchDeleteSharedFilesRequest}. */
+export type BatchDeleteSharedFilesRequest = z.infer<typeof BatchDeleteSharedFilesRequest>;
+
+/**
+ * Outcome of one batch delete item, with `path` as it was sent. `error` is set only when `status`
+ * is `error`.
+ */
+export const BatchDeleteSharedFileResult = z.object({
+  path: z.string(),
+  status: z.enum(['deleted', 'not_found', 'stale', 'error']),
+  error: z.enum(['invalid_path', 'internal_error']).optional(),
+});
+/** Inferred type of {@link BatchDeleteSharedFileResult}. */
+export type BatchDeleteSharedFileResult = z.infer<typeof BatchDeleteSharedFileResult>;
+
+/** 200 body of POST /v1/shared-files:batchDelete; `results` follows the order of `items`. */
+export const BatchDeleteSharedFilesResponse = z.object({
+  results: z.array(BatchDeleteSharedFileResult),
+});
+/** Inferred type of {@link BatchDeleteSharedFilesResponse}. */
+export type BatchDeleteSharedFilesResponse = z.infer<typeof BatchDeleteSharedFilesResponse>;
 
 /**
  * Error codes of the shared-files routes, with their HTTP status: `invalid_path` 400,

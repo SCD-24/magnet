@@ -1,6 +1,8 @@
 import {
+  BatchDeleteSharedFilesResponse,
   ListSharedFilesResponse,
   SharedFile,
+  type BatchDeleteSharedFilesRequest,
   type ListSharedFilesQuery,
   type SharedFile as SharedFileRow,
 } from '@magnet/api-contract';
@@ -59,6 +61,14 @@ export interface SharedFilesApi {
    * `version_mismatch`, 409 `exists` or 400 `invalid_path`.
    */
   moveSharedFile(from: string, to: string, expectedVersion?: number): Promise<SharedFileRow>;
+  /**
+   * Deletes up to 500 files in one request; an item's `version`, when given, must still be current.
+   * Resolves with one result per item, in order (`deleted`, `not_found`, `stale` or `error`). Rejects
+   * only when the request itself is refused (400 `invalid_request`, 413 `too_large`).
+   */
+  batchDeleteSharedFiles(
+    items: BatchDeleteSharedFilesRequest['items'],
+  ): Promise<BatchDeleteSharedFilesResponse>;
 }
 
 /**
@@ -224,6 +234,18 @@ async function move(
   return SharedFile.parse(await res.json());
 }
 
+async function batchDelete(
+  config: ApiConfig,
+  items: BatchDeleteSharedFilesRequest['items'],
+): Promise<BatchDeleteSharedFilesResponse> {
+  const res = await call(config, `${config.apiUrl}/v1/shared-files:batchDelete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items }),
+  });
+  return BatchDeleteSharedFilesResponse.parse(await res.json());
+}
+
 /**
  * Creates the shared-files client. Every call sends the current bearer token.
  * @param config - base URLs and token getter.
@@ -246,5 +268,6 @@ export function sharedFilesApi(config: ApiConfig): SharedFilesApi {
       await call(config, url, { method: 'DELETE', headers: ifMatch(expectedVersion) });
     },
     moveSharedFile: (from, to, expectedVersion) => move(config, from, to, expectedVersion),
+    batchDeleteSharedFiles: (items) => batchDelete(config, items),
   };
 }

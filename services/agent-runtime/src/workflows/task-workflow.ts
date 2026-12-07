@@ -1,4 +1,4 @@
-import { ApplicationFailure, CancellationScope, log, proxyActivities } from '@temporalio/workflow';
+import { ApplicationFailure, CancellationScope, proxyActivities } from '@temporalio/workflow';
 import {
   AGENT_RUNTIME_QUEUE,
   AGENT_WORKER_QUEUE,
@@ -36,6 +36,7 @@ import { failureReason, WORKER_SCHEDULE_TO_START_SECONDS } from './failure-reaso
 import type { TaskFailure } from './failure-reason.js';
 import { cancelEnd, installCancelReasonHandler, shieldFromUserCancel } from './task-cancel.js';
 import type { CancelReasonHolder } from './task-cancel.js';
+import { cleanUpTask } from './task-cleanup.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
 import { toStepInput } from './step-input.js';
 import { waitForTurn } from './turn-wait.js';
@@ -325,20 +326,6 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
   await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskFailed, payload });
 }
 
-/**
- * End the task's sub-agents; survives cancellation. A cleanup that fails (retries exhausted) is
- * logged and never thrown: thrown from the workflow's `finally` it would replace the task's own
- * result, and a task that replied would be reported to its parent as failed.
- */
-async function endSpawned(input: TaskWorkflowInput): Promise<void> {
-  const { userId, taskId } = input;
-  try {
-    await CancellationScope.nonCancellable(() => delegation.endSubAgents({ userId, taskId }));
-  } catch (error) {
-    log.error('sub_agents.end_failed', { taskId, err: String(error) });
-  }
-}
-
 /** Record `error` as the task's failure and tell the origin channel; throws `error` on. */
 async function failTask(input: ChannelTaskInput, error: unknown): Promise<never> {
   const failure = failureReason(error);
@@ -395,6 +382,6 @@ export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult>
     return await endThrown(input, cancel, error);
   } finally {
     // Whatever ended the task, no sub-agent may stay running; cleanup survives cancellation.
-    if (spawned) await endSpawned(input);
+    await cleanUpTask(input, spawned ? delegation.endSubAgents : undefined);
   }
 }

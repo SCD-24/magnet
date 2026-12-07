@@ -85,7 +85,7 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, restartable program, agent wake and VM-side shared-file rows and their object releases, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154, 0158, 0305)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, restartable program, agent wake, owed scratch-folder wipe and VM-side shared-file rows and their object releases, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154, 0158, 0305, 0318)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
@@ -95,6 +95,7 @@ schemas:
           desktop: [INSERT, UPDATE, DELETE]
           package_offer: [INSERT, UPDATE, DELETE]
           program_keep_awake: [INSERT, UPDATE, DELETE]
+          scratch_clear_pending: [INSERT, UPDATE, DELETE]
           shared_file: [INSERT, UPDATE, DELETE]
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
           shared_object_release: [INSERT, UPDATE, DELETE]
@@ -119,6 +120,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: 'Whether an agent has an unfinished task; computer_service gets no read of tasks (0102).'
+      'computer.agent_in_room(text,text,text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'Whether an agent is a current member of a non-archived room of that user; computer_service gets this one answer and no read of rooms, and rows stay filtered by tenant_isolation on app.user_id (0318).'
       'computer.agent_programs_should_stop(text)':
         owner: computer_owner
         execute: [computer_owner, computer_service, platform_api_files]

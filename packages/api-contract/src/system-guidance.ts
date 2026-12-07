@@ -38,7 +38,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Files and sharing',
     description: 'Where the agent keeps files and how it sends them to the user.',
     defaultText:
-      'Work in your home folder. Put files meant for the user in /shared. Never write to system directories. Chat replies are text only: to send a picture, save it under /shared and put ![short description](/shared/<name>.png) in your reply (no spaces in the name); never claim to have sent an image that was not saved. To share what is on your screen, capture it with ImageMagick: `import -window root /shared/<name>.png`.',
+      'Work in your home folder. Write drafts and intermediate files to the scratch folder of your task, and put only finished work in shared folders: inside /shared that is your own folder, or in a room the room folder (your environment names these folders). Never write to system directories. Chat replies are text only: to send a picture, save it in your own folder or the room folder and put ![short description](<folder>/<name>.png) in your reply, where <folder> is the full /shared path of that folder (no spaces in the name); never claim to have sent an image that was not saved. To share what is on your screen, capture it with ImageMagick: `import -window root <folder>/<name>.png`.',
   },
   {
     key: 'downloads_and_network',

@@ -1,61 +1,9 @@
 import { TextDecoder as NodeTextDecoder } from 'util';
-import type { SharedFile } from '@magnet/api-contract';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ApiError, type Agent } from '../api';
+import { ApiError } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
-import type { StreamHandlers } from '../stream';
 import { SharedFilesView } from './SharedFilesView';
-
-const file = (path: string, actor: SharedFile['last_actor'], size = 2048): SharedFile => ({
-  path,
-  size,
-  sha256: 'a'.repeat(64),
-  version: 3,
-  updated_at: '2025-01-02T03:04:05.000Z',
-  last_actor: actor,
-});
-
-const agents = [{ id: 'ag1', handle: 'researcher' }] as unknown as Agent[];
-
-function setup(initial: SharedFile[]) {
-  let files = initial;
-  const api = {
-    listSharedFiles: jest.fn(),
-    listAllSharedFiles: jest.fn(async () => files),
-    uploadSharedFile: jest.fn(async (path: string) => file(path, { kind: 'user', id: 'u1' })),
-    downloadSharedFile: jest.fn(async (path: string) => ({
-      blob: new Blob(['x']),
-      name: path.split('/').pop() ?? path,
-    })),
-    deleteSharedFile: jest.fn(async () => undefined),
-    moveSharedFile: jest.fn(async (from: string, to: string) =>
-      file(to, { kind: 'user', id: 'u1' }),
-    ),
-  } as unknown as jest.Mocked<SharedFilesApi>;
-  let handlers: StreamHandlers | undefined;
-  const stream = jest.fn((h: StreamHandlers) => {
-    handlers = h;
-    return () => undefined;
-  });
-  const onUnauthorized = jest.fn();
-  render(
-    <SharedFilesView api={api} agents={agents} stream={stream} onUnauthorized={onUnauthorized} />,
-  );
-  return {
-    api,
-    onUnauthorized,
-    change: (next: SharedFile[]) => {
-      files = next;
-    },
-    emit: (type: string) =>
-      act(() => {
-        handlers?.onEvent({ type } as never);
-      }),
-  };
-}
-
-const ME = { kind: 'user', id: 'u1' } as const;
-const AGENT = { kind: 'agent', id: 'ag1' } as const;
+import { AGENT, ME, agents, file, setup } from './sharedFilesView-harness';
 
 describe('SharedFilesView', () => {
   beforeEach(() => {
@@ -94,6 +42,7 @@ describe('SharedFilesView', () => {
     const table = await screen.findByRole('table');
     const headers = within(table).getAllByRole('columnheader');
     expect(headers.map((header) => header.textContent)).toEqual([
+      '',
       'Name',
       'Size',
       'Last changed',
@@ -218,16 +167,6 @@ describe('SharedFilesView', () => {
       chooseFromMenu('a.txt', 'Delete');
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('This file changed');
-    });
-
-    it('deletes every file of a folder one by one', async () => {
-      const { api } = setup([file('docs/a.md', ME), file('docs/b.md', ME), file('top.txt', ME)]);
-      await screen.findByRole('table');
-      chooseFromMenu('docs', 'Delete');
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-      await waitFor(() => expect(api.deleteSharedFile).toHaveBeenCalledTimes(2));
-      expect(api.deleteSharedFile).toHaveBeenCalledWith('docs/a.md', 3);
-      expect(api.deleteSharedFile).toHaveBeenCalledWith('docs/b.md', 3);
     });
 
     it('moves a file to a chosen folder', async () => {

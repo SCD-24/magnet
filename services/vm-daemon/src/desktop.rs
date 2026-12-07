@@ -31,6 +31,7 @@ mod scratch;
 mod session;
 mod session_unit;
 mod set_value;
+mod task_scratch;
 mod uid_map;
 mod verify;
 mod wait;
@@ -93,4 +94,5 @@ pub use programs_unit::{program_unit_name, Screen};
 pub use session::{
     DesktopConfig, DesktopInfo, DesktopManager, DesktopRequest, MAX_AGENT_UID, MIN_AGENT_UID,
 };
+pub use task_scratch::ScratchCleared;
 pub use workspace::{BranchOutcome, BranchResult, MergedWorkspaces, TargetOutcome, WorkspaceError};

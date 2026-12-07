@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use super::AttachmentSource;
-use crate::shared::{Caller, SharedError, SharedFile};
+use crate::shared::{Caller, RoomMembership, SharedError, SharedFile};
 
 /// A write that the store applies atomically.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,9 +51,10 @@ pub struct Removed {
 /// Persistence of the agent's files. Every call runs in one transaction scoped to the user
 /// (row-level security), serialised on the same per-user lock as the other shared-file writers,
 /// and a change appends its untrusted `shared_file.*` audit event in that transaction. Events
-/// carry `{path, version, size_bytes, sha256}`, never content.
+/// carry `{path, version, size_bytes, sha256}`, never content. Room membership
+/// ([`RoomMembership`]) decides where the agent may write.
 #[async_trait]
-pub trait FileStore: AttachmentSource + Send + Sync {
+pub trait FileStore: AttachmentSource + RoomMembership + Send + Sync {
     /// The file at the stored `path`.
     async fn get(&self, user_id: &str, path: &str) -> Result<Option<SharedFile>, SharedError>;
 

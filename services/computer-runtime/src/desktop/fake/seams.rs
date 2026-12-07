@@ -7,7 +7,7 @@ use async_trait::async_trait;
 
 use super::super::{
     PackageCheck, PackageDriver, ProgramDriver, ProgramExit, ProgramLogMark, ProgramStarted,
-    Reinstall, ReinstallError,
+    Reinstall, ReinstallError, ScratchAnswer,
 };
 use super::{DesktopCall, FakeDesktopDriver};
 use crate::driver::{DriverError, VmSpec};
@@ -122,6 +122,28 @@ impl ProgramDriver for FakeDesktopDriver {
             answer
         });
         Ok(answers.collect())
+    }
+
+    /// Fails while `fail_on("clear_task_scratch")` holds; answers [`ScratchAnswer::Refused`] while
+    /// `fail_on("scratch_refused")` holds. The task id is not recorded.
+    async fn clear_task_scratch(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        _task_id: &str,
+    ) -> Result<ScratchAnswer, DriverError> {
+        self.record(DesktopCall {
+            op: "clear_task_scratch",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })?;
+        if self.failing.lock().unwrap().contains("scratch_refused") {
+            return Ok(ScratchAnswer::Refused);
+        }
+        Ok(ScratchAnswer::Cleared)
     }
 }
 

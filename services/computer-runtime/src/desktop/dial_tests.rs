@@ -90,6 +90,7 @@ enum WorkRequest {
     Stop(pb::StopVerifyRequest),
     StartChecked(pb::StartVerifyRequest),
     RepoFacts(pb::RepoFactsRequest),
+    ClearScratch(pb::ClearTaskScratchRequest),
 }
 
 /// How the stub daemon answers workspace and verify calls, and what it got.
@@ -102,6 +103,7 @@ struct StubWork {
     started: pb::StartVerifyResponse,
     status: pb::GetVerifyResponse,
     facts: pb::RepoFactsResponse,
+    cleared: pb::ClearTaskScratchResponse,
     /// Refuses every call with this code and message, while set.
     refusal: Option<(Code, String)>,
     /// Never answers, while set.
@@ -290,6 +292,13 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::StopVerifyResponse>, Status> {
         let request = WorkRequest::Stop(request.into_inner());
         self.work(request, |_| pb::StopVerifyResponse {}).await
+    }
+    async fn clear_task_scratch(
+        &self,
+        request: Request<pb::ClearTaskScratchRequest>,
+    ) -> Result<Response<pb::ClearTaskScratchResponse>, Status> {
+        let request = WorkRequest::ClearScratch(request.into_inner());
+        self.work(request, |w| w.cleared).await
     }
 }
 
@@ -585,6 +594,8 @@ async fn sync_filesystems_is_answered_by_the_daemon() {
 mod conn;
 #[path = "dial_merge_tests.rs"]
 mod merge;
+#[path = "dial_scratch_tests.rs"]
+mod scratch;
 #[path = "dial_verify_tests.rs"]
 mod verify_checked;
 #[path = "dial_workspace_tests.rs"]

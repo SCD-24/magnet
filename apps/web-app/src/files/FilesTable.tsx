@@ -7,13 +7,16 @@ import { FileIcon, FolderIcon } from './icons';
 import type { RowAction } from './actions';
 import {
   AGENTS_FOLDER,
-  AGENTS_FOLDER_LABEL,
+  entryLabel,
   formatSize,
   formatWhen,
   isProtectedRoot,
   type Entry,
 } from './folders';
 import { RowMenu, type RowMenuItem } from './RowMenu';
+import { SelectBox } from './SelectBox';
+import { entryKey, isSelectable } from './selection';
+import type { Selection } from './useSelection';
 
 const UNKNOWN_AGENT = { id: 'unknown', handle: 'agent' };
 
@@ -70,7 +73,7 @@ function EntryName({
       onClick={() => onOpenFolder(entry.path)}
     >
       <FolderIcon />
-      <span>{entry.path === AGENTS_FOLDER ? AGENTS_FOLDER_LABEL : entry.name}</span>
+      <span>{entryLabel(entry)}</span>
       <span className="visually-hidden"> (folder)</span>
     </button>
   );
@@ -101,7 +104,7 @@ function Actions(props: ActionProps) {
   if (entry.kind === 'folder' && isProtectedRoot(entry.path)) return null;
   return (
     <RowMenu
-      label={entry.name}
+      label={entryLabel(entry)}
       rowKey={entry.path}
       items={entry.kind === 'file' ? FILE_ITEMS : FOLDER_ITEMS}
       onChoose={(key) => runAction(key, props)}
@@ -117,11 +120,29 @@ function ActionsCell(props: ActionProps) {
   );
 }
 
-function Row({ entry, agents, onOpenFolder, ...handlers }: RowProps) {
+/** The row's checkbox cell; empty for the app-owned folders, which cannot be selected. */
+function SelectCell({ entry, selection }: { entry: Entry; selection: Selection }) {
+  const key = entryKey(entry);
+  return (
+    <td className="files-select">
+      {isSelectable(entry) && (
+        <SelectBox
+          label={`Select ${entryLabel(entry)}`}
+          state={selection.selected.has(key) ? 'true' : 'false'}
+          onToggle={(shift) => selection.toggle(key, shift)}
+        />
+      )}
+    </td>
+  );
+}
+
+function Row({ entry, agents, onOpenFolder, selection, ...handlers }: RowProps & SelectProps) {
   const file = entryFile(entry);
   const when = formatWhen(file.updated_at);
+  const selected = selection.selected.has(entryKey(entry));
   return (
-    <tr>
+    <tr className={selected ? 'files-row-selected' : undefined}>
+      <SelectCell entry={entry} selection={selection} />
       <th scope="row" className="files-name">
         <EntryName entry={entry} onOpenFolder={onOpenFolder} onOpenFile={handlers.onOpenFile} />
         <span className="files-meta">
@@ -147,9 +168,24 @@ const COLUMNS: readonly [string, string][] = [
   ['files-by', 'Changed by'],
 ];
 
-function HeaderRow() {
+/** The selection of the table's folder. */
+interface SelectProps {
+  selection: Selection;
+}
+
+/** Header row; its checkbox selects every selectable row of the folder. */
+function HeaderRow({ selection, folderName }: SelectProps & { folderName: string }) {
   return (
     <tr>
+      <th scope="col" className="files-select">
+        {selection.available && (
+          <SelectBox
+            label={`Select all in ${folderName}`}
+            state={selection.all}
+            onToggle={selection.toggleAll}
+          />
+        )}
+      </th>
       {COLUMNS.map(([className, label]) => (
         <th key={className} scope="col" className={className}>
           {label}
@@ -175,12 +211,14 @@ export interface FilesTableProps {
   onAction: (action: RowAction) => void;
   /** Focus fallback when the row that had focus is gone. */
   tableRef?: Ref<HTMLTableElement>;
+  /** The rows picked for a bulk action. */
+  selection: Selection;
 }
 
 /**
- * The files of one folder as a table: name, size, last changed and who changed it. Under 720px
- * the size and date move below the name and the agent stays in its own column.
- * @param props - rows, agents and callbacks.
+ * The files of one folder as a table: a select checkbox, name, size, last changed and who changed
+ * it. Under 720px the size and date move below the name and the agent stays in its own column.
+ * @param props - rows, agents, selection and callbacks.
  * @returns the table.
  */
 export function FilesTable({
@@ -188,17 +226,18 @@ export function FilesTable({
   agents,
   folderName,
   tableRef,
+  selection,
   ...handlers
 }: FilesTableProps) {
   return (
     <table className="files-table" ref={tableRef} tabIndex={-1}>
       <caption className="visually-hidden">Files in {folderName}</caption>
       <thead>
-        <HeaderRow />
+        <HeaderRow selection={selection} folderName={folderName} />
       </thead>
       <tbody>
         {entries.map((entry) => (
-          <Row key={`${entry.kind}:${entry.path}`} entry={entry} agents={agents} {...handlers} />
+          <Row key={entryKey(entry)} {...{ entry, agents, selection }} {...handlers} />
         ))}
       </tbody>
     </table>

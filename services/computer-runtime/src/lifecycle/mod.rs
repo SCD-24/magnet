@@ -98,6 +98,7 @@ mod replay_settle;
 mod reset;
 mod restart;
 mod rollout;
+mod scratch_clear;
 mod shared_computer;
 mod shutdown;
 mod size;
@@ -118,6 +119,7 @@ pub use rollout::{
     classify_image_versions, log_image_versions, ImageMove, ImageVersionReport,
     IMAGE_MOVES_PER_TICK, IMAGE_MOVE_QUIET_SECS,
 };
+pub use scratch_clear::ScratchOutcome;
 pub use shared_computer::SharedComputer;
 pub use shutdown::{ShutdownReport, SHUTDOWN_HIBERNATE_CONCURRENCY};
 pub use startup_wake::{REASON_STARTUP_RECORDED_PROGRAMS, STARTUP_WAKE_CONCURRENCY};
@@ -173,6 +175,8 @@ pub struct Lifecycle {
     digests: Arc<guest_cache::Digests>,
     /// The VMs whose programs are due to start again after a cold boot ([`replay`]).
     replays: replay_gate::ReplayGate,
+    /// Scratch clears owed to VMs that were not RUNNING ([`scratch_clear`]).
+    scratch: scratch_clear::ScratchClears,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -233,6 +237,7 @@ impl Lifecycle {
             pause_after: DEFAULT_PAUSE_AFTER_SECS,
             digests: Arc::default(),
             replays: replay_gate::ReplayGate::default(),
+            scratch: scratch_clear::ScratchClears::default(),
         }
     }
 

@@ -1,4 +1,4 @@
-import { AGENTS_FOLDER, joinPath } from './folders';
+import { AGENTS_FOLDER, ROOMS_FOLDER, joinPath } from './folders';
 
 /** Longest folder or file name, in UTF-8 bytes. */
 const MAX_SEGMENT_BYTES = 255;
@@ -80,12 +80,17 @@ function underUploads(folder: string): boolean {
   return folder === UPLOADS_FOLDER || folder.startsWith(`${UPLOADS_FOLDER}/`);
 }
 
+/** The agents and rooms roots: their own folders, which the user may not add to. */
+function isAppRoot(folder: string): boolean {
+  return folder === AGENTS_FOLDER || folder === ROOMS_FOLDER;
+}
+
 /** Whether the user may create a folder inside `parent`. */
 export function canCreateFolderIn(parent: string): boolean {
-  return !underUploads(parent) && parent !== AGENTS_FOLDER;
+  return !underUploads(parent) && !isAppRoot(parent);
 }
 
 /** Whether a file may be moved into `folder`. */
 export function canMoveInto(folder: string): boolean {
-  return !underUploads(folder) && folder !== AGENTS_FOLDER;
+  return !underUploads(folder) && !isAppRoot(folder);
 }

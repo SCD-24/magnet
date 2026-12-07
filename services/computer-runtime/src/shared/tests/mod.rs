@@ -1,4 +1,5 @@
 mod access;
+mod scope;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -16,10 +17,15 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-/// Live files and tombstones, at most one entry per path, each with its feed `seq`, and the
-/// object keys released so far (what `computer.shared_object_release` records in Postgres).
+/// Live files and tombstones, at most one entry per path, each with its feed `seq`, the
+/// object keys released so far (what `computer.shared_object_release` records in Postgres) and
+/// the room memberships.
 #[derive(Default)]
-struct Mem(Mutex<Vec<super::Change>>, Mutex<Vec<String>>);
+struct Mem(
+    Mutex<Vec<super::Change>>,
+    Mutex<Vec<String>>,
+    crate::files::MemRooms,
+);
 
 impl Mem {
     /// Records that a row stopped referring to `key`, as the Postgres store does in the

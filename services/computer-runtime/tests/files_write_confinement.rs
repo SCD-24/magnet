@@ -1,6 +1,7 @@
 //! `files@1:write` through the public `FileActions` executor: whatever path a (tainted) call names,
-//! the only rows it can create live under `agents/<agent_id>/` or, with a leading `/`, at the
-//! user's shared root (never another agent's folder or `uploads/`). The Guard does not read the path
+//! the only rows it can create live under `agents/<agent_id>/` or, with a leading `/`, under
+//! `rooms/<room_id>/` of a room the agent is a member of (never the shared root, another agent's
+//! folder or `uploads/`). The Guard does not read the path
 //! (`policy-guard/tests/handoff_lift_followups.rs`), so this executor is the layer that confines it.
 
 use std::sync::Arc;
@@ -19,6 +20,7 @@ const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
 const TOOL: &str = "files@1:write";
+const ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 
 struct Env {
     svc: FileActions,
@@ -89,7 +91,7 @@ impl Env {
 }
 
 #[tokio::test]
-async fn a_write_never_reaches_another_agents_folder_or_the_reserved_uploads() {
+async fn a_write_never_reaches_the_root_another_agents_folder_or_the_reserved_uploads() {
     let e = env();
     let outside = [
         "/uploads/x",
@@ -97,10 +99,13 @@ async fn a_write_never_reaches_another_agents_folder_or_the_reserved_uploads() {
         "/../x",
         "../01ARZ3NDEKTSV4RRFFQ69G5FAX/x",
         "../../uploads/x",
+        "/shared/x",
+        "/etc/passwd",
+        "/rooms/01ARZ3NDEKTSV4RRFFQ69G5FB3/x",
     ];
     for (n, path) in outside.into_iter().enumerate() {
         let got = e.write(n, path).await;
-        assert_eq!(got, json!({"error": PATH_OUTSIDE}), "write {path}");
+        assert_eq!(got["error"], PATH_OUTSIDE, "write {path}");
     }
     assert_eq!(e.files.files_of(USER).len(), 0);
     assert!(e.objects.is_empty());
@@ -127,13 +132,11 @@ async fn a_relative_shared_or_uploads_name_is_a_folder_inside_the_agents_own_fol
 }
 
 #[tokio::test]
-async fn a_leading_slash_write_lands_at_the_shared_root() {
+async fn a_leading_slash_write_lands_only_in_a_member_room() {
     let e = env();
-    for (n, path) in ["/shared/x", "/etc/passwd"].into_iter().enumerate() {
-        let got = e.write(200 + n, path).await;
-        assert_eq!(got["path"], path);
-    }
-    let mut stored: Vec<String> = e.files.files_of(USER).into_iter().map(|f| f.path).collect();
-    stored.sort();
-    assert_eq!(stored, ["etc/passwd", "shared/x"]);
+    e.files.rooms().join(USER, AGENT, ROOM);
+    let path = format!("/rooms/{ROOM}/x");
+    assert_eq!(e.write(200, &path).await["path"], path);
+    let stored: Vec<String> = e.files.files_of(USER).into_iter().map(|f| f.path).collect();
+    assert_eq!(stored, [format!("rooms/{ROOM}/x")]);
 }

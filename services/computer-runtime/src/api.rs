@@ -8,6 +8,7 @@ mod control;
 mod delete;
 mod execute;
 pub(crate) mod packages;
+mod scratch;
 mod settings;
 mod shared;
 mod shared_computer;
@@ -39,8 +40,9 @@ use guard_proto::computer::v1::{
     SleepResponse, UpdateComputerSettingsRequest,
 };
 use guard_proto::computer::v1::{
-    GetRepoFactsRequest, GetRepoFactsResponse, GetVerifyRunRequest, GetVerifyRunResponse,
-    StartVerifyRunRequest, StartVerifyRunResponse, StopVerifyRunRequest, StopVerifyRunResponse,
+    ClearTaskScratchRequest, ClearTaskScratchResponse, GetRepoFactsRequest, GetRepoFactsResponse,
+    GetVerifyRunRequest, GetVerifyRunResponse, StartVerifyRunRequest, StartVerifyRunResponse,
+    StopVerifyRunRequest, StopVerifyRunResponse,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
@@ -380,5 +382,12 @@ impl Computer for ComputerService {
         request: Request<GetRepoFactsRequest>,
     ) -> Result<Response<GetRepoFactsResponse>, Status> {
         self.get_repo_facts_of(request).await
+    }
+
+    async fn clear_task_scratch(
+        &self,
+        request: Request<ClearTaskScratchRequest>,
+    ) -> Result<Response<ClearTaskScratchResponse>, Status> {
+        self.clear_task_scratch_of(request).await
     }
 }

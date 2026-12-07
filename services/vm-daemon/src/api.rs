@@ -20,11 +20,14 @@ use guard_proto::vmdaemon::v1::{
     StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
     SyncFilesystemsResponse,
 };
-use guard_proto::vmdaemon::v1::{RepoFactsRequest, RepoFactsResponse};
+use guard_proto::vmdaemon::v1::{
+    ClearTaskScratchRequest, ClearTaskScratchResponse, RepoFactsRequest, RepoFactsResponse,
+};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::api_repo_facts;
+use crate::api_scratch;
 use crate::api_util::{authorize, exited_of, mark_of, status_of, sync_all, vm_kind};
 use crate::api_verify;
 use crate::api_workspace;
@@ -352,6 +355,16 @@ impl Desktop for DesktopService {
     ) -> Result<Response<RepoFactsResponse>, Status> {
         authorize(&request)?;
         api_repo_facts::repo_facts(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like PrepareWorkspace: the Computer Runtime clears a task's scratch
+    // folder once the task ended, with no action in hand. Only the Computer Runtime may call it.
+    async fn clear_task_scratch(
+        &self,
+        request: Request<ClearTaskScratchRequest>,
+    ) -> Result<Response<ClearTaskScratchResponse>, Status> {
+        authorize(&request)?;
+        api_scratch::clear_task_scratch(&self.manager, request.into_inner()).await
     }
 
     type StreamDesktopStream = stream::Outbound;

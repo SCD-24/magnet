@@ -14,6 +14,7 @@ import { AGENT_A_ID, fixtureId } from './ids.js';
 const FILE_PATH = /^\/v1\/shared-files\/(.+)$/;
 const UPLOAD_PATH = '/v1/shared-files:upload';
 const MOVE_PATH = '/v1/shared-files:move';
+const BATCH_DELETE_PATH = '/v1/shared-files:batchDelete';
 const STATUS_CREATED = 201;
 const STATUS_CONFLICT = 409;
 const STATUS_PRECONDITION_FAILED = 412;
@@ -147,6 +148,25 @@ function remove(req: IncomingMessage, res: ServerResponse, path: string): void {
   }
 }
 
+/** One batch delete item, judged like a single DELETE with If-Match. */
+function deleteItem(path: string, version: number | undefined): string {
+  const existing = files.get(path);
+  if (!existing) return 'not_found';
+  if (version !== undefined && existing.version !== version) return 'stale';
+  files.delete(path);
+  return 'deleted';
+}
+
+/** POST :batchDelete: one result per item, in order; a failed item does not stop the rest. */
+async function batchDelete(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const body = JSON.parse((await readBody(req)) || '{}') as {
+    items?: { path: string; version?: number }[];
+  };
+  const items = body.items ?? [];
+  const results = items.map(({ path, version }) => ({ path, status: deleteItem(path, version) }));
+  sendJson(res, STATUS_OK, { results });
+}
+
 /** The refusal a move earns, or null when it can happen. */
 function moveProblem(
   from: Stored | undefined,
@@ -186,9 +206,19 @@ async function move(req: IncomingMessage, res: ServerResponse): Promise<void> {
   sendJson(res, STATUS_OK, row(body.to, moved));
 }
 
+/** The POST routes on `/v1/shared-files:<verb>`; true when one matched. */
+function handleVerb(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  if (url.pathname === UPLOAD_PATH) void uploadAttachment(req, res, url);
+  else if (url.pathname === MOVE_PATH) void move(req, res);
+  else if (url.pathname === BATCH_DELETE_PATH) void batchDelete(req, res);
+  else return false;
+  return true;
+}
+
 /**
  * Serves /v1/shared-files from memory: list, download, upload with If-None-Match / If-Match, chat
- * attachment upload, delete (honours If-Match) and move. Requests are already authenticated by the caller.
+ * attachment upload, delete (honours If-Match), batch delete and move. Requests are already
+ * authenticated by the caller.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -199,14 +229,7 @@ export const handleSharedFiles: Handler = (req, res, url) => {
     list(res, url);
     return true;
   }
-  if (url.pathname === UPLOAD_PATH && req.method === 'POST') {
-    void uploadAttachment(req, res, url);
-    return true;
-  }
-  if (url.pathname === MOVE_PATH && req.method === 'POST') {
-    void move(req, res);
-    return true;
-  }
+  if (req.method === 'POST' && handleVerb(req, res, url)) return true;
   const hit = FILE_PATH.exec(url.pathname);
   if (!hit) return false;
   const path = hit[1]?.split('/').map(decodeURIComponent).join('/') ?? '';

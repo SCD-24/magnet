@@ -79,16 +79,9 @@ fn scope_accepts_ordinary_relative_paths_and_nothing_else() {
 }
 
 #[test]
-fn scope_write_keeps_the_shared_root_away_from_other_agents_and_uploads() {
-    for bad in [
-        "/agents/other/x.md",
-        "/agents/other",
-        "/agents",
-        "/agents/x.md",
-        "/uploads/a/b.png",
-        "/uploads",
-        "/agents/%2e%2e/other/x",
-    ] {
+fn scope_write_keeps_the_shared_root_away_from_uploads_and_escapes() {
+    // Other folders parse; the write scope refuses them (see `access`).
+    for bad in ["/uploads/a/b.png", "/uploads", "/agents/%2e%2e/other/x"] {
         assert_eq!(scope_write(AGENT, bad), Err(PATH_OUTSIDE), "{bad}");
     }
     let own = format!("/agents/{AGENT}/notes.md");

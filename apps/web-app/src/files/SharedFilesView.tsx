@@ -8,15 +8,20 @@ import type { Agent } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import type { StreamFactory } from '../stream';
 import { Breadcrumbs } from './Breadcrumbs';
+import { BulkBar } from './BulkBar';
+import { BulkDeleteDialog } from './DeleteDialogs';
 import { FilesTable } from './FilesTable';
 import { FileViewer } from './FileViewer';
-import { breadcrumbs, listFolder } from './folders';
+import { breadcrumbs, listFolder, type FolderNames } from './folders';
+import { folderNamesOf } from './folderNames';
 import { UploadButton } from './UploadButton';
 import { UploadList } from './UploadList';
 import { useDownload } from './useDownload';
 import { useDropZone } from './useDropZone';
 import { useFolderFocus } from './useFolderFocus';
+import { useRoomTitles, type RoomLister } from './useRoomTitles';
 import { useSharedFiles, type SharedFilesState } from './useSharedFiles';
+import { useSelection, useSelectionKeys } from './useSelection';
 import { useSharedFileRoute } from './useSharedRoute';
 import { useUploads } from './useUploads';
 
@@ -30,6 +35,8 @@ const LIST_HINT = 'Agents can read these files. Drop files anywhere here to uplo
 export interface SharedFilesViewProps {
   api: SharedFilesApi;
   agents: readonly Agent[];
+  /** Lists the rooms: a room folder shows its title. Unknown rooms show their ids. */
+  roomsApi?: RoomLister;
   stream: StreamFactory;
   onUnauthorized: () => void;
   /** Leaves the view; shown as a back button when given. */
@@ -103,11 +110,31 @@ function LoadError({ message, onRetry }: { message?: string; onRetry: () => void
 }
 
 /** Row and folder actions plus the table ref they return focus to. */
-function useViewActions(state: SharedFilesState, folder: string, setFolder: (f: string) => void) {
+function useViewActions(
+  state: SharedFilesState,
+  folder: string,
+  setFolder: (f: string) => void,
+  names: FolderNames,
+) {
   const tableRef = useRef<HTMLTableElement>(null);
   const { files, refresh } = state;
-  const actions = useFileActions({ files, refresh, folder, setFolder, tableRef });
+  const actions = useFileActions({ files, refresh, folder, setFolder, tableRef, names });
   return { actions, tableRef };
+}
+
+/**
+ * The folder's rows, and the names of the agents and rooms that its folder labels show.
+ * @param files - every file of the shared folder.
+ * @param folder - the folder shown; '' is the root.
+ * @param props - the agents, the rooms client and the unauthorized handler.
+ * @returns the names and the rows.
+ */
+function useRows(files: readonly SharedFile[], folder: string, props: SharedFilesViewProps) {
+  const { agents, roomsApi: api, onUnauthorized } = props;
+  const rooms = useRoomTitles({ api, files, onUnauthorized });
+  const names = useMemo(() => folderNamesOf(agents, rooms), [agents, rooms]);
+  const entries = useMemo(() => listFolder(files, folder, names), [files, folder, names]);
+  return { names, entries };
 }
 
 /** Everything the view shows: the list, uploads, the folder and downloads. */
@@ -117,8 +144,8 @@ function useFilesModel(props: SharedFilesViewProps) {
   const uploads = useUploads(api, state.refresh, onUnauthorized);
   const download = useDownload(api, onUnauthorized);
   const [folder, setFolder] = useState('');
-  const { actions, tableRef } = useViewActions(state, folder, setFolder);
-  const entries = useMemo(() => listFolder(state.files, folder), [state.files, folder]);
+  const { names, entries } = useRows(state.files, folder, props);
+  const { actions, tableRef } = useViewActions(state, folder, setFolder, names);
   const versions = useMemo(
     () => new Map(state.files.map((file) => [file.path, file.version])),
     [state.files],
@@ -129,9 +156,10 @@ function useFilesModel(props: SharedFilesViewProps) {
     setFolder(path);
   };
   const route = useFileFolder(state.files, setFolder);
+  const selection = useSelection(entries, folder);
   return {
     ...{ state, uploads, download, folder, entries, versions, upload, open, actions, tableRef },
-    route,
+    ...{ route, selection, names },
   };
 }
 
@@ -147,6 +175,8 @@ function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string)
   }, [file, files, setFolder]);
   return route;
 }
+
+type FilesModel = ReturnType<typeof useFilesModel>;
 
 /** Whether the list shows (so the header carries the upload button and the hint). */
 function hasList(model: ReturnType<typeof useFilesModel>): boolean {
@@ -195,19 +225,28 @@ function Notices({ model }: { model: ReturnType<typeof useFilesModel> }) {
   );
 }
 
-/** The table of the folder's rows. */
+/** The bulk bar and the table of the folder's rows. */
 function Table({ model, agents, folderName }: ContentProps) {
+  const { selection, actions } = model;
   return (
-    <FilesTable
-      entries={model.entries}
-      agents={agents}
-      folderName={folderName}
-      onOpenFolder={model.open}
-      onOpenFile={model.route.openFile}
-      onDownload={model.download.start}
-      onAction={model.actions.onAction}
-      tableRef={model.tableRef}
-    />
+    <>
+      <BulkBar
+        count={selection.entries.length}
+        onDelete={() => actions.openBulk(selection.entries)}
+        onClear={selection.clear}
+      />
+      <FilesTable
+        entries={model.entries}
+        agents={agents}
+        folderName={folderName}
+        onOpenFolder={model.open}
+        onOpenFile={model.route.openFile}
+        onDownload={model.download.start}
+        onAction={actions.onAction}
+        tableRef={model.tableRef}
+        selection={selection}
+      />
+    </>
   );
 }
 
@@ -230,24 +269,67 @@ function Content({ model, agents, folderName }: ContentProps) {
   );
 }
 
-/** The open file or folder dialog, wired to the view's model. */
-function ViewDialogs(p: {
+interface DialogProps {
   model: ReturnType<typeof useFilesModel>;
   api: SharedFilesApi;
   onUnauthorized: () => void;
-}) {
-  const { model, api, onUnauthorized } = p;
+}
+
+/** The bulk delete dialog of the selected rows, while open. */
+function BulkDialog({ model, api, onUnauthorized }: DialogProps) {
+  const { actions } = model;
+  if (actions.bulk === null) return null;
   return (
-    <FileDialogs
-      actions={model.actions}
+    <BulkDeleteDialog
       api={api}
       files={model.state.files}
       folder={model.folder}
-      siblingNames={model.entries.map((entry) => entry.name)}
+      entries={actions.bulk}
       onUnauthorized={onUnauthorized}
-      refresh={model.state.refresh}
+      onClose={actions.closeBulk}
+      onFailed={actions.bulkFailed}
+      onDone={actions.bulkDeleted}
     />
   );
+}
+
+/** The open file, folder or bulk dialog, wired to the view's model. */
+function ViewDialogs(p: DialogProps) {
+  const { model, api, onUnauthorized } = p;
+  return (
+    <>
+      <BulkDialog {...p} />
+      <FileDialogs
+        actions={model.actions}
+        api={api}
+        files={model.state.files}
+        folder={model.folder}
+        siblingNames={model.entries.map((entry) => entry.name)}
+        names={model.names}
+        onUnauthorized={onUnauthorized}
+        refresh={model.state.refresh}
+      />
+    </>
+  );
+}
+
+/** The title row with its buttons, and the hint under it once there are files. */
+function ListHeader({ model, onBack }: { model: FilesModel; onBack?: () => void }) {
+  return (
+    <>
+      <Header onBack={onBack}>
+        <HeaderUpload model={model} />
+      </Header>
+      {hasList(model) && <p className="files-hint">{LIST_HINT}</p>}
+    </>
+  );
+}
+
+/** The list's root element; it takes the selection shortcuts while the list shows. */
+function useListRoot(model: FilesModel) {
+  const root = useRef<HTMLElement>(null);
+  useSelectionKeys(root, model.selection, model.route.file === undefined);
+  return root;
 }
 
 /** The open file's page, in place of the list. */
@@ -277,22 +359,21 @@ function OpenFile(p: {
  */
 export function SharedFilesView(props: SharedFilesViewProps) {
   const model = useFilesModel(props);
-  const crumbs = useMemo(() => breadcrumbs(model.folder), [model.folder]);
+  const crumbs = useMemo(() => breadcrumbs(model.folder, model.names), [model.folder, model.names]);
   const current = useFolderFocus(model.folder);
   const drop = useDropZone(model.upload);
   const { file } = model.route;
+  const root = useListRoot(model);
   if (file !== undefined) return <OpenFile key={file} file={file} view={props} model={model} />;
   return (
     <section
+      ref={root}
       className={drop.dragging ? 'files-view files-dragging' : 'files-view'}
       aria-label="Shared files"
       data-testid="shared-files"
       {...drop.handlers}
     >
-      <Header onBack={props.onBack}>
-        <HeaderUpload model={model} />
-      </Header>
-      {hasList(model) && <p className="files-hint">{LIST_HINT}</p>}
+      <ListHeader model={model} onBack={props.onBack} />
       <Breadcrumbs ref={current} crumbs={crumbs} onOpen={model.open} />
       <Content model={model} agents={props.agents} folderName={crumbs.at(-1)?.name ?? ''} />
       <ViewDialogs model={model} api={props.api} onUnauthorized={props.onUnauthorized} />

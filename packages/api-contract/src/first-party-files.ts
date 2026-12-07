@@ -3,6 +3,8 @@ export const FILES_DESTINATION = 'internal:files';
 
 const HOME_NOTE =
   "A path starting with '~/' is a file in your computer's home folder (for example a repository checkout); such a call may take longer because the computer may have to wake. 'view' does not take '~/' paths.";
+const WRITE_LIMIT =
+  "A path starting with '/' can be changed only under '/rooms/<roomId>/' of rooms you belong to.";
 const EXPECTED_SHA256 = {
   type: 'string',
   pattern: '^[0-9a-f]{64}$',
@@ -93,14 +95,14 @@ export const FILES_SCHEMA: Record<string, unknown> = {
       },
     },
     write: {
-      description: `Create or replace a text file in the agent's own folder, or in the user's shared root when the path starts with '/' (e.g. '/notes.md'). Through '/', 'uploads/' and other agents' folders are refused. ${HOME_NOTE}`,
+      description: `Create or replace a text file in the agent's own folder (a path without a leading '/', e.g. 'notes.md'). ${WRITE_LIMIT} ${HOME_NOTE}`,
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: `Path relative to the agent's folder, or starting with '/' for the user's shared root. ${HOME_NOTE}`,
+            description: `Path relative to the agent's folder. ${WRITE_LIMIT} ${HOME_NOTE}`,
           },
           content: { type: 'string', description: 'New UTF-8 text content.' },
           expected_version: {
@@ -115,14 +117,14 @@ export const FILES_SCHEMA: Record<string, unknown> = {
       },
     },
     delete: {
-      description: `Delete a file from the agent's own folder, or from the user's shared root when the path starts with '/'. Through '/', 'uploads/' and other agents' folders are refused. ${HOME_NOTE}`,
+      description: `Delete a file from the agent's own folder (a path without a leading '/'). ${WRITE_LIMIT} ${HOME_NOTE}`,
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: `Path relative to the agent's folder, or starting with '/' for the user's shared root. ${HOME_NOTE}`,
+            description: `Path relative to the agent's folder. ${WRITE_LIMIT} ${HOME_NOTE}`,
           },
           expected_version: {
             type: 'integer',
@@ -188,14 +190,14 @@ export const FILES_SCHEMA: Record<string, unknown> = {
       },
     },
     edit: {
-      description: `Replace one exact string in a text file in the agent's own folder, or in the user's shared root when the path starts with '/', without rewriting the file. Fails if old_string is missing or appears more than once. Through '/', 'uploads/' and other agents' folders are refused. For '~/' paths only, pass edits instead of old_string and new_string to make several replacements in one call; they are applied in order. ${HOME_NOTE}`,
+      description: `Replace one exact string in a text file in the agent's own folder (a path without a leading '/'), without rewriting the file. Fails if old_string is missing or appears more than once. ${WRITE_LIMIT} For '~/' paths only, pass edits instead of old_string and new_string to make several replacements in one call; they are applied in order. ${HOME_NOTE}`,
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: `Path relative to the agent's folder, or starting with '/' for the user's shared root. ${HOME_NOTE}`,
+            description: `Path relative to the agent's folder. ${WRITE_LIMIT} ${HOME_NOTE}`,
           },
           old_string: {
             type: 'string',

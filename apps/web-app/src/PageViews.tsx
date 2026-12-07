@@ -76,6 +76,7 @@ function SharedView(props: PageViewsProps & { sharedApi: SharedFilesApi }) {
       <SharedFilesView
         api={props.sharedApi}
         agents={props.session.agents}
+        roomsApi={props.api}
         stream={props.stream}
         onUnauthorized={props.onUnauthorized}
         onBack={props.sharedRoute.hide}

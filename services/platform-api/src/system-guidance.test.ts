@@ -146,9 +146,15 @@ describe('system guidance sections', () => {
     }
   });
 
-  it('tell the agent how to share a screenshot', () => {
-    const files = SYSTEM_GUIDANCE_SECTIONS.find((s) => s.key === 'files_and_sharing');
-    expect(files?.defaultText).toContain('`import -window root /shared/<name>.png`');
+  it('tell the agent where drafts and finished work go, and how to share a screenshot', () => {
+    const text = SYSTEM_GUIDANCE_SECTIONS.find((s) => s.key === 'files_and_sharing')?.defaultText;
+    expect(text).toContain('`import -window root <folder>/<name>.png`');
+    expect(text).toMatch(/drafts and intermediate files to the scratch folder of your task/);
+    expect(text).toMatch(/only finished work in shared folders/);
+    expect(text).toMatch(/your own folder, or in a room the room folder/);
+    // the environment block names the folders: this text also reaches agents without them
+    expect(text).not.toMatch(/\/shared\/|~\/scratch|\/rooms\//);
+    expect(text).not.toMatch(/\b(delete|remove)\b/i);
   });
 
   it('match the key CHECK and length limit of migration 0078', () => {

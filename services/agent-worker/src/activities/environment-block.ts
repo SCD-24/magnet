@@ -45,6 +45,7 @@ import {
 } from './environment-tools.js';
 import { neutraliseEnvironmentTags } from './environment-escape.js';
 import { skillLines } from './environment-skills.js';
+import { folderLines } from './shared-folders.js';
 
 export { escapeField };
 export { neutraliseEnvironmentTags } from './environment-escape.js';
@@ -62,6 +63,8 @@ export interface EnvironmentInput {
   /** The tools offered this turn, one per action. */
   tools: readonly AgentTool[];
   context: RunContext;
+  /** The agent's id, naming its own shared folder; absent = no folder lines. */
+  agentId?: string | undefined;
 }
 
 const ROUTINES_TOOL = 'routines';
@@ -366,6 +369,7 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...toolLines(tools),
     ...missingLines(tools),
     ...computerLines(tools, context),
+    ...folderLines(tools, context, input.agentId),
     ...secretLines(tools),
     ...skillLines(context),
     ...proposeLines(tools),

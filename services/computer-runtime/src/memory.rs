@@ -19,9 +19,11 @@ use crate::store::{
 };
 
 mod agent_rows;
+mod scratch;
 mod settings;
 mod wake;
 
+pub use scratch::MemScratchClears;
 pub use wake::MemWakes;
 
 #[derive(Default)]

@@ -154,9 +154,12 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     description: 'Show the user a screenshot of your computer or hand them a file.',
     instructions: [
       'Use this when the user should see your screen or receive a file.',
-      '1. Save the file under /shared, with a file name without spaces.',
-      '2. For a screenshot run `import -window root /shared/<name>.png` (ImageMagick).',
-      '3. Reference it in your reply as ![<description>](/shared/<name>.png); link other ' +
+      '1. Save the file in your own folder, /shared/agents/<agentId>/ (in a room, the room ' +
+        'folder /shared/rooms/<roomId>/), with a file name without spaces. Create the folder ' +
+        'with mkdir -p if it is missing.',
+      '2. For a screenshot run `import -window root <folder>/<name>.png` (ImageMagick), where ' +
+        '<folder> is the folder from step 1.',
+      '3. Reference it in your reply as ![<description>](<folder>/<name>.png); link other ' +
         'files the same way without the leading `!`.',
     ].join('\n'),
     optIn: false,
@@ -191,8 +194,9 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'use the commit SHA, not a branch name.',
       '3. Write: one line that answers the question, then the findings with their paths (and ' +
         'commit SHA for repository files), then what you did not read or could not find.',
-      '4. If the report is longer than a screen, save it under /shared/<name>.md and link it in ' +
-        'your reply.',
+      '4. If the report is longer than a screen, save it as /shared/agents/<agentId>/<name>.md ' +
+        '(in a room, /shared/rooms/<roomId>/<name>.md) and link that path in your reply. With ' +
+        'files__write these are <name>.md and /rooms/<roomId>/<name>.md.',
       'Never state a fact from a file you did not read.',
     ].join('\n'),
     optIn: false,
@@ -253,8 +257,9 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'platform adds the secret. Never put a token in the URL or in a command. If there is no ' +
         'usable secret, call secrets__request for api.github.com (limit path_prefixes to the ' +
         'repository) and wait for the user to set it. git push over HTTPS needs a secret for ' +
-        'github.com instead. If a write gets 403 use_connector, stop, save the text under ' +
-        '/shared and tell the user. Make only the writes the user or task asked for. A merge ' +
+        'github.com instead. If a write gets 403 use_connector, stop, save the text in your ' +
+        'own folder /shared/agents/<agentId>/ (in a room, /shared/rooms/<roomId>/) and tell the ' +
+        'user. Make only the writes the user or task asked for. A merge ' +
         'asks the user; an unattended run cannot merge.',
       '8. After a merge or other write, read the item again from the API and report the state ' +
         '(for example `merged`) from that read, not from the result of the call. The account ' +

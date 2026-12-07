@@ -3,7 +3,8 @@
 //! single leading `/`, relative to the user's whole shared root (other agents' folders included;
 //! results then show `/`-prefixed paths, but only while the agent's live computer settings give
 //! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
-//! `write`, `edit` and `delete` accept it too (same gate). `view` reads a chat attachment by pinned
+//! `write`, `edit` and `delete` accept it too (same gate) but only within the agents' write scope
+//! (the own folder, or `/rooms/<room_id>/` of a room the agent is in; see [`write_scope`]). `view` reads a chat attachment by pinned
 //! reference (see [`attachment`]); `read` and `list` never show the `uploads/` it lives in.
 //! The runtime re-checks the Policy Guard's
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
@@ -27,6 +28,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 mod text;
+mod write_scope;
 
 use std::sync::Arc;
 
@@ -49,9 +51,9 @@ pub use attachment::{
 };
 use attachment::{pdf_limit, pdf_or_text};
 use fail::{backend, persisted, Fail};
-pub use mem::{MemFileEvent, MemFiles, MemObjects};
+pub use mem::{MemFileEvent, MemFiles, MemObjects, MemRooms};
 pub use parse::{action_of, folder_of, Action, Edit, Search};
-use parse::{scope_list, scope_read, scope_write, shown};
+use parse::{scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
 
 /// Prefix of the tool references this module executes.
@@ -272,7 +274,6 @@ impl FileActions {
         req: &ActionRequest,
         action: &Action,
     ) -> Result<Value, Fail> {
-        let agent = req.agent_id.as_str();
         let caller = Caller {
             user_id: req.user_id.clone(),
             vm_id: String::new(),
@@ -298,32 +299,15 @@ impl FileActions {
                 content,
                 expected_version,
             } => {
-                let (full, shared) = scope_write(agent, path)?;
-                self.guard_root(&caller, shared).await?;
-                self.write(
-                    objects,
-                    &caller,
-                    (&full, shared),
-                    content,
-                    *expected_version,
-                )
-                .await
+                self.write_action(objects, &caller, path, content, *expected_version)
+                    .await
             }
             Action::Delete {
                 path,
                 expected_version,
             } => {
-                let (full, shared) = scope_write(agent, path)?;
-                self.guard_root(&caller, shared).await?;
-                let removed = self
-                    .files
-                    .remove(&caller, &full, *expected_version)
+                self.delete_action(objects, &caller, path, *expected_version)
                     .await
-                    .map_err(persisted)?;
-                if let Some(key) = &removed.discard {
-                    self.discard(objects, key).await;
-                }
-                Ok(json!({ "path": shown(agent, shared, &removed.file.path), "deleted": true }))
             }
         }
     }

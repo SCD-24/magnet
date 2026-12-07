@@ -14,8 +14,11 @@ import {
   type SharedFilesStore,
 } from '@magnet/db';
 import { readJsonOr413, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
+import { batchDelete } from './shared-files-batch.js';
 import {
+  SHARED_BATCH_DELETE_PATH,
   SHARED_FILE_PREFIX,
   SHARED_MOVE_PATH,
   SHARED_ROOT,
@@ -56,6 +59,8 @@ export interface SharedFilesService {
   onOrphan?: ((key: string, error: unknown) => void) | undefined;
   /** Upload limiter (per process); created on first upload when absent. */
   uploadGuard?: UploadGuard | undefined;
+  /** Receives unexpected batch delete failures; a platform-api logger is used when absent. */
+  logger?: Pick<Logger, 'error'> | undefined;
 }
 
 const HTTP_BAD_REQUEST = 400;
@@ -338,6 +343,7 @@ export async function handleSharedFiles(
   }
   if (path === SHARED_ROOT) return list(svc, userId, query, res);
   if (path === SHARED_MOVE_PATH) return move(svc, userId, req, res);
+  if (path === SHARED_BATCH_DELETE_PATH) return batchDelete(svc, userId, req, res);
   if (path === SHARED_UPLOAD_PATH) return uploadAttachment(svc, userId, req, query, res);
   const encoded = path.slice(SHARED_FILE_PREFIX.length);
   if (req.method === 'PUT') return upload(svc, userId, encoded, req, res);

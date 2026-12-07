@@ -11,11 +11,13 @@ mod agent_rows;
 mod deleted;
 mod error;
 mod fresh_root;
+mod scratch;
 
 pub use agent_rows::{AgentRef, AgentRows, FolderBatch};
 pub use deleted::VmDeleted;
 pub use error::StoreError;
 pub(crate) use fresh_root::{clears_root_taint, fresh_root_after, starts_cold};
+pub use scratch::{ScratchClear, ScratchClearStore};
 
 /// Identifies one VM: the user's shared VM, or the isolated VM of one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]

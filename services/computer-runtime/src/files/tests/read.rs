@@ -301,24 +301,31 @@ async fn malformed_slash_paths_stay_outside() {
 }
 
 #[tokio::test]
-async fn a_slash_write_lands_in_the_shared_root_and_a_slash_delete_removes_it() {
+async fn a_slash_write_lands_in_a_member_room_and_a_slash_delete_removes_it() {
     let e = env();
+    e.files.rooms().join(USER, AGENT, super::access::ROOM);
+    let path = format!("/rooms/{}/x.txt", super::access::ROOM);
     let w = e
-        .call("write", json!({"path": "/x.txt", "content": "yes"}))
+        .call("write", json!({"path": path, "content": "yes"}))
         .await;
-    assert_eq!(w["path"], "/x.txt");
+    assert_eq!(w["path"], path);
     let rows = e.files.files_of(USER);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].path, "x.txt");
-    let d = e.call("delete", json!({"path": "/x.txt"})).await;
+    assert_eq!(format!("/{}", rows[0].path), path);
+    let d = e.call("delete", json!({"path": path})).await;
     assert_eq!(d["deleted"], true);
     assert_eq!(e.files.files_of(USER).len(), 0);
 }
 
 #[tokio::test]
-async fn write_and_delete_refuse_another_agents_folder_through_the_shared_root() {
+async fn write_and_delete_refuse_the_root_and_another_agents_folder() {
     let e = env();
-    for bad in ["/agents/someone-else/x.txt", "/../x", "/uploads/x"] {
+    for bad in [
+        "/x.txt",
+        "/agents/someone-else/x.txt",
+        "/../x",
+        "/uploads/x",
+    ] {
         let w = e.call("write", json!({"path": bad, "content": "no"})).await;
         assert_eq!(w["error"], PATH_OUTSIDE, "write {bad}");
         let d = e.call("delete", json!({"path": bad})).await;

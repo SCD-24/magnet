@@ -117,7 +117,18 @@ service Desktop {
   // StartVerify takes no Guard token; only the Computer Runtime may call it. Declared, not served
   // yet.
   rpc RepoFacts(RepoFactsRequest) returns (RepoFactsResponse);
+  // Removes the agent's scratch folder of one task, ~/scratch/<task_id>, and everything in it,
+  // which the Computer Runtime asks once the task ended. The agent owns its home, so no symlink is
+  // followed: the walk goes by directory fds opened with O_NOFOLLOW, a symlink inside is removed
+  // as a link, and only directories the agent's uid owns on the home's filesystem are entered.
+  // FAILED_PRECONDITION "scratch_refused" when the home or ~/scratch is a symlink, not a
+  // directory or not the agent's, or the folder holds what the walk will not enter; nothing more
+  // is removed then. A missing home, ~/scratch or folder answers removed=false. INVALID_ARGUMENT
+  // for an agent_id or task_id that is not a ULID. Like PrepareWorkspace takes no Guard token;
+  // only the Computer Runtime may call it. Idempotent.
+  rpc ClearTaskScratch(ClearTaskScratchRequest) returns (ClearTaskScratchResponse);
 }
+
 
 message PrepareWorkspaceRequest {
   string agent_id = 1;
@@ -611,4 +622,15 @@ message RepoFactsResponse {
   string origin_url = 10;
   // One per ancestor_sha, in the same order: whether it is an ancestor of the head.
   repeated bool ancestors = 11;
+}
+
+message ClearTaskScratchRequest {
+  string agent_id = 1;
+  // The task whose folder ~/scratch/<task_id> is removed: an uppercase ULID.
+  string task_id = 2;
+}
+
+message ClearTaskScratchResponse {
+  // Whether there was a folder (or an entry by its name) to remove.
+  bool removed = 1;
 }

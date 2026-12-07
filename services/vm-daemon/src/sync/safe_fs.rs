@@ -21,6 +21,7 @@ mod tests;
 mod write;
 
 pub use self::{
+    list::remove_tree::{is_refused, remove_owned, Removal},
     list::{list_files, Entry},
     remove::remove_file_if,
     write::{is_changed, rename_noreplace, write_file_if, Expect},

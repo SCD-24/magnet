@@ -138,9 +138,10 @@ export function modelGatewayClient(config: RuntimeConfig) {
 }
 
 /**
- * computer-runtime client (GetComputerSettings for the agent's placement); mTLS when the URL is
- * https:// and the RUNTIME_TLS_* trio is set. Absent when COMPUTER_URL is unset or the trio is
- * missing for an https URL (the placement is then reported as unknown).
+ * computer-runtime client (GetComputerSettings for the agent's placement, ClearTaskScratch for an
+ * ended task); mTLS when the URL is https:// and the RUNTIME_TLS_* trio is set. Absent when
+ * COMPUTER_URL is unset or the trio is missing for an https URL (the placement is then reported as
+ * unknown and no scratch folder is cleared).
  * Exported for tests.
  */
 export function computerClient(config: RuntimeConfig) {

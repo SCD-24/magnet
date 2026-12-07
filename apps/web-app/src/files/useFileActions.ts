@@ -8,8 +8,8 @@ import {
 } from 'react';
 import type { SharedFile } from '@magnet/api-contract';
 import type { RowAction } from './actions';
-import { folderExists, nearestFolder } from './folders';
-import { deletedStatus, movedStatus } from './manageText';
+import { folderExists, folderLabel, nearestFolder, type Entry, type FolderNames } from './folders';
+import { deletedStatus, itemsDeletedStatus, movedStatus } from './manageText';
 
 const ROOT_NAME = 'Shared files';
 
@@ -23,39 +23,45 @@ export interface FileActionsDeps {
   folder: string;
   setFolder: (folder: string) => void;
   tableRef: RefObject<HTMLTableElement | null>;
+  /** Display names of the agents and rooms, for the status line. */
+  names: FolderNames;
 }
 
 /** Display name of a destination folder path; '' is the root. */
-function destName(dest: string): string {
-  return dest === '' ? ROOT_NAME : dest.slice(dest.lastIndexOf('/') + 1);
+function destName(dest: string, names: FolderNames): string {
+  return dest === '' ? ROOT_NAME : folderLabel(dest, names);
 }
 
 function rowButtons(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-row-key]'));
 }
 
-/** Row keys to try for focus once `path` is gone: the next row, then the previous one. */
-function neighbourKeys(path: string): string[] {
+/**
+ * Row keys to try for focus once `paths` are gone: the first row after the first removed one that
+ * stays, then the row before it.
+ */
+function neighbourKeys(paths: readonly string[]): string[] {
   const keys = rowButtons().map((button) => button.dataset.rowKey ?? '');
-  const index = keys.indexOf(path);
+  const index = keys.findIndex((key) => paths.includes(key));
   if (index < 0) return [];
-  return [keys[index + 1], keys[index - 1]].filter((key): key is string => key !== undefined);
+  const after = keys.slice(index).find((key) => !paths.includes(key));
+  return [after, keys[index - 1]].filter((key): key is string => key !== undefined);
 }
 
-/** After the dialog closes, moves focus to a surviving row or the table, never the page top. */
+/** After the dialogs close, moves focus to a surviving row or the table, never the page top. */
 function useReturnFocus(
-  dialog: Dialog,
+  open: boolean,
   pending: MutableRefObject<string[] | null>,
   tableRef: RefObject<HTMLTableElement | null>,
 ): void {
   useEffect(() => {
     const keys = pending.current;
-    if (dialog !== null || keys === null) return;
+    if (open || keys === null) return;
     pending.current = null;
     const buttons = rowButtons();
     const found = keys.map((key) => buttons.find((button) => button.dataset.rowKey === key));
     (found.find((button) => button !== undefined) ?? tableRef.current)?.focus();
-  }, [dialog, pending, tableRef]);
+  }, [open, pending, tableRef]);
 }
 
 /** Falls back to the nearest surviving folder when the current one is gone. */
@@ -71,7 +77,7 @@ function useFinish(deps: FileActionsDeps, setDialog: (dialog: Dialog) => void) {
   const pending = useRef<string[] | null>(null);
   const { refresh } = deps;
   const finish = (message: string, removedPath?: string): void => {
-    pending.current = removedPath === undefined ? null : neighbourKeys(removedPath);
+    pending.current = removedPath === undefined ? null : neighbourKeys([removedPath]);
     setStatus(message);
     setDialog(null);
     refresh();
@@ -80,28 +86,60 @@ function useFinish(deps: FileActionsDeps, setDialog: (dialog: Dialog) => void) {
 }
 
 /**
- * Dialog state, the polite status line and focus return for the row and folder actions.
+ * The bulk delete dialog: the selected rows it was opened for, and the rows focus moves to once
+ * a delete ran. Cancelling without a delete leaves focus to the dialog's own restore.
+ */
+function useBulkDialog(
+  finish: ReturnType<typeof useFinish>,
+  setDialog: (dialog: Dialog) => void,
+  refresh: () => void,
+) {
+  const [bulk, setBulk] = useState<readonly Entry[] | null>(null);
+  const keys = useRef<string[]>([]);
+  const openBulk = (entries: readonly Entry[]): void => {
+    finish.setStatus('');
+    setDialog(null);
+    keys.current = neighbourKeys(entries.map((entry) => entry.path));
+    setBulk(entries);
+  };
+  const bulkFailed = (): void => {
+    finish.pending.current = keys.current;
+    refresh();
+  };
+  const bulkDeleted = (): void => {
+    finish.pending.current = keys.current;
+    finish.setStatus(itemsDeletedStatus(bulk?.length ?? 0));
+    setBulk(null);
+    refresh();
+  };
+  return { bulk, openBulk, closeBulk: () => setBulk(null), bulkFailed, bulkDeleted };
+}
+
+/**
+ * Dialog state, the polite status line and focus return for the row, folder and bulk actions.
  * @param deps - the file list, refresh, current folder and table ref.
  * @returns the dialog, status and handlers.
  */
 export function useFileActions(deps: FileActionsDeps) {
   const [dialog, setDialog] = useState<Dialog>(null);
-  const { status, setStatus, pending, finish } = useFinish(deps, setDialog);
-  useReturnFocus(dialog, pending, deps.tableRef);
+  const finishing = useFinish(deps, setDialog);
+  const { status, setStatus, pending, finish } = finishing;
+  const bulk = useBulkDialog(finishing, setDialog, deps.refresh);
+  useReturnFocus(dialog !== null || bulk.bulk !== null, pending, deps.tableRef);
   useFolderFallback(deps);
   const close = useCallback(() => setDialog(null), []);
   const open = (next: Dialog): void => {
     setStatus('');
     setDialog(next);
   };
-  const moved = (name: string, path: string, dest: string): void =>
-    finish(movedStatus(name, destName(dest)), path);
   return {
+    ...bulk,
     dialog,
     status,
     close,
     finish,
-    moved,
+    moved: (name: string, path: string, dest: string): void =>
+      finish(movedStatus(name, destName(dest, deps.names)), path),
     onAction: (action: RowAction): void => open(action),
     openNewFolder: (): void => open({ type: 'new-folder' }),
     deleted: (name: string, path: string): void => finish(deletedStatus(name), path),

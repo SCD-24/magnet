@@ -143,3 +143,5 @@ fn list_dir(dir_rel: &str, fd: OwnedFd, out: &mut Vec<Entry>) -> io::Result<Vec<
     }
     Ok(subdirs)
 }
+
+pub(super) mod remove_tree;

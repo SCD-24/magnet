@@ -4,7 +4,7 @@ use std::fmt;
 
 use async_trait::async_trait;
 
-use super::{ObjectStore, SharedError};
+use super::{ObjectStore, RoomMembership, SharedError};
 
 /// The agent a call acts for, on the VM it comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,9 +113,10 @@ impl fmt::Display for Cursor {
 
 /// Persistence of shared-file metadata. Every call runs in one transaction scoped to
 /// `user_id` (row-level security) that is serialised per user, so the quota and version checks
-/// cannot race. Changes append their audit event in the same transaction.
+/// cannot race. Changes append their audit event in the same transaction. Room membership
+/// ([`RoomMembership`]) decides the agents' write scope.
 #[async_trait]
-pub trait SharedStore: Send + Sync {
+pub trait SharedStore: RoomMembership + Send + Sync {
     /// Fails if writing `size_bytes` at `path` would break `expected_version` or the `quota`.
     async fn check_write(
         &self,

@@ -154,8 +154,8 @@ pub struct Config {
     pub shared_quota_bytes: i64,
     /// Most bytes one agent may keep under `agents/<agent_id>/` (the `files@1` tool).
     pub files_agent_quota_bytes: i64,
-    /// Whether the VM sync RPCs keep an agent out of other agents' folders
-    /// (`SHARED_SYNC_WRITE_SCOPE`: `off`, the default, or `enforce`).
+    /// Whether the VM sync RPCs hold an agent to its write scope, its own folder and the folders
+    /// of its rooms (`SHARED_SYNC_WRITE_SCOPE`: `enforce`, the default, or `off`).
     pub shared_sync_write_scope: SyncWriteScope,
     /// What the hourly sweep of released shared objects does (`SHARED_RELEASE_SWEEP`: `off`, the
     /// default, `log` or `delete`; #1430).
@@ -189,7 +189,7 @@ fn shutdown_hibernate_deadline(
     Ok(Duration::from_secs(secs))
 }
 
-/// `SHARED_SYNC_WRITE_SCOPE`, or [`SyncWriteScope::Off`] when unset or empty.
+/// `SHARED_SYNC_WRITE_SCOPE`, or [`SyncWriteScope::Enforce`] when unset or empty.
 fn shared_sync_write_scope(
     get: &impl Fn(&str) -> Option<String>,
 ) -> Result<SyncWriteScope, ConfigError> {

@@ -4,6 +4,9 @@
 #![allow(clippy::missing_panics_doc)]
 
 mod attachments;
+mod rooms;
+
+pub use rooms::MemRooms;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -48,7 +51,7 @@ struct MemFilesInner {
 
 /// A process-local [`FileStore`] with the same rules as the Postgres one.
 #[derive(Default)]
-pub struct MemFiles(Mutex<MemFilesInner>);
+pub struct MemFiles(Mutex<MemFilesInner>, MemRooms);
 
 impl MemFiles {
     /// An empty store.

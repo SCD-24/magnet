@@ -230,21 +230,28 @@ async fn an_edit_never_reaches_another_agents_folder_or_uploads() {
     assert_eq!(e.objects.bytes("k").unwrap(), b"secret");
 }
 
+/// `/rooms/<ROOM>/<name>`, in a room `AGENT` of `e` is made a member of.
+fn in_room(e: &Env, name: &str) -> String {
+    e.files.rooms().join(USER, AGENT, super::access::ROOM);
+    format!("/rooms/{}/{name}", super::access::ROOM)
+}
+
 #[tokio::test]
-async fn a_shared_root_edit_is_recorded_like_a_shared_root_write() {
+async fn a_room_edit_is_recorded_like_a_room_write() {
     let e = env();
-    written(&e, "/notes.txt", "one two").await;
-    let got = edit(&e, "/notes.txt", "two", "2").await;
-    assert_eq!(got["path"], "/notes.txt", "{got}");
+    let notes = in_room(&e, "notes.txt");
+    written(&e, &notes, "one two").await;
+    let got = edit(&e, &notes, "two", "2").await;
+    assert_eq!(got["path"], notes, "{got}");
     assert_eq!(got["version"], 2);
     let event = e.files.events().last().unwrap().clone();
     assert_eq!(event.event_type, EVENT_UPDATED);
-    assert_eq!(event.payload["path"], "notes.txt");
+    assert_eq!(event.payload["path"], notes[1..]);
     let file = e
         .files
         .files_of(USER)
         .into_iter()
-        .find(|f| f.path == "notes.txt");
+        .find(|f| f.path == notes[1..]);
     let bytes = e.objects.bytes(&file.unwrap().object_key).unwrap();
     assert_eq!(bytes, b"one 2");
     written(&e, "a.txt", "x").await;
@@ -257,10 +264,11 @@ async fn a_shared_root_edit_is_recorded_like_a_shared_root_write() {
 }
 
 #[tokio::test]
-async fn a_shared_root_edit_follows_the_shared_files_gate() {
+async fn a_room_edit_follows_the_shared_files_gate() {
     use crate::settings::{Change, SettingsStore};
     let e = env();
-    written(&e, "/n.md", "x").await;
+    let n = in_room(&e, "n.md");
+    written(&e, &n, "x").await;
     let isolated = Change {
         isolated: true,
         shared_enabled: false,
@@ -268,7 +276,7 @@ async fn a_shared_root_edit_follows_the_shared_files_gate() {
         ..Change::default()
     };
     e.settings.save(USER, AGENT, &isolated, T0).await.unwrap();
-    assert_eq!(edit(&e, "/n.md", "x", "y").await["error"], PATH_OUTSIDE);
+    assert_eq!(edit(&e, &n, "x", "y").await, json!({"error": PATH_OUTSIDE}));
     assert!(e.files.files_of(USER).iter().all(|f| f.version == 1));
 }
 
@@ -291,14 +299,15 @@ fn env_limited(agent_quota: i64, user_quota: i64) -> Env {
 }
 
 #[tokio::test]
-async fn a_shared_root_edit_counts_against_the_user_quota() {
+async fn a_room_edit_counts_against_the_user_quota() {
     let e = env_limited(5, 1000);
     e.files.insert(USER, "big.bin", "k", 980);
-    // Ten bytes in the root: over the agent quota, within the user quota.
-    assert_eq!(written(&e, "/a.txt", "0123456789").await["version"], 1);
-    let over = edit(&e, "/a.txt", "9", "9abcdefghijk").await;
+    let a = in_room(&e, "a.txt");
+    // Ten bytes in a room: over the agent quota, within the user quota.
+    assert_eq!(written(&e, &a, "0123456789").await["version"], 1);
+    let over = edit(&e, &a, "9", "9abcdefghijk").await;
     assert_eq!(over["error"], "quota_exceeded", "{over}");
-    let fit = edit(&e, "/a.txt", "9", "9abcdefghi").await;
+    let fit = edit(&e, &a, "9", "9abcdefghi").await;
     assert_eq!(fit["version"], 2, "{fit}");
     assert_eq!(e.objects.len(), 1, "the refused edit leaves no object");
 }

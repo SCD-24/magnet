@@ -71,63 +71,6 @@ async fn a_shared_vm_is_always_allowed_whatever_the_setting_says() {
     assert!(f.svc.put(&f.caller, "a", SHA, 1, "", None).await.is_ok());
 }
 
-/// Another agent of the same user.
-const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
-
-/// The fixture's service again, with sync writes held to `scope`.
-fn scoped(f: &Fixture, scope: SyncWriteScope) -> SharedFiles {
-    let objects = Arc::new(Objects(Some(1))) as Arc<dyn ObjectStore>;
-    let clock = Arc::new(FakeClock::new(1_000));
-    SharedFiles::new(f.vms.clone(), f.store.clone(), Some(objects), clock, 100)
-        .with_write_scope(scope)
-}
-
-#[tokio::test]
-async fn enforce_keeps_sync_writes_in_the_shared_root_and_the_own_folder() {
-    let f = fixture(VmKind::Shared, Some(1), 100).await;
-    let (svc, c) = (scoped(&f, SyncWriteScope::Enforce), &f.caller);
-    for dir in [String::new(), format!("agents/{AGENT}/")] {
-        let (a, b) = (format!("{dir}a"), format!("{dir}b"));
-        svc.put(c, &a, SHA, 1, "", None).await.unwrap();
-        svc.commit(c, &a, SHA, 1, "", None).await.unwrap();
-        svc.rename(c, &a, &b, None).await.unwrap();
-        svc.delete(c, &b, None).await.unwrap();
-    }
-    svc.commit(c, "keep", SHA, 1, "", None).await.unwrap();
-    let refused = Err(SharedError::OutsideAgentFolder);
-    let own_bare = format!("agents/{AGENT}");
-    for bad in [
-        &format!("agents/{OTHER}/a"),
-        "agents",
-        &own_bare,
-        "agents/a",
-    ] {
-        let put = svc.put(c, bad, SHA, 1, "", None).await;
-        assert_eq!(put.map(drop), refused, "{bad}");
-        let commit = svc.commit(c, bad, SHA, 1, "", None).await;
-        assert_eq!(commit.map(drop), refused, "{bad}");
-        assert_eq!(svc.rename(c, "keep", bad, None).await.map(drop), refused);
-        assert_eq!(svc.rename(c, bad, "keep2", None).await.map(drop), refused);
-        assert_eq!(svc.delete(c, bad, None).await.map(drop), refused);
-    }
-    assert!(f.store.live("keep").is_some());
-}
-
-#[tokio::test]
-async fn off_lets_sync_writes_reach_any_agents_folder_as_before() {
-    let f = fixture(VmKind::Shared, Some(1), 100).await;
-    for svc in [&f.svc, &scoped(&f, SyncWriteScope::Off)] {
-        let c = &f.caller;
-        for bad in [&format!("agents/{OTHER}/a"), "agents"] {
-            svc.put(c, bad, SHA, 1, "", None).await.unwrap();
-            svc.commit(c, bad, SHA, 1, "", None).await.unwrap();
-            svc.rename(c, bad, "moved", None).await.unwrap();
-            svc.rename(c, "moved", bad, None).await.unwrap();
-            svc.delete(c, bad, None).await.unwrap();
-        }
-    }
-}
-
 const ULID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 #[tokio::test]

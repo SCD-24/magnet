@@ -289,3 +289,32 @@ describe('downloadSharedFile and deleteSharedFile', () => {
     expect((second[1].headers as Record<string, string>)['If-Match']).toBeUndefined();
   });
 });
+
+describe('batchDeleteSharedFiles', () => {
+  const items = [{ path: 'a.txt', version: 2 }, { path: 'b/c.txt' }];
+
+  it('posts the items with the bearer token and parses the per-item results', async () => {
+    const results = [
+      { path: 'a.txt', status: 'stale' },
+      { path: 'b/c.txt', status: 'deleted' },
+    ];
+    reply(200, { results });
+    await expect(api.batchDeleteSharedFiles(items)).resolves.toEqual({ results });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://api/v1/shared-files:batchDelete');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer tok',
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(init.body as string)).toEqual({ items });
+  });
+
+  it('rejects a refusal with its status and reason', async () => {
+    reply(400, { code: 'invalid_request', message: 'x' });
+    await expect(api.batchDeleteSharedFiles(items)).rejects.toMatchObject({
+      status: 400,
+      reason: 'invalid_request',
+    });
+  });
+});

@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-const MIGRATION_FILE = '0289_tool_descriptions_884.sql';
+/** 0319 follows 0289: it moves the files row, which 0289 also writes, to the current contract. */
+const MIGRATION_FILES = ['0289_tool_descriptions_884.sql', '0319_files_tool_description.sql'];
 const SYSTEM_USER = '00000000000000000000000000';
 const STALE = 'stale';
 const ROWS = `SELECT tool_id, description, schema, risk_classes FROM tools.tool_version
@@ -37,7 +38,9 @@ describe.skipIf(!dbUrl)('tool descriptions migration 0289 (integration, Refs #88
     });
 
   async function reapply(): Promise<void> {
-    await c.query(readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8'));
+    for (const file of MIGRATION_FILES) {
+      await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
+    }
   }
 
   it('leaves the files and rooms rows equal to the contract', async () => {

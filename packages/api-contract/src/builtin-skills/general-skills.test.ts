@@ -85,6 +85,16 @@ describe('general built-in skills', () => {
     expect(textOf('report-from-files')).toMatch(/commit SHA/);
   });
 
+  it.each(['share-screenshot-or-file', 'report-from-files', 'web-reach'])(
+    'has %s save to the own or room folder, never the root of /shared',
+    (key) => {
+      const text = textOf(key);
+      expect(text).toContain('/shared/agents/<agentId>/');
+      expect(text).toContain('/shared/rooms/<roomId>/');
+      expect(text).not.toMatch(/\/shared(?!\/(agents|rooms)\/)/);
+    },
+  );
+
   it('puts an installed app on PATH through ~/.local/bin', () => {
     expect(textOf('install-non-debian-app')).toMatch(/~\/\.local\/bin/);
   });
@@ -93,7 +103,7 @@ describe('general built-in skills', () => {
     const reach = textOf('web-reach');
     expect(reach).toMatch(/a merge asks the user; an unattended run cannot merge/i);
     expect(reach).toMatch(
-      /403 use_connector, stop, save the text under \/shared and tell the user/,
+      /403 use_connector, stop, save the text in your own folder .* and tell the user/,
     );
     // a merge is not a plain write: it must not sit in the list of writes sent with computer__exec
     expect(reach).not.toMatch(/\(create an issue, comment, merge\)/);

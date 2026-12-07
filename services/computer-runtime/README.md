@@ -404,10 +404,20 @@ stored path `test-upload.txt`; list prefix `/` lists everything, other agents' f
 included) while the agent's computer settings give it shared files (not isolated, or isolated with
 `shared_enabled` on; otherwise `path_outside_agent_folder`), validated like any other path, so `//x` and `/../x` still fail. Their results then
 show `/`-prefixed paths, and a list cursor takes the same form. `write`, `edit` and `delete`
-accept a leading `/` under the same gate for the shared root and the agent's own folder, but
-another agent's folder, `agents` itself and `uploads/` are `path_outside_agent_folder`. A
-shared-root change counts against `SHARED_FILES_QUOTA_BYTES` only; the own folder through `/` is
-the relative path, with the agent quota. Everything is keyed by the caller's user.
+accept a leading `/` too, within the agent write scope below. A room folder also needs the same
+gate and a change there counts against `SHARED_FILES_QUOTA_BYTES` only; the own folder through `/`
+is the relative path, with the agent quota and no gate. Everything is keyed by the caller's user.
+
+**Agent write scope.** An agent may write only under its own folder `agents/<agent_id>/` and under
+`rooms/<room_id>/` of a room (of its user, not archived) it is a current member of. Everything else
+is refused: the shared root and user folders, other agents' folders, `uploads/`, other rooms, and
+the bare `agents`, `rooms`, own-folder and room-folder entries. `files@1` `write`, `edit` and
+`delete` always apply it and answer `path_outside_agent_folder`. The VM sync put, commit, move
+(both ends) and delete apply it unless `SHARED_SYNC_WRITE_SCOPE` is `off`, and answer
+`PERMISSION_DENIED` (`path_outside_agent_folder`); the VM daemon then moves a refused file to
+`agents/<writer>/misplaced/` and restores the server's version. If room membership cannot be read,
+the write fails with that backend error and may be retried. Users (Platform API) are not held to
+the scope.
 
 - Caps: a write is at most 256 KiB (`too_large`), an agent keeps at most `FILES_AGENT_QUOTA_BYTES`
   under its folder and the user at most `SHARED_FILES_QUOTA_BYTES` overall (`quota_exceeded`).
@@ -589,10 +599,10 @@ A VM not hibernated within the deadline stays as it was. Its VMM ends with the p
 | `SHARED_FILES_S3_REGION`                      | us-east-1     | SigV4 region                                                                                                                                                                                                                                                                                                                                                            |
 | `SHARED_FILES_QUOTA_BYTES`                    | 5 GiB         | Per-user total shared bytes                                                                                                                                                                                                                                                                                                                                             |
 | `FILES_AGENT_QUOTA_BYTES`                     | 100 MiB       | Bytes one agent may keep in its folder                                                                                                                                                                                                                                                                                                                                  |
-| `SHARED_SYNC_WRITE_SCOPE`                     | off           | `enforce` refuses VM sync put, commit, move (either end) and delete under another agent's folder or on `agents` itself (`PERMISSION_DENIED`, `path_outside_agent_folder`); `off` accepts any path. Set `enforce` only after every VM runs an image with the vm-daemon attribution fix                                                                                   |
+| `SHARED_SYNC_WRITE_SCOPE`                     | enforce       | `enforce` holds VM sync put, commit, move (either end) and delete to the agent write scope (see Agent file tool); `off` accepts any path. The `files@1` tool applies the scope either way                                                                                                                                                                               |
 | `SHARED_RELEASE_SWEEP`                        | off           | Hourly sweep of released shared-file objects (#1430): `off` starts no loop; `log` reads and logs the release table's health only (no object store call, nothing deleted); `delete` removes an object 7 days after its release unless a file references it again, and refuses to run on a bucket that is or was versioned. Start with `log`                              |
 
-To turn `SHARED_SYNC_WRITE_SCOPE` on, set `SHARED_SYNC_WRITE_SCOPE=enforce` in `.env` under Compose, or set the service's `SHARED_SYNC_WRITE_SCOPE` env value under Helm. An empty value means `off`. Do this only after every VM runs an image with the vm-daemon attribution fix.
+`SHARED_SYNC_WRITE_SCOPE` is `enforce` when unset or empty; any value other than `enforce` or `off` is a startup error. To turn the VM sync check off, set `SHARED_SYNC_WRITE_SCOPE=off` in `.env` under Compose, or set the service's `SHARED_SYNC_WRITE_SCOPE` env value under Helm.
 
 `COMPUTER_VM_EXTRA_CA_CERTS` names a file of one or more PEM CA certificates. A private key or a non-CA certificate is a startup error. At each cold boot the file is staged as `/etc/magnet/extra-ca.crt` on the guest's config drive. The in-VM daemon installs the certificates into the system trust store, each agent user's NSS database and Chromium's managed policy. The file holds at most 32 certificates; a file with more is a startup error. The VM CA is not affected. Running deployments need a rebuilt guest rootfs image (`pnpm vm:image`) for the daemon side. The deployment sets the variable when a CA file is supplied; do not set it directly. Compose: set `COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH` in `.env` to the PEM file, which is mounted read-only at `/var/run/magnet/extra-ca/ca.pem`. Helm: set `services.computer-runtime.optionalCaFile.configMap` and `.key` to a ConfigMap holding the PEM file, certificates only and never a private key.
 

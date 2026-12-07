@@ -188,7 +188,11 @@
     "eaba40ec",
     "3817c8dd",
     "5905c0e3",
-    "d840c742"
+    "d840c742",
+    "18147e14",
+    "881629ec",
+    "5315a914",
+    "aa4af3d1"
   ],
   "dismissals": [],
   "decisions": [
@@ -2224,6 +2228,50 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-12-01T11:50:54.786Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "18147e14",
+      "title": "POST /v1/shared-files:batchDelete is not declared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-12-07T12:53:16.513Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "881629ec",
+      "title": "Agent Runtime now calls computer-runtime ClearTaskScratch",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-12-07T12:53:17.146Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5315a914",
+      "title": "computer-runtime adds the scratch_clear_pending table and a definer read of rooms",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-12-07T12:53:17.737Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "aa4af3d1",
+      "title": "New tokenless daemon call ClearTaskScratch is missing from the VM isolation note",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-12-07T12:53:18.328Z",
         "verified": false
       }
     }
@@ -4489,6 +4537,60 @@
           "method": "GET",
           "path": "/v1/secrets/:id/public-values"
         }
+      }
+    },
+    {
+      "id": "18147e14",
+      "title": "POST /v1/shared-files:batchDelete is not declared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/shared-files:batchDelete"
+        }
+      }
+    },
+    {
+      "id": "881629ec",
+      "title": "Agent Runtime now calls computer-runtime ClearTaskScratch",
+      "target": {
+        "type": "connection",
+        "from": "agent-orchestrator",
+        "to": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "5315a914",
+      "title": "computer-runtime adds the scratch_clear_pending table and a definer read of rooms",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "aa4af3d1",
+      "title": "New tokenless daemon call ClearTaskScratch is missing from the VM isolation note",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

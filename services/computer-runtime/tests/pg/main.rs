@@ -15,6 +15,7 @@ mod packages;
 mod program_clear;
 mod program_epoch;
 mod programs;
+mod scratch_clear;
 mod settings;
 mod vm;
 mod vm_program;

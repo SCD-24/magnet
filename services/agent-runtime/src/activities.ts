@@ -34,6 +34,8 @@ import type { QuestionActivities } from './question-answer.js';
 import { wrapUpActivities } from './delegation-wrap-up.js';
 import type { WrapUpActivities } from './delegation-wrap-up.js';
 import { taskCancelActivities } from './task-cancel-record.js';
+import { scratchActivities } from './task-scratch-activity.js';
+import type { ScratchActivities, ScratchClearClient } from './task-scratch-activity.js';
 import { threadCompactActivities } from './thread-compact-record.js';
 import type { ThreadCompactActivities } from './thread-compact-record.js';
 import { closeOpenQuestions, questionExpiryActivities } from './question-expiry.js';
@@ -123,8 +125,11 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
    * Otherwise `files@*` tools are not offered to the model.
    */
   filesConfigured?: boolean;
-  /** computer-runtime client for the agent's placement; unset reports the placement as unknown. */
-  computerRuntime?: ComputerSettingsClient;
+  /**
+   * computer-runtime client for the agent's placement and for wiping an ended task's scratch
+   * folder; unset reports the placement as unknown and clears nothing.
+   */
+  computerRuntime?: ComputerSettingsClient & Partial<ScratchClearClient>;
   /** memory-engine Retrieval client for the skill search; unset lists the skills as before. */
   retrieval?: SkillSearchClient;
   /** Sub-agent guardrails; unset disables the spawn_subagent tool. */
@@ -160,6 +165,11 @@ function planRunActivities(deps: RuntimeActivityDeps): PlanRunActivities {
     }),
     failPlanRun: createFailPlanRun({ pool, ...(planRuns === undefined ? {} : { planRuns }) }),
   };
+}
+
+/** The activities that act on the agent's computer: plan runs and the scratch wipe. */
+function computerActivities(deps: RuntimeActivityDeps): PlanRunActivities & ScratchActivities {
+  return { ...planRunActivities(deps), ...scratchActivities(deps.computerRuntime) };
 }
 
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */
@@ -288,7 +298,8 @@ type ServedActivities = RuntimeActivities &
   QuestionActivities &
   QuestionExpiryActivities &
   ThreadCompactActivities &
-  PlanRunActivities;
+  PlanRunActivities &
+  ScratchActivities;
 
 /** Question expiry and thread compaction (they append events with their own ids), and the wrap-up request (#884 B2a). */
 function eventWritingActivities(deps: { pool: pg.Pool; newId: () => string }) {
@@ -314,7 +325,7 @@ export function createRuntimeActivities(deps: RuntimeActivityDeps): ServedActivi
     ...questionActivities(deps),
     ...eventWritingActivities({ pool: deps.pool, newId: deps.newId ?? ulid }),
     ...subAgentActivities(deps, messaging),
-    ...planRunActivities(deps),
+    ...computerActivities(deps),
     sendAgentMessage:
       messaging === undefined
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })

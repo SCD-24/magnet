@@ -1,5 +1,5 @@
-//! `edit`: replace one exact string in a text file, scoped like `write` (the agent's own folder,
-//! or the user's shared root through a leading `/`, never another agent's folder or `uploads/`).
+//! `edit`: replace one exact string in a text file, scoped like `write` (the agents' write scope:
+//! the agent's own folder, or `/rooms/<room_id>/` of a room it is a member of).
 //!
 //! The file is read whole (at most [`MAX_WRITE_BYTES`]) and must hold `old_string` exactly
 //! once; the new content then goes through the same write as `write`, with the read version
@@ -13,8 +13,9 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use super::fail::{backend, Fail};
-use super::parse::{scope_write, Edit};
+use super::parse::Edit;
 use super::text::text_of;
+use super::write_scope::scope_refused;
 use super::{FileActions, MAX_WRITE_BYTES};
 use crate::shared::{Caller, ObjectStore, SharedError, SharedFile};
 
@@ -213,8 +214,9 @@ impl FileActions {
         caller: &Caller,
         edit: &Edit,
     ) -> Result<Value, Fail> {
-        let (full, shared) = scope_write(&caller.agent_id, &edit.path)?;
-        self.guard_root(caller, shared).await?;
+        let Some((full, shared)) = self.guard_write(caller, &edit.path).await? else {
+            return Ok(scope_refused(&caller.agent_id));
+        };
         let (file, text) = self.editable(objects, caller, &full).await?;
         if edit.expected_version.is_some_and(|v| v != file.version) {
             return Err(SharedError::VersionConflict.into());

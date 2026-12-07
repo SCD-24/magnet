@@ -251,11 +251,13 @@ async fn an_overwrite_and_a_delete_release_the_dropped_object_key() {
 }
 
 #[tokio::test]
-async fn a_shared_root_write_is_bounded_by_the_shared_quota() {
+async fn a_room_write_is_bounded_by_the_shared_quota() {
     let actions = Arc::new(MemActions::new());
     let files = Arc::new(MemFiles::new());
     let objects = Arc::new(MemObjects::new());
     files.insert(USER, "big.bin", "k", 990);
+    files.rooms().join(USER, AGENT, super::access::ROOM);
+    let path = format!("/rooms/{}/a.txt", super::access::ROOM);
     let control = control();
     let svc = FileActions::new(
         actions.clone(),
@@ -279,22 +281,20 @@ async fn a_shared_root_write_is_bounded_by_the_shared_quota() {
         n: Mutex::new(0),
     };
     let over = e
-        .call(
-            "write",
-            json!({"path": "/a.txt", "content": "a".repeat(11)}),
-        )
+        .call("write", json!({"path": path, "content": "a".repeat(11)}))
         .await;
     assert_eq!(over["error"], "quota_exceeded");
     // Over the agent quota but within the shared quota: the shared quota is the bound.
     let fit = e
-        .call(
-            "write",
-            json!({"path": "/a.txt", "content": "a".repeat(10)}),
-        )
+        .call("write", json!({"path": path, "content": "a".repeat(10)}))
         .await;
     assert_eq!(fit["version"], 1, "{fit}");
-    assert_eq!(fit["path"], "/a.txt");
-    assert!(e.files.files_of(USER).iter().any(|f| f.path == "a.txt"));
+    assert_eq!(fit["path"], path);
+    assert!(e
+        .files
+        .files_of(USER)
+        .iter()
+        .any(|f| path.ends_with(&f.path)));
 }
 
 #[tokio::test]

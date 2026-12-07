@@ -249,6 +249,20 @@ service Computer {
   // Reads facts about the agent's git repository at repo_path: heads, ancestry, changes and a
   // secret scan. Read-only.
   rpc GetRepoFacts(GetRepoFactsRequest) returns (GetRepoFactsResponse);
+
+  // Task scratch: the folder ~/scratch/<task_id> agents keep a task's temporary files in.
+  //
+  // Removes the task's scratch folder from the agent's computer once the task ended. Only the
+  // Agent Runtime may call it; it takes no action token and never wakes or creates a VM. The VM
+  // is the one the agent's settings place it on. A RUNNING VM's daemon removes the folder now
+  // (SCRATCH_CLEAR_OUTCOME_CLEARED); any other VM, or a daemon that does not answer (an image
+  // without the RPC included), gets the clear queued and delivered once the VM is next RUNNING
+  // (SCRATCH_CLEAR_OUTCOME_QUEUED). An agent with no VM has nothing to clear
+  // (SCRATCH_CLEAR_OUTCOME_NO_VM). FAILED_PRECONDITION "scratch_refused" when the daemon refuses
+  // the folder (a symlink in the way); nothing is queued then. INVALID_ARGUMENT for a user_id,
+  // agent_id or task_id that is not a ULID; PERMISSION_DENIED "agent_not_owned" unless the user
+  // owns the agent. Idempotent.
+  rpc ClearTaskScratch(ClearTaskScratchRequest) returns (ClearTaskScratchResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -1152,4 +1166,26 @@ message GetRepoFactsResponse {
   string origin_url = 10;
   // One per ancestor_sha, in the same order: whether it is an ancestor of the head.
   repeated bool ancestors = 11;
+}
+
+message ClearTaskScratchRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The task whose scratch folder ~/scratch/<task_id> is removed: an uppercase ULID.
+  string task_id = 3;
+}
+
+// What a ClearTaskScratch call did.
+enum ScratchClearOutcome {
+  SCRATCH_CLEAR_OUTCOME_UNSPECIFIED = 0;
+  // The VM's daemon removed the folder, or found none.
+  SCRATCH_CLEAR_OUTCOME_CLEARED = 1;
+  // The clear is kept and delivered once the VM is next RUNNING.
+  SCRATCH_CLEAR_OUTCOME_QUEUED = 2;
+  // The agent has no VM, so there is no folder to clear.
+  SCRATCH_CLEAR_OUTCOME_NO_VM = 3;
+}
+
+message ClearTaskScratchResponse {
+  ScratchClearOutcome outcome = 1;
 }

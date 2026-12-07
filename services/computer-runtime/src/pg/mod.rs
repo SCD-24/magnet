@@ -14,6 +14,7 @@ mod keep_awake;
 mod packages;
 mod programs;
 mod rows;
+mod scratch;
 mod settings;
 mod shared;
 mod sweep;

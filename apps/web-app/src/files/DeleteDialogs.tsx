@@ -4,28 +4,33 @@ import { SettingsModal } from '../account/SettingsModal';
 import { isUnauthorized } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import { describeFileError } from './actions';
-import { runDeletes } from './runDeletes';
+import { BatchDeleteStatus, useBatchDelete } from './batchDelete';
 import {
   AGENT_FOLDER,
   CANNOT_UNDO,
-  MAX_FOLDER_FILES,
-  STALE_FILE,
-  TOO_MANY,
+  ROOM_FOLDER,
   VANISH,
   deleteFileTitle,
+  deleteItemsTitle,
   fileCountText,
-  partial,
-  progress,
+  selectionFacts,
 } from './manageText';
-import { AGENTS_FOLDER, filesUnder, visibleCount, wouldVanish } from './folders';
-import type { FileEntry, FolderEntry } from './folders';
+import {
+  AGENTS_FOLDER,
+  ROOMS_FOLDER,
+  entryLabel,
+  filesUnder,
+  visibleCount,
+  wouldVanish,
+} from './folders';
+import type { Entry, FileEntry, FolderEntry } from './folders';
+import { deletePlan } from './selection';
 
 const CANCEL_ID = 'delete-dialog-cancel';
-const HTTP_PRECONDITION_FAILED = 412;
 
-/** Props shared by both delete dialogs. */
+/** Props shared by the delete dialogs. */
 interface CommonProps {
-  api: Pick<SharedFilesApi, 'deleteSharedFile'>;
+  api: Pick<SharedFilesApi, 'deleteSharedFile' | 'batchDeleteSharedFiles'>;
   /** Every file of the shared folder. */
   files: readonly SharedFile[];
   onUnauthorized: () => void;
@@ -49,10 +54,6 @@ export interface DeleteFolderDialogProps extends CommonProps {
 
 function parentOf(path: string): string {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0));
-}
-
-function isStale(error: unknown): boolean {
-  return (error as { status?: number } | null)?.status === HTTP_PRECONDITION_FAILED;
 }
 
 /** Cancel/Close and Delete buttons. */
@@ -157,85 +158,86 @@ export function DeleteFileDialog(props: DeleteFileDialogProps) {
   );
 }
 
-/** State and submit handler of the folder delete. */
-function useFolderDelete(props: DeleteFolderDialogProps, targets: SharedFile[]) {
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(0);
-  const [error, setError] = useState('');
-  const [failed, setFailed] = useState(false);
-  const sending = useRef(false);
-  const submit = (): void => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    void runDeletes(props.api, targets, setDone).then(({ deleted, error: e }) => {
-      setBusy(false);
-      if (e === undefined) return props.onDone(deleted);
-      setFailed(true);
-      if (isUnauthorized(e)) return props.onUnauthorized();
-      const stale = isStale(e) ? ` ${STALE_FILE}` : '';
-      setError(`${partial(deleted, targets.length - deleted)}${stale}`);
-      props.onFailed();
-    });
-  };
-  return { busy, done, error, failed, submit };
-}
-
 /** Facts about the folder shown above the buttons. */
-function FolderFacts(props: {
-  entry: FolderEntry;
-  files: readonly SharedFile[];
-  tooMany: boolean;
-}) {
+function FolderFacts(props: { entry: FolderEntry; files: readonly SharedFile[] }) {
   const { entry } = props;
   const agent = entry.path === AGENTS_FOLDER || entry.path.startsWith(`${AGENTS_FOLDER}/`);
+  const room = entry.path === ROOMS_FOLDER || entry.path.startsWith(`${ROOMS_FOLDER}/`);
   return (
     <>
       <p className="settings-help">{fileCountText(visibleCount(props.files, entry.path))}</p>
       {agent && <p className="settings-help">{AGENT_FOLDER}</p>}
-      <p className="settings-help">{props.tooMany ? TOO_MANY : CANNOT_UNDO}</p>
-    </>
-  );
-}
-
-/** The polite progress line and the alert line of the folder dialog. */
-function FolderStatus(p: { text: string; error: string }) {
-  return (
-    <>
-      <p aria-live="polite" className="settings-help">
-        {p.text}
-      </p>
-      <p role="alert" className="field-error">
-        {p.error}
-      </p>
+      {room && <p className="settings-help">{ROOM_FOLDER}</p>}
+      <p className="settings-help">{CANNOT_UNDO}</p>
     </>
   );
 }
 
 /**
- * Modal that confirms deleting a folder and every file below it, one file at a time.
+ * Modal that confirms deleting a folder and every file below it, through the batch delete.
  * @param props - the row, the file list, the api and callbacks.
  * @returns the modal.
  */
 export function DeleteFolderDialog(props: DeleteFolderDialogProps) {
   const { entry, files } = props;
   const targets = filesUnder(files, entry.path);
-  const tooMany = targets.length > MAX_FOLDER_FILES;
-  const s = useFolderDelete(props, targets);
+  const s = useBatchDelete(props, targets);
   return (
     <Shell
-      title={`Delete ${entry.name}?`}
+      title={`Delete ${entryLabel(entry)}?`}
       busy={s.busy}
       onClose={props.onClose}
       onSubmit={s.submit}
     >
-      <FolderFacts entry={entry} files={files} tooMany={tooMany} />
-      <FolderStatus text={s.busy ? progress(s.done, targets.length) : ''} error={s.error} />
+      <FolderFacts entry={entry} files={files} />
+      <BatchDeleteStatus state={s} total={targets.length} />
       <Buttons
         busy={s.busy}
         onClose={props.onClose}
-        closeLabel={tooMany || s.failed ? 'Close' : 'Cancel'}
-        canDelete={!tooMany && !s.failed}
+        closeLabel={s.failed ? 'Close' : 'Cancel'}
+        canDelete={!s.failed}
+      />
+    </Shell>
+  );
+}
+
+/** Props of BulkDeleteDialog. */
+export interface BulkDeleteDialogProps extends CommonProps {
+  /** The selected rows. */
+  entries: readonly Entry[];
+  /** The folder shown, for the vanish warning. */
+  folder: string;
+  /** Called with the number of files deleted. */
+  onDone: (deleted: number) => void;
+}
+
+/**
+ * Modal that confirms deleting the selected rows, folders expanded to every file below them,
+ * through the batch delete; files left behind are listed with the reason.
+ * @param props - the selected rows, the file list, the api and callbacks.
+ * @returns the modal.
+ */
+export function BulkDeleteDialog(props: BulkDeleteDialogProps) {
+  const { entries, files } = props;
+  const plan = deletePlan(files, entries);
+  const s = useBatchDelete(props, plan.targets);
+  const paths = plan.targets.map((target) => target.path);
+  return (
+    <Shell
+      title={deleteItemsTitle(entries.length)}
+      busy={s.busy}
+      onClose={props.onClose}
+      onSubmit={s.submit}
+    >
+      <p className="settings-help">{selectionFacts(plan.files, plan.folders, plan.visible)}</p>
+      <p className="settings-help">{CANNOT_UNDO}</p>
+      {wouldVanish(files, props.folder, paths) && <p className="settings-help">{VANISH}</p>}
+      <BatchDeleteStatus state={s} total={plan.targets.length} />
+      <Buttons
+        busy={s.busy}
+        onClose={props.onClose}
+        closeLabel={s.failed ? 'Close' : 'Cancel'}
+        canDelete={!s.failed}
       />
     </Shell>
   );

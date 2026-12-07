@@ -6,7 +6,7 @@ import type { SharedFilesApi } from '../sharedFilesApi';
 import { describeFileError } from './actions';
 import { canMoveInto } from './folderRules';
 import { folderTree, joinPath, wouldVanish } from './folders';
-import type { FileEntry } from './folders';
+import type { FileEntry, FolderNames } from './folders';
 import { MOVE_EXISTS, STALE_FILE, UPLOADS_WARNING, VANISH, newLocation } from './manageText';
 
 const CANCEL_ID = 'move-dialog-cancel';
@@ -21,6 +21,8 @@ export interface MoveFileDialogProps {
   entry: FileEntry;
   /** Every file of the shared folder. */
   files: readonly SharedFile[];
+  /** Display names of the agents and rooms, for the folder list. */
+  names: FolderNames;
   api: Pick<SharedFilesApi, 'moveSharedFile'>;
   onUnauthorized: () => void;
   onClose: () => void;
@@ -40,8 +42,8 @@ function parentOf(path: string): string {
 }
 
 /** Root followed by every folder the file may be moved into. */
-function destinations(files: readonly SharedFile[]): Dest[] {
-  const folders = folderTree(files).filter((node) => canMoveInto(node.path));
+function destinations(files: readonly SharedFile[], names: FolderNames): Dest[] {
+  const folders = folderTree(files, names).filter((node) => canMoveInto(node.path));
   return [{ path: '', name: ROOT_LABEL, depth: 0 }, ...folders];
 }
 
@@ -107,13 +109,14 @@ function useMove(props: MoveFileDialogProps) {
 /** The radio group of destinations. */
 function DestList(props: {
   files: readonly SharedFile[];
+  names: FolderNames;
   home: string;
   selected: string | null;
   onPick: (path: string) => void;
 }) {
   return (
     <div role="radiogroup" aria-labelledby={LIST_LABEL_ID} className="files-dest-list">
-      {destinations(props.files).map((dest) => (
+      {destinations(props.files, props.names).map((dest) => (
         <DestOption
           key={dest.path}
           dest={dest}
@@ -146,12 +149,12 @@ function Choice(p: {
   dest: string | null;
   onPick: (path: string) => void;
 }) {
-  const { entry, files } = p.props;
+  const { entry, files, names } = p.props;
   const home = parentOf(entry.path);
   return (
     <>
       <p id={LIST_LABEL_ID}>Destination folder</p>
-      <DestList files={files} home={home} selected={p.dest} onPick={p.onPick} />
+      <DestList files={files} names={names} home={home} selected={p.dest} onPick={p.onPick} />
       <p aria-live="polite" className="files-dest-preview">
         {p.dest === null ? '' : newLocation(joinPath(p.dest, entry.name))}
       </p>

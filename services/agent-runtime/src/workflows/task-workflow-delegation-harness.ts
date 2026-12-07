@@ -28,8 +28,10 @@ import type {
 } from '@magnet/runtime-contracts';
 import type { PlanRunActivities } from '../activities.js';
 import type { TaskCancelActivities, TaskCancelRecord } from '../task-cancel-record.js';
+import type { ScratchActivities } from '../task-scratch-activity.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
+import { scratchHarnessActivities } from './task-scratch-harness.js';
 
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';
@@ -155,8 +157,13 @@ function runtimeActivities(
   h: ActivityStubs,
   record: (key: string) => void,
   cancelled: TaskCancelRecord['payload'][],
-): Required<RuntimeActivities> & ThreadTurnActivities & TaskCancelActivities & PlanRunActivities {
+): Required<RuntimeActivities> &
+  ThreadTurnActivities &
+  TaskCancelActivities &
+  PlanRunActivities &
+  ScratchActivities {
   return {
+    ...scratchHarnessActivities,
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     prepareDelegation: recorded(h.prepare),
     collectDelegationResult: recorded(h.collect),
