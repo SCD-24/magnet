@@ -158,6 +158,7 @@ mod confirm {
             system,
             nocred: false,
             attached_secrets: true,
+            placement_failure: None,
         }
     }
 
@@ -214,11 +215,27 @@ mod confirm {
             let fake = FakePlacement::new(Err(code));
             let out = confirm_agent(&config(&fake), head(Some("u1"), Some(AGENT), false)).await;
             assert_eq!(out.agent_id, None, "{code:?}");
+            assert!(
+                out.placement_failure.is_some(),
+                "refused as an outage: {code:?}"
+            );
         }
         let fake = FakePlacement::new(Ok(true));
         let out = confirm_agent(&config(&fake), head(None, Some(AGENT), false)).await;
         assert_eq!(out.agent_id, None, "v1 names no owner to check against");
+        assert_eq!(out.placement_failure, None, "v1: served as no agent");
         assert!(fake.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_definite_not_placed_drops_the_agent_without_the_outage_mark() {
+        let fake = FakePlacement::new(Ok(false));
+        let out = confirm_agent(&config(&fake), head(Some("u1"), Some(AGENT), false)).await;
+        assert_eq!(out.agent_id, None);
+        assert_eq!(out.placement_failure, None);
+        let fake = FakePlacement::new(Ok(true));
+        let out = confirm_agent(&config(&fake), head(Some("u1"), Some(AGENT), false)).await;
+        assert_eq!(out.placement_failure, None);
     }
 
     #[tokio::test(start_paused = true)]

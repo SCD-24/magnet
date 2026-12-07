@@ -85,7 +85,11 @@ jobs:
           PNPM_FLAGS: ${{ needs.changes.outputs.pnpm }}
         run: |
           pnpm $PNPM_FLAGS --if-present test
-          node scripts/assert-no-skipped-tests.mjs "$VITEST_REPORT_DIR"
+          # An affected-scoped run may hold no Vitest package (mirrors pnpm gate); a full run
+          # (`-r`: push, schedule, or a pull request that affects everything) must report tests.
+          allow=""
+          if [ "$PNPM_FLAGS" != "-r" ]; then allow="--allow-none"; fi
+          node scripts/assert-no-skipped-tests.mjs $allow "$VITEST_REPORT_DIR"
 
       - name: Deploy manifest drift
         run: |

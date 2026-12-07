@@ -16,7 +16,8 @@ test-results
 *.tfplan
 crash.log
 deploy/helm/magnet/charts/
-infra/tls/
+infra/tls/*
+!infra/tls/.gitkeep
 .agent-vm-image/
 .directory
 

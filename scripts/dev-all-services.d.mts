@@ -17,6 +17,7 @@ export interface ComposePsEntry {
   service: string;
   state: string;
   exitCode: number;
+  health: string;
 }
 export function missingInfra(expected: string[], running: string[], completed?: string[]): string[];
 export function parseComposePs(text: string): ComposePsEntry[];
@@ -24,6 +25,14 @@ export function infraStatus(entries: ComposePsEntry[]): {
   running: string[];
   completed: string[];
 };
+export function infraReadiness(
+  services: string[],
+  entries: ComposePsEntry[],
+  oneShots: ReadonlySet<string>,
+): { failed: string[]; pending: string[] };
+export function oneShotServices(compose: {
+  services?: Record<string, { restart?: unknown }>;
+}): Set<string>;
 export function infraServices(
   composeServices: string[],
   manifest: { services?: { name: string }[] },

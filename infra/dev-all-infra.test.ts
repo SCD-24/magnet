@@ -24,15 +24,20 @@ describe('parseComposePs', () => {
   it('parses one JSON object per line', () => {
     const text = `${JSON.stringify(postgres)}\n\n${JSON.stringify(migrate)}\n`;
     expect(parseComposePs(text)).toEqual([
-      { service: 'postgres', state: 'running', exitCode: 0 },
-      { service: 'migrate', state: 'exited', exitCode: 0 },
+      { service: 'postgres', state: 'running', exitCode: 0, health: '' },
+      { service: 'migrate', state: 'exited', exitCode: 0, health: '' },
     ]);
   });
 
   it('parses a JSON array', () => {
     expect(parseComposePs(JSON.stringify([migrate]))).toEqual([
-      { service: 'migrate', state: 'exited', exitCode: 0 },
+      { service: 'migrate', state: 'exited', exitCode: 0, health: '' },
     ]);
+  });
+
+  it('keeps the health status, lower-cased', () => {
+    const text = JSON.stringify({ ...postgres, Health: 'Healthy' });
+    expect(parseComposePs(text)[0].health).toBe('healthy');
   });
 
   it('returns [] for blank output', () => {
@@ -41,7 +46,9 @@ describe('parseComposePs', () => {
 
   it('uses -1 for a missing exit code and drops entries without a service', () => {
     const text = JSON.stringify([{ Service: 'a', State: 'Exited' }, { State: 'running' }]);
-    expect(parseComposePs(text)).toEqual([{ service: 'a', state: 'exited', exitCode: -1 }]);
+    expect(parseComposePs(text)).toEqual([
+      { service: 'a', state: 'exited', exitCode: -1, health: '' },
+    ]);
   });
 
   it('throws on invalid JSON', () => {

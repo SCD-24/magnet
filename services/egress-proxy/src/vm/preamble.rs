@@ -169,6 +169,11 @@ pub struct VmHead {
     /// Whether secrets attached only to `agent_id` may be injected. The line says nothing about it,
     /// so a head is read as true; the placement check clears it where root can act as a sibling.
     pub attached_secrets: bool,
+    /// Set when the line named an agent but the Guard could not answer whether it is placed on
+    /// this VM: why, as the gate logs a Guard failure. `agent_id` is then `None`, and wherever the
+    /// gate or the development rules would ask the Guard about the agent the connection is refused
+    /// as a Guard outage refuses. A head is read as `None`.
+    pub placement_failure: Option<&'static str>,
 }
 
 impl VmHead {
@@ -188,6 +193,17 @@ impl VmHead {
         Self {
             agent_id: None,
             ..self
+        }
+    }
+
+    /// This head with the agent claim dropped because the Guard could not answer for it, for
+    /// `reason`: no attached route, and `gate_unavailable` or `dev_gate_unavailable` where the Guard
+    /// would be asked about the agent.
+    #[must_use]
+    pub fn with_placement_failure(self, reason: &'static str) -> Self {
+        Self {
+            placement_failure: Some(reason),
+            ..self.without_agent()
         }
     }
 }
@@ -342,6 +358,7 @@ where
         system,
         nocred,
         attached_secrets: true,
+        placement_failure: None,
     };
     Ok((head_of, Replay::new(head, stream, waited)))
 }

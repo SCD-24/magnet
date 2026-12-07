@@ -57,6 +57,11 @@ pub(in crate::proxy) async fn dev_mode(
     let (true, Some(gate)) = (vm.config.dev_rules, &vm.config.dev_gate) else {
         return Ok(DevMode::None);
     };
+    // The Guard could not say whether the named agent is here: answered as its outage is, never as
+    // a connection without an agent (which has no rules).
+    if who.placement_failure.is_some() {
+        return Err(DEV_GATE_UNAVAILABLE);
+    }
     match gate.mode(&who, host).await? {
         DevMode::Refuse => Err(DEV_IP_LITERAL),
         mode => Ok(mode),
@@ -210,6 +215,7 @@ async fn check(
         agent: session.agent.as_deref(),
         system: session.system,
         attached_secrets: attached,
+        placement_failure: None,
     };
     let updates: Vec<ProtoRefUpdate> = updates
         .into_iter()

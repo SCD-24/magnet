@@ -123,6 +123,11 @@ pub struct Who<'a> {
     /// Whether routes attached only to `agent` may be used. False where root can act as a sibling
     /// (#900 part 2): `agent` still counts for approvals, but only all-agents routes apply.
     pub attached_secrets: bool,
+    /// Set when an agent was named but the Guard could not answer whether it is placed on the VM:
+    /// why, as a Guard failure is logged. `agent` is then `None`. The gate answers
+    /// `gate_unavailable` (and logs this reason) and the development rules `dev_gate_unavailable`
+    /// where they would ask about the agent, as in a Guard outage, never the no-agent answer.
+    pub placement_failure: Option<&'static str>,
 }
 
 impl Who<'_> {
@@ -408,6 +413,11 @@ pub async fn enforce_at_listed(
     if who.system {
         let listed = cfg.system_allowlist.matches(host);
         return listed.then_some(None).ok_or(DESTINATION_NOT_ALLOWED);
+    }
+    if let Some(reason) = who.placement_failure {
+        // As a Guard outage is logged; the claimed agent was not confirmed, so none is named.
+        emit_enforce(GATE_UNAVAILABLE.0, reason, "", host);
+        return Err(GATE_UNAVAILABLE);
     }
     let (Some(user), Some(agent)) = (who.user, who.agent) else {
         return Err(NO_AGENT_IDENTITY);
