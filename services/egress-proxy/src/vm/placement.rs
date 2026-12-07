@@ -268,6 +268,9 @@ impl Inner {
             inner: self.clone(),
             key,
         };
+        // Unlocked first: on a closing runtime `spawn` drops the task (and `entry`, which locks
+        // the map) on this thread.
+        drop(in_flight);
         tokio::spawn(self.clone().run(entry, slot, permit, tx));
         Err(Ok(rx))
     }
@@ -282,7 +285,10 @@ impl Inner {
         tx: watch::Sender<Option<Outcome>>,
     ) {
         let outcome = self.ask(&entry.key).await;
-        drop((entry, slot, permit));
+        // The slot is freed while the entry is still listed, so no caller is refused for a
+        // share this check is giving back.
+        drop((slot, permit));
+        drop(entry);
         tx.send_replace(Some(outcome));
     }
 
