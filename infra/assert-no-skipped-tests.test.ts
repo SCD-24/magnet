@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   countStatuses,
@@ -9,6 +12,8 @@ import {
   run,
   summarizeDir,
 } from '../scripts/assert-no-skipped-tests.mjs';
+
+const SCRIPT = fileURLToPath(new URL('../scripts/assert-no-skipped-tests.mjs', import.meta.url));
 
 const report = (...statuses: string[]): unknown => ({
   testResults: [
@@ -45,6 +50,24 @@ describe('run', () => {
   it('fails for an empty directory', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(run([dirWith()])).toBe(1);
+  });
+
+  it('fails with a clear message for a missing directory', () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'no-skip-')), 'missing');
+    const result = spawnSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`no test reports found in ${dir}`);
+  });
+
+  it('passes for a missing directory with --allow-none', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const dir = join(mkdtempSync(join(tmpdir(), 'no-skip-')), 'missing');
+    expect(run(['--allow-none', dir])).toBe(0);
+  });
+
+  it('still fails a skipped test with --allow-none', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(run(['--allow-none', dirWith(report('passed', 'skipped'))])).toBe(1);
   });
 
   it('fails when a test was skipped', () => {

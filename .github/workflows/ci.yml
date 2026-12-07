@@ -83,9 +83,14 @@ jobs:
         env:
           VITEST_REPORT_DIR: ${{ github.workspace }}/test-results/unit
           PNPM_FLAGS: ${{ needs.changes.outputs.pnpm }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           pnpm $PNPM_FLAGS --if-present test
-          node scripts/assert-no-skipped-tests.mjs "$VITEST_REPORT_DIR"
+          # Pull requests run the affected set, which may hold no Vitest package (mirrors pnpm gate);
+          # push and schedule runs are full and must report tests.
+          allow=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then allow="--allow-none"; fi
+          node scripts/assert-no-skipped-tests.mjs $allow "$VITEST_REPORT_DIR"
 
       - name: Deploy manifest drift
         run: |
