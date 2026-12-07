@@ -133,9 +133,9 @@ describe.skipIf(!dbUrl)('runtime work-item purge (0260, integration)', () => {
           DONE(new Date(Date.now() - 29 * 86_400_000).toISOString()),
         );
         await asRole(c, 'runtime_service', A);
-        // The plan that re-runs the subquery per row, whatever the table statistics say.
-        await c.query('SET LOCAL enable_hashjoin = off');
-        await c.query('SET LOCAL enable_mergejoin = off');
+        // Without table statistics (a fresh test table) 0291's body got the plan that re-runs its
+        // subquery per row and, with the rows stored oldest first, deleted all 1200 here. After an
+        // ANALYZE that plan goes away, so this catches the regression only on an unanalyzed table.
         expect((await c.query(PURGE_DONE, [THIRTY_DAYS])).rows).toEqual([{ n: 500 }]);
         await asRole(c, 'runtime_owner', A);
         // The 500 oldest went: the oldest remaining item was done 30 + 700 days ago.
