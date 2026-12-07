@@ -236,8 +236,8 @@ one (#906):
   `ca.crt` is both the client CA and the root CA: fine for a throw-away test, not for production, see the trust
   model above), and `deploy/ci/check-temporal-tls.sh` (infra.yml, "Temporal mTLS handshake") requires a handshake with
   a client certificate to succeed, one without it and a plaintext one to fail, and task-scheduler and agent-runtime (they connect on start-up) not to have restarted. The refusals only count with
-  a connection or TLS error text. **Not run yet:** it has never run on a live kind cluster (no kind here; Actions
-  runs infra.yml, not checked here); the first run may need fixes. It does not check that the workers decode encrypted histories.
+  a connection or TLS error text. **Not run yet:** it has never run on a live kind cluster (infra.yml runs it on
+  GitHub Actions; no run is recorded yet); the first run may need fixes. It does not check that the workers decode encrypted histories.
 - Not covered: `temporal.web.enabled` (needs `temporal.web.tls`, the render fails otherwise while client auth is on),
   Docker Compose (plaintext, dev), The authorizer is not applied to
   `temporal.externalAddress` (your Temporal runs whatever authorizer you configured).
