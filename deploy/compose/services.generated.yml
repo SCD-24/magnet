@@ -232,8 +232,8 @@ services:
         condition: 'service_healthy'
       spire-server:
         condition: 'service_healthy'
-      temporal:
-        condition: 'service_started'
+      temporal-init:
+        condition: 'service_completed_successfully'
       tls-init:
         condition: 'service_completed_successfully'
     environment:
@@ -306,8 +306,8 @@ services:
         condition: 'service_healthy'
       spire-agent:
         condition: 'service_started'
-      temporal:
-        condition: 'service_started'
+      temporal-init:
+        condition: 'service_completed_successfully'
       tls-init:
         condition: 'service_completed_successfully'
     environment:
@@ -379,8 +379,8 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
-      temporal:
-        condition: 'service_started'
+      temporal-init:
+        condition: 'service_completed_successfully'
       tls-init:
         condition: 'service_completed_successfully'
     environment:
@@ -666,8 +666,8 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
-      temporal:
-        condition: 'service_started'
+      temporal-init:
+        condition: 'service_completed_successfully'
       tls-init:
         condition: 'service_completed_successfully'
     environment:
