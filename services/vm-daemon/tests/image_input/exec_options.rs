@@ -58,10 +58,17 @@ const OVERLAY_PROBE: &str = "d=/home/.magnet-probe-ID m=/run/magnet-probe-ID; \
 
 /// Prints the names of the processes the unit sees, whether the agent's run directory (the
 /// X cookie and socket) can be listed or read, and what a `ptrace(PTRACE_TRACEME)` call returns:
-/// 0 means it was allowed. `RUN` is replaced by the agent's run directory.
+/// 0 means it was allowed. `RUN` is replaced by the agent's run directory. A process that exits
+/// between the `/proc` listing and the read is skipped; any other read error still fails the probe.
 const FENCE_PROBE: &str = r#"
 import ctypes, errno, os
-print("procs", ",".join(sorted({open("/proc/%s/comm" % p).read().strip() for p in os.listdir("/proc") if p.isdigit()})))
+def comm(pid):
+    try:
+        with open("/proc/%s/comm" % pid) as f:
+            return f.read().strip()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+print("procs", ",".join(sorted({c for c in (comm(p) for p in os.listdir("/proc") if p.isdigit()) if c})))
 try:
     print("rundir", os.listdir("RUN"))
 except OSError as e:
