@@ -1,5 +1,5 @@
 -- Owning component: operational-store (done work-item purge; forward-only, idempotent).
--- infosec-mag, review of 0285 (#1226), finding L2/Low: runtime.purge_done_work_items(interval)
+-- Security review of 0285 (#1226), finding L2/Low: runtime.purge_done_work_items(interval)
 -- (0260) deletes every done item of one tenant past the retention in ONE statement. For a tenant
 -- with a large backlog (the first pass after the purge is switched on, or after a long outage)
 -- that statement, with its cascade to the facts and access rows, can run past the 30 s statement

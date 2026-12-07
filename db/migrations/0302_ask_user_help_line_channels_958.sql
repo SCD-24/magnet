@@ -1,5 +1,5 @@
 -- Owning component: operational-store (schema tools; in-place update of one seeded description, idempotent).
--- Issue #958, design-mag-958 follow-up spec, section 1. The `ask_user` description (0297) is the
+-- Issue #958, the #958 follow-up design spec, section 1. The `ask_user` description (0297) is the
 -- help line the tools pages show under the "Ask the user" switch. It now also says where a question
 -- shows: the Overview > Questions switch of #1338 already says so, and one text on both pages
 -- avoids two versions. A user who sets the tool on for new agents and then uses one in Slack

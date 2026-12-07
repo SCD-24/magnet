@@ -173,7 +173,7 @@ the scheduler allow-list (A7, a hard prerequisite: do not ship slice 3 before it
 (A8), the `account.erasure_stage` audit events under a RESTRICTIVE insert policy for the job role,
 and the stance that `event_log` stays append-only (infosec §3.4). The **e-mail notice** is not in
 this design: if it is added it is an outbox row copied by a definer before stage 7, deleted on send,
-and `done` must require it gone (design-mag spec, #1430).
+and `done` must require it gone (design spec, #1430).
 
 ### 4.1 The inventory (infosec B1)
 

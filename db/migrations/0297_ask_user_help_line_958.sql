@@ -1,5 +1,5 @@
 -- Owning component: operational-store (schema tools; in-place update of one seeded description, idempotent).
--- Issue #958, design-mag-958-spec section 1. The `ask_user` tool description was the placeholder
+-- Issue #958, the #958 design spec, section 1. The `ask_user` tool description was the placeholder
 -- one-liner from 0241. It is the help line the tools pages show under the "Ask the user" switch
 -- now that a user can switch the tool on (#1314), so it now says what the switch does.
 -- As 0289: the row then equals the `ask_user` entry of FIRST_PARTY_TOOL_SEEDS in

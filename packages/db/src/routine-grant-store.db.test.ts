@@ -160,7 +160,7 @@ describe.skipIf(!dbUrl)('routine grant store (integration, Refs #860)', () => {
     });
   });
 
-  describe('the grant view says where the active grant stands (design-mag review of #1333)', () => {
+  describe('the grant view says where the active grant stands (design review of #1333)', () => {
     it('is null with no grant, for a revoked grant and for another user’s routine', async () => {
       await inTx(async (c) => {
         const store = await seed(c);

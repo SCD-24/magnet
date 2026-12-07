@@ -225,7 +225,7 @@ Where the build differs from the text above or from the WP2 brief. The ADR wins;
 
 ## WP2 review fixes (migrations `0262` edited before merge, `0263`)
 
-From infosec-mag's review of the WP2 pull request.
+From the security review of the WP2 pull request.
 
 - **Done needs the assigner it was proposed to.** `work_may_move` lets the assigner take `done` only from `waiting` on itself. Before, a handoff made the old owner the assigner, and the owner could hand an item off and then confirm its own work. A handoff now keeps a distinct existing assigner, so whoever assigned the work keeps the right to confirm it; only an item with no assigner gets the old owner as assigner.
 - **Taint on every write.** `work_item_state`, `_handoff` and `_update` set `item.tainted = tainted OR caller.tainted`, as create and fact do. A repeated fact from a tainted caller no longer drops the taint: the existing fact and the item are marked tainted.

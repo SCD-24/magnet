@@ -18,7 +18,7 @@ function link(id: string, label = 'label'): string {
 function renderWith(text: string, overrides: Partial<AgentOpener> = {}) {
   const open = jest.fn();
   const opener: AgentOpener = {
-    agents: [{ id: DEV, handle: '@dev-mag' }],
+    agents: [{ id: DEV, handle: '@dev-agent' }],
     archivedAgents: [{ id: OLD, handle: 'retired' }],
     open,
     ...overrides,
@@ -34,10 +34,10 @@ function renderWith(text: string, overrides: Partial<AgentOpener> = {}) {
 describe('AgentPill in a reply', () => {
   it('renders an active agent as a button with its current handle, not the link text', () => {
     const { open } = renderWith('Ask ' + link(DEV, '@somebody-else') + ' about it.');
-    const pill = screen.getByRole('button', { name: 'Open chat with @dev-mag' });
-    expect(pill).toHaveTextContent('@dev-mag');
+    const pill = screen.getByRole('button', { name: 'Open chat with @dev-agent' });
+    expect(pill).toHaveTextContent('@dev-agent');
     expect(pill).toHaveAttribute('type', 'button');
-    expect(pill).toHaveAttribute('title', '@dev-mag');
+    expect(pill).toHaveAttribute('title', '@dev-agent');
     expect(screen.queryByText('@somebody-else')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(pill);
@@ -79,7 +79,7 @@ describe('AgentPill in a reply', () => {
     ['extra path', 'magnet://agent/' + DEV + '/extra'],
     ['a query', 'magnet://agent/' + DEV + '?x=1'],
     ['a fragment', 'magnet://agent/' + DEV + '#x'],
-    ['a handle instead of an id', 'magnet://agent/dev-mag'],
+    ['a handle instead of an id', 'magnet://agent/dev-agent'],
     ['a short id', 'magnet://agent/' + DEV.slice(1)],
     ['another magnet host', 'magnet://settings/' + DEV],
     ['an upper-case scheme', 'MAGNET://agent/' + DEV],
@@ -102,7 +102,7 @@ describe('AgentPill in a reply', () => {
 describe('AgentPill in its own agent’s chat', () => {
   function inChatOf(currentId: string, text: string) {
     const opener: AgentOpener = {
-      agents: [{ id: DEV, handle: '@dev-mag' }],
+      agents: [{ id: DEV, handle: '@dev-agent' }],
       archivedAgents: [{ id: OLD, handle: 'retired' }],
       open: jest.fn(),
     };
@@ -117,7 +117,7 @@ describe('AgentPill in its own agent’s chat', () => {
 
   it('marks only the pill of the open chat as current, and keeps it a button', () => {
     inChatOf(DEV, 'See ' + link(DEV) + ' and ' + link(OLD));
-    const own = screen.getByRole('button', { name: 'Open chat with @dev-mag' });
+    const own = screen.getByRole('button', { name: 'Open chat with @dev-agent' });
     expect(own).toHaveAttribute('aria-current', 'true');
     const other = screen.getByRole('button', { name: 'Open chat with @retired (archived)' });
     expect(other).not.toHaveAttribute('aria-current');

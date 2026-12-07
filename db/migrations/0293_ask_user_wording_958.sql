@@ -1,5 +1,5 @@
 -- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Issue #958 wording (design-mag-958-spec, decision 3). The `ask_user` `ask` action description now
+-- Issue #958 wording (the #958 design spec, decision 3). The `ask_user` `ask` action description now
 -- says when to ask and when not to: only when a wrong guess would cost the user work or cannot be
 -- undone, never what the agent can find out itself or the user already said, and options of a few
 -- words without numbering. The input schema, the destination and the risk classes (ask:

@@ -90,7 +90,7 @@ export const ASK_USER_SCHEMA: Record<string, unknown> = {
 
 /**
  * Description of the `ask_user` tool, shown as the help line of its switch on the tools pages
- * (design-mag-958-spec, section 1). The wording for the model is the `ask` action description.
+ * (the #958 design spec, section 1). The wording for the model is the `ask` action description.
  */
 export const ASK_USER_DESCRIPTION =
   'Lets this agent pause a task and ask you a question with options. It waits until you answer or the question expires. Questions show in the app. In Slack, Teams, email and text the agent asks in its reply instead.';

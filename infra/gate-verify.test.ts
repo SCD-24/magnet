@@ -117,7 +117,7 @@ describe('gate:verify', () => {
   });
 
   it('reads the PR through gh and sets the exit code', async () => {
-    const body = 'Agent: dev-mag\n\n' + renderBlock(await passing());
+    const body = 'Agent: dev-agent\n\n' + renderBlock(await passing());
     const gh = (head: string) => (): RunnerResult => ({
       status: 0,
       stdout: JSON.stringify({ headRefOid: head, body }),
@@ -141,14 +141,14 @@ describe('gate:verify', () => {
     const message = (line: string): string => verifyAgentLine(line + '\n\n').message;
 
     it.each([
-      'Agent: dev-mag',
-      'Agent: dev-mag-2',
-      'Agent: @dev-mag',
+      'Agent: dev-agent',
+      'Agent: dev-agent-2',
+      'Agent: @dev-agent',
       'Agent: human',
       'Agent:human',
-      'agent: coordinator-mag',
+      'agent: coordinator-agent',
       'Agent: outside Magnet: Claude Code',
-      'Summary\n\nRefs #885\n\nAgent: dev-mag\n\nOther text',
+      'Summary\n\nRefs #885\n\nAgent: dev-agent\n\nOther text',
     ])('accepts %j', (line) => {
       expect(verifyAgentLine(line + '\n')).toEqual({ ok: true, message: 'agent line ok' });
     });
@@ -172,9 +172,9 @@ describe('gate:verify', () => {
     });
 
     it('ignores an Agent: line inside an HTML comment, like the template placeholder', () => {
-      const comment = '<!-- Agent: dev-mag -->\n\n';
+      const comment = '<!-- Agent: dev-agent -->\n\n';
       expect(message(comment)).toBe('AGENT LINE MISSING');
-      expect(verifyAgentLine(comment + 'Agent: dev-mag\n').ok).toBe(true);
+      expect(verifyAgentLine(comment + 'Agent: dev-agent\n').ok).toBe(true);
     });
 
     it('fails the unfilled PR template line', () => {
@@ -189,13 +189,13 @@ describe('gate:verify', () => {
     });
 
     it('ignores a Task: line: it neither satisfies nor breaks the Agent: check (#885)', () => {
-      expect(verifyAgentLine('Agent: dev-mag\nTask: run 01ABC\n').ok).toBe(true);
+      expect(verifyAgentLine('Agent: dev-agent\nTask: run 01ABC\n').ok).toBe(true);
       expect(verifyAgentLine('Task: run 01ABC\n').message).toBe('AGENT LINE MISSING');
     });
 
     it('makes verifyPr exit 1 for a good gate block without a valid Agent: line', async () => {
       const block = renderBlock(await passing());
-      expect(await verifyPr('5', { runner: ghBody('Agent: dev-mag\n\n' + block) })).toEqual({
+      expect(await verifyPr('5', { runner: ghBody('Agent: dev-agent\n\n' + block) })).toEqual({
         exitCode: 0,
         message: 'OK: gate passed on ' + SHA.slice(0, 7),
       });

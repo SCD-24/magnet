@@ -143,7 +143,7 @@ Details are in [docs/license.md](license.md).
 - **The risk.** `spire-agent` is the one Compose service that mounts `/var/run/docker.sock`, and it also runs with `pid: host` and `label=disable`. Whoever controls that container can control the Docker daemon, which is root on the host. Compose stays dev-grade and single-user, loopback-only (see the README and `deploy/compose/production.env`).
 - **Why the socket stays.** The SPIRE unix workload attestor selects on uid, gid, path or sha256 of the caller. `agent-worker` (the SPIFFE delegate) and its sibling `agent-runtime` both run as uid 10001 with the same node binary (`deploy/docker/node-service.Dockerfile`), so a unix selector cannot tell them apart; only the docker attestor's Compose service label can. `pid: host` is needed for any selector, because the agent resolves the caller's PID from the admin socket. So switching `infra/spire/agent.conf` to the unix attestor alone is not feasible without first giving `agent-worker` its own identity.
 - **What a socket-free Compose would need** (not built; needs a live Docker host to test): (1) a distinct uid for `agent-worker` and a `unix:uid:<n>` selector in `infra/spire/bootstrap.sh`. `pid: host` stays, and the selector then matches any host process with that uid, which is weaker than a Compose label; or (2) a read-only Docker API proxy (only `GET /containers/{id}/json`) mounted instead of the socket, which keeps the label selector and drops the socket but not `pid: host`. Both are unverified designs. Nothing was run.
-- **Conditions of the acceptance** (infosec-mag, comment on #819: https://github.com/SCD-24/magnet/issues/819#issuecomment-7217235053):
+- **Conditions of the acceptance** (security review, comment on #819: https://github.com/SCD-24/magnet/issues/819#issuecomment-7217235053):
   - the image is pinned by tag and digest (done in #1095), bumped together with the `spire-server` build stages and the chart's SPIRE version;
   - `spire-agent` stays the only service with the Docker socket or `pid: host` (pinned by `infra/compose.test.ts`);
   - the risk stays named in the comment above `spire-agent` in `docker-compose.yml`, in the README and in `deploy/compose/production.env`;
@@ -473,7 +473,7 @@ user does not have it on by default; not confirmed on Keycloak 26). New accounts
 
 ### After `1d85e26a`: proxy install script, Vault unseal address, license (#1042, #1043, #1046-#1049)
 
-Source: the merged diffs of `1d85e26a..b3dc8355` (infosec-mag's delta list, checked against the files). Docs only;
+Source: the merged diffs of `1d85e26a..b3dc8355` (the security reviewer's delta list, checked against the files). Docs only;
 nothing was run on a real host.
 
 **1. Compose with the proxy overlay: `MAGNET_REALM_DIR` is now required (#1042). Breaking for an existing proxy install.**
@@ -510,7 +510,7 @@ nothing was run on a real host.
   the realm in its Postgres database. A realm that was created earlier from the localhost template (sign-up on,
   localhost redirects) stays live behind the public proxy **even though the guard passes**. After the upgrade, check
   the live realm in the Keycloak admin console (SSH tunnel, see the proxy section above): sign-up off, and the
-  `magnet-web` client's redirect URIs and web origins exactly the `https://<domain>` values. (infosec-mag, #1020, S5
+  `magnet-web` client's redirect URIs and web origins exactly the `https://<domain>` values. (security review, #1020, S5
   finding.) Two later changes act on this: Keycloak now waits for `proxy-guard` too (#1055), and `signup-guard` checks
   sign-up in the live realms (#1056); see [after `b3dc8355`](#after-b3dc8355-vault-on-tls-only-keycloak-and-proxy-guards-restore-1052-1055-1056-1058-1059).
   Redirect URIs and web origins of the live realm are still not checked by anything: look at them in the console.
@@ -672,7 +672,7 @@ the merged files and unit tests.
 
 ### After `4adaf460`: proxy guard, backup restore, Helm license key and Vault address, migration 0247 (#1065, #1066, #1068, #1070)
 
-Source: the merged diffs of `4adaf460..ab7f50c7` (9 commits) and infosec-mag's delta list for `4adaf460..be34a1ea`, checked against the
+Source: the merged diffs of `4adaf460..ab7f50c7` (9 commits) and the security reviewer's delta list for `4adaf460..be34a1ea`, checked against the
 files, plus `ab7f50c7..4d682fa8` (4 commits: #1072 to #1075, section 7 and the Temporal UI row). #1050, #1064, #1071 and #1073 are docs, #1069 and #1074 are web-app changes with no deploy impact. **Nothing was run on a real host.**
 
 **1. Compose with the proxy: `\u` in the rendered realm stops the stack (#1065).**

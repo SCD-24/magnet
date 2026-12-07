@@ -1,5 +1,5 @@
 # cargo-audit configuration. Each ignore is a reviewed, non-exploitable finding
-# (infosec-mag review on #804, item E part 1). Remove an entry when the
+# (security review on #804, item E part 1). Remove an entry when the
 # upstream fix lands.
 [advisories]
 ignore = [

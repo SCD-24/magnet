@@ -183,7 +183,7 @@ async function threadKind(c: pg.PoolClient, scope: QuestionScope): Promise<Threa
  * Whether the task is the user's own (row-level security) and the asking agent's, has not ended,
  * and, outside a room, was started by the user in the thread it runs in. A task woken by an agent
  * message or created by a delegation runs under a message id, not a chat thread the user can open,
- * so a question filed there would never be shown (#958, infosec-mag L2): it is refused, and the
+ * so a question filed there would never be shown (#958, security review L2): it is refused, and the
  * agent gets a tool error instead of a task that waits for an answer nobody can give.
  */
 async function taskOpen(

@@ -804,7 +804,7 @@ describe('infra/vault/init.sh', () => {
     );
   });
 
-  // Compose accessor ledger (#819, infosec-mag comment 7223970459, item 3): a token replaced in .env is revoked
+  // Compose accessor ledger (#819, security review comment 7223970459, item 3): a token replaced in .env is revoked
   // by the accessor that an earlier run recorded, after the same safety checks as helm-issue-tokens.sh.
   describe('revoking a replaced per-service token by accessor (#819)', () => {
     const ledger = (svc: string): string[] =>

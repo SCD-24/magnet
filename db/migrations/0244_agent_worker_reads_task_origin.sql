@@ -1,5 +1,5 @@
 -- Owning component: operational-store (adds two read-only column grants on runtime.task for the agent
--- worker; additive, idempotent). Follow-up of 0239 (#958, infosec-mag L2 of the ask_user review).
+-- worker; additive, idempotent). Follow-up of 0239 (#958, L2 of the ask_user security review).
 -- askQuestion (services/agent-worker/src/questions/ask.ts) must not file a question in a thread the
 -- user cannot open: a task woken by an agent message or created by a delegation runs under a message
 -- id, and its question card would never show. It therefore reads who requested the task and whether

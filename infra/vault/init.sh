@@ -322,7 +322,7 @@ if [ "$retire_shared" -eq 1 ]; then
   fi
 fi
 
-# Accessor ledger (#819, infosec-mag comment 7223970459, item 3). Editing a VAULT_*_TOKEN in .env makes
+# Accessor ledger (#819, security review comment 7223970459, item 3). Editing a VAULT_*_TOKEN in .env makes
 # ensure_token create a token under the new id, and the old one stayed valid for its whole TTL. So each run
 # records the accessor (never the token value) of every live service token in $dir/token-accessors/<svc>, one per
 # line, and revokes the ones it recorded earlier that are no longer the current token of that service. It uses the

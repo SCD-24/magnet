@@ -244,7 +244,7 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(notes([...SELFHOST, '--set', 'keycloak.enabled=false'])).not.toContain(WARNING);
   });
 
-  // #919 (infosec-mag I1 on #1244): the hook sentence names the URL the hook really uses, or is left out.
+  // #919 (security review I1 on #1244): the hook sentence names the URL the hook really uses, or is left out.
   const flat = (text: string): string => text.replace(/\s+/g, ' ');
   const HOOK = 'The realm-security hook Job sends the master-realm admin password to';
 

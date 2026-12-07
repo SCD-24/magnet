@@ -1,5 +1,5 @@
 -- Owning component: agent-runtime (ADR 0003 WP6 PR5 follow-up; forward-only, CREATE OR REPLACE).
--- infosec-mag, F2/Info 2 on #1227: runtime facts (0286) and the facts agents write
+-- Security review, F2/Info 2 on #1227: runtime facts (0286) and the facts agents write
 -- (runtime.work_item_fact, 0261) shared one cap of 200 facts per item. A party could fill the
 -- item with its own facts and silence the runtime's "not woken" notices, and a run of dropped
 -- wakes could use up the room agents have for their own facts. This gives each its own cap:

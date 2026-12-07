@@ -3,7 +3,7 @@
 -- actions of that spec entry, but an entry WITHOUT an actions array got all seven actions
 -- (create, show, list, fact, state, handoff, update). The registry reads such an entry as no
 -- actions (mergeEntries, 0222: an entry without an actions array counts as none), and the next
--- registry sync would write []. Until then the grant was wider than the allowlist. infosec-mag
+-- registry sync would write []. Until then the grant was wider than the allowlist. Security
 -- review of #1223, LOW-1.
 -- This sets policy."grant".actions of those grants to what the registry would write: the union of
 -- the string actions of every work_item entry of the agent's active definition (none when no
