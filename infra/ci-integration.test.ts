@@ -32,10 +32,10 @@ const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
-// ~1.5x what each job needs, measured as the ci.yml comments say (Vitest ~13 min, Rust ~5 min).
+// ~1.5x what each job needs, measured as the ci.yml comments say (Vitest ~13 min, Rust ~12.5 min).
 const INTEGRATION_JOBS = [
   { id: 'integration', name: 'Integration', part: 'vitest', maxTimeoutMinutes: 20 },
-  { id: 'integration-rust', name: 'Integration (Rust)', part: 'rust', maxTimeoutMinutes: 8 },
+  { id: 'integration-rust', name: 'Integration (Rust)', part: 'rust', maxTimeoutMinutes: 19 },
 ];
 const WORKSPACE_PARENTS = ['apps', 'packages', 'services'];
 // tsc --noEmit invocations across workspace typecheck scripts at the time of writing; a lower

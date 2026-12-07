@@ -274,9 +274,11 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
-    # Capped at 8 min by infra/ci-integration.test.ts: ~1.5x the ~5 min the Rust half took inside green
-    # run 42008115475 (setup ~55s, Rust targets ~170s incl. a 47s cached compile, migrations).
-    timeout-minutes: 8
+    # Capped at 19 min by infra/ci-integration.test.ts: ~1.5x the ~12.5 min this job needs. Measured in
+    # PR #34's run: setup ~50s, policy-guard compile ~123s and tests ~179s (240s less check_egress's
+    # fixed 61s wait). computer-runtime, cut off there while compiling (>79s): compile ~123s (taken
+    # as policy-guard's), tests ~267s (local 76s x3.52, the CI/local ratio of policy-guard's tests).
+    timeout-minutes: 19
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:5895949dfcdf308eb0cd31c950c93c14895c77f33fbedfecf1fa511ab1d4bcd2
