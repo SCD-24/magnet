@@ -179,7 +179,7 @@ schemas:
       'computer.shared_release_health(integer)':
         owner: computer_owner
         execute: [computer_owner, computer_service]
-        reason: 'The sweep logs counts over all tenants'' release rows and delete_attempted_at marks (the alert on marks that are never cleared) without knowing a tenant first; returns counts and ages only, never keys or user ids (0309).'
+        reason: "The sweep logs counts over all tenants' release rows and delete_attempted_at marks (the alert on marks that are never cleared) without knowing a tenant first; returns counts and ages only, never keys or user ids (0309)."
   event_log:
     owner: event_log_owner
     writers:

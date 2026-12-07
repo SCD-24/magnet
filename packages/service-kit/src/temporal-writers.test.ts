@@ -49,6 +49,8 @@ const SDK_IMPORTERS: Record<string, string> = {
   'services/agent-runtime/src/question-answered-subscriber.ts': 'error class',
   'services/agent-runtime/src/routing.ts': 'error class and enum',
   'services/agent-runtime/src/runtime.ts': 'builds the Client and the Worker',
+  'services/agent-runtime/src/task-reconcile.ts':
+    'error class; reads workflow status with describe, never writes',
   'services/agent-runtime/src/thread-compact-subscriber.ts': 'error class',
   'services/agent-runtime/src/workflow-bundle.ts': 'option type',
   'services/agent-runtime/src/workflow-cancel.ts': 'error class',

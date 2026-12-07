@@ -192,9 +192,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       // The wait limit is not a cancel of the coordinator: no cancel reason, nothing recorded for
       // it. The child it cancels records its own row as cancelled by its parent (#1476).
       expect(h.cancelled.filter((p) => p.taskId === 'T')).toEqual([]);
-      expect(
-        h.cancelled.filter((p) => p.taskId === child('RQ2')).map((p) => p.reason),
-      ).toEqual(['parent_cancelled']);
+      expect(h.cancelled.filter((p) => p.taskId === child('RQ2')).map((p) => p.reason)).toEqual([
+        'parent_cancelled',
+      ]);
       // Only the child still running at limit minus grace was asked to wrap up (#884 B2b).
       expect(h.wrapUp.inputs).toEqual([
         { userId: 'U', parentTaskId: 'T', childTaskId: child('RQ2') },

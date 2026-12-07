@@ -350,7 +350,12 @@ describe('install.sh refuses a second run, and says how to finish or start over 
 
   test('existing Magnet volumes, no .env: the message names the exact volumes; running its docker command clears them and the installer goes on', () => {
     const h = makeHarness(tmpDirs);
-    const mine = ['magnet_postgres18-data', 'magnet_vault-init-data', 'magnet_minio-data', 'magnet_proxy-data'];
+    const mine = [
+      'magnet_postgres18-data',
+      'magnet_vault-init-data',
+      'magnet_minio-data',
+      'magnet_proxy-data',
+    ];
     const other = ['magnet_unrelated-data', 'magnet_postgres18-data-old', 'someone_elses_db'];
     h.setVolumes([...mine, ...other]);
     const r = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
@@ -365,7 +370,11 @@ describe('install.sh refuses a second run, and says how to finish or start over 
     // The command is in the message: run exactly that text.
     const cmd = r.stderr.match(/: (docker volume rm [^(\n]+?) \(Docker refuses/)?.[1];
     assert.ok(cmd, r.stderr);
-    assert.deepEqual(cmd.split(' ').slice(3).sort(), [...mine].sort(), 'exactly this install\'s volumes, no prune, no pattern');
+    assert.deepEqual(
+      cmd.split(' ').slice(3).sort(),
+      [...mine].sort(),
+      "exactly this install's volumes, no prune, no pattern",
+    );
     const rm = h.shell(cmd);
     assert.equal(rm.status, 0, rm.stderr);
     assert.deepEqual(h.volumes().sort(), [...other].sort());
@@ -381,6 +390,11 @@ describe('install.sh refuses a second run, and says how to finish or start over 
     assert.notEqual(r.status, 0);
     const cmd = r.stderr.match(/: (docker volume rm [^(\n]+?) \(Docker refuses/)?.[1];
     assert.ok(cmd, r.stderr);
-    assert.deepEqual(cmd.split(' ').slice(3).sort(), ['postgres18-data', 'two_postgres18-data', 'two_vault-data', 'vault-init-data']);
+    assert.deepEqual(cmd.split(' ').slice(3).sort(), [
+      'postgres18-data',
+      'two_postgres18-data',
+      'two_vault-data',
+      'vault-init-data',
+    ]);
   });
 });

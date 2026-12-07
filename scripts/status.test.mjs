@@ -202,7 +202,10 @@ describe('deploy/status.sh', () => {
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
     assert.match(ok.stdout, /OK\s+seed-agent\s+no container \(started on demand/);
     // No container means the last --rm run was not checked: the summary must not count it as exit code 0.
-    assert.match(ok.stdout, /status: healthy: 8 of 9 services .*; 1 on-demand service\(s\) have no container, so their last run was not checked/);
+    assert.match(
+      ok.stdout,
+      /status: healthy: 8 of 9 services .*; 1 on-demand service\(s\) have no container, so their last run was not checked/,
+    );
     assert.doesNotMatch(ok.stdout, /healthy: all 9 services/);
     const ran = run(makeInstall({ services, ps: [...healthyRows(), 'seed-agent|exited||0'] }));
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
