@@ -10,12 +10,13 @@ const PANEL_NAME = `${ROW_NAME} details`;
 const OPEN_DETAILS = 'Open details';
 const EDIT_PROFILE = 'Edit profile';
 const RENAME = 'Rename…';
+const MOVE = 'Move to section…';
 const MARK_READ = 'Mark read';
 const HIDE = 'Hide from sidebar';
 const ARCHIVE = 'Archive agent';
 const DELETE = 'Delete permanently…';
 // Archive and Delete are off for the only (first) agent, so their rows also carry the reason.
-const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, RENAME, MARK_READ, HIDE, ARCHIVE, DELETE].map(
+const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, RENAME, MOVE, MARK_READ, HIDE, ARCHIVE, DELETE].map(
   (name) => new RegExp(`^${name}`),
 );
 const ELSEWHERE = { x: 900, y: 500 };
@@ -41,7 +42,7 @@ async function openByRightClick(page: Page): Promise<Locator> {
 }
 
 function openTests(): void {
-  test('right-click shows seven menu items with the first focused', async ({ page }) => {
+  test('right-click shows eight menu items with the first focused', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     const menu = await openByRightClick(page);
@@ -82,7 +83,11 @@ function navigationTests(): void {
     await page.keyboard.press('ArrowDown');
     await expect(item(RENAME)).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(item(MOVE)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(item(MARK_READ)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(item(MOVE)).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(item(RENAME)).toBeFocused();
     await page.keyboard.press('ArrowUp');
