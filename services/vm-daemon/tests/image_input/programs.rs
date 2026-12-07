@@ -58,12 +58,17 @@ a, b = socket.socketpair(); a.send(b"x"); print("socketpair", b.recv(1).decode()
 "#;
 
 /// What a program can see and do to the agent's other processes. `XVFB` is replaced by its pid.
+/// A process that exits between the `/proc` listing and the read is skipped; any other read
+/// error still fails the probe.
 const NAMESPACE_PROBE: &str = r#"
 import errno, os
 xvfb = XVFB
 for p in sorted(os.listdir("/proc")):
     if p.isdigit():
-        print("proc", p, open(f"/proc/{p}/comm").read().strip(), os.stat(f"/proc/{p}").st_uid)
+        try:
+            print("proc", p, open(f"/proc/{p}/comm").read().strip(), os.stat(f"/proc/{p}").st_uid)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
 for line in open("/proc/self/status"):
     if line.startswith(("Uid", "Cap", "NoNewPrivs", "Seccomp:")):
         print(" ".join(line.split()))

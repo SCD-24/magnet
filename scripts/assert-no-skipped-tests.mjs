@@ -2,16 +2,19 @@
 /**
  * Fails when any Vitest JSON report in a directory holds a test that did not pass
  * (skipped, pending, todo or failed), or when there are no reports or no tests.
+ * With --allow-none, a missing directory or zero reports is fine (an affected-scoped run may
+ * touch no Vitest package); any report that does exist is still checked.
  * Also exports the counts it computes (and cargo's `test result:` parsing) for `pnpm gate`.
- * Usage: node scripts/assert-no-skipped-tests.mjs <report-dir>
+ * Usage: node scripts/assert-no-skipped-tests.mjs [--allow-none] <report-dir>
  */
 import console from 'node:console';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const ARGS_OFFSET = 2;
+const ALLOW_NONE = '--allow-none';
 const PASSED = 'passed';
 const FAILED = 'failed';
 const CARGO_RESULT = /^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;/gm;
@@ -92,13 +95,20 @@ export function parseCargoCounts(output) {
 
 /**
  * CLI entry: check every *.json report in a directory.
- * @param {string[]} args - CLI arguments after the script name; args[0] is the report directory.
+ * @param {string[]} args - CLI arguments after the script name: the report directory and optional --allow-none.
  * @returns {number} process exit code.
  */
 export function run(args) {
-  const dir = args[0] ?? '';
-  const sum = summarizeDir(dir);
+  const allowNone = args.includes(ALLOW_NONE);
+  const dir = args.find((a) => a !== ALLOW_NONE) ?? '';
+  const sum = existsSync(dir)
+    ? summarizeDir(dir)
+    : { reports: 0, total: 0, passed: 0, skipped: 0, failed: 0, offenders: [] };
   if (sum.reports === 0) {
+    if (allowNone) {
+      console.log('no test reports (allowed)');
+      return 0;
+    }
     console.error(`no test reports found in ${dir}`);
     return 1;
   }

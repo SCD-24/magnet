@@ -11,6 +11,7 @@ import { withUserContext } from '@magnet/db';
 import type { SendAgentMessageInput, SendAgentMessageResult } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { monotonicFactory, ulid } from 'ulid';
+import { insertAgentRows } from './registry-agent-harness.js';
 
 /* ------------------------------------------------------------------ pools */
 
@@ -93,17 +94,7 @@ export async function insertUser(
       id,
       `e2e-${name}-${suffix}`,
     ]);
-    for (const a of Object.values(agents)) {
-      await c.query(
-        `INSERT INTO registry.agent (id, owner_id, handle, status) VALUES ($1, $2, $3, 'active')`,
-        [a.id, id, a.handle],
-      );
-      await c.query(
-        `INSERT INTO registry.handle (handle, agent_id, owner_id, state)
-         VALUES ($1, $2, $3, 'active')`,
-        [a.handle, a.id, id],
-      );
-    }
+    for (const a of Object.values(agents)) await insertAgentRows(c, a);
     const first = Object.values(agents)[0];
     await c.query('UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2', [
       first?.id,
