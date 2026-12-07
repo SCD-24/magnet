@@ -47,7 +47,7 @@ tctl() { # <svc> <temporal args...>
 # binary or a changed flag must not pass as "refused".
 refused() { # <label> <output>
   if grep -qiE 'unknown (flag|command)|executable file not found|command not found|no such file|usage:' <<<"$2" ||
-    ! grep -qiE 'certificate required|bad certificate|unavailable|handshake|server preface|connection (reset|closed|refused)|EOF|frame|http2' <<<"$2"; then
+    ! grep -qiE 'certificate required|requires (TLS|client certificate)|bad certificate|unavailable|handshake|server preface|connection (reset|closed|refused)|EOF|frame|http2' <<<"$2"; then
     echo "::error::$1: failed, but not with a connection or TLS error: $2"
     exit 1
   fi
