@@ -117,11 +117,14 @@ describe.skipIf(!dbUrl)('runtime work-item purge (0260, integration)', () => {
       await planTx(async (c) => {
         await asRole(c, 'runtime_owner', A);
         // 1200 done items, done 31 to 1230 days ago (one per day, so the order is known), and one
-        // young one that must stay.
+        // young one that must stay. They are written oldest first, so a scan of the table meets
+        // them in the order the batch takes them: 0291 re-ran its LIMIT 500 FOR UPDATE subquery
+        // for each row of a nested-loop semi join, the rows it had already deleted dropped out
+        // of each re-run, and the batch slid forward over the whole backlog (0320).
         await c.query(
           `INSERT INTO runtime.work_item (id, user_id, title, state, owner_agent_id, done_at)
            SELECT runtime.plan_new_id(), $1, 'old ' || n, 'done', $2, now() - make_interval(days => 30 + n)
-           FROM generate_series(1, 1200) AS n`,
+           FROM generate_series(1200, 1, -1) AS n`,
           [A, OWNER],
         );
         const young = await addItem(
@@ -130,6 +133,9 @@ describe.skipIf(!dbUrl)('runtime work-item purge (0260, integration)', () => {
           DONE(new Date(Date.now() - 29 * 86_400_000).toISOString()),
         );
         await asRole(c, 'runtime_service', A);
+        // The plan that re-runs the subquery per row, whatever the table statistics say.
+        await c.query('SET LOCAL enable_hashjoin = off');
+        await c.query('SET LOCAL enable_mergejoin = off');
         expect((await c.query(PURGE_DONE, [THIRTY_DAYS])).rows).toEqual([{ n: 500 }]);
         await asRole(c, 'runtime_owner', A);
         // The 500 oldest went: the oldest remaining item was done 30 + 700 days ago.
