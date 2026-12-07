@@ -1,5 +1,5 @@
 -- Owning component: operational-store (schema registry; account erasure request, additive,
--- idempotent). Refs #1430 (E2 slice 1, security-review-notes.md): a durable, audited, cancellable
+-- idempotent). Refs #1430 (E2 slice 1, the infosec design for E1 to E4): a durable, audited, cancellable
 -- request row with a 14-day grace period. This slice does NO disable step and NO deletion: the
 -- only reader of the row is the account's own GET route, and the worst case is a row nothing acts
 -- on. Later slices (disable, the staged erasure job) hang off the same row.

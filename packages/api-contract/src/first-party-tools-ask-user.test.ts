@@ -81,9 +81,9 @@ const ok = {
 
 /** The question.asked payload the worker would build from a model input. */
 const payload = (value: Record<string, unknown>): Record<string, unknown> => ({
-  id: '01XXXXXXXXXXXXXXXXXXXXXX04',
-  threadId: '01XXXXXXXXXXXXXXXXXXXXXX05',
-  agentId: '01XXXXXXXXXXXXXXXXXXXXXX06',
+  id: '01AAAAAAAAAAAAAAAAAAAAAAB1',
+  threadId: '01AAAAAAAAAAAAAAAAAAAAAAB2',
+  agentId: '01AAAAAAAAAAAAAAAAAAAAAAB3',
   question: value['question'],
   options: value['options'],
   ...(value['multiple'] === undefined ? {} : { multiple: value['multiple'] }),

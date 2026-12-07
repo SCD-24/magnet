@@ -13,7 +13,7 @@ Seeded scaffold; the workflow below is agent/team-owned.
 
 ## Handoffs between agents
 
-Agent VMs share no workspace: each agent has its own home and checkout, and another agent's home or `/shared/agents/*` is not readable. Work that only exists in one agent's checkout cannot be handed over. (Why: #791.)
+Agent VMs share no workspace: each agent has its own home and checkout, and another agent's home is not readable. Work that only exists in one agent's checkout cannot be handed over. (Why: #791.)
 
 1. **The pushed branch is the handoff.** Before you hand work to another agent, or before your rounds or time run out, commit the work as a WIP commit and push the branch to `origin`. Do not hand over a patch file, a bundle or a path in your home as the primary channel.
 2. **The handoff message names:** repo, branch, head SHA, what is done, what is not done, and the exact next step. Keep it short and put the same note in the PR body (or a PR comment) once a PR exists, so it survives a lost message.

@@ -6,8 +6,8 @@ this note. Base: main `79a5a88e`. It covers the two Keycloak calls the erasure p
 the erasure (slice 3, stage `identity_pending`). Both are made by one small service,
 `identity-admin`, which is the **only** holder of the Keycloak admin secret (infosec M1/F1 on
 #1471: not the erasure worker, not agent-runtime, not platform-api). Worker design:
-[account-erasure-worker.md](account-erasure-worker.md) §7. Background: infosec design `/shared/infosec-e2s2-design.md`
-§2 and §3.2 stage 7, and `docs/architecture/account-erasure.md` ("Not in this slice": session revoke
+[account-erasure-worker.md](account-erasure-worker.md) §7. Background: the infosec design for the E2 slice 2 erasure stages
+(§2 and §3.2 stage 7; not part of this repository), and `docs/architecture/account-erasure.md` ("Not in this slice": session revoke
 is not wired). "Verified" means read in the tree at `79a5a88e`; nothing was run and no Keycloak was
 started.
 

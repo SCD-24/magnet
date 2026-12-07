@@ -96,9 +96,9 @@ describe('computer first-party tool', () => {
     expect(cancel?.description).toContain('wake_limit_reached');
 
     const re = new RegExp(ulid);
-    expect(re.test('01XXXXXXXXXXXXXXXXXXXXXX03')).toBe(true);
-    expect(re.test('01m6rdsp55v4wyjg6bjrygcd4p')).toBe(false);
-    expect(re.test('01M6RDSP55V4WYJG6BJRYGCD4I')).toBe(false);
+    expect(re.test('01AAAAAAAAAAAAAAAAAAAAAAA1')).toBe(true);
+    expect(re.test('01aaaaaaaaaaaaaaaaaaaaaaa1')).toBe(false);
+    expect(re.test('01AAAAAAAAAAAAAAAAAAAAAAAI')).toBe(false);
     expect(seed?.riskClasses).toMatchObject({
       list_wakes: 'read',
       cancel_wake: 'write-reversible',

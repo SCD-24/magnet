@@ -2,11 +2,11 @@
 
 Status: **design only.** No code, migration or policy is added by this change. Base: main `79a5a88e`
 (slice 2 parts 1 to 5 merged: #1458, #1465, #1466, #1467). The deletion stages themselves are in
-the infosec design (`/shared/infosec-e2s2-design.md` §3.2, D2 in #1430). This note fixes **who runs
+the infosec design for the E2 slice 2 erasure stages (§3.2, D2 in #1430; not part of this repository). This note fixes **who runs
 them, how the worker is allowed to act, and what stops a bug or a stolen worker credential from
 erasing the wrong account, from marking a half-erased account done, or from taking an account
 over**. It answers infosec findings I2 on #1467 and B1 to B3, M1 to M3 on #1471, and F1 to F6 on
-the first version of this note (`/shared/infosec-review-1430-s3-r2.md`).
+the first version of this note (infosec review of #1430, slice 3, round 2).
 
 "Verified" below means read in the tree at `79a5a88e`. Nothing was compiled or run.
 

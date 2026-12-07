@@ -1,9 +1,9 @@
 # Chat "No response" (stalled) cards on healthy room tasks
 
-Incident: room chat on a self-hosted instance, 2026-11-10. Two cards, "No response from @coordinator-mag."
-and "No response from @dev-mag.", reason `stalled`, Time 3:21 PM CET (14:21 UTC). Tasks:
-`<coordinator-task-id>` (coordinator-mag, agent `<coordinator-agent-id>`) and
-`<dev-task-id>` (dev-mag, agent `<dev-agent-id>`). Both tasks completed
+Incident: room chat on a self-hosted instance, 2026-11-10. Two cards, "No response from the coordinator agent."
+and "No response from the developer agent.", reason `stalled`, Time 3:21 PM CET (14:21 UTC). Tasks:
+`<coordinator-task-id>` (the coordinator agent, agent `<coordinator-agent-id>`) and
+`<dev-task-id>` (the developer agent, agent `<dev-agent-id>`). Both tasks completed
 normally (14:25:58.989 and 14:28:19.638).
 
 All times are UTC. Code paths are relative to the repo root. Evidence tags: CODE = read in this
@@ -14,12 +14,12 @@ of fields only); LOG = saved container logs 14:00-14:40 and `docker logs` read o
 
 Both agents have the same root cause; they differ only in which phase was silent.
 
-- **coordinator-mag:** the browser marks a room task stalled after 60 s with no event naming it
+- **Coordinator agent:** the browser marks a room task stalled after 60 s with no event naming it
   (`apps/web-app/src/chat/useTaskTimers.ts:6-9,26-46`), but the worker writes no event while a
   model call is in flight (`services/agent-worker/src/activities/step.ts:306-324`). This task's
   calls ran 117.6 s (14:20:54.751 -> 14:22:52.392) and 124.2 s (14:22:52.504 -> 14:24:56.688), so a
   healthy task crossed the 60 s line.
-- **dev-mag:** the same 60 s detector (`useTaskTimers.ts:6-9,26-46`) fired during one 240.1 s tool
+- **Developer agent:** the same 60 s detector (`useTaskTimers.ts:6-9,26-46`) fired during one 240.1 s tool
   run (`policy.decision` at 14:23:12.491, then the next row, `tool.outcome`, at 14:27:12.588). The
   Guard writes its row before the tool runs (`services/policy-guard/src/api/record.rs:80-85`) and
   computer-runtime writes its row after (`services/computer-runtime/src/pg/actions.rs:61-67`).
@@ -30,7 +30,7 @@ only real liveness signal is the step's 10 s keep-alive
 (`services/agent-worker/src/activities/checkpoint.ts:14-15`, started at `step.ts:291`), and it
 spans model calls and tool rounds. But it goes to Temporal only and never reaches the browser.
 
-The puzzle in the brief resolves on link (c). The roughly 5 s cadence of dev-mag ran only from
+The puzzle in the brief resolves on link (c). The roughly 5 s cadence of the developer agent ran only from
 14:21:49.607 to 14:23:12.491, and then 240 s of silence followed. Also, the card Time is the row's
 mount time, not the stall time (`apps/web-app/src/chat/RoomPlaceholders.tsx:27`), so a "14:21"
 card was drawn at 14:22 or later. Links (a) and (b) hold (section 3, H2 and H3).
@@ -51,7 +51,7 @@ comes from the impersonation test in section 3 (H3): the same per-type counts as
 "counted" column assumes the frame reached the browser while the room was open (see H3 and H4).
 For whole-second `tool.outcome` rows, the time shown is the ULID time.
 
-### coordinator-mag `<coordinator-task-id>`
+### Coordinator agent `<coordinator-task-id>`
 
 | UTC | Rows (type, source) | task id on wire | Visible to stream | Counted by client |
 |---|---|---|---|---|
@@ -73,7 +73,7 @@ Totals 14:00-14:40: 1 `task.created`, 23 `policy.decision`, 22 `tool.outcome`, 1
 
 The same agent had a second task in the same room thread: `<coordinator-task2-id>`, created
 14:19:40.712, completed 14:21:42.192. Its `agent.reply` (14:21:42.099, event
-`<reply-event-id>`) is the source of the dev-mag delegation. It was not the card's task:
+`<reply-event-id>`) is the source of the developer agent's delegation. It was not the card's task:
 it completed in the same second as the delegation.
 
 Earliest stall moments (last news + 60 s), if this browser had the room open:
@@ -84,11 +84,11 @@ Earliest stall moments (last news + 60 s), if this browser had the room open:
   when R < 14:21:52.4 (so between 14:22:00 and 14:22:52). The next stall is at 14:23:52.5 in every
   case. The card cleared at 14:24:56.688 and did not come back (later gaps are 18 s and 43.8 s).
 
-### dev-mag `<dev-task-id>`
+### Developer agent `<dev-task-id>`
 
 | UTC | Rows (type, source) | task id on wire | Visible to stream | Counted by client |
 |---|---|---|---|---|
-| 14:21:42.157 | `task.created` (agent-runtime, `agent_id` NULL), `payload.threadId` = same room, `ownerAgentId` = dev-mag | y | y | opens clock, row mounts: card Time 14:21 |
+| 14:21:42.157 | `task.created` (agent-runtime, `agent_id` NULL), `payload.threadId` = same room, `ownerAgentId` = the developer agent | y | y | opens clock, row mounts: card Time 14:21 |
 | 14:21:49.457 - 14:22:42.303 | `policy.decision` + `tool.outcome` (computer-runtime) every 4-7 s; gateway `tool_use` completions 14:21:49.436 to 14:22:42.284 | y | y | y |
 | 14:23:12.472 | `tool.outcome` (the 30 s tool proposed at 14:22:42.303) | y | y | y |
 | 14:23:12.491 | `policy.decision` (second tool use from the 14:22:42.284 model response) | y | y | y, last news |
@@ -110,7 +110,7 @@ needs no delivery failure.
 
 ## 3. Rival hypotheses
 
-### H1. Long silent model turn: CONFIRMED for coordinator-mag; not the cause for dev-mag
+### H1. Long silent model turn: CONFIRMED for the coordinator agent; not the cause for the developer agent
 
 - Claim: one model call of over 60 s emits nothing the browser counts.
 - CODE: `budgetedCall` awaits the gateway and writes nothing (`step.ts:306-324`). The round loop
@@ -120,10 +120,10 @@ needs no delivery failure.
   14:22:52.368 and 14:24:56.663. Each completion is followed within 25 ms by the `policy.decision`.
 - Could have disagreed: any row with this task id (in `task_id` or `payload.taskId`) inside those
   windows. The query matched both keys and returned none.
-- dev-mag: its model calls lasted 1-10 s (gateway completions 14:21:49-14:22:42 and
+- Developer agent: its model calls lasted 1-10 s (gateway completions 14:21:49-14:22:42 and
   14:27:17-14:27:49), so H1 does not apply to it.
 
-### H5 (added). Long silent tool run: CONFIRMED for dev-mag
+### H5 (added). Long silent tool run: CONFIRMED for the developer agent
 
 - Claim: one tool execution of over 60 s emits nothing between the Guard's `policy.decision`
   (before the tool) and the `tool.outcome` (after).
@@ -174,7 +174,7 @@ needs no delivery failure.
   does not log normal connects. Traefik has no access log. No `stream.fetch_failed`,
   `stream.listen_reconnect` or `stream.auth_*` lines appear in 14:00-14:40.
 - The cards are fully explained with delivery working, so H3 is not needed. The observation that
-  would settle it: the coordinator card clears at 14:24:56 and the dev-mag card at 14:27:12 if
+  would settle it: the coordinator card clears at 14:24:56 and the developer agent card at 14:27:12 if
   frames arrived. A card that stays until task end means frames did not arrive. Browser WS frames
   would also settle it.
 - Reconnect facts (server notes, `stream.ts:93-110,243-292`; not re-opened): replay up to 500
@@ -193,9 +193,9 @@ needs no delivery failure.
   (page load or opening the room).
 - When the room view mounts, history replays `task.created` and opens fresh clocks. REST history
   excludes step rows (`events.ts:154-167`).
-- dev-mag: mount at about 14:21:42 matches `task.created`. It is not a puzzle once Time is
+- Developer agent: mount at about 14:21:42 matches `task.created`. It is not a puzzle once Time is
   understood as mount time. The stall came about 150 s later.
-- coordinator-mag: `task.created` was at 14:09:58, yet Time is 14:21. So this browser's room view
+- Coordinator agent: `task.created` was at 14:09:58, yet Time is 14:21. So this browser's room view
   mounted in 14:21 (inference). Traefik shows only one web-app backend selection in 14:00-14:40, at 14:16. So it was likely not a page load
   at 14:21: more likely an in-app open of the room. This affects which coordinator stall the user
   saw (section 2), not whether one happened.
@@ -259,7 +259,7 @@ append-only table.
 
 ## 5. NOT VERIFIED
 
-- Whether the user's cards stayed on screen or cleared, coordinator at 14:24:56 and dev-mag at
+- Whether the user's cards stayed on screen or cleared, coordinator at 14:24:56 and the developer agent at
   14:27:12. This is the observation that settles H3.
 - When the user looked. The cards prove only mount in 14:21 and a stall at or after 14:22:00.
 - Whether the room was reloaded or reopened around 14:21. The R in 14:21 is inferred from the
@@ -271,7 +271,7 @@ append-only table.
   traefik logs cannot show them.
 - That the coordinator card belongs to `<coordinator-task-id>`. The task id was given in the
   brief; I did not see the card's details.
-- Which tool dev-mag ran for 240 s, and why it took 240 s. computer-runtime logged nothing
+- Which tool the developer agent ran for 240 s, and why it took 240 s. computer-runtime logged nothing
   identifying it.
 - Background-tab timer throttling. It can delay a stall but not cause one early.
 - Not re-opened this session; taken from the spike notes: `proto/platform/v1/model.proto:108`

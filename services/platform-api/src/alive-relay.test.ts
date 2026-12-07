@@ -7,7 +7,7 @@ import type { WaitingTask } from './sub-agents.js';
 vi.mock('./sub-agents.js', () => ({ fetchWaitingTasks: vi.fn() }));
 
 const USER_A = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
-const USER_B = '01XXXXXXXXXXXXXXXXXXXXXX08';
+const USER_B = '01AAAAAAAAAAAAAAAAAAAAAAD1';
 const CHILD = '01HZX3Q8V0K6M2N4P5R7S9T1WC';
 const PARENT = '01HZX3Q8V0K6M2N4P5R7S9T1WD';
 const ROOT = '01HZX3Q8V0K6M2N4P5R7S9T1WE';

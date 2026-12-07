@@ -8,7 +8,7 @@
 //! `computer.shared_file` under `lock_user` for every key, so a wrong candidate costs one row, not
 //! a file.
 //!
-//! Rules (infosec design, `/shared/infosec-r6-design.md`):
+//! Rules (the infosec design for the shared-object backfill, R1 to R8):
 //! - only three key shapes are candidates, each with a valid ULID user ([`classify_key`]); the
 //!   `step-checkpoints/` prefix is skipped (R7); every other key is counted as unknown and left
 //!   alone; the user a key names must own it ([`key_belongs_to`]);

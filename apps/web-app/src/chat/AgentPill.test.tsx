@@ -7,9 +7,9 @@ import {
 } from '../agentOpener';
 import { Markdown } from './Markdown';
 
-const DEV = '01XXXXXXXXXXXXXXXXXXXXXX12';
-const OLD = '01XXXXXXXXXXXXXXXXXXXXXX13';
-const GONE = '01XXXXXXXXXXXXXXXXXXXXXX14';
+const DEV = '01AAAAAAAAAAAAAAAAAAAAAAE1';
+const OLD = '01AAAAAAAAAAAAAAAAAAAAAAE2';
+const GONE = '01AAAAAAAAAAAAAAAAAAAAAAE3';
 
 function link(id: string, label = 'label'): string {
   return '[' + label + '](magnet://agent/' + id + ')';
