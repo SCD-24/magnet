@@ -1,6 +1,8 @@
 # Playwright E2E for apps/web-app. Kept separate from ci.yml so it can be
-# tuned (container image, artifacts, 45-minute budget) without touching the main
-# pipeline. Playwright's webServer config starts the fixture-backed mock
+# tuned (container image, artifacts, per-job time budgets) without touching the main
+# pipeline. Two parallel jobs split the suite so wall time is the slower of the two, not the
+# sum: `playwright` runs the behavioural shards (E2E_VISUAL=skip) and `playwright-visual` runs
+# the visual-* projects alone (E2E_VISUAL=only). Each uploads its own report on failure. Playwright's webServer config starts the fixture-backed mock
 # API/OIDC stub and the Vite dev server; nothing else needs to run.
 # The job runs inside the official Playwright image whose tag matches the installed
 # @playwright/test; it ships Chromium and the system libraries and fonts. The visual-*
@@ -24,6 +26,8 @@ permissions:
 jobs:
   playwright:
     runs-on: ubuntu-latest
+    # Measured on PR #36: the three shards (1 worker each) took 20.6, 28.8 and 33.0 minutes of
+    # test time, so 45 leaves ~12 minutes over the slowest shard for setup and the build.
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble
@@ -35,16 +39,46 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       # Playwright's spec loader resolves @magnet/* to each package's dist/ (no dev condition), so build first.
       - run: pnpm --filter './packages/*' --if-present build
-      # Behavioural specs run in parallel shards on isolated ports; the visual-* projects
-      # then run alone and the blob reports are merged into one playwright-report.
+      # Behavioural specs run in parallel shards on isolated ports; blob reports are merged into one playwright-report.
       - run: pnpm --filter @magnet/web-app test:e2e:shards
         env:
           CI: 'true'
           E2E_SHARDS: '3'
+          E2E_VISUAL: 'skip'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: playwright-report
+          path: |
+            apps/web-app/playwright-report
+            apps/web-app/test-results
+          retention-days: 7
+
+  playwright-visual:
+    runs-on: ubuntu-latest
+    # Measured on PR #36: the 300 visual tests took ~10-12 minutes including setup, so 30
+    # leaves about 2.5x headroom.
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      options: --user 1001 --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-pnpm
+      # Playwright's spec loader resolves @magnet/* to each package's dist/ (no dev condition), so build first.
+      - run: pnpm --filter './packages/*' --if-present build
+      # The visual-* projects run alone (screenshots are timing sensitive) and are merged into one playwright-report.
+      - run: pnpm --filter @magnet/web-app test:e2e:shards
+        env:
+          CI: 'true'
+          E2E_SHARDS: '3'
+          E2E_VISUAL: 'only'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-visual-report
           path: |
             apps/web-app/playwright-report
             apps/web-app/test-results

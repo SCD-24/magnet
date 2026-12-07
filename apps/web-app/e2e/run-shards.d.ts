@@ -7,10 +7,13 @@ export interface ShardRun {
   fullListArgs?: string[];
 }
 
+export type VisualMode = 'all' | 'only' | 'skip';
+
 export interface ShardPlan {
   blobDir: string;
   behavioural: ShardRun[];
   visual: ShardRun | null;
+  visualMode: VisualMode;
   hasFilters: boolean;
   warnings: string[];
 }
@@ -37,6 +40,8 @@ export function planShards(options?: {
 }): ShardPlan;
 
 export function parseShards(raw: string | undefined): number | undefined;
+
+export function parseVisualMode(raw: string | undefined): VisualMode;
 
 export function parseListTotal(text: string): number;
 
