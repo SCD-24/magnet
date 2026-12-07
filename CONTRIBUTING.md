@@ -9,8 +9,9 @@ contributor agreement.
 
 ## Report a bug or ask for a feature
 
-Open an issue at <https://github.com/SCD-24/magnet/issues>. Search first, because someone may have
-reported it already. You do not need to sign anything to open an issue.
+Anyone with a GitHub account can open an issue at <https://github.com/SCD-24/magnet/issues>. Search
+first, because someone may have reported it already. Use the issue template that fits. You do not
+need to sign anything to open an issue.
 
 For a bug, tell us:
 
@@ -18,7 +19,21 @@ For a bug, tell us:
 - what you did, what you expected and what happened;
 - the log lines that matter, with passwords, tokens and keys removed.
 
-Questions go in Discussions: <https://github.com/SCD-24/magnet/discussions>.
+For a feature, tell us:
+
+- the problem you want solved;
+- who it affects;
+- what you tried.
+
+## Ask a question or share an idea
+
+Anyone with a GitHub account can start a discussion at
+<https://github.com/SCD-24/magnet/discussions>.
+
+- Questions go in [Q&A](https://github.com/SCD-24/magnet/discussions/categories/q-a).
+- An idea that is not yet a concrete request goes in
+  [Ideas](https://github.com/SCD-24/magnet/discussions/categories/ideas). When it is concrete, open
+  a feature request issue.
 
 ## Report a security problem
 
@@ -27,9 +42,15 @@ Do not open an issue or a pull request for it. Report it privately as described 
 
 ## Send a pull request
 
+We take pull requests only from collaborators: accounts the owner has invited to this repository. A
+pull request from anyone else is closed without review. If you are not a collaborator and want a
+change, open an issue and describe it. We decide there whether to make it.
+
+If you are a collaborator:
+
 1. For anything larger than a small fix, open an issue first and wait for an answer. We may say no,
    and it is better to hear that before you do the work.
-2. Fork the repository and work on a branch off `main`. Keep one change per pull request.
+2. Work on a branch off `main` in this repository, not in a fork. Keep one change per pull request.
 3. Run the checks listed under [What to run](#what-to-run).
 4. Open the pull request and fill in the template. On the `Agent:` line write `human`, or
    `outside Magnet: <tool>` if an AI tool wrote the change.
@@ -88,7 +109,8 @@ pnpm test
 If your change touches the database or a service, also run the integration tests. The steps are in
 the README under [Integration tests](README.md#integration-tests).
 
-In the pull request, list what you ran and what you did not run.
+In the pull request, list what you ran and what you did not run. GitHub Actions also runs CI on
+every pull request. The local merge gate is still required before merge.
 
 We read the whole change before we run any of it. Our agents only read the diff, install
 dependencies with install scripts turned off, and run lint, typecheck and tests in a throwaway

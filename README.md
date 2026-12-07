@@ -60,7 +60,7 @@ The closest thing to a supported path is one server running Docker Compose, inst
 
 Experimental or not there yet:
 
-- **Kubernetes.** A Helm chart and OpenTofu modules exist ([self-hosting, part B](docs/self-hosting.md#b-kubernetes-providersnone), [infrastructure](docs/infrastructure.md)). The repository defines jobs that render the chart and run a smoke test on kind ([infrastructure](docs/infrastructure.md#ci-jobs)), but GitHub Actions is off ([merge gate](docs/conventions/merge-gate.md)), so they do not run automatically. The docs record no install of the chart on a real cluster. [Self-hosting](docs/self-hosting.md#compose-production-mode) points internet-facing and multi-user use to the chart, so this is the documented route for those cases, but it is not verified.
+- **Kubernetes.** A Helm chart and OpenTofu modules exist ([self-hosting, part B](docs/self-hosting.md#b-kubernetes-providersnone), [infrastructure](docs/infrastructure.md)). The repository defines jobs that render the chart and run a smoke test on kind ([infrastructure](docs/infrastructure.md#ci-jobs)), and GitHub Actions runs them on pull requests and pushes to main ([merge gate](docs/conventions/merge-gate.md) is still required). The docs record no install of the chart on a real cluster. [Self-hosting](docs/self-hosting.md#compose-production-mode) points internet-facing and multi-user use to the chart, so this is the documented route for those cases, but it is not verified.
 - **Agent computers outside Compose.** The Firecracker VM driver runs on the Compose host and needs KVM. The Helm chart uses the in-memory fake driver by default, so agents get no real computer there ([agent computer](docs/architecture/agent-computer.md)).
 - **Hosted use.** This repository documents self-hosting only. Offering Magnet to others needs a separate agreement ([COMMERCIAL.md](COMMERCIAL.md)).
 - **Prebuilt images.** `--pull` uses images from a GitHub container registry that is private for now. Without access, leave out `--pull` and the installer builds from source ([`--pull`](docs/self-hosting.md#--pull-prebuilt-images)).
@@ -153,8 +153,9 @@ before policy-guard serves traffic. See [docs/self-hosting.md](docs/self-hosting
 
 ## Contributing
 
-Bug reports and feature requests are welcome as issues. We review a pull request only after its
-author has agreed to the contributor agreement, so read [CONTRIBUTING.md](CONTRIBUTING.md) before
+Issues and discussions are open to everyone: bug reports, feature requests, questions and ideas. We
+take pull requests only from collaborators, and a collaborator's pull request is reviewed only after
+its author has agreed to the contributor agreement. Read [CONTRIBUTING.md](CONTRIBUTING.md) before
 you start. Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License

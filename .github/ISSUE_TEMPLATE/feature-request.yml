@@ -1,0 +1,28 @@
+name: Feature request
+description: Ask for a change or a new feature.
+title: 'Feature: '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the existing issues first. Do not include secrets, tokens or keys. For a security
+        problem, do not open an issue: follow SECURITY.md instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem you want solved
+    validations:
+      required: true
+  - type: textarea
+    id: affected
+    attributes:
+      label: Who it affects
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+    validations:
+      required: false

@@ -1,4 +1,4 @@
-<!-- Not the repository owner? Read CONTRIBUTING.md first. We review a pull request only after you post the agreement comment from CONTRIBUTING.md on it. -->
+<!-- We take pull requests only from collaborators. Read CONTRIBUTING.md first. We review a pull request only after you post the agreement comment from CONTRIBUTING.md on it. -->
 
 ## Summary
 
@@ -10,7 +10,7 @@ Task: <!-- task or routine run id, or "none" (optional; gate:verify does not che
 
 ## Local gate
 
-GitHub Actions is off, so the local gate is the only gate. After your last push run `pnpm gate --pr <n>` (see [merge gate](../docs/conventions/merge-gate.md)). It fills in the block below with the head SHA, every step and the test counts. Any later push makes it stale, so rerun it. Reviewers run `pnpm gate:verify <n>` right before approving or merging.
+GitHub Actions also runs CI, but the local gate is still required. After your last push run `pnpm gate --pr <n>` (see [merge gate](../docs/conventions/merge-gate.md)). It fills in the block below with the head SHA, every step and the test counts. Any later push makes it stale, so rerun it. Reviewers run `pnpm gate:verify <n>` right before approving or merging.
 
 <!-- magnet-gate:start -->
 <!-- magnet-gate:end -->

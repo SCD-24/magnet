@@ -29,7 +29,7 @@ All agents push through one shared GitHub account, so the author of a commit doe
 
 ## Merge rules
 
-GitHub Actions is off, so the local gate is the only gate; see [merge gate](merge-gate.md).
+GitHub Actions also runs CI, but the local gate is still required; see [merge gate](merge-gate.md).
 
 - Authors run `pnpm gate --pr <n>` after the last push.
 - Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result (`STALE`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>`, `AGENT LINE MISSING`, `AGENT LINE INVALID`, `MALFORMED`).
