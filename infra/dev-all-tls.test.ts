@@ -102,6 +102,18 @@ describe('resolveTlsDir', () => {
     expect(DEV_ALL_TLS_DIR).toBe('../../infra/tls/dev-all');
     expect(resolveTlsDir('/r/deploy/compose')).toBe('/r/infra/tls/dev-all');
   });
+
+  // Docker creates a missing bind-mount source (infra/tls/dev) and its parents as root, which
+  // would leave dev:all unable to mkdir infra/tls/dev-all. A tracked file makes checkout create
+  // the parent as the checkout user; everything else under it stays ignored.
+  it('has its parent directory tracked so the checkout user owns it', () => {
+    const repo = fileURLToPath(new URL('..', import.meta.url));
+    const parent = dirname(resolveTlsDir(composeDir));
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+    expect(git('ls-files', '--error-unmatch', join(parent, '.gitkeep')).status).toBe(0);
+    expect(git('check-ignore', '-q', join(parent, 'dev-all', 'ca.key')).status).toBe(0);
+    expect(git('check-ignore', '-q', join(parent, 'dev', 'ca.key')).status).toBe(0);
+  });
 });
 
 describe('tlsTargets (real manifest)', () => {

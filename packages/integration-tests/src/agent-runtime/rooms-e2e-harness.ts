@@ -32,6 +32,7 @@ import type { WorkflowStarter } from '../../../../services/agent-runtime/src/rou
 import { createSubscriber } from '../../../../services/agent-runtime/src/subscriber.js';
 import type { Subscriber } from '../../../../services/agent-runtime/src/subscriber.js';
 import { scopePoolToTenants } from '../../../../services/agent-runtime/src/tenant-agents-harness.js';
+import { insertAgentRows } from './registry-agent-harness.js';
 
 export { insertUser };
 export type { AgentFixture, UserFixture };
@@ -177,14 +178,7 @@ async function insertExtraAgent(admin: pg.Pool, fx: RoomFixtures): Promise<Agent
     handle: `x${ulid().toLowerCase().slice(-12)}`,
     ownerId: fx.u.id,
   };
-  await withUserContext(admin, fx.u.id, async (c) => {
-    const agentSql = `INSERT INTO registry.agent (id, owner_id, handle, status) VALUES ($1, $2, $3, 'active')`;
-    await c.query(agentSql, [agent.id, fx.u.id, agent.handle]);
-    await c.query(
-      `INSERT INTO registry.handle (handle, agent_id, owner_id, state) VALUES ($1, $2, $3, 'active')`,
-      [agent.handle, agent.id, fx.u.id],
-    );
-  });
+  await withUserContext(admin, fx.u.id, (c) => insertAgentRows(c, agent));
   return agent;
 }
 
