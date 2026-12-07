@@ -51,7 +51,7 @@ test('lists rooms in the rail and opens one with its header', async ({ page }) =
   await expect(roomRow(page, 'Old retro')).toContainText('Archived');
   await roomRow(page, 'Launch plan').click();
   await expect(roomRow(page, 'Launch plan')).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByRole('heading', { name: 'Launch plan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Launch plan', exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: `Members, ${String(MEMBER_COUNT)}` }),
   ).toBeVisible();
@@ -296,7 +296,7 @@ test('creates a room from the dialog and opens it', async ({ page }) => {
   await dialog.getByLabel('Lead', { exact: true }).selectOption({ label: '@second-bot' });
   await dialog.getByRole('button', { name: 'Create room' }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Sprint sync' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sprint sync', exact: true })).toBeVisible();
   await expect(roomRow(page, 'Sprint sync')).toHaveAttribute('aria-current', 'true');
   const members = await openMembers(page, 2);
   await expect(members.getByRole('button', { name: /@second-bot.*Lead/ })).toBeVisible();

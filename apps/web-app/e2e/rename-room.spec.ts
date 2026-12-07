@@ -35,13 +35,13 @@ test('renames a room from the rail menu and shows it in the rail and the header'
   const errors = collectPageErrors(page);
   await signInWithStream(page);
   await roomRow(page, OLD_TITLE).click();
-  await expect(page.getByRole('heading', { name: OLD_TITLE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: OLD_TITLE, exact: true })).toBeVisible();
   const dialog = await openRenameDialog(page);
   await dialog.getByLabel('Room name').fill(NEW_TITLE);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('dialog', { name: DIALOG })).toHaveCount(0);
   await expect(roomRow(page, NEW_TITLE)).toBeVisible();
-  await expect(page.getByRole('heading', { name: NEW_TITLE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: NEW_TITLE, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: OLD_TITLE, exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
