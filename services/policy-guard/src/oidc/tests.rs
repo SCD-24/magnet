@@ -280,7 +280,7 @@ async fn hs256_none_and_unlisted_algorithms_are_still_refused() {
     let mut h = Header::new(Algorithm::HS256);
     h.kid = Some("k1".into());
     let secret = key.jwk()["x"].as_str().unwrap().to_string();
-    let mac = EncodingKey::from_secret(secret.as_bytes());
+    let mac = EncodingKey::from_secret(secret.as_bytes()).unwrap();
     let hs256 = encode(&h, &claims(ISS, AUD, now() + 600), &mac).unwrap();
     assert_eq!(v.verify(&hs256).await, Err(OidcError::Invalid));
     for alg in [
@@ -362,6 +362,19 @@ async fn rsa_keys_ring_refused_are_dropped() {
     }
     let small = rsa_sign("rsa1024", "1024-bit", &claims(ISS, AUD, now() + 600));
     assert_eq!(v.verify(&small).await, Err(OidcError::Invalid));
+}
+
+/// An odd modulus of `len` bytes with a non-zero leading byte.
+fn modulus_of(len: usize) -> Vec<u8> {
+    let mut n = vec![0xff; len];
+    n[0] = 0x80;
+    n
+}
+
+#[test]
+fn rsa_modulus_is_capped_at_4096_bits() {
+    assert!(rsa_modulus_ok(&modulus_of(512)));
+    assert!(!rsa_modulus_ok(&modulus_of(513)));
 }
 
 #[test]

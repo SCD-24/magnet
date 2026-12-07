@@ -35,8 +35,9 @@ const CLOCK_LEEWAY_SECS: u64 = 5;
 const JWKS_TIMEOUT: Duration = Duration::from_secs(5);
 /// The RSA key bounds ring enforced for RS256 (`RSA_PKCS1_2048_8192_SHA256`; also applied to
 /// RS384): the modulus length in bits (rounded up to whole bytes) and the range of the public
-/// exponent.
+/// exponent. The maximum modulus is kept at 4096 bits, below ring's 8192.
 const RSA_MIN_MODULUS_BITS: usize = 2048;
+const RSA_MAX_MODULUS_BITS: usize = 4096;
 const RSA_MIN_EXPONENT: u64 = 3;
 const RSA_MAX_EXPONENT: u64 = (1 << 33) - 1;
 const BITS_PER_BYTE: usize = 8;
@@ -193,12 +194,11 @@ fn decoding_key(jwk: &Jwk) -> Option<(String, DecodingKey)> {
     Some((kid, DecodingKey::from_jwk(jwk).ok()?))
 }
 
-/// jsonwebtoken 11 verifies RSA with the `rsa` crate instead of ring, which accepts keys ring
-/// refused; this keeps ring's refusals: a modulus with a leading zero byte, an even one or one
-/// under [`RSA_MIN_MODULUS_BITS`], and an exponent with a leading zero byte, an even one or one
-/// outside [`RSA_MIN_EXPONENT`]..=[`RSA_MAX_EXPONENT`]. The one accepted difference: keys of
-/// 4097-8192 bits, which ring took, are now refused (the `rsa` crate caps at 4096 bits). That
-/// fails closed, and Keycloak issues 2048-bit keys.
+/// Keeps ring's RSA key refusals, whichever crate verifies: a modulus with a leading zero byte,
+/// an even one or one under [`RSA_MIN_MODULUS_BITS`], and an exponent with a leading zero byte,
+/// an even one or one outside [`RSA_MIN_EXPONENT`]..=[`RSA_MAX_EXPONENT`]. It also refuses a
+/// modulus over [`RSA_MAX_MODULUS_BITS`], which ring took, on purpose. That fails closed, and
+/// Keycloak issues 2048-bit keys.
 fn ring_would_accept(jwk: &Jwk) -> bool {
     let AlgorithmParameters::RSA(rsa) = &jwk.algorithm else {
         return true;
@@ -215,7 +215,10 @@ fn ring_would_accept(jwk: &Jwk) -> bool {
 fn rsa_modulus_ok(n: &[u8]) -> bool {
     let minimal = n.first().is_some_and(|&b| b != 0);
     let odd = n.last().is_some_and(|&b| b & 1 == 1);
-    minimal && odd && n.len() * BITS_PER_BYTE >= RSA_MIN_MODULUS_BITS
+    minimal
+        && odd
+        && n.len() * BITS_PER_BYTE >= RSA_MIN_MODULUS_BITS
+        && n.len() * BITS_PER_BYTE <= RSA_MAX_MODULUS_BITS
 }
 
 fn rsa_exponent_ok(e: &[u8]) -> bool {
