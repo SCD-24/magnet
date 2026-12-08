@@ -313,6 +313,7 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
       'unscoped_default',
       'respect_existing_auth',
       'injections',
+      'ask_each_time',
     ]);
   });
 
