@@ -616,6 +616,20 @@ schemas:
             http_status: [UPDATE]
             outcome: [UPDATE]
             reason: [UPDATE]
+      policy_owner:
+        reason: "The Policy Guard (a member of policy_owner) opens and closes secret windows: it inserts a window's ids and expiry, never opened_at or closed_at, and may change closed_at only, so a window cannot be extended; rows are never deleted by it (0324)."
+        tables: {}
+        columns:
+          secret_window:
+            agent_id: [INSERT]
+            exec_id: [INSERT]
+            expires_at: [INSERT]
+            id: [INSERT]
+            secret_id: [INSERT]
+            task_id: [INSERT]
+            user_id: [INSERT]
+            vm_id: [INSERT]
+            closed_at: [UPDATE]
       registry_owner:
         reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows; SELECT on user_id and agent_id is for the WHERE clause (0282)."
         tables:
