@@ -5,9 +5,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use guard_proto::guard::v1::RefUpdate;
+use guard_proto::guard::v1::{DevEgressMode, RefUpdate};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tonic::Code;
 
 use super::vm_intercept_tests::{
     assert_has, assert_lacks, assert_opaque, assert_status, rig_cfg, seen, through, Rig,
@@ -17,6 +18,7 @@ use super::ProxyConfig;
 use crate::decision::{ReasonCode, DEV_GATE_UNAVAILABLE};
 use crate::test_util::raw;
 use crate::vm::dev_gate::{DevGate, DevMode};
+use crate::vm::dev_gate_tests::FakeDev;
 use crate::vm::gate::{EnforceGate, Who};
 use crate::vm::gate_tests::{FakeGuard, Reply, ALLOW, USER_CONTROL};
 use crate::vm::ports::PortPolicy;
@@ -25,7 +27,14 @@ use crate::vm::GateMode;
 /// A gated agent of user `u1`.
 pub(super) const GATED: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 /// Root system traffic of a VM whose owner has secrets.
-const SYSTEM: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT system\r\n";
+const OWNER_SYSTEM: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT system\r\n";
+/// Root system traffic of a VM of a user, named by a ULID as the host relay names it.
+pub(super) const SYSTEM: &str =
+    "MAGNET-VM 2 VM01 01ARZ3NDEKTSV4RRFFQ69G5FAV\r\nMAGNET-AGENT system\r\n";
+/// The owner [`SYSTEM`] names.
+const SYSTEM_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+/// Root system traffic of a version 1 VM: it names no owner.
+pub(super) const V1_SYSTEM: &str = "MAGNET-VM 1 VM01\r\nMAGNET-AGENT system\r\n";
 /// A connection of a VM whose owner has secrets, with no agent line.
 const NO_AGENT: &str = "MAGNET-VM 2 VM01 u1\r\n";
 /// A version 1 connection: it names no owner, so its agent claim is not kept.
@@ -118,6 +127,28 @@ pub(super) async fn dev_rig_with(
 /// The rig with a Guard client and every connection given `mode`.
 pub(super) async fn dev_rig(mode: DevMode) -> (Rig, Arc<FakeDevGate>) {
     dev_rig_with(true, Ok(mode), |_| {}).await
+}
+
+/// The rig with a Guard client whose development gate is the real one over
+/// [`FakeDev`], every mode question answered `mode`.
+pub(super) async fn guard_rig(
+    mode: Result<DevEgressMode, Code>,
+    tweak: impl FnOnce(&mut ProxyConfig),
+) -> (Rig, Arc<FakeDev>) {
+    let fake = FakeDev::new(mode);
+    let dev: Arc<dyn DevGate> = Arc::new(fake.gate());
+    let r = rig_cfg(move |c| {
+        c.vm.gate_mode = GateMode::Shadow;
+        c.vm.attach_dev_gate(dev);
+        tweak(c);
+    })
+    .await;
+    (r, fake)
+}
+
+/// One request over an intercepted connection of root system traffic.
+pub(super) async fn system(r: &Rig, request: &str) -> String {
+    through(r.vm, SYSTEM, &r.proxy_root, request).await
 }
 
 /// One request over an intercepted connection of the gated agent.
@@ -306,11 +337,77 @@ async fn gate_error_refuses_connect_and_plain_with_its_reason() {
 #[tokio::test]
 async fn system_caller_gets_no_credential_with_a_guard_client_only() {
     let (r, _) = dev_rig(DevMode::None).await;
-    assert_opaque(&r, SYSTEM).await;
+    assert_opaque(&r, OWNER_SYSTEM).await;
     assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
     let (r, _) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
-    assert_status(&through(r.vm, SYSTEM, &r.proxy_root, SPOOFY_GET).await, 200);
+    assert_status(
+        &through(r.vm, OWNER_SYSTEM, &r.proxy_root, SPOOFY_GET).await,
+        200,
+    );
     assert_injected(&r);
+}
+
+#[tokio::test]
+async fn a_system_caller_on_an_api_host_takes_reads_only_and_gets_no_secret() {
+    let (r, fake) = guard_rig(Ok(DevEgressMode::ApiReadOnly), |_| {}).await;
+    assert_status(&system(&r, SPOOFY_GET).await, 200);
+    assert_lacks(&seen(&r.log)[0], &["fake-secret-value"]);
+    for method in ["POST", "DELETE"] {
+        let text = system(&r, &request(method, "/repos/x", "", "{}")).await;
+        assert_refused(&text, "use_connector");
+    }
+    assert_eq!(upstream_count(&r), 1);
+    assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+    let asked = fake.system_asked.lock().unwrap().clone();
+    assert_eq!(asked[0], (SYSTEM_USER.to_owned(), UP.to_owned()));
+}
+
+#[tokio::test]
+async fn a_system_caller_on_a_host_without_a_rule_is_tunnelled_as_before() {
+    let (r, fake) = guard_rig(Ok(DevEgressMode::None), |_| {}).await;
+    assert_opaque(&r, SYSTEM).await;
+    assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(fake.system_asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_system_caller_is_refused_when_the_guard_gives_no_answer() {
+    for code in [Code::Unavailable, Code::Unimplemented] {
+        let (r, _) = guard_rig(Err(code), |_| {}).await;
+        let head = refused_connect(&r, SYSTEM, &format!("{UP}:443")).await;
+        assert_refused(&head, "dev_gate_unavailable");
+        let get =
+            format!("{SYSTEM}GET http://{UP}/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        assert_refused(&raw(r.vm, &get).await.1, "dev_gate_unavailable");
+        assert_eq!(upstream_count(&r), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_system_caller_refused_an_ip_literal_is_refused_before_any_tunnel() {
+    let (r, fake) = guard_rig(Ok(DevEgressMode::Refuse), |_| {}).await;
+    for preamble in [SYSTEM, V1_SYSTEM] {
+        let head = refused_connect(&r, preamble, &format!("{LITERAL}:443")).await;
+        assert_refused(&head, "dev_ip_literal");
+    }
+    let asked = fake.system_asked.lock().unwrap().clone();
+    let want = [SYSTEM_USER, ""].map(|u| (u.to_owned(), LITERAL.to_owned()));
+    assert_eq!(asked, want);
+    assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_system_caller_of_a_version_1_vm_is_refused_when_the_guard_gives_no_answer() {
+    let (r, fake) = guard_rig(Err(Code::Unavailable), |_| {}).await;
+    let head = refused_connect(&r, V1_SYSTEM, &format!("{UP}:443")).await;
+    assert_refused(&head, "dev_gate_unavailable");
+    let get =
+        format!("{V1_SYSTEM}GET http://{UP}/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_refused(&raw(r.vm, &get).await.1, "dev_gate_unavailable");
+    assert_eq!(upstream_count(&r), 0);
+    let asked = fake.system_asked.lock().unwrap().clone();
+    let want = (String::new(), UP.to_owned());
+    assert_eq!(asked, [want.clone(), want]);
 }
 
 #[tokio::test]

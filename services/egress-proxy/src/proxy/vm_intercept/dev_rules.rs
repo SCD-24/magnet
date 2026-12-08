@@ -48,7 +48,9 @@ pub(super) struct Replay(pub(super) Bytes);
 /// The development rule for `who` on `host`; `DevMode::None` without a call
 /// while the rules are off. While they are on, a caller that is neither a
 /// system caller nor a confirmed agent of a named user is refused
-/// `no_agent_identity` without a call. An IP literal (`Refuse`) is refused
+/// `no_agent_identity` without a call. A system caller gets its user's rule
+/// (the code hosts' rule without a user), and on a git host its pushes are
+/// refused `no_agent_identity` unasked. An IP literal (`Refuse`) is refused
 /// `dev_ip_literal`.
 ///
 /// # Errors

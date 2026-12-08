@@ -42,6 +42,15 @@ service PolicyGuard {
   // allowlist row or held input lock changes the answer. A fact that cannot be read is
   // UNAVAILABLE, never NONE; an agent the user does not own is NOT_FOUND.
   rpc CheckDevEgress(CheckDevEgressRequest) returns (CheckDevEgressResponse);
+  // CheckSystemDevEgress answers, per connection, which development rule the egress proxy applies
+  // to a system caller (root housekeeping, no agent) in a VM of the user. Egress proxy only. When
+  // neither the user's own require-gate setting nor any agent's is on the answer is NONE.
+  // Otherwise an IP literal is REFUSE, a listed code host's API host API_READ_ONLY, its git host
+  // or the host of a plan of the user GIT_PUSH_RULE, and any other host NONE. An empty user id (a
+  // VM whose owner is not known) counts as gated and gets no plan host. No switch, override,
+  // allowlist row or held input lock changes the answer. A fact that cannot be read is
+  // UNAVAILABLE, never NONE; a user id that is neither empty nor a ULID is INVALID_ARGUMENT.
+  rpc CheckSystemDevEgress(CheckSystemDevEgressRequest) returns (CheckDevEgressResponse);
   // CheckPush judges one git push of a gated agent against the plans of the user on the pushed
   // repository. Egress proxy only. An agent whose require-gate setting is off is allowed. Before an
   // allow is answered, the Guard stores one observed push per ref update; the pull-request rule
@@ -449,14 +458,16 @@ message ReportEgressGateModeResponse {}
 enum DevEgressMode {
   // Never answered.
   DEV_EGRESS_MODE_UNSPECIFIED = 0;
-  // No development rule: the agent is not gated, or the host is no code or plan host.
+  // No development rule: the agent (for a system caller, the user and every agent of the user) is
+  // not gated, or the host is no code or plan host.
   DEV_EGRESS_MODE_NONE = 1;
   // The host is the API host of a listed code host: reads only.
   DEV_EGRESS_MODE_API_READ_ONLY = 2;
   // The host is a git host of a listed code host or the host of a plan of the user: every push is
   // judged by CheckPush.
   DEV_EGRESS_MODE_GIT_PUSH_RULE = 3;
-  // The host is an IPv4 or IPv6 literal and the agent is gated: the connection is refused.
+  // The host is an IPv4 or IPv6 literal and the agent (for a system caller, the user) is gated:
+  // the connection is refused.
   DEV_EGRESS_MODE_REFUSE = 4;
 }
 
@@ -468,6 +479,15 @@ message CheckDevEgressRequest {
   string agent_id = 2;
   // Destination host; lowercased, stripped of one trailing dot and of any port before matching.
   string host = 3;
+}
+
+// CheckSystemDevEgressRequest names the user whose VM a system caller connects from, and the host.
+message CheckSystemDevEgressRequest {
+  // ULID of the user; empty when the VM's owner is not known (a version 1 connection), which
+  // counts as a gated user without plans.
+  string user_id = 1;
+  // Destination host; lowercased, stripped of one trailing dot and of any port before matching.
+  string host = 2;
 }
 
 // CheckDevEgressResponse carries the mode.

@@ -1,5 +1,7 @@
 //! `CheckDevEgress` and `CheckPush`: the egress proxy's two questions about an agent whose
-//! require-gate setting is on. Both are for the egress proxy's workload only.
+//! require-gate setting is on, and `CheckSystemDevEgress`, the first question for a system caller
+//! of a user who has it on or any of whose agents has, or of a user not known. All are for the
+//! egress proxy's workload only.
 //!
 //! Every fact is required: a failed read of the dev settings, the plans or the registry's code
 //! hosts answers `UNAVAILABLE` (`dev_gate_unavailable`), never "not gated" or "no host". A skip-all,
@@ -11,8 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use guard_proto::guard::v1::{
-    CheckDevEgressRequest, CheckDevEgressResponse, CheckPushRequest, CheckPushResponse, CodeHost,
-    DevEgressMode, GetAgentPrincipalRequest, RefUpdate,
+    CheckDevEgressRequest, CheckDevEgressResponse, CheckPushRequest, CheckPushResponse,
+    CheckSystemDevEgressRequest, CodeHost, DevEgressMode, GetAgentPrincipalRequest, RefUpdate,
 };
 use tonic::Status;
 
@@ -174,15 +176,35 @@ async fn gated_mode(d: &Deps, req: &CheckDevEgressRequest) -> Result<DevEgressMo
     if ip_literal(&req.host) {
         return Ok(DevEgressMode::Refuse);
     }
-    let host = bare_host(&req.host);
+    host_mode(d, &req.user_id, &req.agent_id, &req.host).await
+}
+
+/// The mode the registry's code hosts give `host`: a listed API host is `API_READ_ONLY`, a listed
+/// git host `GIT_PUSH_RULE`; `None` when no code host lists it.
+async fn code_host_mode(d: &Deps, host: &str) -> Result<Option<DevEgressMode>, Status> {
     let hosts = code_hosts(d).await?;
-    if hosts.iter().any(|c| listed(&c.api_hosts, &host)) {
-        return Ok(DevEgressMode::ApiReadOnly);
+    if hosts.iter().any(|c| listed(&c.api_hosts, host)) {
+        return Ok(Some(DevEgressMode::ApiReadOnly));
     }
-    if hosts.iter().any(|c| listed(&c.git_hosts, &host)) {
-        return Ok(DevEgressMode::GitPushRule);
+    if hosts.iter().any(|c| listed(&c.git_hosts, host)) {
+        return Ok(Some(DevEgressMode::GitPushRule));
     }
-    let plan_hosts = d.store.dev_plan_hosts(&req.user_id, &req.agent_id).await;
+    Ok(None)
+}
+
+/// The mode of `raw` for a gated caller of the user: by the code hosts, then the hosts of every
+/// plan of the user (`policy.dev_plan_hosts` reads the plans of every agent, whichever is named).
+async fn host_mode(
+    d: &Deps,
+    user_id: &str,
+    agent_id: &str,
+    raw: &str,
+) -> Result<DevEgressMode, Status> {
+    let host = bare_host(raw);
+    if let Some(mode) = code_host_mode(d, &host).await? {
+        return Ok(mode);
+    }
+    let plan_hosts = d.store.dev_plan_hosts(user_id, agent_id).await;
     let plan_hosts = plan_hosts.map_err(|e| unavailable(&e))?;
     Ok(if plan_hosts.contains(&host) {
         DevEgressMode::GitPushRule
@@ -204,6 +226,50 @@ pub async fn check_dev_egress(
     };
     let name = mode.as_str_name();
     tracing::info!(event = "dev_egress", agent_id = %req.agent_id, mode = name, "dev egress mode");
+    Ok(CheckDevEgressResponse { mode: mode as i32 })
+}
+
+/// The mode of a connection of a system caller whose user counts as gated: an IP literal is
+/// refused; an empty `user_id` (user unknown) gets the code hosts' modes alone, since plans need
+/// a user; a user gets the host's mode as a gated agent of the user does.
+async fn system_gated_mode(d: &Deps, user_id: &str, raw: &str) -> Result<DevEgressMode, Status> {
+    if ip_literal(raw) {
+        return Ok(DevEgressMode::Refuse);
+    }
+    if user_id.is_empty() {
+        let mode = code_host_mode(d, &bare_host(raw)).await?;
+        return Ok(mode.unwrap_or(DevEgressMode::None));
+    }
+    host_mode(d, user_id, "", raw).await
+}
+
+/// Answers the development rule for one connection of a system caller in a VM of the user: none
+/// while neither the user nor any agent of the user is gated, else as [`system_gated_mode`]. An
+/// empty user id (a VM whose owner is not known) always counts as gated.
+pub async fn check_system_dev_egress(
+    d: &Deps,
+    req: CheckSystemDevEgressRequest,
+) -> Result<CheckDevEgressResponse, Status> {
+    let gated = if req.user_id.is_empty() {
+        true
+    } else if is_user_id(&req.user_id) {
+        let any = d.store.dev_any_gate(&req.user_id).await;
+        any.map_err(|e| unavailable(&e))?
+    } else {
+        return Err(Status::invalid_argument("user_id_must_be_ulid"));
+    };
+    let mode = if gated {
+        system_gated_mode(d, &req.user_id, &req.host).await?
+    } else {
+        DevEgressMode::None
+    };
+    let name = mode.as_str_name();
+    tracing::info!(
+        event = "dev_egress",
+        system = true,
+        mode = name,
+        "dev egress mode"
+    );
     Ok(CheckDevEgressResponse { mode: mode as i32 })
 }
 

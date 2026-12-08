@@ -237,6 +237,22 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
+    /// The user's own dev setting, with no agent row.
+    pub async fn user_require_gate(&self, required: bool) {
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value) \
+             VALUES ($1::text, 'user', '', 'require_gate', to_jsonb($2::boolean)) \
+             ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value",
+        )
+        .bind(&self.user)
+        .bind(required)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
     /// A plan of this agent on `REPO_KEY` and `BRANCH` with `status`; returns its id.
     pub async fn add_plan(&self, status: &str) -> String {
         self.add_plan_at(status, REPO_KEY).await

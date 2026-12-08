@@ -98,7 +98,9 @@ pub(super) fn begin(
     routes: Vec<route_select::Route>,
     mode: DevMode,
 ) -> Response<ProxyBody> {
-    let (Some(interceptor), Some(uid)) = (&state.vm.intercept, who.user) else {
+    // A system caller without a user (a version 1 VM) has no routes, so its user is never read.
+    let uid = who.user.or(who.system.then_some(""));
+    let (Some(interceptor), Some(uid)) = (&state.vm.intercept, uid) else {
         return cred_failure(CredError::Unavailable);
     };
     let Ok(tls) = interceptor.ca.server_config(&tunnel.host) else {

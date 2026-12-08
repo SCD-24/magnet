@@ -126,8 +126,10 @@ The plan, check, run, gate, settings and memory tables carry a user id under for
 
 ## 8. Not covered, on purpose, and known limits
 
-- A credential held inside the VM (an SSH key, a token in a file) and traffic on ports other than 443 are outside the proxy's development rules and so outside the gate.
+- On 443 the proxy's development rules screen a connection to a code or plan host whatever credential it carries, a token held in a file inside the VM included: an agent's by its own rule, and a system caller's (root) by its user's rule, which refuses every push. When the VM's owner is not known, a system caller gets the code hosts' rule alone. An IP literal is refused for a gated agent and for a system caller of a gated or unknown user.
+- Traffic on ports other than 443, SSH included (and so an SSH key held inside the VM), is outside the proxy's development rules and so outside the gate.
 - Other git hosts and SSH pushes are outside the gate.
+- Rules match the requested host name, not the address it resolves to: an unlisted name that resolves to a code host (a DNS alias, or an SSH-over-443 name such as `ssh.github.com`) is outside the development rules on 443 too.
 - Force pushes are not detected: a push gives no way to tell a force push from a fast-forward.
 - A merge asked for through a bot comment is not a merge call magnet sees. A pull-request role belongs only to a tool whose server URL matches a catalogue connector.
 - Install and build scripts run repository code. The setup command and the checks are repository commands; the hash binds the text of the first command's script.

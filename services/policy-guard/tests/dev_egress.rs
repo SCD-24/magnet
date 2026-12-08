@@ -1,6 +1,6 @@
-//! `CheckDevEgress` and `CheckPush`: the egress proxy's questions about a gated agent, with a
-//! registry fake that lists one code host on example.org names (DB-gated on `DATABASE_URL`, except
-//! the fail-closed and caller checks).
+//! `CheckDevEgress`, `CheckSystemDevEgress` and `CheckPush`: the egress proxy's questions about a
+//! gated agent and a system caller, with a registry fake that lists one code host on example.org
+//! names (DB-gated on `DATABASE_URL`, except the fail-closed and caller checks).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -13,10 +13,10 @@ use common::gate::Fixture;
 use common::{lazy_store, new_id, set_control_lock, Harness, Seed};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
-    CheckDevEgressRequest, CheckPushRequest, CodeHost, DevEgressMode, GetToolRiskRequest,
-    GetToolRisksRequest, GetToolRisksResponse, RefUpdate, ToolRiskInfo,
+    CheckDevEgressRequest, CheckPushRequest, CheckSystemDevEgressRequest, CodeHost, DevEgressMode,
+    GetToolRiskRequest, GetToolRisksRequest, GetToolRisksResponse, RefUpdate, ToolRiskInfo,
 };
-use policy_guard::api::{check_dev_egress, check_push, Guard};
+use policy_guard::api::{check_dev_egress, check_push, check_system_dev_egress, Guard};
 use policy_guard::clients::{ClientError, ToolRisk};
 use policy_guard::config::GateMode;
 use policy_guard::store::Store;
@@ -102,6 +102,17 @@ async fn mode(f: &Fixture, host: &str) -> Result<DevEgressMode, Status> {
 /// Asserts the mode of a connection of the fixture's agent to `host`.
 async fn assert_mode(f: &Fixture, host: &str, want: DevEgressMode) {
     assert_eq!(mode(f, host).await.unwrap(), want, "{host}");
+}
+
+fn system(user: &str, host: &str) -> CheckSystemDevEgressRequest {
+    let (user_id, host) = (user.into(), host.into());
+    CheckSystemDevEgressRequest { user_id, host }
+}
+
+/// The mode of a system caller of the fixture's user connecting to `host`.
+async fn system_mode(f: &Fixture, host: &str) -> DevEgressMode {
+    let out = check_system_dev_egress(&f.h.deps, system(&f.seed.user, host)).await;
+    out.unwrap().mode()
 }
 
 fn update(name: &str, new_sha: &str) -> RefUpdate {
@@ -202,6 +213,83 @@ async fn a_gated_agent_gets_the_mode_of_its_host_whatever_lifts_the_gate_and_oth
     assert_mode(&f, API_HOST, DevEgressMode::ApiReadOnly).await;
     assert_mode(&f, "10.0.0.1", DevEgressMode::Refuse).await;
     f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_system_caller_gets_the_code_and_plan_host_modes_once_any_agent_of_the_user_is_gated() {
+    let Some((f, _)) = fx().await else { return };
+    let other = f.seed.sibling().await;
+    plan(&other, "open", PLAN_KEY, ("feature-x", "main")).await;
+    for host in [API_HOST, GIT_HOST, PLAN_HOST, "127.0.0.1"] {
+        assert_eq!(system_mode(&f, host).await, DevEgressMode::None, "{host}");
+    }
+    other.require_gate(true).await;
+    let cases = [
+        ("API.example.org.", DevEgressMode::ApiReadOnly),
+        ("git.example.org:443", DevEgressMode::GitPushRule),
+        (PLAN_HOST, DevEgressMode::GitPushRule),
+        ("unrelated.example.com", DevEgressMode::None),
+        ("127.0.0.1", DevEgressMode::Refuse),
+        ("[::1]:22", DevEgressMode::Refuse),
+    ];
+    for (host, want) in cases {
+        assert_eq!(system_mode(&f, host).await, want, "{host}");
+    }
+    // No allowlist row or switch lifts a dev mode.
+    f.allowlist(GIT_HOST).await;
+    f.allowlist("93.184.216.34").await;
+    f.skip_all_on().await;
+    assert_eq!(system_mode(&f, GIT_HOST).await, DevEgressMode::GitPushRule);
+    assert_eq!(
+        system_mode(&f, "93.184.216.34").await,
+        DevEgressMode::Refuse
+    );
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn the_users_own_require_gate_setting_alone_refuses_a_system_caller_an_ip_literal() {
+    let Some((f, _)) = fx().await else { return };
+    let other = f.seed.sibling().await;
+    plan(&other, "open", PLAN_KEY, ("feature-x", "main")).await;
+    for host in ["93.184.216.34:443", "[2606:2800:220:1::]:443", "1.2.3.4.5"] {
+        assert_eq!(system_mode(&f, host).await, DevEgressMode::None, "{host}");
+    }
+    f.seed.user_require_gate(true).await;
+    let cases = [
+        (API_HOST, DevEgressMode::ApiReadOnly),
+        (GIT_HOST, DevEgressMode::GitPushRule),
+        (PLAN_HOST, DevEgressMode::GitPushRule),
+        ("unrelated.example.com", DevEgressMode::None),
+        ("93.184.216.34:443", DevEgressMode::Refuse),
+        ("[2606:2800:220:1::]:443", DevEgressMode::Refuse),
+        ("1.2.3.4.5", DevEgressMode::Refuse),
+    ];
+    for (host, want) in cases {
+        assert_eq!(system_mode(&f, host).await, want, "{host}");
+    }
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_system_caller_of_an_unknown_user_gets_the_code_host_modes_alone_and_no_ip_literal() {
+    // A closed pool refuses every read: the answers below read no store.
+    let pool = PgPoolOptions::new().connect_lazy(NOWHERE).unwrap();
+    pool.close().await;
+    let mut h = Harness::new(Store::from_pool(pool));
+    h.deps.tool_risk = Arc::new(Registry::default());
+    let cases = [
+        ("API.example.org.", DevEgressMode::ApiReadOnly),
+        ("git.example.org:443", DevEgressMode::GitPushRule),
+        (PLAN_HOST, DevEgressMode::None),
+        ("unrelated.example.com", DevEgressMode::None),
+        ("93.184.216.34", DevEgressMode::Refuse),
+        ("[::1]:443", DevEgressMode::Refuse),
+    ];
+    for (host, want) in cases {
+        let out = check_system_dev_egress(&h.deps, system("", host)).await;
+        assert_eq!(out.unwrap().mode(), want, "{host}");
+    }
 }
 
 #[tokio::test]
@@ -343,6 +431,13 @@ async fn an_unreadable_store_fails_both_questions_closed_and_bad_input_is_refuse
     let req = push_request(&user, &agent, PATH, vec![update(FEATURE, COMMIT_A)]);
     let err = check_push(&h.deps, req).await.unwrap_err();
     assert_eq!(code(&err), UNAVAILABLE);
+    let err = check_system_dev_egress(&h.deps, system(&user, API_HOST)).await;
+    assert_eq!(code(&err.unwrap_err()), UNAVAILABLE);
+    for bad_user in ["u1", "00000000000000000000000000", " "] {
+        let err = check_system_dev_egress(&h.deps, system(bad_user, API_HOST)).await;
+        let err = err.unwrap_err();
+        assert_eq!(code(&err), (Code::InvalidArgument, "user_id_must_be_ulid"));
+    }
     let bad = [update("heads/x", COMMIT_A), update(FEATURE, "ABC")];
     for u in bad.into_iter().map(|u| vec![u]).chain([vec![]]) {
         let req = push_request(&user, &agent, PATH, u);
@@ -395,5 +490,34 @@ async fn only_the_egress_proxy_may_ask() {
     for uri in [agent_svid.as_str(), "spiffe://magnet.local/platform-api"] {
         let asked = asked_by(&ca, port, uri, &foreign).await;
         assert_eq!(asked, [denied.clone(), denied.clone()], "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn only_the_egress_proxy_may_ask_for_a_system_caller() {
+    let ca = TestCa::new();
+    let h = Harness::new(lazy_store());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = Server::builder()
+        .tls_config(mtls(&ca, "spiffe://magnet.local/policy-guard").server_tls())
+        .unwrap()
+        .add_service(Guard::new(Arc::new(h.deps)).into_server())
+        .serve_with_incoming(TcpListenerStream::new(listener));
+    tokio::spawn(server);
+    let agent_svid = format!("spiffe://magnet.local/agent/{}", new_id());
+    let cases = [
+        ("spiffe://magnet.local/egress-proxy", Code::InvalidArgument),
+        (agent_svid.as_str(), Code::PermissionDenied),
+        ("spiffe://magnet.local/platform-api", Code::PermissionDenied),
+    ];
+    for (uri, want) in cases {
+        let endpoint = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
+            .unwrap()
+            .tls_config(mtls(&ca, uri).client_tls(TEST_DNS_NAME))
+            .unwrap();
+        let mut client = PolicyGuardClient::new(endpoint.connect().await.unwrap());
+        let asked = client.check_system_dev_egress(system("u1", API_HOST)).await;
+        assert_eq!(asked.unwrap_err().code(), want, "{uri}");
     }
 }

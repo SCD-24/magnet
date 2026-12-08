@@ -1,5 +1,5 @@
-//! Development rules: the Guard's per-connection `CheckDevEgress` and per-push
-//! `CheckPush`, behind [`DevGate`].
+//! Development rules: the Guard's per-connection `CheckDevEgress` (for a system
+//! caller `CheckSystemDevEgress`) and per-push `CheckPush`, behind [`DevGate`].
 //!
 //! Built wherever the proxy has a Guard client (`shadow` or `enforce`). A Guard error or timeout is
 //! `dev_gate_unavailable`, never "no rule": the rules cannot fail open. Nothing
@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use guard_proto::guard::v1::{
-    CheckDevEgressRequest, CheckPushRequest, CheckRegistryHostRequest, DevEgressMode, RefUpdate,
+    CheckDevEgressRequest, CheckPushRequest, CheckRegistryHostRequest, CheckSystemDevEgressRequest,
+    DevEgressMode, RefUpdate,
 };
 use service_kit::host::normalize_host;
 use tokio::time::{timeout, Instant};
@@ -32,14 +33,17 @@ pub enum DevMode {
     ApiReadOnly,
     /// A git host: every push is judged by [`DevGate::check_push`].
     GitPushRule,
-    /// An IP literal for a gated agent: refuse the connection.
+    /// An IP literal for a gated agent, or a system caller of a gated or
+    /// unknown user: refuse the connection.
     Refuse,
 }
 
 /// The Guard's development questions, as the proxy asks them.
 #[tonic::async_trait]
 pub trait DevGate: Send + Sync + std::fmt::Debug {
-    /// The rule for `who` connecting to `host`.
+    /// The rule for `who` connecting to `host`. A system caller gets the rule of
+    /// its user (asked with an empty user when it has none); a caller missing a
+    /// user or agent gets `None`.
     ///
     /// # Errors
     /// `dev_gate_unavailable` when the Guard gives no usable answer.
@@ -76,6 +80,9 @@ pub trait DevBackend: Send + Sync {
         agent: &str,
         host: &str,
     ) -> Result<DevEgressMode, Status>;
+    /// `CheckSystemDevEgress` for a system caller of `user` (empty when not
+    /// known) on `host`.
+    async fn system_dev_egress(&self, user: &str, host: &str) -> Result<DevEgressMode, Status>;
     /// `CheckPush`: `(allowed, reason)`.
     async fn push(
         &self,
@@ -116,6 +123,16 @@ impl DevBackend for GuardCheck {
         Ok(DevEgressMode::try_from(resp.mode).unwrap_or(DevEgressMode::Unspecified))
     }
 
+    async fn system_dev_egress(&self, user: &str, host: &str) -> Result<DevEgressMode, Status> {
+        let req = CheckSystemDevEgressRequest {
+            user_id: user.to_owned(),
+            host: host.to_owned(),
+        };
+        let resp = self.client.clone().check_system_dev_egress(req).await?;
+        let mode = resp.into_inner().mode;
+        Ok(DevEgressMode::try_from(mode).unwrap_or(DevEgressMode::Unspecified))
+    }
+
     async fn push(
         &self,
         user: &str,
@@ -151,8 +168,9 @@ impl DevBackend for GuardCheck {
     }
 }
 
-/// Cache key: agent and normalised host.
-type Key = (String, String);
+/// Cache key: user (`None` for a system caller without one), agent (`None` for
+/// a system caller) and normalised host.
+type Key = (Option<String>, Option<String>, String);
 
 /// [`DevGate`] over the Guard: mode answers kept 30 s, registry allows and
 /// refusals 5 s, errors and pushes never; registry calls bounded per VM.
@@ -207,6 +225,16 @@ fn ids<'a>(who: &Who<'a>) -> Option<(&'a str, &'a str)> {
     Some((who.user?, who.agent?))
 }
 
+/// The user and agent a mode is asked for: the agent is `None` for a system
+/// caller, and so is the user of one without a user. `None` for another
+/// caller missing either.
+fn asker<'a>(who: &Who<'a>) -> Option<(Option<&'a str>, Option<&'a str>)> {
+    if who.system {
+        return Some((who.user, None));
+    }
+    ids(who).map(|(user, agent)| (Some(user), Some(agent)))
+}
+
 fn mode_of(mode: DevEgressMode) -> Result<DevMode, ReasonCode> {
     match mode {
         DevEgressMode::None => Ok(DevMode::None),
@@ -232,15 +260,21 @@ fn push_reason(reason: &str) -> ReasonCode {
 #[tonic::async_trait]
 impl DevGate for GuardDevGate {
     async fn mode(&self, who: &Who<'_>, host: &str) -> Result<DevMode, ReasonCode> {
-        let Some((user, agent)) = ids(who) else {
+        let Some((user, agent)) = asker(who) else {
             return Ok(DevMode::None);
         };
-        let host = normalize_host(host);
-        let key = (agent.to_owned(), host);
+        let key = (
+            user.map(str::to_owned),
+            agent.map(str::to_owned),
+            normalize_host(host),
+        );
         if let Some(mode) = self.cached(&key) {
             return Ok(mode);
         }
-        let ask = self.backend.dev_egress(user, agent, &key.1);
+        let ask = match (user, agent) {
+            (Some(user), Some(agent)) => self.backend.dev_egress(user, agent, &key.2),
+            _ => self.backend.system_dev_egress(user.unwrap_or(""), &key.2),
+        };
         let answer = timeout(CHECK_TIMEOUT, ask).await;
         let mode = mode_of(
             answer

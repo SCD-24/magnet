@@ -2,24 +2,29 @@
 //! fetches pass, a push passes only as a bare probe or with the gate's consent,
 //! and an allowed push reaches the upstream byte for byte.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
+
+use guard_proto::guard::v1::DevEgressMode;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::vm_dev_rules_tests::{
-    assert_refused, dev_rig, dev_rig_with, gated, request, upstream_count, FakeDevGate, GATED,
+    assert_refused, dev_rig, dev_rig_with, gated, guard_rig, request, system, upstream_count,
+    FakeDevGate, GATED, V1_SYSTEM,
 };
 use super::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_status, connect, rig_cfg, Rig, UP,
+    assert_has, assert_lacks, assert_status, connect, rig_cfg, through, Rig, UP,
 };
 use super::vm_tests::{capture_logs, captured};
 use crate::decision::{DEV_GATE_UNAVAILABLE, PUSH_BASE_BRANCH, PUSH_NO_PLAN, PUSH_REF_NOT_ALLOWED};
 use crate::test_util::raw;
 use crate::vm::ca_tests::guest_tls;
 use crate::vm::dev_gate::{DevGate, DevMode};
+use crate::vm::policy::HostList;
 use crate::vm::shadow::GUARD_URL_ENV;
-use crate::vm::{VmConfig, VM_GATE_MODE_ENV};
+use crate::vm::{GateMode, VmConfig, VM_GATE_MODE_ENV};
 
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
@@ -111,6 +116,49 @@ async fn reads_and_fetches_pass_untouched() {
     assert_eq!(upstream_body(&r), want);
     assert_eq!(upstream_count(&r), 2);
     assert_eq!(gate.push_count(), 0);
+}
+
+#[tokio::test]
+async fn a_system_callers_push_is_refused_unasked_and_its_fetches_pass_in_shadow_and_enforce() {
+    for enforce in [false, true] {
+        let (r, fake) = guard_rig(Ok(DevEgressMode::GitPushRule), |c| {
+            if enforce {
+                c.vm.gate_mode = GateMode::Enforce;
+                c.vm.system_allowlist = HostList::parse(UP).unwrap();
+            }
+        })
+        .await;
+        let get = request(
+            "GET",
+            "/org/repo.git/info/refs?service=git-upload-pack",
+            "",
+            "",
+        );
+        assert_status(&system(&r, &get).await, 200);
+        let want = format!("{}00000009done\n", pkt(&format!("want {OLD}\n")));
+        let fetch = request("POST", "/org/repo.git/git-upload-pack", "", &want);
+        assert_status(&system(&r, &fetch).await, 200);
+        let body = format!("{}{}", commands(""), pack(1024));
+        assert_refused(&system(&r, &push(&body)).await, "no_agent_identity");
+        let other = request("POST", "/org/repo.git/other", "", "{}");
+        assert_refused(&system(&r, &other).await, "use_connector");
+        assert_eq!(fake.pushes.load(Ordering::SeqCst), 0, "enforce: {enforce}");
+        assert_eq!(upstream_count(&r), 2, "enforce: {enforce}");
+    }
+}
+
+#[tokio::test]
+async fn a_version_1_system_callers_push_to_a_git_host_is_refused_unasked() {
+    let (r, fake) = guard_rig(Ok(DevEgressMode::GitPushRule), |_| {}).await;
+    let fetch = request("GET", "/org/repo.git/info/refs", "", "");
+    assert_status(&through(r.vm, V1_SYSTEM, &r.proxy_root, &fetch).await, 200);
+    let body = format!("{}{}", commands(""), pack(1024));
+    let text = through(r.vm, V1_SYSTEM, &r.proxy_root, &push(&body)).await;
+    assert_refused(&text, "no_agent_identity");
+    assert_eq!(fake.pushes.load(Ordering::SeqCst), 0);
+    assert_eq!(upstream_count(&r), 1);
+    let asked = fake.system_asked.lock().unwrap().clone();
+    assert_eq!(asked, [(String::new(), UP.to_owned())]);
 }
 
 #[tokio::test]

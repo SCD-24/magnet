@@ -55,16 +55,16 @@ use guard_proto::guard::v1::{
     AddDestinationBundleRequest, CheckAgentPlacementRequest, CheckAgentPlacementResponse,
     CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest, CheckEgressResponse,
     CheckPushRequest, CheckPushResponse, CheckRegistryHostRequest, CheckRegistryHostResponse,
-    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
-    DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
-    EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
-    GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
-    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
-    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
-    ListDestinationBundlesRequest, ListDestinationBundlesResponse, PrApproval,
-    RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
-    RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    CheckSystemDevEgressRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
+    DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
+    GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
+    GrantRunDestinationsRequest, GrantRunDestinationsResponse, IntrospectMcpServerRequest,
+    IntrospectMcpServerResponse, IssueControlTokenRequest, IssueControlTokenResponse,
+    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
+    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
+    PrApproval, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
+    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
     RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
     SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
     SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
@@ -89,7 +89,7 @@ pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
 pub use check_egress::{check_egress_proxy, handle as check_egress};
 pub use check_placement::handle as check_agent_placement;
 pub use control_token::handle as issue_control_token;
-pub use dev_egress::{check_dev_egress, check_push};
+pub use dev_egress::{check_dev_egress, check_push, check_system_dev_egress};
 pub use dev_registry::handle as check_registry_host;
 pub use gate_facts::{apply_gate, GateInput};
 pub use gate_switches::{load_gate_switches, try_load_gate_switches};
@@ -269,6 +269,16 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<CheckDevEgressResponse>, Status> {
         check_egress_proxy(&peer_spiffe_id(&request)?)?;
         dev_egress::check_dev_egress(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn check_system_dev_egress(
+        &self,
+        request: Request<CheckSystemDevEgressRequest>,
+    ) -> Result<Response<CheckDevEgressResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        dev_egress::check_system_dev_egress(&self.deps, request.into_inner())
             .await
             .map(Response::new)
     }

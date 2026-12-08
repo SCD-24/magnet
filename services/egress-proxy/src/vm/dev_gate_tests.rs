@@ -34,7 +34,9 @@ pub(crate) struct FakeDev {
     pub(crate) hang: Mutex<bool>,
     last_host: Mutex<String>,
     modes: AtomicUsize,
-    pushes: AtomicUsize,
+    pub(crate) pushes: AtomicUsize,
+    /// User and host of each `CheckSystemDevEgress` call; answered as `mode`.
+    pub(crate) system_asked: Mutex<Vec<(String, String)>>,
     /// The `CheckRegistryHost` answer; starts refused.
     registry: Mutex<Result<bool, Code>>,
     /// User, agent and host of each `CheckRegistryHost` call.
@@ -50,6 +52,7 @@ impl FakeDev {
             last_host: Mutex::new(String::new()),
             modes: AtomicUsize::new(0),
             pushes: AtomicUsize::new(0),
+            system_asked: Mutex::default(),
             registry: Mutex::new(Ok(false)),
             registry_asked: Mutex::default(),
         })
@@ -79,6 +82,16 @@ impl DevBackend for FakeDev {
     async fn dev_egress(&self, _: &str, _: &str, host: &str) -> Result<DevEgressMode, Status> {
         self.modes.fetch_add(1, Ordering::SeqCst);
         host.clone_into(&mut self.last_host.lock().unwrap());
+        if *self.hang.lock().unwrap() {
+            std::future::pending::<()>().await;
+        }
+        let scripted = *self.mode.lock().unwrap();
+        scripted.map_err(|c| Status::new(c, "fake"))
+    }
+
+    async fn system_dev_egress(&self, user: &str, host: &str) -> Result<DevEgressMode, Status> {
+        let asked = (user.to_owned(), host.to_owned());
+        self.system_asked.lock().unwrap().push(asked);
         if *self.hang.lock().unwrap() {
             std::future::pending::<()>().await;
         }
@@ -195,20 +208,89 @@ async fn the_cache_stops_growing_at_its_cap() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn no_agent_no_user_or_a_system_caller_is_none_without_a_call() {
+async fn no_agent_or_no_user_is_none_without_a_call() {
     let fake = FakeDev::new(Ok(DevEgressMode::Refuse));
     let gate = fake.gate();
     let no_agent = Who { agent: None, ..WHO };
     let no_user = Who { user: None, ..WHO };
-    let system = Who {
-        system: true,
-        agent: None,
-        ..WHO
-    };
-    for who in [no_agent, no_user, system] {
+    for who in [no_agent, no_user] {
         assert_eq!(gate.mode(&who, "h.example").await, Ok(DevMode::None));
     }
     assert_eq!(fake.modes(), 0);
+    assert!(fake.system_asked.lock().unwrap().is_empty());
+}
+
+/// Root system traffic of a VM of [`USER`].
+const SYSTEM: Who<'static> = Who {
+    user: Some(USER),
+    agent: None,
+    system: true,
+    attached_secrets: false,
+    placement_failure: None,
+};
+
+/// Root system traffic of a version 1 VM: its owner is not known.
+const V1_SYSTEM: Who<'static> = Who {
+    user: None,
+    ..SYSTEM
+};
+
+#[tokio::test(start_paused = true)]
+async fn a_system_caller_without_a_user_asks_with_an_empty_user_kept_apart_from_its_users() {
+    let fake = FakeDev::new(Ok(DevEgressMode::Refuse));
+    let gate = fake.gate();
+    for _ in 0..2 {
+        let got = gate.mode(&V1_SYSTEM, "H.Example.").await;
+        assert_eq!(got, Ok(DevMode::Refuse));
+    }
+    *fake.mode.lock().unwrap() = Ok(DevEgressMode::None);
+    assert_eq!(gate.mode(&SYSTEM, "h.example").await, Ok(DevMode::None));
+    let asked = fake.system_asked.lock().unwrap().clone();
+    let want = [
+        (String::new(), "h.example".to_owned()),
+        (USER.to_owned(), "h.example".to_owned()),
+    ];
+    assert_eq!(asked, want);
+    assert_eq!(fake.modes(), 0);
+    *fake.mode.lock().unwrap() = Err(Code::Unavailable);
+    let got = gate.mode(&V1_SYSTEM, "other.example").await;
+    assert_eq!(got, Err(DEV_GATE_UNAVAILABLE));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_system_caller_asks_for_its_user_kept_apart_from_the_agents_answers() {
+    let fake = FakeDev::new(Ok(DevEgressMode::GitPushRule));
+    let gate = fake.gate();
+    assert_eq!(gate.mode(&WHO, "h.example").await, Ok(DevMode::GitPushRule));
+    *fake.mode.lock().unwrap() = Ok(DevEgressMode::ApiReadOnly);
+    for _ in 0..2 {
+        let got = gate.mode(&SYSTEM, "H.Example.").await;
+        assert_eq!(got, Ok(DevMode::ApiReadOnly));
+    }
+    let asked = fake.system_asked.lock().unwrap().clone();
+    assert_eq!(asked, vec![(USER.to_owned(), "h.example".to_owned())]);
+    assert_eq!(fake.modes(), 1);
+    assert_eq!(gate.mode(&WHO, "h.example").await, Ok(DevMode::GitPushRule));
+    tokio::time::advance(Duration::from_secs(31)).await;
+    assert!(gate.mode(&SYSTEM, "h.example").await.is_ok());
+    assert_eq!(fake.system_asked.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_system_callers_error_or_timeout_is_unavailable_and_never_cached() {
+    let fake = FakeDev::new(Err(Code::Unimplemented));
+    let gate = fake.gate();
+    for _ in 0..2 {
+        let got = gate.mode(&SYSTEM, "h.example").await;
+        assert_eq!(got, Err(DEV_GATE_UNAVAILABLE));
+    }
+    assert_eq!(fake.system_asked.lock().unwrap().len(), 2);
+    *fake.mode.lock().unwrap() = Ok(DevEgressMode::None);
+    *fake.hang.lock().unwrap() = true;
+    let ask = gate.mode(&SYSTEM, "h.example");
+    tokio::pin!(ask);
+    tokio::time::advance(CHECK_TIMEOUT + Duration::from_millis(1)).await;
+    assert_eq!(ask.await, Err(DEV_GATE_UNAVAILABLE));
 }
 
 #[tokio::test(start_paused = true)]

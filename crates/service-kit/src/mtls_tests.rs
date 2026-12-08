@@ -11,16 +11,16 @@ use guard_proto::guard::v1::{
     AddDestinationBundleRequest, CheckAgentPlacementRequest, CheckAgentPlacementResponse,
     CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest, CheckEgressResponse,
     CheckPushRequest, CheckPushResponse, CheckRegistryHostRequest, CheckRegistryHostResponse,
-    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
-    DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
-    EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
-    GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
-    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
-    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
-    ListDestinationBundlesRequest, ListDestinationBundlesResponse, PrApproval,
-    RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
-    RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    CheckSystemDevEgressRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
+    DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
+    GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
+    GrantRunDestinationsRequest, GrantRunDestinationsResponse, IntrospectMcpServerRequest,
+    IntrospectMcpServerResponse, IssueControlTokenRequest, IssueControlTokenResponse,
+    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
+    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
+    PrApproval, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
+    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
     RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
     SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
     SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
@@ -158,6 +158,13 @@ impl PolicyGuard for Probe {
     async fn check_dev_egress(
         &self,
         _: Request<CheckDevEgressRequest>,
+    ) -> Result<Response<CheckDevEgressResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn check_system_dev_egress(
+        &self,
+        _: Request<CheckSystemDevEgressRequest>,
     ) -> Result<Response<CheckDevEgressResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
