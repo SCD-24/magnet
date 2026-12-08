@@ -22,9 +22,28 @@ kubectl -n "$ns" rollout status deploy/temporal-internal-frontend --timeout=120s
 # (kubectl exec -i, never printed): the smoke CA signed them and the frontend certificate.
 certs=/tmp/magnet-check
 kubectl -n "$ns" exec "$tools" -- mkdir -p "$certs"
+# kubectl exec -i can exit 0 without delivering piped stdin (the WebSocket stream may close stdin before the
+# data is written, kubernetes/kubernetes#112834), which leaves an empty file the CLI later rejects ("failed to
+# find any PEM data"). So the Secret key must hold PEM data and every copy is checked by SHA-256 in the pod.
 put_secret() { # <svc> <secret key> <file in the pod>
-  kubectl -n "$ns" get secret "magnet-$1-tls" -o json | jq -er --arg k "$2" '.data[$k]' | base64 -d |
-    kubectl -n "$ns" exec -i "$tools" -- sh -c "cat > '$3'"
+  local b64 want got try
+  b64=$(kubectl -n "$ns" get secret "magnet-$1-tls" -o json | jq -r --arg k "$2" '.data[$k] // empty') || {
+    echo "::error::cannot read Secret magnet-$1-tls in namespace ${ns}"
+    exit 1
+  }
+  if [ -z "$b64" ] || [[ "$(base64 -d <<<"$b64")" != *"-----BEGIN "* ]]; then
+    echo "::error::Secret magnet-$1-tls has no PEM data under key $2"
+    exit 1
+  fi
+  want=$(base64 -d <<<"$b64" | sha256sum | cut -d' ' -f1)
+  for try in 1 2 3; do
+    base64 -d <<<"$b64" | kubectl -n "$ns" exec -i "$tools" -- sh -c "cat > '$3'"
+    got=$(kubectl -n "$ns" exec "$tools" -- sha256sum "$3" | cut -d' ' -f1) || got=
+    if [ "$got" = "$want" ]; then return 0; fi
+    echo "     copy ${try} of magnet-$1-tls/$2 into the pod is incomplete, retrying"
+  done
+  echo "::error::could not copy magnet-$1-tls/$2 into the admin-tools pod intact in 3 tries"
+  exit 1
 }
 for svc in agent-runtime policy-guard task-scheduler platform-api; do
   put_secret "$svc" tls.crt "$certs/$svc.crt"
