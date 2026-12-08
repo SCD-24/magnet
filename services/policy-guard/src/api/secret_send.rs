@@ -25,7 +25,7 @@ impl Call<'_> {
         if !secrets_send::is_secrets_send(&self.req.tool_ref) {
             return self.req.credential_handle.clone();
         }
-        self.send_args().map(|a| a.cred()).unwrap_or_default()
+        self.send_args().map_or_default(|a| a.cred())
     }
 
     /// The hard checks of a `secrets@1:send`; `None` for any other tool and when every condition

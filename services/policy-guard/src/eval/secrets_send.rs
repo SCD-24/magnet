@@ -92,8 +92,7 @@ impl SendArgs {
     pub fn body_bytes(&self) -> Vec<u8> {
         self.body
             .as_ref()
-            .map(::action_hash::canonicalize)
-            .unwrap_or_default()
+            .map_or_default(::action_hash::canonicalize)
     }
 }
 

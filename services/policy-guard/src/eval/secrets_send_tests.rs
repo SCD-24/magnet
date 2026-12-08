@@ -62,7 +62,7 @@ fn arguments_are_read_strictly() {
     assert_eq!(parsed.cred(), "user.gh");
     assert_eq!(parsed.body_bytes(), br#"{"a":1}"#);
     let get = args(URL);
-    assert!(get.body_bytes().is_empty());
+    assert_eq!(get.body_bytes(), Vec::<u8>::new());
     let bad = [
         json!({"secret": "gh", "method": "GET"}),
         json!({"secret": "gh", "method": "PUT", "url": URL}),
