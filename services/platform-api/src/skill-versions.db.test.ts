@@ -92,9 +92,10 @@ describe.skipIf(databaseUrl === undefined)('skill versions (requires DATABASE_UR
     await as(userB, (c) => saveOverride(c, userB, kept, OVERRIDE));
     await as(userB, (c) => saveOverride(c, userB, dropped, OVERRIDE));
     await as(userB, (c) => resetBuiltins(c, userB, [kept.key]));
-    const left = await admin.query('SELECT key FROM runtime.user_skills WHERE user_id = $1', [
-      userB,
-    ]);
+    // user_skills forces RLS: read it as userB, not through the admin pool (no app.user_id).
+    const left = await as(userB, (c) =>
+      c.query('SELECT key FROM runtime.user_skills WHERE user_id = $1', [userB]),
+    );
     expect(left.rows).toEqual([{ key: kept.key }]);
     expect(await history(userB, kept.key)).toEqual([[1, 'user', OVERRIDE.instructions]]);
     expect(await history(userB, dropped.key)).toHaveLength(2);

@@ -59,14 +59,13 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
   });
 
   afterAll(async () => {
-    for (const [user, agent] of [
-      [userA, agentA],
-      [userB, agentB],
-    ] as const) {
+    // By owner, not by id: tests below add more agents (and grants) to userA.
+    const ownAgents = 'SELECT id FROM registry.agent WHERE owner_id = $1';
+    for (const user of [userA, userB]) {
       await withUserContext(pool, user, async (c) => {
-        await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-        await c.query('DELETE FROM registry.handle WHERE agent_id = $1', [agent]);
-        await c.query('DELETE FROM registry.agent WHERE id = $1', [agent]);
+        await c.query(`DELETE FROM policy."grant" WHERE agent_id IN (${ownAgents})`, [user]);
+        await c.query(`DELETE FROM registry.handle WHERE agent_id IN (${ownAgents})`, [user]);
+        await c.query('DELETE FROM registry.agent WHERE owner_id = $1', [user]);
         await c.query('DELETE FROM registry."user" WHERE id = $1', [user]);
       });
     }
