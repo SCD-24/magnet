@@ -157,15 +157,34 @@ function https(port: number): string {
   return `https://${LOOPBACK}:${String(port)}`;
 }
 
-/** Vault KV v2 holding the user's one credential; anything else is a 404. */
-function startVault(token: string, userId: string, secret: string): Promise<EphemeralServer> {
-  const path = `/v1/secret/data/users/${userId}/creds/${CREDENTIAL_HANDLE}`;
-  const body = JSON.stringify({ data: { data: { header: 'Authorization', value: secret } } });
+/**
+ * Vault KV v2 holding the user's one credential and the host index that routes it: the proxy
+ * checks that the token's agent is on the route of the handle for the destination host before it
+ * reads the credential (`credential_not_owned` / `credential_not_attached` otherwise), so the
+ * route lists the seeded agent. Anything else is a 404.
+ */
+function startVault(
+  token: string,
+  user: { userId: string; agentId: string },
+  secret: string,
+): Promise<EphemeralServer> {
+  const base = `/v1/secret/data/users/${user.userId}`;
+  const route = {
+    handle: CREDENTIAL_HANDLE,
+    prefixes: [],
+    agents: [user.agentId],
+    unscoped_default: false,
+    respect_existing_auth: false,
+  };
+  const docs = new Map<string, unknown>([
+    [`${base}/creds/${CREDENTIAL_HANDLE}`, { header: 'Authorization', value: secret }],
+    [`${base}/hosts/${LOOPBACK}`, { routes: [route] }],
+  ]);
   const http = createServer((req, res) => {
-    const ok = req.headers['x-vault-token'] === token && req.url === path;
-    res.statusCode = ok ? 200 : 404;
+    const doc = req.headers['x-vault-token'] === token ? docs.get(req.url ?? '') : undefined;
+    res.statusCode = doc === undefined ? 404 : 200;
     res.setHeader('content-type', 'application/json');
-    res.end(ok ? body : '{}');
+    res.end(doc === undefined ? '{}' : JSON.stringify({ data: { data: doc } }));
   });
   return listenEphemeral(http);
 }
@@ -327,7 +346,7 @@ async function assemble(mcp: McpTarget, cleanups: Cleanups): Promise<World> {
   const dbPassword = decodeURIComponent(new URL(databaseUrl).password);
   const secrets = [value, token, dbPassword];
   const ctx = { ...pki, binaries, databaseUrl, secrets, closedPort: await freePort() };
-  const vault = await startVault(token, userId, value);
+  const vault = await startVault(token, { userId, agentId }, value);
   cleanups.push(() => vault.close());
   const deps = await startDeps(ctx, pools.registryPool, mcp);
   cleanups.push(() => deps.close());
