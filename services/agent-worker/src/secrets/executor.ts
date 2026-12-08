@@ -101,7 +101,8 @@ function view(r: UserSecretRow) {
  * grant or a Guard call provides them, a ticked or all-agents secret on a shared computer is still
  * listed as usable; do not guess it here.
  */
-export type SecretUnusableReason = 'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you';
+export type SecretUnusableReason =
+  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you';
 
 /** The reason `r` is not usable by `agentId`, or undefined when the worker knows of none. */
 function unusableReason(r: UserSecretRow, agentId: string): SecretUnusableReason | undefined {
