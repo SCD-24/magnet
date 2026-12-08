@@ -1,16 +1,18 @@
 //! The body scrubber: whole, split and derived secrets, and the stream wrapper.
 
 use std::fmt::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use futures_util::StreamExt;
 
 use super::encoded::{add_encoded, Patterns};
 use super::scrub::{
-    patterns, scrub_stream, BodyScrubber, Matcher, MARKER, MAX_PATTERNS, MAX_PATTERN_BYTES,
+    cached, patterns, scrub_stream, BodyScrubber, Cache, Matcher, MatcherUnavailable, MARKER,
+    MAX_PATTERNS, MAX_PATTERN_BYTES,
 };
 use super::BoxError;
+use crate::decision::ReasonCode;
 
 const SECRET: &str = "Bearer fake-secret-value";
 const TOKEN: &str = "fake-secret-value";
@@ -305,7 +307,7 @@ fn text_that_only_resembles_an_encoded_secret_passes_unchanged() {
 fn an_encoded_value_in_a_response_header_counts_as_a_leak() {
     use super::injection::leaks;
     use http::HeaderValue;
-    let m = Matcher::build(&[TRICKY]).unwrap();
+    let m = Matcher::build(&[TRICKY]).unwrap().unwrap();
     let leaking = HeaderValue::from_static("https://x/cb?k=abc%2Bdef%2Fghi%3Djkl");
     assert!(leaks(&leaking, &m));
     assert!(!leaks(&HeaderValue::from_static("https://x/cb?k=abc"), &m));
@@ -351,7 +353,7 @@ fn a_long_non_ascii_basic_secret_stays_within_the_pattern_budget() {
 fn the_worst_case_secret_is_built_and_scanned_in_bounded_time() {
     let secret = worst_basic(2_040);
     let started = Instant::now();
-    let matcher = Arc::new(Matcher::build(&[&secret]).expect("a matcher"));
+    let matcher = Arc::new(Matcher::build(&[&secret]).unwrap().expect("a matcher"));
     let built = started.elapsed();
     // 1 MiB that never matches, in 16 KiB chunks: one pass, not one pass per pattern.
     let chunk = vec![b'a'; 16 * 1024];
@@ -403,10 +405,12 @@ fn the_budget_drops_the_least_likely_spellings_first() {
 #[test]
 fn a_set_of_secrets_is_built_once_and_reused() {
     let secrets = ["cache-test-secret-one", "Bearer cache-test-secret-two"];
-    let first = Matcher::for_secrets(&secrets).expect("a matcher");
-    let again = Matcher::for_secrets(&secrets).expect("a matcher");
+    let first = Matcher::for_secrets(&secrets).unwrap().expect("a matcher");
+    let again = Matcher::for_secrets(&secrets).unwrap().expect("a matcher");
     assert!(Arc::ptr_eq(&first, &again));
-    let other = Matcher::for_secrets(&["cache-test-secret-three"]).expect("a matcher");
+    let other = Matcher::for_secrets(&["cache-test-secret-three"])
+        .unwrap()
+        .expect("a matcher");
     assert!(!Arc::ptr_eq(&first, &other));
 }
 
@@ -421,4 +425,105 @@ fn a_very_long_body_of_tiny_chunks_is_scrubbed_in_bounded_time() {
     let out = run(&[secret], &chunks);
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(out.len(), 200_000 + marker().len() + 1_000);
+}
+
+#[test]
+fn a_matcher_that_cannot_be_built_is_an_error_not_nothing_to_scrub() {
+    let patterns = vec![b"some-secret-value".to_vec()];
+    let failed = Matcher::from_patterns_with(&patterns, |_| None);
+    assert!(matches!(failed, Err(MatcherUnavailable)));
+    // No patterns is still "nothing to scrub", and the builder is not even asked.
+    let none = Matcher::from_patterns_with(&[], |_| panic!("no patterns, no build"));
+    assert!(matches!(none, Ok(None)));
+    let built = Matcher::from_patterns_with(&patterns, Matcher::build_automaton);
+    assert!(matches!(built, Ok(Some(_))));
+}
+
+#[test]
+fn the_relay_refuses_a_response_it_cannot_scrub() {
+    let Err(refusal) = super::matcher_or_refusal(Err(MatcherUnavailable)) else {
+        panic!("a refusal")
+    };
+    assert_eq!(refusal.status(), http::StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        refusal.extensions().get::<ReasonCode>().map(|r| r.0),
+        Some("response_scrub_unsupported")
+    );
+    // A matcher or nothing to scrub passes through.
+    assert!(matches!(super::matcher_or_refusal(Ok(None)), Ok(None)));
+}
+
+#[test]
+fn a_failed_build_is_not_cached_and_the_next_call_builds_again() {
+    let cache = Mutex::new(Cache::new());
+    let key = [7u8; 32];
+    let now = Instant::now();
+    let failed = cached(&cache, now, key, || Err(MatcherUnavailable));
+    assert!(matches!(failed, Err(MatcherUnavailable)));
+    assert!(cache.lock().unwrap().is_empty());
+    let nothing = cached(&cache, now, key, || Ok(None));
+    assert!(matches!(nothing, Ok(None)));
+    assert!(cache.lock().unwrap().is_empty());
+}
+
+fn a_matcher(secret: &str) -> Matcher {
+    Matcher::build(&[secret]).unwrap().expect("a matcher")
+}
+
+#[test]
+fn an_expired_entry_is_dropped_when_another_set_hits_the_cache() {
+    let cache = Mutex::new(Cache::new());
+    let start = Instant::now();
+    let (old, live) = ([1u8; 32], [2u8; 32]);
+    cached(&cache, start, old, || {
+        Ok(Some(a_matcher("old-secret-value")))
+    })
+    .unwrap();
+    let later = start + Duration::from_secs(50);
+    cached(&cache, later, live, || {
+        Ok(Some(a_matcher("live-secret-value")))
+    })
+    .unwrap();
+    assert_eq!(cache.lock().unwrap().len(), 2);
+    // 70 s after `old` was built and 20 s after `live`: a hit on `live` sweeps `old` out.
+    let hit = cached(&cache, start + Duration::from_secs(70), live, || {
+        panic!("a live entry is reused, not rebuilt")
+    });
+    assert!(matches!(hit, Ok(Some(_))));
+    let held = cache.lock().unwrap();
+    assert!(held.contains_key(&live));
+    assert!(!held.contains_key(&old));
+}
+
+#[test]
+fn an_expired_entry_is_rebuilt_not_reused() {
+    let cache = Mutex::new(Cache::new());
+    let start = Instant::now();
+    let key = [3u8; 32];
+    let first = cached(&cache, start, key, || {
+        Ok(Some(a_matcher("some-secret-value")))
+    })
+    .unwrap()
+    .unwrap();
+    let after = start + Duration::from_secs(61);
+    let second = cached(&cache, after, key, || {
+        Ok(Some(a_matcher("some-secret-value")))
+    })
+    .unwrap()
+    .unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert_eq!(cache.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_cache_holds_at_most_its_maximum() {
+    let cache = Mutex::new(Cache::new());
+    let now = Instant::now();
+    for i in 0..40u8 {
+        cached(&cache, now, [i; 32], || {
+            Ok(Some(a_matcher("some-secret-value")))
+        })
+        .unwrap();
+        assert!(cache.lock().unwrap().len() <= 32);
+    }
 }

@@ -97,44 +97,48 @@ pub(crate) struct Matcher {
     window: usize,
 }
 
+/// The automaton for a response could not be built. Never read as "nothing to scrub": the
+/// relay refuses the response (502 `response_scrub_unsupported`) instead of sending it unscrubbed.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct MatcherUnavailable;
+
 impl Matcher {
-    /// A matcher for `patterns`; `None` when there are none.
-    fn from_patterns(patterns: &[Vec<u8>]) -> Option<Self> {
-        let window = patterns.iter().map(Vec::len).max()?;
-        // The contiguous NFA keeps the memory near the size of the patterns; a DFA would not.
-        let automaton = AhoCorasick::builder()
+    /// A matcher for `patterns` made by `build`; `Ok(None)` when there are none, and
+    /// `Err` when `build` fails (fail closed: the caller must not treat it as "nothing to scrub").
+    pub(super) fn from_patterns_with(
+        patterns: &[Vec<u8>],
+        build: impl FnOnce(&[Vec<u8>]) -> Option<AhoCorasick>,
+    ) -> Result<Option<Self>, MatcherUnavailable> {
+        let Some(window) = patterns.iter().map(Vec::len).max() else {
+            return Ok(None);
+        };
+        let automaton = build(patterns).ok_or(MatcherUnavailable)?;
+        Ok(Some(Self { automaton, window }))
+    }
+
+    /// The real build: a contiguous NFA keeps the memory near the size of the patterns; a DFA would not.
+    pub(super) fn build_automaton(patterns: &[Vec<u8>]) -> Option<AhoCorasick> {
+        AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
             .kind(Some(AhoCorasickKind::ContiguousNFA))
             .build(patterns)
-            .ok()?;
-        Some(Self { automaton, window })
+            .map_err(|e| tracing::error!(error = %e, "response scrub automaton build failed"))
+            .ok()
     }
 
-    /// A matcher for `secrets`, built now; `None` when there is nothing to scrub.
-    pub(super) fn build(secrets: &[&str]) -> Option<Self> {
-        Self::from_patterns(&patterns(secrets))
+    /// A matcher for `secrets`, built now; `Ok(None)` when there is nothing to scrub.
+    pub(super) fn build(secrets: &[&str]) -> Result<Option<Self>, MatcherUnavailable> {
+        Self::from_patterns_with(&patterns(secrets), Self::build_automaton)
     }
 
     /// A matcher for `secrets`, reused while the same secrets come back within [`MATCHER_TTL`]:
     /// building one is the expensive part and the secrets of a credential do not change per request.
-    pub(crate) fn for_secrets(secrets: &[&str]) -> Option<Arc<Self>> {
+    /// `Ok(None)` when there is nothing to scrub; `Err` when the matcher cannot be built.
+    pub(crate) fn for_secrets(secrets: &[&str]) -> Result<Option<Arc<Self>>, MatcherUnavailable> {
         static CACHE: Mutex<Cache> = Mutex::new(BTreeMap::new());
-        let key = cache_key(secrets);
-        let lock = || CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((built, matcher)) = lock().get(&key) {
-            if built.elapsed() < MATCHER_TTL {
-                return Some(matcher.clone());
-            }
-        }
-        // Built outside the lock: two requests may both build one, which only costs time.
-        let matcher = Arc::new(Self::build(secrets)?);
-        let mut cache = lock();
-        cache.retain(|_, (built, _)| built.elapsed() < MATCHER_TTL);
-        if cache.len() >= MATCHER_CACHE_MAX {
-            cache.clear();
-        }
-        cache.insert(key, (Instant::now(), matcher.clone()));
-        Some(matcher)
+        cached(&CACHE, Instant::now(), cache_key(secrets), || {
+            Self::build(secrets)
+        })
     }
 
     /// True if `text` holds any pattern.
@@ -143,8 +147,38 @@ impl Matcher {
     }
 }
 
+/// The matcher in `cache` under `key`, or the one `build` makes (stored when there is one).
+/// Every call, hit or miss, first drops the entries older than [`MATCHER_TTL`] at `now`, so a
+/// replaced or revoked secret's patterns do not stay in memory on a proxy that sees no misses.
+/// The sweep is bounded by [`MATCHER_CACHE_MAX`].
+pub(super) fn cached(
+    cache: &Mutex<Cache>,
+    now: Instant,
+    key: [u8; 32],
+    build: impl FnOnce() -> Result<Option<Matcher>, MatcherUnavailable>,
+) -> Result<Option<Arc<Matcher>>, MatcherUnavailable> {
+    let lock = || cache.lock().unwrap_or_else(PoisonError::into_inner);
+    {
+        let mut held = lock();
+        held.retain(|_, (built, _)| now.saturating_duration_since(*built) < MATCHER_TTL);
+        if let Some((_, matcher)) = held.get(&key) {
+            return Ok(Some(matcher.clone()));
+        }
+    }
+    // Built outside the lock: two requests may both build one, which only costs time.
+    let Some(matcher) = build()?.map(Arc::new) else {
+        return Ok(None);
+    };
+    let mut held = lock();
+    if held.len() >= MATCHER_CACHE_MAX {
+        held.clear();
+    }
+    held.insert(key, (now, matcher.clone()));
+    Ok(Some(matcher))
+}
+
 /// Built matchers by the digest of their secrets, with when each was built.
-type Cache = BTreeMap<[u8; 32], (Instant, Arc<Matcher>)>;
+pub(super) type Cache = BTreeMap<[u8; 32], (Instant, Arc<Matcher>)>;
 
 /// What identifies a set of secrets in the cache: a digest, so the secrets themselves are not
 /// kept as keys.
@@ -168,7 +202,10 @@ impl BodyScrubber {
     /// A scrubber for `secrets`; `None` when there is nothing to scrub.
     #[cfg(test)]
     pub(crate) fn new(secrets: &[&str]) -> Option<Self> {
-        Matcher::build(secrets).map(|m| Self::with(Arc::new(m)))
+        Matcher::build(secrets)
+            .ok()
+            .flatten()
+            .map(|m| Self::with(Arc::new(m)))
     }
 
     /// A scrubber that looks for what `matcher` holds.
