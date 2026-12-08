@@ -107,6 +107,40 @@ impl Verdict {
     }
 }
 
+/// Why a secret stored for the destination host was not attached to a VM CONNECT, so the connection
+/// became an opaque tunnel (or an interception with no route). Logged as `secret_withheld` on the
+/// CONNECT's `egress.decision` line. A fixed label: never a handle, a value or a path. Said only
+/// when the host has at least one route and none is eligible for the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretWithheld {
+    /// Root system traffic: it is never given a stored secret.
+    SystemCaller,
+    /// The agent claim could not be checked: the Guard gave no answer (fail closed).
+    PlacementUnavailable,
+    /// The connection names no agent: none was written, it has no owner to check against, or the
+    /// Guard says the agent is not placed on this VM. Only all-agents secrets apply.
+    NoAgentIdentity,
+    /// The agent is placed on a shared VM where root can act as a sibling (root is on for a
+    /// non-isolated agent, or the VM is root-tainted): secrets attached only to an agent are off.
+    RootSharedVm,
+    /// The agent is placed and may use attached secrets, but none on this host lists it.
+    NotAttachedToAgent,
+}
+
+impl SecretWithheld {
+    /// Stable log value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SystemCaller => "system_caller",
+            Self::PlacementUnavailable => "placement_unavailable",
+            Self::NoAgentIdentity => "no_agent_identity",
+            Self::RootSharedVm => "root_shared_vm",
+            Self::NotAttachedToAgent => "not_attached_to_agent",
+        }
+    }
+}
+
 /// One allow/refuse decision. Deliberately has no path, query, header or
 /// token field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,16 +196,34 @@ impl CredMatch {
 /// [`emit`] plus the agent behind a VM request: `agent_id` is the agent's
 /// ULID and `system` marks root system traffic. Empty and false when unknown.
 pub fn emit_attributed(d: &Decision, agent_id: Option<&str>, system: bool) {
-    log_decision(d, agent_id, system, "");
+    log_decision(d, agent_id, system, ("", ""));
+}
+
+/// [`emit_attributed`] for a VM request that may be a CONNECT whose host has secrets none of which
+/// is eligible for the caller: `withheld` says why (`secret_withheld` field, empty when `None`).
+pub fn emit_connect(
+    d: &Decision,
+    agent_id: Option<&str>,
+    system: bool,
+    withheld: Option<SecretWithheld>,
+) {
+    log_decision(
+        d,
+        agent_id,
+        system,
+        ("", withheld.map_or("", SecretWithheld::as_str)),
+    );
 }
 
 /// [`emit_attributed`] for a request on an intercepted connection, with how its
 /// credential was chosen.
 pub fn emit_intercepted(d: &Decision, agent_id: Option<&str>, system: bool, matched: CredMatch) {
-    log_decision(d, agent_id, system, matched.as_str());
+    log_decision(d, agent_id, system, (matched.as_str(), ""));
 }
 
-fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, cred_match: &str) {
+/// `labels` is `cred_match` and `secret_withheld`; each is empty when it does not apply.
+fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, labels: (&str, &str)) {
+    let (cred_match, secret_withheld) = labels;
     tracing::info!(
         target: "egress.decision",
         decision = d.decision.as_str(),
@@ -186,6 +238,7 @@ fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, cred_match: 
         system,
         cred = d.cred.as_deref().unwrap_or(""),
         cred_match,
+        secret_withheld,
     );
 }
 

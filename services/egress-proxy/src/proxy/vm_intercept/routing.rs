@@ -7,7 +7,7 @@ use hyper::body::Incoming;
 
 use super::{send, Session};
 use crate::credentials::{CredError, CredentialRecord};
-use crate::decision::CredMatch;
+use crate::decision::{CredMatch, SecretWithheld};
 use crate::forward::{
     connection_nominated, record_headers, secret_values, ProxyBody, HOP_BY_HOP, STRIPPED,
 };
@@ -18,8 +18,18 @@ use crate::vm::placement::PlacementGate;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::route_select::{eligible, select, Route, Selection};
 
-/// The routes to intercept `host` with; `None` means an opaque tunnel: always
-/// off 443, and when no route is eligible for the caller.
+/// What the host index says for one VM CONNECT.
+#[derive(Debug, Default)]
+pub(in crate::proxy) struct Found {
+    /// The routes to intercept with; `None` means an opaque tunnel: always off 443, and when no
+    /// route is eligible for the caller.
+    pub(in crate::proxy) routes: Option<Vec<Route>>,
+    /// Why the host's routes were all withheld; set only when it has routes and none is eligible.
+    pub(in crate::proxy) withheld: Option<SecretWithheld>,
+}
+
+/// The routes to intercept `host` with, and why the stored secrets of the host were withheld when
+/// none is eligible. Reads the host index only for a user on port 443 with a CA configured.
 ///
 /// # Errors
 /// The index could not be read: the caller refuses rather than tunnels.
@@ -27,14 +37,44 @@ pub(in crate::proxy) async fn routes_for(
     state: &ProxyState,
     who: Who<'_>,
     (host, port): (&str, u16),
-) -> Result<Option<Vec<Route>>, CredError> {
+) -> Result<Found, CredError> {
     let (Some(uid), Some(interceptor), HTTPS_PORT) = (who.user, &state.vm.intercept, port) else {
-        return Ok(None);
+        return Ok(Found::default());
     };
     let creds = state.creds.as_ref();
     let routes = interceptor.index.lookup_routes(creds, uid, host).await?;
     let eligible = |r: &Route| eligible(r, who.route_agent(), who.system);
-    Ok(routes.iter().any(eligible).then_some(routes))
+    if routes.iter().any(eligible) {
+        return Ok(Found {
+            routes: Some(routes),
+            withheld: None,
+        });
+    }
+    Ok(Found {
+        routes: None,
+        withheld: withheld_reason(&routes, who),
+    })
+}
+
+/// Why none of `routes` is eligible for `who`; `None` when `routes` is empty (no secret is stored
+/// for the host). Mirrors the agent gate of `select` (`route_select::eligible`): with routes and
+/// no eligible one, the caller is `system`, or has no usable agent, or its agent is on none of the
+/// lists. Reads only the caller's own facts, never a handle or a value.
+pub(in crate::proxy) fn withheld_reason(routes: &[Route], who: Who<'_>) -> Option<SecretWithheld> {
+    if routes.is_empty() {
+        return None;
+    }
+    Some(if who.system {
+        SecretWithheld::SystemCaller
+    } else if who.placement_failure.is_some() {
+        SecretWithheld::PlacementUnavailable
+    } else if who.agent.is_none() {
+        SecretWithheld::NoAgentIdentity
+    } else if !who.attached_secrets {
+        SecretWithheld::RootSharedVm
+    } else {
+        SecretWithheld::NotAttachedToAgent
+    })
 }
 
 /// Whether the client's own `name` (lower-case) may go upstream as sent: never a

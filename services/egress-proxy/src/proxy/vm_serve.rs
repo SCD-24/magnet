@@ -22,6 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
 use super::caller::{logged, Caller};
+use super::vm_intercept::Found;
 use super::vm_plain::plain;
 use super::vm_tunnel::{spawn_tunnel, Tunnel};
 use super::{cred_failure, vm_intercept, ProxyConfig, ProxyState, ACCEPT_BACKOFF};
@@ -38,7 +39,6 @@ use crate::vm::placement::Placement;
 use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError, VmHead};
 use crate::vm::quota::{monotonic, VmQuota};
-use crate::vm::route_select::Route;
 use crate::vm::shadow::observe_request;
 use crate::vm::target::{
     dial, dial_reason, is_private_listed, resolve_listed_target, resolve_target,
@@ -296,25 +296,29 @@ async fn connect(
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    match (routes(state, who, (&tunnel.host, tunnel.port)).await, mode) {
-        (Ok(None), DevMode::None) => open_tunnel(vm, req, tunnel, checked).await,
-        (Ok(routes), mode) => {
+    let found = match routes(state, who, (&tunnel.host, tunnel.port)).await {
+        Ok(found) => found,
+        Err(e) => return cred_failure(e),
+    };
+    let withheld = found.withheld;
+    let mut resp = match (found.routes, mode) {
+        (None, DevMode::None) => open_tunnel(vm, req, tunnel, checked).await,
+        (routes, mode) => {
             let routes = routes.unwrap_or_default();
             vm_intercept::begin(state, req, tunnel, (vm_id, who), routes, mode)
         }
-        (Err(e), _) => cred_failure(e),
+    };
+    if let Some(withheld) = withheld {
+        resp.extensions_mut().insert(withheld);
     }
+    resp
 }
 
 /// The routes to intercept `host` with, as `routes_for` finds them; none for a
-/// system caller while the development rules are on.
-async fn routes(
-    state: &ProxyState,
-    who: Who<'_>,
-    target: (&str, u16),
-) -> Result<Option<Vec<Route>>, CredError> {
+/// system caller while the development rules are on (its host index is not read).
+async fn routes(state: &ProxyState, who: Who<'_>, target: (&str, u16)) -> Result<Found, CredError> {
     if who.system && state.vm.config.dev_rules {
-        return Ok(None);
+        return Ok(Found::default());
     }
     vm_intercept::routes_for(state, who, target).await
 }

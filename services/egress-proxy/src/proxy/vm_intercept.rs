@@ -50,7 +50,7 @@ mod upload;
 
 pub(super) use dev_rules::{connect_mode, dev_mode};
 pub(super) use registry::begin as begin_registry;
-pub(super) use routing::routes_for;
+pub(super) use routing::{routes_for, Found};
 
 /// Interception state; exists only with a configured CA.
 pub(super) struct Interceptor {
