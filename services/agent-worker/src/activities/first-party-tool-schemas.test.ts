@@ -94,6 +94,7 @@ describe('seeded first-party tool input schemas', () => {
       ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' },
     },
     'secrets.list': {},
+    'secrets.send': { secret: 'github', method: 'POST', url: 'https://a.b/x', body: { a: 1 } },
     'rooms.list': {},
     'rooms.read': { room_id: 'r', limit: 20, before: 'm' },
     'rooms.post': { room_id: 'r', text: 'hi' },

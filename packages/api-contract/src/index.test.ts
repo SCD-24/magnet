@@ -117,7 +117,11 @@ describe('secrets first-party tool', () => {
   it('is a first-party id, a seed with its own risk classes, and a default grant over request and list', () => {
     expect(main.FIRST_PARTY_TOOL_IDS).toContain('secrets');
     expect(seed).toMatchObject({ name: 'secrets', kind: 'builtin' });
-    expect(seed?.riskClasses).toEqual({ request: 'write-reversible', list: 'read' });
+    expect(seed?.riskClasses).toEqual({
+      request: 'write-reversible',
+      list: 'read',
+      send: 'write-irreversible',
+    });
     const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
     expect(grant).toEqual({ tool_id: 'secrets', version: 1, actions: ['request', 'list'] });
     expect(TOOL_DISPLAY_NAMES.secrets).toBe('Secrets');
@@ -126,8 +130,9 @@ describe('secrets first-party tool', () => {
   it('requests a secret for one host and lists them with no input', () => {
     expect(main.SECRETS_DESTINATION).toBe('internal:secrets');
     expect(schema.allowed_domains).toEqual(['internal:secrets']);
-    expect(Object.keys(schema.actions)).toEqual(['request', 'list']);
-    for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:secrets');
+    expect(Object.keys(schema.actions)).toEqual(['request', 'list', 'send']);
+    expect(schema.actions.request?.destination).toBe('internal:secrets');
+    expect(schema.actions.list?.destination).toBe('internal:secrets');
     expect(schema.actions.request?.input_schema).toMatchObject({
       required: ['name', 'host', 'scheme', 'reason'],
       additionalProperties: false,
@@ -325,6 +330,7 @@ describe('main entry is browser-safe', () => {
       'ROUTINES_DESTINATION',
       'SKILLS_DESTINATION',
       'SECRETS_DESTINATION',
+      'SECRETS_SEND_TOOL_REF',
       'ROOMS_DESTINATION',
       'ROOMS_READ_DEFAULT_LIMIT',
       'ROOMS_READ_MAX_LIMIT',

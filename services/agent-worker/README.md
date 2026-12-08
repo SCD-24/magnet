@@ -63,7 +63,7 @@ While a step attempt runs, the worker sends `NOTIFY task_alive` with the JSON `{
 
 ## Trust
 
-Events are written with source `agent-worker` and trust `untrusted`; the database policy rejects any other trust for this role. For the tools the worker runs itself (`routines@1`, `skills@1`, `plan@1`, secrets and rooms; `isWorkerExecutedTool`), it appends a `tool.outcome` event after each settled call (`src/activities/worker-outcome.ts`, `src/activities/tool-outcome.ts`): call shape and result status only, never argument or result values. A failed insert is logged as `tool_outcome.record_failed` and never changes the tool result.
+Events are written with source `agent-worker` and trust `untrusted`; the database policy rejects any other trust for this role. For the tools the worker runs itself (`routines@1`, `skills@1`, `plan@1`, secrets request and list, and rooms; `isWorkerExecutedTool`; `secrets@1:send` is dispatched by the Guard to connector-runner like a connector tool, and its result is wrapped, tainted `web` and given its origin in every gate mode), it appends a `tool.outcome` event after each settled call (`src/activities/worker-outcome.ts`, `src/activities/tool-outcome.ts`): call shape and result status only, never argument or result values. A failed insert is logged as `tool_outcome.record_failed` and never changes the tool result.
 
 ## Option questions
 

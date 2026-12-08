@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { FIRST_PARTY_ACTIONS_EVER } from './first-party-actions-ever.js';
+import { DEFAULT_AGENT_TOOLS, FIRST_PARTY_TOOL_SEEDS } from './first-party-tools.js';
+import { SECRETS_SEND_TOOL_REF } from './first-party-tools-secrets.js';
+
+interface Action {
+  description: string;
+  destination?: string;
+  destination_arg?: string;
+  max_redirects?: number;
+  credential_handle?: string;
+  input_schema: Record<string, unknown>;
+}
+
+const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'secrets');
+const schema = seed?.schema as { allowed_domains: string[]; actions: Record<string, Action> };
+const send = schema.actions['send'] as Action;
+
+describe('secrets send action (#45)', () => {
+  it('is dispatched by url: no fixed destination, no credential handle, no redirects', () => {
+    expect(SECRETS_SEND_TOOL_REF).toBe('secrets@1:send');
+    expect(send.destination_arg).toBe('url');
+    expect(send).not.toHaveProperty('destination');
+    expect(send).not.toHaveProperty('credential_handle');
+    expect(send).not.toHaveProperty('max_redirects');
+    expect(schema.allowed_domains).toEqual(['internal:secrets']);
+  });
+
+  it('takes a secret name, GET or POST, a bounded url and an optional JSON body', () => {
+    expect(send.input_schema).toEqual({
+      type: 'object',
+      properties: {
+        secret: expect.objectContaining({ type: 'string', pattern: '^[a-z0-9-]{1,40}$' }),
+        method: expect.objectContaining({ type: 'string', enum: ['GET', 'POST'] }),
+        url: expect.objectContaining({ type: 'string', maxLength: 2048 }),
+        body: expect.objectContaining({ type: 'object' }),
+      },
+      required: ['secret', 'method', 'url'],
+      additionalProperties: false,
+    });
+  });
+
+  it('is write-irreversible in the seed and in the history of actions', () => {
+    expect(seed?.riskClasses['send']).toBe('write-irreversible');
+    expect(FIRST_PARTY_ACTIONS_EVER['secrets']?.['send']).toBe('write-irreversible');
+  });
+
+  it('tells the model it never sees the value, the host rule, untrusted output and no redirects', () => {
+    expect(send.description).toMatch(/never see the value/);
+    expect(send.description).toMatch(/host must be the secret's host/);
+    expect(send.description).toMatch(/path prefixes/);
+    expect(send.description).toMatch(/untrusted/);
+    expect(send.description).toMatch(/No redirects/);
+  });
+
+  it('is not in the default allowlist: an agent gets it only when a definition lists it', () => {
+    const grant = DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
+    expect(grant?.actions).not.toContain('send');
+  });
+});

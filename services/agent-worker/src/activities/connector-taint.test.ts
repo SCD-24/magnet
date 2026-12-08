@@ -78,6 +78,18 @@ describe('markConnectorResult non-MCP connector', () => {
     expect(out.result.taint ?? []).toEqual(taint);
   });
 
+  it.each(MODES)('taints a secrets send result, a write, in %s mode', async (mode) => {
+    const send = connectorTool({
+      ...{ modelName: 'secrets__send', toolRef: 'secrets@1:send', toolId: 'secrets' },
+      risk: 'write-irreversible',
+    });
+    const out = await markConnectorResult(gateIn(mode), send, input, settled);
+    expect(out.result.taint).toEqual(['web']);
+    expect(out.result.origin).toEqual([
+      { host: 'mcp.example', firstSeen: expect.any(String), via: 'secrets__send' },
+    ]);
+  });
+
   it.each(MODES)('returns a write connector result as is in %s mode', async (mode) => {
     const out = await markConnectorResult(
       gateIn(mode),

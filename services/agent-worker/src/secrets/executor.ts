@@ -1,7 +1,8 @@
 /**
- * Worker-side execution of the `secrets` tool. The Guard only decides (secrets@ on
- * internal:secrets is worker-executed, no dispatch); after an ALLOW the worker asks for a secret
- * or lists secrets here, always scoped to the calling user. The agent never sees a value and never
+ * Worker-side execution of the `secrets` tool. The Guard only decides (request and list on
+ * internal:secrets are worker-executed, no dispatch); after an ALLOW the worker asks for a secret
+ * or lists secrets here, always scoped to the calling user. `send` is not run here: the Guard
+ * dispatches it to connector-runner like any connector tool, so the value never reaches the worker. The agent never sees a value and never
  * waits for one: a request only stores a pending row for the user to answer in chat.
  */
 import {
@@ -13,7 +14,12 @@ import {
 import type { UserSecretRow } from '@magnet/db';
 import { CreateSecretRequest, SECRET_MIN_SECRET_VALUE_LENGTH } from '@magnet/api-contract/secrets';
 import type { SecretInjection } from '@magnet/api-contract/secrets';
-import { normalizePrefix, routingConflict, SECRET_MAX_PATH_PREFIXES } from '@magnet/api-contract';
+import {
+  normalizePrefix,
+  routingConflict,
+  SECRET_MAX_PATH_PREFIXES,
+  SECRETS_SEND_TOOL_REF,
+} from '@magnet/api-contract';
 import type { RoutingFields } from '@magnet/api-contract';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
@@ -56,9 +62,12 @@ export interface SecretsCall {
 /** A secrets result (JSON-serialisable) or a tool error text. */
 export type SecretsOutcome = { ok: true; result: unknown } | { ok: false; text: string };
 
-/** True for a tool ref of the `secrets` tool. */
+/**
+ * True for a tool ref of the `secrets` tool that the worker executes: every action but `send`,
+ * which the Guard dispatches to connector-runner (it must never run in the worker).
+ */
 export function isSecretsTool(toolRef: string): boolean {
-  return toolRef.startsWith(SECRETS_TOOL_PREFIX);
+  return toolRef.startsWith(SECRETS_TOOL_PREFIX) && toolRef !== SECRETS_SEND_TOOL_REF;
 }
 
 const text = (input: Record<string, unknown>, key: string): string | undefined => {

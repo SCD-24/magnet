@@ -160,6 +160,7 @@ describe('WEB_SEARCH_PROVIDER registry', () => {
       'linkedin_jobs',
       'mcp',
       'resolve_link',
+      'secrets',
       'web_fetch',
     ]);
     const on = defaultRegistry(configSchema.parse({ WEB_SEARCH_PROVIDER: 'brave' }));
@@ -168,6 +169,7 @@ describe('WEB_SEARCH_PROVIDER registry', () => {
       'linkedin_jobs',
       'mcp',
       'resolve_link',
+      'secrets',
       'web_fetch',
       'web_search',
     ]);

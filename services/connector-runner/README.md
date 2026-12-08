@@ -15,6 +15,10 @@
 - Proxy connection failure → `Unavailable` `egress_unavailable`.
 - Any other response → `{status, body}` where `body` is untrusted UTF-8 text.
 
+## secrets send connector
+
+`src/connectors/secrets-send.ts` serves tool id `secrets` (always registered) for `secrets@1:send` only; any other action is `InvalidArgument` and nothing is sent. It shares the HTTP connector's request and error mapping (`sendThroughEgress` in `http.ts`): exactly the signed destination with the signed method (`GET` or `POST`), for `POST` the Guard's signed `requestBody` (the canonical JSON of the model's `body`) with `content-type: application/json` and no other header. The raw model arguments (which name the secret) are never sent. The egress proxy attaches the secret the execution token names; a proxy refusal such as `credential_not_attached` or `credential_path_mismatch` is `PermissionDenied` `egress_<reason>`. Redirects are not followed. Result `{status, body}`, `body` being the host's untrusted text; URL, body and headers are never logged.
+
 ## MCP connector
 
 `src/connectors/mcp.ts` serves every `mcp_`-prefixed tool id (registered under `MCP_CONNECTOR_ID`, `mcp`), including the Guard's `mcp_introspect@1:list` introspection calls. It POSTs `requestBody` (the JSON-RPC `tools/call` or `tools/list` envelope the Guard built and signed) byte-for-byte to the destination through the Egress Proxy, with `content-type: application/json`, `accept: application/json, text/event-stream` and `mcp-protocol-version: 2025-11-25` (stateless Streamable HTTP: no `initialize`, no `Mcp-Session-Id`). The body is parsed only to read its `id` and `method`; any other method or a malformed body is `InvalidArgument`. It never logs bodies, tokens or responses.
@@ -30,7 +34,7 @@
 
 ## web_fetch and web_search connectors
 
-The registry is keyed by tool id: each `HTTP_TOOL_IDS` entry → HTTP connector, `web_fetch` and `mcp` → always, `web_search` → only when `WEB_SEARCH_PROVIDER` is set. An unregistered tool id (e.g. `web_search` with the provider unset) is `FailedPrecondition` `no_connector`.
+The registry is keyed by tool id: each `HTTP_TOOL_IDS` entry → HTTP connector, `web_fetch`, `resolve_link`, `linkedin_jobs`, `secrets` and `mcp` → always, `web_search` → only when `WEB_SEARCH_PROVIDER` is set. An unregistered tool id (e.g. `web_search` with the provider unset) is `FailedPrecondition` `no_connector`.
 
 **Expected failures are successful results, not gRPC errors**, so the model sees them. Only malformed requests throw `InvalidArgument`. An egress refusal (403, or 502/504 from the proxy, with a JSON body `{"reason":"<code>"}`), the caller's own `timeout`, an aborted transfer, or an oversized body → `{error:"<reason>"}` (e.g. `destination_private`, `upstream_timeout`, `upstream_aborted`, `timeout`, `response_too_large`). An aborted transfer cannot say why it broke: if it ran for at least the proxy's budget (the proxy ended the body) it is `upstream_timeout`, as is a proxy 504 reason; if it broke earlier it was a real upstream reset → `upstream_aborted`. `web_search` has no proxy budget to compare with, so it always reports an abort as `upstream_aborted`. A site's own 403 (no JSON `reason`) is `{status:403, text}`. Only a connect failure (no response at all) throws `Unavailable`.
 
