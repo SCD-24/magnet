@@ -34,3 +34,17 @@ describe('useNewAgent showThen', () => {
     expect(hook.result.current.openAgent?.id).toBe('A9');
   });
 });
+
+describe('useNewAgent openExisting', () => {
+  it('carries the panel section of the request, and a new nonce each time', () => {
+    const { hook } = setup();
+    act(() => hook.result.current.openExisting('A1', undefined, 'computer'));
+    expect(hook.result.current.openAgent).toMatchObject({
+      id: 'A1',
+      section: 'computer',
+      nonce: 1,
+    });
+    act(() => hook.result.current.openExisting('A1'));
+    expect(hook.result.current.openAgent).toMatchObject({ id: 'A1', section: undefined, nonce: 2 });
+  });
+});

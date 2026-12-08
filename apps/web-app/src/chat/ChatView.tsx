@@ -17,7 +17,7 @@ import { RailDrawer } from './RailDrawer';
 import { useQuickSwitcherControl } from './quickSwitcherSlot';
 import { RoomPane, type RoomPaneProps } from './RoomPane';
 import { strayFileDrop } from './strayFileDrop';
-import { useAgentPanel } from './useAgentPanel';
+import { useAgentPanel, type AgentPanelSection } from './useAgentPanel';
 import { useChatLayout } from './useChatLayout';
 import type { RailDrawer as RailDrawerState } from './useRailDrawer';
 import { loadIds } from './railPrefs';
@@ -25,6 +25,7 @@ import { useRailState } from './useRailState';
 import { useRailSectionWiring } from './railSectionViews';
 import { pickingSelection, railActions } from './railActions';
 import { usePruneArchivedHidden, useUnhideOpened } from './useRailUnhide';
+import { useOpenSection } from './useOpenSection';
 import {
   RestoringRoom,
   RoomDialogs,
@@ -89,7 +90,7 @@ export interface ChatViewProps extends PanelConnections, Pick<ConversationProps,
    * Agent to open with the composer focused. A new nonce re-applies the request; the value present
    * at mount is ignored (the first conversation follows focusComposer instead).
    */
-  openAgent?: { id: string; nonce: number; link?: ReopenTarget };
+  openAgent?: { id: string; nonce: number; link?: ReopenTarget; section?: AgentPanelSection };
   /** Agent that Magnet created for a new user; its empty chat greets them. */
   greetAgentId?: string;
 }
@@ -338,6 +339,7 @@ function useChatParts(props: ChatViewProps) {
   const [hiddenIds] = useState(() => new Set(loadIds('hidden', scope)));
   const selection = useSelection({ ...props, hiddenIds, storageScope: scope });
   const layout = useChatLayout(selection.agent.id);
+  useOpenSection(props.openAgent, layout.panel);
   const rooms = useRoomsControl(props, selection.roomId, selection.selectRoom);
   useRestoreRoom({ ...props, storageScope: scope }, selection, rooms.control.list.add);
   const all = useAgentLifecycle(props, selection);

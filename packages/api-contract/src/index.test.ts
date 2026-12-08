@@ -359,6 +359,7 @@ describe('main entry is browser-safe', () => {
       'routingConflict',
       'pathSegments',
       'selectRoute',
+      'routeEligible',
       'renameFirstPartyActions',
       'defaultBudgetLimit',
       'countAgentToolActions',

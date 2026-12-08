@@ -182,7 +182,7 @@ describe('SecretsSection', () => {
     await setup(secrets);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load your secrets.');
     await click('Try again');
-    expect(screen.getByText('No secrets yet')).toBeInTheDocument();
+    expect(screen.getByText(/^No secrets yet\./)).toBeInTheDocument();
   });
 
   it('signs out when the session ended on load', async () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FOLDED_HOSTS,
   normalizePrefix,
+  routeEligible,
   routingConflict,
   selectRoute,
   type RouteCandidate,
@@ -112,5 +113,18 @@ describe('host-index.fixture.json', () => {
         ['agents', 'handle', 'prefixes', 'respect_existing_auth', 'unscoped_default'].sort(),
       );
     }
+  });
+});
+
+describe('routeEligible', () => {
+  it('passes an all-agents route for any caller, including none', () => {
+    expect(routeEligible([], 'a1')).toBe(true);
+    expect(routeEligible([], null)).toBe(true);
+  });
+
+  it('passes an attached route only for a listed agent', () => {
+    expect(routeEligible(['a1', 'a2'], 'a2')).toBe(true);
+    expect(routeEligible(['a1'], 'a2')).toBe(false);
+    expect(routeEligible(['a1'], null)).toBe(false);
   });
 });

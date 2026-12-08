@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import { SecretErrorText } from '../chat/SecretRequestCard';
+import type { SecretWhereMap } from '../secretWhere';
 import type { RowProps } from './SecretsSection';
+import { savedNote } from './secretWhereCopy';
 import {
   SecretRoutingFields,
   routingBody,
@@ -35,7 +37,8 @@ function useRoutingSave({ row, secrets, control }: SecretRoutingEditProps, onClo
     event.preventDefault();
     setBusy(true);
     const call = () => secrets.updateRouting(row.id, routingBody(value));
-    const failed = await control.run(call, 'Routing saved.');
+    const note = (where: SecretWhereMap | null) => savedNote(where?.[row.id], control.agents);
+    const failed = await control.run(call, 'Routing saved.', note);
     setBusy(false);
     setError(failed ?? '');
     if (failed === null) onClose();

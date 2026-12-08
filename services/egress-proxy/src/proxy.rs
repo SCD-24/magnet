@@ -68,6 +68,8 @@ mod vm_tls;
 #[cfg(test)]
 mod vm_tls_tests;
 mod vm_tunnel;
+#[cfg(test)]
+mod vm_withheld_tests;
 
 pub use caller::Caller;
 #[cfg(test)]

@@ -148,6 +148,15 @@ function selectDefault(eligible: readonly RouteCandidate[]): RouteChoice {
   return { handle: fallback.r.handle, tier };
 }
 
+/**
+ * The agent gate of route selection: an all-agents route (`agents` empty) or one attached to
+ * `agent`. A null agent (system or unknown caller) only passes all-agents routes. Mirrors
+ * `eligible` in `services/egress-proxy/src/vm/route_select.rs`; the secret list uses it too.
+ */
+export function routeEligible(agents: readonly string[], agent: string | null): boolean {
+  return agents.length === 0 || (agent !== null && agents.includes(agent));
+}
+
 /** Pick the secret for one request. See `secret-routing.vectors.json` for the rules by example. */
 export function selectRoute(
   routes: readonly RouteCandidate[],
@@ -155,9 +164,7 @@ export function selectRoute(
   agent: string | null,
   path: string,
 ): RouteChoice {
-  const eligible = routes.filter(
-    (r) => r.agents.length === 0 || (agent !== null && r.agents.includes(agent)),
-  );
+  const eligible = routes.filter((r) => routeEligible(r.agents, agent));
   const segments = pathSegments(path, host);
   const byPrefix = segments === null ? null : selectByPrefix(eligible, segments);
   return byPrefix ?? selectDefault(eligible);

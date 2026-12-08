@@ -14,6 +14,10 @@ import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingCells } from './SecretRoutingFields';
+import { WhereCellContent } from './WhereCell';
+import { useSecretWhere, type WhereControl } from './useSecretWhere';
+import { InlineError } from '../states/InlineError';
+import type { SecretWhereMap } from '../secretWhere';
 
 const STATUS_LABELS: Record<SecretStatus, string> = {
   pending: 'Waiting for a value',
@@ -21,15 +25,29 @@ const STATUS_LABELS: Record<SecretStatus, string> = {
   revoked: 'Revoked',
 };
 const COLUMNS = ['Name', 'Host', 'Prefixes', 'Agents', 'Status', 'Requested by', 'Actions'];
+const WHERE_COLUMN = 'Where it works';
+const EMPTY_TEXT =
+  'No secrets yet. An agent asks for one when it needs it, or you can add one below.';
+const WHERE_ERROR = "Couldn't check where your secrets work.";
 const NOT_AN_AGENT = '—';
-/** Runs a write: resolves to null when it worked, else to the fixed text to show. */
-type Run = (call: () => Promise<unknown>, done: string) => Promise<string | null>;
+/**
+ * Runs a write: resolves to null when it worked, else to the fixed text to show. `note` turns the
+ * state read after the write into one more sentence for the status line.
+ */
+type Run = (
+  call: () => Promise<unknown>,
+  done: string,
+  note?: (where: SecretWhereMap | null) => string,
+) => Promise<string | null>;
 
 interface Control {
   rows: SecretSummary[] | null;
   loadFailed: boolean;
   status: string;
   agents: Agent[];
+  where: WhereControl;
+  /** Opens an agent's Computer tab; absent when the app cannot. */
+  onGiveOwn?: (agentId: string) => void;
   reload: () => void;
   run: Run;
   onUnauthorized: () => void;
@@ -71,16 +89,22 @@ function useSecretRows(secrets: SecretsApi, onUnauthorized: () => void) {
   return { rows, loadFailed, reload };
 }
 
-function useControl(api: Api, secrets: SecretsApi, onUnauthorized: () => void): Control {
-  const loaded = useSecretRows(secrets, onUnauthorized);
-  const agents = useAgents(api);
+/** The write runner: status line, reloads after a write, and the one sentence the new state adds. */
+function useRunner(
+  loaded: { reload: () => void },
+  where: WhereControl,
+  onUnauthorized: () => void,
+) {
   const [status, setStatus] = useState('');
-  const run: Run = async (call, done) => {
+  const run: Run = async (call, done, note) => {
     setStatus('');
     try {
       await call();
       setStatus(done);
       loaded.reload();
+      // The state is read again after any write, and the status says once what it now means.
+      const extra = note?.(await where.reload()) ?? '';
+      if (extra !== '') setStatus([done, extra].join(' '));
       return null;
     } catch (error) {
       if (!isSecretAuthError(error)) return secretErrorText(error);
@@ -88,7 +112,20 @@ function useControl(api: Api, secrets: SecretsApi, onUnauthorized: () => void): 
       return '';
     }
   };
-  return { ...loaded, agents, status, run, onUnauthorized };
+  return { status, run };
+}
+
+function useControl(
+  api: Api,
+  secrets: SecretsApi,
+  onUnauthorized: () => void,
+  onGiveOwn?: (agentId: string) => void,
+): Control {
+  const loaded = useSecretRows(secrets, onUnauthorized);
+  const where = useSecretWhere(secrets, onUnauthorized);
+  const agents = useAgents(api);
+  const runner = useRunner(loaded, where, onUnauthorized);
+  return { ...loaded, ...runner, where, onGiveOwn, agents, onUnauthorized };
 }
 
 export interface RowProps {
@@ -169,6 +206,21 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
+/** The "Where it works" cell; none while the server does not report it. */
+function WhereCell({ row, control }: RowProps) {
+  const { where, agents, onGiveOwn } = control;
+  if (where.phase === 'absent') return null;
+  return (
+    <td>
+      <WhereCellContent
+        {...{ row, agents, onGiveOwn }}
+        phase={where.phase}
+        where={where.map[row.id]}
+      />
+    </td>
+  );
+}
+
 function SecretRow(props: RowProps) {
   const { row, control } = props;
   return (
@@ -179,6 +231,7 @@ function SecretRow(props: RowProps) {
       </td>
       <td>{row.host}</td>
       <RoutingCells row={row} agents={control.agents} />
+      <WhereCell {...props} />
       <td>{STATUS_LABELS[row.status]}</td>
       <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
       <td>
@@ -188,10 +241,14 @@ function SecretRow(props: RowProps) {
   );
 }
 
-function ColumnHeads() {
+function ColumnHeads({ withWhere }: { withWhere: boolean }) {
+  const agentsAt = COLUMNS.indexOf('Agents') + 1;
+  const titles = withWhere
+    ? [...COLUMNS.slice(0, agentsAt), WHERE_COLUMN, ...COLUMNS.slice(agentsAt)]
+    : COLUMNS;
   return (
     <tr>
-      {COLUMNS.map((title) => (
+      {titles.map((title) => (
         <th key={title} scope="col">
           {title}
         </th>
@@ -205,13 +262,13 @@ function SecretTable({
   secrets,
   control,
 }: Omit<RowProps, 'row'> & { rows: SecretSummary[] }) {
-  if (rows.length === 0) return <p className="settings-empty">No secrets yet</p>;
+  if (rows.length === 0) return <p className="settings-empty">{EMPTY_TEXT}</p>;
   return (
     <div className="settings-table-scroll">
       <table className="settings-table">
         <caption className="visually-hidden">Secrets</caption>
         <thead>
-          <ColumnHeads />
+          <ColumnHeads withWhere={control.where.phase !== 'absent'} />
         </thead>
         <tbody>
           {rows.map((row) => (
@@ -236,18 +293,31 @@ function LoadError({ retry }: { retry: () => void }) {
   );
 }
 
+function WhereError({ where }: { where: Control['where'] }) {
+  if (where.phase !== 'failed') return null;
+  return (
+    <InlineError
+      message={WHERE_ERROR}
+      onRetry={() => void where.reload()}
+      retrying={where.retrying}
+    />
+  );
+}
+
 function SecretsBody({
   secrets,
   api,
   onUnauthorized,
+  onOpenAgentComputer,
 }: SecretsSectionProps & { secrets: SecretsApi }) {
-  const control = useControl(api, secrets, onUnauthorized);
+  const control = useControl(api, secrets, onUnauthorized, onOpenAgentComputer);
   const { rows, loadFailed, status } = control;
   return (
     <section id="secrets" className="settings-section" aria-labelledby="secrets-heading">
       <h3 id="secrets-heading">Secrets</h3>
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
+      {rows !== null && <WhereError where={control.where} />}
       {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
       <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">
@@ -261,6 +331,8 @@ function SecretsBody({
 export interface SecretsSectionProps {
   api: Api;
   onUnauthorized: () => void;
+  /** Opens an agent's Computer tab, leaving Settings. Without it the page offers no such button. */
+  onOpenAgentComputer?: (agentId: string) => void;
 }
 
 /**

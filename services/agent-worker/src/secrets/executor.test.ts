@@ -213,19 +213,22 @@ describe('executeSecrets', () => {
   });
 
   it('lists metadata, prefixes and whether the caller can use each, never a value', async () => {
-    const mine = row({ path_prefixes: ['/repos/o/r'], agent_ids: ['a1'] });
-    const theirs = row({ name: 'theirs', agent_ids: ['a2'] });
-    const multi = row({ name: 'multi', scheme: 'headers', injections: STORED_PAIR });
-    mocks.list.mockResolvedValue([mine, row({ name: 'all' }), theirs, multi]);
+    const mine = row({ path_prefixes: ['/repos/o/r'], agent_ids: ['a1'], status: 'set' });
+    const theirs = row({ name: 'theirs', agent_ids: ['a2'], status: 'set' });
+    const multi = row({ name: 'multi', scheme: 'headers', injections: STORED_PAIR, status: 'set' });
+    mocks.list.mockResolvedValue([mine, row({ name: 'all', status: 'set' }), theirs, multi]);
     const out = await executeSecrets(call('list'));
-    const base = { host: 'api.github.com', scheme: 'bearer', status: 'pending' };
+    const base = { host: 'api.github.com', scheme: 'bearer', status: 'set' };
     expect(out).toEqual({
       ok: true,
       result: {
         secrets: [
           { ...base, name: 'github', path_prefixes: ['/repos/o/r'], usable_by_you: true },
           { ...base, name: 'all', path_prefixes: [], usable_by_you: true },
-          { ...base, name: 'theirs', path_prefixes: [], usable_by_you: false },
+          {
+            ...{ ...base, name: 'theirs', path_prefixes: [], usable_by_you: false },
+            reason: 'not_attached_to_you',
+          },
           {
             ...{ ...base, name: 'multi', scheme: 'headers', injections: PAIR },
             ...{ path_prefixes: [], usable_by_you: true },
@@ -234,6 +237,51 @@ describe('executeSecrets', () => {
       },
     });
     expect(JSON.stringify(out)).not.toContain('secret-reason');
+  });
+
+  describe('list reason codes', () => {
+    const listed = async (over: Record<string, unknown>) => {
+      mocks.list.mockResolvedValue([row(over)]);
+      const out = await executeSecrets(call('list'));
+      return (out as { result: { secrets: Record<string, unknown>[] } }).result.secrets[0];
+    };
+
+    it.each([
+      ['an all-agents secret', { status: 'set', agent_ids: [] }],
+      ['a secret attached to the caller', { status: 'set', agent_ids: ['a1'] }],
+      ['a secret attached to the caller and others', { status: 'set', agent_ids: ['a2', 'a1'] }],
+    ])('is usable with no reason for %s', async (_label, over) => {
+      const got = await listed(over);
+      expect(got).toMatchObject({ usable_by_you: true });
+      expect(got).not.toHaveProperty('reason');
+    });
+
+    it.each([
+      ['not_attached_to_you', { status: 'set', agent_ids: ['a2'] }],
+      ['not_attached_to_you', { status: 'set', agent_ids: ['a2', 'a3'] }],
+      ['secret_not_set', { status: 'pending', agent_ids: [] }],
+      ['secret_not_set', { status: 'pending', agent_ids: ['a1'] }],
+      ['secret_revoked', { status: 'revoked', agent_ids: [] }],
+      ['secret_revoked', { status: 'revoked', agent_ids: ['a2'] }],
+    ])('is unusable with reason %s for %j', async (reason, over) => {
+      expect(await listed(over)).toMatchObject({ usable_by_you: false, reason });
+    });
+
+    it('never emits the reserved placement reasons from the secret rows alone', async () => {
+      const reasons = [];
+      for (const agent_ids of [[], ['a1'], ['a2']]) {
+        for (const status of ['pending', 'set', 'revoked']) {
+          reasons.push((await listed({ agent_ids, status }))['reason']);
+        }
+      }
+      for (const reserved of ['needs_window', 'root_tainted', 'no_agents_ticked']) {
+        expect(reasons).not.toContain(reserved);
+      }
+    });
+
+    it('keeps an empty agent list meaning all agents (unchanged until P10)', async () => {
+      expect(await listed({ status: 'set', agent_ids: [] })).toMatchObject({ usable_by_you: true });
+    });
   });
 
   it('rejects an unknown action', async () => {
@@ -284,7 +332,7 @@ describe('runSecretsCall', () => {
     const { result } = await runSecretsCall(step, { toolUseId: 'tu1', input: {}, action: 'list' });
     expect(result).toMatchObject({ type: 'tool_result', toolUseId: 'tu1', isError: false });
     expect(JSON.parse(result.content as string)).toEqual({
-      secrets: [expect.objectContaining({ name: 'github', usable_by_you: true })],
+      secrets: [expect.objectContaining({ name: 'github', usable_by_you: false })],
     });
   });
 

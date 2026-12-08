@@ -46,7 +46,11 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
       executeSecrets({ pool: worker, userId, agentId, taskId: 'task-1', action, input });
     const stored = () =>
       withUserContext(admin, userId, async (c) => (await c.query(STORED_SQL, [userId])).rows);
-    return { userId, agentId, run, stored };
+    const markSet = () =>
+      withUserContext(admin, userId, (c) =>
+        c.query("UPDATE runtime.user_secret SET status = 'set' WHERE user_id = $1", [userId]),
+      );
+    return { userId, agentId, run, stored, markSet };
   }
 
   it('stores a pending request with the agent and task ids, and a repeat adds no row', async () => {
@@ -106,13 +110,16 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
   it('stores only_this_agent as the caller, and lists usable_by_you', async () => {
     const s = await seed();
     await s.run('request', { ...REQUEST, only_this_agent: true });
+    await s.markSet();
     const mine = await s.run('list');
     expect(mine).toMatchObject({ result: { secrets: [{ usable_by_you: true }] } });
     const other = await executeSecrets({
       ...{ pool: worker, userId: s.userId, agentId: ulid(), taskId: 'task-1', action: 'list' },
       input: {},
     });
-    expect(other).toMatchObject({ result: { secrets: [{ usable_by_you: false }] } });
+    expect(other).toMatchObject({
+      result: { secrets: [{ usable_by_you: false, reason: 'not_attached_to_you' }] },
+    });
   });
 
   it('maps the trigger conflict of a lost race to the named text', async () => {
@@ -140,7 +147,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
       result: {
         secrets: [
           ...[{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' }],
-        ].map((v) => ({ ...v, path_prefixes: [], usable_by_you: true })),
+        ].map((v) => ({ ...v, path_prefixes: [], usable_by_you: false, reason: 'secret_not_set' })),
       },
     });
   });

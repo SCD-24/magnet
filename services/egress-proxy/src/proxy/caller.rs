@@ -9,7 +9,7 @@ use hyper::body::Incoming;
 use super::vm_registry::handle_registry;
 use super::vm_serve::handle_vm;
 use super::{handle, ProxyState};
-use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict};
+use crate::decision::{self, CallerKind, Decision, ReasonCode, SecretWithheld, Verdict};
 use crate::forward::ProxyBody;
 use crate::vm::gate::Who;
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
@@ -107,7 +107,8 @@ pub(super) async fn logged(
     };
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let verdict = reason.map_or(Verdict::Allow, |_| Verdict::Refuse);
-    decision::emit_attributed(
+    let withheld = resp.extensions().get::<SecretWithheld>().copied();
+    decision::emit_connect(
         &Decision {
             decision: verdict,
             reason: reason.map_or("ok", |r| r.0),
@@ -121,6 +122,7 @@ pub(super) async fn logged(
         },
         agent.0.as_deref(),
         agent.1,
+        withheld,
     );
     resp
 }

@@ -493,3 +493,106 @@
   top: 0;
   background: var(--color-surface);
 }
+
+/* "Where it works" column of the secrets table (#45 P3). */
+.where-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 300px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.where-line,
+.where-give {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.where-title {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+}
+
+.where-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--badge-height);
+  padding: 0 var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+
+.where-chip-text {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.where-tone-positive {
+  color: var(--color-positive);
+}
+
+.where-tone-warning {
+  color: var(--color-warning);
+}
+
+.where-tone-accent {
+  color: var(--color-accent);
+}
+
+.where-tone-muted {
+  color: var(--color-text-2);
+}
+
+.where-icon {
+  flex: none;
+}
+
+.where-short,
+.where-details,
+.where-agents,
+.where-note {
+  margin: 0;
+}
+
+.where-warning {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.where-toggle,
+.where-link {
+  min-height: 24px;
+}
+
+.where-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.where-skeleton .skeleton-row {
+  height: 20px;
+  min-width: 200px;
+}
+
+.where-lines[hidden] {
+  display: none;
+}

@@ -16,6 +16,7 @@ import { CreateSecretRequest, SECRET_MIN_SECRET_VALUE_LENGTH } from '@magnet/api
 import type { SecretInjection } from '@magnet/api-contract/secrets';
 import {
   normalizePrefix,
+  routeEligible,
   routingConflict,
   SECRET_MAX_PATH_PREFIXES,
   SECRETS_SEND_TOOL_REF,
@@ -85,10 +86,41 @@ function view(r: UserSecretRow) {
   return { ...base, injections: r.injections.map(({ name, secret }) => ({ name, secret })) };
 }
 
-/** `view` plus where the secret applies, for `list`; usable_by_you is false for another agent's. */
+/**
+ * Why `list` says `usable_by_you: false`. Only reasons the worker can know from the user's secret
+ * rows are returned today:
+ * - `secret_revoked`: the secret is revoked; the proxy never injects it.
+ * - `secret_not_set`: the user has not entered the value yet.
+ * - `not_attached_to_you`: the secret is attached to other agents and this agent is not ticked.
+ *
+ * TODO(#45 P8/P10, reserved, NOT emitted yet): `needs_window` and `root_tainted` (ticked, but the
+ * agent's computer is shared, so the Guard's `attached_secrets` is false), and `no_agents_ticked`
+ * (needs the P10 explicit "no agents" encoding). They need the placement facts of
+ * `services/policy-guard/src/store/placement.rs` (`computer.vm`, `computer.agent_settings`), which
+ * the `agent_worker_secrets` role cannot SELECT (it only reads `runtime.user_secret`). Until a
+ * grant or a Guard call provides them, a ticked or all-agents secret on a shared computer is still
+ * listed as usable; do not guess it here.
+ */
+export type SecretUnusableReason = 'secret_revoked' | 'secret_not_set' | 'not_attached_to_you';
+
+/** The reason `r` is not usable by `agentId`, or undefined when the worker knows of none. */
+function unusableReason(r: UserSecretRow, agentId: string): SecretUnusableReason | undefined {
+  if (r.status === 'revoked') return 'secret_revoked';
+  if (r.status !== 'set') return 'secret_not_set';
+  // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
+  return routeEligible(r.agent_ids, agentId) ? undefined : 'not_attached_to_you';
+}
+
+/**
+ * `view` plus where the secret applies, for `list`. `usable_by_you` is true only when the secret
+ * is set and the agent passes the route gate; otherwise `reason` says why.
+ */
 function listView(r: UserSecretRow, agentId: string) {
-  const usable = r.agent_ids.length === 0 || r.agent_ids.includes(agentId);
-  return { ...view(r), path_prefixes: r.path_prefixes, usable_by_you: usable };
+  const reason = unusableReason(r, agentId);
+  const base = { ...view(r), path_prefixes: r.path_prefixes };
+  return reason === undefined
+    ? { ...base, usable_by_you: true }
+    : { ...base, usable_by_you: false, reason };
 }
 
 /** Tool error for a request whose route overlaps secret `name`; `what` says where. Never a value. */
