@@ -47,7 +47,7 @@ export { FILES_DESTINATION } from './first-party-files.js';
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
 export { SKILLS_DESTINATION } from './first-party-tools-skills.js';
-export { SECRETS_DESTINATION } from './first-party-tools-secrets.js';
+export { SECRETS_DESTINATION, SECRETS_SEND_TOOL_REF } from './first-party-tools-secrets.js';
 export {
   ROOMS_DESTINATION,
   ROOMS_POST_MAX_CHARS,

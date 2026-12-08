@@ -71,6 +71,7 @@ export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
   secrets: {
     request: 'write-reversible',
     list: 'read',
+    send: 'write-irreversible',
   },
   rooms: {
     list: 'read',

@@ -56,6 +56,12 @@ describe('SECRET_RULES path prefix guidance', () => {
     expect(SECRET_RULES).toContain('Never ask for or print a value.');
   });
 
+  it('says that secrets__send makes a request from outside the computer', () => {
+    expect(SECRET_RULES).toContain(
+      'secrets__send makes one request with a secret from outside your computer',
+    );
+  });
+
   it('says how to request several headers without values', () => {
     expect(SECRET_RULES).toContain('headers sends 2 to 4 headers together');
   });

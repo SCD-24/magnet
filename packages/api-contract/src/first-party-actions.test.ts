@@ -8,6 +8,8 @@ import {
 /** Seeded actions that the default allowlist leaves out on purpose (setup-only), by tool id. */
 const NOT_IN_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   computer: ['run_job'],
+  // Sends a request with a secret attached (#45): an agent gets it only when the user lists it.
+  secrets: ['send'],
 };
 /** First-party tools that no default agent holds (setup-only or opt-in). */
 const SETUP_ONLY = ['plan', 'ask_user'];

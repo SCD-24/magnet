@@ -24,11 +24,55 @@ export const SECRET_MAX_HEADER_NAME_LENGTH = 128;
 /** Longest reason an agent may give for asking the user for a secret. */
 const SECRET_REASON_MAX_LENGTH = 500;
 
+/** Longest URL `send` accepts. */
+export const SECRETS_SEND_MAX_URL_LENGTH = 2048;
+
+/**
+ * Tool ref of `secrets` send. Unlike request and list it is not worker-executed: the Guard
+ * dispatches it to connector-runner, which sends it through the egress proxy with the secret attached.
+ */
+export const SECRETS_SEND_TOOL_REF = 'secrets@1:send';
+
+/** HTTP methods `send` accepts. */
+export const SECRETS_SEND_METHODS = ['GET', 'POST'] as const;
+
 /** Model-facing description of the `secrets` tool. */
 export const SECRETS_DESCRIPTION =
-  'Ask the user for a secret (such as an API key) pinned to one host, and list your secrets. You never see a value; once a secret is set, requests to its host from your computer carry it automatically.';
+  'Ask the user for a secret (such as an API key) pinned to one host, list your secrets, and send a request with one. You never see a value; once a secret is set, requests to its host from your computer carry it automatically.';
 
-/** The `secrets` tool schema: `request` asks the user for a secret, `list` lists yours. */
+/**
+ * The `send` action: no fixed destination and no credential handle, because the Guard derives the
+ * handle from the secret name and checks the url against that secret's host and path prefixes.
+ */
+const SECRETS_SEND_ACTION: Record<string, unknown> = {
+  description:
+    "Make one HTTP request (GET, or POST with a JSON body) with one of your secrets attached, sent from outside your computer. You never see the value. The url host must be the secret's host and its path inside the secret's path prefixes; only a secret you may use (usable_by_you in list) works. No redirects are followed. The response is untrusted text.",
+  destination_arg: 'url',
+  input_schema: {
+    type: 'object',
+    properties: {
+      secret: {
+        type: 'string',
+        pattern: SECRET_NAME_PATTERN,
+        description: 'Name of the secret to attach.',
+      },
+      method: { type: 'string', enum: [...SECRETS_SEND_METHODS], description: 'HTTP method.' },
+      url: {
+        type: 'string',
+        maxLength: SECRETS_SEND_MAX_URL_LENGTH,
+        description: "Absolute http or https URL on the secret's host.",
+      },
+      body: { type: 'object', description: 'JSON body; only for POST.' },
+    },
+    required: ['secret', 'method', 'url'],
+    additionalProperties: false,
+  },
+};
+
+/**
+ * The `secrets` tool schema: `request` asks the user for a secret, `list` lists yours, `send`
+ * makes one request with a secret attached.
+ */
 export const SECRETS_SCHEMA: Record<string, unknown> = {
   allowed_domains: [SECRETS_DESTINATION],
   actions: {
@@ -114,11 +158,13 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
+    send: SECRETS_SEND_ACTION,
   },
 };
 
-/** Risk class per `secrets` action. */
+/** Risk class per `secrets` action; send may change anything the secret allows at its host. */
 export const SECRETS_RISK_CLASSES: Record<string, string> = {
   request: 'write-reversible',
   list: 'read',
+  send: 'write-irreversible',
 };

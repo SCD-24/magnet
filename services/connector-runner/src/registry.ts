@@ -6,6 +6,7 @@ import { createHttpConnector } from './connectors/http.js';
 import { createLinkedinJobsConnector } from './connectors/linkedin-jobs.js';
 import { createMcpConnector } from './connectors/mcp.js';
 import { createResolveLinkConnector } from './connectors/resolve-link.js';
+import { createSecretsSendConnector } from './connectors/secrets-send.js';
 import { createWebFetchConnector } from './connectors/web-fetch.js';
 import { createWebSearchConnector } from './connectors/web-search.js';
 import { createBraveProvider } from './connectors/search/brave.js';
@@ -18,11 +19,14 @@ export const WEB_SEARCH_TOOL_ID = 'web_search';
 export const RESOLVE_LINK_TOOL_ID = 'resolve_link';
 /** Tool id served by the linkedin_jobs connector. */
 export const LINKEDIN_JOBS_TOOL_ID = 'linkedin_jobs';
+/** Tool id served by the secrets send connector (only its `send` action is dispatched here). */
+export const SECRETS_TOOL_ID = 'secrets';
 
 /**
  * Build the connector registry keyed by tool id: the HTTP connector for each HTTP_TOOL_IDS entry,
- * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), the MCP connector
- * always under MCP_CONNECTOR_ID, and `web_search` only when WEB_SEARCH_PROVIDER is set.
+ * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), `secrets` (send)
+ * always, the MCP connector always under MCP_CONNECTOR_ID, and `web_search` only when
+ * WEB_SEARCH_PROVIDER is set.
  * @param config - parsed service configuration.
  * @returns the registry.
  */
@@ -44,6 +48,7 @@ export function defaultRegistry(
     LINKEDIN_JOBS_TOOL_ID,
     createLinkedinJobsConnector(proxyTimeoutMs === undefined ? {} : { proxyTimeoutMs }),
   );
+  registry.set(SECRETS_TOOL_ID, createSecretsSendConnector());
   registry.set(MCP_CONNECTOR_ID, createMcpConnector());
   if (config.WEB_SEARCH_PROVIDER === 'brave') {
     registry.set(WEB_SEARCH_TOOL_ID, createWebSearchConnector(createBraveProvider()));

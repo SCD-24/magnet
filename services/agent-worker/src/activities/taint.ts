@@ -1,3 +1,4 @@
+import { SECRETS_SEND_TOOL_REF } from '@magnet/api-contract';
 import { mergeOrigins, originField } from '@magnet/runtime-contracts';
 import type {
   AgentTool,
@@ -186,9 +187,10 @@ function originOf(tool: AgentTool, input: unknown): OriginEntry[] {
 }
 
 /**
- * Mark the settled result of a connector call. A web tool, a read or an MCP tool gets its origin in
- * every mode; a read also gets the `web` taint, when the Guard's gate is in enforce only, and an MCP
- * tool gets it in every mode, whatever its risk class. An error result is marked the same way: its
+ * Mark the settled result of a connector call. A web tool, a read, an MCP tool or `secrets` send
+ * gets its origin in every mode; a read also gets the `web` taint, when the Guard's gate is in
+ * enforce only, and an MCP tool or `secrets` send (a remote host's reply, though its risk class is a
+ * write) gets it in every mode, whatever its risk class. An error result is marked the same way: its
  * text can come from the remote party. Everything else is returned as is.
  * @param gate - the gate mode.
  * @param tool - the tool that ran.
@@ -201,9 +203,9 @@ export async function markConnectorResult<
 >(gate: GateScope, tool: AgentTool, input: unknown, settled: S): Promise<S> {
   if (!('result' in settled)) return settled;
   const read = tool.risk === READ_RISK;
-  const mcp = tool.toolId.startsWith(MCP_TOOL_PREFIX);
-  if (!read && !mcp && !WEB_TOOL_IDS.has(tool.toolId)) return settled;
-  const tainted = mcp || (read && (await gate.gateEnforced()));
+  const remote = tool.toolId.startsWith(MCP_TOOL_PREFIX) || tool.toolRef === SECRETS_SEND_TOOL_REF;
+  if (!read && !remote && !WEB_TOOL_IDS.has(tool.toolId)) return settled;
+  const tainted = remote || (read && (await gate.gateEnforced()));
   const taint = tainted ? { taint: [VM_OUTPUT_TAINT] } : {};
   const result = { ...settled.result, ...originField(originOf(tool, input)), ...taint };
   return { ...settled, result };
