@@ -42,6 +42,7 @@ pub mod report_gate_mode;
 mod resignal;
 mod resume;
 mod route;
+mod secret_send;
 mod routine_grant_gate;
 mod set_switches;
 mod spawn_facts;

@@ -125,12 +125,12 @@ pub(super) struct Prefetched {
     pub account_status: Result<String, ClientError>,
 }
 
-struct Facts {
-    risk: RiskClass,
+pub(super) struct Facts {
+    pub(super) risk: RiskClass,
     domains: Vec<String>,
     destination_arg: String,
     max_redirects: u32,
-    grant: Option<Grant>,
+    pub(super) grant: Option<Grant>,
     mcp_tool: Option<String>,
     dev: Option<DevInfo>,
 }
@@ -215,6 +215,16 @@ impl Call<'_> {
         match self.facts().await {
             Ok(facts) => {
                 if let Some(decision) = self.sub_agent_gate(&facts).await? {
+                    return Ok(Evaluated {
+                        decision,
+                        risk: Some(facts.risk),
+                        redirects: None,
+                        mcp_tool: None,
+                        pr: None,
+                        judge_reason: None,
+                    });
+                }
+                if let Some(decision) = self.secrets_send_gate(&facts).await? {
                     return Ok(Evaluated {
                         decision,
                         risk: Some(facts.risk),

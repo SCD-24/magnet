@@ -191,7 +191,7 @@ impl Call<'_> {
             ah: hex::encode(self.hash),
             bh,
             dst,
-            cred: self.req.credential_handle.clone(),
+            cred: self.credential(),
             iat: now,
             exp: now + MAX_TOKEN_TTL_SECS,
             n: 1,
@@ -269,6 +269,12 @@ impl Call<'_> {
             let mut args = self.args.clone();
             let sent = pin.and_then(|pin| insert_head(&mut args, pin));
             return ("POST", Some(mcp_envelope(did, tool, &args)), sent);
+        }
+        if let Some(send) = self.send_args() {
+            // A `secrets@1:send` names its own method, and POSTs only its `body` argument, which
+            // the token's body hash covers; the registry's risk class never picks either.
+            let body = (send.method == "POST").then(|| send.body_bytes());
+            return (send.method, body, None);
         }
         let method = if ev.risk == Some(RiskClass::Read) {
             "GET"
@@ -359,13 +365,14 @@ impl Call<'_> {
         self.persist_decision(tx, did, &ev.decision, None).await?;
         self.write_taint(tx, &self.taint_labels(ev)).await?;
         let exp = i64::try_from(now + MAX_TOKEN_TTL_SECS).unwrap_or(i64::MAX);
+        let credential = self.credential();
         let row = NewToken {
             jti,
             user_id: &self.tp.user_id,
             agent_id: &self.req.agent_id,
             action_hash: &self.hash,
             destination: &self.req.destination,
-            credential_handle: &self.req.credential_handle,
+            credential_handle: &credential,
             exp,
             kid,
         };
@@ -496,7 +503,7 @@ impl Call<'_> {
             tool_ref: self.req.tool_ref.clone(),
             arguments: self.req.arguments.clone(),
             destination: self.req.destination.clone(),
-            credential_handle: self.req.credential_handle.clone(),
+            credential_handle: self.credential(),
             execution_token: minted.token.clone(),
             method: method.to_string(),
             request_body: body.map_or_default(<[u8]>::to_vec),

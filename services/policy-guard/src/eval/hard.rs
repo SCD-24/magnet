@@ -307,6 +307,10 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
         Some(_) if !destination_bound(ctx) => {
             return Some(Decision::block(STAGE_HARD, "destination_mismatch"));
         }
+        // `secrets@1:send` names the user's own secret, whose host and path prefixes the Guard
+        // compared with the URL before it built this context (`secrets_send::check_secret`); the
+        // tool's registered domain is only the internal placeholder.
+        Some(_) if super::secrets_send::is_secrets_send(ctx.tool_ref) => {}
         Some(h) if domain_ok(h, ctx.allowed_domains) => {}
         Some(_) => return Some(Decision::block(STAGE_HARD, "domain_not_allowed")),
         None if super::is_internal_runtime(ctx) => {}
