@@ -182,10 +182,24 @@ fn path_under(path: &str, prefixes: &[String], fold: bool) -> bool {
     if path_is_unsafe(path) {
         return false;
     }
-    let case = |s: &str| if fold { s.to_ascii_lowercase() } else { s.to_string() };
-    let segments: Vec<String> = path.split('/').filter(|s| !s.is_empty()).map(case).collect();
+    let case = |s: &str| {
+        if fold {
+            s.to_ascii_lowercase()
+        } else {
+            s.to_string()
+        }
+    };
+    let segments: Vec<String> = path
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(case)
+        .collect();
     prefixes.iter().any(|prefix| {
-        let wanted: Vec<String> = prefix.split('/').filter(|s| !s.is_empty()).map(case).collect();
+        let wanted: Vec<String> = prefix
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(case)
+            .collect();
         wanted.len() <= segments.len() && wanted.iter().zip(&segments).all(|(a, b)| a == b)
     })
 }

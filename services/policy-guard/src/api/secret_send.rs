@@ -58,7 +58,11 @@ impl Call<'_> {
         if args.method == "POST" && facts.risk == RiskClass::Read {
             return Ok(Some(secrets_send::risk_mismatch()));
         }
-        let found = self.d.store.user_secret(&self.tp.user_id, &args.secret).await;
+        let found = self
+            .d
+            .store
+            .user_secret(&self.tp.user_id, &args.secret)
+            .await;
         let secret = found.map_err(|e| store_err(&e))?;
         Ok(secrets_send::check_secret(&call, &args, secret.as_ref()))
     }

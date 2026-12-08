@@ -42,7 +42,12 @@ fn reason(d: Option<Decision>) -> String {
 #[test]
 fn only_the_exact_send_ref_is_a_send_and_it_is_not_worker_executed() {
     assert!(is_secrets_send("secrets@1:send"));
-    for other in ["secrets@1:request", "secrets@1:list", "secrets@2:send", "secrets@1:send "] {
+    for other in [
+        "secrets@1:request",
+        "secrets@1:list",
+        "secrets@2:send",
+        "secrets@1:send ",
+    ] {
         assert!(!is_secrets_send(other), "{other}");
     }
     assert!(!super::super::is_worker_executed("secrets@1:send"));
@@ -89,7 +94,10 @@ fn the_call_must_agree_with_its_own_arguments() {
     assert_eq!(wrong.reason, REASON_CREDENTIAL_MISMATCH);
     let wrong = check_call(&call("https://api.example.com/other", ""), a()).unwrap_err();
     assert_eq!(wrong.reason, REASON_DESTINATION_MISMATCH);
-    assert_eq!(check_call(&call(URL, ""), None).unwrap_err().reason, REASON_INVALID);
+    assert_eq!(
+        check_call(&call(URL, ""), None).unwrap_err().reason,
+        REASON_INVALID
+    );
     let mut sub = call(URL, "");
     sub.is_sub_agent = true;
     assert_eq!(check_call(&sub, a()).unwrap_err().reason, REASON_SUB_AGENT);
@@ -107,14 +115,22 @@ fn only_plain_https_on_the_default_port_is_sent() {
         let got = check_call(&call(url, ""), Some(args(url))).unwrap_err();
         assert_eq!(got.reason, REASON_INVALID, "{url}");
     }
-    assert!(check_call(&call("https://api.example.com:443/v1", ""), Some(args("https://api.example.com:443/v1"))).is_ok());
+    assert!(check_call(
+        &call("https://api.example.com:443/v1", ""),
+        Some(args("https://api.example.com:443/v1"))
+    )
+    .is_ok());
 }
 
 #[test]
 fn a_missing_revoked_or_unset_secret_is_blocked_with_its_own_reason() {
     let (a, c) = (args(URL), call(URL, ""));
     assert_eq!(reason(check_secret(&c, &a, None)), REASON_NOT_FOUND);
-    for (status, want) in [("revoked", REASON_REVOKED), ("pending", REASON_NOT_SET), ("", REASON_NOT_SET)] {
+    for (status, want) in [
+        ("revoked", REASON_REVOKED),
+        ("pending", REASON_NOT_SET),
+        ("", REASON_NOT_SET),
+    ] {
         let mut s = secret("api.example.com", &[], &[]);
         s.status = status.into();
         assert_eq!(reason(check_secret(&c, &a, Some(&s))), want, "{status}");
@@ -125,9 +141,17 @@ fn a_missing_revoked_or_unset_secret_is_blocked_with_its_own_reason() {
 fn only_an_attached_agent_or_all_agents_may_send() {
     let (a, c) = (args(URL), call(URL, ""));
     assert!(check_secret(&c, &a, Some(&secret("api.example.com", &[], &[]))).is_none());
-    assert!(check_secret(&c, &a, Some(&secret("api.example.com", &[], &[OTHER, AGENT]))).is_none());
+    assert!(check_secret(
+        &c,
+        &a,
+        Some(&secret("api.example.com", &[], &[OTHER, AGENT]))
+    )
+    .is_none());
     let others = secret("api.example.com", &[], &[OTHER]);
-    assert_eq!(reason(check_secret(&c, &a, Some(&others))), REASON_NOT_ATTACHED);
+    assert_eq!(
+        reason(check_secret(&c, &a, Some(&others))),
+        REASON_NOT_ATTACHED
+    );
 }
 
 #[test]
@@ -149,7 +173,11 @@ fn the_url_must_be_on_the_secrets_host() {
         "https://example.com/v1",
     ] {
         let (a, c) = (args(url), call(url, ""));
-        assert_eq!(reason(check_secret(&c, &a, Some(&s))), REASON_HOST_MISMATCH, "{url}");
+        assert_eq!(
+            reason(check_secret(&c, &a, Some(&s))),
+            REASON_HOST_MISMATCH,
+            "{url}"
+        );
     }
     // Case and the root dot do not change the host.
     for url in ["https://API.Example.com./v1", "https://api.example.com/v1"] {
@@ -190,14 +218,22 @@ fn the_path_must_sit_under_a_prefix_on_whole_segments() {
     ];
     for url in refused {
         let (a, c) = (args(url), call(url, ""));
-        assert_eq!(reason(check_secret(&c, &a, Some(&s))), REASON_PREFIX_MISMATCH, "{url}");
+        assert_eq!(
+            reason(check_secret(&c, &a, Some(&s))),
+            REASON_PREFIX_MISMATCH,
+            "{url}"
+        );
     }
 }
 
 #[test]
 fn a_secret_without_prefixes_covers_the_whole_host() {
     let s = secret("api.example.com", &[], &[]);
-    for url in ["https://api.example.com", "https://api.example.com/", "https://api.example.com/a/b"] {
+    for url in [
+        "https://api.example.com",
+        "https://api.example.com/",
+        "https://api.example.com/a/b",
+    ] {
         let (a, c) = (args(url), call(url, ""));
         assert!(check_secret(&c, &a, Some(&s)).is_none(), "{url}");
     }
@@ -223,10 +259,22 @@ fn the_send_checks_run_only_for_a_grant_that_covers_the_action() {
         actions: actions.map(|a| a.iter().map(ToString::to_string).collect()),
     };
     let r = SECRETS_SEND_REF;
-    assert!(grant_allows(Some(&grant(GrantMode::Allow, Some(&["send"]))), r));
-    assert!(grant_allows(Some(&grant(GrantMode::Approve, Some(&["send", "list"]))), r));
-    assert!(!grant_allows(Some(&grant(GrantMode::Deny, Some(&["send"]))), r));
-    assert!(!grant_allows(Some(&grant(GrantMode::Allow, Some(&["list"]))), r));
+    assert!(grant_allows(
+        Some(&grant(GrantMode::Allow, Some(&["send"]))),
+        r
+    ));
+    assert!(grant_allows(
+        Some(&grant(GrantMode::Approve, Some(&["send", "list"]))),
+        r
+    ));
+    assert!(!grant_allows(
+        Some(&grant(GrantMode::Deny, Some(&["send"]))),
+        r
+    ));
+    assert!(!grant_allows(
+        Some(&grant(GrantMode::Allow, Some(&["list"]))),
+        r
+    ));
     assert!(!grant_allows(Some(&grant(GrantMode::Allow, None)), r));
     assert!(!grant_allows(None, r));
 }
