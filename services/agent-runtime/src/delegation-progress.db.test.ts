@@ -43,17 +43,26 @@ describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () =>
     await admin.end();
   });
 
-  const outcome = (owner: string, taskId: string, status: string, action = 'write') =>
+  // `id` and `at` default to a fresh ulid and the database clock; a test that must not depend on
+  // either (ulid() order is random within one millisecond) passes both.
+  const outcome = (
+    owner: string,
+    taskId: string,
+    status: string,
+    action = 'write',
+    { id = ulid(), at = null }: { id?: string; at?: string | null } = {},
+  ) =>
     withUserContext(admin, owner, (c) =>
       c.query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-         VALUES ($1, $2, $3, 'tool.outcome', $4, now(), $5, 'agent-worker', 'system')`,
+         VALUES ($1, $2, $3, 'tool.outcome', $4, COALESCE($6::timestamptz, now()), $5, 'agent-worker', 'system')`,
         [
-          ulid(),
+          id,
           workerId,
           taskId,
           JSON.stringify({ toolRef: 'files', action, status, errorClass: 'ok' }),
           owner,
+          at,
         ],
       ),
     );
@@ -75,6 +84,22 @@ describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () =>
       const res = await timedOut(child);
       expect(res.isError).toBe(true);
       expect(res.content).toContain('finished 3 tool calls (2 ok); the last was files edit (ok).');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'names the tool that finished last by time, whatever order the event ids sort in',
+    async () => {
+      const child = ulid();
+      // Ids as ulid() can mint them within one millisecond: the later call has the smaller id.
+      const [high, low] = [ulid(), ulid()].sort().reverse() as [string, string];
+      await outcome(userId, child, 'ok', 'read', { id: high, at: '2026-01-01T00:00:00Z' });
+      await outcome(userId, child, 'error', 'write', { id: low, at: '2026-01-01T00:00:01Z' });
+      const res = await timedOut(child);
+      expect(res.content).toContain(
+        'finished 2 tool calls (1 ok); the last was files write (error).',
+      );
     },
     TIMEOUT_MS,
   );
