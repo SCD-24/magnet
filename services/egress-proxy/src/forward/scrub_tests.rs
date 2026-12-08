@@ -1,11 +1,15 @@
 //! The body scrubber: whole, split and derived secrets, and the stream wrapper.
 
 use std::fmt::Write;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
 
-use super::scrub::{needles, scrub_stream, BodyScrubber, MARKER};
+use super::encoded::{add_encoded, Patterns};
+use super::scrub::{
+    patterns, scrub_stream, BodyScrubber, Matcher, MARKER, MAX_PATTERNS, MAX_PATTERN_BYTES,
+};
 use super::BoxError;
 
 const SECRET: &str = "Bearer fake-secret-value";
@@ -266,16 +270,16 @@ fn the_credential_and_password_of_a_bearer_or_basic_value_are_scrubbed_encoded_t
 }
 
 #[test]
-fn a_plain_letters_and_digits_secret_has_no_extra_needles() {
-    let one = needles(&["abcdef123456"]);
+fn a_plain_letters_and_digits_secret_has_no_extra_patterns() {
+    let one = patterns(&["abcdef123456"]);
     assert_eq!(one, vec![b"abcdef123456".to_vec()]);
 }
 
 #[test]
-fn a_secret_of_many_special_characters_keeps_the_needle_count_bounded() {
+fn a_secret_of_many_special_characters_keeps_the_pattern_count_bounded() {
     let secret = "a+b/c=d!e*f'g(h)i,j;k:l@m&n$o#p?q%r s[t]u{v}w|x";
-    let count = needles(&[secret]).len();
-    assert!(count < 2_000, "{count} needles");
+    let count = patterns(&[secret]).len();
+    assert!(count <= MAX_PATTERNS, "{count} patterns");
     // The spellings that matter still match.
     let all_escaped = secret.chars().fold(String::new(), |mut acc, c| {
         if c.is_ascii_alphanumeric() {
@@ -301,8 +305,120 @@ fn text_that_only_resembles_an_encoded_secret_passes_unchanged() {
 fn an_encoded_value_in_a_response_header_counts_as_a_leak() {
     use super::injection::leaks;
     use http::HeaderValue;
-    let n = needles(&[TRICKY]);
+    let m = Matcher::build(&[TRICKY]).unwrap();
     let leaking = HeaderValue::from_static("https://x/cb?k=abc%2Bdef%2Fghi%3Djkl");
-    assert!(leaks(&leaking, &n));
-    assert!(!leaks(&HeaderValue::from_static("https://x/cb?k=abc"), &n));
+    assert!(leaks(&leaking, &m));
+    assert!(!leaks(&HeaderValue::from_static("https://x/cb?k=abc"), &m));
+}
+
+/// `Basic base64(user:password)` for a `password` of `chars` CJK characters: about 8,174
+/// characters for 2,040, near the 8,192 an API client may store. Every character is escaped in
+/// both encodings, which is the costliest shape of secret.
+fn worst_basic(chars: usize) -> String {
+    let password: String = (0..chars)
+        .map(|i| char::from_u32(0x4e00 + u32::try_from(i).unwrap()).unwrap())
+        .collect();
+    format!("Basic {}", STANDARD.encode(format!("user:{password}")))
+}
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use std::time::{Duration, Instant};
+
+fn total(list: &[Vec<u8>]) -> usize {
+    list.iter().map(Vec::len).sum()
+}
+
+#[test]
+fn a_long_non_ascii_basic_secret_stays_within_the_pattern_budget() {
+    let secret = worst_basic(2_040);
+    assert!(secret.len() <= 8_192, "{} chars", secret.len());
+    let started = Instant::now();
+    let list = patterns(&[&secret]);
+    let built = started.elapsed();
+    assert!(list.len() <= MAX_PATTERNS, "{} patterns", list.len());
+    // The plain forms (value, credential, `user:password`, password) are kept past the budget;
+    // they are as long as the secret, so allow for them on top of it.
+    assert!(
+        total(&list) <= MAX_PATTERN_BYTES + 4 * secret.len(),
+        "{} bytes",
+        total(&list)
+    );
+    assert!(built < Duration::from_secs(2), "built in {built:?}");
+}
+
+#[test]
+fn the_worst_case_secret_is_built_and_scanned_in_bounded_time() {
+    let secret = worst_basic(2_040);
+    let started = Instant::now();
+    let matcher = Arc::new(Matcher::build(&[&secret]).expect("a matcher"));
+    let built = started.elapsed();
+    // 1 MiB that never matches, in 16 KiB chunks: one pass, not one pass per pattern.
+    let chunk = vec![b'a'; 16 * 1024];
+    let mut scrubber = BodyScrubber::with(matcher);
+    let started = Instant::now();
+    let mut out = 0;
+    for _ in 0..64 {
+        out += scrubber.push(&chunk).len();
+    }
+    out += scrubber.finish().len();
+    let scanned = started.elapsed();
+    assert_eq!(out, 64 * chunk.len());
+    assert!(built < Duration::from_secs(2), "built in {built:?}");
+    assert!(scanned < Duration::from_secs(5), "scanned in {scanned:?}");
+}
+
+#[test]
+fn the_raw_and_base64_forms_are_scrubbed_whatever_the_budget() {
+    let secret = worst_basic(2_040);
+    let password: String = (0..2_040)
+        .map(|i| char::from_u32(0x4e00 + i).unwrap())
+        .collect();
+    let credential = secret.strip_prefix("Basic ").unwrap();
+    let body = format!("a {secret} b {credential} c user:{password} d {password} e");
+    let want = format!("a {m} b {m} c {m} d {m} e", m = marker());
+    assert_eq!(run(&[&secret], &[body.as_bytes()]), want);
+    // Even a budget of nothing keeps what is required.
+    let mut tiny = Patterns::new(0, 0);
+    tiny.require(secret.clone().into_bytes());
+    add_encoded(&[secret.clone().into_bytes()], &mut tiny);
+    assert_eq!(tiny.into_vec(), vec![secret.into_bytes()]);
+}
+
+#[test]
+fn the_budget_drops_the_least_likely_spellings_first() {
+    // Room for the plain form and one more: the all-escaped spelling of a few characters
+    // is a uniform one, kept before any combination.
+    let mut tight = Patterns::new(3, 1_000);
+    tight.require(TRICKY.as_bytes().to_vec());
+    add_encoded(&[TRICKY.as_bytes().to_vec()], &mut tight);
+    let list = tight.into_vec();
+    assert_eq!(list.len(), 3);
+    assert!(
+        list.iter().any(|p| p == br"abc\u002bdef\/ghi\u003djkl")
+            || list.iter().any(|p| p == b"abc%2Bdef%2Fghi%3Djkl")
+    );
+}
+
+#[test]
+fn a_set_of_secrets_is_built_once_and_reused() {
+    let secrets = ["cache-test-secret-one", "Bearer cache-test-secret-two"];
+    let first = Matcher::for_secrets(&secrets).expect("a matcher");
+    let again = Matcher::for_secrets(&secrets).expect("a matcher");
+    assert!(Arc::ptr_eq(&first, &again));
+    let other = Matcher::for_secrets(&["cache-test-secret-three"]).expect("a matcher");
+    assert!(!Arc::ptr_eq(&first, &other));
+}
+
+#[test]
+fn a_very_long_body_of_tiny_chunks_is_scrubbed_in_bounded_time() {
+    let secret = "tok+en/with=specials!and*more";
+    let mut body = vec![b'x'; 200_000];
+    body.extend_from_slice(secret.as_bytes());
+    body.extend_from_slice(&vec![b'y'; 1_000]);
+    let chunks: Vec<&[u8]> = body.chunks(7).collect();
+    let started = Instant::now();
+    let out = run(&[secret], &chunks);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(out.len(), 200_000 + marker().len() + 1_000);
 }

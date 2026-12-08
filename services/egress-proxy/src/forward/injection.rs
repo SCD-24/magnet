@@ -3,6 +3,7 @@
 
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 
+use super::scrub::Matcher;
 use crate::credentials::{Credential, CredentialRecord};
 
 /// Every header of `record` with whether its value is a secret: the
@@ -33,10 +34,7 @@ pub(crate) fn inject_record(headers: &mut HeaderMap, record: &CredentialRecord) 
     record_headers(record).try_for_each(|(cred, _)| inject(headers, cred))
 }
 
-/// True if `value` contains any of `needles` (see [`super::scrub::needles`]).
-pub(super) fn leaks(value: &HeaderValue, needles: &[Vec<u8>]) -> bool {
-    let bytes = value.as_bytes();
-    needles
-        .iter()
-        .any(|n| !n.is_empty() && bytes.windows(n.len()).any(|w| w == n.as_slice()))
+/// True if `value` contains any pattern of `matcher` (see [`super::scrub::Matcher`]).
+pub(super) fn leaks(value: &HeaderValue, matcher: &Matcher) -> bool {
+    matcher.is_match(value.as_bytes())
 }
