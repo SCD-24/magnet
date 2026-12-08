@@ -220,8 +220,7 @@ describe('Temporal client mTLS values (#906)', () => {
       expect(secrets).toContain('magnet-temporal-frontend-tls');
       expect(secrets).toContain('magnet-temporal-internode-tls');
       const env = envs(docs);
-      // agent-worker stays health-only in kind (no model gateway); these two connect for real.
-      for (const svc of ['task-scheduler', 'agent-runtime']) {
+      for (const svc of ['task-scheduler', 'agent-runtime', 'agent-worker']) {
         const e = env[`magnet-${svc}`] ?? env[svc];
         expect(e?.['TEMPORAL_ADDRESS'], svc).toBe('temporal-frontend:7233');
         for (const key of TLS_KEYS) expect(e?.[key], `${svc} ${key}`).toBeTruthy();
@@ -254,6 +253,27 @@ describe('Temporal client mTLS values (#906)', () => {
         expect(body).toContain(`put "$path" ${key} `);
       }
       expect(body).toContain('mask "$(cat "$work/$svc.key")"');
+    });
+
+    it('check-temporal-tls.sh drops the client certificate the admin-tools pod presets from its refusal checks', () => {
+      // The admin-tools env carries the internode client certificate (same CA as the frontend trusts):
+      // a "no certificate" call that inherits it would present it and the frontend would rightly answer.
+      const preset = Object.keys(envs(render(...KIND))['temporal-admintools'] ?? {}).filter((k) =>
+        k.startsWith('TEMPORAL_TLS_CLIENT_'),
+      );
+      expect(preset).toEqual(
+        expect.arrayContaining(['TEMPORAL_TLS_CLIENT_CERT_PATH', 'TEMPORAL_TLS_CLIENT_KEY_PATH']),
+      );
+      const script = read('deploy/ci/check-temporal-tls.sh');
+      const refusals = [
+        ...script.matchAll(
+          /if out=\$\(([\s\S]*?)\); then\n\s*echo "::error::the Temporal frontend answered/g,
+        ),
+      ].map((m) => m[1] ?? '');
+      expect(refusals).toHaveLength(2); // without a certificate, plaintext
+      for (const cmd of refusals) {
+        for (const key of preset) expect(cmd, key).toContain(`-u ${key} `);
+      }
     });
 
     describe('production without TLS fails the render (chart test: TLS required in production)', () => {

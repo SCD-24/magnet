@@ -239,7 +239,7 @@ describe('magnet umbrella chart (static checks)', () => {
         expect(values.services?.[name]?.env?.NODE_ENV, `${rel} ${name}`).toBe('production');
       }
     }
-    // kind runs health-only (TEMPORAL_ADDRESS / MODEL_GATEWAY_URL blanked), which production refuses.
+    // Neither the base values nor the kind overlay is a production install.
     for (const rel of ['values.yaml', 'ci/kind-values.yaml']) {
       const values = parse(read(rel)) as HelmValues;
       for (const [name, svc] of Object.entries(values.services ?? {})) {
@@ -283,12 +283,13 @@ describe('magnet umbrella chart (static checks)', () => {
     return Object.fromEntries(Object.entries(env).filter(([, v]) => String(v) !== ''));
   };
 
-  it('never leaves agent-worker MODEL_GATEWAY_TLS_* without an https MODEL_GATEWAY_URL in kind', () => {
-    // agent-worker config.ts refuses MODEL_GATEWAY_TLS_* unless MODEL_GATEWAY_URL is https://.
+  it('points agent-worker at the in-cluster https model-gateway in kind, with its TLS files', () => {
+    // Without MODEL_GATEWAY_URL /healthz answers 503 (#258); config.ts refuses MODEL_GATEWAY_TLS_*
+    // unless MODEL_GATEWAY_URL is https://.
     const env = renderedEnv('ci/kind-values.yaml', 'agent-worker');
-    expect(env).not.toHaveProperty('MODEL_GATEWAY_URL');
+    expect(env['MODEL_GATEWAY_URL']).toBe('https://model-gateway:4102');
     for (const key of ['MODEL_GATEWAY_TLS_CERT', 'MODEL_GATEWAY_TLS_KEY', 'MODEL_GATEWAY_TLS_CA']) {
-      expect(env, key).not.toHaveProperty(key);
+      expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
     }
   });
 
