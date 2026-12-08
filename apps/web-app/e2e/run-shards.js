@@ -4,6 +4,8 @@
 //
 //   pnpm --filter @magnet/web-app test:e2e:shards [playwright args / spec files]
 //
+// E2E_VISUAL picks what one invocation runs: unset/'all' (default) shards then visual; 'skip' only
+// the shards; 'only' only the visual run (CI runs the two as parallel jobs). Anything else is rejected.
 // E2E_SHARDS sets the shard count (default 2, a positive integer). E2E_PORT_BASE (default 4800)
 // is the first port of a block: run i (shards 0..N-1, then visual as run N) uses mock port
 // base+2i and web port base+2i+1; the default block (2 shards + visual) is 4800-4805. Use one
@@ -18,6 +20,9 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { parseListTotal, prepareMergeOutput, summarise } from './run-shards-report.js';
+
+export { parseListTotal, prepareMergeOutput, summarise } from './run-shards-report.js';
 
 const CONFIG = 'e2e/playwright.config.ts';
 const DEFAULT_SHARDS = 2;
@@ -41,6 +46,19 @@ export function parseShards(raw) {
     throw new Error(`E2E_SHARDS must be a positive integer, got ${JSON.stringify(raw)}`);
   }
   return Number(raw);
+}
+
+const VISUAL_MODES = ['all', 'only', 'skip'];
+
+/** E2E_VISUAL: undefined/'' -> 'all' (default); otherwise one of 'all' | 'only' | 'skip'. */
+export function parseVisualMode(raw) {
+  if (raw === undefined || raw === '') return 'all';
+  if (!VISUAL_MODES.includes(raw)) {
+    throw new Error(
+      `E2E_VISUAL must be one of ${VISUAL_MODES.join(', ')}, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return raw;
 }
 
 function parsePortBase(raw, runs) {
@@ -127,89 +145,49 @@ function behaviouralRuns({ count, base, cwd, userArgs, filters }) {
   });
 }
 
-function visualRun({ count, base, cwd, userArgs, filters }) {
+function visualRun({ count, base, cwd, userArgs, filters, mode }) {
+  if (mode === 'skip') return null;
   if (filters.length > 0 && !filters.some(mentionsVisual)) return null;
   const selectors = VISUAL_PROJECTS.map((p) => `--project=${p}`);
-  return makeRun({ name: 'visual', index: count, base, cwd, selectors, userArgs });
+  return makeRun({
+    name: 'visual',
+    index: mode === 'only' ? 0 : count,
+    base,
+    cwd,
+    selectors,
+    userArgs,
+  });
 }
 
 /**
  * Pure plan for a sharded run: one entry per behavioural shard (`chromium` project, `--shard=i/N`)
  * plus one `visual` entry (null when file filters exclude it). Run i owns ports base+2i (mock) and
- * base+2i+1 (web); shards use 0..N-1 and visual uses N, so no two runs share a port.
+ * base+2i+1 (web); shards use 0..N-1 and visual uses N, so no two runs share a port. E2E_VISUAL=skip
+ * plans no visual run; =only plans no shards and the visual run takes index 0.
  */
 export function planShards({ shards, args = [], env = {}, cwd = process.cwd() } = {}) {
   const count = validateShardCount(shards);
-  const base = parsePortBase(env.E2E_PORT_BASE, count + 1);
+  const mode = parseVisualMode(env.E2E_VISUAL);
+  const runCount = { all: count + 1, only: 1, skip: count }[mode];
+  const base = parsePortBase(env.E2E_PORT_BASE, runCount);
   const { kept: userArgs, removed } = stripProjects(args);
   const warnings = removed
     ? ['--project is owned by the shard runner (shards: chromium, visual: visual-*); ignoring it']
     : [];
   const filters = userArgs.filter(isFileFilter);
-  const common = { count, base, cwd, userArgs, filters };
-  const behavioural = behaviouralRuns(common);
+  const common = { count, base, cwd, userArgs, filters, mode };
+  const behavioural = mode === 'only' ? [] : behaviouralRuns(common);
   const visual = visualRun(common);
-  if (!visual) warnings.push('visual run skipped: file filters given and none mentions "visual"');
+  if (!visual && mode === 'all')
+    warnings.push('visual run skipped: file filters given and none mentions "visual"');
   return {
     blobDir: resolve(cwd, BLOB_DIR),
     behavioural,
     visual,
+    visualMode: mode,
     hasFilters: filters.length > 0,
     warnings,
   };
-}
-
-/** Reads the final `Total: N tests` line of `playwright test --list`; 0 when absent. */
-export function parseListTotal(text) {
-  const matches = [...String(text).matchAll(/^\s*Total:\s*(\d+)\s+tests?\b/gm)];
-  const last = matches[matches.length - 1];
-  return last ? Number(last[1]) : 0;
-}
-
-function runFailures(runResults) {
-  return runResults.flatMap((r) => [
-    ...(r.code !== 0 ? [`${r.name} (exit ${r.code})`] : []),
-    ...(r.expected > 0 && r.blobs === 0 ? [`${r.name} (no blob report)`] : []),
-  ]);
-}
-
-function statsCounts(stats) {
-  const passed = stats.expected ?? 0;
-  const failed = stats.unexpected ?? 0;
-  const flaky = stats.flaky ?? 0;
-  const skipped = stats.skipped ?? 0;
-  return { passed, failed, flaky, skipped, total: passed + failed + flaky + skipped };
-}
-
-function totalsFailure(total, expectedTotal) {
-  if (total === 0) return 'zero tests ran';
-  return total === expectedTotal ? null : `merged total ${total} != listed ${expectedTotal}`;
-}
-
-function totalsLine({ passed, failed, skipped, flaky }, shape) {
-  const suffix = shape ? ` (${shape})` : '';
-  return `E2E totals: ${passed} passed, ${failed} failed, ${skipped} skipped, ${flaky} flaky${suffix}`;
-}
-
-/**
- * Pure verdict: `runResults` is [{name, code, expected, blobs}]. Returns the failure labels and
- * the totals line; no totals are ever produced when the merged stats are missing.
- */
-export function summarise(stats, runResults, expectedTotal, shape = '') {
-  const failures = runFailures(runResults);
-  if (!stats) {
-    failures.push('merged report missing');
-    return { failures, line: 'E2E totals: unavailable (no merged report was produced)' };
-  }
-  const counts = statsCounts(stats);
-  const problem = totalsFailure(counts.total, expectedTotal);
-  if (problem) failures.push(problem);
-  return { failures, line: totalsLine(counts, shape) };
-}
-
-/** Removes a stale merged JSON report so a failed merge cannot leave old totals behind. */
-export function prepareMergeOutput(jsonFile) {
-  rmSync(jsonFile, { force: true });
 }
 
 /** Copies every run's blob zips into one folder for `merge-reports`; counts zips per run. */
@@ -356,7 +334,10 @@ async function mergeAndReadStats(plan, runs, codes, listed) {
 
 /** Prints the totals line and any failures; returns the process exit code. */
 function report({ plan, runs, codes, listed, expectedTotal, merged }) {
-  const shape = `${plan.behavioural.length} shards${plan.visual ? ' + visual' : ''}`;
+  const shape =
+    plan.behavioural.length === 0
+      ? 'visual only'
+      : `${plan.behavioural.length} shards${plan.visual ? ' + visual' : ''}`;
   const results = runs.map((r) => ({
     name: r.name,
     code: codes[r.name],

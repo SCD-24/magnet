@@ -12,7 +12,7 @@ export default [
   { ignores: ['jest.config.cjs', 'public/**', 'playwright-report/**', 'test-results/**'] },
   {
     // Node-run scripts (no TypeScript parser globals): `pnpm test:e2e:shards`, `test:e2e:visual:docker`.
-    files: ['e2e/run-shards.js', 'e2e/run-visual-docker.js'],
+    files: ['e2e/run-shards.js', 'e2e/run-shards-report.js', 'e2e/run-visual-docker.js'],
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
   },
   {

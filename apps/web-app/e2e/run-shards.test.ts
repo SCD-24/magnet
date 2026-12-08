@@ -392,6 +392,7 @@ describe('run-visual-docker', () => {
     const pkg = readFileSync(require.resolve('@playwright/test/package.json'), 'utf8');
     const workflow = resolve(__dirname, '../../../.github/workflows/web-e2e.yml');
     const image = playwrightImage((JSON.parse(pkg) as { version: string }).version);
-    expect(readFileSync(workflow, 'utf8')).toContain(`image: ${image}\n`);
+    // Both parallel jobs (shards and visual) must use the image the baselines were rendered in.
+    expect(readFileSync(workflow, 'utf8').split(`image: ${image}\n`)).toHaveLength(3);
   });
 });

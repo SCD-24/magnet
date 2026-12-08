@@ -22,7 +22,9 @@ visual run at the index after the last shard) gets its own mock port `E2E_PORT_B
 so runs never share a server or write to the same files. Use one distinct base per concurrent gate,
 for example 4800 and 4900. The runner sets `E2E_REUSE_SERVER=0`, so a taken port fails instead of
 reusing a stale server. Once the shards finish, the four `visual-*` projects run alone, because
-screenshots are timing sensitive. Output lines are prefixed `[shard-N]` / `[visual]`.
+screenshots are timing sensitive. `E2E_VISUAL=skip` runs only the shards and `E2E_VISUAL=only` only
+the visual run (CI runs the two as parallel jobs); the default runs both. Output lines are prefixed
+`[shard-N]` / `[visual]`.
 
 Before running, each run is listed with `playwright test --list`. The blob reports are merged into
 one `playwright-report/` and a single `E2E totals:` line (order: passed, failed, skipped, flaky).
@@ -45,7 +47,7 @@ pnpm --filter @magnet/web-app test:e2e:visual:docker e2e/button-input-states.vis
 
 `e2e/run-visual-docker.js` runs the four `visual-*` projects inside
 `mcr.microsoft.com/playwright:v<version>-noble`, where `<version>` is read from the installed
-`@playwright/test`. The `playwright` job in `.github/workflows/web-e2e.yml` runs in the same image,
+`@playwright/test`. The `playwright` and `playwright-visual` jobs in `.github/workflows/web-e2e.yml` run in the same image,
 and `e2e/run-shards.test.ts` fails when the workflow's tag differs from the installed version. The
 repository root is mounted at `/work`, the run starts in `/work/apps/web-app` as your user (docker:
 `--user <uid>:<gid>`; podman: `--userns=keep-id`), and `node_modules/.bin` is on `PATH`, so it uses

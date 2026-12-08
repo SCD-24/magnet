@@ -42,7 +42,7 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   // React 19's act() queues a dev-only microtask; faking it would count as a pending timer.
   fakeTimers: { doNotFake: ['queueMicrotask'] },
-  testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}', '<rootDir>/e2e/run-shards.test.ts'],
+  testMatch: ['<rootDir>/src/**/*.test.{ts,tsx}', '<rootDir>/e2e/run-shards*.test.ts'],
   // The contract's dist/ is not built; load its browser-safe source entry directly.
   // Its index.ts imports './model-selection.js', so strip relative .js suffixes.
   moduleNameMapper: {

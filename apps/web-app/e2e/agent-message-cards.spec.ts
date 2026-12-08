@@ -46,7 +46,7 @@ function groupingTest(): void {
     const chain = cards(page).nth(FIRST_CARD);
     const header = chain.locator('.agent-message-header').first();
     await expect(header).toContainText(`${SENDER} delegated to ${RECIPIENT}`);
-    await expect(header.locator('img')).toHaveCount(AVATARS_PER_HEADER);
+    await expect(header.locator('svg.agent-avatar')).toHaveCount(AVATARS_PER_HEADER);
     await expect(repliesOf(chain)).toHaveCount(VISIBLE_REPLIES);
     await expect(chain.getByRole('button', { name: 'Show 1 more reply' })).toBeVisible();
     await expect(cards(page).nth(SECOND_CARD).locator('.agent-message-header')).toContainText(
