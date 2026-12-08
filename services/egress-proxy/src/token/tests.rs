@@ -158,4 +158,10 @@ fn reason_serializes_to_contract_codes() {
     let s = serde_json::to_string(&R::CredentialNotOwned).unwrap();
     assert_eq!(s, "\"credential_not_owned\"");
     assert_eq!(R::DestinationMismatch.as_str(), "destination_mismatch");
+    let s = serde_json::to_string(&R::CredentialNotAttached).unwrap();
+    assert_eq!(s, "\"secret_not_attached_to_you\"");
+    assert_eq!(
+        R::CredentialNotAttached.as_str(),
+        "secret_not_attached_to_you"
+    );
 }

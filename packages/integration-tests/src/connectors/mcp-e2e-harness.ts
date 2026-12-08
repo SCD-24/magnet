@@ -11,7 +11,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConnectRouter } from '@connectrpc/connect';
@@ -20,8 +19,6 @@ import { Executor, PolicyGuard } from '@magnet/guard-proto';
 import type { ExecuteRequest } from '@magnet/guard-proto';
 import { createGrpcClient, createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
-import { listenEphemeral } from '@magnet/service-kit/testing';
-import type { EphemeralServer } from '@magnet/service-kit/testing';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { ensureDevTls } from '../../../../scripts/dev-all-tls.mjs';
@@ -38,6 +35,7 @@ import {
   waitUntil,
 } from '../egress-gate/egress-gate-e2e-processes.js';
 import type { Binaries, ServiceProcess } from '../egress-gate/egress-gate-e2e-processes.js';
+import { startVault } from './mcp-e2e-vault.js';
 
 const LOOPBACK = '127.0.0.1';
 const ISSUER = 'https://idp.mcp-e2e.test';
@@ -155,19 +153,6 @@ function tlsOf(leaf: Leaf) {
 
 function https(port: number): string {
   return `https://${LOOPBACK}:${String(port)}`;
-}
-
-/** Vault KV v2 holding the user's one credential; anything else is a 404. */
-function startVault(token: string, userId: string, secret: string): Promise<EphemeralServer> {
-  const path = `/v1/secret/data/users/${userId}/creds/${CREDENTIAL_HANDLE}`;
-  const body = JSON.stringify({ data: { data: { header: 'Authorization', value: secret } } });
-  const http = createServer((req, res) => {
-    const ok = req.headers['x-vault-token'] === token && req.url === path;
-    res.statusCode = ok ? 200 : 404;
-    res.setHeader('content-type', 'application/json');
-    res.end(ok ? body : '{}');
-  });
-  return listenEphemeral(http);
 }
 
 function serve(service: string, leaf: Leaf, routes: (router: ConnectRouter) => void) {
@@ -327,7 +312,14 @@ async function assemble(mcp: McpTarget, cleanups: Cleanups): Promise<World> {
   const dbPassword = decodeURIComponent(new URL(databaseUrl).password);
   const secrets = [value, token, dbPassword];
   const ctx = { ...pki, binaries, databaseUrl, secrets, closedPort: await freePort() };
-  const vault = await startVault(token, userId, value);
+  const vault = await startVault({
+    token,
+    userId,
+    agentId,
+    handle: CREDENTIAL_HANDLE,
+    host: LOOPBACK,
+    secret: value,
+  });
   cleanups.push(() => vault.close());
   const deps = await startDeps(ctx, pools.registryPool, mcp);
   cleanups.push(() => deps.close());

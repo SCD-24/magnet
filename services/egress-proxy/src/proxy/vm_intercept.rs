@@ -347,6 +347,7 @@ fn relay_response(
     relay(
         resp,
         secrets.unwrap_or_default(),
+        false,
         egress.max_response_bytes,
         None,
         limit,

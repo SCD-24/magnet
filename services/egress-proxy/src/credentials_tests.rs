@@ -208,7 +208,21 @@ fn debug_output_hides_secrets() {
 
 /// A running service listener whose store holds `user.gh` pinned to `host`.
 async fn service_harness(host: Option<&str>) -> Harness {
-    service_over(FakeStore::new("unused.test", "user.gh", SECRET, host)).await
+    let store = FakeStore::new("unused.test", "user.gh", SECRET, host);
+    // The secret is routed on the host the token names, for all agents.
+    let route = Route {
+        handle: "user.gh".into(),
+        prefixes: vec![],
+        agents: vec![],
+        unscoped_default: false,
+        respect_existing_auth: false,
+    };
+    store
+        .routes
+        .lock()
+        .unwrap()
+        .insert("127.0.0.1".into(), vec![route]);
+    service_over(store).await
 }
 
 /// A running service listener over `store`.
@@ -396,4 +410,82 @@ impl CredentialStore for FakeStore {
         self.index_reads.fetch_add(1, Ordering::SeqCst);
         Ok(routes)
     }
+}
+
+/// A route of `handle` on the test host, attached to `agents` (empty: all agents).
+fn host_route(handle: &str, agents: &[&str]) -> Route {
+    Route {
+        handle: handle.into(),
+        prefixes: vec![],
+        agents: agents.iter().map(ToString::to_string).collect(),
+        unscoped_default: false,
+        respect_existing_auth: false,
+    }
+}
+
+/// The status of a service-path GET from agent `sub` with `cred`, over a store with `routes` on
+/// `127.0.0.1` and records for every handle they name (and for `conn.c1`); with the upstream log.
+async fn attached_get(routes: Vec<Route>, sub: &str, cred: &str) -> (u16, String, usize) {
+    let store = FakeStore::new("unused.test", "conn.c1", SECRET, Some("127.0.0.1"));
+    store
+        .routes
+        .lock()
+        .unwrap()
+        .insert("127.0.0.1".into(), routes);
+    let h = service_over(store).await;
+    let token = h.token_with("a1", "u1", 1, |c| {
+        c.cred = cred.into();
+        c.sub = sub.into();
+    });
+    let (status, text) = raw(h.proxy, &h.get(Some(&token))).await;
+    let sent = h.log.lock().unwrap().len();
+    (status, text, sent)
+}
+
+#[tokio::test]
+async fn a_user_secret_goes_only_to_an_agent_it_is_attached_to() {
+    let attached = || vec![host_route("user.gh", &["agent-a"])];
+    let (status, text, sent) = attached_get(attached(), "agent-a", "user.gh").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+    let (status, text, sent) = attached_get(attached(), "agent-b", "user.gh").await;
+    assert_eq!((status, sent), (403, 0), "{text}");
+    // The Guard's code for the same condition.
+    assert!(
+        text.contains(r#"{"reason":"secret_not_attached_to_you"}"#),
+        "{text}"
+    );
+    assert!(!text.contains("sekret"), "{text}");
+    // Empty list: all agents, until P10.
+    let all = vec![host_route("user.gh", &[])];
+    let (status, text, sent) = attached_get(all, "agent-b", "user.gh").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+}
+
+#[tokio::test]
+async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
+    let other = vec![host_route("user.other", &[])];
+    let (status, text, sent) = attached_get(other, "agent-a", "user.gh").await;
+    assert_eq!((status, sent), (403, 0), "{text}");
+    // No route is index drift, told apart from "not attached".
+    assert!(
+        text.contains(r#"{"reason":"credential_not_owned"}"#),
+        "{text}"
+    );
+    let (status, text, sent) = attached_get(vec![], "agent-a", "user.gh").await;
+    assert_eq!((status, sent), (403, 0), "{text}");
+}
+
+#[tokio::test]
+async fn handles_that_are_not_user_secrets_skip_the_attachment_check() {
+    // `conn.` handles and the Guard's own tokens never had routes.
+    let none: Vec<Route> = vec![];
+    let (status, text, sent) = attached_get(none.clone(), "agent-a", "conn.c1").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+    let system = "00000000000000000000000000";
+    let routed = vec![host_route("user.gh", &["agent-a"])];
+    let (status, text, sent) = attached_get(routed.clone(), system, "conn.c1").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+    // The Guard's own tokens (all-zero subject, MCP introspection) are not agent calls.
+    let (status, text, sent) = attached_get(routed, system, "user.gh").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
 }

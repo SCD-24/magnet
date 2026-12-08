@@ -43,6 +43,7 @@ mod resignal;
 mod resume;
 mod route;
 mod routine_grant_gate;
+mod secret_send;
 mod set_switches;
 mod spawn_facts;
 

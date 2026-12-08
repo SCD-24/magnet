@@ -32,7 +32,7 @@ const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 /// Timeout for Vault requests.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Handle prefix of user secrets, the only credentials the host index may name.
-const USER_HANDLE_PREFIX: &str = "user.";
+pub(crate) const USER_HANDLE_PREFIX: &str = "user.";
 /// Header names a record may never inject: they decide the destination, the body
 /// framing or the connection, or belong to the proxy. `Authorization` is allowed.
 const BLOCKED_HEADERS: [&str; 11] = [
@@ -102,6 +102,9 @@ impl CredentialRecord {
 pub enum CredError {
     /// The handle does not exist for this user (maps to `credential_not_owned`).
     NotOwned,
+    /// The route exists but does not list the calling agent (`secret_not_attached_to_you`, the
+    /// Guard's code for the same condition).
+    NotAttached,
     /// The store failed; the proxy fails closed with 502.
     Unavailable,
     /// The credential is pinned to another host (`credential_host_mismatch`).

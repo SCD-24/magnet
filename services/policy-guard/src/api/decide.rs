@@ -125,12 +125,12 @@ pub(super) struct Prefetched {
     pub account_status: Result<String, ClientError>,
 }
 
-struct Facts {
-    risk: RiskClass,
+pub(super) struct Facts {
+    pub(super) risk: RiskClass,
     domains: Vec<String>,
     destination_arg: String,
     max_redirects: u32,
-    grant: Option<Grant>,
+    pub(super) grant: Option<Grant>,
     mcp_tool: Option<String>,
     dev: Option<DevInfo>,
 }
@@ -215,6 +215,16 @@ impl Call<'_> {
         match self.facts().await {
             Ok(facts) => {
                 if let Some(decision) = self.sub_agent_gate(&facts).await? {
+                    return Ok(Evaluated {
+                        decision,
+                        risk: Some(facts.risk),
+                        redirects: None,
+                        mcp_tool: None,
+                        pr: None,
+                        judge_reason: None,
+                    });
+                }
+                if let Some(decision) = self.secrets_send_gate(&facts).await? {
                     return Ok(Evaluated {
                         decision,
                         risk: Some(facts.risk),
@@ -557,6 +567,7 @@ impl Call<'_> {
             false
         };
         let recorded = self.recorded_program().await;
+        let credential = self.credential();
         let ctx = EvalCtx {
             agent_id: &self.req.agent_id,
             tool_ref: &self.req.tool_ref,
@@ -568,7 +579,7 @@ impl Call<'_> {
             mode: self.mode(),
             risk: facts.risk,
             allowed_domains: &facts.domains,
-            credential_handle: &self.req.credential_handle,
+            credential_handle: &credential,
             destination_arg: &facts.destination_arg,
             grant: facts.grant.as_ref(),
             rules: &rules,
@@ -585,7 +596,7 @@ impl Call<'_> {
         let (decision, pr, judge_reason) = self.staged_decision(&ctx, facts.dev.as_ref()).await?;
         let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
         let wildcard = eval::has_wildcard(&facts.domains);
-        let redirects = (wildcard && self.req.credential_handle.is_empty())
+        let redirects = (wildcard && credential.is_empty())
             .then(|| u8::try_from(facts.max_redirects.min(MAX_WILDCARD_REDIRECTS)).unwrap_or(0));
         Ok(Evaluated {
             decision,

@@ -6,7 +6,7 @@ use std::fmt;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 use http::request::Parts;
 use http::{Method, Response, StatusCode};
@@ -21,8 +21,12 @@ use crate::decision::ReasonCode;
 use crate::token::TOKEN_HEADER;
 use injection::leaks;
 pub(crate) use injection::{inject_record, record_headers, secret_values};
+use scrub::{needles, scrub_stream, BodyScrubber};
 
 mod injection;
+mod scrub;
+#[cfg(test)]
+mod scrub_tests;
 
 /// Response header naming the URL that produced the response after redirects.
 pub const FINAL_URL_HEADER: &str = "x-magnet-final-url";
@@ -157,14 +161,25 @@ pub(crate) fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool)
     }
 }
 
-fn relay_headers(resp: &reqwest::Response, secrets: &[&str]) -> HeaderMap {
+/// True if the body is in a content coding, so a secret in it would not show.
+fn is_encoded(resp: &reqwest::Response) -> bool {
+    let coded = |v: &HeaderValue| !v.as_bytes().eq_ignore_ascii_case(b"identity");
+    resp.headers()
+        .get_all(http::header::CONTENT_ENCODING)
+        .iter()
+        .any(coded)
+}
+
+fn relay_headers(resp: &reqwest::Response, needles: &[Vec<u8>], scrubbing: bool) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let nominated = connection_nominated(resp.headers());
     for (name, value) in resp.headers() {
         let hop = HOP_BY_HOP.contains(&name.as_str())
             || name.as_str() == FINAL_URL_HEADER
             || nominated.iter().any(|n| n == name.as_str());
-        if !hop && !leaks(value, secrets) {
+        // A scrubbed body changes length: the old `Content-Length` would be a lie.
+        let stale = scrubbing && name == http::header::CONTENT_LENGTH;
+        if !hop && !stale && !leaks(value, needles) {
             headers.append(name.clone(), value.clone());
         }
     }
@@ -177,9 +192,14 @@ fn relay_headers(resp: &reqwest::Response, secrets: &[&str]) -> HeaderMap {
 /// A body still streaming at `deadline` ends the same way; with `idle` set the
 /// deadline does not apply and a body that delivers no chunk for `idle` ends
 /// that way instead. A chunk `meter` refuses ends it the same way too.
+///
+/// With `scrub_body` every occurrence of a secret in the body is replaced by a
+/// fixed marker (see [`scrub`]); a body in a content coding the proxy cannot
+/// read is refused, never relayed unscrubbed.
 pub(crate) fn relay(
     resp: reqwest::Response,
     secrets: &[&str],
+    scrub_body: bool,
     cap: Option<u64>,
     final_url: Option<&reqwest::Url>,
     limit: (Instant, Option<Duration>),
@@ -191,8 +211,19 @@ pub(crate) fn relay(
     {
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
     }
+    // The derived forms (`Bearer x` -> `x`, decoded Basic, ...) are built once
+    // and serve both the response-header check and the body scrubber.
+    let needles = needles(secrets);
+    let scrubber = if scrub_body {
+        BodyScrubber::from_needles(needles.clone())
+    } else {
+        None
+    };
+    if scrubber.is_some() && is_encoded(&resp) {
+        return json_reason(StatusCode::BAD_GATEWAY, "response_encoding_unsupported");
+    }
     let status = resp.status();
-    let mut headers = relay_headers(&resp, secrets);
+    let mut headers = relay_headers(&resp, &needles, scrubber.is_some());
     if let Some(value) = final_url.and_then(|u| HeaderValue::from_str(u.as_str()).ok()) {
         headers.insert(HeaderName::from_static(FINAL_URL_HEADER), value);
     }
@@ -218,12 +249,19 @@ pub(crate) fn relay(
             } else if meter.as_mut().is_some_and(|m| !m(len)) {
                 Err(Box::new(BudgetSpent) as BoxError)
             } else {
-                Ok(Frame::data(bytes))
+                Ok(bytes)
             }
         }
         Some(Err(e)) => Err(Box::new(e) as BoxError),
     });
-    let mut out = Response::new(StreamBody::new(stream).boxed_unsync());
+    let body = match scrubber {
+        Some(scrubber) => {
+            let clean = scrub_stream(Box::pin(stream), scrubber);
+            StreamBody::new(clean.map_ok(Frame::data)).boxed_unsync()
+        }
+        None => StreamBody::new(stream.map_ok(Frame::data)).boxed_unsync(),
+    };
+    let mut out = Response::new(body);
     *out.status_mut() = status;
     *out.headers_mut() = headers;
     out
@@ -333,8 +371,9 @@ fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
 ///
 /// Caller-supplied `Authorization`, `Proxy-Authorization`, the execution
 /// token, hop-by-hop headers and headers nominated by `Connection` are always
-/// removed first (also `Cookie` when `strip_cookie`). Response headers
-/// containing any secret value of `record` are dropped.
+/// removed first (also `Cookie` when `strip_cookie`). With a `record`, response
+/// headers containing any secret value of it are dropped and the secret values
+/// in the body are replaced by a marker.
 ///
 /// One deadline, `egress.total_timeout` from the call, covers all followed
 /// redirect hops and the relayed body; each step gets only the remaining time.
@@ -356,6 +395,11 @@ pub async fn forward(
         if inject_record(&mut headers, record).is_err() {
             return json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable");
         }
+        // The body is scrubbed on the way back, which needs it unencoded.
+        headers.insert(
+            http::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
     }
     let Ok(url) = reqwest::Url::parse(&parts.uri.to_string()) else {
         return json_reason(StatusCode::BAD_REQUEST, "absolute_uri_required");
@@ -383,6 +427,14 @@ pub async fn forward(
         let final_url = (max_redirects > 0).then_some(&hop.url);
         let limit = (deadline, egress.body_idle);
         let cap = egress.max_response_bytes;
-        return relay(resp, &secrets, cap, final_url, limit, meter);
+        return relay(
+            resp,
+            &secrets,
+            record.is_some(),
+            cap,
+            final_url,
+            limit,
+            meter,
+        );
     }
 }
