@@ -23,6 +23,7 @@ use injection::leaks;
 pub(crate) use injection::{inject_record, record_headers, secret_values};
 use scrub::{needles, scrub_stream, BodyScrubber};
 
+mod encoded;
 mod injection;
 mod scrub;
 #[cfg(test)]

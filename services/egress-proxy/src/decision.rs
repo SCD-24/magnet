@@ -137,7 +137,7 @@ impl SecretWithheld {
             Self::PlacementUnavailable => "placement_unavailable",
             Self::NoAgentIdentity => "no_agent_identity",
             Self::RootSharedVm => "root_shared_vm",
-            Self::NotAttachedToAgent => "not_attached_to_agent",
+            Self::NotAttachedToAgent => "secret_not_attached_to_you",
         }
     }
 }

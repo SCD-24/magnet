@@ -118,7 +118,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
       input: {},
     });
     expect(other).toMatchObject({
-      result: { secrets: [{ usable_by_you: false, reason: 'not_attached_to_you' }] },
+      result: { secrets: [{ usable_by_you: false, reason: 'secret_not_attached_to_you' }] },
     });
   });
 

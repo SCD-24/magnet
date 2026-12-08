@@ -67,12 +67,12 @@ async fn tunnel_logs(r: &Rig, preamble: &str) -> String {
 }
 
 #[tokio::test]
-async fn an_agent_missing_from_every_list_is_logged_not_attached_to_agent() {
+async fn an_agent_missing_from_every_list_is_logged_as_secret_not_attached_to_you() {
     capture_logs();
     let r = rig_placed(Ok(true), true, vec![route(DOCS, &[OTHER_AGENT])]).await;
     let logs = tunnel_logs(&r, &agent_preamble(AGENT)).await;
     let line = connect_line(&logs);
-    assert_has(line, "secret_withheld=\"not_attached_to_agent\"");
+    assert_has(line, "secret_withheld=\"secret_not_attached_to_you\"");
     assert_has(line, "decision=\"allow\"");
     assert_has(line, format!("agent_id=\"{AGENT}\""));
     assert_lacks(line, &[DOCS, OTHER_AGENT]);
@@ -170,7 +170,7 @@ async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
         (PlacementUnavailable, "placement_unavailable"),
         (NoAgentIdentity, "no_agent_identity"),
         (RootSharedVm, "root_shared_vm"),
-        (NotAttachedToAgent, "not_attached_to_agent"),
+        (NotAttachedToAgent, "secret_not_attached_to_you"),
     ];
     for (reason, label) in labels {
         assert_eq!(reason.as_str(), label);

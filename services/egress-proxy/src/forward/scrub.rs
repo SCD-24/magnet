@@ -11,6 +11,7 @@ use base64::Engine;
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
 
+use super::encoded::encoded;
 use super::BoxError;
 
 /// What replaces a secret in a body.
@@ -22,8 +23,18 @@ const MIN_DERIVED: usize = 6;
 /// Every form of `secret` a server could echo back: the header value as
 /// injected; for an `Authorization`-style `<scheme> <credential>` value
 /// (`Bearer`, `Token`, `Basic`) the credential alone; for `Basic` also the
-/// decoded `user:password` and the password.
+/// decoded `user:password` and the password; and each of those JSON-escaped
+/// (`\/`, `\uXXXX`) or percent-encoded (`%2B`, `%2f`) as a server may echo it.
 fn forms(secret: &str) -> Vec<Vec<u8>> {
+    let plain = derived(secret);
+    let spelled = plain.iter().flat_map(|f| encoded(f)).collect::<Vec<_>>();
+    let mut out = plain;
+    out.extend(spelled);
+    out
+}
+
+/// The value as injected and what is derived from it, each in its plain spelling.
+fn derived(secret: &str) -> Vec<Vec<u8>> {
     let mut out = vec![secret.as_bytes().to_vec()];
     let Some((scheme, rest)) = secret.split_once(' ') else {
         return out;
@@ -67,7 +78,7 @@ pub(crate) fn needles(secrets: &[&str]) -> Vec<Vec<u8>> {
         .flat_map(|s| forms(s))
         .filter(|n| !n.is_empty())
         .collect();
-    out.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    out.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     out.dedup();
     out
 }

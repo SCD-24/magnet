@@ -17,7 +17,7 @@
 
 ## secrets send connector
 
-`src/connectors/secrets-send.ts` serves tool id `secrets` (always registered) for `secrets@1:send` only; any other action is `InvalidArgument` and nothing is sent. It shares the HTTP connector's request and error mapping (`sendThroughEgress` in `http.ts`): exactly the signed destination with the signed method (`GET` or `POST`), for `POST` the Guard's signed `requestBody` (the canonical JSON of the model's `body`) with `content-type: application/json` and no other header. The raw model arguments (which name the secret) are never sent. The egress proxy attaches the secret the execution token names; a proxy refusal such as `credential_not_attached` or `credential_path_mismatch` is `PermissionDenied` `egress_<reason>`. Redirects are not followed. Result `{status, body}`, `body` being the host's untrusted text; URL, body and headers are never logged.
+`src/connectors/secrets-send.ts` serves tool id `secrets` (always registered) for `secrets@1:send` only; any other action is `InvalidArgument` and nothing is sent. It shares the HTTP connector's request and error mapping (`sendThroughEgress` in `http.ts`): exactly the signed destination with the signed method (`GET` or `POST`), for `POST` the Guard's signed `requestBody` (the canonical JSON of the model's `body`) with `content-type: application/json` and no other header. The raw model arguments (which name the secret) are never sent. The egress proxy attaches the secret the execution token names; a proxy refusal such as `secret_not_attached_to_you` or `credential_path_mismatch` is `PermissionDenied` `egress_<reason>`. Redirects are not followed. Result `{status, body}`, `body` being the host's untrusted text; URL, body and headers are never logged.
 
 ## MCP connector
 

@@ -199,7 +199,7 @@ describe('Where it works: one test per state', () => {
   });
 
   it('E: not used here, naming the agents that work elsewhere', async () => {
-    await setup(answer([shared({ state: 'not_attached_to_you', agentIds: [] })]), {
+    await setup(answer([shared({ state: 'secret_not_attached_to_you', agentIds: [] })]), {
       rows: [{ ...SET, agentIds: ['A2'] }],
     });
     expect(within(cell()).getByText('Not used here')).toBeInTheDocument();

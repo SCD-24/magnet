@@ -310,12 +310,15 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
     )
     .await;
     add_secret(&seed, &Row::set(&["01ARZ3NDEKTSV4RRFFQ69G5FAV"])).await;
+    // One code for "this agent is not ticked" in every layer: the Guard's reason is the wire string
+    // the egress proxy refuses with, the proxy's VM log label and `secrets__list` give.
+    assert_eq!(REASON_NOT_ATTACHED, "secret_not_attached_to_you");
     expect(
         &h,
         &seed,
         send(&seed, NAME, URL),
         Outcome::Block,
-        REASON_NOT_ATTACHED,
+        "secret_not_attached_to_you",
     )
     .await;
     assert_eq!(h.dispatches(), 0);

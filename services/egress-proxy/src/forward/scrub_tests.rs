@@ -1,9 +1,11 @@
 //! The body scrubber: whole, split and derived secrets, and the stream wrapper.
 
+use std::fmt::Write;
+
 use bytes::Bytes;
 use futures_util::StreamExt;
 
-use super::scrub::{scrub_stream, BodyScrubber, MARKER};
+use super::scrub::{needles, scrub_stream, BodyScrubber, MARKER};
 use super::BoxError;
 
 const SECRET: &str = "Bearer fake-secret-value";
@@ -148,4 +150,159 @@ async fn a_body_error_drops_the_held_tail() {
         .collect();
     // The held bytes (a possible secret prefix) are never flushed after an error.
     assert!(!sent.contains("fake-sec"), "{sent}");
+}
+
+/// A base64-looking value with every character that an encoder may rewrite.
+const TRICKY: &str = "abc+def/ghi=jkl";
+
+#[test]
+fn a_json_escaped_slash_is_replaced() {
+    let body = r#"{"token":"abc+def\/ghi=jkl"}"#;
+    assert_eq!(
+        run(&[TRICKY], &[body.as_bytes()]),
+        format!(r#"{{"token":"{}"}}"#, marker())
+    );
+}
+
+#[test]
+fn json_unicode_escapes_are_replaced_in_either_hex_case() {
+    for body in [
+        r"a abc\u002bdef\u002fghi\u003djkl z",
+        r"a abc\u002Bdef\u002Fghi\u003Djkl z",
+        r"a abc\u002bdef/ghi=jkl z",
+        r"a abc+def\/ghi\u003djkl z",
+    ] {
+        assert_eq!(
+            run(&[TRICKY], &[body.as_bytes()]),
+            format!("a {} z", marker()),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn percent_encoded_forms_are_replaced_in_either_hex_case() {
+    for body in [
+        "q=abc%2Bdef%2Fghi%3Djkl&x=1",
+        "q=abc%2bdef%2fghi%3djkl&x=1",
+        "q=abc%2Bdef/ghi=jkl&x=1",
+        "q=abc+def%2Fghi%3Djkl&x=1",
+    ] {
+        assert_eq!(
+            run(&[TRICKY], &[body.as_bytes()]),
+            format!("q={}&x=1", marker()),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn an_encoded_form_split_at_every_byte_is_still_replaced() {
+    let body = r"x abc\u002bdef\/ghi%3Djkl y abc%2Bdef%2Fghi%3Djkl z";
+    let body = body.replace("ghi%3Djkl y", "ghi\\u003djkl y");
+    let want = format!("x {m} y {m} z", m = marker());
+    for size in 1..12 {
+        let chunks: Vec<&[u8]> = body.as_bytes().chunks(size).collect();
+        assert_eq!(run(&[TRICKY], &chunks), want, "chunk size {size}");
+    }
+}
+
+#[test]
+fn a_space_in_a_secret_is_replaced_as_plus_or_percent_20() {
+    let secret = "ApiKey abc def";
+    assert_eq!(
+        run(&[secret], &[b"a ApiKey+abc+def b ApiKey%20abc%20def c"]),
+        format!("a {m} b {m} c", m = marker())
+    );
+}
+
+#[test]
+fn quotes_backslashes_and_non_ascii_are_replaced_when_json_escaped() {
+    let secret = "pa\"ss\\wörd-1";
+    for body in [
+        r#"v pa\"ss\\wörd-1 v"#,
+        r#"v pa\"ss\\w\u00f6rd-1 v"#,
+        r"v pa\u0022ss\u005cw\u00f6rd-1 v",
+        r"v pa\u0022ss\u005Cw\u00F6rd-1 v",
+    ] {
+        assert_eq!(
+            run(&[secret], &[body.as_bytes()]),
+            format!("v {} v", marker()),
+            "{body}"
+        );
+    }
+    assert_eq!(
+        run(&[secret], &[b"v pa%22ss%5Cw%C3%B6rd-1 v"]),
+        format!("v {} v", marker())
+    );
+}
+
+#[test]
+fn a_character_outside_the_basic_plane_is_replaced_as_a_surrogate_pair() {
+    let secret = "key-😀-value";
+    assert_eq!(
+        run(&[secret], &[br"k key-\ud83d\ude00-value k"]),
+        format!("k {} k", marker())
+    );
+    assert_eq!(
+        run(&[secret], &[b"k key-%F0%9F%98%80-value k"]),
+        format!("k {} k", marker())
+    );
+}
+
+#[test]
+fn the_credential_and_password_of_a_bearer_or_basic_value_are_scrubbed_encoded_too() {
+    // base64("user:pa55word/+x") is "dXNlcjpwYTU1d29yZC8reA=="
+    let secret = "Basic dXNlcjpwYTU1d29yZC8reA==";
+    let body = r"c dXNlcjpwYTU1d29yZC8reA\u003d\u003d p pa55word\/+x p pa55word%2F%2Bx";
+    assert_eq!(
+        run(&[secret], &[body.as_bytes()]),
+        format!("c {m} p {m} p {m}", m = marker())
+    );
+    assert_eq!(
+        run(&["Bearer ab/cdefg+h"], &[br"t ab\/cdefg\u002bh t"]),
+        format!("t {} t", marker())
+    );
+}
+
+#[test]
+fn a_plain_letters_and_digits_secret_has_no_extra_needles() {
+    let one = needles(&["abcdef123456"]);
+    assert_eq!(one, vec![b"abcdef123456".to_vec()]);
+}
+
+#[test]
+fn a_secret_of_many_special_characters_keeps_the_needle_count_bounded() {
+    let secret = "a+b/c=d!e*f'g(h)i,j;k:l@m&n$o#p?q%r s[t]u{v}w|x";
+    let count = needles(&[secret]).len();
+    assert!(count < 2_000, "{count} needles");
+    // The spellings that matter still match.
+    let all_escaped = secret.chars().fold(String::new(), |mut acc, c| {
+        if c.is_ascii_alphanumeric() {
+            acc.push(c);
+        } else {
+            let _ = write!(acc, "%{:02X}", c as u32);
+        }
+        acc
+    });
+    assert_eq!(run(&[secret], &[all_escaped.as_bytes()]), marker());
+    assert_eq!(run(&[secret], &[secret.as_bytes()]), marker());
+}
+
+#[test]
+fn text_that_only_resembles_an_encoded_secret_passes_unchanged() {
+    assert_eq!(
+        run(&[TRICKY], &[br"abc\u002bdef and abc%2Bxyz and abc\/def"]),
+        r"abc\u002bdef and abc%2Bxyz and abc\/def"
+    );
+}
+
+#[test]
+fn an_encoded_value_in_a_response_header_counts_as_a_leak() {
+    use super::injection::leaks;
+    use http::HeaderValue;
+    let n = needles(&[TRICKY]);
+    let leaking = HeaderValue::from_static("https://x/cb?k=abc%2Bdef%2Fghi%3Djkl");
+    assert!(leaks(&leaking, &n));
+    assert!(!leaks(&HeaderValue::from_static("https://x/cb?k=abc"), &n));
 }

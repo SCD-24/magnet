@@ -2,7 +2,7 @@
  * The Vault KV v2 endpoint of the MCP end-to-end harness: the user's one credential and the host
  * index that routes it. The proxy checks that the token's agent is on the route of the handle for
  * the destination host before it reads the credential (`credential_not_owned` /
- * `credential_not_attached` otherwise), so the route lists the seeded agent. Anything else is a 404.
+ * `secret_not_attached_to_you` otherwise), so the route lists the seeded agent. Anything else is a 404.
  */
 import { createServer } from 'node:http';
 import { listenEphemeral } from '@magnet/service-kit/testing';
