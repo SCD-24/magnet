@@ -21,6 +21,12 @@ export type WhereKind = 'shared' | 'own' | 'other';
 /** Row-level state: `no_agents_ticked` is reported only from P10 on. */
 export type WhereSecretState = 'ok' | 'no_agents_ticked' | 'unknown';
 
+/**
+ * A root fact from the server. Only a real boolean is believed; a missing or odd value is
+ * `unknown`, which the page treats like possible root (it keeps the warning), never as "no root".
+ */
+export type RootFlag = boolean | 'unknown';
+
 /** One computer a secret may reach, with the state there. */
 export interface WhereComputer {
   kind: WhereKind;
@@ -28,10 +34,10 @@ export interface WhereComputer {
   /** Ticked agents (or every agent while none are ticked) that work on this computer. */
   agentIds: string[];
   state: WhereState;
-  /** Shared computers only: some agent there has root now. */
-  rootNow: boolean;
-  /** Shared computers only: root was used on this computer before. */
-  rootBefore: boolean;
+  /** Shared computers only: some agent there has root now. `unknown` when the server did not say. */
+  rootNow: RootFlag;
+  /** Shared computers only: root was used on this computer before. `unknown` when not said. */
+  rootBefore: RootFlag;
 }
 
 /** The answer for one secret. */
@@ -54,6 +60,10 @@ function kindOf(raw: unknown): WhereKind {
   return raw === 'shared' || raw === 'own' ? raw : 'other';
 }
 
+function rootOf(raw: unknown): RootFlag {
+  return typeof raw === 'boolean' ? raw : 'unknown';
+}
+
 function idsOf(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : [];
 }
@@ -67,8 +77,8 @@ function computerOf(raw: unknown): WhereComputer {
     agentIds: idsOf(item.agentIds),
     // A computer of a kind we do not know cannot have a state we know.
     state: kind === 'other' ? 'unknown' : stateOf(item.state),
-    rootNow: item.rootNow === true,
-    rootBefore: item.rootBefore === true,
+    rootNow: rootOf(item.rootNow),
+    rootBefore: rootOf(item.rootBefore),
   };
 }
 

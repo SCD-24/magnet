@@ -55,13 +55,25 @@ describe('Where it works: one test per state', () => {
     ).toBeVisible();
   });
 
-  it('B for an all-agents secret says it is open to every agent here', async () => {
+  it('B for an all-agents secret is a warning chip, not the green Attached of a scoped secret', async () => {
     await setup(answer([shared({ agentIds: ['A1', 'A2'] })]), { rows: [{ ...SET, agentIds: [] }] });
+    const chip = within(cell()).getByText('Open to all agents');
+    expect(within(cell()).queryByText('Attached')).toBeNull();
+    expect(chip.closest('.where-chip')).toHaveClass('where-tone-warning');
+    expect(chip.closest('.where-chip')).not.toHaveClass('where-tone-positive');
     expect(within(cell()).getByText('Open to every agent here.')).toBeInTheDocument();
+    expect(within(cell()).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
     await details(cell());
     expect(
       within(cell()).getByText(/You left all agents unchecked, so every agent on this computer/),
     ).toBeVisible();
+  });
+
+  it('B for a scoped secret keeps the positive Attached chip', async () => {
+    await setup(answer([shared()]));
+    const chip = within(cell()).getByText('Attached');
+    expect(chip.closest('.where-chip')).toHaveClass('where-tone-positive');
+    expect(within(cell()).queryByText('Open to all agents')).toBeNull();
   });
 
   it('C: withheld, root on now and never used before', async () => {
@@ -139,6 +151,51 @@ describe('Where it works: one test per state', () => {
     expect(warning).toBeVisible();
     expect(warning.closest('[role="alert"]')).toBeNull();
     expect(within(cell()).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
+  });
+
+  it.each([
+    ['both flags missing', {}],
+    ['rootNow missing', { rootBefore: false }],
+    ['rootBefore missing', { rootNow: false }],
+  ])('D: %s keeps the root warning (unknown is not "no root")', async (_name, flags) => {
+    await setup(
+      answer([
+        {
+          ...shared({ state: 'needs_window' }),
+          rootNow: undefined,
+          rootBefore: undefined,
+          ...flags,
+        },
+      ]),
+    );
+    const warning = within(cell()).getByText(
+      /Magnet couldn't tell whether root is or was used here/,
+    );
+    expect(warning).toBeVisible();
+    expect(warning.closest('[role="alert"]')).toBeNull();
+  });
+
+  it('D: an explicit false for both flags shows no root warning', async () => {
+    await setup(answer([shared({ state: 'needs_window' })]));
+    expect(within(cell()).queryByText(/root is or was used/)).toBeNull();
+  });
+
+  it('C: withheld with the root flags missing does not claim there was no root', async () => {
+    await setup(
+      answer([
+        {
+          ...shared({ state: 'withheld_shared_computer' }),
+          rootNow: undefined,
+          rootBefore: undefined,
+        },
+      ]),
+    );
+    expect(
+      within(cell()).getByText('Root may be on or may have been used on this computer.'),
+    ).toBeInTheDocument();
+    await details(cell());
+    expect(within(cell()).getByText(/Turning root off may not bring it back/)).toBeVisible();
+    expect(within(cell()).queryByText(/it comes back/)).toBeNull();
   });
 
   it('E: not used here, naming the agents that work elsewhere', async () => {

@@ -93,19 +93,32 @@ function ownView(row: SecretSummary, line: WhereComputer, agents: Agent[]): Stat
   };
 }
 
+/** All agents unchecked: the widest exposure the page shows, so it never looks like a scoped one. */
+const OPEN_TO_ALL: StateView = {
+  chip: 'Open to all agents',
+  icon: 'warning',
+  tone: 'warning',
+  short: 'Open to every agent here.',
+  shortWarns: true,
+  details:
+    'You left all agents unchecked, so every agent on this computer can use it, including one with root. Check agents to limit it.',
+};
+
 function sharedAttached(row: SecretSummary): StateView {
-  const open = row.agentIds.length === 0;
+  if (row.agentIds.length === 0) return OPEN_TO_ALL;
   return {
     chip: 'Attached',
     icon: 'check',
     tone: 'positive',
-    short: open
-      ? 'Open to every agent here.'
-      : `Used on requests to ${row.host} from this computer.`,
-    details: open
-      ? 'You left all agents unchecked, so every agent on this computer can use it, including one with root. Check agents to limit it.'
-      : 'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
+    short: `Used on requests to ${row.host} from this computer.`,
+    details:
+      'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
   };
+}
+
+/** True when the server left out a root fact and the other one does not already show root. */
+function rootUnknown(line: WhereComputer): boolean {
+  return line.rootNow === 'unknown' || line.rootBefore === 'unknown';
 }
 
 function withheldView(line: WhereComputer, agents: Agent[]): StateView {
@@ -113,12 +126,16 @@ function withheldView(line: WhereComputer, agents: Agent[]): StateView {
   let short = 'Not sent from this computer.';
   let end = `Give ${one} its own computer to use it.`;
   // Root used before wins: turning root off then does not bring the secret back.
-  if (line.rootBefore) {
+  if (line.rootBefore === true) {
     short = 'Root was used on this computer.';
     end = `Turning root off does not bring it back. Give ${one} its own computer to use it.`;
-  } else if (line.rootNow) {
+  } else if (line.rootNow === true && line.rootBefore === false) {
     short = 'An agent on this computer has root turned on.';
     end = `If you turn root off for every agent here, it comes back. Or give ${one} its own computer.`;
+  } else if (rootUnknown(line)) {
+    // The server did not say whether root is or was used: do not claim there is none.
+    short = 'Root may be on or may have been used on this computer.';
+    end = `Turning root off may not bring it back. Give ${one} its own computer to use it.`;
   }
   const why =
     'Magnet stops sending a ticked secret from a computer shared with root, because root can pretend to be another agent.';
@@ -131,11 +148,14 @@ function withheldView(line: WhereComputer, agents: Agent[]): StateView {
 }
 
 function rootWarning(line: WhereComputer): string | undefined {
-  if (line.rootNow) {
+  if (line.rootNow === true) {
     return 'Root is on for an agent here. While a command runs with this secret, that agent can use it too.';
   }
-  if (line.rootBefore) {
+  if (line.rootBefore === true) {
     return 'Root was used on this computer. While a command runs with this secret, an agent here could use it too.';
+  }
+  if (rootUnknown(line)) {
+    return "Magnet couldn't tell whether root is or was used here. While a command runs with this secret, an agent here may be able to use it too.";
   }
   return undefined;
 }

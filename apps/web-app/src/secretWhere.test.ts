@@ -50,13 +50,21 @@ describe('parseSecretWhere', () => {
     expect(map.s1?.computers.map((c) => c.state)).toEqual(states);
   });
 
-  it('does not read a root flag that is not exactly true', () => {
+  it('reads a root flag only when it is a real boolean; anything else is unknown, not false', () => {
     const map = parseSecretWhere({
       secrets: [
         { id: 's1', secretState: 'ok', computers: [line({ rootNow: 'yes', rootBefore: 1 })] },
       ],
     });
-    expect(map.s1?.computers[0]).toMatchObject({ rootNow: false, rootBefore: false });
+    expect(map.s1?.computers[0]).toMatchObject({ rootNow: 'unknown', rootBefore: 'unknown' });
+  });
+
+  it('keeps an explicit false and treats a missing flag as unknown', () => {
+    const withoutNow = { ...line({ rootBefore: false }), rootNow: undefined };
+    const map = parseSecretWhere({
+      secrets: [{ id: 's1', secretState: 'ok', computers: [withoutNow] }],
+    });
+    expect(map.s1?.computers[0]).toMatchObject({ rootNow: 'unknown', rootBefore: false });
   });
 
   it('turns an unknown secretState into unknown and drops non-text agent ids', () => {
