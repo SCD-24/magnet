@@ -16,7 +16,8 @@ use tokio::time::timeout;
 
 use super::Session;
 use crate::decision::{
-    ReasonCode, DEV_GATE_UNAVAILABLE, DEV_IP_LITERAL, PUSH_UNREADABLE, USE_CONNECTOR,
+    ReasonCode, DEV_GATE_UNAVAILABLE, DEV_IP_LITERAL, NO_AGENT_IDENTITY, PUSH_UNREADABLE,
+    USE_CONNECTOR,
 };
 use crate::forward::ProxyBody;
 use crate::proxy::git_push::{self, GitRequest, Parsed, RefUpdate, MAX_LIST_BYTES};
@@ -45,10 +46,13 @@ const METHOD_OVERRIDES: [HeaderName; 3] = [
 pub(super) struct Replay(pub(super) Bytes);
 
 /// The development rule for `who` on `host`; `DevMode::None` without a call
-/// while the rules are off. An IP literal (`Refuse`) is refused `dev_ip_literal`.
+/// while the rules are off. While they are on, a caller that is neither a
+/// system caller nor a confirmed agent of a named user is refused
+/// `no_agent_identity` without a call. An IP literal (`Refuse`) is refused
+/// `dev_ip_literal`.
 ///
 /// # Errors
-/// `dev_ip_literal`, or the gate's own reason when it gives no answer.
+/// `no_agent_identity`, `dev_ip_literal`, or the gate's own reason when it gives no answer.
 pub(in crate::proxy) async fn dev_mode(
     vm: &VmState,
     who: Who<'_>,
@@ -58,9 +62,12 @@ pub(in crate::proxy) async fn dev_mode(
         return Ok(DevMode::None);
     };
     // The Guard could not say whether the named agent is here: answered as its outage is, never as
-    // a connection without an agent (which has no rules).
+    // a connection without an agent.
     if who.placement_failure.is_some() {
         return Err(DEV_GATE_UNAVAILABLE);
+    }
+    if !who.system && (who.user.is_none() || who.agent.is_none()) {
+        return Err(NO_AGENT_IDENTITY);
     }
     match gate.mode(&who, host).await? {
         DevMode::Refuse => Err(DEV_IP_LITERAL),

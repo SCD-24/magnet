@@ -1,15 +1,20 @@
 //! #900: the agent a connection names must be placed on the connection's VM. A root agent writes
 //! the agent line itself, so an agent the Guard does not place there keeps no identity: it gets no
-//! secret attached to the agent it named, only the all-agents ones.
+//! secret attached to the agent it named, and with the development rules on it is refused
+//! `no_agent_identity`.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use guard_proto::guard::v1::DevEgressMode;
 use tonic::Code;
 
 use crate::proxy::vm_intercept_tests::{
     assert_has, assert_lacks, assert_opaque, assert_status, default_reply, intercepted, rig_with,
     seen, store_pinned_to, through, Rig, UP, V2,
 };
+use crate::test_util::raw;
+use crate::vm::dev_gate_tests::FakeDev;
 use crate::vm::gate_tests::AGENT;
 use crate::vm::placement_tests::FakePlacement;
 use crate::vm::route_select::Route;
@@ -71,14 +76,31 @@ async fn an_agent_placed_on_the_vm_keeps_its_only_this_agent_secret() {
 }
 
 #[tokio::test]
-async fn an_unplaced_agent_is_served_as_having_no_agent_so_all_agents_secrets_still_apply() {
+async fn with_the_development_rules_an_unplaced_agent_is_refused_and_gets_no_secret() {
+    let fake = FakePlacement::new(Ok(false));
+    let gate = fake.gate();
+    let dev = FakeDev::new(Ok(DevEgressMode::None));
+    let store = store_pinned_to(Some(UP));
     let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
-    let (r, _) = rig_placed(Ok(false), routes).await;
-    let text = through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get()).await;
-    assert_status(&text, 200);
-    let up = &seen(&r.log)[0];
-    assert_has(up, "authorization: bearer fake-user.all");
-    assert_lacks(up, &["fake-user.docs"]);
+    store.routes.lock().unwrap().insert(UP.into(), routes);
+    let r = rig_with(default_reply(), store, move |c| {
+        c.vm.gate_mode = GateMode::Shadow;
+        c.vm.attach_dev_gate(Arc::new(dev.gate()));
+        c.vm.attach_placement(gate);
+    })
+    .await;
+    let preamble = agent_preamble(AGENT);
+    let (_, head) = crate::proxy::vm_intercept_tests::connect(r.vm, &preamble).await;
+    assert_status(&head, 403);
+    let connect = format!(
+        "{preamble}CONNECT {UP}:443 HTTP/1.1\r\nHost: {UP}:443\r\nConnection: close\r\n\r\n"
+    );
+    assert_has(
+        &raw(r.vm, &connect).await.1,
+        r#"{"reason":"no_agent_identity"}"#,
+    );
+    assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+    assert!(r.log.lock().unwrap().is_empty(), "nothing reached upstream");
 }
 
 #[tokio::test]

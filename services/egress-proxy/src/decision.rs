@@ -118,7 +118,8 @@ pub enum SecretWithheld {
     /// The agent claim could not be checked: the Guard gave no answer (fail closed).
     PlacementUnavailable,
     /// The connection names no agent: none was written, it has no owner to check against, or the
-    /// Guard says the agent is not placed on this VM. Only all-agents secrets apply.
+    /// Guard says the agent is not placed on this VM. Only all-agents secrets apply. With a Guard
+    /// client such a connection is refused before any route lookup, so only gate mode `off` sets it.
     NoAgentIdentity,
     /// The agent is placed on a shared VM where root can act as a sibling (root is on for a
     /// non-isolated agent, or the VM is root-tainted): secrets attached only to an agent are off.

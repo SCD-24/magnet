@@ -5,8 +5,8 @@
 //! so an agent with root in the guest can name any agent of its user, one of an isolated VM
 //! included, and be given that agent's attached secrets and egress approvals. The Guard knows where
 //! each agent's computer is (`CheckAgentPlacement`); a claim it answers is not placed is dropped, and
-//! the connection is served as one with no agent: no attached route, and the enforcing gate refuses
-//! it with `no_agent_identity`.
+//! the connection is served as one with no agent: no attached route, and the enforcing gate and the
+//! development rules refuse it with `no_agent_identity`.
 //!
 //! Fail closed: a Guard error, a timeout and a full check queue mean the Guard could not answer
 //! ([`PlacementGate::check`] is an error). The claim is dropped then too, but the connection is not

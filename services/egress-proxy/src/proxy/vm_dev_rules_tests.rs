@@ -26,6 +26,10 @@ use crate::vm::GateMode;
 pub(super) const GATED: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 /// Root system traffic of a VM whose owner has secrets.
 const SYSTEM: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT system\r\n";
+/// A connection of a VM whose owner has secrets, with no agent line.
+const NO_AGENT: &str = "MAGNET-VM 2 VM01 u1\r\n";
+/// A version 1 connection: it names no owner, so its agent claim is not kept.
+const V1_AGENT: &str = "MAGNET-VM 1 VM01\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 /// A public IP literal; nothing here ever dials it.
 const LITERAL: &str = "93.184.216.34";
 
@@ -307,6 +311,29 @@ async fn system_caller_gets_no_credential_with_a_guard_client_only() {
     let (r, _) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
     assert_status(&through(r.vm, SYSTEM, &r.proxy_root, SPOOFY_GET).await, 200);
     assert_injected(&r);
+}
+
+#[tokio::test]
+async fn with_a_guard_client_a_connection_without_an_agent_is_refused_and_gets_no_secret() {
+    let (r, gate) = dev_rig(DevMode::None).await;
+    let target = format!("{UP}:443");
+    for preamble in [NO_AGENT, V1_AGENT] {
+        assert_status(&connect_head(&r, preamble, &target).await, 403);
+        let head = refused_connect(&r, preamble, &target).await;
+        assert_refused(&head, "no_agent_identity");
+    }
+    assert_eq!(gate.modes(), 0);
+    assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(upstream_count(&r), 0);
+}
+
+#[tokio::test]
+async fn without_a_guard_client_a_connection_without_an_agent_is_served() {
+    let (r, gate) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
+    let text = through(r.vm, NO_AGENT, &r.proxy_root, SPOOFY_GET).await;
+    assert_status(&text, 200);
+    assert_injected(&r);
+    assert_eq!(gate.modes(), 0);
 }
 
 /// Reads carrying a method-override header, in a spelling each.

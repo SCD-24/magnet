@@ -187,7 +187,8 @@ impl VmHead {
     }
 
     /// This head with the agent claim dropped. The connection is then served as one with no agent:
-    /// no attached route and, under the enforcing gate, `no_agent_identity`.
+    /// no attached route and, under the enforcing gate or the development rules,
+    /// `no_agent_identity`.
     #[must_use]
     pub fn without_agent(self) -> Self {
         Self {

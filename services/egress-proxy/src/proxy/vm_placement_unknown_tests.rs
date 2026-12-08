@@ -1,7 +1,8 @@
 //! #900 fail closed: when the Guard cannot answer whether the named agent is placed on the VM, the
 //! connection is refused as a Guard outage refuses (`gate_unavailable` in enforce,
 //! `dev_gate_unavailable` from the development rules in shadow too), never served as a connection
-//! that named no agent. A definite "not placed" still only drops the agent.
+//! that named no agent. A definite "not placed" drops the agent, and the connection is refused
+//! `no_agent_identity` in both modes.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tonic::Code;
 
-use super::vm_tests::echo_harness;
+use super::vm_tests::{echo_harness, vm_harness};
 use super::ProxyConfig;
 use crate::vm::dev_gate_tests::FakeDev;
 use crate::vm::gate_tests::{FakeGuard, Reply, AGENT, ALLOW};
@@ -124,17 +125,41 @@ async fn in_enforce_a_guard_that_cannot_answer_is_gate_unavailable_not_no_agent_
 }
 
 #[tokio::test]
-async fn a_guard_answering_not_placed_still_only_drops_the_agent() {
-    let fake = FakePlacement::new(Ok(false));
-    let h = echo_harness(wired(GateMode::Shadow, &fake)).await;
-    let text = answer(h.vm, &connect_req()).await;
-    assert!(
-        text.starts_with("HTTP/1.1 200"),
-        "served as no agent: {text}"
-    );
-    let fake = FakePlacement::new(Ok(false));
-    let h = echo_harness(wired(GateMode::Enforce, &fake)).await;
-    assert_refused(&answer(h.vm, &connect_req()).await, "no_agent_identity");
+async fn a_guard_answering_not_placed_is_refused_no_agent_identity_in_both_modes() {
+    for mode in [GateMode::Shadow, GateMode::Enforce] {
+        let fake = FakePlacement::new(Ok(false));
+        let h = echo_harness(wired(mode, &fake)).await;
+        assert_refused(&answer(h.vm, &connect_req()).await, "no_agent_identity");
+        assert_refused(&answer(h.vm, &get_req()).await, "no_agent_identity");
+    }
+}
+
+/// A plain GET of `head`'s connection to the upstream.
+fn plain_get(head: &str) -> String {
+    format!("{head}GET http://{UP}/ HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n")
+}
+
+#[tokio::test]
+async fn in_shadow_a_plain_request_without_an_agent_is_refused_no_agent_identity() {
+    let fake = FakePlacement::new(Ok(true));
+    let h = vm_harness(wired(GateMode::Shadow, &fake)).await;
+    let no_agent = plain_get("MAGNET-VM 2 VM01 u1\r\n");
+    assert_refused(&answer(h.vm, &no_agent).await, "no_agent_identity");
+    assert!(h.log.lock().unwrap().is_empty(), "nothing reached upstream");
+}
+
+#[tokio::test]
+async fn a_plain_request_of_system_or_a_placed_agent_or_with_the_gate_off_is_served() {
+    let fake = FakePlacement::new(Ok(true));
+    let h = vm_harness(wired(GateMode::Shadow, &fake)).await;
+    let system = plain_get("MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT system\r\n");
+    for req in [system, plain_get(&agent_head())] {
+        let text = answer(h.vm, &req).await;
+        assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+    }
+    let off = vm_harness(|_| {}).await;
+    let text = answer(off.vm, &plain_get("MAGNET-VM 2 VM01 u1\r\n")).await;
+    assert!(text.starts_with("HTTP/1.1 200"), "{text}");
 }
 
 #[tokio::test]
