@@ -447,28 +447,35 @@ async fn the_check_outlives_the_connection_that_started_it() {
     assert_eq!(fake.calls(), 2, "the abandoned check's answer was kept");
 }
 
-/// On a runtime that is shutting down, `spawn` drops the check on the calling thread; the gate
+/// On a runtime that has shut down, `spawn` drops the check on the calling thread; the gate
 /// must not be holding its in-flight lock then, or that thread deadlocks and shutdown hangs.
 #[test]
-fn a_check_started_while_the_runtime_shuts_down_fails_closed_and_returns() {
+fn a_check_started_after_the_runtime_shut_down_fails_closed_and_returns() {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
     let handle = rt.handle().clone();
     let gate = FakePlacement::new(Ok(true)).gate();
-    rt.shutdown_background();
+    // Blocks until the runtime has closed its task list, so the spawn below is dropped at once.
+    rt.shutdown_timeout(Duration::from_secs(5));
     let (done, outcome) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _entered = handle.enter();
         let mut check = std::pin::pin!(gate.check(USER, AGENT, VM));
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        if let std::task::Poll::Ready(result) = std::future::Future::poll(check.as_mut(), &mut cx) {
-            let _ = done.send(result.is_ok());
-        }
+        let polled = std::future::Future::poll(check.as_mut(), &mut cx);
+        let _ = done.send(match polled {
+            std::task::Poll::Ready(result) => Some(result.is_ok()),
+            std::task::Poll::Pending => None,
+        });
     });
     let placed = outcome
         .recv_timeout(Duration::from_secs(3))
         .expect("the check returned instead of deadlocking");
-    assert!(!placed, "a check that never ran must not place the agent");
+    assert_eq!(
+        placed,
+        Some(false),
+        "a check that never ran fails closed at once"
+    );
 }
