@@ -6,6 +6,7 @@ import type {
   UpdateSecretRoutingRequest,
 } from '@magnet/api-contract/secrets';
 import { ApiError, isUnauthorized, send, withQuery, type ApiConfig } from './api';
+import { parseSecretWhere, type SecretWhereMap } from './secretWhere';
 
 const REASON_CONFLICT = 'secret_conflict';
 const REASON_REVOKED = 'secret_revoked';
@@ -50,6 +51,11 @@ export interface PublicSecretValue {
 export interface SecretsApi {
   /** The caller's secrets, as summaries without their values. */
   list(query?: SecretsQuery): Promise<SecretSummary[]>;
+  /**
+   * Where each secret works, per computer, as the server decides it (`GET /v1/secrets/where`).
+   * Optional so partial fakes need none; `secretsApi` always sets it.
+   */
+  where?(): Promise<SecretWhereMap>;
   create(body: CreateSecretRequest): Promise<SecretSummary>;
   /** Changes which requests a secret serves; answers the updated summary. */
   updateRouting(id: string, body: UpdateSecretRoutingRequest): Promise<SecretSummary>;
@@ -73,6 +79,7 @@ export function secretsApi(config: ApiConfig): SecretsApi {
   const one = (id: string): string => `${base}/${encodeURIComponent(id)}`;
   return {
     list: (query = {}) => send<SecretSummary[]>(config, withQuery(base, query)),
+    where: () => send<unknown>(config, `${base}/where`).then(parseSecretWhere),
     create: (body) => send<SecretSummary>(config, base, body),
     updateRouting: (id, body) => send<SecretSummary>(config, `${one(id)}/routing`, body, 'PATCH'),
     setValue: (id, value) => {

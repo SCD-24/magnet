@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { AgentPanelSection } from '../chat/useAgentPanel';
 import type { Agent } from '../api';
 import type { ReopenTarget } from '../chat/useChat';
 import type { SessionControl } from '../useSession';
@@ -20,9 +21,12 @@ export interface NewAgentControl {
   hide: () => void;
   created: (agent: Agent) => void;
   /** Opens an agent that exists already (restored, shown or active) and closes the modal. */
-  openExisting: (id: string, link?: ReopenTarget) => void;
-  /** Agent to open with the composer focused (on `link`'s thread, if given); a new nonce per request. */
-  openAgent?: { id: string; nonce: number; link?: ReopenTarget };
+  openExisting: (id: string, link?: ReopenTarget, section?: AgentPanelSection) => void;
+  /**
+   * Agent to open with the composer focused (on `link`'s thread, if given); a new nonce per
+   * request. With a `section`, the agent panel opens on it.
+   */
+  openAgent?: { id: string; nonce: number; link?: ReopenTarget; section?: AgentPanelSection };
 }
 
 type Handoff = { run: (agent: Agent) => void } | null;
@@ -63,8 +67,8 @@ export function useNewAgent(
   const showThen = (run: (agent: Agent) => void): void => showWith(undefined, { run });
   const enabled = session.phase === 'ready' && session.modelProvidersReady !== false;
   useNewAgentShortcut({ enabled, blocked: blocked || open, onOpen: show });
-  const openExisting = (id: string, link?: ReopenTarget): void => {
-    setOpenAgent((current) => ({ id, link, nonce: (current?.nonce ?? 0) + 1 }));
+  const openExisting = (id: string, link?: ReopenTarget, section?: AgentPanelSection): void => {
+    setOpenAgent((current) => ({ id, link, section, nonce: (current?.nonce ?? 0) + 1 }));
     close();
   };
   const created = (agent: Agent): void => {

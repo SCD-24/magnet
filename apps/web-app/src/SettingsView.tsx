@@ -90,6 +90,7 @@ function AccountView(props: ViewProps & { row?: string }) {
       resumeSkipAll={props.resume?.skipAll}
       resumeDestinations={props.resume}
       onProvidersChanged={props.onProvidersChanged}
+      onOpenAgentComputer={(id) => props.onOpenAgent(id, 'computer')}
       row={props.row}
     />
   );

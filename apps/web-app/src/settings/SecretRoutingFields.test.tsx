@@ -69,10 +69,15 @@ describe('SecretRoutingFields prefixes', () => {
 describe('SecretRoutingFields agents', () => {
   it('says an empty selection means all agents, and warns about root', () => {
     render(<Harness />);
-    expect(screen.getByText(/Leave all unchecked to allow all of your agents/)).toBeVisible();
+    expect(
+      screen.getByText(/Leave all unchecked and every agent can use this secret/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/a checked agent loses the secret while any agent there has root/),
+    ).toBeVisible();
     expect(
       screen.getByText(
-        'An agent with root on a shared computer can act as another of your agents, so attaching limits ordinary use, not a determined agent with root.',
+        'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.',
       ),
     ).toBeVisible();
     expect(out().agentIds).toEqual([]);
