@@ -31,9 +31,12 @@ use tokio::net::TcpListener;
 use crate::addr::{
     parse_private_allowlist, HostLookup, OpenResolver, PublicResolver, SystemLookup,
 };
-use crate::credentials::{parse_cred_pins, CredError, CredentialRecord, CredentialStore};
+use crate::credentials::{
+    parse_cred_pins, CredError, CredentialRecord, CredentialStore, USER_HANDLE_PREFIX,
+};
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
+use crate::vm::route_select::eligible;
 use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
@@ -403,6 +406,30 @@ fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
         .is_some_and(|pin| normalize_host(pin) != normalize_host(host))
 }
 
+/// The `sub` of a token the Guard signs for itself (MCP introspection): no agent behind it.
+const SYSTEM_SUBJECT: &str = "00000000000000000000000000";
+
+/// Whether the agent the token was signed for may use the user secret `claims.cred` names: the
+/// host's route for that handle must be for all agents or list `claims.sub` (the gate of
+/// [`crate::vm::route_select::eligible`]). Only a `user.` handle is checked; `conn.` handles and the
+/// Guard's own tokens are not. A user handle with no route on the host fails closed, and so does an
+/// index that cannot be read.
+///
+/// # Errors
+/// `NotOwned` when there is no such route or the agent is not attached; the store's error otherwise.
+async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredError> {
+    if !claims.cred.starts_with(USER_HANDLE_PREFIX) || claims.sub == SYSTEM_SUBJECT {
+        return Ok(());
+    }
+    let host = normalize_host(&claims.dst.host);
+    let routes = state.creds.host_routes(&claims.uid, &host).await?;
+    let route = routes.iter().find(|r| r.handle == claims.cred);
+    match route {
+        Some(r) if eligible(r, Some(&claims.sub), false) => Ok(()),
+        _ => Err(CredError::NotOwned),
+    }
+}
+
 async fn resolve_cred(
     state: &ProxyState,
     claims: &Claims,
@@ -410,6 +437,7 @@ async fn resolve_cred(
     if claims.cred.is_empty() {
         return Ok(None);
     }
+    check_attached(state, claims).await?;
     let record = state
         .creds
         .resolve_record(&claims.uid, &claims.cred)

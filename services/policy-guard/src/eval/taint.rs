@@ -213,6 +213,10 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
     if tool_ref == MEMORY_SEARCH_REF {
         return search_brings_outside_content(arguments);
     }
+    // The response of `secrets@1:send` is the upstream's, whatever the method.
+    if super::secrets_send::is_secrets_send(tool_ref) {
+        return true;
+    }
     !is_runtime_executed(tool_ref) && !is_worker_executed(tool_ref) && risk == RiskClass::Read
 }
 

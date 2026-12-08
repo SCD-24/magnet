@@ -301,16 +301,17 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
     }
     let grant = ctx.grant?;
     match ctx.host {
+        // `secrets@1:send` names the user's own secret, whose host and path prefixes the Guard
+        // compared with the URL before it built this context (`secrets_send::check_secret`), and
+        // whose destination it already tied to the `url` argument; whatever domains the tool is
+        // registered with, none of the rules below applies.
+        Some(_) if super::secrets_send::is_secrets_send(ctx.tool_ref) => {}
         Some(_) if has_wildcard(ctx.allowed_domains) && !ctx.credential_handle.is_empty() => {
             return Some(Decision::block(STAGE_HARD, "wildcard_with_credential"));
         }
         Some(_) if !destination_bound(ctx) => {
             return Some(Decision::block(STAGE_HARD, "destination_mismatch"));
         }
-        // `secrets@1:send` names the user's own secret, whose host and path prefixes the Guard
-        // compared with the URL before it built this context (`secrets_send::check_secret`); the
-        // tool's registered domain is only the internal placeholder.
-        Some(_) if super::secrets_send::is_secrets_send(ctx.tool_ref) => {}
         Some(h) if domain_ok(h, ctx.allowed_domains) => {}
         Some(_) => return Some(Decision::block(STAGE_HARD, "domain_not_allowed")),
         None if super::is_internal_runtime(ctx) => {}
