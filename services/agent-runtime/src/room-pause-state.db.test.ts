@@ -9,7 +9,7 @@ import type { MessageReceivedPayload } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { wakeAgent } from './agent-wake.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import { handleKeepAwakeCheck } from './keep-awake-check-subscriber.js';
@@ -19,6 +19,9 @@ import { SELECT_ACTIVE_PAUSE } from './room-pause-state.js';
 import { createTask, insertDelegatedTask } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { handleWakeFired } from './wake-fired-subscriber.js';
+
+/** Ids that sort in creation order even within one millisecond: replay is oldest first by id. */
+const ulid = monotonicFactory();
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;

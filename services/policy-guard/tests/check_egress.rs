@@ -5,8 +5,9 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use common::{connect, lazy_store, new_id, set_control_lock, Harness, Seed};
+use common::{connect, new_id, set_control_lock, Harness, Seed};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
     CheckEgressRequest, CheckEgressResponse, EgressAllowReason, EgressDecision,
@@ -16,6 +17,7 @@ use policy_guard::config::GateMode;
 use policy_guard::store::{NewRunGrant, Store};
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -331,7 +333,7 @@ async fn a_host_that_is_not_exact_after_normalizing_is_invalid() {
 
 #[tokio::test]
 async fn a_foreign_agent_is_refused_rather_than_answered() {
-    let h = Harness::new(lazy_store());
+    let h = Harness::new(fast_failing_store());
     let agent = new_id();
     h.principals.not_owned.lock().unwrap().insert(agent.clone());
     let err = check_egress(&h.deps, request(&new_id(), &agent, HOST))
@@ -342,7 +344,7 @@ async fn a_foreign_agent_is_refused_rather_than_answered() {
 
 #[tokio::test]
 async fn bad_ids_and_a_registry_outage_are_refused() {
-    let h = Harness::new(lazy_store());
+    let h = Harness::new(fast_failing_store());
     let (user, agent) = (new_id(), new_id());
     let err = check_egress(&h.deps, request("not-a-ulid", &agent, HOST))
         .await
@@ -367,7 +369,7 @@ async fn bad_ids_and_a_registry_outage_are_refused() {
 
 #[tokio::test]
 async fn the_principal_error_wins_over_host_not_exact_when_both_fail() {
-    let h = Harness::new(lazy_store());
+    let h = Harness::new(fast_failing_store());
     let (user, agent) = (new_id(), new_id());
     h.principals.not_owned.lock().unwrap().insert(agent.clone());
     for host in ["a\0.com", HOST] {
@@ -569,10 +571,22 @@ async fn call_as(
     checked.map(tonic::Response::into_inner)
 }
 
+/// A store whose database is unreachable, like `common::lazy_store`, but a read gives up at once
+/// instead of after sqlx's 30 s acquire timeout. `checked_key` reads the store alongside the
+/// principal lookup and answers the principal's refusal only once that read ends, so with
+/// `lazy_store` each refused call took 30 s.
+fn fast_failing_store() -> Store {
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(100))
+        .connect_lazy("postgres://unused@127.0.0.1:1/none")
+        .unwrap();
+    Store::from_pool(pool)
+}
+
 #[tokio::test]
 async fn only_the_egress_proxy_may_call() {
     let ca = TestCa::new();
-    let h = Harness::new(lazy_store());
+    let h = Harness::new(fast_failing_store());
     let foreign = new_id();
     h.principals
         .not_owned

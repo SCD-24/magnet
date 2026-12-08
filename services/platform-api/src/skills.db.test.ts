@@ -143,6 +143,7 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
       'web-research',
       'report-from-files',
       'check-before-done',
+      'web-reach',
       'mine-only',
     ]);
     expect(skills[1]).toMatchObject({ name: OVERRIDE.name, description: OVERRIDE.description });
@@ -168,6 +169,7 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
       'web-research',
       'report-from-files',
       'check-before-done',
+      'web-reach',
       'mine-only',
     ]);
     expect(skills[1]?.name).toBe(builtinSkill('web-research')?.name);

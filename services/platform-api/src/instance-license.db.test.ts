@@ -5,15 +5,21 @@
  * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so grants apply); skipped
  * cleanly without it.
  */
+import { randomBytes } from 'node:crypto';
 import { createPool, migrate } from '@magnet/db';
 import { computeKeyId } from '@magnet/service-kit';
 import type pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readLicense, saveLicenseKey } from './license-status.js';
+import type { LicenseDeps } from './license-status.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const TEST_ROLE = 'platform_api_instance_test';
 const LICENSE_TEST_ROLE = 'platform_api_license_test';
+// A unique login per run, so repeated and parallel runs never collide.
+const UNLICENSED_LOGIN = `platform_api_unlicensed_${randomBytes(6).toString('hex')}`;
+const PASSWORD_BYTES = 24;
+const PG_INSUFFICIENT_PRIVILEGE = '42501';
 const ADMIN_ID = '01HZ0000000000000000000009';
 // Like the service login: member of the read role and of the license role, neither inherited.
 const CREATE_LICENSE_ROLE_SQL = `DO $$ BEGIN
@@ -37,6 +43,7 @@ describe.skipIf(databaseUrl === undefined)('instance license row (requires DATAB
   let admin: pg.Pool;
   let api: pg.Pool;
   let licensed: pg.Pool;
+  let unlicensed: pg.Pool;
 
   beforeAll(async () => {
     await migrate(databaseUrl ?? '');
@@ -47,8 +54,22 @@ describe.skipIf(databaseUrl === undefined)('instance license row (requires DATAB
     await admin.query(CREATE_LICENSE_ROLE_SQL);
     licensed = createPool(databaseUrl ?? '');
     licensed.on('connect', (c) => void c.query(`SET ROLE ${LICENSE_TEST_ROLE}`));
+    // readLicense does SET ROLE itself, and Postgres checks that against the login, so "without the
+    // license role" needs its own login: it reads runtime.instance (via the read role) but is not
+    // a member of platform_api_license.
+    // Hex only, so it is safe inside the SQL literal.
+    const password = randomBytes(PASSWORD_BYTES).toString('hex');
+    await admin.query(
+      `CREATE ROLE ${UNLICENSED_LOGIN} LOGIN PASSWORD '${password}' IN ROLE platform_api_reader`,
+    );
+    const url = new URL(databaseUrl ?? '');
+    url.username = UNLICENSED_LOGIN;
+    url.password = password;
+    unlicensed = createPool(url.toString());
   });
   afterAll(async () => {
+    await unlicensed?.end();
+    await admin.query(`DROP ROLE IF EXISTS ${UNLICENSED_LOGIN}`);
     await licensed.end();
     await api.end();
     await admin.end();
@@ -92,8 +113,17 @@ describe.skipIf(databaseUrl === undefined)('instance license row (requires DATAB
     const license = await readLicense({ pool: licensed }, true);
     expect(license).toMatchObject({ state: 'unregistered', keySource: 'none', maxAccounts: 1 });
     expect(await readLicense({ pool: licensed }, false)).toEqual({ state: 'unregistered' });
-    // A pool without the license role cannot read the key table: license is left out, nothing throws.
-    expect(await readLicense({ pool: api }, true)).toBeUndefined();
+    // A login without the license role cannot SET ROLE to it: license is left out, nothing throws.
+    const warn = vi.fn();
+    const logger = { warn } as unknown as LicenseDeps['logger'];
+    expect(await readLicense({ pool: unlicensed, logger }, true)).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'license.status_unreadable',
+        code: PG_INSUFFICIENT_PRIVILEGE,
+      }),
+      expect.any(String),
+    );
   });
 
   it('the read role cannot see the key table, and the license role cannot touch runtime.instance', async () => {

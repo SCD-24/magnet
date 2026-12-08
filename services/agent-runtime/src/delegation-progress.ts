@@ -6,13 +6,15 @@ const MAX_NAME_LENGTH = 64;
 
 // What a child that was cancelled at the wait limit had done: its tool.outcome rows carry only the
 // tool, the action and a status (never an input or a result), so nothing a page or a file said
-// can ride along. The last row and the counts come from one scan of the child's own rows.
+// can ride along. The last row and the counts come from one scan of the child's own rows. The last
+// is the latest by occurred_at (the worker's now() when the call settled); the id only breaks a
+// tie, because two ulids minted in one millisecond sort in random order, not in creation order.
 const SELECT_PROGRESS = `SELECT payload->>'toolRef' AS tool_ref, payload->>'action' AS action,
     payload->>'status' AS status, occurred_at, count(*) OVER () AS total,
     count(*) FILTER (WHERE payload->>'status' = 'ok') OVER () AS ok
   FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.toolOutcome}'
-  ORDER BY id DESC LIMIT 1`;
+  ORDER BY occurred_at DESC, id DESC LIMIT 1`;
 
 interface ProgressRow {
   tool_ref: string | null;
