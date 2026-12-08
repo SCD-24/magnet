@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { type Harness, startHarness } from './task-workflow-harness.js';
 import { TURN_CHECK_INTERVAL_MS, TURN_WAIT_CAP_MS } from './turn-wait.js';
@@ -83,6 +83,21 @@ describe.skipIf(!temporalEnabled)('taskWorkflow turn wait', () => {
     SERVER_TIMEOUT_MS,
   );
 
+  /**
+   * Resolves once the workflow sleeps in the turn wait (a timer started). Cancelling from inside the
+   * turn check instead races its completion, which the test server then refuses for good
+   * (ACTIVITY_UNKNOWN) and the workflow never ends. The clock stands still until a result is
+   * awaited, so the timer cannot fire first.
+   */
+  async function sleeping(handle: Started): Promise<void> {
+    await vi.waitFor(
+      async () => {
+        expect(timersOf(await handle.fetchHistory())).toBeGreaterThan(0);
+      },
+      { timeout: SERVER_TIMEOUT_MS },
+    );
+  }
+
   /** Cancel the workflow once `reached` resolves; returns what the cancellation left behind. */
   async function cancelAt(handle: Started, reached: Promise<void>) {
     await reached;
@@ -112,12 +127,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow turn wait', () => {
       release.reach();
 
       h.calls.length = 0;
-      const waiting = signalled();
-      h.turn.impl = () => {
-        waiting.reach();
-        return Promise.resolve(true);
-      };
-      const cancelled = await cancelAt(await h.start(), waiting.reached);
+      h.turn.impl = () => Promise.resolve(true);
+      const waiting = await h.start();
+      const cancelled = await cancelAt(waiting, sleeping(waiting));
       expect(baseline).toMatchObject({ status: 'CANCELLED', error: 'CancelledFailure' });
       expect(cancelled).toEqual(baseline);
       expect(h.calls).not.toContain('buildContext');

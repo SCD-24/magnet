@@ -113,8 +113,9 @@ export interface Harness {
   calls: string[];
   events: { type: string; payload: unknown }[];
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
-  /** Replay a history against the current workflow code; rejects on non-determinism. */
-  replay(history: unknown): Promise<void>;
+  /** Replay `workflowId`'s history (encryption binds to the id); rejects on non-determinism. */
+  replay(history: unknown, workflowId?: string): Promise<void>;
+  serverNow(): Promise<number>;
   /** Signal a workflow through a client WITHOUT the codec: what policy-guard sends (plain json/plain). */
   signalPlain(workflowId: string, name: string, arg: unknown): Promise<void>;
   close(): Promise<void>;
@@ -375,14 +376,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         args: [{ ...(unattended ? { ...input, unattended: true } : input), ...extra }],
       });
     },
-    replay: (history) =>
+    replay: (history, workflowId) =>
       workerMod.Worker.runReplayHistory(
         {
           workflowsPath,
           ...(workerConverter === undefined ? {} : { dataConverter: workerConverter }),
         },
         history,
+        workflowId,
       ),
+    serverNow: () => env.currentTimeMs() as Promise<number>,
     signalPlain: (workflowId, name, arg) =>
       new clientMod.WorkflowClient({ connection: env.connection })
         .getHandle(workflowId)
