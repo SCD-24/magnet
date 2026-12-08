@@ -41,18 +41,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
-  async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
-    await c.query('BEGIN');
-    try {
-      await asTenant(c, user);
-      await c.query(`SET LOCAL ROLE ${role}`);
-      await fn();
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  }
-
   /** Seeds one secret of `user` (as the secrets writer) and returns its id. */
   async function seedSecret(user: string, name = 'github'): Promise<string> {
     await c.query('SET LOCAL ROLE platform_api_secrets');
@@ -106,10 +94,20 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       const at = (expr: string) =>
         c.query<{ t: string }>(`SELECT (${expr})::text AS t`).then((r) => r.rows[0]?.t ?? '');
       const params = (t: string) => [A, AGENT, secret, VM, TASK, t];
-      await expectDenied(c, sql, params(await at(`now() + interval '10 minutes 1 ms'`)), PG_CHECK_VIOLATION);
+      await expectDenied(
+        c,
+        sql,
+        params(await at(`now() + interval '10 minutes 1 ms'`)),
+        PG_CHECK_VIOLATION,
+      );
       await expectDenied(c, sql, params(await at(`now() + interval '1 day'`)), PG_CHECK_VIOLATION);
       await expectDenied(c, sql, params(await at('now()')), PG_CHECK_VIOLATION);
-      await expectDenied(c, sql, params(await at(`now() - interval '1 minute'`)), PG_CHECK_VIOLATION);
+      await expectDenied(
+        c,
+        sql,
+        params(await at(`now() - interval '1 minute'`)),
+        PG_CHECK_VIOLATION,
+      );
       await c.query(sql, params(await at(NOW_PLUS_10_MIN)));
     } finally {
       await c.query('ROLLBACK');
@@ -174,12 +172,7 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       );
       expect(closed.rowCount).toBe(0);
       // B cannot write a row for A (RLS WITH CHECK) ...
-      await expectDenied(
-        c,
-        INSERT_WINDOW,
-        [A, AGENT, secret, VM, TASK],
-        PG_INSUFFICIENT_PRIVILEGE,
-      );
+      await expectDenied(c, INSERT_WINDOW, [A, AGENT, secret, VM, TASK], PG_INSUFFICIENT_PRIVILEGE);
       // ... nor name A's secret in a row of its own (the key carries the tenant).
       await expectDenied(c, INSERT_WINDOW, [B, AGENT, secret, VM, TASK], PG_FK_VIOLATION);
       await asTenant(c, A);
@@ -267,9 +260,18 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       const denied = (sql: string, params: unknown[]) =>
         expectDenied(c, sql, params, PG_INSUFFICIENT_PRIVILEGE);
       await denied('DELETE FROM runtime.secret_window WHERE id = $1', [id]);
-      await denied(`UPDATE runtime.secret_window SET expires_at = ${NOW_PLUS_10_MIN} WHERE id = $1`, [id]);
-      await denied("UPDATE runtime.secret_window SET opened_at = now() - interval '1 day' WHERE id = $1", [id]);
-      await denied('UPDATE runtime.secret_window SET agent_id = $2 WHERE id = $1', [id, OTHER_AGENT]);
+      await denied(
+        `UPDATE runtime.secret_window SET expires_at = ${NOW_PLUS_10_MIN} WHERE id = $1`,
+        [id],
+      );
+      await denied(
+        "UPDATE runtime.secret_window SET opened_at = now() - interval '1 day' WHERE id = $1",
+        [id],
+      );
+      await denied('UPDATE runtime.secret_window SET agent_id = $2 WHERE id = $1', [
+        id,
+        OTHER_AGENT,
+      ]);
       await denied(
         `INSERT INTO runtime.secret_window
           (user_id, agent_id, secret_id, vm_id, task_id, exec_id, expires_at, opened_at)
@@ -289,7 +291,10 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
            FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p`,
           [role],
         );
-        expect(rows.filter((r: { ok: boolean }) => r.ok), role).toEqual([]);
+        expect(
+          rows.filter((r: { ok: boolean }) => r.ok),
+          role,
+        ).toEqual([]);
       }
       const pub = await c.query(
         `SELECT has_table_privilege('public', 'runtime.secret_window', 'SELECT') AS ok`,
