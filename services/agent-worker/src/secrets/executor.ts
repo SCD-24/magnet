@@ -91,7 +91,7 @@ function view(r: UserSecretRow) {
  * rows are returned today:
  * - `secret_revoked`: the secret is revoked; the proxy never injects it.
  * - `secret_not_set`: the user has not entered the value yet.
- * - `not_attached_to_you`: the secret is attached to other agents and this agent is not ticked.
+ * - `secret_not_attached_to_you` (the Guard's `REASON_NOT_ATTACHED`, one code for the condition everywhere): the secret is attached to other agents and this agent is not ticked.
  *
  * TODO(#45 P8/P10, reserved, NOT emitted yet): `needs_window` and `root_tainted` (ticked, but the
  * agent's computer is shared, so the Guard's `attached_secrets` is false), and `no_agents_ticked`
@@ -101,14 +101,15 @@ function view(r: UserSecretRow) {
  * grant or a Guard call provides them, a ticked or all-agents secret on a shared computer is still
  * listed as usable; do not guess it here.
  */
-export type SecretUnusableReason = 'secret_revoked' | 'secret_not_set' | 'not_attached_to_you';
+export type SecretUnusableReason =
+  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you';
 
 /** The reason `r` is not usable by `agentId`, or undefined when the worker knows of none. */
 function unusableReason(r: UserSecretRow, agentId: string): SecretUnusableReason | undefined {
   if (r.status === 'revoked') return 'secret_revoked';
   if (r.status !== 'set') return 'secret_not_set';
   // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
-  return routeEligible(r.agent_ids, agentId) ? undefined : 'not_attached_to_you';
+  return routeEligible(r.agent_ids, agentId) ? undefined : 'secret_not_attached_to_you';
 }
 
 /**

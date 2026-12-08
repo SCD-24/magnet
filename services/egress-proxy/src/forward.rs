@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -21,8 +22,9 @@ use crate::decision::ReasonCode;
 use crate::token::TOKEN_HEADER;
 use injection::leaks;
 pub(crate) use injection::{inject_record, record_headers, secret_values};
-use scrub::{needles, scrub_stream, BodyScrubber};
+use scrub::{scrub_stream, BodyScrubber, Matcher, MatcherUnavailable};
 
+mod encoded;
 mod injection;
 mod scrub;
 #[cfg(test)]
@@ -170,7 +172,25 @@ fn is_encoded(resp: &reqwest::Response) -> bool {
         .any(coded)
 }
 
-fn relay_headers(resp: &reqwest::Response, needles: &[Vec<u8>], scrubbing: bool) -> HeaderMap {
+/// `built` as the matcher the relay uses; a matcher that could not be built is a refusal
+/// (502 `response_scrub_unsupported`), never "nothing to scrub": the body would go out unscrubbed
+/// and the response-header check would be skipped.
+fn matcher_or_refusal(
+    built: Result<Option<Arc<Matcher>>, MatcherUnavailable>,
+) -> Result<Option<Arc<Matcher>>, Box<Response<ProxyBody>>> {
+    built.map_err(|MatcherUnavailable| {
+        Box::new(json_reason(
+            StatusCode::BAD_GATEWAY,
+            "response_scrub_unsupported",
+        ))
+    })
+}
+
+fn relay_headers(
+    resp: &reqwest::Response,
+    matcher: Option<&Matcher>,
+    scrubbing: bool,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let nominated = connection_nominated(resp.headers());
     for (name, value) in resp.headers() {
@@ -179,7 +199,7 @@ fn relay_headers(resp: &reqwest::Response, needles: &[Vec<u8>], scrubbing: bool)
             || nominated.iter().any(|n| n == name.as_str());
         // A scrubbed body changes length: the old `Content-Length` would be a lie.
         let stale = scrubbing && name == http::header::CONTENT_LENGTH;
-        if !hop && !stale && !leaks(value, needles) {
+        if !hop && !stale && !matcher.is_some_and(|m| leaks(value, m)) {
             headers.append(name.clone(), value.clone());
         }
     }
@@ -211,19 +231,20 @@ pub(crate) fn relay(
     {
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
     }
-    // The derived forms (`Bearer x` -> `x`, decoded Basic, ...) are built once
-    // and serve both the response-header check and the body scrubber.
-    let needles = needles(secrets);
-    let scrubber = if scrub_body {
-        BodyScrubber::from_needles(needles.clone())
-    } else {
-        None
+    // The derived and encoded forms (`Bearer x` -> `x`, decoded Basic, `%2B`, ...) are built
+    // once per set of secrets and serve both the response-header check and the body scrubber.
+    let matcher = match matcher_or_refusal(Matcher::for_secrets(secrets)) {
+        Ok(matcher) => matcher,
+        Err(refusal) => return *refusal,
     };
+    let scrubber = scrub_body
+        .then(|| matcher.clone().map(BodyScrubber::with))
+        .flatten();
     if scrubber.is_some() && is_encoded(&resp) {
         return json_reason(StatusCode::BAD_GATEWAY, "response_encoding_unsupported");
     }
     let status = resp.status();
-    let mut headers = relay_headers(&resp, &needles, scrubber.is_some());
+    let mut headers = relay_headers(&resp, matcher.as_deref(), scrubber.is_some());
     if let Some(value) = final_url.and_then(|u| HeaderValue::from_str(u.as_str()).ok()) {
         headers.insert(HeaderName::from_static(FINAL_URL_HEADER), value);
     }

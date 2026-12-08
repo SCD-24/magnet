@@ -43,7 +43,12 @@ describe('parseSecretWhere', () => {
   });
 
   it('keeps every state code the server may send', () => {
-    const states = ['attached', 'withheld_shared_computer', 'needs_window', 'not_attached_to_you'];
+    const states = [
+      'attached',
+      'withheld_shared_computer',
+      'needs_window',
+      'secret_not_attached_to_you',
+    ];
     const map = parseSecretWhere({
       secrets: [{ id: 's1', secretState: 'ok', computers: states.map((state) => line({ state })) }],
     });

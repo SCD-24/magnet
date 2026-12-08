@@ -9,7 +9,7 @@ export const WHERE_STATE_CODES = [
   'attached',
   'withheld_shared_computer',
   'needs_window',
-  'not_attached_to_you',
+  'secret_not_attached_to_you',
 ] as const;
 
 /** A state this client knows, or `unknown` for anything else. */

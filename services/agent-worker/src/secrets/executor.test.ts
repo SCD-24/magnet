@@ -227,7 +227,7 @@ describe('executeSecrets', () => {
           { ...base, name: 'all', path_prefixes: [], usable_by_you: true },
           {
             ...{ ...base, name: 'theirs', path_prefixes: [], usable_by_you: false },
-            reason: 'not_attached_to_you',
+            reason: 'secret_not_attached_to_you',
           },
           {
             ...{ ...base, name: 'multi', scheme: 'headers', injections: PAIR },
@@ -257,8 +257,8 @@ describe('executeSecrets', () => {
     });
 
     it.each([
-      ['not_attached_to_you', { status: 'set', agent_ids: ['a2'] }],
-      ['not_attached_to_you', { status: 'set', agent_ids: ['a2', 'a3'] }],
+      ['secret_not_attached_to_you', { status: 'set', agent_ids: ['a2'] }],
+      ['secret_not_attached_to_you', { status: 'set', agent_ids: ['a2', 'a3'] }],
       ['secret_not_set', { status: 'pending', agent_ids: [] }],
       ['secret_not_set', { status: 'pending', agent_ids: ['a1'] }],
       ['secret_revoked', { status: 'revoked', agent_ids: [] }],

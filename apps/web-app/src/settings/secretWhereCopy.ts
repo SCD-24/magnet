@@ -187,7 +187,7 @@ function sharedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): S
   if (line.state === 'attached') return sharedAttached(row);
   if (line.state === 'withheld_shared_computer') return withheldView(line, agents);
   if (line.state === 'needs_window') return windowView(line, agents);
-  if (line.state === 'not_attached_to_you') return notUsedView(row, line, agents);
+  if (line.state === 'secret_not_attached_to_you') return notUsedView(row, line, agents);
   return CANT_TELL;
 }
 

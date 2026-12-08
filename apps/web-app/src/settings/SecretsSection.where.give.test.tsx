@@ -61,7 +61,7 @@ describe('Where it works: give an agent its own computer', () => {
       answer([
         shared(),
         own({ id: 'o' }),
-        shared({ id: 'e', state: 'not_attached_to_you' }),
+        shared({ id: 'e', state: 'secret_not_attached_to_you' }),
         shared({ id: 'g', state: 'odd' }),
       ]),
     );

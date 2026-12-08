@@ -84,7 +84,7 @@ describe('secrets send connector', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it.each(['credential_not_attached', 'credential_path_mismatch', 'destination_not_allowed'])(
+  it.each(['secret_not_attached_to_you', 'credential_path_mismatch', 'destination_not_allowed'])(
     'maps the proxy refusal %s to egress_<reason>',
     async (reason) => {
       const fetch = reply(STATUS_FORBIDDEN, JSON.stringify({ reason }));
