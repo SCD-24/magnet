@@ -19,7 +19,7 @@ use crate::proxy::vm_intercept_tests::{
 };
 use crate::proxy::vm_tests::{capture_logs, captured};
 use crate::proxy::{serve, ProxyState};
-use crate::test_util::{fake_server, http_response, now, raw, test_config, Calls, Harness};
+use crate::test_util::{fake_server, http_response, now, raw, test_config, Calls, Harness, Log};
 use crate::vm::route_select::Route;
 
 /// The record's own header; [`FAKE_SECRET`] is its value.
@@ -258,4 +258,110 @@ async fn service_path_injects_two_and_four_headers_and_scrubs_only_secret_values
         assert_lacks(&up, &["caller-auth", "x-execution-token"]);
         assert_scrubbed(&text, &extra);
     }
+}
+
+/// Echoes every secret and the public value in the body and one secret in a header.
+fn body_echo_reply() -> String {
+    let body = format!(
+        "bad credential {FAKE_SECRET}; key {key}; second {SECOND_SECRET}; app {PUBLIC_ID}; \
+         third Bearer third-secret-value",
+        key = FAKE_SECRET.trim_start_matches("Bearer "),
+    );
+    http_response("200 OK", &format!("X-Leak: {FAKE_SECRET}\r\n"), &body)
+}
+
+/// The body of a raw HTTP/1.1 response with its chunk framing removed.
+fn dechunked(text: &str) -> String {
+    let (head, mut rest) = text.split_once("\r\n\r\n").unwrap_or((text, ""));
+    let mut body = String::new();
+    while let Some((size, tail)) = rest.split_once("\r\n") {
+        let n = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        body.push_str(&tail[..n]);
+        rest = &tail[n + 2..];
+    }
+    format!("{head}\r\n\r\n{body}")
+}
+
+/// T7 (M11): on the token path no secret value of the record is in the body or a header of
+/// the response; a `secret: false` value is kept, and the upstream was asked for no coding.
+#[tokio::test]
+async fn service_path_scrubs_secret_values_from_the_response_body() {
+    for extra in [two(), four()] {
+        let store = multi("127.0.0.1", Some("127.0.0.1"), extra.clone());
+        let h = service_over(store, body_echo_reply()).await;
+        let token = h.token_with("m1", "u1", 1, |c| c.cred = HANDLE.into());
+        let req = h
+            .get(Some(&token))
+            .replace("\r\n\r\n", "\r\nAccept-Encoding: gzip\r\n\r\n");
+        let (status, text) = raw(h.proxy, &req).await;
+        assert_eq!(status, 200, "{text}");
+        let text = dechunked(&text);
+        assert_lacks(&text, &["fake-secret-value", "x-leak", "X-Leak"]);
+        let third_is_secret = extra == four();
+        let third = text.contains("third-secret-value");
+        assert_eq!(third, !third_is_secret, "{text}");
+        assert_has(&text, "[REDACTED]");
+        assert_has(&text, format!("app {PUBLIC_ID}"));
+        let second_is_secret = extra.contains(&("X-Api-Secret", SECOND_SECRET, true));
+        assert_eq!(text.contains(SECOND_SECRET), !second_is_secret, "{text}");
+        let up = h.log.lock().unwrap()[0].to_ascii_lowercase();
+        assert_has(&up, "accept-encoding: identity");
+        assert_lacks(&up, &["gzip"]);
+    }
+}
+
+/// F1 (Low): a response header echoing only the bare token (no `Bearer `) is dropped too: the
+/// header check uses the same derived forms as the body scrubber. The body still reaches the caller.
+#[tokio::test]
+async fn service_path_drops_a_response_header_that_echoes_the_bare_token() {
+    for extra in [two(), four()] {
+        let store = multi("127.0.0.1", Some("127.0.0.1"), extra.clone());
+        let bare = FAKE_SECRET.trim_start_matches("Bearer ");
+        let headers = format!(
+            "X-Echo-Bare: {bare}\r\nX-Echo-Wrapped: id={bare}.\r\nX-Echo-Third: third-secret-value\r\n\
+             X-Echo-Public: {PUBLIC_ID}\r\n"
+        );
+        let h = service_over(store, http_response("200 OK", &headers, "fine")).await;
+        let token = h.token_with("m1", "u1", 1, |c| c.cred = HANDLE.into());
+        let (status, text) = raw(h.proxy, &h.get(Some(&token))).await;
+        assert_eq!(status, 200, "{text}");
+        let lower = text.to_ascii_lowercase();
+        assert_lacks(&text, &[bare, "x-echo-bare", "x-echo-wrapped"]);
+        let third_is_secret = extra == four();
+        assert_eq!(lower.contains("x-echo-third"), !third_is_secret, "{text}");
+        assert_has(&lower, format!("x-echo-public: {PUBLIC_ID}"));
+        assert_has(&text, "fine");
+    }
+}
+
+/// A body in a content coding cannot be scrubbed, so it is refused, not relayed.
+#[tokio::test]
+async fn service_path_refuses_an_encoded_body_it_cannot_scrub() {
+    let store = multi("127.0.0.1", Some("127.0.0.1"), two());
+    let reply = http_response("200 OK", "Content-Encoding: gzip\r\n", "not-really-gzip");
+    let h = service_over(store, reply).await;
+    let token = h.token_with("m1", "u1", 1, |c| c.cred = HANDLE.into());
+    let (status, text) = raw(h.proxy, &h.get(Some(&token))).await;
+    assert_eq!(status, 502, "{text}");
+    assert_has(&text, "response_encoding_unsupported");
+    assert_lacks(&text, &["not-really-gzip"]);
+}
+
+/// Without a credential the body is relayed as is, `Content-Length` and coding included.
+#[tokio::test]
+async fn without_a_credential_the_body_is_relayed_untouched() {
+    let reply = http_response(
+        "200 OK",
+        "Content-Encoding: gzip\r\n",
+        "plain Bearer sekret",
+    );
+    let (upstream, _) = fake_server(move |_| reply.clone()).await;
+    let h = crate::test_util::launch(upstream, Log::default(), true, |_| {}).await;
+    let (status, text) = raw(h.proxy, &h.get(None)).await;
+    assert_eq!(status, 200, "{text}");
+    assert_has(&text, "plain Bearer sekret");
+    assert_has(&text.to_ascii_lowercase(), "content-length: 19");
 }

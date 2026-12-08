@@ -33,10 +33,10 @@ pub(crate) fn inject_record(headers: &mut HeaderMap, record: &CredentialRecord) 
     record_headers(record).try_for_each(|(cred, _)| inject(headers, cred))
 }
 
-/// True if `value` contains any of `secrets`.
-pub(super) fn leaks(value: &HeaderValue, secrets: &[&str]) -> bool {
+/// True if `value` contains any of `needles` (see [`super::scrub::needles`]).
+pub(super) fn leaks(value: &HeaderValue, needles: &[Vec<u8>]) -> bool {
     let bytes = value.as_bytes();
-    secrets
+    needles
         .iter()
-        .any(|s| !s.is_empty() && bytes.windows(s.len()).any(|w| w == s.as_bytes()))
+        .any(|n| !n.is_empty() && bytes.windows(n.len()).any(|w| w == n.as_slice()))
 }

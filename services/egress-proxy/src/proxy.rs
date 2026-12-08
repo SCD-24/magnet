@@ -416,7 +416,8 @@ const SYSTEM_SUBJECT: &str = "00000000000000000000000000";
 /// index that cannot be read.
 ///
 /// # Errors
-/// `NotOwned` when there is no such route or the agent is not attached; the store's error otherwise.
+/// `NotAttached` when the route does not list the agent, `NotOwned` when the host has no such
+/// route; the store's error otherwise.
 async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredError> {
     if !claims.cred.starts_with(USER_HANDLE_PREFIX) || claims.sub == SYSTEM_SUBJECT {
         return Ok(());
@@ -426,7 +427,8 @@ async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredE
     let route = routes.iter().find(|r| r.handle == claims.cred);
     match route {
         Some(r) if eligible(r, Some(&claims.sub), false) => Ok(()),
-        _ => Err(CredError::NotOwned),
+        Some(_) => Err(CredError::NotAttached),
+        None => Err(CredError::NotOwned),
     }
 }
 
@@ -451,6 +453,7 @@ async fn resolve_cred(
 fn cred_failure(err: CredError) -> Response<ProxyBody> {
     match err {
         CredError::NotOwned => forbidden(Reason::CredentialNotOwned),
+        CredError::NotAttached => forbidden(Reason::CredentialNotAttached),
         CredError::Unavailable => json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable"),
         CredError::HostMismatch => forbidden(Reason::CredentialHostMismatch),
     }

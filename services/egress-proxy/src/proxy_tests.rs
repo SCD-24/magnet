@@ -283,7 +283,8 @@ async fn response_exactly_at_cap_is_relayed() {
     let h = start_with(reply, true, |c| c.max_response_bytes = 5).await;
     let (status, text) = raw(h.proxy, &h.get(Some(&h.token("cap2", "u1", 1)))).await;
     assert_eq!(status, 200, "{text}");
-    assert!(text.ends_with("01234"));
+    // The credential's body is scrubbed on the way, so it is relayed chunked.
+    assert!(text.ends_with("5\r\n01234\r\n0\r\n\r\n"), "{text}");
 }
 
 #[tokio::test]

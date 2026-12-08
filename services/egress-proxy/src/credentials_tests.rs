@@ -449,8 +449,9 @@ async fn a_user_secret_goes_only_to_an_agent_it_is_attached_to() {
     assert_eq!((status, sent), (200, 1), "{text}");
     let (status, text, sent) = attached_get(attached(), "agent-b", "user.gh").await;
     assert_eq!((status, sent), (403, 0), "{text}");
+    // The Guard's code for the same condition.
     assert!(
-        text.contains(r#"{"reason":"credential_not_owned"}"#),
+        text.contains(r#"{"reason":"secret_not_attached_to_you"}"#),
         "{text}"
     );
     assert!(!text.contains("sekret"), "{text}");
@@ -465,6 +466,11 @@ async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
     let other = vec![host_route("user.other", &[])];
     let (status, text, sent) = attached_get(other, "agent-a", "user.gh").await;
     assert_eq!((status, sent), (403, 0), "{text}");
+    // No route is index drift, told apart from "not attached".
+    assert!(
+        text.contains(r#"{"reason":"credential_not_owned"}"#),
+        "{text}"
+    );
     let (status, text, sent) = attached_get(vec![], "agent-a", "user.gh").await;
     assert_eq!((status, sent), (403, 0), "{text}");
 }
