@@ -47,10 +47,11 @@ describe('shared images in markdown', () => {
     expect(await screen.findByRole('img', { name: 'a.png' })).toBeInTheDocument();
   });
 
-  it('opens the Files view from the image button', async () => {
+  it('opens the image in a viewer, not the Files view, from the image button', async () => {
     renderMd('![chart](/shared/a.png)');
-    fireEvent.click(await screen.findByRole('button', { name: 'chart' }));
-    expect(openFiles).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'View image: chart' }));
+    expect(screen.getByRole('dialog', { name: 'Image preview: a.png' })).toBeInTheDocument();
+    expect(openFiles).not.toHaveBeenCalled();
   });
 
   it('keeps an external image as a link and fetches nothing', () => {

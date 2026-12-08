@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { ApiError } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
+import { ViewableImage } from './ImageViewer';
 import { useSharedImageAccess, type SharedImageAccess } from './sharedImageContext';
 
 /** Prefix of an image src that refers to one of the user's shared files. */
@@ -116,11 +117,16 @@ function FallbackLink({ src, label, open }: { src: string; label: string; open?:
 const BUTTON_STYLE = { background: 'none', border: 0, padding: 0, cursor: 'pointer' } as const;
 const IMAGE_STYLE = { maxWidth: '100%', height: 'auto' } as const;
 
-function ImageButton({ url, alt, open }: { url: string; alt: string; open: () => void }) {
+function ImageButton({ url, alt, name }: { url: string; alt: string; name: string }) {
   return (
-    <button type="button" className="md-shared-image" onClick={open} style={BUTTON_STYLE}>
-      <img src={url} alt={alt} style={IMAGE_STYLE} />
-    </button>
+    <ViewableImage
+      url={url}
+      alt={alt}
+      name={name}
+      className="md-shared-image"
+      buttonStyle={BUTTON_STYLE}
+      imgStyle={IMAGE_STYLE}
+    />
   );
 }
 
@@ -139,13 +145,14 @@ function LoadedImage({
   if (!state) return <span role="status">Loading image…</span>;
   if (state.kind === 'fallback')
     return <FallbackLink src={src} label={alt} open={access.openFiles} />;
-  return <ImageButton url={state.url} alt={alt} open={access.openFiles} />;
+  return <ImageButton url={state.url} alt={alt} name={path.slice(path.lastIndexOf('/') + 1)} />;
 }
 
 /**
  * An image written as `/shared/<path>`: the user's own shared file shown inline, loaded through
- * the authenticated shared-files client. Unsafe paths show as text; without the client, on a
- * non-image file or on a failure it is a link that opens the Shared files view.
+ * the authenticated shared-files client. Clicking it opens the image in a viewer (Download is a
+ * button there). Unsafe paths show as text; without the client, on a non-image file or on a failure
+ * it is a link that opens the Shared files view.
  * @param props - the markdown src (starting `/shared/`) and alt text.
  * @returns the image, a placeholder, or the fallback.
  */

@@ -118,9 +118,9 @@ describe('TurnAttachments', () => {
     expect(await screen.findByRole('img', { name: 'Attached image' })).toBeInTheDocument();
   });
 
-  it('makes the thumbnail and the chip focusable buttons that download', async () => {
+  it('makes the thumbnail and the chip focusable buttons; only the chip downloads', async () => {
     renderRefs([ref(), ref({ name: 'b.pdf', mediaType: 'application/pdf', path: 'uploads/T/b' })]);
-    const thumb = await screen.findByRole('button', { name: 'a.png' });
+    const thumb = await screen.findByRole('button', { name: 'View image: a.png' });
     const chip = screen.getByRole('button', { name: 'b.pdf' });
     for (const button of [thumb, chip]) {
       expect(button).toHaveAttribute('type', 'button');
@@ -128,6 +128,8 @@ describe('TurnAttachments', () => {
       expect(button).toHaveFocus();
     }
     fireEvent.click(thumb);
+    expect(saveFile).not.toHaveBeenCalled();
+    fireEvent.click(chip);
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
   });
 
