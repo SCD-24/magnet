@@ -21,9 +21,23 @@ export const NO_ROUTING: RoutingValue = {
 };
 
 const ROOT_WARNING =
-  'An agent with root on a shared computer can act as another of your agents, so attaching limits ordinary use, not a determined agent with root.';
-const ALL_AGENTS_HELP =
-  'Leave all unchecked to allow all of your agents. Check some to limit this secret to them.';
+  'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.';
+/**
+ * What ticking agents does, by the highest phase the API reports (spec 5.1). Phase A is today's
+ * rule. The later phases ship with the proxy change that makes them true: P8 changes
+ * `AGENTS_HELP_PHASE` to 'window' and P10 to 'no-ticks-off'.
+ */
+const AGENTS_HELP = {
+  current:
+    'Leave all unchecked and every agent can use this secret, including an agent with root on the shared computer. Check agents to limit it to them. On the shared computer, a checked agent loses the secret while any agent there has root. An agent with its own computer keeps it.',
+  window:
+    'Leave all unchecked and every agent can use this secret. Check agents to limit it. On the shared computer, a checked agent gets it only during a command. An agent with its own computer has it all the time.',
+  'no-ticks-off':
+    'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command. An agent with its own computer has it all the time.',
+} as const;
+/** Which help text is true today. Nothing emits `needs_window` or `no_agents_ticked` yet. */
+const AGENTS_HELP_PHASE: keyof typeof AGENTS_HELP = 'current';
+const ALL_AGENTS_HELP = AGENTS_HELP[AGENTS_HELP_PHASE];
 const DEFAULT_NEEDS_PREFIX =
   'Add a path prefix to use this. Without one, the secret already serves every path on the host.';
 const DEFAULT_HELP = 'Also use this secret for paths no other secret on this host covers.';

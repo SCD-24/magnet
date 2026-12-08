@@ -1,0 +1,214 @@
+import { useId, useState } from 'react';
+import type { SecretSummary } from '@magnet/api-contract/secrets';
+import type { Agent } from '../api';
+import { secretAgentName } from '../chat/secretRequests';
+import type { SecretWhere, WhereComputer } from '../secretWhere';
+import { SkeletonRows } from '../states/Skeleton';
+import { GiveOwnComputer } from './GiveOwnComputer';
+import { WhereChip, WhereIcon } from './WhereChip';
+import {
+  CANT_TELL,
+  NO_AGENTS_VIEW,
+  lineView,
+  noComputersView,
+  orderedLines,
+  statusText,
+  type StateView,
+} from './secretWhereCopy';
+import type { WherePhase } from './useSecretWhere';
+
+/** At most this many computers show before "Show n more computers". */
+const MAX_LINES = 3;
+/** Agents named before "and n more". */
+const MAX_NAMED = 2;
+
+/** What a cell needs to draw one secret's state. */
+export interface WhereCellProps {
+  row: SecretSummary;
+  agents: Agent[];
+  phase: WherePhase;
+  where: SecretWhere | undefined;
+  /** Opens an agent's Computer tab; absent when the app cannot. */
+  onGiveOwn?: (agentId: string) => void;
+}
+
+function Warning({ text }: { text: string }) {
+  return (
+    <p className="where-warning">
+      <WhereIcon icon="warning" tone="warning" />
+      <span>
+        <span className="visually-hidden">Warning: </span>
+        {text}
+      </span>
+    </p>
+  );
+}
+
+function Details({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const id = `where-details-${useId()}`;
+  return (
+    <>
+      <button
+        type="button"
+        className="button button-sm where-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        Details
+      </button>
+      <p id={id} className="settings-help where-details" hidden={!open}>
+        {text}
+      </p>
+    </>
+  );
+}
+
+function MoreAgents({
+  rest,
+  listId,
+  onOpen,
+}: {
+  rest: number;
+  listId: string;
+  onOpen: () => void;
+}) {
+  return (
+    <>
+      {' and '}
+      <button type="button" className="where-link" aria-controls={listId} onClick={onOpen}>
+        {rest} more
+      </button>
+    </>
+  );
+}
+
+function AgentNames({ ids, agents }: { ids: string[]; agents: Agent[] }) {
+  const [all, setAll] = useState(false);
+  const listId = `where-agents-${useId()}`;
+  const shown = all ? ids : ids.slice(0, MAX_NAMED);
+  if (ids.length === 0) return null;
+  return (
+    <p id={listId} className="settings-help where-agents">
+      Agents: {shown.map((id) => secretAgentName(agents, id)).join(', ')}
+      {ids.length > shown.length && (
+        <MoreAgents rest={ids.length - shown.length} listId={listId} onOpen={() => setAll(true)} />
+      )}
+    </p>
+  );
+}
+
+function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[] }) {
+  const { view, agents, ids = [] } = props;
+  return (
+    <>
+      <p className="settings-help where-short">
+        {view.shortWarns && <span className="visually-hidden">Warning: </span>}
+        {view.short}
+      </p>
+      {view.warning && <Warning text={view.warning} />}
+      <AgentNames ids={ids} agents={agents} />
+      {view.details && <Details text={view.details} />}
+    </>
+  );
+}
+
+/** One computer: its name, the state chip, the sentence, the warning, the details and the button. */
+function Line(props: WhereCellProps & { line: WhereComputer }) {
+  const { row, agents, line, onGiveOwn } = props;
+  const view = lineView(row, line, agents);
+  return (
+    <li className="where-line">
+      <span className="where-title">{view.title}</span>{' '}
+      <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
+      <ViewBody view={view} agents={agents} ids={view.agentIds} />
+      {view.canGiveOwn && onGiveOwn && (
+        <GiveOwnComputer
+          secretName={row.name}
+          agentIds={view.agentIds}
+          agents={agents}
+          onGive={onGiveOwn}
+        />
+      )}
+    </li>
+  );
+}
+
+/** A line made of one view and no computer: Can't tell, no agents ticked, no computers. */
+function WholeLine({ view, agents }: { view: StateView; agents: Agent[] }) {
+  return (
+    <li className="where-line">
+      <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
+      <ViewBody view={view} agents={agents} />
+    </li>
+  );
+}
+
+function MoreLines({
+  hidden,
+  listId,
+  onOpen,
+}: {
+  hidden: number;
+  listId: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" className="button button-sm" aria-controls={listId} onClick={onOpen}>
+      Show {hidden} more computers
+    </button>
+  );
+}
+
+function ComputerLines(props: WhereCellProps & { where: SecretWhere }) {
+  const [all, setAll] = useState(false);
+  const listId = `where-more-${useId()}`;
+  const lines = orderedLines(props.where, props.agents);
+  const shown = all ? lines : lines.slice(0, MAX_LINES);
+  return (
+    <>
+      <ul id={listId} className="where-lines">
+        {shown.map((line, index) => (
+          <Line key={`${line.id}-${String(index)}`} {...props} line={line} />
+        ))}
+      </ul>
+      {lines.length > shown.length && (
+        <MoreLines
+          hidden={lines.length - shown.length}
+          listId={listId}
+          onOpen={() => setAll(true)}
+        />
+      )}
+    </>
+  );
+}
+
+function Single({ view, agents }: { view: StateView; agents: Agent[] }) {
+  return (
+    <ul className="where-lines">
+      <WholeLine view={view} agents={agents} />
+    </ul>
+  );
+}
+
+/**
+ * The "Where it works" cell of a secret. It shows only what the server reported; while the answer
+ * is loading it shows a skeleton, and when there is none it says "Can't tell".
+ * @param props - the secret, the agents, the read's phase, its answer for this secret and the opener.
+ * @returns the cell's content.
+ */
+export function WhereCellContent(props: WhereCellProps) {
+  const { row, agents, phase, where } = props;
+  const plain = statusText(row);
+  if (plain !== null) return <p className="settings-help">{plain}</p>;
+  if (phase === 'loading')
+    return <SkeletonRows count={1} label="Checking where this works…" className="where-skeleton" />;
+  if (phase !== 'ready' || where === undefined) return <Single view={CANT_TELL} agents={agents} />;
+  if (where.secretState === 'no_agents_ticked')
+    return <Single view={NO_AGENTS_VIEW} agents={agents} />;
+  if (where.secretState !== 'ok') return <Single view={CANT_TELL} agents={agents} />;
+  if (where.computers.length === 0)
+    return <Single view={noComputersView(row, agents)} agents={agents} />;
+  return <ComputerLines {...props} where={where} />;
+}

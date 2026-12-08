@@ -1,6 +1,7 @@
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
+import type { AgentPanelSection } from './chat/useAgentPanel';
 import type { License } from './apiTypes';
 import type { AuthClient, StepUpState } from './auth';
 import type { BrainApi } from './brain/brainApi';
@@ -65,7 +66,7 @@ export interface PageViewsProps {
   oauthCallbackRoute: OAuthCallbackRoute;
   newAgent: Pick<NewAgentControl, 'show' | 'showFrom'>;
   /** Leaves the settings area and opens the agent in the chat. */
-  onOpenAgent: (id: string) => void;
+  onOpenAgent: (id: string, section?: AgentPanelSection) => void;
   onAgentPlaced: (agent: Agent) => void;
   onAgentRemoved: (id: string) => void;
 }

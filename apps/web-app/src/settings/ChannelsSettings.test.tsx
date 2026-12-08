@@ -223,7 +223,7 @@ describe('ChannelsSettings secrets', () => {
     const listAgents = jest.fn().mockResolvedValue({ agents: [], nextPageToken: null });
     setup({ ...makeApi(), secrets, listAgents } as never);
     const heading = await screen.findByRole('heading', { name: 'Secrets' });
-    await screen.findByText('No secrets yet');
+    await screen.findByText(/^No secrets yet\./);
     const providers = screen.getByRole('heading', { name: 'Model providers' });
     expect(providers.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });

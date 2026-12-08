@@ -21,6 +21,7 @@ import { ChatView } from './chat/ChatView';
 import { SubAgentsProvider } from './agents/SubAgentsSection';
 import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
+import type { AgentPanelSection } from './chat/useAgentPanel';
 import { useDeepLink, type DeepLink } from './deepLink';
 import type { AccountErasureApi } from './accountErasureApi';
 import type { ComputerAccess } from './computerApi';
@@ -224,10 +225,10 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
 }
 
 /** Opens an agent in the chat, leaving Settings (if open) so the chat can take focus. */
-function openAgentFor(props: BodyProps): (id: string) => void {
-  return (id) => {
+function openAgentFor(props: BodyProps): (id: string, section?: AgentPanelSection) => void {
+  return (id, section) => {
     props.settingsRoute.leave();
-    props.newAgent.openExisting(id);
+    props.newAgent.openExisting(id, undefined, section);
   };
 }
 

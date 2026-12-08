@@ -34,6 +34,8 @@ export interface AccountSettingsProps {
   resumeDestinations?: DestinationsResume;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
+  /** Opens an agent's Computer tab (leaving Settings); the Secrets table's buttons use it. */
+  onOpenAgentComputer?: (agentId: string) => void;
   /** Id of a row to scroll to and highlight on open. */
   row?: string;
 }
@@ -45,6 +47,20 @@ export interface ChannelsSettingsProps extends Omit<AccountSettingsProps, 'row'>
 }
 
 /**
+ * Counts provider changes, so the decisions list reloads, and passes each change on.
+ * @param notify - called after each change, if given.
+ * @returns the count and the change handler.
+ */
+function useProvidersRev(notify?: (ready?: boolean) => void) {
+  const [rev, setRev] = useState(0);
+  const onChanged = (ready?: boolean): void => {
+    setRev((n) => n + 1);
+    (notify ?? noop)(ready);
+  };
+  return [rev, onChanged] as const;
+}
+
+/**
  * The Account page: model providers, decisions, secrets, channel linking, identities and the gate.
  * @param props - backend, step-up trigger, unauthorized handler, resume state and optional row.
  * @returns the page.
@@ -52,18 +68,16 @@ export interface ChannelsSettingsProps extends Omit<AccountSettingsProps, 'row'>
 export function AccountSettings(props: AccountSettingsProps) {
   const { api, stepUp, onUnauthorized, linkCode, resumeSkipAll, resumeDestinations } = props;
   const identities = useIdentities(api, onUnauthorized);
-  const [providersRev, setProvidersRev] = useState(0);
-  const onChanged = (ready?: boolean): void => {
-    setProvidersRev((n) => n + 1);
-    (props.onProvidersChanged ?? noop)(ready);
-  };
+  const [providersRev, onChanged] = useProvidersRev(props.onProvidersChanged);
   useRowHighlight(props.row);
   return (
     <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
       <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
       <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
       <RetrievalSection {...{ api, onUnauthorized }} />
-      <SecretsSection {...{ api, onUnauthorized }} />
+      <SecretsSection
+        {...{ api, onUnauthorized, onOpenAgentComputer: props.onOpenAgentComputer }}
+      />
       <AgentBudgetDefaultSettings {...{ api, onUnauthorized }} />
       <LinkSection
         {...{ api, stepUp, onUnauthorized, initialCode: linkCode }}
