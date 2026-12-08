@@ -3,6 +3,7 @@ import type { AttachmentRef } from '../api';
 import { saveFile } from '../files/download';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import { attachmentLabel } from './chatTypes';
+import { ViewableImage } from './ImageViewer';
 import { isImageType, useSharedImage } from './SharedImage';
 import { useSharedImageAccess } from './sharedImageContext';
 
@@ -40,15 +41,15 @@ function Chip({ api, file }: { api: SharedFilesApi; file: AttachmentRef }) {
 function Thumb({ api, file }: { api: SharedFilesApi; file: AttachmentRef }) {
   // A deleted upload is final, so unlike an agent's fresh file it is not retried.
   const state = useSharedImage(api, file.path, 0);
-  const { run, failed } = useDownload(api, file.path);
   if (state?.kind !== 'image') return <Chip api={api} file={file} />;
+  const label = attachmentLabel(file);
   return (
-    <>
-      <button type="button" className="attachment-thumb" onClick={run}>
-        <img src={state.url} alt={attachmentLabel(file) || GENERIC_ALT} />
-      </button>
-      <Failure failed={failed} />
-    </>
+    <ViewableImage
+      url={state.url}
+      alt={label || GENERIC_ALT}
+      name={label}
+      className="attachment-thumb"
+    />
   );
 }
 
@@ -63,8 +64,8 @@ function Attachment({ file }: { file: AttachmentRef }) {
 }
 
 /**
- * The files sent with a user message: allowlisted images (png, jpeg, gif, webp) as thumbnails,
- * everything else as download chips. Names render as plain text and never form a link.
+ * The files sent with a user message: allowlisted images (png, jpeg, gif, webp) as thumbnails
+ * that open a viewer, everything else as download chips. Names render as plain text and never form a link.
  * @param props - the turn's attachments.
  * @returns the list of attachments.
  */
