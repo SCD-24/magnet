@@ -89,21 +89,24 @@ async fn an_attached_set_secret_opens_a_window_that_lists_as_its_handle() {
         return;
     };
     add_secret(&seed, NAME, "set", &[&seed.agent]).await;
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
     assert_eq!(open(&h, &window(&seed, NAME, "e1")).await, Opened::Yes);
     assert_eq!(
         listed(&h, &seed.user, &seed.agent, VM).await,
         [format!("user.{NAME}")]
     );
-    assert!(
-        listed(&h, &seed.user, &seed.agent, &new_id())
-            .await
-            .is_empty(),
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, &new_id()).await,
+        Vec::<String>::new(),
         "another VM has no window"
     );
     let sibling = seed.sibling().await;
-    assert!(
-        listed(&h, &seed.user, &sibling.agent, VM).await.is_empty(),
+    assert_eq!(
+        listed(&h, &seed.user, &sibling.agent, VM).await,
+        Vec::<String>::new(),
         "another agent has no window"
     );
 }
@@ -123,7 +126,10 @@ async fn a_secret_that_is_unknown_pending_revoked_or_not_attached_opens_nothing(
             "{name}"
         );
     }
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -153,7 +159,10 @@ async fn a_second_open_is_refused_until_the_first_ends_or_runs_out() {
          expires_at = now() - interval '1 minute'",
     )
     .await;
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
     assert_eq!(open(&h, &window(&seed, NAME, "e2")).await, Opened::Yes);
     assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 1);
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
@@ -172,11 +181,17 @@ async fn revoking_or_detaching_the_secret_ends_the_window_at_once() {
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
     )
     .await;
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
     migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
     assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 1);
     migrator(&seed, "UPDATE runtime.user_secret SET status = 'revoked'").await;
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -223,7 +238,10 @@ async fn close_ends_only_the_callers_exec_and_is_idempotent() {
     assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 2);
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 2);
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -267,7 +285,10 @@ async fn another_users_windows_are_invisible_and_cannot_be_closed() {
     add_secret(&seed, NAME, "set", &[]).await;
     open(&h, &window(&seed, NAME, "e1")).await;
     let stranger = Seed::new(seed.pool.clone()).await;
-    assert!(listed(&h, &stranger.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &stranger.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
     let err = close(&h, &stranger.agent, &seed.task, "e1")
         .await
         .unwrap_err();
