@@ -44,6 +44,7 @@ mod resume;
 mod route;
 mod routine_grant_gate;
 mod secret_send;
+mod secret_windows;
 mod set_switches;
 mod spawn_facts;
 
@@ -55,20 +56,21 @@ use guard_proto::guard::v1::{
     AddDestinationBundleRequest, CheckAgentPlacementRequest, CheckAgentPlacementResponse,
     CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest, CheckEgressResponse,
     CheckPushRequest, CheckPushResponse, CheckRegistryHostRequest, CheckRegistryHostResponse,
-    CheckSystemDevEgressRequest, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
-    DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
-    DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
-    GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
-    GrantRunDestinationsRequest, GrantRunDestinationsResponse, IntrospectMcpServerRequest,
-    IntrospectMcpServerResponse, IssueControlTokenRequest, IssueControlTokenResponse,
-    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
-    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
-    PrApproval, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
-    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
-    RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
-    SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
-    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
-    SetSkipAllRequest, SetSkipAllResponse,
+    CheckSystemDevEgressRequest, CloseSecretWindowsRequest, CloseSecretWindowsResponse,
+    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
+    DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
+    EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
+    GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
+    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
+    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
+    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
+    ListDestinationBundlesRequest, ListDestinationBundlesResponse, ListOpenSecretWindowsRequest,
+    ListOpenSecretWindowsResponse, PrApproval, RaiseEgressApprovalRequest,
+    RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
+    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, ReportEgressGateModeRequest,
+    ReportEgressGateModeResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
+    SetAgentSkipAllRequest, SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest,
+    SetPrApprovalRequest, SetSkipAllRequest, SetSkipAllResponse,
 };
 use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
@@ -99,6 +101,7 @@ pub use preflight::grant_run_destinations;
 pub use propose::handle as propose_action;
 pub use raise_egress::handle as raise_egress_approval;
 pub use resignal::{resignal_once, run_resignal_loop};
+pub use secret_windows::{close as close_secret_windows, list_open as list_open_secret_windows};
 pub use set_switches::{get_gate_switches, set_agent_override, set_agent_skip_all, set_skip_all};
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
@@ -299,6 +302,26 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<CheckAgentPlacementResponse>, Status> {
         check_egress_proxy(&peer_spiffe_id(&request)?)?;
         check_placement::handle(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn list_open_secret_windows(
+        &self,
+        request: Request<ListOpenSecretWindowsRequest>,
+    ) -> Result<Response<ListOpenSecretWindowsResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        secret_windows::list_open(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn close_secret_windows(
+        &self,
+        request: Request<CloseSecretWindowsRequest>,
+    ) -> Result<Response<CloseSecretWindowsResponse>, Status> {
+        let caller = caller_of(&request)?;
+        secret_windows::close(&self.deps, &caller, request.into_inner())
             .await
             .map(Response::new)
     }
