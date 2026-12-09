@@ -170,7 +170,48 @@ async fn a_second_open_is_refused_until_the_first_ends_or_runs_out() {
 }
 
 #[tokio::test]
-async fn revoking_or_detaching_the_secret_ends_the_window_at_once() {
+async fn revoking_or_detaching_the_secret_ends_the_window_for_good() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    open(&h, &window(&seed, NAME, "e1")).await;
+    assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 1);
+    migrator(
+        &seed,
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
+    )
+    .await;
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
+    // L1: attaching the secret again does not bring the window back; it was closed, and a close
+    // is final. Nothing short of a new open makes the secret usable again.
+    migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new(),
+        "re-attached: still closed"
+    );
+    assert!(!h
+        .deps
+        .store
+        .has_open_secret_window(&seed.user, &seed.agent, &seed.task, NAME)
+        .await
+        .unwrap());
+    assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
+    assert_eq!(open(&h, &window(&seed, NAME, "e2")).await, Opened::Yes);
+    assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 1);
+    migrator(&seed, "UPDATE runtime.user_secret SET status = 'revoked'").await;
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn a_detached_window_is_closed_by_the_check_that_finds_it_not_only_hidden() {
     let Some((h, seed)) = setup().await else {
         return;
     };
@@ -181,17 +222,95 @@ async fn revoking_or_detaching_the_secret_ends_the_window_at_once() {
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
     )
     .await;
+    // Any read by the Guard closes it: here the send gate's read.
+    assert!(!h
+        .deps
+        .store
+        .has_open_secret_window(&seed.user, &seed.agent, &seed.task, NAME)
+        .await
+        .unwrap());
+    let mut tx = seed.tx().await;
+    let open_rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM runtime.secret_window WHERE closed_at IS NULL")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(open_rows, 0, "the row is closed, not only filtered out");
+}
+
+#[tokio::test]
+async fn an_exec_that_ended_opens_nothing_more() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, "second-key", "set", &[]).await;
+    assert_eq!(open(&h, &window(&seed, NAME, "e1")).await, Opened::Yes);
+    assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 1);
+    // I1: the close has run, so a late open for the same exec is refused and nothing stays open.
+    assert_eq!(
+        open(&h, &window(&seed, "second-key", "e1")).await,
+        Opened::ExecEnded
+    );
     assert_eq!(
         listed(&h, &seed.user, &seed.agent, VM).await,
         Vec::<String>::new()
     );
-    migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
-    assert_eq!(listed(&h, &seed.user, &seed.agent, VM).await.len(), 1);
-    migrator(&seed, "UPDATE runtime.user_secret SET status = 'revoked'").await;
+    // Another exec of the same task is not affected.
     assert_eq!(
-        listed(&h, &seed.user, &seed.agent, VM).await,
-        Vec::<String>::new()
+        open(&h, &window(&seed, "second-key", "e2")).await,
+        Opened::Yes
     );
+}
+
+#[tokio::test]
+async fn an_open_racing_the_close_of_its_exec_never_leaves_a_window_open() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, "second-key", "set", &[]).await;
+    let store = h.deps.store.clone();
+    for round in 0..20 {
+        let exec = format!("race-{round}");
+        // The exec already has one window; a second open races its close.
+        assert_eq!(open(&h, &window(&seed, NAME, &exec)).await, Opened::Yes);
+        let (late, ender) = (store.clone(), store.clone());
+        let (user, agent, task, vm) =
+            (seed.user.clone(), seed.agent.clone(), seed.task.clone(), VM);
+        let (e1, e2) = (exec.clone(), exec.clone());
+        let (u2, a2, t2) = (user.clone(), agent.clone(), task.clone());
+        let opener = tokio::spawn(async move {
+            let w = NewWindow {
+                user_id: &u2,
+                agent_id: &a2,
+                secret: "second-key",
+                vm_id: vm,
+                task_id: &t2,
+                exec_id: &e1,
+                ttl_secs: 60,
+            };
+            late.open_secret_window(&w).await.unwrap()
+        });
+        let closer = tokio::spawn(async move {
+            ender
+                .close_secret_windows(&user, &agent, &task, &e2)
+                .await
+                .unwrap()
+        });
+        let (result, _) = (opener.await.unwrap(), closer.await.unwrap());
+        assert!(
+            matches!(result, Opened::Yes | Opened::ExecEnded),
+            "{result:?}"
+        );
+        assert_eq!(
+            listed(&h, &seed.user, &seed.agent, VM).await,
+            Vec::<String>::new(),
+            "round {round}: nothing may stay open after the exec's close"
+        );
+        // Make room for the next round: the unique index allows one open window per secret.
+        let _ = close(&h, &seed.agent, &seed.task, &exec).await;
+    }
 }
 
 #[tokio::test]

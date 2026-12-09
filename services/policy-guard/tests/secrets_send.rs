@@ -10,10 +10,10 @@ use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::eval::secrets_send::{
     REASON_CREDENTIAL_MISMATCH, REASON_DESTINATION_MISMATCH, REASON_HOST_MISMATCH,
-    REASON_HTTPS_ONLY, REASON_INVALID, REASON_NOT_ATTACHED, REASON_NOT_FOUND, REASON_NOT_SET,
-    REASON_PREFIX_MISMATCH, REASON_REVOKED, SECRETS_SEND_REF,
+    REASON_HTTPS_ONLY, REASON_INVALID, REASON_NEEDS_WINDOW, REASON_NOT_ATTACHED, REASON_NOT_FOUND,
+    REASON_NOT_SET, REASON_PREFIX_MISMATCH, REASON_REVOKED, SECRETS_SEND_REF,
 };
-use policy_guard::store::Store;
+use policy_guard::store::{NewWindow, Opened, Store};
 use serde_json::json;
 
 const HOST: &str = "api.example.com";
@@ -27,6 +27,7 @@ struct Row<'a> {
     status: &'a str,
     prefixes: &'a [&'a str],
     agents: &'a [&'a str],
+    ask_each_time: bool,
 }
 
 impl<'a> Row<'a> {
@@ -37,6 +38,14 @@ impl<'a> Row<'a> {
             status: "set",
             prefixes: &[],
             agents,
+            ask_each_time: false,
+        }
+    }
+
+    fn asking(agents: &'a [&'a str]) -> Self {
+        Self {
+            ask_each_time: true,
+            ..Self::set(agents)
         }
     }
 }
@@ -46,8 +55,8 @@ async fn add_secret(seed: &Seed, row: &Row<'_>) {
     let mut tx = seed.tx().await;
     sqlx::query(
         "INSERT INTO runtime.user_secret \
-         (user_id, name, host, scheme, status, path_prefixes, agent_ids) \
-         VALUES ($1::text, $2, $3, 'bearer', $4, $5, $6)",
+         (user_id, name, host, scheme, status, path_prefixes, agent_ids, ask_each_time) \
+         VALUES ($1::text, $2, $3, 'bearer', $4, $5, $6, $7)",
     )
     .bind(&seed.user)
     .bind(row.name)
@@ -65,6 +74,7 @@ async fn add_secret(seed: &Seed, row: &Row<'_>) {
             .map(|s| (*s).to_string())
             .collect::<Vec<_>>(),
     )
+    .bind(row.ask_each_time)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -305,6 +315,7 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
             status,
             prefixes: &[],
             agents: &[],
+            ask_each_time: false,
         };
         add_secret(&seed, &row).await;
         let url = format!("https://{name}.example.com/v1/items");
@@ -332,5 +343,192 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
     .await;
     assert_eq!(h.dispatches(), 0);
     drop_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+async fn expect_needs_window(h: &Harness, seed: &Seed) {
+    let req = send(seed, NAME, URL);
+    expect(h, seed, req, Outcome::Block, REASON_NEEDS_WINDOW).await;
+}
+
+const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+/// Opens a window of the seed's task for `secret`, as the exec path will.
+async fn open_window(h: &Harness, seed: &Seed, secret: &str, exec: &str) -> Opened {
+    let w = NewWindow {
+        user_id: &seed.user,
+        agent_id: &seed.agent,
+        secret,
+        vm_id: VM,
+        task_id: &seed.task,
+        exec_id: exec,
+        ttl_secs: 60,
+    };
+    h.deps.store.open_secret_window(&w).await.unwrap()
+}
+
+/// Runs one tenant-scoped statement as the migrator.
+async fn migrator(seed: &Seed, sql: &'static str) {
+    let mut tx = seed.tx().await;
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn ask_each_time_blocks_a_send_until_a_window_of_this_task_is_open() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
+    let h = harness(pool);
+    assert_eq!(REASON_NEEDS_WINDOW, "secret_needs_window");
+    expect_needs_window(&h, &seed).await;
+    assert_eq!(h.dispatches(), 0, "nothing was dispatched without a window");
+
+    assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
+    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
+    assert_eq!(h.dispatches(), 1, "an open window lets the send through");
+
+    // The exec ends: the window closes, and the next send is blocked again.
+    let closed = h
+        .deps
+        .store
+        .close_secret_windows(&seed.user, &seed.agent, &seed.task, "e1")
+        .await
+        .unwrap();
+    assert_eq!(closed, 1);
+    expect_needs_window(&h, &seed).await;
+    assert_eq!(h.dispatches(), 1);
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+async fn drop_windows_and_secrets(seed: &Seed) {
+    let mut tx = seed.tx().await;
+    sqlx::query("DELETE FROM runtime.user_secret")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_window_of_another_task_or_agent_or_secret_does_not_open_the_send() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[])).await;
+    let other_secret = Row {
+        name: "other-key",
+        host: "other.example.com",
+        ..Row::asking(&[])
+    };
+    add_secret(&seed, &other_secret).await;
+    let h = harness(pool.clone());
+    // A window for another secret of the same task and agent.
+    assert_eq!(open_window(&h, &seed, "other-key", "e1").await, Opened::Yes);
+    let blocked = |req| expect(&h, &seed, req, Outcome::Block, REASON_NEEDS_WINDOW);
+    blocked(send(&seed, NAME, URL)).await;
+    // A window of the same agent in another task.
+    let sibling = seed.sibling().await;
+    let w = NewWindow {
+        user_id: &seed.user,
+        agent_id: &seed.agent,
+        secret: NAME,
+        vm_id: VM,
+        task_id: &sibling.task,
+        exec_id: "e2",
+        ttl_secs: 60,
+    };
+    assert_eq!(
+        h.deps.store.open_secret_window(&w).await.unwrap(),
+        Opened::Yes
+    );
+    blocked(send(&seed, NAME, URL)).await;
+    assert_eq!(h.dispatches(), 0);
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+    sibling.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_come_first() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::set(&[&seed.agent])).await;
+    let h = harness(pool);
+    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
+    assert_eq!(h.dispatches(), 1);
+    // An "ask me each time" secret that is not attached to the caller is still "not attached".
+    migrator(&seed, "UPDATE runtime.user_secret SET ask_each_time = true, agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']").await;
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, URL),
+        Outcome::Block,
+        REASON_NOT_ATTACHED,
+    )
+    .await;
+    migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, URL),
+        Outcome::Block,
+        REASON_NEEDS_WINDOW,
+    )
+    .await;
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_detached_secrets_window_does_not_come_back_when_it_is_attached_again() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
+    let h = harness(pool);
+    assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
+    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
+    // Detach: the send is blocked at once, and that ends the window for good.
+    migrator(
+        &seed,
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
+    )
+    .await;
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, URL),
+        Outcome::Block,
+        REASON_NOT_ATTACHED,
+    )
+    .await;
+    // Attach again: the window the user did not re-open is not back.
+    let again = format!(
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['{}']",
+        seed.agent
+    );
+    let mut tx = seed.tx().await;
+    sqlx::query(sqlx::AssertSqlSafe(again))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, URL),
+        Outcome::Block,
+        REASON_NEEDS_WINDOW,
+    )
+    .await;
+    assert_eq!(
+        h.dispatches(),
+        1,
+        "only the send made while the window was open"
+    );
+    // A window opened afresh works again.
+    assert_eq!(open_window(&h, &seed, NAME, "e2").await, Opened::Yes);
+    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
+    drop_windows_and_secrets(&seed).await;
     seed.cleanup().await;
 }

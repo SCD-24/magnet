@@ -61,6 +61,9 @@ pub const REASON_HOST_MISMATCH: &str = "secret_host_mismatch";
 /// The URL's path is outside the secret's path prefixes.
 pub const REASON_PREFIX_MISMATCH: &str = "secret_prefix_mismatch";
 
+/// The secret is "ask me each time" and no secret window of this agent's task is open for it.
+pub const REASON_NEEDS_WINDOW: &str = "secret_needs_window";
+
 /// Whether `tool_ref` is the send action.
 #[must_use]
 pub fn is_secrets_send(tool_ref: &str) -> bool {
@@ -251,6 +254,14 @@ pub fn check_call(call: &Call<'_>, args: Option<SendArgs>) -> Result<SendArgs, D
         Some(_) => Err(block(REASON_HTTPS_ONLY)),
         None => Err(block(REASON_INVALID)),
     }
+}
+
+/// The BLOCK of a send of an "ask me each time" secret while no window of the caller's task is open
+/// for it. Asked only after [`check_secret`] passed, so it tells the agent nothing it could not
+/// already read from `secrets__list`.
+#[must_use]
+pub fn needs_window() -> Decision {
+    block(REASON_NEEDS_WINDOW)
 }
 
 /// The checks against the stored secret. `None` when the secret may be used for this call.
