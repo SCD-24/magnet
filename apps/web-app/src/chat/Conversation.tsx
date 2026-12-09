@@ -28,7 +28,9 @@ import { commandRunner } from './commands/commandRunner';
 import type { Turn } from './chatTypes';
 import { ForkActionProvider } from './forkAction';
 import { ArchivedChatNotice, GoalChip } from './ThreadMetaBar';
-import { ARCHIVED_CHAT_TEXT } from './sendFailure';
+import { ProviderGateNotice, ProviderSetupCard } from '../onboarding/ProviderSetupCard';
+import { useProviderGate, type ProviderGate } from '../onboarding/providerGate';
+import { archivedChatProps, archivedProps, providerLockProps } from './composerLock';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 import { useThreadNudges, type RoomHint, type ThreadNudges } from './teammateNudgeSlot';
 import { useThreadMeta } from './useThreadMeta';
@@ -94,11 +96,13 @@ interface ConversationThreadProps {
 }
 
 /** The thread's pre-flight cards and empty state, each with the slash command notices. */
-function threadSlots(props: ConversationThreadProps) {
+function threadSlots(props: ConversationThreadProps, gate: ProviderGate | null) {
   const { agent, chat, onPick, notices } = props;
   const slots = withNotices(notices, {
     preflight: <PreflightCards state={chat.state} />,
-    empty: (
+    empty: gate ? (
+      <ProviderSetupCard onConnect={gate.onConnect} />
+    ) : (
       <EmptyChat agent={agent} onPick={onPick} greeting={props.greeting}>
         {props.nudges.roomHint('div')}
       </EmptyChat>
@@ -119,6 +123,7 @@ function threadSlots(props: ConversationThreadProps) {
 function ConversationThread(props: ConversationThreadProps) {
   const { agent, agents, chat } = props;
   const { state } = chat;
+  const gate = useProviderGate();
   return (
     <Thread
       turns={props.forked.length > 0 ? [...props.forked, ...state.turns] : state.turns}
@@ -134,8 +139,8 @@ function ConversationThread(props: ConversationThreadProps) {
       onRetryTurn={chat.retry}
       onCancel={stoppable(state) ? chat.cancel : undefined}
       {...props.reads}
-      {...sendProps(chat)}
-      {...threadSlots(props)}
+      {...sendProps(chat, gate !== null)}
+      {...threadSlots(props, gate)}
     />
   );
 }
@@ -161,27 +166,12 @@ function chatDeps(props: ConversationProps): ChatDeps {
   return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen, fresh };
 }
 
-function sendProps(chat: Chat) {
-  return { onResend: chat.send, resendDisabled: chat.posting };
+function sendProps(chat: Chat, gated: boolean) {
+  return { onResend: chat.send, resendDisabled: chat.posting || gated };
 }
 
 function focusProps({ focusComposer }: ConversationProps) {
   return { focusOnMount: focusComposer };
-}
-
-/** An archived agent receives no messages: the composer is off and says why. */
-function archivedProps(agent: Agent, handle: string) {
-  if (agent.status !== 'archived') return {};
-  return {
-    disabled: true,
-    disabledReason: `${handle} is archived. Unarchive to send messages.`,
-  };
-}
-
-/** A 1:1 thread that is archived takes no messages: the composer is off and says why. */
-function archivedChatProps(chat: Chat) {
-  if (!chat.archived) return {};
-  return { disabled: true, disabledReason: `${ARCHIVED_CHAT_TEXT}. Start a new chat to continue.` };
 }
 
 function composerProps(
@@ -189,6 +179,7 @@ function composerProps(
   chat: Chat,
   draft: ComposerDraft | undefined,
   host: CommandHost,
+  gated: boolean,
 ) {
   const handle = formatHandle(props.agent.handle);
   return {
@@ -200,6 +191,7 @@ function composerProps(
     draft,
     handle,
     ...focusProps(props),
+    ...providerLockProps(gated),
     ...archivedChatProps(chat),
     ...archivedProps(props.agent, handle),
   };
@@ -287,10 +279,12 @@ interface FooterParts {
   signals: number;
   /** Told whether a secret request of the thread waits for a value. */
   onSecretWaiting: (waiting: boolean) => void;
+  /** True while no model provider is connected. */
+  gated: boolean;
 }
 
 function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) {
-  const { draft, commands, signals, onSecretWaiting } = parts;
+  const { draft, commands, signals, onSecretWaiting, gated } = parts;
   return (
     <>
       <PlanStrip conversation={props} chat={chat} />
@@ -305,9 +299,10 @@ function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) 
         onWaiting={onSecretWaiting}
       />
       <ArchivedChatNotice archived={chat.archived} onNewChat={props.selection?.newChat} />
+      {chat.state.turns.length > 0 && <ProviderGateNotice />}
       <ConversationFooter
         working={showsWorking(chat.state)}
-        composer={composerProps(props, chat, draft, commands.host)}
+        composer={composerProps(props, chat, draft, commands.host, gated)}
       />
       <PaneCommandExtras commands={commands} />
     </>
@@ -390,10 +385,11 @@ export function Conversation(props: ConversationProps) {
   const parts = useConversation(props);
   const { chat, draft, commands, signals, onSecretWaiting } = parts;
   const handle = formatHandle(props.agent.handle);
+  const gated = useProviderGate() !== null;
   return (
     <ChatDropScope aria-label={`Conversation with ${handle}`}>
       <ConversationBody conversation={props} parts={parts} />
-      {renderFooter(props, chat, { draft, commands, signals, onSecretWaiting })}
+      {renderFooter(props, chat, { draft, commands, signals, onSecretWaiting, gated })}
     </ChatDropScope>
   );
 }

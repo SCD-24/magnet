@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ProviderSetupCard } from './onboarding/ProviderSetupCard';
 
 /** A polite status line. */
 export function Status({ text }: { text: string }) {
@@ -6,17 +7,6 @@ export function Status({ text }: { text: string }) {
     <p className="notice" role="status">
       {text}
     </p>
-  );
-}
-
-function ConnectNotice({ onConnect }: { onConnect: () => void }) {
-  return (
-    <div className="notice">
-      <p>Connect a model provider to start using your agents.</p>
-      <button type="button" className="button button-primary" onClick={onConnect}>
-        Connect a model provider
-      </button>
-    </div>
   );
 }
 
@@ -30,11 +20,11 @@ export function WithMenu({ children, menu }: { children: ReactNode; menu: ReactN
   );
 }
 
-/** The connect-a-provider notice with the account menu. */
+/** The connect-a-provider setup card with the account menu. */
 export function GatedNotice({ menu, onConnect }: { menu: ReactNode; onConnect: () => void }) {
   return (
     <WithMenu menu={menu}>
-      <ConnectNotice onConnect={onConnect} />
+      <ProviderSetupCard onConnect={onConnect} />
     </WithMenu>
   );
 }
