@@ -9,9 +9,9 @@ use common::{connect, Harness, Seed};
 use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::eval::secrets_send::{
-    REASON_CREDENTIAL_MISMATCH, REASON_DESTINATION_MISMATCH, REASON_HOST_MISMATCH, REASON_INVALID,
-    REASON_NOT_ATTACHED, REASON_NOT_FOUND, REASON_NOT_SET, REASON_PREFIX_MISMATCH, REASON_REVOKED,
-    SECRETS_SEND_REF,
+    REASON_CREDENTIAL_MISMATCH, REASON_DESTINATION_MISMATCH, REASON_HOST_MISMATCH,
+    REASON_HTTPS_ONLY, REASON_INVALID, REASON_NOT_ATTACHED, REASON_NOT_FOUND, REASON_NOT_SET,
+    REASON_PREFIX_MISMATCH, REASON_REVOKED, SECRETS_SEND_REF,
 };
 use policy_guard::store::Store;
 use serde_json::json;
@@ -257,7 +257,8 @@ async fn t5_a_destination_or_handle_that_is_not_the_arguments_is_refused() {
     req.credential_handle = "user.someone-elses".into();
     expect(&h, &seed, req, Outcome::Block, REASON_CREDENTIAL_MISMATCH).await;
 
-    // Plain HTTP, another port and a non-object body are not a send at all.
+    // Plain HTTP and another port have their own reason; an unreadable URL and a non-object body
+    // are not a send at all.
     for url in [
         "http://api.example.com/v1/items",
         "https://api.example.com:8443/v1/items",
@@ -267,10 +268,18 @@ async fn t5_a_destination_or_handle_that_is_not_the_arguments_is_refused() {
             &seed,
             send(&seed, NAME, url),
             Outcome::Block,
-            REASON_INVALID,
+            REASON_HTTPS_ONLY,
         )
         .await;
     }
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, "ftp://api.example.com/v1/items"),
+        Outcome::Block,
+        REASON_INVALID,
+    )
+    .await;
     let mut req = send(&seed, NAME, URL);
     req.arguments = json!({"secret": NAME, "method": "GET", "url": URL, "extra": 1})
         .to_string()

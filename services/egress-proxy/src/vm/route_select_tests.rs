@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::route_select::{select, Route, Tier};
+use super::route_select::{path_within_prefixes, select, Route, Tier};
 
 const VECTORS: &str =
     include_str!("../../../../packages/api-contract/src/secret-routing.vectors.json");
@@ -195,4 +195,67 @@ fn tier_labels() {
     assert_eq!(Tier::Prefix.as_str(), "prefix");
     assert_eq!(Tier::AgentDefault.as_str(), "agent_default");
     assert_eq!(Tier::HostDefault.as_str(), "host_default");
+}
+
+fn prefixed(prefixes: &[&str]) -> Route {
+    Route {
+        handle: "user.gh".into(),
+        prefixes: prefixes.iter().map(ToString::to_string).collect(),
+        agents: vec![],
+        unscoped_default: false,
+        respect_existing_auth: false,
+    }
+}
+
+#[test]
+fn a_path_is_within_a_route_on_whole_segments_only() {
+    let route = prefixed(&["/repos/acme/app", "/user"]);
+    for path in [
+        "/repos/acme/app",
+        "/repos/acme/app/",
+        "/repos/acme/app/pulls?state=open",
+        "/user/keys#frag",
+    ] {
+        assert!(
+            path_within_prefixes(&route, "api.example.com", path),
+            "{path}"
+        );
+    }
+    for path in [
+        "/",
+        "/repos/acme",
+        "/repos/acme/application",
+        "/users",
+        "/x/user",
+        "/repos/acme/app/../other",
+        "/repos/acme/app/%2e%2E/other",
+        "/repos/acme/app/%zz",
+    ] {
+        assert!(
+            !path_within_prefixes(&route, "api.example.com", path),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_route_without_prefixes_covers_every_path_of_the_host() {
+    let route = prefixed(&[]);
+    assert!(path_within_prefixes(&route, "api.example.com", "/"));
+    assert!(path_within_prefixes(&route, "api.example.com", "/a/b"));
+}
+
+#[test]
+fn the_path_check_folds_case_on_github_hosts_only() {
+    let route = prefixed(&["/repos/acme"]);
+    assert!(path_within_prefixes(
+        &route,
+        "api.github.com",
+        "/Repos/ACME/x"
+    ));
+    assert!(!path_within_prefixes(
+        &route,
+        "api.example.com",
+        "/Repos/ACME/x"
+    ));
 }

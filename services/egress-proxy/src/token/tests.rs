@@ -164,4 +164,10 @@ fn reason_serializes_to_contract_codes() {
         R::CredentialNotAttached.as_str(),
         "secret_not_attached_to_you"
     );
+    let s = serde_json::to_string(&R::CredentialPrefixMismatch).unwrap();
+    assert_eq!(s, "\"secret_prefix_mismatch\"");
+    assert_eq!(
+        R::CredentialPrefixMismatch.as_str(),
+        "secret_prefix_mismatch"
+    );
 }

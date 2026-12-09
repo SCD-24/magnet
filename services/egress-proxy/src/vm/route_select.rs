@@ -102,6 +102,21 @@ pub(crate) fn eligible(route: &Route, agent: Option<&str>, system: bool) -> bool
     !route.attached() || caller.is_some_and(|a| route.agents.iter().any(|x| x == a))
 }
 
+/// Whether `path` lies under one of the route's prefixes on whole segments, with the same case
+/// folding, percent-decoding and dot-segment refusal as [`select`]; a route without prefixes covers
+/// the whole host. A path with a `.`/`..` segment or a bad escape is under no prefix. The route's
+/// `unscoped_default` flag is not consulted: it only decides which route the VM path picks for a
+/// path outside every prefix, and a token never asks for that.
+#[must_use]
+pub(crate) fn path_within_prefixes(route: &Route, host: &str, path: &str) -> bool {
+    if route.prefixes.is_empty() {
+        return true;
+    }
+    let fold = is_folded_host(host);
+    path_segments(path, fold)
+        .is_some_and(|segments| longest_match(route, &segments, fold).is_some())
+}
+
 fn is_folded_host(host: &str) -> bool {
     FOLDED_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host))
 }

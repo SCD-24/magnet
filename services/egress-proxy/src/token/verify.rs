@@ -33,6 +33,9 @@ pub enum Reason {
     /// The user's secret exists on this host but is not attached to the calling agent.
     #[serde(rename = "secret_not_attached_to_you")]
     CredentialNotAttached,
+    /// The request path is outside the secret's path prefixes.
+    #[serde(rename = "secret_prefix_mismatch")]
+    CredentialPrefixMismatch,
     /// Credential is pinned to a different host than the destination.
     CredentialHostMismatch,
 }
@@ -50,6 +53,7 @@ impl Reason {
             Self::BodyMismatch => "body_mismatch",
             Self::CredentialNotOwned => "credential_not_owned",
             Self::CredentialNotAttached => "secret_not_attached_to_you",
+            Self::CredentialPrefixMismatch => "secret_prefix_mismatch",
             Self::CredentialHostMismatch => "credential_host_mismatch",
         }
     }

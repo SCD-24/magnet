@@ -60,7 +60,7 @@ const SECRETS_SEND_ACTION: Record<string, unknown> = {
       url: {
         type: 'string',
         maxLength: SECRETS_SEND_MAX_URL_LENGTH,
-        description: "Absolute http or https URL on the secret's host.",
+        description: "Absolute https URL (port 443) on the secret's host.",
       },
       body: { type: 'object', description: 'JSON body; only for POST.' },
     },

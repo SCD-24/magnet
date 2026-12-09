@@ -105,6 +105,9 @@ pub enum CredError {
     /// The route exists but does not list the calling agent (`secret_not_attached_to_you`, the
     /// Guard's code for the same condition).
     NotAttached,
+    /// The route lists the agent, but the request path is outside the secret's path prefixes
+    /// (`secret_prefix_mismatch`, the Guard's code for the same condition).
+    PrefixMismatch,
     /// The store failed; the proxy fails closed with 502.
     Unavailable,
     /// The credential is pinned to another host (`credential_host_mismatch`).

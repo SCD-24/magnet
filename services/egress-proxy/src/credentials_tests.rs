@@ -475,6 +475,52 @@ async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
     assert_eq!((status, sent), (403, 0), "{text}");
 }
 
+/// A route of `user.gh` on the test host with path prefixes `prefixes`, for all agents.
+fn prefixed_route(prefixes: &[&str]) -> Route {
+    Route {
+        prefixes: prefixes.iter().map(ToString::to_string).collect(),
+        ..host_route("user.gh", &[])
+    }
+}
+
+/// As [`attached_get`], for a token whose destination path is `path`.
+async fn prefixed_get(routes: Vec<Route>, path: &str) -> (u16, String, usize) {
+    let store = FakeStore::new("unused.test", "conn.c1", SECRET, Some("127.0.0.1"));
+    store
+        .routes
+        .lock()
+        .unwrap()
+        .insert("127.0.0.1".into(), routes);
+    let h = service_over(store).await;
+    let token = h.token_with("a1", "u1", 1, |c| {
+        c.cred = "user.gh".into();
+        c.dst.path_prefix = path.into();
+    });
+    let request = h.get_at("127.0.0.1", path, &token);
+    let (status, text) = raw(h.proxy, &request).await;
+    let sent = h.log.lock().unwrap().len();
+    (status, text, sent)
+}
+
+#[tokio::test]
+async fn a_user_secret_is_not_injected_outside_its_path_prefixes() {
+    let routes = || vec![prefixed_route(&["/v1/items"])];
+    let (status, text, sent) = prefixed_get(routes(), "/v1/items/42").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+    for path in ["/v1/other", "/v1/itemsx", "/v1", "/"] {
+        let (status, text, sent) = prefixed_get(routes(), path).await;
+        assert_eq!((status, sent), (403, 0), "{path}: {text}");
+        assert!(
+            text.contains(r#"{"reason":"secret_prefix_mismatch"}"#),
+            "{path}: {text}"
+        );
+        assert!(!text.contains("sekret"), "{text}");
+    }
+    // No prefixes: the whole host, as before.
+    let (status, text, sent) = prefixed_get(vec![prefixed_route(&[])], "/v1/other").await;
+    assert_eq!((status, sent), (200, 1), "{text}");
+}
+
 #[tokio::test]
 async fn handles_that_are_not_user_secrets_skip_the_attachment_check() {
     // `conn.` handles and the Guard's own tokens never had routes.
