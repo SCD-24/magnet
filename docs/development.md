@@ -149,6 +149,20 @@ New accounts wait for admin approval. A new account stays `pending` unless its v
 Never mark an address verified that you have not confirmed belongs to that person. These steps come
 from the comments in `.env.example` and migration `0251_account_cap_admin_email.sql`.
 
+**First user of a local install.** `deploy/install.sh local` writes `MAGNET_FIRST_USER_ADMIN=1` to a new `.env`
+(never in domain mode, and `install.sh --verify` refuses it there). With it, Agent Registry gives the first account
+of the install the admin role and approves it, so no mail server or `MAGNET_ADMIN_EMAILS` step is needed:
+
+- It takes effect only for a token whose issuer is a plain-http loopback URL (`http://localhost`,
+  `http://127.0.0.1`, `http://[::1]`). A flag left on an install behind an https issuer does nothing.
+- The claim (`registry.first_admin_claim`, migration 0327) is taken once, while the account is the only row of
+  `registry.user`, and is never given back (not even when that user is erased). A second sign-up, however fast, is a
+  normal `pending` account; so is any account when `seed-agent` or another sign-up came first (the rule fails
+  closed: use the `MAGNET_ADMIN_EMAILS` steps above).
+- The claim holder is an admin for the admin screens (approve, reject, decisions, license, feedback). It is
+  independent of `MAGNET_ADMIN_EMAILS`, which still works beside it.
+- The claim needs the account to be the only one on the install, so an install that already has two or more accounts is not changed.
+
 ### First agent
 
 Nothing to do. The first `GET /v1/me` of a new user (the web app's first call after sign-in) creates an

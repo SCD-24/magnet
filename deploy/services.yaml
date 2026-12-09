@@ -751,6 +751,9 @@ services:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet?sslmode=${MAGNET_DB_SSLMODE:-verify-full}&sslrootcert=/var/run/magnet/tls/bundle.pem'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
+        # Local install only (deploy/env-gen.sh --mode local writes 1): the first account becomes the admin
+        # (migration 0327). Honoured only for a loopback http issuer; empty (off) in a domain install.
+        MAGNET_FIRST_USER_ADMIN: '${MAGNET_FIRST_USER_ADMIN:-}'
         # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key

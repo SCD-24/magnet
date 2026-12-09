@@ -32,6 +32,7 @@ const MIN_QUOTED_LENGTH = 2;
  * OIDC_ALLOW_INSECURE_HTTP may be empty (empty refuses a plaintext OIDC URL in production).
  * ROUTINE_GRANT_MODE may be empty (Compose's `:-shadow` default then applies; #860).
  * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
+ * MAGNET_FIRST_USER_ADMIN may be empty (empty is off; only `install.sh local` sets 1).
  * MAGNET_LICENSE_KEY may be empty (empty means no key: unregistered, 1 account; #977).
  * MAGNET_LICENSE_SERVER_URL may be empty (empty means no lease request: unregistered, 1 account).
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
@@ -49,6 +50,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'VAULT_SERVICES_TOKEN_MAX_TTL',
   'VAULT_REVOKE_SHARED_TOKEN',
   'MAGNET_ADMIN_EMAILS',
+  'MAGNET_FIRST_USER_ADMIN',
   'MAGNET_LICENSE_KEY',
   'MAGNET_LICENSE_SERVER_URL',
   'MAGNET_IMAGE_TAG',

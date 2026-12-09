@@ -71,7 +71,7 @@ export function makeListAccountDecisions(pool: pg.Pool) {
     cursor: string;
   }) => {
     requireUlid(req.actorUserId, 'actor_user_id');
-    requireAdmin(req.actorEmail, req.actorEmailVerified);
+    await requireAdmin(pool, req);
     const limit = requireLimit(req.limit);
     if (req.cursor !== '') requireUlid(req.cursor, 'cursor');
     const res = await pool.query<DecisionRow>(

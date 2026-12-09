@@ -2,6 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { isAdminEmail } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { claimFirstAdmin, isFirstAdmin } from './first-admin.js';
 
 const FALLBACK_USERNAME = 'user';
 const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -33,6 +34,8 @@ interface EnsureResult {
   defaultAgentId: string;
   created: boolean;
   status: string;
+  /** Holds the local-mode first-admin claim (0327); false unless MAGNET_FIRST_USER_ADMIN=1. */
+  firstAdmin: boolean;
 }
 
 interface AccountRow {
@@ -67,14 +70,18 @@ export function requireUlid(value: string, field: string): void {
 }
 
 /**
- * Require an admin actor.
- * @param email - actor email.
- * @param verified - whether the email is verified.
+ * Require an admin actor: a verified email in MAGNET_ADMIN_EMAILS, or the holder of the local-mode
+ * first-admin claim (only while MAGNET_FIRST_USER_ADMIN=1).
+ * @param pool - pg pool.
+ * @param req - the actor's user id, email and verified flag.
  */
-export function requireAdmin(email: string, verified: boolean): void {
-  if (!isAdminActor(email, verified)) {
-    throw new ConnectError('admin only', Code.PermissionDenied);
-  }
+export async function requireAdmin(
+  pool: pg.Pool,
+  req: { actorUserId: string; actorEmail: string; actorEmailVerified: boolean },
+): Promise<void> {
+  if (isAdminActor(req.actorEmail, req.actorEmailVerified)) return;
+  if (await isFirstAdmin(pool, req.actorUserId)) return;
+  throw new ConnectError('admin only', Code.PermissionDenied);
 }
 
 /**
@@ -131,6 +138,7 @@ export function toEnsureResult(row: EnsureRow | undefined): EnsureResult {
     defaultAgentId: row.default_agent_id ?? '',
     created: row.created,
     status: row.status,
+    firstAdmin: false,
   };
 }
 
@@ -147,7 +155,10 @@ export function makeEnsureUser(pool: pg.Pool): (req: EnsureReq) => Promise<Ensur
        FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       toEnsureParams(req),
     );
-    return toEnsureResult(res.rows[0]);
+    const user = toEnsureResult(res.rows[0]);
+    // Local-mode first-admin rule (0327): off unless MAGNET_FIRST_USER_ADMIN=1 and a loopback http issuer.
+    if (!(await claimFirstAdmin(pool, user.userId, req.issuer))) return user;
+    return { ...user, firstAdmin: true, status: await accountStatus(pool, user.userId) };
   };
 }
 
@@ -242,7 +253,7 @@ export function makeListPendingAccounts(pool: pg.Pool) {
     status: string;
   }) => {
     requireUlid(req.actorUserId, 'actor_user_id');
-    requireAdmin(req.actorEmail, req.actorEmailVerified);
+    await requireAdmin(pool, req);
     const fn = requireListStatus(req.status);
     const res = await pool.query<AccountRow>(
       `SELECT user_id, username, email, email_verified, signed_up_at, status FROM registry.${fn}()`,
@@ -273,15 +284,18 @@ export function translateDecideError(err: unknown): never {
   throw err;
 }
 
-function requireDecideRequest(req: {
-  actorUserId: string;
-  targetUserId: string;
-  actorEmail: string;
-  actorEmailVerified: boolean;
-}): void {
+async function requireDecideRequest(
+  pool: pg.Pool,
+  req: {
+    actorUserId: string;
+    targetUserId: string;
+    actorEmail: string;
+    actorEmailVerified: boolean;
+  },
+): Promise<void> {
   requireUlid(req.actorUserId, 'actor_user_id');
   requireUlid(req.targetUserId, 'target_user_id');
-  requireAdmin(req.actorEmail, req.actorEmailVerified);
+  await requireAdmin(pool, req);
   if (req.actorUserId === req.targetUserId) {
     throw new ConnectError('actor cannot decide own account', Code.InvalidArgument);
   }
@@ -301,7 +315,7 @@ export function makeDecideAccount(pool: pg.Pool) {
     approve: boolean;
     cap: number;
   }) => {
-    requireDecideRequest(req);
+    await requireDecideRequest(pool, req);
     try {
       await pool.query('SELECT registry.decide_account($1, $2, $3, $4)', [
         req.actorUserId,

@@ -26,8 +26,8 @@
 #                          are added only when no line names them, and never touched when it does.
 #   Output                 key NAMES only, never a value. Run it again right away: it changes nothing.
 #
-# Keys that change behaviour on an existing stack (MAGNET_RESTART_POLICY, VAULT_REVOKE_SHARED_TOKEN, and in domain
-# mode OIDC_ALLOW_INSECURE_HTTP) are written when the file is created and never added by an upgrade.
+# Keys that change behaviour on an existing stack (MAGNET_RESTART_POLICY, VAULT_REVOKE_SHARED_TOKEN, in local mode
+# MAGNET_FIRST_USER_ADMIN, and in domain mode OIDC_ALLOW_INSECURE_HTTP) are written when the file is created and never added by an upgrade.
 # The key list matches the one deploy/install.sh writes for --domain (scripts/env-gen.test.mjs compares them).
 # Needs bash, od, base64, mktemp and coreutils. Not run against a real Docker host yet.
 set -euo pipefail
@@ -139,6 +139,9 @@ build_catalogue() {
     want_key OIDC_ISSUER fixed "$kc/realms/magnet"
     want_key OIDC_AUDIENCE fixed magnet-api
     want_key OIDC_ALLOW_INSECURE_HTTP absent 1
+    # The first account of a local install is its admin (migration 0327). Written for a NEW file only, like
+    # MAGNET_RESTART_POLICY: an upgrade never switches an access rule on. Never written in domain mode.
+    want_key MAGNET_FIRST_USER_ADMIN create 1
     want_key WEB_ORIGIN fixed http://localhost:5173
     want_key OAUTH_REDIRECT_URI fixed http://localhost:5173/oauth/callback
     want_key VITE_OIDC_ISSUER fixed "$kc/realms/magnet"

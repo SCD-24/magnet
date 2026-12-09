@@ -21,6 +21,8 @@ export interface Caller {
   /** Token `email` claim; trusted only together with `emailVerified`. */
   email?: string | undefined;
   emailVerified: boolean;
+  /** The registry says this user holds the local-mode first-admin claim (0327); false in a domain install. */
+  firstAdmin?: boolean | undefined;
 }
 
 /** The dependencies {@link authenticate} needs. */
@@ -57,5 +59,6 @@ export async function authenticate(
     ...{ userId, username, defaultAgentId, acr: id.acr, authTime: id.authTime },
     email: id.email,
     emailVerified: id.emailVerified,
+    firstAdmin: user.firstAdmin === true,
   };
 }

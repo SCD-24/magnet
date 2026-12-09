@@ -469,6 +469,25 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
     assert.ok(!envMap(s.text()).has('OIDC_ALLOW_INSECURE_HTTP'));
   });
 
+  test('MAGNET_FIRST_USER_ADMIN: 1 in a new local file, empty in a domain file, never added by an upgrade', () => {
+    const local = scratch();
+    assert.equal(local.run('--file', local.file).status, 0);
+    assert.equal(envMap(local.text()).get('MAGNET_FIRST_USER_ADMIN'), '1');
+    const domain = scratch();
+    assert.equal(domain.run('--file', domain.file, '--domain', DOMAIN).status, 0);
+    assert.ok(!envMap(domain.text()).get('MAGNET_FIRST_USER_ADMIN'));
+    // An older local install that lacks the key keeps the rule off: an upgrade never switches access rules on.
+    local.write(
+      local
+        .text()
+        .split('\n')
+        .filter((l) => !l.startsWith('MAGNET_FIRST_USER_ADMIN='))
+        .join('\n'),
+    );
+    assert.equal(local.run('--file', local.file).status, 0);
+    assert.ok(!envMap(local.text()).has('MAGNET_FIRST_USER_ADMIN'));
+  });
+
   test('a newer key that an old install lacks is added without touching the old values', () => {
     // An .env of an older release: only a handful of keys.
     const s = scratch();

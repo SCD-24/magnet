@@ -20,6 +20,8 @@ export interface AdminCaller {
   userId: string;
   email?: string | undefined;
   emailVerified: boolean;
+  /** The local-mode first-admin claim holder, as the registry answered at sign-in (0327). */
+  firstAdmin?: boolean | undefined;
 }
 
 const HTTP_OK = 200;
@@ -41,11 +43,13 @@ const CAP_REACHED = 'account_cap_reached';
 const DECISION_GROUP = 2;
 
 /**
- * Whether the caller is an admin: a verified token email in MAGNET_ADMIN_EMAILS, read per call.
+ * Whether the caller is an admin: a verified token email in MAGNET_ADMIN_EMAILS (read per call), or the
+ * holder of the local-mode first-admin claim, which the registry reports only when MAGNET_FIRST_USER_ADMIN=1
+ * and the issuer is a loopback http one.
  * @param c - the caller.
  */
 export function isAdminCaller(c: AdminCaller): boolean {
-  return isAdminEmail(c.email, c.emailVerified);
+  return c.firstAdmin === true || isAdminEmail(c.email, c.emailVerified);
 }
 
 /** Whether the request targets an admin route. */

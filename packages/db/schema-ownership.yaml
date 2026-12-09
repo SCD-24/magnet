@@ -451,6 +451,10 @@ schemas:
         owner: registry_owner
         execute: [platform_api_license, registry_owner]
         reason: 'Suspends approved accounts beyond the cap Platform API passes from the verified lease and restores suspended ones within it; account_status is FORCE RLS owner-only, and nothing is deleted (0250); a row with no stored email ranks as not listed (0251).'
+      'registry.claim_first_admin(ulid)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Local-mode first administrator: takes the one-row first_admin_claim for a user who is the only account of the install, and approves it; answers whether the user holds the claim afterwards. registry.user and first_admin_claim are FORCE RLS owner-only. Agent Registry calls it only when MAGNET_FIRST_USER_ADMIN=1 and the issuer is a loopback http URL (0327).'
       'registry.count_accounts()':
         owner: registry_owner
         execute: [platform_api_usage_report, registry_owner, registry_service]
@@ -467,6 +471,10 @@ schemas:
         owner: registry_owner
         execute: [registry_owner, registry_service, scheduler_service]
         reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136). The scheduler reads it to start no new run for a suspended account (0252). It answers erasure_pending for an approved account with an open (pending or running) erasure request, derived and never stored; registry_owner reads registry.erasure_request through a SELECT-only policy for that (0313)."
+      'registry.is_first_admin(ulid)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Read-only: whether a user holds the local-mode first-admin claim; first_admin_claim is FORCE RLS owner-only (0327).'
       'registry.list_account_decisions(integer,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]

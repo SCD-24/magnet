@@ -28,8 +28,12 @@ reach). Pass `--no-kvm` to install without agent computers (needed on ARM today)
 value that is there. `deploy/env-gen.sh --check` lists missing keys and writes nothing. Check the stack with
 `deploy/status.sh --local`.
 
-Not done yet: the first user is not made an admin automatically (see
-[development](development.md#sign-in-and-approval)), and there are no public prebuilt images or VM image to download.
+The first account created on a local install becomes its admin and is approved at once (`MAGNET_FIRST_USER_ADMIN=1`,
+which `env-gen.sh` writes to a new local `.env` only). Every later account waits for approval. The rule is described
+under [Sign-in and approval](development.md#sign-in-and-approval); it needs no mail server and never applies to a
+domain install.
+
+Not done yet: there are no public prebuilt images or VM image to download.
 
 ### 1. Env file and published ports
 

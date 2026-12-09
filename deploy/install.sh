@@ -159,6 +159,7 @@ verify_install() {
   done
   [ -z "$(env_value OIDC_ALLOW_INSECURE_HTTP)" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
   [ -z "$(env_value MAGNET_BIND_ADDR)" ] || die "verify: MAGNET_BIND_ADDR must be empty (loopback)"
+  [ -z "$(env_value MAGNET_FIRST_USER_ADMIN)" ] || die "verify: MAGNET_FIRST_USER_ADMIN must be empty on a domain install (it is the local-mode first-admin rule)"
   [ -z "$(env_value MAGNET_INSECURE_DEV_AUTH)" ] || die "verify: MAGNET_INSECURE_DEV_AUTH must not be set"
 
   [ -f "$REALM_OUT" ] || die "verify: no rendered realm at $REALM_OUT; the proxy is not started without it"
@@ -610,8 +611,8 @@ local_main() {
   cat <<EOF
 
 install: local install done. Open http://localhost:5173/ in a browser on this machine.
-  - Create your account on the sign-in page (Register). A new account waits for approval by an admin: until the
-    first-admin step is automated, follow docs/development.md, "Sign-in and approval".
+  - Create your account on the sign-in page (Register). The FIRST account of this install becomes its admin and is
+    approved at once; every later account waits for that admin's approval (Settings, admin).
   - Check the stack at any time:  deploy/status.sh --local
   - Upgrade: update the checkout, then run  deploy/install.sh local  again; it adds only the .env keys that are new.
   - $ENV_FILE holds every secret of this install and the only copy of TEMPORAL_PAYLOAD_KEY: back it up.
