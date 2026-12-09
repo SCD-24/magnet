@@ -55,6 +55,40 @@ const CLOSE_SQL: &str = "UPDATE runtime.secret_window SET closed_at = now() \
        AND task_id = ($3::text)::public.ulid AND exec_id = $4 AND closed_at IS NULL \
        AND opened_at <= now()";
 
+/// Closes, for good, the open windows of an agent whose secret is no longer usable by it: revoked,
+/// not `set`, or detached from the agent. The table's close is final (no reopening), so attaching
+/// the secret again never brings such a window back. Run before every read of windows and before
+/// every open, in the reader's own transaction; the list and the send gate also ignore such a
+/// window by their own join, so a window is never usable in the meantime (L1).
+const CLOSE_DETACHED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at = now() \
+     FROM runtime.user_secret s \
+     WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
+       AND s.user_id = w.user_id AND s.id = w.secret_id \
+       AND w.closed_at IS NULL AND w.opened_at <= now() \
+       AND (s.status <> 'set' \
+            OR NOT (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
+
+/// Whether the exec already has a closed window: it ended (or its window ran out or was detached),
+/// and an exec that ended opens nothing more (I1).
+const EXEC_ENDED_SQL: &str = "SELECT EXISTS (SELECT 1 FROM runtime.secret_window w \
+     WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
+       AND w.task_id = ($3::text)::public.ulid AND w.exec_id = $4 AND w.closed_at IS NOT NULL)";
+
+/// Whether the agent has an open window of `task` for the secret `$4`, on any VM: not closed, not
+/// expired, and its secret still `set` and still attached to the agent.
+const TASK_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
+     FROM runtime.secret_window w \
+     JOIN runtime.user_secret s ON s.user_id = w.user_id AND s.id = w.secret_id \
+     WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
+       AND w.task_id = ($3::text)::public.ulid AND s.name = $4 \
+       AND w.closed_at IS NULL AND w.expires_at > now() \
+       AND s.status = 'set' \
+       AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
+
+/// Serializes the open and the close of one exec, so a close cannot run between an open's check
+/// and its insert (I1). Released at the end of the transaction.
+const LOCK_EXEC_SQL: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))";
+
 /// What to open: the ids are ULIDs (the caller checks). `ttl_secs` is clamped to `1..=MAX_WINDOW_SECS`,
 /// so a window can never outlast the table's ten-minute limit.
 #[derive(Debug, Clone)]
@@ -84,6 +118,13 @@ pub enum Opened {
     NoSuchSecret,
     /// An unexpired window for this agent, secret and VM is already open; nothing was opened.
     AlreadyOpen,
+    /// The exec already has a closed window, so it ended: nothing was opened (I1).
+    ExecEnded,
+}
+
+/// The key one exec's open and close lock on.
+fn exec_lock_key(task_id: &str, exec_id: &str) -> String {
+    format!("secret_window:{task_id}:{exec_id}")
 }
 
 impl Store {
@@ -91,6 +132,26 @@ impl Store {
     /// the same transaction first. A failed read or write is an error, never "opened".
     pub async fn open_secret_window(&self, w: &NewWindow<'_>) -> Result<Opened, sqlx::Error> {
         let mut tx = self.begin(w.user_id).await?;
+        sqlx::query(LOCK_EXEC_SQL)
+            .bind(exec_lock_key(w.task_id, w.exec_id))
+            .execute(&mut *tx)
+            .await?;
+        let ended = sqlx::query_scalar::<_, bool>(EXEC_ENDED_SQL)
+            .bind(w.user_id)
+            .bind(w.agent_id)
+            .bind(w.task_id)
+            .bind(w.exec_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if ended {
+            tx.rollback().await?;
+            return Ok(Opened::ExecEnded);
+        }
+        sqlx::query(CLOSE_DETACHED_SQL)
+            .bind(w.user_id)
+            .bind(w.agent_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(CLOSE_EXPIRED_SQL)
             .bind(w.user_id)
             .bind(w.agent_id)
@@ -140,14 +201,66 @@ impl Store {
         vm_id: &str,
     ) -> Result<Vec<String>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
+        sqlx::query(CLOSE_DETACHED_SQL)
+            .bind(user_id)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?;
         let names = sqlx::query_scalar(LIST_OPEN_SQL)
             .bind(user_id)
             .bind(agent_id)
             .bind(vm_id)
             .fetch_all(&mut *tx)
             .await?;
-        tx.rollback().await?;
+        tx.commit().await?;
         Ok(names)
+    }
+
+    /// Closes for good the open windows of `agent_id` whose secret is revoked, not `set`, or no
+    /// longer attached to it; returns how many. Called on every send decision, also for a send
+    /// that is blocked for that very reason, so a detach is final even when nothing else reads
+    /// windows before the secret is attached again (L1).
+    pub async fn close_detached_secret_windows(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<u64, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let closed = sqlx::query(CLOSE_DETACHED_SQL)
+            .bind(user_id)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(closed)
+    }
+
+    /// Whether `agent_id` has an open window of `task_id` for the secret `secret` of `user_id`, on
+    /// any VM. Windows of a secret that was detached or revoked are closed for good first. A read
+    /// that fails is an error, never "open" and never "none".
+    pub async fn has_open_secret_window(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        task_id: &str,
+        secret: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        sqlx::query(CLOSE_DETACHED_SQL)
+            .bind(user_id)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?;
+        let open = sqlx::query_scalar::<_, bool>(TASK_WINDOW_SQL)
+            .bind(user_id)
+            .bind(agent_id)
+            .bind(task_id)
+            .bind(secret)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(open)
     }
 
     /// Closes the open windows of `exec_id` in `task_id` that `agent_id` ran; returns how many.
@@ -159,16 +272,26 @@ impl Store {
         task_id: &str,
         exec_id: &str,
     ) -> Result<u64, sqlx::Error> {
-        let mut tx = self.begin(user_id).await?;
-        let closed = sqlx::query(CLOSE_SQL)
-            .bind(user_id)
-            .bind(agent_id)
-            .bind(task_id)
-            .bind(exec_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
+        // Two passes, each its own transaction under the exec's lock. `closed_at = now()` is the
+        // transaction's start, so a window an open committed after the first pass began has an
+        // `opened_at` the first pass cannot close at; the second pass starts after it and can (I1).
+        let mut closed = 0;
+        for _ in 0..2 {
+            let mut tx = self.begin(user_id).await?;
+            sqlx::query(LOCK_EXEC_SQL)
+                .bind(exec_lock_key(task_id, exec_id))
+                .execute(&mut *tx)
+                .await?;
+            closed += sqlx::query(CLOSE_SQL)
+                .bind(user_id)
+                .bind(agent_id)
+                .bind(task_id)
+                .bind(exec_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            tx.commit().await?;
+        }
         Ok(closed)
     }
 }

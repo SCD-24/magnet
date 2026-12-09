@@ -9,6 +9,7 @@ use super::decide::Facts;
 use super::propose::Call;
 use crate::eval::secrets_send::{self, SendArgs};
 use crate::eval::{Decision, RiskClass};
+use crate::store::UserSecret;
 
 impl Call<'_> {
     /// The send's arguments when this is a `secrets@1:send` call that parses, else `None`.
@@ -58,12 +59,50 @@ impl Call<'_> {
         if args.method == "POST" && facts.risk == RiskClass::Read {
             return Ok(Some(secrets_send::risk_mismatch()));
         }
+        // A window of a secret detached from, or revoked for, this agent ends for good now, also
+        // when this very send is blocked for that reason (L1).
+        let ended = self
+            .d
+            .store
+            .close_detached_secret_windows(&self.tp.user_id, &self.req.agent_id)
+            .await;
+        ended.map_err(|e| store_err(&e))?;
         let found = self
             .d
             .store
             .user_secret(&self.tp.user_id, &args.secret)
             .await;
         let secret = found.map_err(|e| store_err(&e))?;
-        Ok(secrets_send::check_secret(&call, &args, secret.as_ref()))
+        if let Some(blocked) = secrets_send::check_secret(&call, &args, secret.as_ref()) {
+            return Ok(Some(blocked));
+        }
+        self.window_gate(&args, secret.as_ref()).await
+    }
+
+    /// "Ask me each time": a secret with `ask_each_time` is sent only while a window of this task
+    /// is open for the caller and the secret. No window is `secret_needs_window`, for attended
+    /// and unattended runs alike (nothing asks the user here: the window is the answer). A window
+    /// whose secret was detached or revoked is closed for good first, so re-attaching the secret
+    /// never brings it back. A read that fails fails the proposal, never "open".
+    async fn window_gate(
+        &self,
+        args: &SendArgs,
+        secret: Option<&UserSecret>,
+    ) -> Result<Option<Decision>, Status> {
+        if !secret.is_some_and(|s| s.ask_each_time) {
+            return Ok(None);
+        }
+        let open = self
+            .d
+            .store
+            .has_open_secret_window(
+                &self.tp.user_id,
+                &self.req.agent_id,
+                &self.req.task_id,
+                &args.secret,
+            )
+            .await
+            .map_err(|e| store_err(&e))?;
+        Ok((!open).then(secrets_send::needs_window))
     }
 }

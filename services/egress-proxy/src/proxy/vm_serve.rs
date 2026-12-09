@@ -296,7 +296,7 @@ async fn connect(
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    let found = match routes(state, who, (&tunnel.host, tunnel.port)).await {
+    let found = match routes(state, who, vm_id, (&tunnel.host, tunnel.port)).await {
         Ok(found) => found,
         Err(e) => return cred_failure(e),
     };
@@ -316,11 +316,16 @@ async fn connect(
 
 /// The routes to intercept `host` with, as `routes_for` finds them; none for a
 /// system caller while the development rules are on (its host index is not read).
-async fn routes(state: &ProxyState, who: Who<'_>, target: (&str, u16)) -> Result<Found, CredError> {
+async fn routes(
+    state: &ProxyState,
+    who: Who<'_>,
+    vm_id: &str,
+    target: (&str, u16),
+) -> Result<Found, CredError> {
     if who.system && state.vm.config.dev_rules {
         return Ok(Found::default());
     }
-    vm_intercept::routes_for(state, who, target).await
+    vm_intercept::routes_for(state, who, vm_id, target).await
 }
 
 async fn open_tunnel(

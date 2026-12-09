@@ -34,6 +34,7 @@ use crate::addr::{
 use crate::credentials::{
     parse_cred_pins, CredError, CredentialRecord, CredentialStore, USER_HANDLE_PREFIX,
 };
+use crate::decision::SECRET_WINDOW_UNAVAILABLE;
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
 use crate::vm::route_select::{eligible, path_within_prefixes};
@@ -71,6 +72,8 @@ mod vm_tls;
 #[cfg(test)]
 mod vm_tls_tests;
 mod vm_tunnel;
+#[cfg(test)]
+mod vm_windows_tests;
 #[cfg(test)]
 mod vm_withheld_tests;
 
@@ -465,6 +468,9 @@ fn cred_failure(err: CredError) -> Response<ProxyBody> {
         CredError::PrefixMismatch => forbidden(Reason::CredentialPrefixMismatch),
         CredError::Unavailable => json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable"),
         CredError::HostMismatch => forbidden(Reason::CredentialHostMismatch),
+        CredError::WindowUnavailable => {
+            json_reason(StatusCode::SERVICE_UNAVAILABLE, SECRET_WINDOW_UNAVAILABLE.0)
+        }
     }
 }
 

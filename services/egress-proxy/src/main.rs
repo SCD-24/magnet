@@ -11,6 +11,7 @@ use egress_proxy::vm::gate::{warn_if_no_system_hosts, EnforceGate};
 use egress_proxy::vm::placement::PlacementGate;
 use egress_proxy::vm::report::{self as gate_report, REPORT_EVERY};
 use egress_proxy::vm::shadow::{GuardCheck, ShadowChecker, GUARD_URL_ENV};
+use egress_proxy::vm::windows::SecretWindows;
 use egress_proxy::vm::{GateMode, VmConfig};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
@@ -118,7 +119,9 @@ fn wire_gate(
     let url = std::env::var(GUARD_URL_ENV).map_err(|_| format!("{GUARD_URL_ENV} must be set"))?;
     let backend = Arc::new(GuardCheck::connect(&url, tls)?);
     vm.attach_dev_gate(Arc::new(GuardDevGate::new(backend.clone())));
-    vm.attach_placement(Arc::new(PlacementGate::new(backend.clone())));
+    let placement = Arc::new(PlacementGate::new(backend.clone()));
+    vm.attach_placement(placement.clone());
+    vm.attach_windows(Arc::new(SecretWindows::new(backend.clone(), placement)));
     tracing::info!(mode = ?vm.gate_mode, "egress.vm_gate");
     if vm.gate_mode == GateMode::Enforce {
         vm.gate = Some(Arc::new(EnforceGate::new(backend.clone())));

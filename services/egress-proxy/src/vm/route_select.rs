@@ -84,10 +84,52 @@ pub fn select<'a>(
     host: &str,
     path: &str,
 ) -> Option<Selection<'a>> {
-    let eligible: Vec<&Route> = routes
-        .iter()
-        .filter(|r| eligible(r, agent, system))
-        .collect();
+    select_with(routes, host, path, |r| eligible(r, agent, system))
+}
+
+/// [`select`] with open secret windows: a route is also eligible when [`window_grants`] it.
+/// `attached` says whether routes attached only to `agent` may be used without a window
+/// (`routing::attached_now`); a window grants a route attached to `agent` even when it is false.
+#[must_use]
+pub fn select_open<'a>(
+    routes: &'a [Route],
+    agent: Option<&str>,
+    system: bool,
+    attached: bool,
+    host: &str,
+    path: &str,
+    open: &[String],
+) -> Option<Selection<'a>> {
+    let plain = agent.filter(|_| attached);
+    select_with(routes, host, path, |r| {
+        eligible(r, plain, system) || window_grants(r, agent, system, open)
+    })
+}
+
+/// Whether an open window lets `agent` use `route`: never for `system` or no agent, only for a
+/// route attached to `agent` (all-agents routes need no window), and only when the route's handle
+/// is among the `open` handles. The Guard's list never widens the route's own agent list.
+#[must_use]
+pub(crate) fn window_grants(
+    route: &Route,
+    agent: Option<&str>,
+    system: bool,
+    open: &[String],
+) -> bool {
+    let Some(agent) = agent.filter(|_| !system) else {
+        return false;
+    };
+    route.attached() && route.agents.iter().any(|a| a == agent) && open.contains(&route.handle)
+}
+
+/// The selection among the routes `pred` keeps; see [`select`].
+fn select_with<'a>(
+    routes: &'a [Route],
+    host: &str,
+    path: &str,
+    pred: impl Fn(&Route) -> bool,
+) -> Option<Selection<'a>> {
+    let eligible: Vec<&Route> = routes.iter().filter(|r| pred(r)).collect();
     let fold = is_folded_host(host);
     path_segments(path, fold)
         .and_then(|segments| select_by_prefix(&eligible, &segments, fold))

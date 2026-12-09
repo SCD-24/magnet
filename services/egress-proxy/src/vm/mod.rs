@@ -14,6 +14,7 @@ pub mod report;
 pub mod route_select;
 pub mod shadow;
 pub mod target;
+pub mod windows;
 
 #[cfg(test)]
 pub(crate) mod ca_tests;
@@ -42,6 +43,8 @@ mod route_select_tests;
 mod shadow_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod windows_tests;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,6 +58,7 @@ use placement::PlacementGate;
 use policy::HostList;
 use ports::{PortPolicy, DEFAULT_MAX_CONNS_PER_VM_NON_WEB};
 use shadow::{ShadowChecker, GUARD_URL_ENV};
+use windows::SecretWindows;
 
 /// Env var with the VM listener port; unset disables the listener.
 pub const VM_PORT_ENV: &str = "EGRESS_VM_PROXY_PORT";
@@ -220,6 +224,9 @@ pub struct VmConfig {
     /// Confirms with the Guard that the agent a connection names is placed on its VM; set only by
     /// [`VmConfig::attach_placement`]. Unset, the guest's claim is taken as written.
     pub placement: Option<Arc<PlacementGate>>,
+    /// Asks the Guard, per request, which secret windows are open for a placed agent; set only by
+    /// [`VmConfig::attach_windows`]. Unset, no window is ever open.
+    pub windows: Option<Arc<SecretWindows>>,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -300,6 +307,7 @@ impl VmConfig {
             dev_rules: false,
             dev_gate: None,
             placement: None,
+            windows: None,
         })
     }
 
@@ -316,6 +324,12 @@ impl VmConfig {
     /// `enforce`, like the development gate; mode `off` keeps no Guard client, so it is dropped.
     pub fn attach_placement(&mut self, gate: Arc<PlacementGate>) {
         self.placement = (self.gate_mode != GateMode::Off).then_some(gate);
+    }
+
+    /// Hands the VM path its secret windows: on exactly when the gate mode is `shadow` or
+    /// `enforce`, like the placement check; mode `off` keeps no Guard client, so they are dropped.
+    pub fn attach_windows(&mut self, windows: Arc<SecretWindows>) {
+        self.windows = (self.gate_mode != GateMode::Off).then_some(windows);
     }
 
     /// Why the development rules are off (`gate mode off` or `no guard`);

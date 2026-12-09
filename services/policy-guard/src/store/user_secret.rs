@@ -8,7 +8,7 @@ use super::Store;
 
 /// One live secret of the user by name, by the runtime's columns. A revoked secret is returned as
 /// such, so the caller can say so; `runtime.user_secret` keeps at most one row per `(user, name)`.
-const USER_SECRET_SQL: &str = "SELECT host, status, path_prefixes, agent_ids \
+const USER_SECRET_SQL: &str = "SELECT host, status, path_prefixes, agent_ids, ask_each_time \
      FROM runtime.user_secret WHERE user_id = $1::text AND name = $2";
 
 /// What the Guard knows about a user secret.
@@ -22,6 +22,9 @@ pub struct UserSecret {
     pub path_prefixes: Vec<String>,
     /// Agents the secret is attached to; empty means all agents (until P10).
     pub agent_ids: Vec<String>,
+    /// The user wants to be asked each time: the secret may be used only inside an open secret
+    /// window (`secret_needs_window` otherwise).
+    pub ask_each_time: bool,
 }
 
 impl Store {
@@ -46,6 +49,7 @@ impl Store {
                 status: r.try_get("status")?,
                 path_prefixes: r.try_get("path_prefixes")?,
                 agent_ids: r.try_get("agent_ids")?,
+                ask_each_time: r.try_get("ask_each_time")?,
             })
         })
         .transpose()
