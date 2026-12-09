@@ -456,3 +456,30 @@ fn the_extra_cas_are_optional_and_only_pem_ca_certificates_are_accepted() {
     env.insert("COMPUTER_VM_EXTRA_CA_CERTS", "/nonexistent/ca.pem".into());
     assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_EXTRA_CA_CERTS");
 }
+
+#[test]
+fn certificates_pem_keeps_only_certificate_blocks_and_refuses_anything_else() {
+    let (first, key) = pem_cert("first", IsCa::NoCa);
+    let (second, _) = pem_cert("second", IsCa::Ca(rcgen::BasicConstraints::Unconstrained));
+    let key = key.serialize_pem();
+    let both = format!("{}\n{}\n", first.trim_end(), second.trim_end());
+    let cases = [
+        (first.clone(), Some(first.clone())),
+        (format!("{first}{second}"), Some(both.clone())),
+        (
+            format!("junk\n{first}\nmore junk\n{second}\ntrailer"),
+            Some(both),
+        ),
+        (key.clone(), None),
+        (format!("{first}{key}"), None),
+        (format!("{key}{first}"), None),
+        (format!("{first}-----BEGIN EC PRIVATE KEY-----\nAAAA"), None),
+        (first.replace("-----END CERTIFICATE-----", ""), None),
+        (first.replace("MII", "AAA"), None),
+        ("not pem".to_string(), None),
+        (String::new(), None),
+    ];
+    for (n, (pem, want)) in cases.into_iter().enumerate() {
+        assert_eq!(certificates_pem(&pem), want, "case {n}");
+    }
+}

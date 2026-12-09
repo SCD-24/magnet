@@ -323,6 +323,37 @@ pub fn ca_certificates_pem(pem: &str) -> Option<String> {
     (!out.is_empty() && certs <= MAX_EXTRA_CA_CERTS).then_some(out)
 }
 
+/// Every PEM block in `pem`, each from its `BEGIN` line to its `END` line and followed by a
+/// newline, or `None` when any block is not an X.509 certificate that parses (a private key above
+/// all, a block of another type, an unterminated block) or `pem` holds no block at all. Unlike
+/// [`ca_certificates_pem`] it asks nothing of the certificates themselves (not that they are CAs,
+/// no count limit): it is the filter for the two files copied to a guest's config drive as they
+/// are on the host, the issuer certificate and the trust bundle, which no key may reach. Text
+/// outside the blocks is dropped, so what is returned is all that may be written to the drive.
+#[must_use]
+pub fn certificates_pem(pem: &str) -> Option<String> {
+    const BEGIN: &str = "-----BEGIN ";
+    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const CERT_END: &str = "-----END CERTIFICATE-----";
+    let mut out = String::new();
+    let mut rest = pem;
+    while let Some(start) = rest.find(BEGIN) {
+        let tail = &rest[start..];
+        let end = tail.find(CERT_END)? + CERT_END.len();
+        let block = &tail[..end];
+        let body = block.strip_prefix(CERT_BEGIN)?;
+        if body.contains(BEGIN) {
+            return None;
+        }
+        let (_, der) = x509_parser::pem::parse_x509_pem(block.as_bytes()).ok()?;
+        x509_parser::parse_x509_certificate(&der.contents).ok()?;
+        out.push_str(block);
+        out.push('\n');
+        rest = &tail[end..];
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// The one PEM certificate in `pem`, from its `BEGIN` line to its `END` line, or `None` when
 /// `pem` holds anything else: a second block (a private key above all), a block of another
 /// type, or a certificate that does not parse. Text outside the block is dropped, so what is

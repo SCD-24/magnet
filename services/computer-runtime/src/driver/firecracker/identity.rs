@@ -24,7 +24,7 @@ use rcgen::{
     KeyUsagePurpose, SanType,
 };
 
-use super::config::{ca_certificate_pem, ca_certificates_pem, FirecrackerConfig};
+use super::config::{ca_certificate_pem, ca_certificates_pem, certificates_pem, FirecrackerConfig};
 use super::files::{self, io_err};
 use super::layout::VmLayout;
 use super::process::OpGuard;
@@ -186,10 +186,10 @@ async fn stage(
         .mode(0o700)
         .create(dir)
         .map_err(|e| io_err(dir, &e))?;
-    let ca_cert = read(&cfg.issuer.cert).await?;
+    let ca_cert = certificates(&cfg.issuer.cert, "issuer CA certificate").await?;
     let ca_key = read(&cfg.issuer.key).await?;
     let id = mint(&ca_cert, &ca_key, &vm.id, now)?;
-    let bundle = read(&cfg.issuer.bundle).await?;
+    let bundle = certificates(&cfg.issuer.bundle, "trust bundle").await?;
     files::write_synced(&dir.join(ENV_FILE), env.as_bytes()).await?;
     let chain = chain_pem(&id.cert_pem, &ca_cert);
     files::write_synced(&dir.join(CERT_FILE), chain.as_bytes()).await?;
@@ -197,6 +197,14 @@ async fn stage(
     files::write_synced(&dir.join(BUNDLE_FILE), bundle.as_bytes()).await?;
     stage_vm_ca(cfg, dir).await?;
     stage_extra_ca(cfg, dir).await
+}
+
+/// The PEM certificates of `file` and nothing else ([`certificates_pem`]), for a file whose
+/// contents go to a guest's drive as they are on the host: the issuer certificate and the trust
+/// bundle. A key, or anything else that is not a certificate, in either is refused (`what`
+/// names the file), so it can never reach a drive.
+async fn certificates(file: &Path, what: &str) -> Result<String, DriverError> {
+    certificates_pem(&read(file).await?).ok_or_else(|| failed(what, &"not only PEM certificates"))
 }
 
 /// Writes [`VM_CA_FILE`] when a VM CA is configured. Only the one certificate
