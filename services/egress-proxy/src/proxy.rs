@@ -36,7 +36,7 @@ use crate::credentials::{
 };
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
-use crate::vm::route_select::eligible;
+use crate::vm::route_select::{eligible, path_within_prefixes};
 use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
@@ -413,12 +413,15 @@ const SYSTEM_SUBJECT: &str = "00000000000000000000000000";
 
 /// Whether the agent the token was signed for may use the user secret `claims.cred` names: the
 /// host's route for that handle must be for all agents or list `claims.sub` (the gate of
-/// [`crate::vm::route_select::eligible`]). Only a `user.` handle is checked; `conn.` handles and the
+/// [`crate::vm::route_select::eligible`]), and the token's path must lie under one of the route's
+/// path prefixes ([`path_within_prefixes`], the VM path's matcher): the Guard checks both before it
+/// signs, and this is the second check. Only a `user.` handle is checked; `conn.` handles and the
 /// Guard's own tokens are not. A user handle with no route on the host fails closed, and so does an
 /// index that cannot be read.
 ///
 /// # Errors
-/// `NotAttached` when the route does not list the agent, `NotOwned` when the host has no such
+/// `NotAttached` when the route does not list the agent, `PrefixMismatch` when the path is outside
+/// the route's prefixes, `NotOwned` when the host has no such
 /// route; the store's error otherwise.
 async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredError> {
     if !claims.cred.starts_with(USER_HANDLE_PREFIX) || claims.sub == SYSTEM_SUBJECT {
@@ -428,8 +431,11 @@ async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredE
     let routes = state.creds.host_routes(&claims.uid, &host).await?;
     let route = routes.iter().find(|r| r.handle == claims.cred);
     match route {
-        Some(r) if eligible(r, Some(&claims.sub), false) => Ok(()),
-        Some(_) => Err(CredError::NotAttached),
+        Some(r) if !eligible(r, Some(&claims.sub), false) => Err(CredError::NotAttached),
+        Some(r) if !path_within_prefixes(r, &host, &claims.dst.path_prefix) => {
+            Err(CredError::PrefixMismatch)
+        }
+        Some(_) => Ok(()),
         None => Err(CredError::NotOwned),
     }
 }
@@ -456,6 +462,7 @@ fn cred_failure(err: CredError) -> Response<ProxyBody> {
     match err {
         CredError::NotOwned => forbidden(Reason::CredentialNotOwned),
         CredError::NotAttached => forbidden(Reason::CredentialNotAttached),
+        CredError::PrefixMismatch => forbidden(Reason::CredentialPrefixMismatch),
         CredError::Unavailable => json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable"),
         CredError::HostMismatch => forbidden(Reason::CredentialHostMismatch),
     }
