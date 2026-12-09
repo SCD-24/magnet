@@ -4,6 +4,8 @@ import type { RoomDetail } from '../roomsApi';
 import { Composer, type ComposerDraft } from './Composer';
 import { PaneCommandExtras, type PaneCommands } from './commands/usePaneCommands';
 import { roomSendNow } from './roomSendNow';
+import { providerLockProps } from './composerLock';
+import { useProviderGate } from '../onboarding/providerGate';
 import type { useChat } from './useChat';
 
 /** Hint shown while a draft would wake nobody. */
@@ -34,6 +36,8 @@ export function mentionHandles(members: Agent[]): string[] {
 /** The room's composer, with its slash command extras. */
 export function RoomComposer(props: RoomComposerProps) {
   const { room, members, chat, focusComposer, commands, draft } = props;
+  const gated = useProviderGate() !== null;
+  const archived = room.archived_at !== null;
   const noWake = room.lead_agent_id === null && members.length === 0;
   return (
     <>
@@ -46,8 +50,8 @@ export function RoomComposer(props: RoomComposerProps) {
         handle={room.title}
         mentionHandles={mentionHandles(members)}
         noMentionHint={noWake ? NO_WAKE_HINT : undefined}
-        disabled={room.archived_at !== null}
-        disabledReason={ARCHIVED_REASON}
+        {...providerLockProps(gated)}
+        {...(archived ? { disabled: true, disabledReason: ARCHIVED_REASON } : {})}
         focusOnMount={focusComposer}
         draft={draft}
       />

@@ -36,6 +36,7 @@ import type { CommandHost } from './commands/useCommandHost';
 import { useRoomCommands } from './commands/usePaneCommands';
 import { GoalChip } from './ThreadMetaBar';
 import { useThreadMeta, type ThreadMeta } from './useThreadMeta';
+import { useProviderGate } from '../onboarding/providerGate';
 
 export { NO_WAKE_HINT, mentionHandles } from './RoomComposer';
 
@@ -109,11 +110,11 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
   });
 }
 
-function sendProps(active: boolean, chat: Chat) {
+function sendProps(active: boolean, chat: Chat, gated: boolean) {
   return {
     onResend: active ? chat.send : undefined,
     onRetryTurn: active ? chat.retry : undefined,
-    resendDisabled: chat.posting,
+    resendDisabled: chat.posting || gated,
   };
 }
 
@@ -156,6 +157,7 @@ function pendingRows({ chat, agents, delegates }: RoomThreadProps): AgentPlaceho
 function RoomThread(props: RoomThreadProps) {
   const { room, agents, api, chat, notices } = props;
   const active = room.archived_at === null;
+  const gated = useProviderGate() !== null;
   return (
     <Thread
       turns={chat.state.turns}
@@ -164,7 +166,7 @@ function RoomThread(props: RoomThreadProps) {
       questions={chat.questions}
       {...historyProps(chat)}
       errorMessage="Could not load this room."
-      {...sendProps(active, chat)}
+      {...sendProps(active, chat, gated)}
       {...withNotices(notices, {
         preflight: <PreflightCards state={chat.state} />,
         empty: <RoomEmpty {...props} />,
