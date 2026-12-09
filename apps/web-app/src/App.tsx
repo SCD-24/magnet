@@ -30,6 +30,7 @@ import { GateProvider } from './gate/GateContext';
 import { DevelopmentProvider, useDevelopmentProbe } from './development/DevelopmentContext';
 import type { DevelopmentApi } from './development/developmentApi';
 import { WelcomePanel } from './onboarding/WelcomePanel';
+import { ProviderGateProvider } from './onboarding/providerGate';
 import { SignedOut } from './SignedOut';
 import { ErasureGate } from './ErasurePendingScreen';
 import { AgentOpenerProvider, type AgentOpener } from './agentOpener';
@@ -167,17 +168,21 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
   const { session, deepLink, menu, onOpenSettings } = props;
   const gated = session.modelProvidersReady === false;
   const notice = <GatedNotice menu={menu} onConnect={onOpenSettings} />;
+  const gate = useMemo(() => ({ onConnect: onOpenSettings }), [onOpenSettings]);
   const empty = session.agents.length === 0;
   const welcomed = useWelcomed(empty && !gated);
   if (empty) return gated ? notice : <EmptyGate {...props} />;
   if (deepLink.phase === 'loading') return gated ? notice : <Status text="Opening approval…" />;
+  // TODO(t-1 review): remove this cast once ProviderGateProvider accepts null
+  const value = (gated ? gate : null) as typeof gate;
   return (
     <>
-      {gated && notice}
       {!gated && deepLink.notice && <Status text={deepLink.notice} />}
-      <div data-testid="chat-pane" style={{ display: gated ? 'none' : 'contents' }}>
-        <ChatPane {...props} focusComposer={welcomed || session.firstAgentId !== null} />
-      </div>
+      <ProviderGateProvider value={value}>
+        <div data-testid="chat-pane" style={{ display: 'contents' }}>
+          <ChatPane {...props} focusComposer={welcomed || session.firstAgentId !== null} />
+        </div>
+      </ProviderGateProvider>
     </>
   );
 }
