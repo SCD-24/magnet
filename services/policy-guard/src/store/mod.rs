@@ -16,6 +16,7 @@ mod room_chain;
 mod room_delegation;
 mod routine_grant;
 mod rules;
+mod secret_window;
 mod sub_agent;
 mod sweep;
 mod user_secret;
@@ -50,6 +51,7 @@ pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskR
 pub use room_delegation::RoomDelegationRow;
 pub use routine_grant::{RoutineGrantFacts, RoutineOrigin, StoredGrant};
 pub use rules::{insert_rule_from_approval, NewRule};
+pub use secret_window::{NewWindow, Opened, MAX_WINDOW_SECS};
 pub use sub_agent::SubAgentRow;
 pub use sweep::SweepCounts;
 pub use user_secret::UserSecret;

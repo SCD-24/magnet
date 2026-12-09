@@ -26,6 +26,10 @@ use guard_proto::guard::v1::{
     SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
     SetSkipAllRequest, SetSkipAllResponse,
 };
+use guard_proto::guard::v1::{
+    CloseSecretWindowsRequest, CloseSecretWindowsResponse, ListOpenSecretWindowsRequest,
+    ListOpenSecretWindowsResponse,
+};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
 use tonic::{Request, Response, Status};
@@ -180,6 +184,20 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<CheckAgentPlacementRequest>,
     ) -> Result<Response<CheckAgentPlacementResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn list_open_secret_windows(
+        &self,
+        _: Request<ListOpenSecretWindowsRequest>,
+    ) -> Result<Response<ListOpenSecretWindowsResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn close_secret_windows(
+        &self,
+        _: Request<CloseSecretWindowsRequest>,
+    ) -> Result<Response<CloseSecretWindowsResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 
