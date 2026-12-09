@@ -238,7 +238,7 @@ pub(super) fn image_digest(
 }
 
 /// Records `user_id` as the VM's owner in [`VmLayout::owner_file`] (temp file, synced, renamed
-/// into place, root synced) for the relays to read ([`super::relay::bind`]), also after a
+/// into place, root synced) for the relays to read ([`super::transport::bind`]), also after a
 /// runtime restart. An id that is not a valid owner id is an error.
 async fn record_owner(layout: &VmLayout, user_id: &str) -> Result<(), DriverError> {
     let owner = layout::validate_owner_id(user_id)?;

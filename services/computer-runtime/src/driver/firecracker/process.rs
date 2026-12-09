@@ -19,7 +19,8 @@ use super::files::{self, io_err, remove_now};
 use super::ident::Owner;
 use super::layout::VmLayout;
 use super::net;
-use super::relay::{self, Relays};
+use super::transport;
+use crate::driver::relay::Relays;
 use crate::driver::DriverError;
 
 /// How long a fresh VMM may take to open its API socket.
@@ -139,7 +140,7 @@ pub async fn launch(
     api_timeout: Duration,
 ) -> Result<(), DriverError> {
     prepare(cfg, layout)?;
-    let relays = relay::bind(cfg, layout)?;
+    let relays = transport::bind(cfg, layout)?;
     let api = ApiClient::new(layout.api_socket(), api_timeout);
     let argv = firecracker_argv(cfg, layout)?;
     let vmm = guard.set_vmm(Vmm::spawn(&argv, &layout.log(), api, relays)?);

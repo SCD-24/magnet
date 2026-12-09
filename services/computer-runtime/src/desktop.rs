@@ -27,8 +27,9 @@ use crate::driver::{DriverError, VmSpec};
 use crate::execute::MAX_RESULT_BYTES;
 use crate::packages::DebEntry;
 
+pub use crate::driver::firecracker::transport::VsockDialer;
 pub use deadline::START_PROGRAM_DEADLINE_S;
-pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
+pub use dial::{DaemonDialer, TransportDialer, UrlDialer, VM_ID_PLACEHOLDER};
 pub use fake::{
     fake_user, DesktopCall, FakeDesktopDriver, FakeInput, RepoFactsCall, VerifyCall, WorkspaceCall,
     FAKE_BASE_SHA, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_SCREENSHOT_RESULT,

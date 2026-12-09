@@ -3,14 +3,13 @@
 
 use std::future::Future;
 use std::io;
-use std::os::unix::fs::FileTypeExt;
-use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use hyper_util::rt::TokioIo;
 use service_kit::mtls::MtlsConfig;
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
 use tokio::time::Instant;
 use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::{Channel, Endpoint, Uri};
@@ -18,9 +17,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::config::DEFAULT_VM_READY_TIMEOUT_SECS;
-use crate::driver::firecracker::config::FirecrackerConfig;
-use crate::driver::firecracker::layout::VmLayout;
-use crate::driver::firecracker::vsock::{self, DAEMON_PORT};
+use crate::driver::transport::{GuestTransport, DAEMON_PORT};
 use crate::driver::{DriverError, VmSpec};
 
 /// How long connecting to a VM daemon may take.
@@ -138,17 +135,6 @@ fn not_ready(vm: &VmSpec, cap: Duration) -> DriverError {
     ))
 }
 
-/// Refuses to dial `uds`, the vsock socket of `vm_id`, when something other than a socket is
-/// there; a symlink is not followed. A missing file passes and fails in the dial as before.
-fn check_socket(uds: &Path, vm_id: &str) -> Result<(), DriverError> {
-    match std::fs::symlink_metadata(uds) {
-        Ok(meta) if !meta.file_type().is_socket() => Err(DriverError::new(format!(
-            "vm-daemon: vsock socket of vm {vm_id} is not a socket"
-        ))),
-        _ => Ok(()),
-    }
-}
-
 /// Dials the daemon at a URL made from a template, `{vm_id}` standing for the VM id.
 pub struct UrlDialer {
     tls: MtlsConfig,
@@ -237,65 +223,62 @@ where
     })
 }
 
-/// Dials the daemon through the VM's vsock device: guest port [`DAEMON_PORT`] behind the host
-/// socket of the VM's layout, with mTLS on top. The guest has no network interface, so this is
-/// the only way in.
+/// Dials the daemon through the VM's guest transport: guest port [`DAEMON_PORT`] of the VM, with
+/// mTLS on top. The guest has no network interface, so this is the only way in.
 ///
-/// The host socket path is checked before every dial: whatever is there must be a socket, or
-/// the dial is refused. The VM's `run/` belongs to the jailed uid, so the runtime never follows
-/// a symlink planted there; a symlink or a regular file is refused, a missing file fails in
-/// the dial as before. The check races the dial (TOCTOU); the stronger fix is opening the path
-/// with `O_PATH | O_NOFOLLOW` and connecting through `/proc/self/fd`.
-pub struct VsockDialer {
+/// The transport checks what the host keeps for the VM before every dial
+/// ([`GuestTransport::preflight`]); for Firecracker that is "the vsock socket must be a
+/// socket, never a symlink", see [`crate::driver::firecracker::transport`].
+pub struct TransportDialer<T: GuestTransport> {
     tls: MtlsConfig,
     tls_domain: String,
-    cfg: FirecrackerConfig,
+    transport: Arc<T>,
 }
 
-impl VsockDialer {
-    /// `cfg` locates each VM's vsock socket; `tls_domain` is the server name the daemon's
+impl<T: GuestTransport> TransportDialer<T> {
+    /// `transport` reaches each VM's guest; `tls_domain` is the server name the daemon's
     /// certificate must carry.
     #[must_use]
-    pub fn new(tls: MtlsConfig, tls_domain: String, cfg: FirecrackerConfig) -> Self {
+    pub fn with_transport(tls: MtlsConfig, tls_domain: String, transport: T) -> Self {
         Self {
             tls,
             tls_domain,
-            cfg,
+            transport: Arc::new(transport),
         }
     }
 }
 
 #[async_trait]
-impl DaemonDialer for VsockDialer {
+impl<T: GuestTransport> DaemonDialer for TransportDialer<T> {
     async fn connect(&self, vm: &VmSpec) -> Result<Channel, DriverError> {
-        let layout = VmLayout::new(&self.cfg, &vm.id)?;
-        let uds = layout.vsock_socket();
-        check_socket(&uds, layout.vm_id())?;
+        self.transport.preflight(&vm.id)?;
         Endpoint::from_static(VSOCK_ENDPOINT)
             .tls_config(self.tls.client_tls(&self.tls_domain))
             .map_err(|e| fail(&e))?
             .connect_timeout(CONNECT_TIMEOUT)
-            .connect_with_connector(vsock_connector(uds))
+            .connect_with_connector(guest_connector(Arc::clone(&self.transport), vm.id.clone()))
             .await
             .map_err(|e| fail(&e))
     }
 }
 
-/// A connector that ignores the endpoint's URI and opens guest port [`DAEMON_PORT`] through
-/// the vsock socket `uds`, for the channel's first connect only ([`once`]).
-fn vsock_connector(
-    uds: PathBuf,
+/// A connector that ignores the endpoint's URI and opens guest port [`DAEMON_PORT`] of `vm_id`
+/// through `transport`, for the channel's first connect only ([`once`]).
+fn guest_connector<T: GuestTransport>(
+    transport: Arc<T>,
+    vm_id: String,
 ) -> impl Service<
     Uri,
-    Response = TokioIo<UnixStream>,
+    Response = TokioIo<T::Stream>,
     Error = io::Error,
-    Future = impl Future<Output = io::Result<TokioIo<UnixStream>>> + Send,
+    Future = impl Future<Output = io::Result<TokioIo<T::Stream>>> + Send,
 > + Send
        + 'static {
     once(move |_: Uri| {
-        let uds = uds.clone();
+        let (transport, vm_id) = (Arc::clone(&transport), vm_id.clone());
         async move {
-            vsock::connect(&uds, DAEMON_PORT, CONNECT_TIMEOUT)
+            transport
+                .connect(&vm_id, DAEMON_PORT, CONNECT_TIMEOUT)
                 .await
                 .map(TokioIo::new)
         }
@@ -316,6 +299,8 @@ mod inline_tests {
 
     use super::*;
     use crate::driver::firecracker::config::tests::{base_env, parse};
+    use crate::driver::firecracker::layout::VmLayout;
+    use crate::driver::firecracker::transport::VsockDialer;
     use crate::machine::VmKind;
 
     /// The VM under test.

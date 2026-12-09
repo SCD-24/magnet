@@ -6,8 +6,9 @@ use super::api::ApiClient;
 use super::ident::Owner;
 use super::layout::VmLayout;
 use super::process::Vmm;
-use super::relay::{self, Relays};
+use super::transport;
 use super::{archive, FirecrackerDriver, API_TIMEOUT, TERMINATE_WAIT};
+use crate::driver::relay::Relays;
 use crate::driver::{DriverError, VmmState};
 
 /// How long an adoption probe waits for a VMM's API.
@@ -86,7 +87,7 @@ impl FirecrackerDriver {
         let restorable = archive::has_snapshot(layout);
         if let Some(state) = state.filter(|s| *s == VmmState::Running || !restorable) {
             let api = ApiClient::new(layout.api_socket(), API_TIMEOUT);
-            let relays = relay::bind(&self.cfg, layout).unwrap_or_else(|e| {
+            let relays = transport::bind(&self.cfg, layout).unwrap_or_else(|e| {
                 tracing::error!(vm_id, error = %e, "relays not bound; the guest's host ports stay closed");
                 Relays::default()
             });
