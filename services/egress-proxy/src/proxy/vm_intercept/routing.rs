@@ -35,7 +35,8 @@ pub(in crate::proxy) struct Found {
 /// caller's agent on `vm_id` grants one of them ([`window_open`]).
 ///
 /// # Errors
-/// The index could not be read: the caller refuses rather than tunnels.
+/// The index could not be read, or the Guard could not say which windows are open: the caller
+/// refuses rather than tunnels.
 pub(in crate::proxy) async fn routes_for(
     state: &ProxyState,
     who: Who<'_>,
@@ -48,7 +49,7 @@ pub(in crate::proxy) async fn routes_for(
     let creds = state.creds.as_ref();
     let routes = interceptor.index.lookup_routes(creds, uid, host).await?;
     let eligible = |r: &Route| eligible(r, who.route_agent(), who.system);
-    if routes.iter().any(eligible) || window_open(state, who, vm_id, &routes).await {
+    if routes.iter().any(eligible) || window_open(state, who, vm_id, &routes).await? {
         return Ok(Found {
             routes: Some(routes),
             withheld: None,
@@ -63,7 +64,15 @@ pub(in crate::proxy) async fn routes_for(
 /// Whether an open secret window of `who`'s agent on `vm_id` grants one of `routes`. Asks the Guard
 /// only for a window candidate (an agent, not `system`, placement answered, attached secrets
 /// withheld) and only when a route lists that agent; never cached.
-async fn window_open(state: &ProxyState, who: Who<'_>, vm_id: &str, routes: &[Route]) -> bool {
+///
+/// # Errors
+/// [`CredError::WindowUnavailable`]: the Guard could not say which windows are open.
+async fn window_open(
+    state: &ProxyState,
+    who: Who<'_>,
+    vm_id: &str,
+    routes: &[Route],
+) -> Result<bool, CredError> {
     let candidate = !who.system && !who.attached_secrets && who.placement_failure.is_none();
     let (true, Some(uid), Some(agent), Some(windows)) = (
         candidate,
@@ -71,15 +80,18 @@ async fn window_open(state: &ProxyState, who: Who<'_>, vm_id: &str, routes: &[Ro
         who.agent,
         state.vm.config.windows.as_deref(),
     ) else {
-        return false;
+        return Ok(false);
     };
     if !lists_agent(routes, agent) {
-        return false;
+        return Ok(false);
     }
-    let open = windows.open_for(uid, agent, vm_id).await;
-    routes
+    let open = windows
+        .open_for(uid, agent, vm_id)
+        .await
+        .map_err(|_| CredError::WindowUnavailable)?;
+    Ok(routes
         .iter()
-        .any(|r| window_grants(r, Some(agent), false, &open))
+        .any(|r| window_grants(r, Some(agent), false, &open)))
 }
 
 /// Whether any of `routes` is attached to `agent`.
@@ -162,16 +174,23 @@ pub(in crate::proxy) async fn attached_for_request(
 /// the Guard on every request (never cached) but only when attached secrets are not allowed
 /// ([`attached_now`] said no), the caller is an agent and not `system`, and a route of the host
 /// lists that agent; otherwise none.
-pub(super) async fn open_now(session: &Session, attached: bool) -> Vec<String> {
+///
+/// # Errors
+/// [`CredError::WindowUnavailable`]: the Guard could not say which windows are open. The caller
+/// refuses the request; it neither sends it without the secret nor with it.
+pub(super) async fn open_now(session: &Session, attached: bool) -> Result<Vec<String>, CredError> {
     let windows = session.state.vm.config.windows.as_deref();
     let agent = session.agent.as_deref().filter(|_| !session.system);
     let (false, Some(agent), Some(windows)) = (attached, agent, windows) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     if !lists_agent(&session.routes, agent) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    windows.open_for(&session.uid, agent, &session.vm_id).await
+    windows
+        .open_for(&session.uid, agent, &session.vm_id)
+        .await
+        .map_err(|_| CredError::WindowUnavailable)
 }
 
 /// The route the request for `path` selects on this connection, if any; `attached` is

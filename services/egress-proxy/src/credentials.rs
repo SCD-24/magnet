@@ -112,6 +112,9 @@ pub enum CredError {
     Unavailable,
     /// The credential is pinned to another host (`credential_host_mismatch`).
     HostMismatch,
+    /// The Guard could not say which secret windows are open, so whether a secret may be used is
+    /// unknown (`secret_window_unavailable`, 503). Never read as "no window" and never as "open".
+    WindowUnavailable,
 }
 
 /// Source of credentials, keyed by the owning user and handle.

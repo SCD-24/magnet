@@ -11,20 +11,30 @@
 //! same VM id. An agent that is not placed, or whose placement the Guard could not confirm, has no
 //! windows and costs no windows call.
 //!
-//! Fail closed: a Guard error, a timeout and a full check queue mean no windows. A warning names
-//! only a fixed reason label (the gRPC code name), never a handle or a value.
+//! Fail closed: a Guard error, a timeout and a full check queue are an `Err`, never "no windows" and
+//! never "open". The caller then refuses the request `secret_window_unavailable`: it neither sends
+//! it without the secret nor with it. A warning names only a fixed reason label (the gRPC code
+//! name), never a handle or a value. An agent that is not placed, or whose placement the Guard could
+//! not answer, is not a lookup failure: no window is asked about, so it has none (`Ok`, empty), and
+//! the request gets only the secrets its VM already allows, as before windows existed (#900).
+//!
+//! Bounded: at most [`MAX_CHECKS_PER_VM`] windows calls per VM and [`MAX_CONCURRENT_CHECKS`] in all
+//! are in flight; past either, the lookup fails (`check_cap`) and the request is refused. Callers
+//! look up windows only after the request's budget and size checks, so a refused request costs the
+//! Guard nothing.
 //!
 //! Uncached on purpose: every call asks the Guard, so a window that closes stops injection on the
 //! very next request, also on a connection that is already open. Calls are not shared either.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use guard_proto::guard::v1::ListOpenSecretWindowsRequest;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 use tonic::Status;
 
-use super::placement::PlacementGate;
+use super::placement::{PlacementGate, MAX_CHECKS_PER_VM};
 use super::shadow::{
     code_reason, GuardCheck, CHECK_TIMEOUT, MAX_CONCURRENT_CHECKS, REASON_CAP, REASON_TIMEOUT,
 };
@@ -59,6 +69,28 @@ pub struct SecretWindows {
     backend: Arc<dyn WindowBackend>,
     placement: Arc<PlacementGate>,
     permits: Semaphore,
+    /// Windows calls in flight per VM id (at most [`MAX_CHECKS_PER_VM`]); an entry exists only
+    /// while its count is above zero. Without this share one VM's requests could take the whole
+    /// shared pool and make other VMs' windows lookups fail (#903, infosec F2).
+    per_vm: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// One slot of a VM's share of the windows calls, given back on drop.
+struct VmSlot {
+    per_vm: Arc<Mutex<HashMap<String, usize>>>,
+    vm: String,
+}
+
+impl Drop for VmSlot {
+    fn drop(&mut self) {
+        let mut per_vm = self.per_vm.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(n) = per_vm.get_mut(&self.vm) {
+            *n -= 1;
+            if *n == 0 {
+                per_vm.remove(&self.vm);
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for SecretWindows {
@@ -75,29 +107,56 @@ impl SecretWindows {
             backend,
             placement,
             permits: Semaphore::new(MAX_CONCURRENT_CHECKS),
+            per_vm: Arc::default(),
         }
     }
 
-    /// The handles of the open windows of `agent` of `user` on `vm`; empty when the agent is not
-    /// placed on `vm` (the Guard then is not asked about windows), and when the Guard could not
-    /// answer either question. Never cached.
-    pub async fn open_for(&self, user: &str, agent: &str, vm: &str) -> Vec<String> {
-        if !self.placement.placement(user, agent, vm).await.placed {
-            return Vec::new();
+    /// A slot of `vm`'s share of the windows calls, or `None` when it already has its share running.
+    fn take_vm_slot(&self, vm: &str) -> Option<VmSlot> {
+        let mut per_vm = self.per_vm.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = per_vm.entry(vm.to_owned()).or_insert(0);
+        if *n >= MAX_CHECKS_PER_VM {
+            return None;
         }
+        *n += 1;
+        Some(VmSlot {
+            per_vm: self.per_vm.clone(),
+            vm: vm.to_owned(),
+        })
+    }
+
+    /// The handles of the open windows of `agent` of `user` on `vm`; empty when the agent is not
+    /// placed on `vm` (the Guard then is not asked about windows) or its placement could not be
+    /// answered (no windows call either). Never cached.
+    ///
+    /// # Errors
+    /// The fixed reason the Guard's windows answer failed: a gRPC code name, `timeout` or
+    /// `check_cap`. Callers refuse the request; they never read it as "no windows".
+    pub async fn open_for(
+        &self,
+        user: &str,
+        agent: &str,
+        vm: &str,
+    ) -> Result<Vec<String>, &'static str> {
+        if !self.placement.placement(user, agent, vm).await.placed {
+            return Ok(Vec::new());
+        }
+        let Some(_slot) = self.take_vm_slot(vm) else {
+            return Err(unavailable(vm, agent, REASON_CAP));
+        };
         let Ok(_permit) = self.permits.try_acquire() else {
-            return unavailable(vm, agent, REASON_CAP);
+            return Err(unavailable(vm, agent, REASON_CAP));
         };
         match timeout(CHECK_TIMEOUT, self.backend.open_handles(user, agent, vm)).await {
-            Ok(Ok(handles)) => handles,
-            Ok(Err(status)) => unavailable(vm, agent, code_reason(status.code())),
-            Err(_) => unavailable(vm, agent, REASON_TIMEOUT),
+            Ok(Ok(handles)) => Ok(handles),
+            Ok(Err(status)) => Err(unavailable(vm, agent, code_reason(status.code()))),
+            Err(_) => Err(unavailable(vm, agent, REASON_TIMEOUT)),
         }
     }
 }
 
-/// Logs a windows question that got no answer; no windows.
-fn unavailable(vm: &str, agent: &str, reason: &'static str) -> Vec<String> {
+/// Logs a windows question that got no answer and returns its `reason`.
+fn unavailable(vm: &str, agent: &str, reason: &'static str) -> &'static str {
     tracing::warn!(vm_id = %vm, agent_id = %agent, reason, "egress.secret_windows_unavailable");
-    Vec::new()
+    reason
 }

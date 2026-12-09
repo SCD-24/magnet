@@ -187,10 +187,7 @@ where
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
     let attached = routing::attached_now(session).await;
-    // Windows never change the development rules: `respond` screens with the plain `attached`.
-    let open = routing::open_now(session, attached).await;
-    let selection = routing::choose(session, (attached, &open), req.uri().path());
-    let resp = respond(session, req, (selection, attached)).await;
+    let (resp, selection) = respond(session, req, attached).await;
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let d = Decision {
         decision: reason.map_or(Verdict::Allow, |_| Verdict::Refuse),
@@ -208,30 +205,41 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
     resp
 }
 
+/// The response for one request and the route it was sent with, if any. The windows are asked
+/// only after the request's budget, size and development-rule checks, so a request refused by one
+/// of them costs the Guard no windows call (infosec F2); a windows question that fails refuses the
+/// request (`secret_window_unavailable`), as no answer is neither "open" nor "closed" (infosec F4).
 async fn respond(
     session: &Session,
     req: Request<Incoming>,
-    (selection, attached): (Option<Selection<'_>>, bool),
-) -> Response<ProxyBody> {
+    attached: bool,
+) -> (Response<ProxyBody>, Option<Selection<'_>>) {
     if !session.slot.charge(0) {
-        return over_budget();
+        return (over_budget(), None);
     }
     let cap = session.state.vm.config.max_request_bytes;
     if declared_length(req.headers()).is_some_and(|len| len > cap) {
-        return too_large();
+        return (too_large(), None);
     }
     let url = match target_url(&session.host, req.method(), req.uri()) {
         Ok(url) => url,
-        Err(refusal) => return *refusal,
+        Err(refusal) => return (*refusal, None),
     };
+    // Windows never change the development rules: the screen uses the plain `attached`.
     let req = match dev_rules::screen(session, attached, req).await {
         Ok(req) => req,
-        Err(reason) => return dev_rules::refusal(reason),
+        Err(reason) => return (dev_rules::refusal(reason), None),
     };
-    match selection {
+    let open = match routing::open_now(session, attached).await {
+        Ok(open) => open,
+        Err(e) => return (cred_failure(e), None),
+    };
+    let selection = routing::choose(session, (attached, &open), req.uri().path());
+    let resp = match selection {
         Some(selection) => routing::with_route(session, url, req, selection).await,
         None => send(session, url, req, &Auth::Passthrough).await,
-    }
+    };
+    (resp, selection)
 }
 
 /// `https://<CONNECT host><path>`; the request's own authority is ignored.

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tonic::{Code, Status};
 
-use super::placement::{Placement, PlacementBackend, PlacementGate};
+use super::placement::{Placement, PlacementBackend, PlacementGate, MAX_CHECKS_PER_VM};
 use super::placement_tests::FakePlacement;
 use super::windows::{SecretWindows, WindowBackend};
 
@@ -116,7 +116,7 @@ fn docs() -> Vec<String> {
 #[tokio::test(start_paused = true)]
 async fn a_placed_agent_gets_its_open_handles_and_placement_is_asked_first_for_the_same_vm() {
     let r = rig(Ok(true), Ok(docs()));
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, [DOCS]);
+    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, Ok(docs()));
     let want = [(USER.to_owned(), AGENT.to_owned(), VM.to_owned())];
     assert_eq!(*r.placement.asked.lock().unwrap(), want);
     assert_eq!(*r.windows.asked.lock().unwrap(), want, "the same VM id");
@@ -126,7 +126,10 @@ async fn a_placed_agent_gets_its_open_handles_and_placement_is_asked_first_for_t
 #[tokio::test(start_paused = true)]
 async fn an_agent_not_placed_has_no_windows_and_windows_are_not_asked() {
     let r = rig(Ok(false), Ok(docs()));
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+    assert_eq!(
+        r.secret_windows.open_for(USER, AGENT, VM).await,
+        Ok(NONE.to_vec())
+    );
     assert_eq!(r.windows.calls(), 0);
     assert_eq!(*r.order.lock().unwrap(), ["placement"]);
 }
@@ -135,33 +138,85 @@ async fn an_agent_not_placed_has_no_windows_and_windows_are_not_asked() {
 async fn a_placement_the_guard_cannot_answer_asks_no_windows() {
     for code in [Code::Unavailable, Code::NotFound, Code::Internal] {
         let r = rig(Err(code), Ok(docs()));
-        assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+        assert_eq!(
+            r.secret_windows.open_for(USER, AGENT, VM).await,
+            Ok(NONE.to_vec())
+        );
         assert_eq!(r.windows.calls(), 0, "{code:?}");
     }
     let r = rig(Ok(true), Ok(docs()));
     *r.placement.hang.lock().unwrap() = true;
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+    assert_eq!(
+        r.secret_windows.open_for(USER, AGENT, VM).await,
+        Ok(NONE.to_vec())
+    );
     assert_eq!(r.windows.calls(), 0, "placement timed out");
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_windows_error_or_timeout_means_no_windows() {
-    for code in [Code::Unavailable, Code::NotFound, Code::Internal] {
+async fn a_windows_error_or_timeout_is_an_error_never_no_windows() {
+    for (code, reason) in [
+        (Code::Unavailable, "unavailable"),
+        (Code::NotFound, "not_found"),
+        (Code::Internal, "grpc_error"),
+    ] {
         let r = rig(Ok(true), Err(code));
-        assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+        let got = r.secret_windows.open_for(USER, AGENT, VM).await;
+        assert_eq!(got, Err(reason), "{code:?}");
         assert_eq!(r.windows.calls(), 1, "{code:?}");
     }
     let r = rig(Ok(true), Ok(docs()));
     *r.windows.hang.lock().unwrap() = true;
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+    let got = r.secret_windows.open_for(USER, AGENT, VM).await;
+    assert_eq!(got, Err("timeout"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vm_past_its_share_of_windows_calls_fails_and_other_vms_are_served() {
+    let r = rig(Ok(true), Ok(docs()));
+    *r.windows.hang.lock().unwrap() = true;
+    let mut held = Vec::new();
+    for _ in 0..MAX_CHECKS_PER_VM {
+        let sw = r.secret_windows.clone();
+        held.push(tokio::spawn(
+            async move { sw.open_for(USER, AGENT, VM).await },
+        ));
+    }
+    tokio::task::yield_now().await;
+    assert_eq!(
+        r.windows.calls(),
+        MAX_CHECKS_PER_VM,
+        "the share is in flight"
+    );
+    let over = r.secret_windows.open_for(USER, AGENT, VM).await;
+    assert_eq!(over, Err("check_cap"), "one more than the share");
+    assert_eq!(
+        r.windows.calls(),
+        MAX_CHECKS_PER_VM,
+        "the Guard was not asked"
+    );
+    *r.windows.hang.lock().unwrap() = false;
+    let other = r
+        .secret_windows
+        .open_for(USER, AGENT, "01ARZ3NDEKTSV4RRFFQ69G5FAY")
+        .await;
+    assert_eq!(other, Ok(docs()), "another VM keeps its share");
+    for h in held {
+        assert_eq!(h.await.unwrap(), Err("timeout"));
+    }
+    let again = r.secret_windows.open_for(USER, AGENT, VM).await;
+    assert_eq!(again, Ok(docs()), "slots are given back");
 }
 
 #[tokio::test(start_paused = true)]
 async fn every_call_asks_the_guard_again() {
     let r = rig(Ok(true), Ok(docs()));
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, [DOCS]);
+    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, Ok(docs()));
     r.windows.say(Ok(Vec::new()));
-    assert_eq!(r.secret_windows.open_for(USER, AGENT, VM).await, NONE);
+    assert_eq!(
+        r.secret_windows.open_for(USER, AGENT, VM).await,
+        Ok(NONE.to_vec())
+    );
     assert_eq!(r.windows.calls(), 2, "not cached");
     assert_eq!(r.gate.in_flight(), 0);
 }

@@ -1,6 +1,8 @@
 //! #45 P7: an open secret window lets a placed agent on a shared VM with root use a secret attached
 //! to it. Asked per request, after placement, for the connection's VM; fail closed; uncached.
 
+use std::time::Duration;
+
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::client::TlsStream;
 use tonic::Code;
@@ -130,12 +132,24 @@ async fn a_route_not_listing_the_agent_is_never_windowed_nor_asked_about() {
     assert_eq!(f.windows.calls(), 0);
 }
 
+/// The CONNECT of a windows lookup that failed is refused, never tunnelled and never intercepted.
+async fn assert_connect_refused(r: &Rig, text_part: &str) {
+    let (mut s, head) = connect(r.vm, &agent_preamble()).await;
+    assert_status(&head, 503);
+    let mut body = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(2), s.read_to_end(&mut body)).await;
+    let text = format!("{head}{}", String::from_utf8_lossy(&body));
+    assert_has(&text, text_part);
+    assert_lacks(&text, &SECRET_PARTS);
+    assert!(seen(&r.log).is_empty(), "nothing reached upstream");
+}
+
 #[tokio::test]
-async fn a_guard_error_on_windows_injects_nothing_and_logs_no_secret() {
+async fn a_guard_error_on_windows_refuses_the_connect_and_logs_no_secret() {
     capture_logs();
     for code in [Code::Unavailable, Code::NotFound, Code::Internal] {
         let (r, f) = rig_windows(GateMode::Shadow, Err(code), vec![route(DOCS, &[AGENT])]).await;
-        assert_opaque(&r, &agent_preamble()).await;
+        assert_connect_refused(&r, "secret_window_unavailable").await;
         assert_eq!(f.windows.calls(), 1, "{code:?}");
     }
     let logs = captured();
@@ -145,7 +159,7 @@ async fn a_guard_error_on_windows_injects_nothing_and_logs_no_secret() {
 }
 
 #[tokio::test]
-async fn a_windows_timeout_injects_nothing() {
+async fn a_windows_timeout_refuses_the_connect() {
     let (r, f) = rig_windows(
         GateMode::Shadow,
         Ok(handles(&[DOCS])),
@@ -153,8 +167,7 @@ async fn a_windows_timeout_injects_nothing() {
     )
     .await;
     *f.windows.hang.lock().unwrap() = true;
-    assert_opaque(&r, &agent_preamble()).await;
-    assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+    assert_connect_refused(&r, "secret_window_unavailable").await;
 }
 
 /// Sends one keep-alive request and returns what reached upstream for it.
@@ -228,4 +241,65 @@ async fn gate_mode_off_attaches_no_windows_and_asks_nothing() {
     let mut c = crate::vm::VmConfig::from_vars(|_| None).unwrap();
     c.attach_windows(f.secret_windows.clone());
     assert!(c.windows.is_none());
+}
+
+#[tokio::test]
+async fn a_windows_failure_on_an_open_connection_refuses_that_request_and_sends_nothing() {
+    capture_logs();
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    let (s, head) = connect(r.vm, &agent_preamble()).await;
+    assert_status(&head, 200);
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    assert_has(&keep_alive(&mut tls, &r).await, "bearer fake-user.docs");
+    let sent = seen(&r.log).len();
+    f.windows.say(Err(Code::Unavailable));
+    let req =
+        format!("GET / HTTP/1.1\r\nHost: {UP}\r\nAuthorization: Bearer client-supplied\r\n\r\n");
+    tls.write_all(req.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !String::from_utf8_lossy(&got).contains("secret_window_unavailable") {
+        let n = tls.read(&mut buf).await.unwrap();
+        assert!(n > 0, "closed early: {}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&buf[..n]);
+    }
+    assert_status(&String::from_utf8_lossy(&got), 503);
+    assert_eq!(
+        seen(&r.log).len(),
+        sent,
+        "not sent, with or without the secret"
+    );
+    assert_lacks(&captured(), &SECRET_PARTS);
+}
+
+#[tokio::test]
+async fn a_request_refused_for_size_costs_no_windows_call() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    let (s, head) = connect(r.vm, &agent_preamble()).await;
+    assert_status(&head, 200);
+    let at_connect = f.windows.calls();
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    let big = u64::MAX / 2;
+    let req = format!(
+        "POST / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\nContent-Length: {big}\r\n\r\n"
+    );
+    tls.write_all(req.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    tls.read_to_end(&mut got).await.ok();
+    assert_status(&String::from_utf8_lossy(&got), 413);
+    assert_eq!(
+        f.windows.calls(),
+        at_connect,
+        "refused before windows were asked"
+    );
 }

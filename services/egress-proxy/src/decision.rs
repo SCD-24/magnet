@@ -60,6 +60,10 @@ pub const PUSH_BASE_BRANCH: ReasonCode = ReasonCode("push_base_branch");
 pub const PUSH_REF_DELETE: ReasonCode = ReasonCode("push_ref_delete");
 /// A push the proxy cannot read exactly, or whose refusal reason it does not know.
 pub const PUSH_UNREADABLE: ReasonCode = ReasonCode("push_unreadable");
+/// The Guard could not say which secret windows are open (an error, a timeout or a full queue) for
+/// an agent whose secret a window may unlock, so the request is refused, never sent without the
+/// secret and never with it (#45). Fail closed.
+pub const SECRET_WINDOW_UNAVAILABLE: ReasonCode = ReasonCode("secret_window_unavailable");
 /// The Guard gave no usable answer to a development rule question.
 pub const DEV_GATE_UNAVAILABLE: ReasonCode = ReasonCode("dev_gate_unavailable");
 /// The host is an IP literal and the agent is gated.
