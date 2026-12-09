@@ -10,14 +10,15 @@ const ProviderGateContext = createContext<ProviderGate | null>(null);
 
 /**
  * Marks the subtree as gated: no model provider is connected yet.
- * @param props - the gate value and the children it covers.
+ * @param props - the gate value (null means not gated: no model provider is missing)
+ * and the children it covers.
  * @returns the children inside the gate context.
  */
 export function ProviderGateProvider({
   value,
   children,
 }: {
-  value: ProviderGate;
+  value: ProviderGate | null;
   children: ReactNode;
 }) {
   return <ProviderGateContext.Provider value={value}>{children}</ProviderGateContext.Provider>;

@@ -173,12 +173,10 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
   const welcomed = useWelcomed(empty && !gated);
   if (empty) return gated ? notice : <EmptyGate {...props} />;
   if (deepLink.phase === 'loading') return gated ? notice : <Status text="Opening approval…" />;
-  // TODO(t-1 review): remove this cast once ProviderGateProvider accepts null
-  const value = (gated ? gate : null) as typeof gate;
   return (
     <>
       {!gated && deepLink.notice && <Status text={deepLink.notice} />}
-      <ProviderGateProvider value={value}>
+      <ProviderGateProvider value={gated ? gate : null}>
         <div data-testid="chat-pane" style={{ display: 'contents' }}>
           <ChatPane {...props} focusComposer={welcomed || session.firstAgentId !== null} />
         </div>
