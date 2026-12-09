@@ -72,6 +72,8 @@ mod vm_tls;
 mod vm_tls_tests;
 mod vm_tunnel;
 #[cfg(test)]
+mod vm_windows_tests;
+#[cfg(test)]
 mod vm_withheld_tests;
 
 pub use caller::Caller;

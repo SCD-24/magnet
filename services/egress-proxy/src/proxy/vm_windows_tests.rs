@@ -1,0 +1,231 @@
+//! #45 P7: an open secret window lets a placed agent on a shared VM with root use a secret attached
+//! to it. Asked per request, after placement, for the connection's VM; fail closed; uncached.
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_rustls::client::TlsStream;
+use tonic::Code;
+
+use crate::proxy::vm_intercept_tests::{
+    assert_has, assert_lacks, assert_opaque, assert_status, connect, default_reply, rig_with, seen,
+    store_pinned_to, through, tls_over, Rig, UP, V2,
+};
+use crate::proxy::vm_tests::{capture_logs, captured};
+use crate::vm::gate_tests::AGENT;
+use crate::vm::route_select::Route;
+use crate::vm::windows_tests::{self, Rig as Fakes};
+use crate::vm::GateMode;
+
+const DOCS: &str = "user.docs";
+const OTHER_AGENT: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
+/// Values the stores of these tests hold: none may reach any log line.
+const SECRET_PARTS: [&str; 3] = ["fake-user.docs", "fake-user.other", "fake-secret-value"];
+
+fn route(handle: &str, agents: &[&str]) -> Route {
+    Route {
+        handle: handle.into(),
+        prefixes: Vec::new(),
+        agents: agents.iter().map(|a| (*a).to_owned()).collect(),
+        unscoped_default: false,
+        respect_existing_auth: false,
+    }
+}
+
+fn agent_preamble() -> String {
+    format!("{V2}MAGNET-AGENT {AGENT}\r\n")
+}
+
+fn get() -> String {
+    format!("GET / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n")
+}
+
+fn handles(list: &[&str]) -> Vec<String> {
+    list.iter().map(|h| (*h).to_owned()).collect()
+}
+
+/// A rig in `mode` whose Guard places the agent (attached secrets withheld: shared VM with root)
+/// and answers `open` for its windows, with `routes` stored for the host.
+async fn rig_windows(
+    mode: GateMode,
+    open: Result<Vec<String>, Code>,
+    routes: Vec<Route>,
+) -> (Rig, Fakes) {
+    let fakes = windows_tests::rig(Ok(true), open);
+    let (gate, windows) = (fakes.gate.clone(), fakes.secret_windows.clone());
+    let store = store_pinned_to(Some(UP));
+    store.routes.lock().unwrap().insert(UP.into(), routes);
+    let r = rig_with(default_reply(), store, move |c| {
+        c.vm.gate_mode = mode;
+        c.vm.attach_placement(gate);
+        c.vm.attach_windows(windows);
+    })
+    .await;
+    (r, fakes)
+}
+
+/// The CONNECT's decision line out of `logs`; there is exactly one.
+fn connect_line(logs: &str) -> &str {
+    let is_line = |l: &&str| l.contains("egress.decision") && l.contains("method=CONNECT");
+    let lines: Vec<&str> = logs.lines().filter(is_line).collect();
+    assert_eq!(lines.len(), 1, "{logs}");
+    lines[0]
+}
+
+/// The VM id every windows question named: the one the host relay wrote.
+fn vms_asked(f: &Fakes) -> Vec<String> {
+    let asked = f.windows.asked.lock().unwrap();
+    asked.iter().map(|(_, _, vm)| vm.clone()).collect()
+}
+
+#[tokio::test]
+async fn an_open_window_injects_the_agents_secret_on_a_shared_vm_with_root() {
+    capture_logs();
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+    assert_status(&text, 200);
+    assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+    assert!(vms_asked(&f).iter().all(|vm| vm == "VM01"));
+    let order = f.order.lock().unwrap().clone();
+    assert_eq!(order.first().copied(), Some("placement"), "{order:?}");
+    assert_lacks(&captured(), &SECRET_PARTS);
+}
+
+#[tokio::test]
+async fn no_open_window_leaves_the_host_an_opaque_tunnel_as_today() {
+    capture_logs();
+    let (r, _) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    assert_opaque(&r, &agent_preamble()).await;
+    let logs = captured();
+    assert_has(connect_line(&logs), "secret_withheld=\"root_shared_vm\"");
+    assert_lacks(&logs, &SECRET_PARTS);
+}
+
+#[tokio::test]
+async fn a_window_for_another_handle_injects_nothing() {
+    let (r, _) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&["user.other"])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    assert_opaque(&r, &agent_preamble()).await;
+    assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+}
+
+#[tokio::test]
+async fn a_route_not_listing_the_agent_is_never_windowed_nor_asked_about() {
+    let routes = vec![route(DOCS, &[OTHER_AGENT])];
+    let (r, f) = rig_windows(GateMode::Shadow, Ok(handles(&[DOCS])), routes).await;
+    assert_opaque(&r, &agent_preamble()).await;
+    assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+    assert_eq!(f.windows.calls(), 0);
+}
+
+#[tokio::test]
+async fn a_guard_error_on_windows_injects_nothing_and_logs_no_secret() {
+    capture_logs();
+    for code in [Code::Unavailable, Code::NotFound, Code::Internal] {
+        let (r, f) = rig_windows(GateMode::Shadow, Err(code), vec![route(DOCS, &[AGENT])]).await;
+        assert_opaque(&r, &agent_preamble()).await;
+        assert_eq!(f.windows.calls(), 1, "{code:?}");
+    }
+    let logs = captured();
+    assert_has(&logs, "egress.secret_windows_unavailable");
+    assert_lacks(&logs, &SECRET_PARTS);
+    assert_lacks(&logs, &[DOCS]);
+}
+
+#[tokio::test]
+async fn a_windows_timeout_injects_nothing() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    *f.windows.hang.lock().unwrap() = true;
+    assert_opaque(&r, &agent_preamble()).await;
+    assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+}
+
+/// Sends one keep-alive request and returns what reached upstream for it.
+async fn keep_alive(tls: &mut TlsStream<tokio::net::TcpStream>, r: &Rig) -> String {
+    let req = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
+    tls.write_all(req.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    while !got.ends_with(b"\r\n\r\nok") {
+        let mut buf = [0u8; 512];
+        let n = tls.read(&mut buf).await.unwrap();
+        assert!(n > 0, "connection closed early: {got:?}");
+        got.extend_from_slice(&buf[..n]);
+    }
+    seen(&r.log).last().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_window_closed_while_the_connection_is_open_stops_injection_on_the_next_request() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    let (s, head) = connect(r.vm, &agent_preamble()).await;
+    assert_status(&head, 200);
+    let at_connect = f.windows.calls();
+    assert_eq!(at_connect, 1, "the CONNECT asks once");
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    assert_has(
+        &keep_alive(&mut tls, &r).await,
+        "authorization: bearer fake-user.docs",
+    );
+    f.windows.say(Ok(handles(&[])));
+    assert_lacks(&keep_alive(&mut tls, &r).await, &["fake-user.docs"]);
+    assert_eq!(
+        f.windows.calls(),
+        at_connect + 2,
+        "one list call per request"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_with_attached_secrets_never_asks_about_windows() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    f.placement.say_attached(true);
+    let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+    assert_status(&text, 200);
+    assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+    assert_eq!(f.windows.calls(), 0);
+}
+
+#[tokio::test]
+async fn gate_mode_off_attaches_no_windows_and_asks_nothing() {
+    let (r, f) = rig_windows(
+        GateMode::Off,
+        Ok(handles(&[DOCS])),
+        vec![route(DOCS, &[AGENT])],
+    )
+    .await;
+    // Off keeps no placement check either: the named agent stands, as without windows.
+    let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+    assert_status(&text, 200);
+    assert_eq!(f.windows.calls(), 0);
+    assert_eq!(f.placement.calls(), 0);
+    let mut c = crate::vm::VmConfig::from_vars(|_| None).unwrap();
+    c.attach_windows(f.secret_windows.clone());
+    assert!(c.windows.is_none());
+}

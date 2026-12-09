@@ -259,3 +259,95 @@ fn the_path_check_folds_case_on_github_hosts_only() {
         "/Repos/ACME/x"
     ));
 }
+
+/// Secret windows: what an open window grants, and what it never does.
+mod windows {
+    use super::super::route_select::{select, select_open, window_grants, Route, Tier};
+
+    const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const OTHER: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
+    const HOST: &str = "api.example.test";
+
+    fn route(handle: &str, agents: &[&str]) -> Route {
+        Route {
+            handle: handle.into(),
+            prefixes: Vec::new(),
+            agents: agents.iter().map(|a| (*a).to_owned()).collect(),
+            unscoped_default: false,
+            respect_existing_auth: false,
+        }
+    }
+
+    fn open(handles: &[&str]) -> Vec<String> {
+        handles.iter().map(|h| (*h).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_window_grants_only_an_open_handle_attached_to_the_agent() {
+        let docs = route("user.docs", &[AGENT]);
+        assert!(window_grants(
+            &docs,
+            Some(AGENT),
+            false,
+            &open(&["user.docs"])
+        ));
+        assert!(!window_grants(
+            &docs,
+            Some(AGENT),
+            false,
+            &open(&["user.other"])
+        ));
+        assert!(!window_grants(&docs, Some(AGENT), false, &[]));
+    }
+
+    #[test]
+    fn a_window_never_grants_system_no_agent_or_an_agent_off_the_list() {
+        let docs = route("user.docs", &[OTHER]);
+        let handles = open(&["user.docs"]);
+        assert!(!window_grants(&docs, Some(AGENT), false, &handles));
+        let mine = route("user.docs", &[AGENT]);
+        assert!(!window_grants(&mine, Some(AGENT), true, &handles));
+        assert!(!window_grants(&mine, None, false, &handles));
+    }
+
+    #[test]
+    fn an_all_agents_route_is_never_granted_by_a_window() {
+        let all = route("user.all", &[]);
+        assert!(!window_grants(
+            &all,
+            Some(AGENT),
+            false,
+            &open(&["user.all"])
+        ));
+    }
+
+    #[test]
+    fn select_open_picks_the_windowed_route_when_attached_secrets_are_withheld() {
+        let routes = [route("user.docs", &[AGENT]), route("user.all", &[])];
+        let handles = open(&["user.docs"]);
+        let got = select_open(&routes, Some(AGENT), false, false, HOST, "/", &handles);
+        assert_eq!(got.map(|s| s.route.handle.as_str()), Some("user.docs"));
+        assert_eq!(got.map(|s| s.tier), Some(Tier::AgentDefault));
+        let none = select_open(&routes, Some(AGENT), false, false, HOST, "/", &[]);
+        assert_eq!(none.map(|s| s.route.handle.as_str()), Some("user.all"));
+    }
+
+    #[test]
+    fn select_open_without_windows_is_select() {
+        let routes = [route("user.docs", &[AGENT]), route("user.all", &[])];
+        for (attached, system) in [(true, false), (false, false), (true, true)] {
+            let plain = select(&routes, attached.then_some(AGENT), system, HOST, "/");
+            let open = select_open(&routes, Some(AGENT), system, attached, HOST, "/", &[]);
+            assert_eq!(open, plain, "attached={attached} system={system}");
+        }
+    }
+
+    #[test]
+    fn select_open_never_lets_system_or_another_agent_use_a_window() {
+        let routes = [route("user.docs", &[OTHER])];
+        let handles = open(&["user.docs"]);
+        assert!(select_open(&routes, Some(AGENT), false, false, HOST, "/", &handles).is_none());
+        let mine = [route("user.docs", &[AGENT])];
+        assert!(select_open(&mine, Some(AGENT), true, false, HOST, "/", &handles).is_none());
+    }
+}

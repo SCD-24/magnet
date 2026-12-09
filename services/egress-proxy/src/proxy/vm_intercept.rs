@@ -187,7 +187,9 @@ where
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
     let attached = routing::attached_now(session).await;
-    let selection = routing::choose(session, attached, req.uri().path());
+    // Windows never change the development rules: `respond` screens with the plain `attached`.
+    let open = routing::open_now(session, attached).await;
+    let selection = routing::choose(session, (attached, &open), req.uri().path());
     let resp = respond(session, req, (selection, attached)).await;
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let d = Decision {

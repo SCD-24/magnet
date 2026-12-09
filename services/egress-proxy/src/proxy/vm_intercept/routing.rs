@@ -16,7 +16,7 @@ use crate::proxy::{cred_failure, ProxyState};
 use crate::vm::gate::Who;
 use crate::vm::placement::PlacementGate;
 use crate::vm::policy::HTTPS_PORT;
-use crate::vm::route_select::{eligible, select, Route, Selection};
+use crate::vm::route_select::{eligible, select_open, window_grants, Route, Selection};
 
 /// What the host index says for one VM CONNECT.
 #[derive(Debug, Default)]
@@ -31,11 +31,15 @@ pub(in crate::proxy) struct Found {
 /// The routes to intercept `host` with, and why the stored secrets of the host were withheld when
 /// none is eligible. Reads the host index only for a user on port 443 with a CA configured.
 ///
+/// A host whose routes are all withheld is still intercepted when an open secret window of the
+/// caller's agent on `vm_id` grants one of them ([`window_open`]).
+///
 /// # Errors
 /// The index could not be read: the caller refuses rather than tunnels.
 pub(in crate::proxy) async fn routes_for(
     state: &ProxyState,
     who: Who<'_>,
+    vm_id: &str,
     (host, port): (&str, u16),
 ) -> Result<Found, CredError> {
     let (Some(uid), Some(interceptor), HTTPS_PORT) = (who.user, &state.vm.intercept, port) else {
@@ -44,7 +48,7 @@ pub(in crate::proxy) async fn routes_for(
     let creds = state.creds.as_ref();
     let routes = interceptor.index.lookup_routes(creds, uid, host).await?;
     let eligible = |r: &Route| eligible(r, who.route_agent(), who.system);
-    if routes.iter().any(eligible) {
+    if routes.iter().any(eligible) || window_open(state, who, vm_id, &routes).await {
         return Ok(Found {
             routes: Some(routes),
             withheld: None,
@@ -54,6 +58,33 @@ pub(in crate::proxy) async fn routes_for(
         routes: None,
         withheld: withheld_reason(&routes, who),
     })
+}
+
+/// Whether an open secret window of `who`'s agent on `vm_id` grants one of `routes`. Asks the Guard
+/// only for a window candidate (an agent, not `system`, placement answered, attached secrets
+/// withheld) and only when a route lists that agent; never cached.
+async fn window_open(state: &ProxyState, who: Who<'_>, vm_id: &str, routes: &[Route]) -> bool {
+    let candidate = !who.system && !who.attached_secrets && who.placement_failure.is_none();
+    let (true, Some(uid), Some(agent), Some(windows)) = (
+        candidate,
+        who.user,
+        who.agent,
+        state.vm.config.windows.as_deref(),
+    ) else {
+        return false;
+    };
+    if !lists_agent(routes, agent) {
+        return false;
+    }
+    let open = windows.open_for(uid, agent, vm_id).await;
+    routes
+        .iter()
+        .any(|r| window_grants(r, Some(agent), false, &open))
+}
+
+/// Whether any of `routes` is attached to `agent`.
+fn lists_agent(routes: &[Route], agent: &str) -> bool {
+    routes.iter().any(|r| r.agents.iter().any(|a| a == agent))
 }
 
 /// Why none of `routes` is eligible for `who`; `None` when `routes` is empty (no secret is stored
@@ -127,15 +158,32 @@ pub(in crate::proxy) async fn attached_for_request(
     now.placed && now.attached_secrets
 }
 
+/// The handles of the open secret windows of the connection's agent for this request. Asked of
+/// the Guard on every request (never cached) but only when attached secrets are not allowed
+/// ([`attached_now`] said no), the caller is an agent and not `system`, and a route of the host
+/// lists that agent; otherwise none.
+pub(super) async fn open_now(session: &Session, attached: bool) -> Vec<String> {
+    let windows = session.state.vm.config.windows.as_deref();
+    let agent = session.agent.as_deref().filter(|_| !session.system);
+    let (false, Some(agent), Some(windows)) = (attached, agent, windows) else {
+        return Vec::new();
+    };
+    if !lists_agent(&session.routes, agent) {
+        return Vec::new();
+    }
+    windows.open_for(&session.uid, agent, &session.vm_id).await
+}
+
 /// The route the request for `path` selects on this connection, if any; `attached` is
-/// [`attached_now`] for this request.
+/// [`attached_now`] and `open` is [`open_now`] for this request.
 pub(super) fn choose<'a>(
     session: &'a Session,
-    attached: bool,
+    (attached, open): (bool, &[String]),
     path: &str,
 ) -> Option<Selection<'a>> {
-    let agent = session.agent.as_deref().filter(|_| attached);
-    select(&session.routes, agent, session.system, &session.host, path)
+    let agent = session.agent.as_deref();
+    let (routes, system, host) = (&session.routes, session.system, &session.host);
+    select_open(routes, agent, system, attached, host, path, open)
 }
 
 /// Sends with the selected route's credential, pinned to the CONNECT host.
