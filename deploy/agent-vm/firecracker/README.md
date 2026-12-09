@@ -156,7 +156,7 @@ hibernated on a Set 8 image restore as usual.
 The guest has no network interface: no tap, no `eth0`, no address, no route. With the jailer
 (`FIRECRACKER_NETWORK=true`, the default) each VMM also runs in its own empty network namespace.
 Every path in or out of the VM is one of four vsock ports, pinned in
-`services/vm-daemon/src/vsock.rs` and `services/computer-runtime/src/driver/firecracker/vsock.rs`.
+`services/vm-daemon/src/vsock.rs` and `services/computer-runtime/src/driver/transport.rs`.
 The host relays each guest-to-host port to one fixed target; a port without a target has no relay,
 and the guest's connection to it fails.
 

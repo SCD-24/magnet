@@ -230,8 +230,11 @@ The Firecracker driver (`driver/firecracker/`):
   cleaned up after, and the VM's `start`, `restore`, `reset`, `restore_archived` and `stop`
   fail until it is gone.
 - **Vsock.** Each VM has a vsock device whose host socket is `run/vsock.sock`. The port numbers
-  are the contract with the VM daemon (`driver/firecracker/vsock.rs`, `services/vm-daemon/src/vsock.rs`);
-  nothing else is open.
+  are the contract with the VM daemon (`driver/transport.rs`, `services/vm-daemon/src/vsock.rs`);
+  nothing else is open. The host side is behind `GuestTransport` / `GuestListener`
+  (`driver/transport.rs`, rules in its module docs); Firecracker's "hybrid vsock" unix sockets are
+  its one implementation (`driver/firecracker/transport.rs`). The relay and the daemon dial use
+  only the traits. `driver/transport_contract.rs` is the suite every transport must pass.
   - _Host to guest._ The runtime dials the VM daemon's gRPC server (`Desktop`, including the live
     view, and `KeyDistribution`; mTLS as before) on guest port 4231 by connecting to
     `run/vsock.sock` and asking Firecracker for the port (`CONNECT 4231`). With
@@ -252,7 +255,7 @@ The Firecracker driver (`driver/firecracker/`):
     read at most once a minute per VM, and again after the VM's guest was replaced or stopped, so
     an image rebuilt under a running VM is noticed within a minute.
   - _Guest to host._ A guest connection to host port `P` makes Firecracker connect to
-    `run/vsock.sock_P`, where a relay (`driver/firecracker/relay.rs`) copies it to that port's one
+    `run/vsock.sock_P`, where a relay (`driver/relay.rs`, listening through `driver/firecracker/transport.rs`) copies it to that port's one
     fixed `host:port`. The relays are bound before the VMM starts and released with the VM's other
     sockets; when jailed, each socket belongs to the jailer uid with mode 0600. A port without a
     target has no relay, so the guest's connection fails. Each port carries at most 64 connections
