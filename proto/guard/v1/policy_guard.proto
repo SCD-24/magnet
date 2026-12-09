@@ -71,6 +71,17 @@ service PolicyGuard {
   // connection as having no agent. A fact that cannot be read is UNAVAILABLE, never placed; an
   // agent the user does not own is NOT_FOUND.
   rpc CheckAgentPlacement(CheckAgentPlacementRequest) returns (CheckAgentPlacementResponse);
+  // ListOpenSecretWindows lists the secrets an agent may use on a VM right now: the credential
+  // handles (`user.<name>`) of its open secret windows (#45). Egress proxy only; asked per request,
+  // never cached. A window is open while it is not closed and not past its expiry, and only while
+  // its secret is still set and still attached to the agent. A fact that cannot be read is
+  // UNAVAILABLE, never "no windows" and never "all windows"; invalid ids are INVALID_ARGUMENT.
+  rpc ListOpenSecretWindows(ListOpenSecretWindowsRequest) returns (ListOpenSecretWindowsResponse);
+  // CloseSecretWindows closes the open secret windows of one exec the calling agent ran, at the
+  // time the exec ends. Agent SVID only; the task must be the caller's. Idempotent: a window
+  // already closed, or none, answers `closed: 0`. A window can only be closed here, never opened
+  // or extended: the Guard opens one itself, inside the decision of the command that uses it.
+  rpc CloseSecretWindows(CloseSecretWindowsRequest) returns (CloseSecretWindowsResponse);
   // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
   // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
   // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
@@ -567,6 +578,35 @@ message CheckAgentPlacementResponse {
   // agent placed there has root: root can run as a sibling, so the agent line proves nothing.
   // Meaningful only when `placed`.
   bool attached_secrets = 2;
+}
+
+// ListOpenSecretWindowsRequest names the agent and the VM it runs on.
+message ListOpenSecretWindowsRequest {
+  // ULID of the user, as the host relay wrote it into the connection's first line.
+  string user_id = 1;
+  // ULID of the agent, as confirmed by CheckAgentPlacement.
+  string agent_id = 2;
+  // Id of the VM the connection came from, as the host relay wrote it.
+  string vm_id = 3;
+}
+
+// ListOpenSecretWindowsResponse carries the handles.
+message ListOpenSecretWindowsResponse {
+  // Credential handles (`user.<name>`) of the agent's open windows on the VM, without duplicates.
+  repeated string secret_handles = 1;
+}
+
+// CloseSecretWindowsRequest names the exec whose windows end.
+message CloseSecretWindowsRequest {
+  // ULID of the task the exec ran in; its owner agent must be the caller.
+  string task_id = 1;
+  // The id the exec's window was opened under.
+  string exec_id = 2;
+}
+
+// CloseSecretWindowsResponse carries how many windows this call closed.
+message CloseSecretWindowsResponse {
+  uint32 closed = 1;
 }
 
 // SetAgentOverrideRequest turns one agent's switch on or off.
