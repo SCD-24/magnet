@@ -47,7 +47,7 @@ fn a_directory_with_only_loopback_lists_only_it() {
 
 #[test]
 fn more_than_the_most_names_are_cut_and_flagged_and_long_entries_are_not_names() {
-    let many: Vec<String> = (0..MAX_NAMES + 1).map(|n| format!("v{n:03}")).collect();
+    let many: Vec<String> = (0..=MAX_NAMES).map(|n| format!("v{n:03}")).collect();
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     let dir = dir_with(&refs);
     std::fs::create_dir(dir.path().join("a".repeat(16))).unwrap();

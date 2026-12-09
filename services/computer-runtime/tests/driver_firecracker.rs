@@ -27,16 +27,29 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::driver_contract::{contract_tests, spec, Rig};
+use computer_runtime::config::DEFAULT_VM_DAEMON_TLS_DOMAIN;
+use computer_runtime::desktop::{DaemonDialer, VsockDialer};
 use computer_runtime::driver::firecracker::archive;
 use computer_runtime::driver::firecracker::config::FirecrackerConfig;
 use computer_runtime::driver::firecracker::layout::VmLayout;
 use computer_runtime::driver::firecracker::FirecrackerDriver;
 use computer_runtime::driver::{Observe, Restored, VmDriver, VmSpec, VmmState};
+use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
+use guard_proto::vmdaemon::v1::{ListInterfacesRequest, ListInterfacesResponse};
+use service_kit::mtls::MtlsConfig;
+use service_kit::test_certs::TestCa;
+use tonic::Code;
 
 /// How long a `start` may take to show its VMM.
 const VMM_WAIT: Duration = Duration::from_secs(120);
 /// How long a killed VMM may take to disappear.
 const GONE_WAIT: Duration = Duration::from_secs(10);
+/// The workload identity the guest daemon accepts: the Computer Runtime's.
+const RUNTIME_SPIFFE_ID: &str = "spiffe://magnet.local/computer-runtime";
+/// How long a booted guest's daemon may take to answer.
+const DAEMON_WAIT: Duration = Duration::from_secs(120);
+/// Pause between dials of a daemon that is not up yet.
+const DAEMON_RETRY: Duration = Duration::from_millis(500);
 /// How often the waits poll.
 const POLL: Duration = Duration::from_millis(1);
 
@@ -44,6 +57,8 @@ const POLL: Duration = Duration::from_millis(1);
 struct FirecrackerRig {
     driver: Arc<FirecrackerDriver>,
     image: String,
+    /// The Computer Runtime's own identity, signed by the CA the guests trust.
+    runtime: MtlsConfig,
     _dirs: tempfile::TempDir,
 }
 
@@ -91,7 +106,8 @@ impl FirecrackerRig {
                 env("FIRECRACKER_IT_MEM_MIB").unwrap_or_else(|| "256".into()),
             ),
         ]);
-        vars.extend(issuer(dirs.path()));
+        let (issued, runtime) = issuer(dirs.path());
+        vars.extend(issued);
         assert_file(Path::new(&vars["FIRECRACKER_BIN"]), "FIRECRACKER_IT_BIN");
         if let Some(bin) = jailer {
             assert_file(Path::new(&bin), "FIRECRACKER_IT_JAILER");
@@ -113,6 +129,7 @@ impl FirecrackerRig {
         Self {
             driver: open(cfg).await,
             image,
+            runtime,
             _dirs: dirs,
         }
     }
@@ -123,6 +140,7 @@ impl FirecrackerRig {
         let Self {
             driver,
             image,
+            runtime,
             _dirs: dirs,
         } = self;
         let cfg = driver.config().clone();
@@ -133,6 +151,7 @@ impl FirecrackerRig {
         Self {
             driver: open(cfg).await,
             image,
+            runtime,
             _dirs: dirs,
         }
     }
@@ -146,18 +165,22 @@ async fn open(cfg: FirecrackerConfig) -> Arc<FirecrackerDriver> {
 }
 
 /// Writes a throwaway issuer CA and trust bundle (the CA itself) into `dir`; returns the
-/// variables naming them.
-fn issuer(dir: &Path) -> [(&'static str, String); 3] {
-    let (cert, key) = service_kit::test_certs::self_signed_pems();
+/// variables naming them and the Computer Runtime's identity signed by that CA.
+fn issuer(dir: &Path) -> ([(&'static str, String); 3], MtlsConfig) {
+    let ca = TestCa::new();
+    let (cert, key) = (ca.ca_pem(), ca.key_pem());
+    let svid = ca.issue(RUNTIME_SPIFFE_ID);
+    let runtime = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, cert.clone());
     let write = |name: &str, pem: String| {
         std::fs::write(dir.join(name), pem).unwrap();
         path(&dir.join(name))
     };
-    [
+    let vars = [
         ("VM_ISSUER_CA_CERT", write("issuer-ca.pem", cert.clone())),
         ("VM_ISSUER_CA_KEY", write("issuer-ca.key", key)),
         ("COMPUTER_TLS_BUNDLE", write("bundle.pem", cert)),
-    ]
+    ];
+    (vars, runtime)
 }
 
 fn path(p: &Path) -> String {
@@ -248,4 +271,67 @@ async fn restore_after_a_driver_restart_loads_the_snapshot() {
     );
     assert_eq!(after.volume_id, before.volume_id);
     d.stop(&vm).await.unwrap();
+}
+
+/// Asks the daemon of the booted `vm` for its network interfaces over vsock, dialing again until
+/// it answers or [`DAEMON_WAIT`] passes. A daemon that does not know the call (an image built
+/// before it existed) fails the test at once rather than after the wait.
+async fn guest_interfaces(rig: &FirecrackerRig, vm: &VmSpec) -> ListInterfacesResponse {
+    let dialer = VsockDialer::new(
+        rig.runtime.clone(),
+        DEFAULT_VM_DAEMON_TLS_DOMAIN.into(),
+        rig.driver.config().clone(),
+    );
+    let deadline = Instant::now() + DAEMON_WAIT;
+    loop {
+        let last = match dialer.connect(vm).await {
+            Ok(channel) => match DesktopClient::new(channel)
+                .list_interfaces(ListInterfacesRequest {})
+                .await
+            {
+                Ok(answer) => return answer.into_inner(),
+                Err(status) if status.code() == Code::Unimplemented => {
+                    panic!("the guest daemon has no ListInterfaces: rebuild the image from this branch")
+                }
+                Err(status) => status.to_string(),
+            },
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            Instant::now() < deadline,
+            "vm {}: no answer from the guest daemon within {DAEMON_WAIT:?}: {last}",
+            vm.id
+        );
+        tokio::time::sleep(DAEMON_RETRY).await;
+    }
+}
+
+/// NO CARD: a really booted guest has no network interface but loopback. The guest daemon lists
+/// `/sys/class/net`; the answer must be exactly `["lo"]`, untruncated. The guest reaches the host
+/// over vsock only, so any other name (`eth0`, `ens3`, ...) means a card was attached.
+///
+/// KVM only: without `/dev/kvm` the test prints a notice and passes without booting anything, so
+/// read its output (`--nocapture`) before counting it as run. With `/dev/kvm` present, a missing
+/// `FIRECRACKER_IT_*` variable or image fails it like the rest of this file. The image must be
+/// built from a tree that has the `ListInterfaces` call.
+#[tokio::test]
+async fn a_booted_guest_has_no_network_card_only_lo() {
+    if !Path::new("/dev/kvm").exists() {
+        eprintln!(
+            "SKIPPED a_booted_guest_has_no_network_card_only_lo: /dev/kvm is missing (KVM only)"
+        );
+        return;
+    }
+    let rig = FirecrackerRig::new().await;
+    let (d, vm) = (rig.driver(), spec(&rig));
+    d.start(&vm).await.unwrap();
+    let answer = guest_interfaces(&rig, &vm).await;
+    d.stop(&vm).await.unwrap();
+    eprintln!("guest interfaces: {:?}", answer.names);
+    assert_eq!(answer.names, ["lo"], "the guest has a network card");
+    assert!(
+        !answer.truncated,
+        "the list was cut: more than {} names",
+        answer.names.len()
+    );
 }
