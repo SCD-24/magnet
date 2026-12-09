@@ -41,7 +41,7 @@ All must pass:
 
 ### 403 reason codes
 
-`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `secret_not_attached_to_you`.
+`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `secret_not_attached_to_you`, `secret_prefix_mismatch`.
 
 ### Invariants
 

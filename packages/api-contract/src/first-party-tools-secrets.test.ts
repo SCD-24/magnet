@@ -40,6 +40,13 @@ describe('secrets send action (#45)', () => {
     });
   });
 
+  it('tells the model the url is https on port 443 only, as the Guard enforces (F4-new)', () => {
+    const url = (send.input_schema as { properties: { url: { description: string } } }).properties
+      .url;
+    expect(url.description).toBe("Absolute https URL (port 443) on the secret's host.");
+    expect(url.description).not.toMatch(/http or https/);
+  });
+
   it('is write-irreversible in the seed and in the history of actions', () => {
     expect(seed?.riskClasses['send']).toBe('write-irreversible');
     expect(FIRST_PARTY_ACTIONS_EVER['secrets']?.['send']).toBe('write-irreversible');

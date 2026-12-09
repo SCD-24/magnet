@@ -40,6 +40,8 @@ const NAME_MAX: usize = 40;
 
 /// Reasons of a BLOCK, all at the hard-rules stage.
 pub const REASON_INVALID: &str = "secret_send_invalid";
+/// The URL is well formed but is not HTTPS on port 443: plain HTTP or another port.
+pub const REASON_HTTPS_ONLY: &str = "secret_send_https_only";
 /// The call comes from a sub-agent, which never sends with a secret.
 pub const REASON_SUB_AGENT: &str = "secret_send_sub_agent";
 /// The proposed credential handle is not the one the `secret` argument names.
@@ -231,8 +233,8 @@ pub fn risk_mismatch() -> Decision {
 ///
 /// # Errors
 /// A sub-agent call, arguments that do not parse, a proposed credential handle other than the one
-/// the `secret` argument names, a destination other than the `url` argument, or a URL that is not
-/// plain HTTPS on port 443.
+/// the `secret` argument names, a destination other than the `url` argument, a URL that does not
+/// parse, or a URL that parses but is not plain HTTPS on port 443 (`REASON_HTTPS_ONLY`).
 pub fn check_call(call: &Call<'_>, args: Option<SendArgs>) -> Result<SendArgs, Decision> {
     if call.is_sub_agent {
         return Err(block(REASON_SUB_AGENT));
@@ -246,7 +248,8 @@ pub fn check_call(call: &Call<'_>, args: Option<SendArgs>) -> Result<SendArgs, D
     }
     match super::parse_destination(&args.url, args.method) {
         Some(d) if d.scheme == SCHEME && d.port == HTTPS_PORT => Ok(args),
-        _ => Err(block(REASON_INVALID)),
+        Some(_) => Err(block(REASON_HTTPS_ONLY)),
+        None => Err(block(REASON_INVALID)),
     }
 }
 
