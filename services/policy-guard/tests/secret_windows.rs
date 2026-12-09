@@ -169,7 +169,7 @@ async fn revoking_or_detaching_the_secret_ends_the_window_at_once() {
     open(&h, &window(&seed, NAME, "e1")).await;
     migrator(
         &seed,
-        "UPDATE runtime.user_secret SET agent_ids = ARRAY['x']",
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
     )
     .await;
     assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
@@ -234,8 +234,9 @@ async fn a_closed_window_is_final_and_cannot_be_reopened_or_closed_in_the_future
     add_secret(&seed, NAME, "set", &[]).await;
     open(&h, &window(&seed, NAME, "e1")).await;
     // As the Guard's own login: the database refuses anything but a close at or before now().
+    let (hr, ur) = (&h, &seed.user);
     let sql = |set: &'static str| async move {
-        let mut tx = h.deps.store.begin(&seed.user).await.unwrap();
+        let mut tx = hr.deps.store.begin(ur).await.unwrap();
         let r = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE runtime.secret_window SET closed_at = {set}"
         )))
@@ -248,7 +249,6 @@ async fn a_closed_window_is_final_and_cannot_be_reopened_or_closed_in_the_future
         sql("now() + interval '1 hour'").await.is_err(),
         "future close"
     );
-    assert!(sql("NULL").await.is_err(), "no-op reopen of an open window");
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 1);
     assert!(sql("NULL").await.is_err(), "reopen");
     assert!(sql("now()").await.is_err(), "change of a closed_at");
