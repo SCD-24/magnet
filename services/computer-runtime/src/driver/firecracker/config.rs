@@ -293,92 +293,116 @@ fn extra_ca_certs(get: &impl Fn(&str) -> Option<String>) -> Result<Option<PathBu
     Ok(Some(file))
 }
 
-/// Every PEM block in `pem`, each from its `BEGIN` line to its `END` line and followed by a
-/// newline, or `None` when any block is not a CA certificate that parses (a private key above
-/// all, a block of another type, a non-CA certificate, an unterminated block), when `pem` holds
-/// more than [`MAX_EXTRA_CA_CERTS`] certificates, or when `pem` holds no block at all. Text
-/// outside the blocks is dropped, so what is returned is all that may be written to a guest's
-/// drive.
+/// A fresh PEM block holding `der`, built from the bytes alone: the `BEGIN CERTIFICATE` line, the
+/// standard base64 of `der` in lines of 64 columns, the `END CERTIFICATE` line, each ending in a
+/// newline. No text of the file the certificate came from is part of it.
+fn certificate_block(der: &[u8]) -> String {
+    use base64::Engine;
+    const COLUMNS: usize = 64;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let mut out = String::with_capacity(b64.len() + b64.len() / COLUMNS + 64);
+    out.push_str("-----BEGIN CERTIFICATE-----\n");
+    for line in b64.as_bytes().chunks(COLUMNS) {
+        // Base64 output is ASCII, so every chunk is valid UTF-8.
+        out.push_str(std::str::from_utf8(line).unwrap_or_default());
+        out.push('\n');
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
+/// The DER of every PEM block in `pem`, or `None` when any block is not exactly one X.509
+/// certificate: a block of another type (a private key above all), one with text on its `BEGIN`
+/// line, one with any `-----` line inside it (an early `END` line, a nested `BEGIN`), one that
+/// is unterminated, one whose bytes do not parse as a certificate, or one with bytes after the
+/// certificate. `None` too when `pem` holds no block. Text outside the blocks is skipped.
+fn certificate_ders(pem: &str) -> Option<Vec<Vec<u8>>> {
+    const BEGIN: &str = "-----BEGIN ";
+    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const CERT_END: &str = "-----END CERTIFICATE-----";
+    let mut ders = Vec::new();
+    let mut rest = pem;
+    while let Some(start) = rest.find(BEGIN) {
+        let tail = &rest[start..];
+        let end = tail.find(CERT_END)? + CERT_END.len();
+        let block = &tail[..end];
+        let body = block.strip_prefix(CERT_BEGIN)?;
+        // The header line carries nothing but its dashes: what follows `BEGIN CERTIFICATE-----`
+        // up to the first line break is empty (H3), and no `-----` appears before the real
+        // `END` line (H2, a nested block).
+        let body = body
+            .strip_prefix("\r\n")
+            .or_else(|| body.strip_prefix('\n'))?;
+        let body = body.strip_suffix(CERT_END)?;
+        if body.contains("-----") {
+            return None;
+        }
+        let (_, pem_block) = x509_parser::pem::parse_x509_pem(block.as_bytes()).ok()?;
+        let (left, _) = x509_parser::parse_x509_certificate(&pem_block.contents).ok()?;
+        // Bytes after the certificate (H1) would be written to the drive: refuse them.
+        if !left.is_empty() {
+            return None;
+        }
+        ders.push(pem_block.contents);
+        rest = &tail[end..];
+    }
+    (!ders.is_empty()).then_some(ders)
+}
+
+/// A fresh PEM block ([`certificate_block`]) for each of the certificates in `pem`, or `None`
+/// when any block is not a CA certificate that parses ([`certificate_ders`]; a non-CA certificate
+/// too), or when `pem` holds more than [`MAX_EXTRA_CA_CERTS`] certificates or none. What is
+/// returned is rebuilt from the parsed certificates alone, never copied from `pem`, so it is all
+/// that may be written to a guest's drive.
 #[must_use]
 pub fn ca_certificates_pem(pem: &str) -> Option<String> {
-    const BEGIN: &str = "-----BEGIN ";
-    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const CERT_END: &str = "-----END CERTIFICATE-----";
-    let mut out = String::new();
-    let mut rest = pem;
-    while let Some(start) = rest.find(BEGIN) {
-        let tail = &rest[start..];
-        let end = tail.find(CERT_END)? + CERT_END.len();
-        let block = &tail[..end];
-        let body = block.strip_prefix(CERT_BEGIN)?;
-        let is_ca = certificate_is_ca(block)?;
-        if body.contains(BEGIN) || !is_ca {
-            return None;
-        }
-        out.push_str(block);
-        out.push('\n');
-        rest = &tail[end..];
-    }
-    let certs = out.matches(CERT_END).count();
-    (!out.is_empty() && certs <= MAX_EXTRA_CA_CERTS).then_some(out)
-}
-
-/// Every PEM block in `pem`, each from its `BEGIN` line to its `END` line and followed by a
-/// newline, or `None` when any block is not an X.509 certificate that parses (a private key above
-/// all, a block of another type, an unterminated block) or `pem` holds no block at all. Unlike
-/// [`ca_certificates_pem`] it asks nothing of the certificates themselves (not that they are CAs,
-/// no count limit): it is the filter for the two files copied to a guest's config drive as they
-/// are on the host, the issuer certificate and the trust bundle, which no key may reach. Text
-/// outside the blocks is dropped, so what is returned is all that may be written to the drive.
-#[must_use]
-pub fn certificates_pem(pem: &str) -> Option<String> {
-    const BEGIN: &str = "-----BEGIN ";
-    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const CERT_END: &str = "-----END CERTIFICATE-----";
-    let mut out = String::new();
-    let mut rest = pem;
-    while let Some(start) = rest.find(BEGIN) {
-        let tail = &rest[start..];
-        let end = tail.find(CERT_END)? + CERT_END.len();
-        let block = &tail[..end];
-        let body = block.strip_prefix(CERT_BEGIN)?;
-        if body.contains(BEGIN) {
-            return None;
-        }
-        let (_, der) = x509_parser::pem::parse_x509_pem(block.as_bytes()).ok()?;
-        x509_parser::parse_x509_certificate(&der.contents).ok()?;
-        out.push_str(block);
-        out.push('\n');
-        rest = &tail[end..];
-    }
-    (!out.is_empty()).then_some(out)
-}
-
-/// The one PEM certificate in `pem`, from its `BEGIN` line to its `END` line, or `None` when
-/// `pem` holds anything else: a second block (a private key above all), a block of another
-/// type, or a certificate that does not parse. Text outside the block is dropped, so what is
-/// returned is all that may be written to a guest's drive.
-#[must_use]
-pub fn ca_certificate_pem(pem: &str) -> Option<String> {
-    const BEGIN: &str = "-----BEGIN ";
-    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const CERT_END: &str = "-----END CERTIFICATE-----";
-    let start = pem.find(BEGIN)?;
-    let end = pem.find(CERT_END)? + CERT_END.len();
-    let block = pem.get(start..end)?;
-    let single = block.matches(BEGIN).count() == 1 && pem[end..].find(BEGIN).is_none();
-    if !single || !block.starts_with(CERT_BEGIN) {
+    let ders = certificate_ders(pem)?;
+    if ders.len() > MAX_EXTRA_CA_CERTS {
         return None;
     }
-    certificate_is_ca(block)?;
-    Some(format!("{block}\n"))
+    let mut out = String::new();
+    for der in &ders {
+        if !certificate_is_ca(der)? {
+            return None;
+        }
+        out.push_str(&certificate_block(der));
+    }
+    Some(out)
 }
 
-/// Whether the one PEM certificate `block` is a CA by its basicConstraints, or `None` when it
-/// does not parse or holds a field rcgen 0.13 could not convert (see [`service_kit::ca_cert`]).
-fn certificate_is_ca(block: &str) -> Option<bool> {
-    let (_, pem) = x509_parser::pem::parse_x509_pem(block.as_bytes()).ok()?;
-    service_kit::ca_cert::is_ca(&pem.contents).ok()
+/// A fresh PEM block ([`certificate_block`]) for each of the certificates in `pem`, or `None`
+/// when any block is not exactly one X.509 certificate that parses ([`certificate_ders`]: a
+/// private key above all, a block of another type, an unterminated one, bytes after the
+/// certificate, text on a `BEGIN` line or an early `END` line) or `pem` holds no block at all.
+/// Unlike [`ca_certificates_pem`] it asks nothing of the certificates themselves (not that they
+/// are CAs, no count limit): it is the filter for the two files copied to a guest's config drive,
+/// the issuer certificate and the trust bundle, which no key may reach. What is returned is
+/// rebuilt from the parsed certificates alone, never copied from `pem`, so it is all that may be
+/// written to the drive.
+#[must_use]
+pub fn certificates_pem(pem: &str) -> Option<String> {
+    let ders = certificate_ders(pem)?;
+    Some(ders.iter().map(|der| certificate_block(der)).collect())
+}
+
+/// The one PEM certificate in `pem`, rebuilt as a fresh PEM block ([`certificate_block`]), or
+/// `None` when `pem` holds anything else: a second block (a private key above all), a block of
+/// another type, or a certificate that does not parse ([`certificate_ders`]). What is returned
+/// is rebuilt from the parsed certificate alone, never copied from `pem`, so it is all that may
+/// be written to a guest's drive.
+#[must_use]
+pub fn ca_certificate_pem(pem: &str) -> Option<String> {
+    let mut ders = certificate_ders(pem)?;
+    let der = ders.pop().filter(|_| ders.is_empty())?;
+    // Only that it converts is asked, not that it is a CA (as before).
+    certificate_is_ca(&der)?;
+    Some(certificate_block(&der))
+}
+
+/// Whether the DER certificate is a CA by its basicConstraints, or `None` when it does not parse
+/// or holds a field rcgen 0.13 could not convert (see [`service_kit::ca_cert`]).
+fn certificate_is_ca(der: &[u8]) -> Option<bool> {
+    service_kit::ca_cert::is_ca(der).ok()
 }
 
 /// The object-store target, the first one set of: `FIRECRACKER_OBJECT_STORE_ADDR`, the host

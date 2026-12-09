@@ -298,6 +298,53 @@ async fn a_cold_boot_attaches_rootfs_workspace_the_read_only_config_drive_then_s
     server.abort();
 }
 
+/// A cold boot configures the VMM through an allow-list of API calls (machine, kernel, drives,
+/// vsock, start) and never a network interface: the guest's only way out is the vsock relays.
+/// A call outside the list, `PUT /network-interfaces/*` above all, fails this test, so adding a
+/// network card needs this list (and its security review) to change with it.
+#[tokio::test]
+async fn a_cold_boot_configures_no_network_interface() {
+    let env = env();
+    image(&env);
+    let api = env.cfg.image_dir.with_file_name("api.sock");
+    let (server, seen) = serve_seen(&api, running);
+    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        .await
+        .unwrap();
+    d.start(&spec(ID)).await.unwrap();
+    let calls: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| !r.starts_with("GET "))
+        .map(|r| r.split(' ').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    let allowed = [
+        "PUT /machine-config",
+        "PUT /boot-source",
+        "PUT /drives/rootfs",
+        "PUT /drives/workspace",
+        "PUT /drives/config",
+        "PUT /drives/shared",
+        "PUT /vsock",
+        "PUT /actions",
+    ];
+    let outside: Vec<_> = calls
+        .iter()
+        .filter(|c| !allowed.contains(&c.as_str()))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "API calls outside the allow-list: {outside:?} of {calls:?}"
+    );
+    assert!(
+        calls.iter().all(|c| !c.contains("network")),
+        "a network interface was configured: {calls:?}"
+    );
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
 /// A snapshot whose identity is not due restores over the config drive and expiry record as
 /// they are: nothing is minted, since the restored daemon keeps the certificate it booted with.
 #[tokio::test]

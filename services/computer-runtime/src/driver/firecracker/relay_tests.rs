@@ -503,3 +503,28 @@ async fn one_vm_cannot_reach_the_listener_of_another() {
     assert_eq!(rest, b"after-a");
     drop(relays_b);
 }
+
+/// A second `bind` for the same VM replaces the first listener rather than failing or serving
+/// two sockets: the path ends with the second relays, so a guest connecting there is stamped and
+/// relayed by them, and it keeps working after the first relays are dropped.
+#[tokio::test]
+async fn binding_the_same_vm_twice_leaves_one_listener_owned_by_the_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let (addr, mut seen, _proxy) = stamping_proxy().await;
+    let cfg = cfg_in(dir.path(), &addr, None);
+    let l = layout_for(&cfg, ID);
+    let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
+    let first = bind(&cfg, &l).unwrap();
+    let second = bind(&cfg, &l).unwrap();
+    assert_eq!(second.len(), 1, "one listener for the one configured port");
+
+    drop(first);
+    let _guest = guest_says(&path, b"after-first-dropped").await;
+    let (line, rest) = tokio::time::timeout(WAIT, seen.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(line, format!("MAGNET-VM 1 {ID}\r\n").as_bytes());
+    assert_eq!(rest, b"after-first-dropped");
+    drop(second);
+}
