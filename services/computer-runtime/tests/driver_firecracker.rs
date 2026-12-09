@@ -1,6 +1,8 @@
 //! The driver contract against real Firecracker microVMs. Built only with
 //! `--features firecracker-it`; it needs a KVM host and a guest image, and fails (never skips)
-//! when they are missing.
+//! when they are missing. The one exception is `a_booted_guest_has_no_network_card_only_lo`: it
+//! prints `SKIPPED ...` and passes when `/dev/kvm` does not exist, so run with `--nocapture` and
+//! look for that line before counting it as run.
 //!
 //! Environment:
 //! - `FIRECRACKER_IT_BIN` (required): absolute path of the `firecracker` binary.
