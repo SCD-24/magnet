@@ -4,9 +4,10 @@
 //! host socket of the guest's vsock device ([`super::layout::VmLayout::vsock_socket`]) and
 //! asking Firecracker for a guest port with `CONNECT <port>\n`. A guest connection to the host
 //! (CID 2) on port `P` makes Firecracker connect to `<vsock socket>_P`
-//! ([`super::layout::VmLayout::relay_socket`]), where a [`super::relay`] forwards it to that
-//! port's one fixed target. These port numbers are the contract with the VM daemon
-//! (services/vm-daemon); nothing else is open.
+//! ([`super::layout::VmLayout::relay_socket`]), where a [`crate::driver::relay`] forwards it to
+//! that port's one fixed target. This is the Firecracker half of the link
+//! ([`super::transport`]); the port numbers, the contract with the VM daemon
+//! (services/vm-daemon), are in [`crate::driver::transport`] and re-exported here.
 
 use std::io;
 use std::path::Path;
@@ -15,16 +16,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-/// Guest port of the VM daemon's gRPC server; the runtime dials it.
-pub const DAEMON_PORT: u32 = 4231;
-/// Host port the VM daemon dials for the runtime's gRPC (`/shared` sync RPCs).
-pub const SYNC_PORT: u32 = 4241;
-/// Host port the agent desktops' HTTP proxy traffic goes to (the Egress Proxy).
-pub const EGRESS_PROXY_PORT: u32 = 4212;
-/// Host port the VM daemon fetches and stores `/shared` bytes through (the object store).
-pub const OBJECT_STORE_PORT: u32 = 4243;
-/// Every guest-to-host port; each has a relay only when its target is configured.
-pub const RELAY_PORTS: [u32; 3] = [SYNC_PORT, EGRESS_PROXY_PORT, OBJECT_STORE_PORT];
+pub use crate::driver::transport::{
+    DAEMON_PORT, EGRESS_PROXY_PORT, OBJECT_STORE_PORT, RELAY_PORTS, SYNC_PORT,
+};
 
 /// Longest `OK <host port>` reply line read, without its newline; a longer one is refused.
 const MAX_REPLY: usize = 64;

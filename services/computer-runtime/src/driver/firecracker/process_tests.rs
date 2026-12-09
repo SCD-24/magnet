@@ -13,8 +13,9 @@ use super::super::ident::tests::fake_proc;
 use super::super::ident::{self, Owner};
 use super::super::ops::tests::stand_in_cfg;
 use super::super::tests::{layout, serve_running};
-use super::super::{relay_tls::tests as tls, vsock};
+use super::super::vsock;
 use super::*;
+use crate::driver::relay_tls::tests as tls;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 /// A bound against a hang; every wait below ends on an event long before it.
@@ -229,7 +230,7 @@ async fn a_vmm_spawns_owning_the_relays_bound_before_it() {
     cfg.relays.egress_proxy = Some(tls::target("127.0.0.1:9"));
     let layout = VmLayout::new(&cfg, ID).unwrap();
     std::fs::create_dir_all(layout.run_dir()).unwrap();
-    let vmm = stand_in(&layout, relay::bind(&cfg, &layout).unwrap());
+    let vmm = stand_in(&layout, transport::bind(&cfg, &layout).unwrap());
     assert_eq!(vmm.relays().len(), 1);
     vmm.terminate(WAIT).await.unwrap();
 }

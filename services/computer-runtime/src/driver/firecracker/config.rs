@@ -3,10 +3,10 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Component, PathBuf};
 
-use super::relay_tls::EgressTarget;
 use super::size::{self, SizeCaps};
 use super::vsock;
 use crate::config::ConfigError;
+use crate::driver::relay_tls::EgressTarget;
 
 /// Guest vCPUs when `FIRECRACKER_VCPUS` is unset.
 pub const DEFAULT_VCPUS: u8 = 2;

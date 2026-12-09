@@ -1,5 +1,5 @@
 //! mTLS toward the Egress Proxy's VM listener, for the relay of
-//! [`vsock::EGRESS_PROXY_PORT`](super::vsock::EGRESS_PROXY_PORT): the relay presents this
+//! [`transport::EGRESS_PROXY_PORT`](super::transport::EGRESS_PROXY_PORT): the relay presents this
 //! service's certificate and accepts only a server that chains to the bundle and is the
 //! `/egress-proxy` workload. The attribution line it then writes names the user whose secrets
 //! are injected, so it travels inside that connection and nowhere else.

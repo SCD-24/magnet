@@ -8,10 +8,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
+use tokio::net::UnixStream;
+use tokio::task::JoinSet;
+
 use super::super::config::tests::{base_env, parse};
-use super::super::relay_tls::tests::{dns_addr, proxy_acceptor, target as mtls_target};
+use super::super::config::FirecrackerConfig;
+use super::super::layout::VmLayout;
 use super::super::vsock::{self, tests::Task};
 use super::*;
+use crate::driver::relay::MAX_CONNECTIONS;
+use crate::driver::relay_tls::tests::{dns_addr, proxy_acceptor, target as mtls_target};
 
 pub(crate) const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 /// A second VM, for the tests of two VMs side by side.

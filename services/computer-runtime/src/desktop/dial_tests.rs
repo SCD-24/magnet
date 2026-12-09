@@ -26,6 +26,7 @@ use crate::desktop::{AgentInput, ClockOutcome, DesktopDriver, GrpcDesktopDriver}
 use crate::driver::firecracker::config::tests::{base_env, parse};
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
+use crate::driver::firecracker::transport::VsockDialer;
 use crate::machine::VmKind;
 
 /// The VM under test.

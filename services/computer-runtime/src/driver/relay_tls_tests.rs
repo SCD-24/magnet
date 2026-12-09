@@ -14,13 +14,14 @@ use tokio::net::{TcpListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::{server, TlsAcceptor};
 
-use super::super::config::tests::{base_env, parse};
-use super::super::config::FirecrackerConfig;
-use super::super::relay::tests::{closed, layout_in, relayed, ID};
-use super::super::relay::{bind, Relays};
-use super::super::vsock::{self, tests::Task};
 use super::*;
 use crate::config::{Config, DriverConfig};
+use crate::driver::firecracker::config::tests::{base_env, parse};
+use crate::driver::firecracker::config::FirecrackerConfig;
+use crate::driver::firecracker::transport::bind;
+use crate::driver::firecracker::transport::tests::{closed, layout_in, relayed, ID};
+use crate::driver::firecracker::vsock::{self, tests::Task};
+use crate::driver::relay::Relays;
 
 const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
 const PROXY_URI: &str = "spiffe://magnet.local/egress-proxy";

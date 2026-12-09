@@ -15,7 +15,8 @@ use super::super::layout::VmLayout;
 use super::super::ops::tests::{as_root, writable};
 use super::super::process::{self, tests::vmm_like, Vmm};
 use super::super::tests::{driver, layout, serve, serve_running, spec, ID};
-use super::super::{config, relay_tls::tests as tls, vsock, FirecrackerDriver};
+use super::super::{config, vsock, FirecrackerDriver};
+use crate::driver::relay_tls::tests as tls;
 use crate::driver::{Observe, VmDriver, VmmState};
 
 #[tokio::test]

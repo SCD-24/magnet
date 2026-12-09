@@ -12,6 +12,9 @@ use crate::size::{BootSize, SizeLimits};
 
 mod fake;
 pub mod firecracker;
+pub mod relay;
+pub mod relay_tls;
+pub mod transport;
 
 pub use fake::{DriverCall, FakeDriver};
 

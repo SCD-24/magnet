@@ -38,10 +38,9 @@ pub mod identity;
 pub mod layout;
 pub mod net;
 pub mod process;
-pub mod relay;
-pub mod relay_tls;
 pub mod renewal;
 pub mod size;
+pub mod transport;
 pub mod vsock;
 
 mod adopt;
