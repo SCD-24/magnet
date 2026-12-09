@@ -411,6 +411,31 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
     assert.equal(s.text(), again, 'a second run changes nothing');
   });
 
+  test('an empty key line led or spaced by a form feed or vertical tab is filled with its key name kept', () => {
+    // grep's [[:space:]] matches \f and \v; the awk that rewrites the line must too, or the line becomes a bare value.
+    const s = fresh();
+    const lines = s.text().split('\n');
+    const i = lines.findIndex((l) => l.startsWith('POSTGRES_PASSWORD='));
+    const j = lines.findIndex((l) => l.startsWith('KEYCLOAK_ADMIN_PASSWORD='));
+    const k = lines.findIndex((l) => l.startsWith('COMPUTER_TICKET_SECRET='));
+    lines[i] = '\fPOSTGRES_PASSWORD=';
+    lines[j] = '\vexport\fKEYCLOAK_ADMIN_PASSWORD\v=\f';
+    lines[k] = 'COMPUTER_TICKET_SECRET\f=';
+    s.write(lines.join('\n'));
+    const r = s.run('--file', s.file);
+    assert.equal(r.status, 0, r.stderr);
+    const out = s.text().split('\n');
+    assert.equal(out.length, lines.length, 'no line was added or removed');
+    assert.match(out[i], /^\fPOSTGRES_PASSWORD=[0-9a-f]{48}$/);
+    assert.match(out[j], /^\vexport\fKEYCLOAK_ADMIN_PASSWORD\v=[0-9a-f]{48}$/);
+    assert.match(out[k], /^COMPUTER_TICKET_SECRET\f=[0-9a-f]{64}$/);
+    assert.equal(
+      out.filter((l) => /^[0-9a-f]{20,}$/.test(l)).length,
+      0,
+      'no line is a bare value without a key name',
+    );
+  });
+
   test('a key whose name only ends like another one is not mistaken for it', () => {
     const s = scratch();
     s.write('export XPOSTGRES_PASSWORD=zzz\n# export POSTGRES_PASSWORD=zzz\n');

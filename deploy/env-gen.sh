@@ -179,7 +179,11 @@ replace_last() {
   n="$({ grep -nE "$(key_line_re "$key")" "$f" || true; } | tail -n 1 | cut -d: -f1)"
   [ -n "$n" ] || die "internal error: no line for $key"
   # Keep what the line had before the value (an `export ` prefix, blanks, the `=`), so only the value changes.
-  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { match($0, "^[ \t]*(export[ \t]+)?" ENVIRON["KEY"] "[ \t]*="); print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new"
+  # The blanks are [[:space:]] as in key_line_re (grep found the line with it): that class also covers form feed and
+  # vertical tab, which a literal [ \t] does not. A line awk cannot match stops the run: a value without its key
+  # name would be written otherwise.
+  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { if (!match($0, "^[[:space:]]*(export[[:space:]]+)?" ENVIRON["KEY"] "[[:space:]]*=")) exit 3; print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new" \
+    || die "internal error: cannot rewrite the line of $key"
   mv "$f.new" "$f"
 }
 
