@@ -147,11 +147,20 @@ async fn listener_gone(path: &Path) {
 }
 
 /// Connects to `path` until the connect fails with one of `kinds`; any other error panics.
+///
+/// A connect that races the listener's teardown can end in `ConnectionReset` (seen in CI) as
+/// well as in a refusal or a success: the listener was still there when the connect began and
+/// went away under it. The connection is denied either way, but it says the listener has not
+/// finished going, the same as a connect that succeeds, so it is tried again; the wait only
+/// ends on one of `kinds`, and callers bound it.
 async fn gone(path: &Path, kinds: &[std::io::ErrorKind]) {
     loop {
         let attempt = tokio::time::timeout(WAIT, UnixStream::connect(path)).await;
         match attempt.expect("connect never answered") {
             Err(e) if kinds.contains(&e.kind()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {
+                tokio::task::yield_now().await;
+            }
             Err(e) => panic!("unexpected connect error: {e}"),
             Ok(early) => {
                 drop(early);
@@ -489,18 +498,33 @@ async fn one_vm_cannot_reach_the_listener_of_another() {
     assert_eq!(rest, b"to-b");
 
     drop(relays_a);
-    listener_gone(&a.relay_socket(port)).await;
-    let _still = guest_says(&b.relay_socket(port), b"after-a").await;
-    let (line, rest) = tokio::time::timeout(WAIT, seen.recv())
+    tokio::time::timeout(WAIT, listener_gone(&a.relay_socket(port)))
         .await
-        .unwrap()
-        .unwrap();
+        .expect("A's listener never went away");
+    let _still = guest_says(&b.relay_socket(port), b"after-a").await;
+    // Connections the wait above made to A's path while A's listener was going away may reach
+    // the proxy as A-stamped, byte-less sessions. A guest of A sent nothing, so anything that
+    // carries bytes, or is stamped B, must be the one session made at B's path just above.
+    let stamp_a = format!("MAGNET-VM 1 {ID}\r\n");
+    let (line, rest) = loop {
+        let (line, rest) = tokio::time::timeout(WAIT, seen.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if line == stamp_a.as_bytes() && rest.is_empty() {
+            continue;
+        }
+        break (line, rest);
+    };
     assert_eq!(
         line,
         format!("MAGNET-VM 1 {ID_B}\r\n").as_bytes(),
         "B's relay stopped with A's"
     );
-    assert_eq!(rest, b"after-a");
+    assert_eq!(
+        rest, b"after-a",
+        "bytes of B's listener or A's reached the wrong session"
+    );
     drop(relays_b);
 }
 
