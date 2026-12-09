@@ -12,9 +12,9 @@ import {
 } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
-const MIGRATION = '0325_policy_reads_user_secret_id.sql';
+const MIGRATION = '0326_policy_reads_user_secret_id.sql';
 
-describe.skipIf(!dbUrl)('policy_owner reads user_secret.id, migration 0325 (integration)', () => {
+describe.skipIf(!dbUrl)('policy_owner reads user_secret.id, migration 0326 (integration)', () => {
   let c: pg.Client;
 
   beforeAll(async () => {

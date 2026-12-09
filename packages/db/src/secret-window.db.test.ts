@@ -65,7 +65,7 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       await asTenant(c, A);
       const secret = await seedSecret(A);
       await c.query('SET LOCAL ROLE policy_owner');
-      // The Guard finds the row by name (0325 later granted it `id` too).
+      // The Guard finds the row by name (0326 later granted it `id` too).
       const read = await c.query(
         "SELECT ask_each_time FROM runtime.user_secret WHERE name = 'github'",
       );
