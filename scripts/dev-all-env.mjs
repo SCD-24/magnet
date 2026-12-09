@@ -28,7 +28,7 @@ const MIN_QUOTED_LENGTH = 2;
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  * BRAIN_JOB_INTERVAL_MS may be empty or absent.
- * WAKE_MAX_* (computer-runtime wake caps) may be empty: empty keeps the manifest default (30, 5, 48).
+ * WAKE_MAX_* (computer-runtime wake caps) may be empty: empty keeps the manifest default (30, 5).
  * OIDC_ALLOW_INSECURE_HTTP may be empty (empty refuses a plaintext OIDC URL in production).
  * ROUTINE_GRANT_MODE may be empty (Compose's `:-shadow` default then applies; #860).
  * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
@@ -80,7 +80,6 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'TASK_RECONCILE_MIN_AGE_MINUTES',
   'WAKE_MAX_PENDING_PER_USER',
   'WAKE_MAX_PENDING_PER_AGENT',
-  'WAKE_MAX_PER_AGENT_PER_DAY',
   'VM_IMAGE_VERSION',
   'AGENT_VM_IMAGE_DIR',
   'SHARED_FILES_S3_ENDPOINT',

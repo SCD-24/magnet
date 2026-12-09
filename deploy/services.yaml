@@ -1343,11 +1343,9 @@ services:
       # and logs the release table's health; delete removes objects 7 days after their release.
       SHARED_RELEASE_SWEEP: 'off'
       # wake_when caps (integers >= 1; an invalid or zero value falls back to the default with a
-      # warning): pending wakes per user across all their agents, pending wakes per agent, and
-      # wakes one agent may register in 24 hours (the loop backstop).
+      # warning): pending wakes per user across all their agents and pending wakes per agent.
       WAKE_MAX_PENDING_PER_USER: '30'
       WAKE_MAX_PENDING_PER_AGENT: '5'
-      WAKE_MAX_PER_AGENT_PER_DAY: '48'
     secretEnv:
       DATABASE_URL:
         path: magnet/computer-runtime/db
@@ -1396,7 +1394,6 @@ services:
         SHARED_RELEASE_SWEEP: '${SHARED_RELEASE_SWEEP:-off}'
         WAKE_MAX_PENDING_PER_USER: '${WAKE_MAX_PENDING_PER_USER:-30}'
         WAKE_MAX_PENDING_PER_AGENT: '${WAKE_MAX_PENDING_PER_AGENT:-5}'
-        WAKE_MAX_PER_AGENT_PER_DAY: '${WAKE_MAX_PER_AGENT_PER_DAY:-48}'
         # The vm-issuer intermediate CA tls-init issues (compose.secretFiles); ignored by the fake.
         VM_ISSUER_CA_CERT: /var/run/magnet/vm-issuer/vm-issuer.crt
         VM_ISSUER_CA_KEY: /var/run/magnet/vm-issuer/vm-issuer.key
