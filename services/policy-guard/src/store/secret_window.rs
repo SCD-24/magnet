@@ -55,7 +55,8 @@ const CLOSE_SQL: &str = "UPDATE runtime.secret_window SET closed_at = now() \
        AND task_id = ($3::text)::public.ulid AND exec_id = $4 AND closed_at IS NULL \
        AND opened_at <= now()";
 
-/// What to open: the ids are ULIDs and `ttl_secs` is within `1..=MAX_WINDOW_SECS`; the caller checks.
+/// What to open: the ids are ULIDs (the caller checks). `ttl_secs` is clamped to `1..=MAX_WINDOW_SECS`,
+/// so a window can never outlast the table's ten-minute limit.
 #[derive(Debug, Clone)]
 pub struct NewWindow<'a> {
     /// Owning user.
@@ -104,7 +105,7 @@ impl Store {
             .bind(w.secret)
             .bind(w.task_id)
             .bind(w.exec_id)
-            .bind(f64::from(w.ttl_secs))
+            .bind(f64::from(w.ttl_secs.clamp(1, MAX_WINDOW_SECS)))
             .execute(&mut *tx)
             .await?
             .rows_affected();
