@@ -21,11 +21,13 @@ use guard_proto::vmdaemon::v1::{
     SyncFilesystemsResponse,
 };
 use guard_proto::vmdaemon::v1::{
-    ClearTaskScratchRequest, ClearTaskScratchResponse, RepoFactsRequest, RepoFactsResponse,
+    ClearTaskScratchRequest, ClearTaskScratchResponse, ListInterfacesRequest,
+    ListInterfacesResponse, RepoFactsRequest, RepoFactsResponse,
 };
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::api_interfaces;
 use crate::api_repo_facts;
 use crate::api_scratch;
 use crate::api_util::{authorize, exited_of, mark_of, status_of, sync_all, vm_kind};
@@ -365,6 +367,17 @@ impl Desktop for DesktopService {
     ) -> Result<Response<ClearTaskScratchResponse>, Status> {
         authorize(&request)?;
         api_scratch::clear_task_scratch(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token: the real-boot test asks a guest which network interfaces it has, with
+    // no action in hand. It lists the names under /sys/class/net, nothing else, and only the
+    // Computer Runtime may call it.
+    async fn list_interfaces(
+        &self,
+        request: Request<ListInterfacesRequest>,
+    ) -> Result<Response<ListInterfacesResponse>, Status> {
+        authorize(&request)?;
+        api_interfaces::list_interfaces(api_interfaces::SYS_CLASS_NET).await
     }
 
     type StreamDesktopStream = stream::Outbound;
