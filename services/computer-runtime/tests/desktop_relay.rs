@@ -317,6 +317,13 @@ impl Desktop for StubDaemon {
     ) -> Result<Response<guard_proto::vmdaemon::v1::ClearTaskScratchResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+
+    async fn list_interfaces(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::ListInterfacesRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::ListInterfacesResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {

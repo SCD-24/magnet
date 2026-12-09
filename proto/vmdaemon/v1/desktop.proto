@@ -127,6 +127,12 @@ service Desktop {
   // for an agent_id or task_id that is not a ULID. Like PrepareWorkspace takes no Guard token;
   // only the Computer Runtime may call it. Idempotent.
   rpc ClearTaskScratch(ClearTaskScratchRequest) returns (ClearTaskScratchResponse);
+  // Lists the names of the guest's network interfaces, read from /sys/class/net, sorted. It
+  // exists for the real-boot test that a guest has no network card: on a Firecracker guest the
+  // answer is exactly ["lo"]. Read-only: it takes no argument, reads nothing but those directory
+  // names (no address, no counter, no file content), changes nothing, and takes no Guard token;
+  // only the Computer Runtime may call it. Idempotent.
+  rpc ListInterfaces(ListInterfacesRequest) returns (ListInterfacesResponse);
 }
 
 
@@ -633,4 +639,14 @@ message ClearTaskScratchRequest {
 message ClearTaskScratchResponse {
   // Whether there was a folder (or an entry by its name) to remove.
   bool removed = 1;
+}
+
+message ListInterfacesRequest {}
+
+message ListInterfacesResponse {
+  // The interface names, sorted, at most 64 and each at most 15 bytes (the kernel's limit); a
+  // longer list is cut at 64 and `truncated` is set.
+  repeated string names = 1;
+  // Whether the guest has more interfaces than names lists.
+  bool truncated = 2;
 }

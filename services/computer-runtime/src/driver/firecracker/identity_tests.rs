@@ -298,6 +298,53 @@ async fn a_cold_boot_attaches_rootfs_workspace_the_read_only_config_drive_then_s
     server.abort();
 }
 
+/// A cold boot configures the VMM through an allow-list of API calls (machine, kernel, drives,
+/// vsock, start) and never a network interface: the guest's only way out is the vsock relays.
+/// A call outside the list, `PUT /network-interfaces/*` above all, fails this test, so adding a
+/// network card needs this list (and its security review) to change with it.
+#[tokio::test]
+async fn a_cold_boot_configures_no_network_interface() {
+    let env = env();
+    image(&env);
+    let api = env.cfg.image_dir.with_file_name("api.sock");
+    let (server, seen) = serve_seen(&api, running);
+    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        .await
+        .unwrap();
+    d.start(&spec(ID)).await.unwrap();
+    let calls: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| !r.starts_with("GET "))
+        .map(|r| r.split(' ').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    let allowed = [
+        "PUT /machine-config",
+        "PUT /boot-source",
+        "PUT /drives/rootfs",
+        "PUT /drives/workspace",
+        "PUT /drives/config",
+        "PUT /drives/shared",
+        "PUT /vsock",
+        "PUT /actions",
+    ];
+    let outside: Vec<_> = calls
+        .iter()
+        .filter(|c| !allowed.contains(&c.as_str()))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "API calls outside the allow-list: {outside:?} of {calls:?}"
+    );
+    assert!(
+        calls.iter().all(|c| !c.contains("network")),
+        "a network interface was configured: {calls:?}"
+    );
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
 /// A snapshot whose identity is not due restores over the config drive and expiry record as
 /// they are: nothing is minted, since the restored daemon keeps the certificate it booted with.
 #[tokio::test]
@@ -456,4 +503,70 @@ async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
     let stat = debugfs(&drive, "stat /extra-ca.crt");
     assert!(stat.contains("Mode:  0644"), "{stat}");
     assert_eq!(debugfs(&drive, "cat /magnet-ca.crt"), magnet_ca);
+}
+
+/// The issuer certificate and the trust bundle are copied to the drive from the host's files,
+/// but only their certificates: text around them is dropped, and a file that holds a key, or
+/// anything that is not a certificate, makes the build fail with nothing left on the drive path.
+#[tokio::test]
+async fn only_certificates_of_the_issuer_and_bundle_files_reach_the_drive() {
+    let env = env();
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let build = |cfg: FirecrackerConfig| {
+        let (l, vm) = (l.clone(), spec(ID));
+        async move {
+            let mut guard = OpGuard::new(l.clone(), false);
+            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            guard.disarm();
+            built
+        }
+    };
+    let (cert, key) = (&env.cfg.issuer.cert, &env.cfg.issuer.key);
+    let (cert_pem, key_pem) = (read(cert).await.unwrap(), read(key).await.unwrap());
+    let original = env.cfg.clone();
+    let bundle_file = env.cfg.issuer.bundle.clone();
+    let issuer_file = env.cfg.issuer.cert.clone();
+
+    // Text around the certificates is dropped, so none of it reaches the guest.
+    std::fs::write(
+        &bundle_file,
+        format!("# comment\n{cert_pem}\ntrailing text\n"),
+    )
+    .unwrap();
+    std::fs::write(&issuer_file, format!("# issuer\n{cert_pem}")).unwrap();
+    build(env.cfg.clone()).await.unwrap();
+    let drive = l.config_drive();
+    assert_eq!(
+        debugfs(&drive, "cat /bundle.pem"),
+        cert_pem.trim_end().to_string() + "\n"
+    );
+    let chain = debugfs(&drive, "cat /tls.crt");
+    assert!(!chain.contains("# issuer"), "{chain}");
+    assert_eq!(chain.matches("BEGIN CERTIFICATE").count(), 2, "{chain}");
+    for staged in ["bundle.pem", "tls.crt", "vm-daemon.env"] {
+        assert!(
+            !debugfs(&drive, &format!("cat /{staged}")).contains("PRIVATE KEY"),
+            "{staged}"
+        );
+    }
+    let before = debugfs(&drive, "cat /tls.key");
+
+    // A key in either file refuses the build: the drive is left as it was, with no staging.
+    for (file, what) in [
+        (&bundle_file, "trust bundle"),
+        (&issuer_file, "issuer CA certificate"),
+    ] {
+        std::fs::write(file, format!("{cert_pem}{key_pem}")).unwrap();
+        let err = build(env.cfg.clone()).await.unwrap_err();
+        assert!(err.message().contains(what), "{err}");
+        assert!(!l.config_staging().exists());
+        assert_eq!(
+            debugfs(&drive, "cat /tls.key"),
+            before,
+            "{what}: the old drive stays"
+        );
+        std::fs::write(file, &cert_pem).unwrap();
+    }
+    build(original).await.unwrap();
 }

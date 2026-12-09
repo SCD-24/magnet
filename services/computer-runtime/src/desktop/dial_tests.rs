@@ -300,6 +300,12 @@ impl Desktop for StubDesktop {
         let request = WorkRequest::ClearScratch(request.into_inner());
         self.work(request, |w| w.cleared).await
     }
+    async fn list_interfaces(
+        &self,
+        _: Request<pb::ListInterfacesRequest>,
+    ) -> Result<Response<pb::ListInterfacesResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 /// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`

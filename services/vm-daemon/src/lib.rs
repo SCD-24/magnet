@@ -5,6 +5,7 @@
 //! Firecracker VM every path in or out is a vsock port (see [`vsock`] and [`transport`]).
 
 pub mod api;
+mod api_interfaces;
 mod api_repo_facts;
 mod api_scratch;
 mod api_util;
