@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command that says whether the whole Compose stack of a deploy/install.sh install is healthy (#1020).
 #
-#   deploy/status.sh [--wait SECONDS] [--light]
+#   deploy/status.sh [--wait SECONDS] [--light] [--local]
 #
 # Exit 0 only when every service that Compose would start for this install is in the state it should be in.
 # Exit 1 when at least one is not (the list says which and why), 2 when the script cannot tell (no .env, no
@@ -22,6 +22,9 @@
 # --light          the install runs the light override (deploy/compose/light.yml, #1017): add it to the Compose
 #                  command, so minio, minio-init and the computer services are not expected. Without it a light
 #                  install shows those services as FAIL (no container). Same flag as deploy/update.sh --light.
+#
+# --local          the install is `deploy/install.sh local` (no proxy overlay): use its Compose flags. It does not
+#                  combine with --light.
 #
 # It uses the installer's Compose flags, like update.sh and uninstall.sh. It prints service names, states and exit
 # codes only: never a log line, an environment value or a secret.
@@ -50,10 +53,11 @@ ONDEMAND=(seed-agent)
 die() { echo "status: $*" >&2; exit 2; }
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
 
-usage() { echo "usage: $0 [--wait SECONDS] [--light]" >&2; exit 2; }
+usage() { echo "usage: $0 [--wait SECONDS] [--light] [--local]" >&2; exit 2; }
 
 wait_s=0
 light=0
+local_mode=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --wait)
@@ -61,6 +65,7 @@ while [ "$#" -gt 0 ]; do
       wait_s="$2"; shift 2 ;;
     --wait=*) wait_s="${1#--wait=}"; shift ;;
     --light) light=1; shift ;;
+    --local) local_mode=1; shift ;;
     -h | --help) usage ;;
     *) usage ;;
   esac
@@ -68,6 +73,9 @@ done
 [[ "$wait_s" =~ ^[0-9]{1,4}$ ]] && [ "$wait_s" -le 3600 ] || die "--wait takes a whole number of seconds, 0 to 3600"
 [[ "$POLL_S" =~ ^[0-9]{1,3}$ ]] && [ "$POLL_S" -ge 1 ] || die "MAGNET_STATUS_POLL_S must be a whole number of seconds, at least 1"
 
+[ "$light" = 0 ] || [ "$local_mode" = 0 ] || die "--local and --light cannot be combined"
+# A local install has no proxy overlay (that one needs MAGNET_REALM_DIR, which a local install does not render).
+[ "$local_mode" = 0 ] || COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml)
 [ "$light" != 1 ] || COMPOSE+=(-f deploy/compose/light.yml)
 
 [ -f "$ROOT/.env" ] || die "no .env in $ROOT: this is not an install made by deploy/install.sh"

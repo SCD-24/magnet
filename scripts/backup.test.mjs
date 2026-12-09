@@ -521,6 +521,7 @@ suite('backup.sh and restore.sh', () => {
     /** The files install.sh reads, next to the backup scripts in the scratch repo. */
     const withInstaller = (inst) => {
       cpSync(join(repoRoot, 'deploy/install.sh'), join(inst.repo, 'deploy/install.sh'));
+      cpSync(join(repoRoot, 'deploy/env-gen.sh'), join(inst.repo, 'deploy/env-gen.sh'));
       mkdirSync(join(inst.repo, 'infra/keycloak'), { recursive: true });
       cpSync(
         join(repoRoot, 'infra/keycloak/magnet-realm.json'),

@@ -8,6 +8,11 @@
 #   deploy/install.sh --render-realm                              # re-render the realm file of an existing .env
 #   deploy/install.sh --domain magnet.example.com --create-user you@example.com [--name "Your Name"]
 #   deploy/install.sh --create-user you@example.com [--name "Your Name"]   # on a running install: just the user
+#   deploy/install.sh local [--no-kvm] [--pull --image-tag TAG] [--preflight-only | --no-start] [--no-wait]
+#
+# `local` is the one-machine install: no domain, no proxy, no TLS; everything on http://localhost, every port bound
+# to 127.0.0.1. The block "local mode" above local_main says what it does. It is the same command again on an upgrade:
+# it only fills keys the .env lacks (deploy/env-gen.sh) and starts the stack.
 #
 # What it does, in this order, and stops at the first failure:
 #   1. Validates --domain as a plain lowercase DNS name (it is written into .env, the Caddyfile
@@ -78,70 +83,15 @@ validate_domain() {
 rand_hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
-# Every value derived from the domain lives here and nowhere else (S4 finding 3).
+# The .env of a domain install. Every value derived from the domain, and every generated secret, comes from
+# deploy/env-gen.sh (one catalogue of keys for the domain and the local install, S4 finding 3).
 render_env() {
-  local d="$1" kvm="$2" tag="${3:-}" tmp
-  local auth="https://auth.$d"
-  tmp="$(mktemp "$ROOT/.env.XXXXXX")"
-  {
-    echo "# Written by deploy/install.sh for $d. Mode 600: it holds every secret of this install,"
-    echo "# and the only copy of TEMPORAL_PAYLOAD_KEY. Back it up with deploy/backup/backup.sh."
-    echo "MAGNET_DOMAIN=$d"
-    echo "MAGNET_RESTART_POLICY=unless-stopped"
-    echo "MAGNET_REALM_DIR=./deploy/rendered/realm"
-    if [ -n "$tag" ]; then
-      echo "# --pull: the prebuilt Magnet images of this tag (web-app is still built here, the domain is baked in)."
-      echo "MAGNET_IMAGE_TAG=$tag"
-    fi
-    echo
-    echo "# Public URLs, all derived from MAGNET_DOMAIN. The VITE_* values are web-app build arguments."
-    echo "KC_HOSTNAME=$auth"
-    echo "KC_HOSTNAME_ADMIN=http://localhost:8080"
-    echo "OIDC_ISSUER=$auth/realms/magnet"
-    echo "OIDC_AUDIENCE=magnet-api"
-    echo "# Production refuses http:// OIDC URLs (#905). The backends reach the issuer through the proxy"
-    echo "# container (network alias auth.$d in deploy/compose/proxy.yml), so no plaintext opt-in."
-    echo "OIDC_DISCOVERY_URL=$auth/realms/magnet"
-    echo "OIDC_JWKS_URL=$auth/realms/magnet/protocol/openid-connect/certs"
-    echo "OIDC_ALLOW_INSECURE_HTTP="
-    echo "WEB_ORIGIN=https://$d"
-    echo "OAUTH_REDIRECT_URI=https://$d/oauth/callback"
-    echo "VITE_OIDC_ISSUER=$auth/realms/magnet"
-    echo "VITE_OIDC_CLIENT_ID=magnet-web"
-    echo "VITE_PLATFORM_API_URL=https://api.$d"
-    echo "VITE_PLATFORM_WS_URL=wss://api.$d"
-    echo "VITE_EVENT_INGESTION_URL=https://events.$d"
-    echo
-    echo "# Generated secrets."
-    echo "POSTGRES_USER=postgres"
-    echo "POSTGRES_PASSWORD=$(rand_hex 24)"
-    local v
-    for v in TEMPORAL KEYCLOAK MAGNET EVENT_INGESTION PLATFORM_API RUNTIME AGENT_WORKER MEMORY_ENGINE \
-      AGENT_REGISTRY TASK_SCHEDULER COMPUTER_RUNTIME TOOL_REGISTRY POLICY_GUARD; do
-      echo "${v}_DB_PASSWORD=$(rand_hex 24)"
-    done
-    echo "KEYCLOAK_ADMIN_USER=magnet-admin"
-    echo "KEYCLOAK_ADMIN_PASSWORD=$(rand_hex 24)"
-    for v in VAULT_DEV_ROOT_TOKEN VAULT_MODEL_GATEWAY_TOKEN VAULT_OAUTH_BROKER_TOKEN VAULT_EGRESS_PROXY_TOKEN; do
-      echo "$v=$(rand_hex 24)"
-    done
-    echo "VAULT_REVOKE_SHARED_TOKEN=1"
-    echo "MINIO_ROOT_USER=magnetminio"
-    echo "MINIO_ROOT_PASSWORD=$(rand_hex 24)"
-    for v in PLATFORM_API AGENT_WORKER COMPUTER_RUNTIME MEMORY_ENGINE; do
-      echo "MINIO_${v}_PASSWORD=$(rand_hex 24)"
-    done
-    echo "COMPUTER_TICKET_SECRET=$(rand_hex 32)"
-    echo "TEMPORAL_PAYLOAD_KEY=k1:$(rand_b64 32)"
-    if [ "$kvm" = no ]; then
-      echo
-      echo "# No KVM (--no-kvm): computer-runtime starts no real VMs and agents get no computer tools."
-      echo "VM_DRIVER=fake"
-      echo "COMPUTER_VMS_AVAILABLE=false"
-    fi
-  } >"$tmp"
-  chmod 600 "$tmp"
-  mv "$tmp" "$ENV_FILE"
+  local d="$1" kvm="$2" tag="${3:-}"
+  local -a args=(--file "$ENV_FILE" --mode domain --domain "$d")
+  [ "$kvm" != no ] || args+=(--no-kvm)
+  [ -z "$tag" ] || args+=(--image-tag "$tag")
+  [ -f "$ROOT/deploy/env-gen.sh" ] || die "missing $ROOT/deploy/env-gen.sh"
+  bash "$ROOT/deploy/env-gen.sh" "${args[@]}" >/dev/null || die "deploy/env-gen.sh failed (message above); no .env was written"
 }
 
 # Replace exactly one occurrence of a line of the realm template, or fail: a template that changed shape
@@ -293,7 +243,12 @@ check_prereqs() {
   mem_mib="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
   [ "$mem_mib" -ge "$MIN_MEM_MIB" ] || die "only ${mem_mib} MiB of memory, need $MIN_MEM_MIB (an estimate, not measured yet)"
   check_ports
-  # Earlier Magnet state: the realm is imported only once and an old volume would keep sign-up open.
+  check_no_old_volumes
+}
+
+# Earlier Magnet state in Docker volumes stops both the domain install and the local one.
+check_no_old_volumes() {
+  # The realm is imported only once and an old volume would keep sign-up open.
   # main() stops on an existing .env before this, so here there is no .env: uninstall.sh and backup.sh both need
   # one and cannot help. The message names the exact volumes instead, only those of the project that was found.
   local all vols="" p v
@@ -459,7 +414,212 @@ EOF
   fi
 }
 
+# ---- local mode -------------------------------------------------------------------------------------------------
+# `deploy/install.sh local`: one machine, one user, the browser on the same machine. In this order:
+#   1. Preflight (every problem is listed at once; nothing is written or started if there is one): Linux, x86-64 or
+#      ARM, Docker with a reachable daemon, Compose v2.20+, /dev/kvm (unless --no-kvm), the VM image for the agent
+#      computers, disk, memory, and every host port the stack publishes free.
+#   2. deploy/env-gen.sh --mode local: writes .env with every secret on the first run; on a later run it adds only the
+#      keys that are missing and never changes a value.
+#   3. docker compose up -d (production overlay, no proxy overlay), then deploy/status.sh --local --wait.
+# The stack is Compose production mode on loopback (docs/self-hosting.md, "Compose production mode"): single user,
+# plain HTTP on localhost, OIDC_ALLOW_INSECURE_HTTP=1 for that reason. Not for a server other people reach.
+LOCAL_COMPOSE_FLAGS=(--env-file .env --env-file deploy/compose/production.env -f docker-compose.yml)
+# Every host port docker-compose.yml and deploy/compose/services.generated.yml publish (on 127.0.0.1).
+# scripts/install-local.test.mjs compares this list with the Compose files, so a new published port that is not
+# listed here fails the test.
+LOCAL_PORTS="4000 4010 4030 4040 4050 4060 4070 4080 4090 4100 4101 4102 4103 4200 4210 4220 4240 5173 5432 7233 8080 8210 9000 9001"
+LOCAL_KVM_DEVICE="${MAGNET_KVM_DEVICE:-/dev/kvm}" # a test hook; leave it unset on a real host
+LOCAL_MIN_COMPOSE="2.20" # docker-compose.yml uses `include:`
+
+local_compose() { (cd "$ROOT" && docker compose "${LOCAL_COMPOSE_FLAGS[@]}" "$@"); }
+
+# Host ports that something listens on, one per line, from ss. Empty when none.
+listening_ports() { ss -ltn 2>/dev/null | awk 'NR > 1 {print $4}' | sed -E 's/.*[:.]([0-9]+)$/\1/' | sort -un; }
+
+# Appends one problem line to PROBLEMS (a global of local_preflight).
+problem() { PROBLEMS+=("$*"); }
+
+# Does version $1 (like 2.29.1 or v2.29.1-desktop.1) satisfy the minimum $2 (major.minor)? An unparsable version counts
+# as yes: an unknown version must not block an install that would work.
+version_at_least() {
+  local v="${1#v}" min="$2" vmaj vmin
+  [[ "$v" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
+  vmaj="${BASH_REMATCH[1]}" vmin="${BASH_REMATCH[2]}"
+  [ "$vmaj" -gt "${min%%.*}" ] || { [ "$vmaj" -eq "${min%%.*}" ] && [ "$vmin" -ge "${min#*.}" ]; }
+}
+
+# The VM image the computer-runtime container mounts: <dir>/<version>/{rootfs.ext4,vmlinux}. The dir is
+# AGENT_VM_IMAGE_DIR (relative to deploy/compose/), else ./.agent-vm-image; the version is VM_IMAGE_VERSION, else dev.
+# Both come from the environment or an existing .env.
+local_vm_image_dir() {
+  local dir="${AGENT_VM_IMAGE_DIR:-}" ver="${VM_IMAGE_VERSION:-}"
+  [ -n "$dir" ] || { [ ! -f "$ENV_FILE" ] || dir="$(env_value AGENT_VM_IMAGE_DIR)"; }
+  [ -n "$ver" ] || { [ ! -f "$ENV_FILE" ] || ver="$(env_value VM_IMAGE_VERSION)"; }
+  [ -n "$dir" ] || dir="$ROOT/.agent-vm-image"
+  case "$dir" in /*) ;; *) dir="$ROOT/deploy/compose/$dir" ;; esac
+  printf '%s/%s' "$dir" "${ver:-dev}"
+}
+
+# Runs every check and records every problem in PROBLEMS, so one run tells the whole story. $1 kvm (yes|no).
+# Returns 1 when there is a problem.
+local_preflight() {
+  local kvm="$1" arch kernel docker_ok=0 ver img
+  PROBLEMS=()
+  kernel="$(uname -s 2>/dev/null || true)"
+  if [ "$kernel" != Linux ]; then
+    problem "this machine runs '${kernel:-an unknown system}'. The local install is for Linux for now (Mac and Windows are not supported yet)."
+  fi
+  arch="$(uname -m 2>/dev/null || true)"
+  case "$arch" in
+    x86_64 | amd64) ;;
+    aarch64 | arm64)
+      if [ "$kvm" = yes ]; then
+        problem "this is an ARM machine ('$arch'). The stack runs, but the agent computer image is x86-64 only today, so agent computers cannot start here. Run again with --no-kvm to install without agent computers."
+      fi ;;
+    *) problem "this machine is '${arch:-unknown}'; only x86-64 and ARM 64-bit (aarch64) are supported." ;;
+  esac
+
+  if ! command -v docker >/dev/null 2>&1; then
+    problem "docker is not installed. Install Docker Engine (https://docs.docker.com/engine/install/) and run this again."
+  elif ! docker info >/dev/null 2>&1; then
+    problem "docker is installed but this user cannot use it. Start the daemon (systemctl start docker) and add yourself to the docker group (sudo usermod -aG docker \$USER, then log in again)."
+  else
+    docker_ok=1
+  fi
+  if [ "$docker_ok" = 1 ]; then
+    if ! docker compose version >/dev/null 2>&1; then
+      problem "the Docker Compose v2 plugin is missing ('docker compose version' fails). Install docker-compose-plugin."
+    else
+      ver="$(docker compose version --short 2>/dev/null || true)"
+      version_at_least "$ver" "$LOCAL_MIN_COMPOSE" \
+        || problem "Docker Compose $ver is too old: docker-compose.yml needs $LOCAL_MIN_COMPOSE or newer. Update the Compose plugin."
+    fi
+  fi
+
+  if [ "$kvm" = yes ]; then
+    if [ ! -e "$LOCAL_KVM_DEVICE" ]; then
+      problem "$LOCAL_KVM_DEVICE is missing: agent computers are real VMs and need KVM. Enable virtualisation in the BIOS or the VM settings (nested virtualisation on a cloud server), or run again with --no-kvm to install without agent computers."
+    elif [ ! -r "$LOCAL_KVM_DEVICE" ] || [ ! -w "$LOCAL_KVM_DEVICE" ]; then
+      problem "this user cannot read and write $LOCAL_KVM_DEVICE. Add yourself to the kvm group (sudo usermod -aG kvm \$USER, then log in again), or run again with --no-kvm."
+    fi
+    img="$(local_vm_image_dir)"
+    if [ ! -f "$img/rootfs.ext4" ] || [ ! -f "$img/vmlinux" ]; then
+      problem "no agent VM image at $img (rootfs.ext4 and vmlinux). There is no downloadable image yet: build one (pnpm vm:image:dev, see deploy/agent-vm/firecracker/README.md) or run again with --no-kvm to install without agent computers."
+    fi
+  fi
+
+  local free_gib mem_mib
+  free_gib="$(df -Pk "$ROOT" 2>/dev/null | awk 'NR==2 {print int($4/1048576)}')"
+  if [[ "$free_gib" =~ ^[0-9]+$ ]] && [ "$free_gib" -lt "$MIN_DISK_GIB" ]; then
+    problem "only ${free_gib} GiB free in $ROOT, need $MIN_DISK_GIB (an estimate, not measured yet)."
+  fi
+  mem_mib="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || true)"
+  if [[ "$mem_mib" =~ ^[0-9]+$ ]] && [ "$mem_mib" -lt "$MIN_MEM_MIB" ]; then
+    problem "only ${mem_mib} MiB of memory, need $MIN_MEM_MIB (an estimate, not measured yet)."
+  fi
+
+  # A stack of this checkout that is already up holds its own ports: that is an upgrade, not a clash. Old volumes
+  # count only without an .env: with one they belong to this install; without one an old realm would keep its sign-up.
+  if [ "$docker_ok" = 1 ] && [ -f "$ENV_FILE" ] && [ -n "$(local_compose ps -q 2>/dev/null || true)" ]; then
+    say "the stack of this checkout is already running: skipping the port check (this is an upgrade)"
+  else
+    if ! command -v ss >/dev/null 2>&1; then
+      problem "ss (the iproute2 package) is not installed, so the ports cannot be checked."
+    else
+      local busy="" p listening
+      listening="$(listening_ports)"
+      for p in $LOCAL_PORTS; do
+        if grep -qx "$p" <<<"$listening"; then busy="$busy $p"; fi
+      done
+      if [ -n "$busy" ]; then
+        problem "these ports are already in use on this machine:$busy. The stack publishes them on 127.0.0.1: stop what uses them (ss -ltnp shows the program), then run this again."
+      fi
+    fi
+    if [ "$docker_ok" = 1 ] && [ ! -f "$ENV_FILE" ]; then
+      local vol_msg
+      vol_msg="$( (check_no_old_volumes) 2>&1 || true)"
+      [ -z "$vol_msg" ] || problem "${vol_msg#install: }"
+    fi
+  fi
+
+  [ "${#PROBLEMS[@]}" -eq 0 ]
+}
+
+local_main() {
+  local kvm=yes pull=0 image_tag="" preflight_only=0 no_start=0 wait_s="${MAGNET_LOCAL_WAIT_S:-900}"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --no-kvm) kvm=no; shift ;;
+      --pull) pull=1; shift ;;
+      --image-tag) [ "$#" -ge 2 ] || die "--image-tag needs a value"; image_tag="$2"; shift 2 ;;
+      --image-tag=*) image_tag="${1#--image-tag=}"; shift ;;
+      --preflight-only) preflight_only=1; shift ;;
+      --no-start) no_start=1; shift ;;
+      --no-wait) wait_s=0; shift ;;
+      -h | --help) sed -n '2,/^# What it does/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
+      *) die "unknown option '$1' for local (see --help)" ;;
+    esac
+  done
+  [[ "$wait_s" =~ ^[0-9]{1,4}$ ]] || die "MAGNET_LOCAL_WAIT_S must be a number of seconds"
+  [ "$preflight_only" = 0 ] || [ "$no_start" = 0 ] || die "--preflight-only and --no-start cannot be combined"
+  if [ "$pull" = 1 ]; then
+    [ -n "$image_tag" ] || image_tag="${MAGNET_IMAGE_TAG:-}"
+    validate_image_tag "$image_tag"
+  else
+    [ -z "$image_tag" ] || die "--image-tag only goes with --pull"
+  fi
+  if [ -f "$ENV_FILE" ] && [ -n "$(env_value MAGNET_DOMAIN)" ]; then
+    die "$ENV_FILE is a domain install (MAGNET_DOMAIN is set). 'local' is a different install: use another checkout for it. Nothing was changed."
+  fi
+
+  if ! local_preflight "$kvm"; then
+    local pr
+    echo "install: the preflight found ${#PROBLEMS[@]} problem(s); nothing was written and nothing was started:" >&2
+    for pr in "${PROBLEMS[@]}"; do echo "  - $pr" >&2; done
+    exit 1
+  fi
+  say "preflight: ok"
+  [ "$preflight_only" = 0 ] || exit 0
+
+  if [ "$pull" = 1 ]; then
+    check_tag_matches_checkout "$image_tag"
+    pull_images "$image_tag"
+  fi
+  local -a gen=(--file "$ENV_FILE" --mode local)
+  [ "$kvm" != no ] || gen+=(--no-kvm)
+  [ "$pull" = 0 ] || gen+=(--image-tag "$image_tag")
+  [ -f "$ROOT/deploy/env-gen.sh" ] || die "missing $ROOT/deploy/env-gen.sh"
+  bash "$ROOT/deploy/env-gen.sh" "${gen[@]}" || die "deploy/env-gen.sh failed (message above)"
+  [ "$no_start" = 0 ] || { say "--no-start: nothing started"; exit 0; }
+
+  if [ "$pull" = 1 ]; then
+    say "building the web-app image (the other images were pulled)"
+    local_compose build web-app
+    say "starting the stack"
+    local_compose up -d
+  else
+    say "starting the stack (the first build takes a while)"
+    local_compose up -d --build
+  fi
+  if [ "$wait_s" -gt 0 ]; then
+    say "waiting up to ${wait_s}s for every service to be healthy"
+    bash "$ROOT/deploy/status.sh" --local --wait "$wait_s" \
+      || die "the stack started but is not healthy yet. Read the lines above, check again with: deploy/status.sh --local --wait 300"
+  fi
+  cat <<EOF
+
+install: local install done. Open http://localhost:5173/ in a browser on this machine.
+  - Create your account on the sign-in page (Register). A new account waits for approval by an admin: until the
+    first-admin step is automated, follow docs/development.md, "Sign-in and approval".
+  - Check the stack at any time:  deploy/status.sh --local
+  - Upgrade: update the checkout, then run  deploy/install.sh local  again; it adds only the .env keys that are new.
+  - $ENV_FILE holds every secret of this install and the only copy of TEMPORAL_PAYLOAD_KEY: back it up.
+EOF
+}
+
 main() {
+  if [ "${1:-}" = local ]; then shift; local_main "$@"; return; fi
   local domain="" kvm=yes render_only=0 verify_only=0 render_realm_only=0 skip_dns=0 public_ip="" pull=0 image_tag=""
   local create_user=0 create_user_name_set=0 create_user_email="" create_user_name=""
   while [ "$#" -gt 0 ]; do
