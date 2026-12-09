@@ -20,13 +20,6 @@ pub const MAX_PENDING_WAKES_PER_AGENT: i64 = 5;
 /// Most pending wakes one user may have across all their agents when `WAKE_MAX_PENDING_PER_USER`
 /// is unset.
 pub const MAX_PENDING_WAKES_PER_USER: i64 = 30;
-/// Most wakes one agent may register in [`WAKE_DAILY_WINDOW_SECS`] when
-/// `WAKE_MAX_PER_AGENT_PER_DAY` is unset. It counts registrations (rows
-/// whose `created_at` lies in the window), whether or not they fired: that bounds how many woken
-/// tasks an agent can cause and can be checked when the next one is registered.
-pub const MAX_WAKES_PER_AGENT_PER_DAY: i64 = 48;
-/// The rolling window of [`MAX_WAKES_PER_AGENT_PER_DAY`]: 24 hours.
-pub const WAKE_DAILY_WINDOW_SECS: i64 = 86_400;
 
 /// Seconds a due wake may be held by a task of its agent before the listing flags it stale and the
 /// sweep logs it at warn (six hours). Only a flag: a held wake is never fired, dropped or cancelled
@@ -36,7 +29,6 @@ pub const MAX_WAKE_HOLD_SECS: i64 = 21_600;
 
 const AGENT_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_AGENT";
 const USER_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_USER";
-const AGENT_DAILY_KEY: &str = "WAKE_MAX_PER_AGENT_PER_DAY";
 
 /// The deployment's `wake_when` bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,10 +41,6 @@ pub struct WakeLimits {
     pub agent_pending: i64,
     /// Most pending wakes per user.
     pub user_pending: i64,
-    /// Most registrations per agent per [`Self::window_secs`].
-    pub agent_daily: i64,
-    /// The rolling window of `agent_daily`, in seconds.
-    pub window_secs: i64,
     /// Seconds a due wake may be held before it is flagged stale ([`MAX_WAKE_HOLD_SECS`]).
     pub max_hold_secs: i64,
 }
@@ -64,8 +52,6 @@ impl Default for WakeLimits {
             max_timeout_minutes: MAX_WAKE_TIMEOUT_MINUTES,
             agent_pending: MAX_PENDING_WAKES_PER_AGENT,
             user_pending: MAX_PENDING_WAKES_PER_USER,
-            agent_daily: MAX_WAKES_PER_AGENT_PER_DAY,
-            window_secs: WAKE_DAILY_WINDOW_SECS,
             max_hold_secs: MAX_WAKE_HOLD_SECS,
         }
     }
@@ -91,7 +77,7 @@ impl WakeLimits {
     /// Most pending wakes one agent may hold, those of exited programs included: a registration
     /// the agent cap refuses leaves such wakes out of the count (they wait for the sweep, which
     /// defers while the agent has a queued or running task), and without this bound one task could
-    /// start and exit program after program and pile up wakes without limit (up to the daily cap).
+    /// start and exit program after program and pile up wakes without limit.
     #[must_use]
     pub const fn agent_pending_ceiling(&self) -> i64 {
         self.agent_pending
@@ -104,16 +90,15 @@ impl WakeLimits {
         self.user_pending.saturating_mul(RAW_PENDING_CEILING_FACTOR)
     }
 
-    /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER`, `WAKE_MAX_PENDING_PER_AGENT` and
-    /// `WAKE_MAX_PER_AGENT_PER_DAY` read through `get` (an environment lookup). A value that is
+    /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER` and `WAKE_MAX_PENDING_PER_AGENT`
+    /// read through `get` (an environment lookup). A value that is
     /// unset keeps its default; one that is empty, zero, negative or not a whole number does too,
-    /// and logs a warning. The timeouts, the window and the hold ages are not configurable.
+    /// and logs a warning. The timeouts and the hold ages are not configurable.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
         let defaults = Self::default();
         Self {
             agent_pending: positive_or(get, AGENT_PENDING_KEY, defaults.agent_pending),
             user_pending: positive_or(get, USER_PENDING_KEY, defaults.user_pending),
-            agent_daily: positive_or(get, AGENT_DAILY_KEY, defaults.agent_daily),
             ..defaults
         }
     }

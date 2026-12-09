@@ -96,10 +96,7 @@ fn refusal(verdict: Registered, limits: &WakeLimits) -> Status {
              and the user cancels the rest",
             limits.user_pending
         ),
-        Registered::AgentDailyFull | Registered::Stored => format!(
-            "wake_limit_reached: per-agent daily cap: you registered {} wakes in the last 24 hours",
-            limits.agent_daily
-        ),
+        Registered::Stored => return Status::internal("a stored wake is not a refusal"),
     };
     Status::resource_exhausted(message)
 }
