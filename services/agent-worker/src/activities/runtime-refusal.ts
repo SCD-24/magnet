@@ -37,15 +37,6 @@ export const WAKE_LIMIT_REASON = 'wake_limit_reached';
 export const WAKE_LIMIT_PENDING_HINT =
   "list_wakes / cancel_wake your own wakes (or, with agent_id, those of an agent you may delegate tasks to), or ask the user to cancel other agents' wakes in the Pending wakes panel";
 
-/** What the model is told when the daily registration cap refused a `wake_when`. */
-export const WAKE_LIMIT_DAILY_HINT =
-  'cancelling does not help; do not register more wakes now, and tell the user what you are waiting for';
-
-/** The hint for a wake-limit refusal: the daily cap is the one whose message names no pending wakes. */
-function wakeLimitHint(message: string): string {
-  return message.includes('pending wakes') ? WAKE_LIMIT_PENDING_HINT : WAKE_LIMIT_DAILY_HINT;
-}
-
 /**
  * The tool error the model sees for a runtime refusal.
  * @param err - the refusal.
@@ -54,7 +45,7 @@ function wakeLimitHint(message: string): string {
  */
 export function refusalText(err: ConnectError, files: boolean): string {
   const reason = err.rawMessage;
-  const hint = isWakeLimit(err) ? wakeLimitHint(reason) : REFUSAL_HINTS[reason];
+  const hint = isWakeLimit(err) ? WAKE_LIMIT_PENDING_HINT : REFUSAL_HINTS[reason];
   const subject = files ? 'files' : 'computer';
   return `${subject} action refused: ${err.rawMessage}${hint === undefined ? '' : ` (${hint})`}`;
 }

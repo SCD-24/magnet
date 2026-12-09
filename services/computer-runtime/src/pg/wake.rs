@@ -20,13 +20,12 @@ const ROW_COLUMNS: &str = "id::text AS id, vm_id::text AS vm_id, agent_id::text 
 /// Serializes registrations of one user, so the cap counts and the insert are one decision.
 const REGISTER_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('computer.agent_wake:' || $1, 0))";
-/// `(pending of the agent, pending of the user, registered by the agent since $3, raw pending of
-/// the agent, raw pending of the user)`; the wakes whose ids are in `$4` (a program that exited)
+/// `(pending of the agent, pending of the user, raw pending of the agent, raw pending of the
+/// user)`; the wakes whose ids are in `$3` (a program that exited)
 /// are not pending for the first two, but the raw counts hold every pending wake.
 const COUNTS: &str = "SELECT \
-     count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0 AND id::text <> ALL($4::text[])), \
-     count(*) FILTER (WHERE fired_at = 0 AND id::text <> ALL($4::text[])), \
-     count(*) FILTER (WHERE agent_id = $2::text AND created_at > $3::text::bigint), \
+     count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0 AND id::text <> ALL($3::text[])), \
+     count(*) FILTER (WHERE fired_at = 0 AND id::text <> ALL($3::text[])), \
      count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0), \
      count(*) FILTER (WHERE fired_at = 0) \
      FROM computer.agent_wake WHERE user_id = $1::text";
@@ -81,16 +80,14 @@ fn rows_of(rows: &[sqlx::postgres::PgRow]) -> Result<Vec<WakeRow>, StoreError> {
 }
 
 /// The counts of [`COUNTS`].
-type Counts = (i64, i64, i64, i64, i64);
+type Counts = (i64, i64, i64, i64);
 
 /// Which cap of `limits`, if any, the counts hit.
-fn verdict((agent, user, recent, raw_agent, raw_user): Counts, limits: &WakeLimits) -> Registered {
+fn verdict((agent, user, raw_agent, raw_user): Counts, limits: &WakeLimits) -> Registered {
     if agent >= limits.agent_pending || raw_agent >= limits.agent_pending_ceiling() {
         Registered::AgentPendingFull
     } else if user >= limits.user_pending || raw_user >= limits.user_pending_ceiling() {
         Registered::UserPendingFull
-    } else if recent >= limits.agent_daily {
-        Registered::AgentDailyFull
     } else {
         Registered::Stored
     }
@@ -140,7 +137,6 @@ impl PgStore {
     async fn wake_counts(
         tx: &mut Tx,
         row: &WakeRow,
-        since: i64,
         released: &[String],
     ) -> Result<Counts, sqlx::Error> {
         sqlx::query(REGISTER_LOCK)
@@ -150,7 +146,6 @@ impl PgStore {
         sqlx::query_as(COUNTS)
             .bind(&row.user_id)
             .bind(&row.agent_id)
-            .bind(since.to_string())
             .bind(released)
             .fetch_one(&mut **tx)
             .await
@@ -248,8 +243,7 @@ impl WakeStore for PgStore {
         released: &[String],
     ) -> Result<Registered, StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
-        let since = row.created_at - limits.window_secs;
-        let counts = Self::wake_counts(&mut tx, row, since, released).await;
+        let counts = Self::wake_counts(&mut tx, row, released).await;
         let found = verdict(counts.map_err(|e| backend(&e))?, limits);
         if found != Registered::Stored {
             return Ok(found);

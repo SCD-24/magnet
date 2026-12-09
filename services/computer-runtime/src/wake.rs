@@ -233,15 +233,13 @@ pub enum Registered {
     AgentPendingFull,
     /// Refused: the user has [`WakeLimits::user_pending`] pending wakes.
     UserPendingFull,
-    /// Refused: the agent registered [`WakeLimits::agent_daily`] wakes in the window.
-    AgentDailyFull,
 }
 
 /// Persistence of [`WakeRow`]s. Every call but [`WakeStore::list_pending`] is scoped to one user.
 #[async_trait]
 pub trait WakeStore: Send + Sync {
     /// Stores `row` as pending unless a cap of `limits` refuses it: pending wakes of its agent and
-    /// of its user, and its agent's registrations since `row.created_at - limits.window_secs`.
+    /// of its user.
     /// The counts and the insert are atomic per user.
     async fn register_wake(
         &self,
@@ -252,7 +250,7 @@ pub trait WakeStore: Send + Sync {
     }
     /// [`Self::register_wake`], where the pending wakes `released` names (by id) do not count
     /// toward the two pending caps: their program has exited, so they only wait for the sweep to
-    /// fire them. They stay pending and still count in the agent's registrations of the window.
+    /// fire them.
     /// An id that names no pending wake of the user changes nothing.
     async fn register_wake_releasing(
         &self,

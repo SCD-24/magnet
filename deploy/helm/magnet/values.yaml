@@ -776,7 +776,6 @@ services:
       SHARED_SYNC_WRITE_SCOPE: 'enforce'
       WAKE_MAX_PENDING_PER_AGENT: '5'
       WAKE_MAX_PENDING_PER_USER: '30'
-      WAKE_MAX_PER_AGENT_PER_DAY: '48'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/computer-runtime/db'

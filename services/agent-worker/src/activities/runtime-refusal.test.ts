@@ -4,7 +4,6 @@ import {
   isResultTooLarge,
   isWakeLimit,
   refusalText,
-  WAKE_LIMIT_DAILY_HINT,
   WAKE_LIMIT_PENDING_HINT,
 } from './runtime-refusal.js';
 
@@ -22,11 +21,9 @@ describe('refusalText hints', () => {
 const USER_CAP =
   "wake_limit_reached: per-user cap: this user's agents already have 10 pending wakes";
 const AGENT_CAP = 'wake_limit_reached: per-agent cap: you already have 3 pending wakes';
-const DAILY_CAP =
-  'wake_limit_reached: per-agent daily cap: you registered 48 wakes in the last 24 hours';
 
 describe('isWakeLimit', () => {
-  it.each([USER_CAP, AGENT_CAP, DAILY_CAP])('is true for %s', (message) => {
+  it.each([USER_CAP, AGENT_CAP])('is true for %s', (message) => {
     const err = new ConnectError(message, Code.ResourceExhausted);
     expect(isWakeLimit(err)).toBe(true);
     expect(isResultTooLarge(err)).toBe(false);
@@ -51,12 +48,5 @@ describe('refusalText of a wake limit', () => {
     }
     expect(WAKE_LIMIT_PENDING_HINT).toContain('list_wakes / cancel_wake your own wakes');
     expect(WAKE_LIMIT_PENDING_HINT).toContain('Pending wakes panel');
-  });
-
-  it('does not suggest cancelling when the daily cap fired', () => {
-    const err = new ConnectError(DAILY_CAP, Code.ResourceExhausted);
-    expect(refusalText(err, false)).toBe(
-      'computer action refused: ' + DAILY_CAP + ' (' + WAKE_LIMIT_DAILY_HINT + ')',
-    );
   });
 });

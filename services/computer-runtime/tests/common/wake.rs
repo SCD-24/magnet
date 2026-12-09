@@ -8,14 +8,12 @@ use computer_runtime::wake::{FiredReason, Registered, WakeKind, WakeRow, WakeSto
 pub const CREATED: i64 = 5_000;
 /// When it ends rows.
 pub const NOW: i64 = 5_010;
-/// Caps small enough to reach: 2 pending per agent, 3 per user, 3 a window of 100 s.
+/// Caps small enough to reach: 2 pending per agent, 3 per user.
 pub const LIMITS: WakeLimits = WakeLimits {
     default_timeout_minutes: 60,
     max_timeout_minutes: 240,
     agent_pending: 2,
     user_pending: 3,
-    agent_daily: 3,
-    window_secs: 100,
     max_hold_secs: 1_000,
 };
 
@@ -79,7 +77,7 @@ pub async fn behaves_as_a_wake_store(
     assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), all);
 
     cancels_only_its_own(store, vm, (a, b), &a_timer).await;
-    caps_a_day_of_registrations(store, vm, a, task).await;
+    registers_any_number_of_wakes_in_a_day(store, vm, a, task).await;
     fires_once(store, vm, &a_program, &a_timer).await;
     marks_program_wakes_on_a_restart(store, vm, (a, b), task).await;
     releases_wakes_of_exited_programs(store, vm, a, task).await;
@@ -113,33 +111,21 @@ async fn cancels_only_its_own(
     assert_eq!(mine.len(), 1);
 }
 
-/// `a` has 1 pending and 2 registered: a third registration passes and is cancelled, a fourth hits
-/// the daily cap, and one registered after the window passes again.
-async fn caps_a_day_of_registrations(store: &dyn WakeStore, vm: &VmRow, a: &str, task: &str) {
-    let third = wake(vm, a, task, false, CREATED + 400);
-    assert_eq!(
-        store.register_wake(&third, &LIMITS).await.unwrap(),
-        Registered::Stored
-    );
-    assert!(store
-        .cancel_wake(&vm.user_id, &third.id, None, NOW)
-        .await
-        .unwrap());
-    let fourth = wake(vm, a, task, false, CREATED + 400);
-    let refused = store.register_wake(&fourth, &LIMITS).await.unwrap();
-    assert_eq!(refused, Registered::AgentDailyFull);
-    let later = WakeRow {
-        created_at: CREATED + LIMITS.window_secs,
-        ..fourth
-    };
-    assert_eq!(
-        store.register_wake(&later, &LIMITS).await.unwrap(),
-        Registered::Stored
-    );
-    assert!(store
-        .cancel_wake(&vm.user_id, &later.id, None, NOW)
-        .await
-        .unwrap());
+/// `a` registers far more wakes than any daily count would allow inside one window, cancelling each
+/// (no event, so the callers' fired counts hold) so the pending caps are not hit: every one is stored.
+async fn registers_any_number_of_wakes_in_a_day(
+    store: &dyn WakeStore,
+    vm: &VmRow,
+    a: &str,
+    task: &str,
+) {
+    for n in 0..60 {
+        let row = wake(vm, a, task, false, CREATED + 400 + n);
+        let stored = store.register_wake(&row, &LIMITS).await.unwrap();
+        assert_eq!(stored, Registered::Stored, "wake {n}");
+        let cancelled = store.cancel_wake(&vm.user_id, &row.id, None, NOW);
+        assert!(cancelled.await.unwrap());
+    }
 }
 
 /// `a_program` fires once; the cancelled `a_timer` never fires.
@@ -168,10 +154,7 @@ async fn marks_program_wakes_on_a_restart(
     (a, b): (&str, &str),
     task: &str,
 ) {
-    let program = WakeRow {
-        created_at: CREATED + 2 * LIMITS.window_secs,
-        ..wake(vm, a, task, true, CREATED + 500)
-    };
+    let program = wake(vm, a, task, true, CREATED + 500);
     assert_eq!(
         store.register_wake(&program, &LIMITS).await.unwrap(),
         Registered::Stored
@@ -204,19 +187,15 @@ async fn marks_program_wakes_on_a_restart(
 
 /// `a` holds its whole pending cap (2) with program wakes. A registration naming one of them as
 /// released passes, an id that is no pending wake releases nothing, and a released wake stays
-/// pending and still counts toward the daily cap (3 a window). Ends by dropping `a`'s wakes.
+/// pending. Ends by dropping `a`'s wakes.
 async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a: &str, task: &str) {
-    let at = |n: i64| CREATED + n * LIMITS.window_secs;
-    let at_row = |program: bool, n: i64| WakeRow {
-        created_at: at(n),
-        ..wake(vm, a, task, program, CREATED + 900)
-    };
-    let (p1, p2) = (at_row(true, 10), at_row(true, 10));
+    let at_row = |program: bool| wake(vm, a, task, program, CREATED + 900);
+    let (p1, p2) = (at_row(true), at_row(true));
     for row in [&p1, &p2] {
         let stored = store.register_wake(row, &LIMITS).await.unwrap();
         assert_eq!(stored, Registered::Stored);
     }
-    let timer = at_row(false, 10);
+    let timer = at_row(false);
     let full = store.register_wake(&timer, &LIMITS).await.unwrap();
     assert_eq!(full, Registered::AgentPendingFull);
     let unknown = ["no-such-wake".to_owned()];
@@ -229,14 +208,7 @@ async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a:
     assert_eq!(pending.len(), 3, "a released wake stays pending");
 
     let released = [p1.id.clone(), p2.id.clone()];
-    let next = at_row(false, 10);
-    let daily = store.register_wake_releasing(&next, &LIMITS, &released);
-    assert_eq!(
-        daily.await.unwrap(),
-        Registered::AgentDailyFull,
-        "released wakes still count toward the daily cap"
-    );
-    let later = at_row(false, 12);
+    let later = at_row(false);
     let stored = store.register_wake_releasing(&later, &LIMITS, &released);
     assert_eq!(stored.await.unwrap(), Registered::Stored);
     let dropped = store.cancel_agent_wakes(&vm.user_id, &vm.id, a, NOW);
@@ -254,21 +226,13 @@ async fn caps_the_raw_pending_count_of_released_wakes(
     (a, b): (&str, &str),
     task: &str,
 ) {
-    // The daily cap is lifted: the pending ceilings are under test.
-    let limits = WakeLimits {
-        agent_daily: 1_000,
-        ..LIMITS
-    };
+    let limits = LIMITS;
     let (agent_ceiling, user_ceiling) = (
         limits.agent_pending_ceiling(),
         limits.user_pending_ceiling(),
     );
     assert_eq!((agent_ceiling, user_ceiling), (4, 6));
-    let at = CREATED + 50 * LIMITS.window_secs;
-    let program = |agent: &str| WakeRow {
-        created_at: at,
-        ..wake(vm, agent, task, true, at + 900)
-    };
+    let program = |agent: &str| wake(vm, agent, task, true, CREATED + 900);
     let mut held: Vec<String> = Vec::new();
     for agent in [a, b] {
         let mut stored_here = 0;

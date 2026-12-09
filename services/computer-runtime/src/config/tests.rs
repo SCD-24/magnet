@@ -404,13 +404,11 @@ fn wake_limits_default_to_the_documented_caps() {
     assert_eq!(cfg.wake, WakeLimits::default());
     assert_eq!(cfg.wake.user_pending, 30);
     assert_eq!(cfg.wake.agent_pending, 5);
-    assert_eq!(cfg.wake.agent_daily, 48);
     assert_eq!(
         cfg.wake.default_timeout_minutes,
         DEFAULT_WAKE_TIMEOUT_MINUTES
     );
     assert_eq!(cfg.wake.max_timeout_minutes, MAX_WAKE_TIMEOUT_MINUTES);
-    assert_eq!(cfg.wake.window_secs, WAKE_DAILY_WINDOW_SECS);
 }
 
 #[test]
@@ -419,13 +417,11 @@ fn wake_limits_follow_the_environment() {
         ("DATABASE_URL", "postgres://x"),
         ("WAKE_MAX_PENDING_PER_USER", "100"),
         ("WAKE_MAX_PENDING_PER_AGENT", "8"),
-        ("WAKE_MAX_PER_AGENT_PER_DAY", "200"),
     ])
     .unwrap();
     let set = WakeLimits {
         user_pending: 100,
         agent_pending: 8,
-        agent_daily: 200,
         ..WakeLimits::default()
     };
     assert_eq!(cfg.wake, set);
@@ -444,11 +440,7 @@ fn wake_limits_follow_the_environment() {
 
 #[test]
 fn an_invalid_wake_limit_falls_back_to_its_default_without_failing_startup() {
-    let keys = [
-        "WAKE_MAX_PENDING_PER_USER",
-        "WAKE_MAX_PENDING_PER_AGENT",
-        "WAKE_MAX_PER_AGENT_PER_DAY",
-    ];
+    let keys = ["WAKE_MAX_PENDING_PER_USER", "WAKE_MAX_PENDING_PER_AGENT"];
     for bad in ["", " ", "0", "-3", "many", "1.5", "99999999999999999999"] {
         for key in keys {
             let cfg = parse(&[("DATABASE_URL", "postgres://x"), (key, bad)])
