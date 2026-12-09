@@ -8,9 +8,32 @@ internet-facing or multi-user use. See [Compose production mode](#compose-produc
 
 ## A. Docker Compose
 
+### One-command local install (Linux)
+
+On one Linux machine with Docker, from a checkout:
+
+```sh
+deploy/install.sh local
+```
+
+It runs a preflight first and lists every problem at once (nothing is written or started if there is one): Linux,
+x86-64 or ARM 64-bit, Docker with a reachable daemon, Compose 2.20 or newer, `/dev/kvm` and the agent VM image,
+disk, memory, and every host port the stack publishes. Then it writes `.env` with `deploy/env-gen.sh` and starts
+the stack on `http://localhost:5173/` (production mode, loopback only, plain HTTP; not for a server other people
+reach). Pass `--no-kvm` to install without agent computers (needed on ARM today). `--preflight-only` only checks;
+`--no-start` only writes `.env`; `--pull --image-tag TAG` uses prebuilt images.
+
+`deploy/env-gen.sh` is the `.env` generator. On the first run it creates every secret. On an upgrade, run
+`deploy/install.sh local` again (or `deploy/env-gen.sh`): it adds only the keys the file lacks and never changes a
+value that is there. `deploy/env-gen.sh --check` lists missing keys and writes nothing. Check the stack with
+`deploy/status.sh --local`.
+
+Not done yet: the first user is not made an admin automatically (see
+[development](development.md#sign-in-and-approval)), and there are no public prebuilt images or VM image to download.
+
 ### 1. Env file and published ports
 
-Run `cp .env.example .env` and fill in every value.
+Run `cp .env.example .env` and fill in every value, or generate it with `deploy/env-gen.sh`.
 
 - Published ports bind to `127.0.0.1` by default (`MAGNET_BIND_ADDR`, see `.env.example`).
 - Do not expose this stack directly to the internet (Docker bypasses ufw). Put a reverse proxy with TLS

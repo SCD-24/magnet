@@ -49,6 +49,7 @@ function harness() {
   mkdirSync(join(dir, 'bin'));
   for (const f of [
     'deploy/install.sh',
+    'deploy/env-gen.sh',
     'deploy/compose/services.generated.yml',
     'infra/keycloak/magnet-realm.json',
   ])

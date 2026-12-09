@@ -69,6 +69,7 @@ function makeOrigin(base) {
   git(src, 'init', '-q', '-b', 'main');
   for (const rel of [
     'deploy/install.sh',
+    'deploy/env-gen.sh',
     'deploy/update.sh',
     'deploy/backup',
     'infra/keycloak/magnet-realm.json',

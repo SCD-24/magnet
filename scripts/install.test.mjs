@@ -35,6 +35,7 @@ function makeRepo() {
   mkdirSync(join(dir, 'deploy'), { recursive: true });
   mkdirSync(join(dir, 'infra/keycloak'), { recursive: true });
   cpSync(join(root, 'deploy/install.sh'), join(dir, 'deploy/install.sh'));
+  cpSync(join(root, 'deploy/env-gen.sh'), join(dir, 'deploy/env-gen.sh'));
   cpSync(
     join(root, 'infra/keycloak/magnet-realm.json'),
     join(dir, 'infra/keycloak/magnet-realm.json'),
