@@ -62,8 +62,11 @@ validate_image_tag() {
 FILE=""
 FILE_EXISTS=0
 # Last value a line of the file gives to $1 (compose and dotenv take the last one); empty when there is none.
-file_value() { { grep -E "^$1=" "$FILE" || true; } | tail -n 1 | cut -d= -f2-; }
-file_has() { grep -qE "^$1=" "$FILE"; }
+# A line sets the key the way Compose's dotenv reads it: optional leading blanks, an optional `export `, blanks around `=`.
+# Keys are plain [A-Z0-9_] names, so they go into the pattern as they are.
+key_line_re() { printf '^[[:space:]]*(export[[:space:]]+)?%s[[:space:]]*=' "$1"; }
+file_value() { { grep -E "$(key_line_re "$1")" "$FILE" || true; } | tail -n 1 | sed -E "s/$(key_line_re "$1")[[:space:]]*//"; }
+file_has() { grep -qE "$(key_line_re "$1")" "$FILE"; }
 
 # What this run will do, filled by want_key: names only, in the order of the catalogue.
 ADD_KEYS=()
@@ -173,9 +176,10 @@ build_catalogue() {
 # so awk never reads it as an escape sequence.
 replace_last() {
   local f="$1" key="$2" value="$3" n
-  n="$({ grep -nE "^$key=" "$f" || true; } | tail -n 1 | cut -d: -f1)"
+  n="$({ grep -nE "$(key_line_re "$key")" "$f" || true; } | tail -n 1 | cut -d: -f1)"
   [ -n "$n" ] || die "internal error: no line for $key"
-  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { print ENVIRON["KEY"] "=" ENVIRON["VAL"]; next } { print }' "$f" >"$f.new"
+  # Keep what the line had before the value (an `export ` prefix, blanks, the `=`), so only the value changes.
+  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { match($0, "^[ \t]*(export[ \t]+)?" ENVIRON["KEY"] "[ \t]*="); print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new"
   mv "$f.new" "$f"
 }
 
@@ -240,7 +244,10 @@ main() {
   fi
 
   if [ "$FILE_EXISTS" = 1 ] && [ "$total" = 0 ]; then
-    say "$FILE already has every key; nothing was changed"
+    # The file holds every secret of the install: tighten a loose mode (a hand-copied .env.example is 644) even
+    # when no key is missing. The content is not touched.
+    chmod 600 "$FILE" || die "cannot set mode 600 on $FILE"
+    say "$FILE already has every key; nothing was changed (mode 600)"
     exit 0
   fi
 

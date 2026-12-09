@@ -353,6 +353,71 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
     assert.equal(mode(s.file), '600');
   });
 
+  test('a complete file with a loose mode is tightened to 600 and its content is not touched', () => {
+    const s = fresh();
+    const before = s.text();
+    s.write(before, 0o644);
+    const r = s.run('--file', s.file);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(mode(s.file), '600');
+    assert.equal(s.text(), before);
+    assert.match(r.stdout, /nothing was changed/);
+  });
+
+  test('--check stays read-only: it does not change the mode of a complete file', () => {
+    const s = fresh();
+    s.write(s.text(), 0o644);
+    assert.equal(s.run('--file', s.file, '--check').status, 0);
+    assert.equal(mode(s.file), '644');
+  });
+
+  test('an export-prefixed or spaced line counts as set: nothing is appended, the value stays', () => {
+    const s = fresh();
+    const lines = s.text().split('\n');
+    const i = lines.findIndex((l) => l.startsWith('POSTGRES_PASSWORD='));
+    const j = lines.findIndex((l) => l.startsWith('MINIO_ROOT_PASSWORD='));
+    const k = lines.findIndex((l) => l.startsWith('WEB_ORIGIN='));
+    lines[i] = `export POSTGRES_PASSWORD=${lines[i].slice('POSTGRES_PASSWORD='.length)}`;
+    lines[j] = `MINIO_ROOT_PASSWORD = ${lines[j].slice('MINIO_ROOT_PASSWORD='.length)}`;
+    lines[k] = `  export   WEB_ORIGIN=${lines[k].slice('WEB_ORIGIN='.length)}`;
+    const text = lines.join('\n');
+    s.write(text);
+    const r = s.run('--file', s.file);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(s.text(), text, 'no line was appended or changed');
+    assert.equal(s.run('--file', s.file, '--check').status, 0);
+  });
+
+  test('"export KEY=" with an empty value is filled in place, keeping the prefix, and never appended again', () => {
+    const s = fresh();
+    const lines = s.text().split('\n');
+    const i = lines.findIndex((l) => l.startsWith('POSTGRES_PASSWORD='));
+    const j = lines.findIndex((l) => l.startsWith('KEYCLOAK_ADMIN_PASSWORD='));
+    lines[i] = 'export POSTGRES_PASSWORD=';
+    lines[j] = 'KEYCLOAK_ADMIN_PASSWORD = ';
+    s.write(lines.join('\n'));
+    const r = s.run('--file', s.file);
+    assert.equal(r.status, 0, r.stderr);
+    const out = s.text().split('\n');
+    assert.equal(out.length, lines.length, 'no line was added or removed');
+    assert.match(out[i], /^export POSTGRES_PASSWORD=[0-9a-f]{48}$/);
+    assert.match(out[j], /^KEYCLOAK_ADMIN_PASSWORD =[0-9a-f]{48}$/);
+    assert.equal(
+      out.filter((l) => /POSTGRES_PASSWORD=/.test(l) && !/_DB_/.test(l) && !/MINIO/.test(l)).length,
+      1,
+    );
+    const again = s.text();
+    assert.equal(s.run('--file', s.file).status, 0);
+    assert.equal(s.text(), again, 'a second run changes nothing');
+  });
+
+  test('a key whose name only ends like another one is not mistaken for it', () => {
+    const s = scratch();
+    s.write('export XPOSTGRES_PASSWORD=zzz\n# export POSTGRES_PASSWORD=zzz\n');
+    assert.equal(s.run('--file', s.file).status, 0);
+    assert.match(s.text(), /^POSTGRES_PASSWORD=[0-9a-f]{48}$/m);
+  });
+
   test('an upgrade of a domain install adds the missing key with the domain of the file', () => {
     const s = scratch();
     assert.equal(s.run('--file', s.file, '--domain', DOMAIN).status, 0);
