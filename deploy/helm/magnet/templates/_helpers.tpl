@@ -480,3 +480,13 @@ capabilities:
   drop:
     - ALL
 {{- end -}}
+
+{{/*
+"true" for the computer-runtime service while computer.vmDriver is firecracker (it then needs a KVM node), empty otherwise.
+Context: dict "root" $ "name" <service name>.
+*/}}
+{{- define "magnet.kvmRequired" -}}
+{{- if and (eq .name "computer-runtime") (eq (lower (trim (toString (default "fake" (default dict .root.Values.computer).vmDriver)))) "firecracker") -}}
+true
+{{- end -}}
+{{- end -}}

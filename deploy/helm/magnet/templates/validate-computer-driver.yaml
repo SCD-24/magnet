@@ -12,11 +12,19 @@ G4 and G5 hold in every render; G1-G3 only in a production render. computer.allo
  G3 VM_DRIVER, VM_DAEMON_URL_TEMPLATE or COMPUTER_VMS_AVAILABLE comes from secretEnv (its value cannot be checked)
  G4 services.computer-runtime.env.VM_DRIVER differs from computer.vmDriver (one source of truth)
  G5 computer.vmDriver is neither fake nor firecracker
+ G6 computer.vmDriver is firecracker but computer.kvm has neither a nodeSelector nor a resourceName (nothing would keep computer-runtime off a node without /dev/kvm); holds in every render
 */ -}}
 {{- $computer := default dict .Values.computer }}
 {{- $driver := lower (trim (toString (default "fake" $computer.vmDriver))) }}
 {{- if not (has $driver (list "fake" "firecracker")) }}
 {{- fail (printf "computer.vmDriver is %q: it must be fake or firecracker (#860)." (toString $computer.vmDriver)) }}
+{{- end }}
+{{- /* G6: the Firecracker driver needs /dev/kvm, so the pod must be tied to KVM nodes by a label or a device-plugin resource (templates/deployment.yaml renders both). */ -}}
+{{- if eq $driver "firecracker" }}
+{{- $kvm := default dict $computer.kvm }}
+{{- if and (not $kvm.nodeSelector) (not $kvm.resourceName) }}
+{{- fail "computer.vmDriver is firecracker, which needs /dev/kvm, but computer.kvm.nodeSelector and computer.kvm.resourceName are both empty: nothing would keep computer-runtime off a node without KVM. Label your KVM nodes and keep computer.kvm.nodeSelector (default magnet.dev/kvm=true), or set computer.kvm.resourceName to the resource your /dev/kvm device plugin advertises (for example devices.kubevirt.io/kvm). See the chart README, \"KVM nodes\"." }}
+{{- end }}
 {{- end }}
 {{- /* G4 holds in every render: the chart writes VM_DRIVER from computer.vmDriver, so a different env value would be dropped silently. */ -}}
 {{- $runtimeEnv := default dict (get (default dict (get .Values.services "computer-runtime")) "env") }}

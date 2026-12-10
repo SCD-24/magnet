@@ -175,8 +175,9 @@ networkPolicy:
 
 # Computer driver (#860). vmDriver is rendered as VM_DRIVER on computer-runtime in every render (never left unset), so
 # the driver can be read from the manifest; set it here, not in services.computer-runtime.env (a different value there
-# fails the render). `firecracker` needs a privileged pod with /dev/kvm, the jailer and an image dir, which this chart
-# does not provide yet: a production Helm install supports computer tools only once it does. A release with
+# fails the render). `firecracker` needs KVM: computer-runtime is then scheduled only on nodes that have /dev/kvm (see
+# `kvm` below). The chart does NOT yet give that pod the privileges, the jailer or the VM image directory the Firecracker
+# driver also needs, so a production Helm install supports computer tools only once it does. A release with
 # NODE_ENV=production refuses to render (a) computer tools (COMPUTER_VMS_AVAILABLE true/1 on agent-runtime or
 # platform-api) over the fake driver, (b) VM_DAEMON_URL_TEMPLATE on computer-runtime (a vm-daemon on the tcp
 # transport, not a Firecracker guest), (c) VM_DRIVER, VM_DAEMON_URL_TEMPLATE or COMPUTER_VMS_AVAILABLE in secretEnv
@@ -184,6 +185,19 @@ networkPolicy:
 computer:
   vmDriver: fake
   allowNonVmTransport: false
+  # KVM nodes (used only with vmDriver=firecracker; ignored for fake). computer-runtime then gets the nodeSelector and
+  # tolerations below, and, when resourceName is set, `limits.<resourceName>: <resourceCount>` so that a /dev/kvm device
+  # plugin (for example resourceName devices.kubevirt.io/kvm or squat.ai/kvm) mounts /dev/kvm into the pod. The render
+  # fails when the driver is firecracker and both nodeSelector and resourceName are empty (nothing would keep the pod off
+  # a node without KVM). The default label is one YOU put on KVM-capable nodes:
+  #   kubectl label node <node> magnet.dev/kvm=true
+  # With only a device plugin, drop the label requirement: --set computer.kvm.nodeSelector=null
+  kvm:
+    nodeSelector:
+      magnet.dev/kvm: 'true'
+    tolerations: []
+    resourceName: ''
+    resourceCount: 1
 
 # Temporal client mTLS (#906). enabled=false (dev, kind, Compose) leaves every Temporal client plaintext. With
 # enabled=true each Temporal client (agent-runtime, agent-worker, task-scheduler, policy-guard) presents its own

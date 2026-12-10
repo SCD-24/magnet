@@ -32,10 +32,10 @@ is refused. Building the image with the same names as build args sets their defa
   VITE_TOOL_REQUEST_URL=<optional https link for tool requests>
 {{- if .Values.keycloak.enabled }}
 
-ACTION REQUIRED: the imported realm only allows redirect URIs/web origins for
-http://localhost:5173. In the Keycloak admin console add
-{{ $scheme }}://{{ $host }}/* to the web-app client's Valid redirect URIs and
-{{ $scheme }}://{{ $host }} to its Web origins, or login through the ingress fails.
+The magnet-web client of the imported realm allows only {{ $scheme }}://{{ $host }} (ingress.host) as redirect URI and web origin; the chart writes it
+into the realm import, so there is no admin-console step on a first install. Keycloak imports the realm only when it does
+not exist yet: on an existing realm (an upgrade, or after you changed ingress.host) add {{ $scheme }}://{{ $host }}/* to the web-app
+client's Valid redirect URIs and {{ $scheme }}://{{ $host }} to its Web origins in the admin console, or login through the ingress fails.
 {{- if (dig "keycloak" "exposeAdmin" false .Values.ingress) }}
 The console is on the public host at {{ $scheme }}://{{ $host }}/auth/admin because ingress.keycloak.exposeAdmin=true.
 That exposes the admin login to the internet; prefer the port-forward below and set it back to false.
@@ -49,6 +49,28 @@ Keycloak advertises the admin console at {{ .Values.keycloak.hostnameAdmin }} (k
 redirects to the public host, set the master realm frontendUrl first (chart README, "Keycloak admin console URL").
 {{- end }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if and .Values.ingress.enabled (hasSuffix ".example" (lower (trimSuffix "." (default "" .Values.ingress.host)))) }}
+
+WARNING: ingress.host is {{ .Values.ingress.host }}, the placeholder of the shipped overlay (.example never resolves). Set your real
+host name with --set ingress.host=<name>: it is the single host setting (api.<host> and events.<host> follow from it).
+{{- end }}
+{{- if .Values.computer }}
+{{- if eq (lower (toString (default "fake" .Values.computer.vmDriver))) "firecracker" }}
+{{- $kvm := default dict .Values.computer.kvm }}
+
+KVM NODES REQUIRED: computer.vmDriver=firecracker. computer-runtime boots real VMs and needs /dev/kvm on its node.
+{{- if $kvm.nodeSelector }}
+It is scheduled only on nodes with the label(s) {{ range $k, $v := $kvm.nodeSelector }}{{ $k }}={{ $v }} {{ end }}(computer.kvm.nodeSelector); label only nodes that have /dev/kvm:
+  kubectl label node <node> {{ range $k, $v := $kvm.nodeSelector }}{{ $k }}={{ $v }} {{ end }}
+{{- end }}
+{{- if $kvm.resourceName }}
+It also requests {{ $kvm.resourceName }}: {{ int (default 1 $kvm.resourceCount) }}, which a /dev/kvm device plugin on the node must advertise.
+{{- end }}
+If no node matches, the computer-runtime pod stays Pending (check: kubectl -n {{ .Release.Namespace }} describe pod -l app.kubernetes.io/name=computer-runtime).
+The chart does NOT give that pod the privileges, the jailer or the VM image directory the Firecracker driver also needs, so computer tools do not work yet
+from this chart alone (chart README, "KVM nodes"). Nested virtualisation on a cloud VM works only where the provider enables it.
 {{- end }}
 {{- end }}
 {{- if and (not .Values.keycloak.externalUrl) (not (and .Values.keycloak.enabled .Values.ingress.enabled)) }}

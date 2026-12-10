@@ -33,6 +33,18 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- /* Firecracker needs /dev/kvm: pin computer-runtime to KVM nodes (computer.kvm, G6 in validate-computer-driver.yaml). */}}
+      {{- if include "magnet.kvmRequired" $ctx }}
+      {{- $kvm := default dict (default dict $.Values.computer).kvm }}
+      {{- with $kvm.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $kvm.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         {{- if $uid }}
@@ -113,7 +125,18 @@ spec:
               port: http
             initialDelaySeconds: 15
             periodSeconds: 20
-          {{- with $svc.resources }}
+          {{- $resources := default dict $svc.resources }}
+          {{- if include "magnet.kvmRequired" $ctx }}
+          {{- $kvm := default dict (default dict $.Values.computer).kvm }}
+          {{- if $kvm.resourceName }}
+          {{- /* A device plugin advertises /dev/kvm as an extended resource: it is set under limits (requests default to it). */}}
+          {{- $resources = deepCopy $resources }}
+          {{- $limits := deepCopy (default dict $resources.limits) }}
+          {{- $_ := set $limits (toString $kvm.resourceName) (int (default 1 $kvm.resourceCount)) }}
+          {{- $_ := set $resources "limits" $limits }}
+          {{- end }}
+          {{- end }}
+          {{- with $resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
