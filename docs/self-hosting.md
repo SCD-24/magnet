@@ -25,6 +25,14 @@ port the stack publishes, and Magnet volumes of this checkout's Compose project 
 plain HTTP; not for a server other people reach). Pass `--no-kvm` to install without agent computers (needed on ARM
 today). `--preflight-only` only checks; `--no-start` only writes `.env`.
 
+**Agent computers need x86_64.** The agent VM image is x86-64 only, so agent computers currently need an x86_64 host
+with KVM. On an ARM host (aarch64/arm64) the preflight stops before anything is written or built; with `--no-kvm` the
+install goes on without agent computers and builds no agent VM image.
+
+**`COMPOSE_PROJECT_NAME`.** When set (in the environment or `.env`) it must be a valid Compose project name: lowercase
+letters, digits, `-` and `_`, starting with a letter or digit. The installer refuses any other value (an uppercase one
+included) before it writes anything; it does not lowercase it for you.
+
 **Agent VM image.** There is no downloadable image yet. When there is none at `.agent-vm-image/dev` (or
 `AGENT_VM_IMAGE_DIR`/`VM_IMAGE_VERSION`), the installer builds it after writing `.env` and before starting the stack:
 the same steps as `pnpm vm:image:dev` (it runs `tls-init`, then `scripts/agent-vm-image.sh`), without Node or pnpm.
