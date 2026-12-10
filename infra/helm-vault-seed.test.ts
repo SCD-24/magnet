@@ -599,6 +599,64 @@ describe('reruns and safety', () => {
     expect(existsSync(join(state, 'calls.log'))).toBe(false);
   });
 
+  it('refuses a day count that is not plain digits, before any Vault call (a trailing newline included)', () => {
+    const bad = [
+      '30\n',
+      '30\nabc',
+      '\n30',
+      '30\n\n',
+      '0',
+      '007',
+      '1234567',
+      '-5',
+      '+5',
+      '3.5',
+      ' 30',
+      '3 0',
+      '0x10',
+      '\u0663',
+    ];
+    for (const name of ['SEED_CERT_DAYS', 'SEED_CA_DAYS', 'SEED_SIGNING_KEY_DAYS']) {
+      for (const value of bad) {
+        const res = run({ ...FULL_ENV, [name]: value });
+        const label = `${name}=${JSON.stringify(value)}`;
+        expect(res.status, label).toBe(1);
+        expect(res.stderr, label).toContain('plain digits');
+        expect(res.stderr, label).toContain('nothing was changed');
+        expect(existsSync(join(state, 'calls.log')), label).toBe(false);
+        expect(existsSync(join(state, 'writes.log')), label).toBe(false);
+      }
+    }
+  });
+
+  it('checks all three day counts before it writes: one bad value among good ones changes nothing', () => {
+    const res = run({
+      ...FULL_ENV,
+      SEED_CERT_DAYS: '30',
+      SEED_CA_DAYS: '60',
+      SEED_SIGNING_KEY_DAYS: '90\n',
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('nothing was changed');
+    expect(allPaths()).toEqual(['magnet/postgres/admin']);
+    expect(lines('writes.log')).toEqual([]);
+  });
+
+  it('accepts plain digit day counts and uses them', () => {
+    const res = run({
+      ...FULL_ENV,
+      SEED_CERT_DAYS: '30',
+      SEED_CA_DAYS: '60',
+      SEED_SIGNING_KEY_DAYS: '90',
+    });
+    expect(res.status, res.stderr).toBe(0);
+    const window = JSON.parse(get('magnet/policy-guard/signing-keys', 'current.json')) as {
+      not_before: number;
+      not_after: number;
+    };
+    expect(window.not_after - window.not_before).toBe(3600 + 90 * 86400);
+  });
+
   it('accepts a loopback http address (port-forward)', () => {
     expect(run({ VAULT_ADDR: 'http://127.0.0.1:8200', SEED_GENERATE_CA: '1' }).status).toBe(0);
   });
