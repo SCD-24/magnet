@@ -128,6 +128,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service, platform_api_files]
         reason: "Whether an agent's programs should stop (archived or gone); computer_service gets this one answer and no read of the status (0102), and platform_api_files re-checks it under the user lock before releasing an agent's folder (0311)."
+      'computer.agent_secrets_attachable(ulid)':
+        owner: computer_owner
+        execute: [computer_owner, agent_worker_secrets]
+        reason: "The secrets tool's list must tell an agent the truth about whether its ticked secrets are attached (#45, #24): one boolean, true on the agent's own computer or while no agent on the shared one has root and it is not root_tainted, the Guard's attached_secrets rule. The worker role has no grant on computer.vm or computer.agent_settings; the tenant is the session's app.user_id, never an argument, so only the caller's own user is judged, and with no tenant it answers false (0328)."
       'computer.agent_wake_holding_task(text)':
         owner: computer_owner
         execute: [computer_owner, computer_service]

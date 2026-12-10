@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   active: vi.fn(),
   query: vi.fn(),
+  attachable: vi.fn(),
 }));
 vi.mock('@magnet/db', () => ({
   insertSecretRequest: mocks.insert,
   listUserSecrets: mocks.list,
   listActiveHostSecrets: mocks.active,
+  agentSecretsAttachable: mocks.attachable,
   withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => Promise<unknown>) =>
     fn({ query: mocks.query }),
 }));
@@ -50,6 +52,7 @@ describe('executeSecrets', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.active.mockResolvedValue([]);
+    mocks.attachable.mockResolvedValue(true);
   });
 
   it('recognises the secrets tool ref', () => {
