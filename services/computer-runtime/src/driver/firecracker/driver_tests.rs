@@ -1,4 +1,4 @@
-//! Tests of `FirecrackerDriver` that need no KVM: observation of the filesystem, refusal paths,
+//! Tests of `ImageDriver` that need no KVM: observation of the filesystem, refusal paths,
 //! the per-VM lock, archiving, stop and cleanup with stand-in processes. Adoption: `adopt_tests.rs`.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -26,8 +26,8 @@ pub(super) fn spec(id: &str) -> VmSpec {
     }
 }
 
-pub(super) async fn driver(env: &Env) -> FirecrackerDriver {
-    FirecrackerDriver::open(env.cfg.clone()).await.unwrap()
+pub(super) async fn driver(env: &Env) -> ImageDriver {
+    ImageDriver::open(env.cfg.clone()).await.unwrap()
 }
 
 pub(super) fn layout(env: &Env) -> VmLayout {
@@ -35,7 +35,7 @@ pub(super) fn layout(env: &Env) -> VmLayout {
 }
 
 /// Registers `sleep 60` as the VM's VMM, in `state`; returns its pid.
-pub(super) fn register_stand_in(d: &FirecrackerDriver, l: &VmLayout, state: VmmState) -> u32 {
+pub(super) fn register_stand_in(d: &ImageDriver, l: &VmLayout, state: VmmState) -> u32 {
     std::fs::create_dir_all(l.run_dir()).unwrap();
     let child = process::spawn(&["sleep".into(), "60".into()], &l.log()).unwrap();
     let pid = child.id().unwrap();

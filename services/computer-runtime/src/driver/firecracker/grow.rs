@@ -179,7 +179,9 @@ async fn check_filesystem(tools: &dyn HostTools, path: &Path) -> Result<(), Driv
 }
 
 /// `e2fsck -f -p`: an exit below [`E2FSCK_FAILED_FROM`] means the filesystem is clean now; `Err`
-/// says why it is not. The child is killed if the call is dropped.
+/// says why it is not, by exit status and the number of lines it printed, never by the lines: they
+/// can name files inside the guest disk, and the message is logged. The child is killed if the
+/// call is dropped.
 pub(super) async fn fsck(tools: &dyn HostTools, path: &Path) -> Result<(), String> {
     let out = tools
         .check_ext4(path)
@@ -187,7 +189,11 @@ pub(super) async fn fsck(tools: &dyn HostTools, path: &Path) -> Result<(), Strin
         .map_err(|e| format!("e2fsck: {e}"))?;
     match out.code {
         Some(code) if code < E2FSCK_FAILED_FROM => Ok(()),
-        _ => Err(format!("e2fsck: {}: {}", out.status, out.stdout.trim())),
+        _ => Err(format!(
+            "e2fsck: {}, {} lines of output",
+            out.status,
+            out.stdout.lines().count()
+        )),
     }
 }
 

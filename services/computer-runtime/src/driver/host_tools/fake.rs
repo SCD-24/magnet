@@ -25,6 +25,8 @@ pub(crate) enum Call {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Check {
     Exit(i32),
+    /// An exit code with this text on standard output.
+    ExitPrinting(i32, &'static str),
     Killed,
     CannotRun,
 }
@@ -96,6 +98,11 @@ impl HostTools for FakeHostTools {
                 code: Some(code),
                 status: format!("exit status: {code}"),
                 stdout: format!("{} contains errors\n", image.display()),
+            }),
+            Check::ExitPrinting(code, text) => Ok(CheckRun {
+                code: Some(code),
+                status: format!("exit status: {code}"),
+                stdout: text.to_string(),
             }),
             Check::Killed => Ok(CheckRun {
                 code: None,

@@ -81,9 +81,10 @@ struct Registered {
     state: VmmState,
 }
 
-/// Runs VMs as Firecracker microVMs. See the module docs.
+/// Runs VMs as Firecracker microVMs. See the module docs. Named for what it does (it drives VM
+/// images through a [`VmLauncher`]), not for the hypervisor; the Firecracker parts are the launcher.
 #[derive(Debug)]
-pub struct FirecrackerDriver {
+pub struct ImageDriver {
     cfg: FirecrackerConfig,
     /// The hypervisor-specific steps: everything not about files, locks and order.
     launcher: Arc<dyn VmLauncher>,
@@ -93,7 +94,7 @@ pub struct FirecrackerDriver {
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
-impl FirecrackerDriver {
+impl ImageDriver {
     /// Checks the host ([`host::check`]: binaries, `/dev/kvm`, directories), then adopts the
     /// VMMs a previous run left alive and kills those whose API no longer answers.
     pub async fn new(cfg: FirecrackerConfig) -> Result<Self, DriverError> {
@@ -224,7 +225,7 @@ impl FirecrackerDriver {
 }
 
 #[async_trait]
-impl VmDriver for FirecrackerDriver {
+impl VmDriver for ImageDriver {
     async fn start(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("start", vm, self.start_locked(vm)).await
     }
@@ -306,7 +307,7 @@ impl VmDriver for FirecrackerDriver {
 }
 
 #[async_trait]
-impl Observe for FirecrackerDriver {
+impl Observe for ImageDriver {
     /// Reads the registry and the filesystem. A VMM that is not registered but whose pidfile
     /// names a live process with an API socket belongs to an operation in flight and observes
     /// as running.

@@ -5,7 +5,7 @@ use super::super::archive::{self, tests::env, tests::hibernated};
 use super::super::identity::VALIDITY;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
-use super::super::FirecrackerDriver;
+use super::super::ImageDriver;
 use super::*;
 use crate::driver::{Restored, VmDriver};
 
@@ -64,7 +64,7 @@ async fn a_restore_of_an_identity_due_for_renewal_cold_boots_and_keeps_the_works
         image(&env);
         let api = env.cfg.image_dir.with_file_name("api.sock");
         let (server, seen) = serve_seen(&api, running);
-        let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
             .await
             .unwrap();
         assert!(d.renewal_due(&spec(ID)).await.unwrap().is_some());
@@ -92,7 +92,7 @@ async fn an_archived_snapshot_due_for_renewal_is_left_and_the_vm_cold_boots() {
     image(&env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_seen(&api, running);
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
         .await
         .unwrap();
     d.archive(&spec(ID)).await.unwrap();

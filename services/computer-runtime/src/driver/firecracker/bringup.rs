@@ -1,16 +1,16 @@
-//! Bringing a VMM up for [`FirecrackerDriver`]'s operations: a cold boot from the image, or a
+//! Bringing a VMM up for [`ImageDriver`]'s operations: a cold boot from the image, or a
 //! snapshot restore in which every step that can fail happens before the guest runs.
 
 use std::path::PathBuf;
 
 use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
-use super::FirecrackerDriver;
+use super::ImageDriver;
 use super::{archive, files, grow, identity, rootfs, shared_disk};
 use crate::driver::launcher::{self, Machine, OpGuard};
 use crate::driver::{DriverError, VmSpec};
 
-impl FirecrackerDriver {
+impl ImageDriver {
     /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
     /// back from `manifest` if it is only in cold storage, drops any (now stale) snapshot, ensures
     /// and grows the volume ([`Self::size_volume`]), checks, creates or grows the shared disk

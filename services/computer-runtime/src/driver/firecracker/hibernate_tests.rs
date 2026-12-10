@@ -12,7 +12,7 @@ use super::super::ident::tests::fake_proc;
 use super::super::layout::VmLayout;
 use super::super::process::tests::vmm_like;
 use super::super::tests::{driver, layout, register_stand_in, running, serve_seen, spec, Seen, ID};
-use super::super::{process, FirecrackerDriver};
+use super::super::{process, ImageDriver};
 use super::tests::{as_root, guest_ran, image, pid_of, stand_in_cfg, writable};
 use crate::driver::{Observe, VmDriver, VmmState};
 
@@ -131,7 +131,7 @@ async fn a_failed_hibernate_never_leaves_a_stale_snapshot_to_restore() {
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_snapshot(&api, &l, unreadable);
     let cfg = stand_in_cfg(&env, &api, "");
-    let d = FirecrackerDriver::open(cfg.clone()).await.unwrap();
+    let d = ImageDriver::open(cfg.clone()).await.unwrap();
     d.start(&spec(ID)).await.unwrap();
     let pid = pid_of(&l);
     seen.lock().unwrap().clear();
@@ -145,7 +145,7 @@ async fn a_failed_hibernate_never_leaves_a_stale_snapshot_to_restore() {
     );
     assert!(woken.is_err() && !process::alive(pid), "{woken:?}");
 
-    let d = FirecrackerDriver::open(cfg).await.unwrap();
+    let d = ImageDriver::open(cfg).await.unwrap();
     d.hibernate(&spec(ID)).await.unwrap();
     d.restore(&spec(ID)).await.unwrap();
     assert!(guest_ran(&seen) && !archive::has_snapshot(&l));
@@ -203,9 +203,7 @@ async fn a_failed_kill_after_the_snapshot_keeps_the_pidfile() {
     };
     let (server, _) = serve_snapshot(&l.api_socket(), &l, unidentifiable);
     std::fs::write(l.pidfile(), format!("{pid}\n")).unwrap();
-    let d = FirecrackerDriver::open_in(env.cfg.clone(), proc)
-        .await
-        .unwrap();
+    let d = ImageDriver::open_in(env.cfg.clone(), proc).await.unwrap();
     assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
 
     let err = d.hibernate(&spec(ID)).await.unwrap_err();

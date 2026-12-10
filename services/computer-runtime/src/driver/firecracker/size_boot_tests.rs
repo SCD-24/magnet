@@ -5,7 +5,7 @@ use super::super::files;
 use super::super::grow::filesystem_bytes;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
-use super::super::FirecrackerDriver;
+use super::super::ImageDriver;
 use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::{DriverErrorKind, VmDriver, VmSpec};
 use crate::size::BootSize;
@@ -21,13 +21,13 @@ fn sized(size: BootSize) -> VmSpec {
 }
 
 /// A driver over stand-ins whose default workspace is 1 GiB, with the requests its API saw.
-async fn driver(env: &Env) -> (FirecrackerDriver, Seen, tokio::task::JoinHandle<()>) {
+async fn driver(env: &Env) -> (ImageDriver, Seen, tokio::task::JoinHandle<()>) {
     image(env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_seen(&api, running);
     let mut cfg = stand_in_cfg(env, &api, "");
     cfg.workspace_gib = 1;
-    (FirecrackerDriver::open(cfg).await.unwrap(), seen, server)
+    (ImageDriver::open(cfg).await.unwrap(), seen, server)
 }
 
 /// The last `PUT /machine-config` the API saw.
@@ -88,11 +88,7 @@ async fn a_new_volume_starts_at_its_size() {
 async fn driver_over_a_gib(
     env: &Env,
     gib: u32,
-) -> (
-    FirecrackerDriver,
-    std::path::PathBuf,
-    tokio::task::JoinHandle<()>,
-) {
+) -> (ImageDriver, std::path::PathBuf, tokio::task::JoinHandle<()>) {
     image(env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, _seen) = serve_seen(&api, running);
@@ -103,11 +99,7 @@ async fn driver_over_a_gib(
     files::create_volume(&LinuxHostTools, &l.workspace(), GIB)
         .await
         .unwrap();
-    (
-        FirecrackerDriver::open(cfg).await.unwrap(),
-        l.workspace(),
-        server,
-    )
+    (ImageDriver::open(cfg).await.unwrap(), l.workspace(), server)
 }
 
 #[tokio::test]

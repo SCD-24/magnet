@@ -1,4 +1,4 @@
-//! The hypervisor seam. [`firecracker::FirecrackerDriver`] runs real VMs; `FakeDriver` is the
+//! The hypervisor seam. [`firecracker::ImageDriver`] runs real VMs; `FakeDriver` is the
 //! in-memory implementation used by unit and integration tests.
 //!
 //! Beneath the driver sit two seams for other hypervisors: [`transport`] (the host side of the
@@ -64,9 +64,7 @@ pub struct VmSpec {
 pub async fn build(cfg: &DriverConfig) -> Result<Arc<dyn VmDriver>, DriverError> {
     Ok(match cfg {
         DriverConfig::Fake => Arc::new(FakeDriver::new()),
-        DriverConfig::Firecracker(fc) => {
-            Arc::new(firecracker::FirecrackerDriver::new(fc.clone()).await?)
-        }
+        DriverConfig::Firecracker(fc) => Arc::new(firecracker::ImageDriver::new(fc.clone()).await?),
     })
 }
 
