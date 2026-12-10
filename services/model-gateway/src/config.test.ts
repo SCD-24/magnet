@@ -6,7 +6,9 @@ import {
   configSchema,
   isSafeProviderBaseUrl,
   isStoredProvider,
+  classDefaultLists,
   parseModelRef,
+  withProviderDefaults,
 } from './config.js';
 
 describe('parseModelRef', () => {
@@ -64,8 +66,10 @@ describe('configSchema models', () => {
       { provider: 'anthropic', model: 'claude-sonnet-4-5' },
       { provider: 'openai', model: 'gpt-5' },
       { provider: 'openrouter', model: 'anthropic/claude-sonnet-4.5' },
+      { provider: 'gemini', model: 'gemini-4-hydrogen' },
     ]);
-    expect(c.MODEL_CHEAP).toHaveLength(3);
+    expect(c.MODEL_CHEAP.at(-1)).toEqual({ provider: 'gemini', model: 'gemini-3.5-flash-lite' });
+    expect(c.MODEL_CHEAP).toHaveLength(4);
     expect(c.MODEL_ALLOWLIST).toEqual([]);
     expect(c.ANTHROPIC_OAUTH_CLIENT_ID).toBe('');
     expect(c.OPENAI_OAUTH_REDIRECT_URI).toBe('http://localhost:1455/auth/callback');
@@ -129,9 +133,9 @@ describe('configSchema models', () => {
 describe('gemini provider config', () => {
   it('is a chat provider, parsed in model refs', () => {
     expect(PROVIDERS).toContain('gemini');
-    expect(parseModelRef('gemini:gemini-2.5-flash')).toEqual({
+    expect(parseModelRef('gemini:gemini-3.5-flash-lite')).toEqual({
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
     });
     expect(isStoredProvider('gemini')).toBe(true);
   });
@@ -166,5 +170,32 @@ describe('gemini provider config', () => {
     expect(isSafeProviderBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
     expect(isSafeProviderBaseUrl('http://localhost:9/x')).toBe(true);
     expect(isSafeProviderBaseUrl('http://openrouter.ai/api/v1')).toBe(false);
+  });
+});
+
+describe('class defaults cover every provider', () => {
+  const only = (list: string) => configSchema.parse({ MODEL_FRONTIER: list, MODEL_CHEAP: list });
+
+  it('adds the shipped default of each provider an operator list omits, after the listed ones', () => {
+    const { frontier, cheap } = classDefaultLists(only('anthropic:custom'));
+    expect(frontier[0]).toEqual({ provider: 'anthropic', model: 'custom' });
+    expect(frontier.map((r) => r.provider)).toEqual([
+      'anthropic',
+      'openai',
+      'openrouter',
+      'gemini',
+    ]);
+    expect(cheap.at(-1)).toEqual({ provider: 'gemini', model: 'gemini-3.5-flash-lite' });
+  });
+
+  it('leaves a list that already names every provider unchanged', () => {
+    const c = configSchema.parse({});
+    expect(classDefaultLists(c)).toEqual({ frontier: c.MODEL_FRONTIER, cheap: c.MODEL_CHEAP });
+  });
+
+  it('does not duplicate a provider or add a second entry for it', () => {
+    const list = [parseModelRef('gemini:a'), parseModelRef('gemini:b')];
+    const built = [parseModelRef('gemini:c'), parseModelRef('openai:d'), parseModelRef('openai:e')];
+    expect(withProviderDefaults(list, built)).toEqual([...list, parseModelRef('openai:d')]);
   });
 });

@@ -146,12 +146,85 @@ describe('DecisionsSection keys', () => {
     expect(screen.getByText('TypeSafe key: not connected')).toBeInTheDocument();
   });
 
-  it('says whether the OpenRouter key Jev uses is present', async () => {
+  it('says the decider is not tied to OpenRouter and whether the key Jev needs is present', async () => {
     const api = makeApi();
     api.listDecisionProviders.mockResolvedValue(providers(true, false));
     await setup(api);
-    expect(screen.getByText(/Jev via OpenRouter uses your OpenRouter key/)).toBeInTheDocument();
-    expect(screen.getByText('OpenRouter key: not connected')).toBeInTheDocument();
+    expect(screen.getByText(/any provider connected in Model providers/)).toBeInTheDocument();
+    expect(screen.getByText(/Google Gemini/)).toBeInTheDocument();
+    expect(screen.getByText(/Jev through OpenRouter/)).toBeInTheDocument();
+    expect(
+      screen.getByText('OpenRouter (only needed for Jev) key: not connected'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('DecisionsSection with only Google Gemini connected', () => {
+  const GEMINI_CATALOG = ListModelsResponse.parse({
+    models: [
+      {
+        provider: 'gemini',
+        model: 'gemini-4-hydrogen',
+        display_name: 'gemini-4-hydrogen',
+        default_for: [],
+      },
+      {
+        provider: 'gemini',
+        model: 'gemini-3.5-flash-lite',
+        display_name: 'gemini-3.5-flash-lite',
+        default_for: [],
+      },
+    ],
+  });
+  const GEMINI_DECIDER = {
+    source: 'chat',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    display_name: 'gemini-3.5-flash-lite',
+  };
+
+  function geminiOnlyApi() {
+    const api = makeApi();
+    api.listModels.mockResolvedValue(GEMINI_CATALOG);
+    api.listDecisionProviders.mockResolvedValue(providers(false, false));
+    api.listDecisionModels.mockResolvedValue(DecisionModels.parse({ models: [GEMINI_DECIDER] }));
+    api.getModelRouting.mockResolvedValue(
+      ModelRouting.parse({ tiers: {}, decider: null, allow_stronger: false, version: 1 }),
+    );
+    return api;
+  }
+
+  it('offers the Gemini models for every tier and for the decider', async () => {
+    render(<DecisionsSection api={geminiOnlyApi() as never} onUnauthorized={jest.fn()} />);
+    await screen.findAllByText('gemini-4-hydrogen · gemini');
+    for (const tier of ['Fast tier', 'Balanced tier', 'Deep tier']) {
+      expect(offered(tier)).toEqual([
+        'Not set',
+        'gemini-4-hydrogen · gemini',
+        'gemini-3.5-flash-lite · gemini',
+      ]);
+    }
+    expect(offered('Decider')).toEqual(['None (use rule)', 'gemini-3.5-flash-lite · Chat model']);
+  });
+
+  it('saves a Gemini tier and a Gemini decider', async () => {
+    const api = geminiOnlyApi();
+    render(<DecisionsSection api={api as never} onUnauthorized={jest.fn()} />);
+    await screen.findAllByText('gemini-4-hydrogen · gemini');
+    fireEvent.change(screen.getByLabelText('Fast tier'), {
+      target: { value: JSON.stringify(['gemini', 'gemini-3.5-flash-lite']) },
+    });
+    fireEvent.change(screen.getByLabelText('Decider'), {
+      target: { value: JSON.stringify(['chat', 'gemini', 'gemini-3.5-flash-lite']) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save decisions' }));
+    await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(1));
+    expect(api.putModelRouting).toHaveBeenCalledWith({
+      tiers: { fast: { provider: 'gemini', model: 'gemini-3.5-flash-lite' } },
+      decider: { source: 'chat', provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+      allow_stronger: false,
+      expected_version: 1,
+    });
   });
 });
 

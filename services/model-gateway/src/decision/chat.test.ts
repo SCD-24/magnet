@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { GenerateDeps } from '../deps.js';
-import { ID, allKeys, fakeStore, httpErr, lastRequest } from '../generate.test.helpers.js';
+import { ID, allKeys, apiKey, fakeStore, httpErr, lastRequest } from '../generate.test.helpers.js';
 import type { ProviderAdapter, ProviderReply } from '../providers/types.js';
 import {
   CHAT_DECISION_SYSTEM_PROMPT,
@@ -140,5 +140,38 @@ describe('chat decision adapter', () => {
       { provider: 'anthropic', model: 'big', displayName: 'big' },
       { provider: 'openai', model: 'gpt-5-mini', displayName: 'gpt-5-mini' },
     ]);
+  });
+
+  it('lists each connected provider catalogue after the configured defaults (gemini only)', async () => {
+    const list = vi.fn(async (provider: string) => ({
+      models:
+        provider === 'gemini'
+          ? [
+              {
+                provider: 'gemini',
+                model: 'gemini-3.5-flash-lite',
+                displayName: 'Gemini 3.5 Flash-Lite',
+              },
+            ]
+          : [],
+      degraded: false,
+    }));
+    const deps = {
+      store: fakeStore({ [`${ID}/gemini`]: apiKey('gm-key') }),
+      adapters: {},
+      oauth: { refresh: vi.fn() },
+      subscriptionProviders: [],
+      defaults: { frontier: [{ provider: 'anthropic', model: 'big' }], cheap: [] },
+      allowlist: new Set<string>(),
+      catalog: { list },
+      sleep: vi.fn(async () => undefined),
+      logger: { info: vi.fn(), warn: vi.fn() },
+    } as unknown as GenerateDeps;
+    const models = await createChatDecisionAdapter(deps).listModels(auth);
+    expect(models).toEqual([
+      { provider: 'gemini', model: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite' },
+    ]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith('gemini', expect.anything());
   });
 });

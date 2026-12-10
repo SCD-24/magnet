@@ -10,7 +10,7 @@ import {
   startHealthServer,
 } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
-import { configSchema, modelKey } from './config.js';
+import { classDefaultLists, configSchema, modelKey } from './config.js';
 import { createChatDecisionAdapter } from './decision/chat.js';
 import { createOpenrouterDecisionAdapter } from './decision/openrouter.js';
 import { createTypesafeDecisionAdapter } from './decision/typesafe.js';
@@ -130,7 +130,7 @@ function buildDeps(
     adapters: buildAdapters(config, logger),
     oauth: createSubscriptionOAuth({ store, config }),
     subscriptionProviders: subscriptionProviders(config),
-    defaults: { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP },
+    defaults: classDefaultLists(config),
     allowlist: buildAllowlist(config),
     catalog: catalogOf(config, logger),
     intentJudgeMaxConcurrency: config.INTENT_JUDGE_MAX_CONCURRENCY,
@@ -203,10 +203,11 @@ function anthropicAdapter(ttls: CacheTtls, baseURL: string, idleTimeoutMs: numbe
 
 /** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */
 function buildAllowlist(config: Config): Set<string> {
+  const { frontier, cheap } = classDefaultLists(config);
   return new Set([
     ...config.MODEL_ALLOWLIST.map(modelKey),
-    ...config.MODEL_FRONTIER.map(modelKey),
-    ...config.MODEL_CHEAP.map(modelKey),
+    ...frontier.map(modelKey),
+    ...cheap.map(modelKey),
   ]);
 }
 

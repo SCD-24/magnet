@@ -1,11 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { callProvider } from '../call-provider.js';
-import { PROVIDERS, parseModelRef } from '../config.js';
+import { PROVIDERS, modelKey, parseModelRef } from '../config.js';
 import type { ModelRef } from '../config.js';
 import { CACHED_MISS, isUsable, loadConnections } from '../connected.js';
 import { costMicros } from '../cost.js';
 import type { GenerateDeps } from '../deps.js';
-import { candidateModels } from '../list-models.js';
+import { candidateModels, loadCatalogues } from '../list-models.js';
 import type { CatalogPricing } from '../provider-catalog.js';
 import { prefixHash } from '../providers/cache.js';
 import type { ProviderReply, ProviderRequest } from '../providers/types.js';
@@ -147,11 +147,20 @@ function toResult(reply: ProviderReply, choice: string, pricing?: CatalogPricing
 const textOf = (reply: ProviderReply): string =>
   reply.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
 
+/**
+ * Every chat model the user can pick: the configured defaults and allowlist, then each connected
+ * provider's own catalogue, so a provider missing from the default lists (or a mix of providers)
+ * still offers its models as deciders.
+ */
 async function listChatModels(deps: GenerateDeps, userId: string): Promise<DecisionModelOut[]> {
   const connected = await loadConnections(deps, userId, PROVIDERS, CACHED_MISS);
-  return candidateModels(deps)
-    .filter((r) => isUsable(connected, r.provider))
-    .map((r) => ({ provider: r.provider, model: r.model, displayName: r.model }));
+  const out = new Map<string, DecisionModelOut>();
+  const add = (ref: ModelRef, displayName: string): void => {
+    if (!out.has(modelKey(ref))) out.set(modelKey(ref), { ...ref, displayName });
+  };
+  for (const r of candidateModels(deps)) if (isUsable(connected, r.provider)) add(r, r.model);
+  for (const m of (await loadCatalogues(deps, userId, connected)).models) add(m, m.displayName);
+  return [...out.values()];
 }
 
 /**

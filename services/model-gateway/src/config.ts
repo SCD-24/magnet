@@ -28,11 +28,11 @@ export const DEFAULT_GEMINI_API = 'interactions';
 
 /** Default ordered model list (provider:model, comma separated) for COORDINATOR tasks. */
 export const DEFAULT_MODEL_FRONTIER =
-  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5';
+  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen';
 
 /** Default ordered model list (provider:model, comma separated) for TRIAGE tasks. */
 export const DEFAULT_MODEL_CHEAP =
-  'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5';
+  'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite';
 
 /** Default Anthropic OAuth authorize URL. */
 export const DEFAULT_ANTHROPIC_OAUTH_AUTHORIZE_URL = 'https://claude.ai/oauth/authorize';
@@ -134,6 +134,44 @@ export function parseModelRef(raw: string): ModelRef {
   }
   if (model === '') throw new Error('model ref must be provider:model with a non-empty model');
   return { provider: provider as Provider, model };
+}
+
+/**
+ * The class default list with a built-in default appended for every provider the list does not
+ * mention. A user with one connected provider then always resolves a class default, even when an
+ * operator's MODEL_FRONTIER / MODEL_CHEAP names other providers only. Listed entries keep their
+ * order and come first, so an operator's preference still wins when its provider is connected.
+ * @param list - the configured list.
+ * @param builtIn - the shipped list (one or more entries per provider).
+ * @returns the list followed by the built-in entry of each provider it lacks.
+ */
+export function withProviderDefaults(list: ModelRef[], builtIn: ModelRef[]): ModelRef[] {
+  const covered = new Set<string>(list.map((r) => r.provider));
+  const extra: ModelRef[] = [];
+  for (const ref of builtIn) {
+    if (covered.has(ref.provider)) continue;
+    covered.add(ref.provider);
+    extra.push(ref);
+  }
+  return [...list, ...extra];
+}
+
+const builtIn = (list: string): ModelRef[] => list.split(',').map((part) => parseModelRef(part));
+
+/**
+ * The COORDINATOR and TRIAGE class defaults the gateway runs with: the configured lists, each
+ * completed with the shipped default of every provider it omits ({@link withProviderDefaults}).
+ * @param config - the configured MODEL_FRONTIER and MODEL_CHEAP lists.
+ * @returns the frontier and cheap lists.
+ */
+export function classDefaultLists(config: {
+  MODEL_FRONTIER: ModelRef[];
+  MODEL_CHEAP: ModelRef[];
+}): { frontier: ModelRef[]; cheap: ModelRef[] } {
+  return {
+    frontier: withProviderDefaults(config.MODEL_FRONTIER, builtIn(DEFAULT_MODEL_FRONTIER)),
+    cheap: withProviderDefaults(config.MODEL_CHEAP, builtIn(DEFAULT_MODEL_CHEAP)),
+  };
 }
 
 /** Canonical `provider:model` key for allowlist lookups. */

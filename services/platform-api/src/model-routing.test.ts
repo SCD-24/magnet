@@ -112,6 +112,43 @@ beforeEach(() => {
   });
 });
 
+describe('PUT /v1/me/model-routing with Gemini and another provider', () => {
+  const mixed = [
+    { provider: 'gemini', model: 'gemini-4-hydrogen' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+    { provider: 'anthropic', model: 'opus' },
+  ];
+
+  it('accepts a Gemini tier mixed with an Anthropic tier and a Gemini chat decider', async () => {
+    gateway.listModels.mockResolvedValue({ models: mixed });
+    gateway.listDecisionModels.mockResolvedValue({
+      models: [{ source: 'chat', provider: 'gemini', model: 'gemini-3.5-flash-lite' }],
+    });
+    const body = put({
+      tiers: {
+        fast: { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+        balanced: { provider: 'gemini', model: 'gemini-4-hydrogen' },
+        deep: { provider: 'anthropic', model: 'opus' },
+      },
+      decider: { source: 'chat', provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+    });
+    const res = await call('PUT', body);
+    expect(res.status).toBe(HTTP_OK);
+    const saved = ModelRouting.parse(await res.json());
+    expect(saved.tiers.fast).toMatchObject({ provider: 'gemini', status: 'ok' });
+    expect(saved.tiers.deep).toMatchObject({ provider: 'anthropic', status: 'ok' });
+    expect(saved.decider).toMatchObject({ source: 'chat', provider: 'gemini', status: 'ok' });
+  });
+
+  it('rejects a Gemini tier when Gemini is not connected', async () => {
+    const res = await call(
+      'PUT',
+      put({ tiers: { fast: { provider: 'gemini', model: 'gemini-4-hydrogen' } } }),
+    );
+    expect(res.status).toBe(HTTP_BAD_REQUEST);
+  });
+});
+
 describe('GET /v1/me/model-routing', () => {
   it('reports defaults at version 0 when nothing is stored', async () => {
     const res = await call('GET');
