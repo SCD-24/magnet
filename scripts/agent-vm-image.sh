@@ -38,6 +38,9 @@
 # a fresh docker build is not bit-for-bit reproducible, so CI builds of one commit can differ.
 #   $OUT/bin/firecracker, $OUT/bin/jailer  Firecracker v1.17.0 (sha256 verified)
 set -euo pipefail
+# Callers such as deploy/install.sh run under umask 077; the image must stay world-readable
+# so a computer-runtime whose root is not the file owner (userns-remap) can still read it.
+umask 022
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"

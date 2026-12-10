@@ -792,7 +792,7 @@ build_local_vm_image() {
   pub="$(local_compose run --rm -T --entrypoint sh tls-init -c 'openssl pkey -in /tls/policy-guard/guard-root-key/root.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -dc 0-9a-f')" \
     || die "cannot read the policy-guard root public key from tls-init; the agent VM image was not built"
   [[ "$pub" =~ ^[0-9a-f]{64}$ ]] || die "tls-init gave no valid policy-guard root public key; the agent VM image was not built"
-  (cd "$ROOT" && KEYSET_ROOT_PUBKEY="$pub" OUT="$dir" VM_IMAGE_VERSION="$ver" ALLOW_OVERWRITE=1 bash scripts/agent-vm-image.sh) \
+  (cd "$ROOT" && umask 022 && KEYSET_ROOT_PUBKEY="$pub" OUT="$dir" VM_IMAGE_VERSION="$ver" ALLOW_OVERWRITE=1 bash scripts/agent-vm-image.sh) \
     || die "the agent VM image build failed (message above). .env is written; fix the cause and run this again, or run again with --no-kvm to install without agent computers."
   local_vm_image_present || die "the agent VM image build finished but $img has no rootfs.ext4 and vmlinux"
   say "agent VM image: built at $img"
