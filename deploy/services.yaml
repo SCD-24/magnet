@@ -1380,8 +1380,16 @@ services:
         # Unprivileged id each jailed VMM drops to (owns nothing else in the container).
         FIRECRACKER_JAILER_UID: '10240'
         FIRECRACKER_JAILER_GID: '10240'
-        # Guest vCPUs per agent VM (the driver defaults to 2 when unset).
-        FIRECRACKER_VCPUS: '8'
+        # Size of a new agent VM and the most a user may give one in its computer settings. From .env
+        # (deploy/install.sh --agent-mem-mib / --agent-max-mem-mib / --agent-workspace-gib /
+        # --agent-vcpus writes them); the fallbacks are the driver's own defaults. Until this was
+        # configurable the vCPUs were fixed at 8 here (#735); an installer re-run keeps 8 for such an
+        # install, a plain `docker compose up` without the variable now gets 2.
+        FIRECRACKER_MEM_MIB: '${FIRECRACKER_MEM_MIB:-2048}'
+        FIRECRACKER_MAX_MEM_MIB: '${FIRECRACKER_MAX_MEM_MIB:-16384}'
+        FIRECRACKER_WORKSPACE_GIB: '${FIRECRACKER_WORKSPACE_GIB:-100}'
+        FIRECRACKER_MAX_WORKSPACE_GIB: '${FIRECRACKER_MAX_WORKSPACE_GIB:-100}'
+        FIRECRACKER_VCPUS: '${FIRECRACKER_VCPUS:-2}'
         FIRECRACKER_IMAGE_DIR: /opt/agent-vm
         FIRECRACKER_STATE_DIR: /var/lib/magnet/firecracker
         # A separate volume, not inside the state dir; the computer-cold-tier-init one-shot
