@@ -736,7 +736,8 @@ values, and never replaces one that exists, so a rerun is safe. It needs an oper
 and `magnet/postgres/admin` to exist already. It does not write the three Vault client tokens (use
 `infra/vault/helm-issue-tokens.sh issue`) or the S3, Slack and GitHub credentials you do not pass in the environment.
 The header of the script lists every variable. `infra/helm-vault-seed.test.ts` runs the real script against a stand-in
-`vault` CLI and checks the paths and keys against `deploy/services.yaml`; no real Vault was used. The Realm and host
+`vault` CLI and checks the paths and keys against `deploy/services.yaml`; no real Vault was used. **ASSUMPTION: not verified against a real Vault:** that `vault kv put`/`kv patch` accept `key=@file` (Vault documents
+`key=@file` for `vault write` and `@file.json` for `kv put`; the `kv put key=@file` form is taken from the shared argument parser, not tested). The Realm and host
 rewrite above is covered by `infra/helm-realm-host.test.ts`.
 
 ## Per-service Vault tokens (#819)
