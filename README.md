@@ -35,7 +35,7 @@ Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICE
 
 For one server with a real domain. This is the installer path. The developer [Quick start](#quick-start) below runs Magnet from a checkout on your own machine instead.
 
-**The installer has not run on a real host yet.** Do not treat it as supported, and do not use it for anything you cannot lose. The installer's own checks and tests run against fake `docker` and `/etc/os-release`, not on a real machine.
+**The installer has run end to end on a real host.** It is still a preview: one real install is not broad testing, and the installer's own automated checks and tests still run against fake `docker` and `/etc/os-release`. Do not use it for anything you cannot lose.
 
 What you need (these are the installer's own minimums, not measured):
 
@@ -56,7 +56,7 @@ Everything else is in [docs/self-hosting.md](docs/self-hosting.md#single-server-
 
 ## What is supported
 
-The closest thing to a supported path is one server running Docker Compose, installed with `deploy/install.sh` as described above. It is a preview: it has not been verified on a real host, and its checks and tests run against fakes. Parts of the Compose stack are still dev-grade, for example long-lived Vault tokens and a Docker socket mount that is root on the host. The plain Compose stack is documented for development and single-user, loopback-only use, not for internet-facing or multi-user use ([details](docs/self-hosting.md#compose-production-mode)). The installer is the one internet-facing Compose setup: it adds a TLS proxy on ports 80 and 443, and it is the preview described above. Do not put anything you cannot lose on it.
+The closest thing to a supported path is one server running Docker Compose, installed with `deploy/install.sh` as described above. It is a preview: it has run on a real host, but its automated checks and tests still run against fakes. Parts of the Compose stack are still dev-grade, for example long-lived Vault tokens and a Docker socket mount that is root on the host. The plain Compose stack is documented for development and single-user, loopback-only use, not for internet-facing or multi-user use ([details](docs/self-hosting.md#compose-production-mode)). The installer is the one internet-facing Compose setup: it adds a TLS proxy on ports 80 and 443, and it is the preview described above. Do not put anything you cannot lose on it.
 
 Experimental or not there yet:
 
@@ -130,8 +130,8 @@ Before merging, run `pnpm gate --pr <n>`. See [merge gate](docs/conventions/merg
 
 Docker Compose is for development and single-user, loopback-only use. It is not supported for
 internet-facing or multi-user use. The `spire-agent` service mounts the Docker socket, which is root on
-the host. The single-server installer under [Try it](#try-it-self-host) is a preview and is not yet
-verified on a real host. The Helm chart has no recorded install on a real cluster either. See [What is supported](#what-is-supported).
+the host. The single-server installer under [Try it](#try-it-self-host) is a preview. It has run on a
+real host, but is not yet broadly tested. The Helm chart has no recorded install on a real cluster either. See [What is supported](#what-is-supported).
 
 When upgrading, run `infra/policy-upgrade/check-null-grant-actions.sql` after the migrations and
 before policy-guard serves traffic. See [docs/self-hosting.md](docs/self-hosting.md).

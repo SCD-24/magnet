@@ -382,7 +382,7 @@ publishes an allow-list of routes. See [deploy/proxy/README.md](../deploy/proxy/
 see [deploy/backup/README.md](../deploy/backup/README.md).
 
 `deploy/install.sh`, `deploy/update.sh`, `deploy/status.sh` and `deploy/uninstall.sh` install and manage
-that setup. **The installer has not run on a real host yet.** Do not treat it as supported. The "Not
+that setup. **The installer has run end to end on a real host.** It is still a preview. The "Not
 verified" section of `deploy/proxy/README.md` lists what is untested.
 
 ### Install options

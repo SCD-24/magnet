@@ -44,7 +44,7 @@
 #
 # It never overwrites an existing .env, and refuses a host that already has Magnet volumes: a new domain
 # changes the issuer, so it is a new install (see deploy/proxy/README.md, "Changing the domain").
-# Needs bash, getent, ss and coreutils; docker only for the real install. Not run on a real host yet.
+# Needs bash, getent, ss and coreutils; docker only for the real install. Has run on a real host (preview).
 #
 # --create-user EMAIL [--name "First Last"] creates the first (or any) user in the realm "magnet", so no SSH-tunnel
 # admin console step is needed. With --domain it runs after the stack was started (it waits up to
