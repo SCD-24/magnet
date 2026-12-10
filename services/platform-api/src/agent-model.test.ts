@@ -86,6 +86,34 @@ describe('PUT /v1/agents/:id/model success', () => {
   });
 });
 
+describe('PUT /v1/agents/:id/model with a Gemini model', () => {
+  const gemini = { provider: 'gemini', model: 'gemini-4-hydrogen', expected_version: 2 };
+
+  it('saves a Gemini model the Gemini connection lists', async () => {
+    setAgentModel.mockResolvedValue({ changed: true });
+    listModels.mockResolvedValueOnce({
+      models: [{ provider: 'gemini', model: 'gemini-4-hydrogen' }],
+      degraded: false,
+    });
+    expect((await putJson(gemini)).status).toBe(200);
+    expect(setAgentModel).toHaveBeenCalledWith({
+      userId: USER_A,
+      agentId: AGENT,
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      expectedVersion: 2,
+      acknowledge: false,
+    });
+  });
+
+  it('refuses a Gemini model when the user has no Gemini connection (not in the list)', async () => {
+    const res = await putJson(gemini);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'model_not_available' });
+    expect(setAgentModel).not.toHaveBeenCalled();
+  });
+});
+
 describe('PUT /v1/agents/:id/model catalogue validation', () => {
   it('rejects a model outside the catalogue with the contract fixture body', async () => {
     const res = await putJson({ ...good, model: 'nope' });

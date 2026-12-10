@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_GEMINI_ORIGIN, isValidGeminiOrigin } from './providers/gemini-interactions-url.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './providers/stream-idle.js';
 
 /** Default HTTP port for model-gateway. */
@@ -15,6 +16,15 @@ export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
  * `/chat/completions`, `/models` and `/embeddings`). The key is sent as a bearer header.
  */
 export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+
+/** Default Google API origin for the Gemini Interactions API (`/v1beta/interactions`). */
+export const DEFAULT_GEMINI_INTERACTIONS_BASE_URL = DEFAULT_GEMINI_ORIGIN;
+
+/** The API the `gemini` provider calls for chat: the Interactions API or the OpenAI-compatible one. */
+export const GEMINI_APIS = ['interactions', 'openai_compat'] as const;
+
+/** Default Gemini chat API: Google's recommended Interactions API. */
+export const DEFAULT_GEMINI_API = 'interactions';
 
 /** Default ordered model list (provider:model, comma separated) for COORDINATOR tasks. */
 export const DEFAULT_MODEL_FRONTIER =
@@ -213,6 +223,12 @@ export const configSchema = z
     GEMINI_BASE_URL: withDefault(DEFAULT_GEMINI_BASE_URL).refine(isSafeProviderBaseUrl, {
       error:
         'GEMINI_BASE_URL must be an https URL (http only for loopback) without credentials, query or fragment',
+    }),
+    GEMINI_API: z.preprocess(emptyAsUnset, z.enum(GEMINI_APIS).default(DEFAULT_GEMINI_API)),
+    // The Interactions API key goes only to Google's origin (or loopback); fixed message, no echo.
+    GEMINI_INTERACTIONS_BASE_URL: withDefault(DEFAULT_GEMINI_ORIGIN).refine(isValidGeminiOrigin, {
+      error:
+        'GEMINI_INTERACTIONS_BASE_URL must be https://generativelanguage.googleapis.com or a loopback address',
     }),
     ANTHROPIC_BASE_URL: withDefault(DEFAULT_ANTHROPIC_BASE_URL),
     OPENAI_BASE_URL: withDefault(DEFAULT_OPENAI_BASE_URL),

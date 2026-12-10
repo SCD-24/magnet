@@ -140,6 +140,7 @@ export function gatewayDeps(
       now: Date.now,
       ...(opts.catalogTtlMs === undefined ? {} : { ttlMs: opts.catalogTtlMs }),
       openrouterBaseUrl: `${provider.url}/openrouter/api/v1`,
+      geminiBaseUrl: `${provider.url}/gemini/api/v1`,
       anthropicBaseUrl: `${provider.url}/anthropic`,
       openaiBaseUrl: `${provider.url}/openai`,
       logger,

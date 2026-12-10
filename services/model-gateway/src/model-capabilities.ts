@@ -92,11 +92,12 @@ export function openaiSupportsEffort(model: string): boolean {
 
 /** Gemini chat models: `gemini-` ids only (Gemma and other listed models lack tools). */
 const GEMINI_CHAT = /^gemini-/;
-const GEMINI_NON_CHAT = /embedding|tts|image|imagen|veo|audio|live|aqa|transcribe/;
+const GEMINI_NON_CHAT =
+  /embedding|tts|image|imagen|veo|audio|live|aqa|transcribe|robotics|computer-use|lyria|learnlm|antigravity|deep-research|customtools|nano-banana/;
 /** Gemini 2.5 and later take `reasoning_effort` (2.5 maps it to a thinking budget). */
 const GEMINI_EFFORT = /^gemini-(?:2\.5|[3-9])(?:[.-]|$)/;
-/** Gemini 2.5 and 3.x list a 1,048,576 token input window. */
-const GEMINI_CONTEXT = /^gemini-(?:2\.5|3)(?:[.-]|$)/;
+/** Gemini 2.5, 3.x and 4 list a 1,048,576 token window (input, thinking and output share it). */
+const GEMINI_CONTEXT = /^gemini-(?:2\.5|[34])(?:[.-]|$)/;
 const GEMINI_CONTEXT_TOKENS = 1_048_576;
 
 /**
@@ -116,6 +117,58 @@ export function isGeminiChatModel(model: string): boolean {
  */
 export function geminiSupportsEffort(model: string): boolean {
   return isGeminiChatModel(model) && GEMINI_EFFORT.test(model);
+}
+
+/** Thinking levels the Interactions API names; the gateway's effort maps onto the supported ones. */
+export type GeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+const LOW_TO_HIGH: readonly GeminiThinkingLevel[] = ['low', 'medium', 'high'];
+
+/**
+ * Levels each documented Gemini model accepts as `thinking_level`
+ * (https://aistudio.google.com/docs/thinking, "Controlling thinking", read 2026-12-10). Exact
+ * ids only: a model not listed gets no effort control rather than a level the API might refuse
+ * with a 400. Only low, medium and high are ever sent (see {@link geminiThinkingLevel}).
+ */
+const GEMINI_THINKING_LEVELS: Readonly<Record<string, readonly GeminiThinkingLevel[]>> = {
+  'gemini-4-carbon': LOW_TO_HIGH,
+  'gemini-4-neon': [...LOW_TO_HIGH, 'xhigh'],
+  'gemini-4-hydrogen': [...LOW_TO_HIGH, 'xhigh'],
+  'gemini-3.8-flash': LOW_TO_HIGH,
+  'gemini-3.6-flash': ['minimal', ...LOW_TO_HIGH],
+  'gemini-3.5-flash-lite': ['minimal', ...LOW_TO_HIGH],
+  'gemini-3.1-pro-preview': LOW_TO_HIGH,
+  'gemini-3.1-flash-lite': ['minimal', ...LOW_TO_HIGH],
+  'gemini-3-flash-preview': ['minimal', ...LOW_TO_HIGH],
+  'gemini-3-pro-preview': ['low', 'high'],
+};
+
+/**
+ * The Interactions `thinking_level` for an effort on a Gemini model: the same-named level when
+ * the model supports it, else the nearest higher supported level (the highest when none is
+ * higher). The gateway never sends `xhigh` or `minimal`: they stay opt-in model defaults.
+ * @param model - Gemini model id.
+ * @param effort - the requested effort.
+ * @returns the level, or undefined when the model has no known level control.
+ */
+export function geminiThinkingLevel(
+  model: string,
+  effort: Effort,
+): GeminiThinkingLevel | undefined {
+  if (!Object.hasOwn(GEMINI_THINKING_LEVELS, model)) return undefined;
+  const supported = GEMINI_THINKING_LEVELS[model]!.filter((l) => LOW_TO_HIGH.includes(l));
+  if (supported.includes(effort)) return effort;
+  const wanted = LOW_TO_HIGH.indexOf(effort);
+  return supported.find((l) => LOW_TO_HIGH.indexOf(l) > wanted) ?? supported[supported.length - 1];
+}
+
+/**
+ * Whether a Gemini model has a documented `thinking_level` control (the Interactions API).
+ * @param model - Gemini model id.
+ * @returns true for a documented model id.
+ */
+export function geminiSupportsThinkingLevel(model: string): boolean {
+  return geminiThinkingLevel(model, 'medium') !== undefined;
 }
 
 /**

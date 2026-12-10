@@ -64,6 +64,8 @@ export function useFakeProvider() {
         OPENAI_BASE_URL: fake.url,
         OPENROUTER_BASE_URL: fake.url,
         CHATGPT_BASE_URL: fake.url,
+        GEMINI_INTERACTIONS_BASE_URL: fake.url,
+        GEMINI_BASE_URL: fake.url,
       });
     },
   };

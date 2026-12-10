@@ -21,6 +21,7 @@ import type { GenerateDeps } from './generate.js';
 import { createProviderCatalog } from './provider-catalog.js';
 import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
 import { embedCompat } from './providers/embed-compat.js';
+import { createGeminiInteractionsAdapter } from './providers/gemini-interactions.js';
 import type { AnthropicClient, CacheTtls } from './providers/anthropic.js';
 import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
@@ -76,6 +77,23 @@ function embeddingAdapter(
 }
 
 /**
+ * The Gemini adapter: chat over the Interactions API (`GEMINI_API=interactions`, the default) or
+ * Google's OpenAI-compatible endpoint (`openai_compat`). Embeddings always use the compatible
+ * endpoint: the Interactions API has no embeddings call. The user's key goes out in a header
+ * only, to the validated host.
+ */
+function geminiAdapter(config: Config, logger: Logger, idle: number, compatBase: string) {
+  const compat = embeddingAdapter('gemini', logger, idle, compatBase);
+  if (config.GEMINI_API === 'openai_compat') return compat;
+  const interactions = createGeminiInteractionsAdapter({
+    baseUrl: config.GEMINI_INTERACTIONS_BASE_URL,
+    logger,
+    idleTimeoutMs: idle,
+  });
+  return { ...interactions, embed: compat.embed };
+}
+
+/**
  * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
  * The OpenAI, OpenRouter and Gemini api-key adapters also embed, on the same base URL.
  * @param config - parsed service configuration.
@@ -95,8 +113,7 @@ export function buildAdapters(config: Config, logger: Logger) {
     anthropic: anthropicAdapter(ttls, trimSlash(config.ANTHROPIC_BASE_URL), idle),
     openai: embeddingAdapter('openai', logger, idle, openaiBase),
     openrouter: embeddingAdapter('openrouter', logger, idle, openrouterBase, ttls),
-    // Gemini's OpenAI-compatible endpoint; the user's key goes out as a bearer header only.
-    gemini: embeddingAdapter('gemini', logger, idle, geminiBase),
+    gemini: geminiAdapter(config, logger, idle, geminiBase),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -153,6 +170,9 @@ function catalogOf(config: Config, logger: Logger) {
     ttlMs: config.MODEL_CATALOG_TTL_MS,
     openrouterBaseUrl: config.OPENROUTER_BASE_URL,
     geminiBaseUrl: config.GEMINI_BASE_URL,
+    ...(config.GEMINI_API === 'interactions'
+      ? { geminiInteractionsBaseUrl: config.GEMINI_INTERACTIONS_BASE_URL }
+      : {}),
     anthropicBaseUrl: config.ANTHROPIC_BASE_URL,
     openaiBaseUrl: config.OPENAI_BASE_URL,
     anthropicCacheTtl: config.ANTHROPIC_CACHE_TTL,

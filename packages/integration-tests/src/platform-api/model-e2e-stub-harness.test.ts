@@ -42,6 +42,7 @@ const CASES: Case[] = [
   { provider: 'anthropic', model: 'claude-stub', inputTokens: 9 },
   { provider: 'openai', model: 'gpt-stub', inputTokens: 7 },
   { provider: 'openrouter', model: 'stub/model', inputTokens: 7 },
+  { provider: 'gemini', model: 'gemini-stub', inputTokens: 7 },
 ];
 
 let provider: StubProvider;

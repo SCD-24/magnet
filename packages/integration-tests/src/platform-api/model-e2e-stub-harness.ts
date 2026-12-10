@@ -141,7 +141,7 @@ export async function startStubVault(): Promise<StubVault> {
 }
 
 /** Providers the stub provider serves. */
-export type ProviderName = 'anthropic' | 'openai' | 'openrouter';
+export type ProviderName = 'anthropic' | 'openai' | 'openrouter' | 'gemini';
 
 /**
  * One scripted answer to a generate call; defaults to 200 with the default text and usage.
@@ -188,7 +188,7 @@ export interface CatalogueEntry {
   completionPrice?: string;
 }
 
-/** Stub model provider serving Anthropic, OpenAI and OpenRouter shaped APIs. */
+/** Stub model provider serving Anthropic, OpenAI, OpenRouter and Gemini (compat) shaped APIs. */
 export interface StubProvider extends StubServer {
   requests: ProviderRequest[];
   /** Queue answers for the next generate calls of a provider (consumed in order). */
@@ -213,11 +213,15 @@ const ROUTES: Route[] = [
   { provider: 'anthropic', base: '/anthropic/v1', generatePath: '/messages' },
   { provider: 'openai', base: '/openai/v1', generatePath: '/chat/completions' },
   { provider: 'openrouter', base: '/openrouter/api/v1', generatePath: '/chat/completions' },
+  // Gemini's OpenAI-compatible endpoint (what `stubAdapters` wires); the Interactions API has its
+  // own wire format and is covered by the gateway's own fake-provider tests.
+  { provider: 'gemini', base: '/gemini/api/v1', generatePath: '/chat/completions' },
 ];
 
 const DEFAULT_CATALOGUES = (): Record<ProviderName, CatalogueEntry[] | number> => ({
   anthropic: [{ id: 'claude-sonnet-4-5' }, { id: 'claude-haiku-4-5' }, { id: 'claude-opus-4-1' }],
   openai: [{ id: 'gpt-5' }, { id: 'gpt-5-mini' }, { id: 'gpt-4.1' }],
+  gemini: [{ id: 'gemini-4-hydrogen' }, { id: 'gemini-4-carbon' }, { id: 'gemini-3.5-flash-lite' }],
   openrouter: [
     { id: 'anthropic/claude-sonnet-4.5', promptPrice: '0.000003', completionPrice: '0.000015' },
     { id: 'anthropic/claude-haiku-4.5', promptPrice: '0.000001', completionPrice: '0.000005' },
@@ -230,7 +234,7 @@ function listBody(provider: ProviderName, entries: CatalogueEntry[]): unknown {
     const data = entries.map((e) => ({ id: e.id, display_name: e.name ?? e.id, type: 'model' }));
     return { data, has_more: false, first_id: null, last_id: null };
   }
-  if (provider === 'openai') {
+  if (provider === 'openai' || provider === 'gemini') {
     return { object: 'list', data: entries.map((e) => ({ id: e.id, object: 'model' })) };
   }
   const data = entries.map((e) => ({

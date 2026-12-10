@@ -156,3 +156,44 @@ describe('chatgpt (subscription, Responses API)', () => {
     }
   });
 });
+
+describe('gemini (Interactions API)', () => {
+  const expected = {
+    'gemini-4-carbon': { low: 'low', medium: 'medium', high: 'high' },
+    'gemini-4-hydrogen': { low: 'low', medium: 'medium', high: 'high' },
+    'gemini-3.5-flash-lite': { low: 'low', medium: 'medium', high: 'high' },
+    'gemini-3-pro-preview': { low: 'low', medium: 'high', high: 'high' },
+  } as const;
+
+  it.each(Object.keys(expected) as (keyof typeof expected)[])('%s', async (model) => {
+    for (const effort of LEVELS) {
+      wire.reset();
+      const reply = await adapters().gemini.generate(
+        apiAuth,
+        request({ model, ...withEffort(effort) }),
+      );
+      expect(reply.content).toEqual([{ type: 'text', text: 'ok' }]);
+      expect(reply.usage).toMatchObject({ inputTokens: 1, outputTokens: 1 });
+      const { path, headers, body } = sent();
+      expect(path).toBe('/v1beta/interactions');
+      expect(headers['x-goog-api-key']).toBe('k');
+      expect(headers.authorization).toBeUndefined();
+      expect(body).toMatchObject({ model, stream: true, store: false });
+      const config = body['generation_config'] as Record<string, unknown>;
+      expect(config['max_output_tokens']).toBe(4096);
+      if (effort === undefined) expect(config).not.toHaveProperty('thinking_level');
+      else expect(config['thinking_level']).toBe(expected[model][effort]);
+    }
+  });
+
+  it('verifies the key with one models list and sends nothing else', async () => {
+    await adapters().gemini.verify(apiAuth);
+    const [only] = wire.requests();
+    expect([only?.method, only?.path, wire.requests().length]).toEqual([
+      'GET',
+      '/v1beta/models',
+      1,
+    ]);
+    expect(only?.headers['x-goog-api-key']).toBe('k');
+  });
+});
