@@ -75,13 +75,21 @@ pub(super) async fn checked_key(
         user_id: user_id.to_string(),
         agent_id: agent_id.to_string(),
     };
-    // Both lookups are read-only and independent, so they run together; the principal's error is
-    // still applied first, so it wins over `host_not_exact`.
-    let (found, host) = tokio::join!(
-        d.principals.get_agent_principal(lookup),
-        exact_host(d, host)
-    );
-    found.map_err(|e| principal_status(&e))?;
+    // Both lookups are read-only and independent, so they run together. The principal's refusal
+    // returns the moment it is known and drops the host's store read: with the database down or
+    // its pool busy that read can wait out the pool's acquire timeout (30 s in production). The
+    // host's own result is carried as a value, so its error is applied only after the principal
+    // has answered and the principal's error still wins over `host_not_exact`.
+    let ((), host) = tokio::try_join!(
+        async {
+            d.principals
+                .get_agent_principal(lookup)
+                .await
+                .map(drop)
+                .map_err(|e| principal_status(&e))
+        },
+        async { Ok::<_, Status>(exact_host(d, host).await) }
+    )?;
     Ok(egress_key(&host?, port))
 }
 

@@ -583,6 +583,45 @@ fn fast_failing_store() -> Store {
     Store::from_pool(pool)
 }
 
+/// A store whose pool needs the full `secs` to give up acquiring a connection, like production's
+/// sqlx default of 30 s when the database is down or its pool is busy.
+fn slow_failing_store(secs: u64) -> Store {
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_secs(secs))
+        .connect_lazy("postgres://unused@127.0.0.1:1/none")
+        .unwrap();
+    Store::from_pool(pool)
+}
+
+/// #42: a refusal the principal lookup already decides must not wait for the host's store read,
+/// which needs a connection the pool cannot give. The store here waits 20 s to give up.
+#[tokio::test]
+async fn a_principal_refusal_does_not_wait_for_the_store() {
+    let h = Harness::new(slow_failing_store(20));
+    let (user, foreign, down) = (new_id(), new_id(), new_id());
+    h.principals
+        .not_owned
+        .lock()
+        .unwrap()
+        .insert(foreign.clone());
+    h.principals.outage_for.lock().unwrap().insert(down.clone());
+    for (agent, code, message) in [
+        (&foreign, Code::NotFound, "agent_not_found"),
+        (&down, Code::Unavailable, "dependency_unavailable"),
+    ] {
+        let started = std::time::Instant::now();
+        let err = check_egress(&h.deps, request(&user, agent, HOST))
+            .await
+            .unwrap_err();
+        assert_status(&err, code, message);
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{message} took {:?}: the refusal waited for the store",
+            started.elapsed()
+        );
+    }
+}
+
 #[tokio::test]
 async fn only_the_egress_proxy_may_call() {
     let ca = TestCa::new();
