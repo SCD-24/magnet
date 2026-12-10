@@ -137,6 +137,7 @@ export {
   type ProposalStatus,
 } from './skill-proposals.js';
 export {
+  agentSecretsAttachable,
   deleteRevokedSecret,
   getUserSecret,
   insertSecretRequest,

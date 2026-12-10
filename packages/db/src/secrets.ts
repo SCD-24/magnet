@@ -243,3 +243,26 @@ export async function deleteRevokedSecret(
 ): Promise<boolean> {
   return ((await client.query(DELETE_REVOKED_SQL, [id])).rowCount ?? 0) > 0;
 }
+
+/**
+ * Whether the egress proxy would attach secrets that are ticked for `agentId` on the agent's
+ * computer right now (#45, #24): false on the user's shared computer while an agent there has root
+ * or root was used there, true on the agent's own computer and where no agent has root. The
+ * same rule as the Guard's `CheckAgentPlacement` `attached_secrets`. It answers one boolean and
+ * nothing about the computers; the tenant is the session's `app.user_id`. Needs EXECUTE on
+ * `computer.agent_secrets_attachable` (granted to `agent_worker_secrets`).
+ * @param client - client scoped to the user.
+ * @param agentId - the calling agent, from trusted step state.
+ * @returns true when ticked secrets are attached for the agent.
+ */
+export async function agentSecretsAttachable(
+  client: pg.PoolClient | pg.Client,
+  agentId: string,
+): Promise<boolean> {
+  const res = await client.query<{ attachable: boolean | null }>(
+    'SELECT computer.agent_secrets_attachable($1::text::public.ulid) AS attachable',
+    [agentId],
+  );
+  // A missing answer is "no": the fact is never guessed in the agent's favour.
+  return res.rows[0]?.attachable === true;
+}

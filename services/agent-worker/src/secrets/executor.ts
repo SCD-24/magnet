@@ -6,6 +6,7 @@
  * waits for one: a request only stores a pending row for the user to answer in chat.
  */
 import {
+  agentSecretsAttachable,
   insertSecretRequest,
   listActiveHostSecrets,
   listUserSecrets,
@@ -45,6 +46,8 @@ const VALUE_PLACEHOLDER = 'x'.repeat(SECRET_MIN_SECRET_VALUE_LENGTH);
 const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 /** Longest reason, as the tool schema and the table accept it. */
 const REASON_MAX_LENGTH = 500;
+/** `list` reason for a secret ticked for the agent that its shared computer withholds (#24). */
+const WITHHELD_REASON = 'withheld_shared_computer';
 
 /** One secrets tool call, with its scope from trusted step state. */
 export interface SecretsCall {
@@ -87,41 +90,60 @@ function view(r: UserSecretRow) {
 }
 
 /**
- * Why `list` says `usable_by_you: false`. Only reasons the worker can know from the user's secret
- * rows are returned today:
+ * Why `list` says `usable_by_you: false`:
  * - `secret_revoked`: the secret is revoked; the proxy never injects it.
  * - `secret_not_set`: the user has not entered the value yet.
  * - `secret_not_attached_to_you` (the Guard's `REASON_NOT_ATTACHED`, one code for the condition everywhere): the secret is attached to other agents and this agent is not ticked.
+ * - `withheld_shared_computer` (#24, #45): the agent is ticked, but its computer is the
+ *   shared one and an agent there has root, or root was used there. The proxy then attaches no
+ *   agent-scoped secret to requests from that computer (`root_shared_vm` in its decision log).
+ *   `secrets` `send` runs outside the computer and may still carry it, except for a sub-agent and
+ *   for an `ask_each_time` secret with no open window, so the hint says "may". The code is the one
+ *   the settings page gives the same state (`withheld_shared_computer`, `secretWhere.ts`).
  *
- * TODO(#45 P8/P10, reserved, NOT emitted yet): `needs_window` and `root_tainted` (ticked, but the
- * agent's computer is shared, so the Guard's `attached_secrets` is false), and `no_agents_ticked`
- * (needs the P10 explicit "no agents" encoding). They need the placement facts of
- * `services/policy-guard/src/store/placement.rs` (`computer.vm`, `computer.agent_settings`), which
- * the `agent_worker_secrets` role cannot SELECT (it only reads `runtime.user_secret`). Until a
- * grant or a Guard call provides them, a ticked or all-agents secret on a shared computer is still
- * listed as usable; do not guess it here.
+ * TODO(#45 P8/P10, reserved, NOT emitted yet): `needs_window` (a window opens a withheld secret
+ * for one command, `exec with_secret`, not built) and `no_agents_ticked` (needs the P10 explicit
+ * "no agents" encoding).
  */
 export type SecretUnusableReason =
-  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you';
+  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you' | typeof WITHHELD_REASON;
 
-/** The reason `r` is not usable by `agentId`, or undefined when the worker knows of none. */
-function unusableReason(r: UserSecretRow, agentId: string): SecretUnusableReason | undefined {
+/** What the agent is told next when a ticked secret is withheld on its computer. */
+const WITHHELD_HINT =
+  'Requests from your computer do not carry this secret while root is on, or was used, on the shared computer. Ask the user to give you your own computer: then it works again and stays limited to you. The secrets send action may still call its host with it, because that request is made outside your computer, but it is refused for a sub-agent and for a secret that asks each time while no window is open.';
+
+/** Whether `r` is set and passes the agent gate by being ticked for `agentId` (not by being open to all). */
+function tickedFor(r: UserSecretRow, agentId: string): boolean {
+  return r.status === 'set' && r.agent_ids.includes(agentId);
+}
+
+/**
+ * The reason `r` is not usable by `agentId`, or undefined when the secret rows alone know of none.
+ * `attachable` is whether the proxy attaches ticked secrets on the agent's computer: it only
+ * matters for a secret ticked for the agent, because an all-agents secret is attached anywhere.
+ */
+function unusableReason(
+  r: UserSecretRow,
+  agentId: string,
+  attachable: boolean,
+): SecretUnusableReason | undefined {
   if (r.status === 'revoked') return 'secret_revoked';
   if (r.status !== 'set') return 'secret_not_set';
   // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
-  return routeEligible(r.agent_ids, agentId) ? undefined : 'secret_not_attached_to_you';
+  if (!routeEligible(r.agent_ids, agentId)) return 'secret_not_attached_to_you';
+  return tickedFor(r, agentId) && !attachable ? WITHHELD_REASON : undefined;
 }
 
 /**
  * `view` plus where the secret applies, for `list`. `usable_by_you` is true only when the secret
- * is set and the agent passes the route gate; otherwise `reason` says why.
+ * is set and the proxy would attach it for the agent; otherwise `reason` says why.
  */
-function listView(r: UserSecretRow, agentId: string) {
-  const reason = unusableReason(r, agentId);
+function listView(r: UserSecretRow, agentId: string, attachable: boolean) {
+  const reason = unusableReason(r, agentId, attachable);
   const base = { ...view(r), path_prefixes: r.path_prefixes };
-  return reason === undefined
-    ? { ...base, usable_by_you: true }
-    : { ...base, usable_by_you: false, reason };
+  if (reason === undefined) return { ...base, usable_by_you: true };
+  const hint = reason === WITHHELD_REASON ? { hint: WITHHELD_HINT } : {};
+  return { ...base, usable_by_you: false, reason, ...hint };
 }
 
 /** Tool error for a request whose route overlaps secret `name`; `what` says where. Never a value. */
@@ -255,7 +277,11 @@ async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutc
 
 async function list(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutcome> {
   const rows = await listUserSecrets(c, call.userId);
-  return { ok: true, result: { secrets: rows.map((r) => listView(r, call.agentId)) } };
+  // Asked only when a ticked secret needs the answer. A read that fails fails the call: it is
+  // never taken as "attached", which would bring back the silent no-credential request of #24.
+  const needsPlacement = rows.some((r) => tickedFor(r, call.agentId));
+  const attachable = needsPlacement ? await agentSecretsAttachable(c, call.agentId) : true;
+  return { ok: true, result: { secrets: rows.map((r) => listView(r, call.agentId, attachable)) } };
 }
 
 const HANDLERS: Record<string, (c: pg.PoolClient, call: SecretsCall) => Promise<SecretsOutcome>> = {

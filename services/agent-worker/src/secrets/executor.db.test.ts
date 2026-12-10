@@ -13,6 +13,8 @@ const REQUEST = {
   scheme: 'bearer',
   reason: 'read repos',
 } as const;
+const ROOT_SQL = `INSERT INTO computer.agent_settings (user_id, agent_id, root_enabled)
+  VALUES ($1, $2, $3) ON CONFLICT (user_id, agent_id) DO UPDATE SET root_enabled = $3`;
 const STORED_SQL =
   'SELECT requested_by_agent, task_id, status FROM runtime.user_secret WHERE user_id = $1';
 
@@ -120,6 +122,24 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     expect(other).toMatchObject({
       result: { secrets: [{ usable_by_you: false, reason: 'secret_not_attached_to_you' }] },
     });
+  });
+
+  it('lists a ticked secret as withheld while an agent on the shared computer has root (#24)', async () => {
+    const s = await seed();
+    const sibling = ulid();
+    await withUserContext(admin, s.userId, (c) => c.query(AGENT_SQL, [sibling, s.userId]));
+    await s.run('request', { ...REQUEST, only_this_agent: true });
+    await s.markSet();
+    const setRoot = (root: boolean) =>
+      withUserContext(admin, s.userId, async (c) => {
+        await c.query('SET LOCAL ROLE computer_service');
+        await c.query(ROOT_SQL, [s.userId, sibling, root]);
+      });
+    await setRoot(true);
+    const withheld = { usable_by_you: false, reason: 'withheld_shared_computer' };
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [withheld] } });
+    await setRoot(false);
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [{ usable_by_you: true }] } });
   });
 
   it('maps the trigger conflict of a lost race to the named text', async () => {
