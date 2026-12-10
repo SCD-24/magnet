@@ -133,30 +133,46 @@ export function indexHasDigests(rawIndex, digests) {
   return digests.every((digest) => listed.has(digest));
 }
 
-const ABSENT_RE = /not found|manifest unknown|404/i;
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * A release tag is never moved: when REPO:TAG already exists it must hold exactly these digests (a re-run of the
- * same build is fine), otherwise the run fails before anything is pushed. Any other inspect failure fails too.
+ * True when the registry's own stderr says that exactly this reference does not exist: a line `[ERROR: ][...: ]REF: not
+ * found`, or a `manifest unknown` answer (OCI code MANIFEST_UNKNOWN). Only stderr is read, never the command line,
+ * and a bare "not found" (a missing executable, a credential helper) or "404" does not count.
  */
-function assertReleaseFree(repository, digests, tag) {
-  let raw;
+export function isAbsentAnswer(stderr, reference) {
+  const missing = new RegExp(`^(ERROR: )?(.*: )?${escapeRe(reference)}: not found$`, 'i');
+  return String(stderr ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .some((line) => missing.test(line) || /\bmanifest[ _]unknown\b/i.test(line));
+}
+
+/** The raw index of REPO:TAG, or null when the registry says it is absent; any other failure throws. */
+function inspectRelease(repository, tag) {
+  const reference = `${repository}:${tag}`;
   try {
-    raw = execFileSync(
-      'docker',
-      ['buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--raw'],
-      {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
+    return execFileSync('docker', ['buildx', 'imagetools', 'inspect', reference, '--raw'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
   } catch (error) {
-    const text = `${error.stderr ?? ''}${error.message ?? ''}`;
-    if (ABSENT_RE.test(text)) return;
-    throw new Error(`cannot tell whether ${repository}:${tag} exists: ${text.trim()}`, {
+    const stderr = String(error.stderr ?? '');
+    if (isAbsentAnswer(stderr, reference)) return null;
+    throw new Error(`cannot tell whether ${reference} exists: ${stderr.trim() || error.message}`, {
       cause: error,
     });
   }
+}
+
+/**
+ * A release tag is never moved: when REPO:TAG already exists it must hold exactly these digests (a re-run of the
+ * same build is fine), otherwise the run fails before anything is pushed. Only the registry's specific "not found" /
+ * "manifest unknown" answer (see isAbsentAnswer) means free; any other inspect failure fails closed.
+ */
+function assertReleaseFree(repository, digests, tag) {
+  const raw = inspectRelease(repository, tag);
+  if (raw === null) return;
   if (!indexHasDigests(raw, digests)) {
     throw new Error(
       `${repository}:${tag} already exists with different images: a release tag is never overwritten`,

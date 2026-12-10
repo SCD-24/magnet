@@ -42,11 +42,11 @@ const files = (): string => {
 describe('a release tag that already exists', () => {
   // A fake `docker` first on PATH: `imagetools inspect --raw REPO:v1.2.3` answers from FAKE_INSPECT (a file with
   // the index to print, or absent for "not found"); everything else is logged to FAKE_LOG and succeeds.
-  const withFakeDocker = (inspect: object | null | 'broken') => {
+  const withFakeDocker = (inspect: object | null | { stderr: string }) => {
     const dir = scratch();
     const log = join(dir, 'calls.log');
     const index = join(dir, 'index.json');
-    if (inspect !== null && inspect !== 'broken') writeFileSync(index, JSON.stringify(inspect));
+    if (inspect !== null && !('stderr' in inspect)) writeFileSync(index, JSON.stringify(inspect));
     writeFileSync(
       join(dir, 'docker'),
       [
@@ -54,11 +54,11 @@ describe('a release tag that already exists', () => {
         'echo "$*" >>"$FAKE_LOG"',
         'case "$*" in *"imagetools create"*) touch "$FAKE_LOG.created";; esac',
         'case "$*" in',
-        '  *"imagetools inspect"*":v1.2.3"*)',
-        '    if [ "$FAKE_BROKEN" = 1 ]; then echo "unauthorized: denied" >&2; exit 1; fi',
+        '  *"imagetools inspect"*":v"*)',
+        '    if [ -n "$FAKE_STDERR" ] && [ ! -f "$FAKE_LOG.created" ]; then echo "$FAKE_STDERR" >&2; exit 1; fi',
         '    if [ -f "$FAKE_INDEX" ]; then cat "$FAKE_INDEX"; exit 0; fi',
         '    if [ -f "$FAKE_LOG.created" ]; then echo \'{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}\'; exit 0; fi',
-        '    echo "ERROR: ...: not found" >&2; exit 1;;',
+        '    echo "ERROR: $4: not found" >&2; exit 1;;',
         '  *"imagetools inspect"*) echo \'{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}},{"platform":{"os":"linux","architecture":"arm64"}}]}\';;',
         'esac',
         '',
@@ -70,7 +70,7 @@ describe('a release tag that already exists', () => {
       PATH: `${dir}:${process.env['PATH'] ?? ''}`,
       FAKE_LOG: log,
       FAKE_INDEX: index,
-      FAKE_BROKEN: inspect === 'broken' ? '1' : '0',
+      FAKE_STDERR: inspect !== null && 'stderr' in inspect ? inspect.stderr : '',
     };
     const calls = () => {
       try {
@@ -81,10 +81,10 @@ describe('a release tag that already exists', () => {
     };
     return { env, calls };
   };
-  const push = (env: NodeJS.ProcessEnv) =>
+  const push = (env: NodeJS.ProcessEnv, tag = 'v1.2.3') =>
     spawnSync(
       process.execPath,
-      ['deploy/ci/merge-images.mjs', '--tag', 'v1.2.3', '--digests', files()],
+      ['deploy/ci/merge-images.mjs', '--tag', tag, '--digests', files()],
       { cwd: root, encoding: 'utf8', env },
     );
   const indexOf = (...digests: string[]) => ({
@@ -116,10 +116,50 @@ describe('a release tag that already exists', () => {
   });
 
   it('fails when the registry cannot say whether it exists', () => {
-    const fake = withFakeDocker('broken');
+    const fake = withFakeDocker({ stderr: 'unauthorized: denied' });
     const r = push(fake.env);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('cannot tell whether');
     expect(fake.calls()).not.toContain('imagetools create');
+  });
+
+  // The command line is part of the error message and holds the tag: a tag with 404 in it must not make every
+  // failure look like "not found".
+  it.each(['v1.2.404', 'v404.0.0', 'v1.0.0-rc.404'])(
+    'fails on a registry error when the tag is %s (404 in the tag is no answer)',
+    (tag) => {
+      const fake = withFakeDocker({ stderr: '500 Internal Server Error' });
+      const r = push(fake.env, tag);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('cannot tell whether');
+      expect(fake.calls()).not.toContain('imagetools create');
+    },
+  );
+
+  it.each([
+    'exec: "docker-credential-desktop": executable file not found in $PATH',
+    'error: not found',
+    'HTTP 404',
+    'ERROR: ghcr.io/scd-24/magnet-other:v1.2.3: not found',
+  ])('fails when the error is not the "not found" of this image tag: %s', (stderr) => {
+    const fake = withFakeDocker({ stderr });
+    const r = push(fake.env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('cannot tell whether');
+    expect(fake.calls()).not.toContain('imagetools create');
+  });
+
+  it('treats a "manifest unknown" answer as free', () => {
+    const fake = withFakeDocker({ stderr: 'ERROR: MANIFEST_UNKNOWN: manifest unknown' });
+    const r = push(fake.env);
+    expect(r.status, r.stderr).toBe(0);
+    expect(fake.calls()).toContain('imagetools create');
+  });
+
+  it('treats a tag with 404 in it as free when the registry says it is not found', () => {
+    const fake = withFakeDocker(null);
+    const r = push(fake.env, 'v1.2.404');
+    expect(r.status, r.stderr).toBe(0);
+    expect(fake.calls()).toContain('imagetools create');
   });
 });
