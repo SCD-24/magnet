@@ -128,7 +128,7 @@ render_realm() {
 }
 
 # A line sets a key the way env-gen.sh and Compose's dotenv read it: leading blanks, an optional `export `, blanks
-# around `=`. The pattern is env-gen's own key_line_re (sourced in a subshell, so env-gen's die/say and its
+# around `=` or `:` (`KEY: value`). The pattern is env-gen's own key_line_re (sourced in a subshell, so env-gen's die/say and its
 # set -euo/umask never reach this script): a second copy here would let `export KEY=1` pass --verify unseen.
 key_line_re() ( . "$ROOT/deploy/env-gen.sh" && key_line_re "$1" )
 # A missing key is an empty value, not a failure: under set -e a bare grep miss would end the script with no message.
@@ -165,10 +165,16 @@ verify_install() {
       die "verify: .env ${k%%=*} is '$v', expected '${k#*=}' (everything derives from MAGNET_DOMAIN)"
     fi
   done
-  [ -z "$(env_value OIDC_ALLOW_INSECURE_HTTP)" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
-  [ -z "$(env_value MAGNET_BIND_ADDR)" ] || die "verify: MAGNET_BIND_ADDR must be empty (loopback)"
-  [ -z "$(env_value MAGNET_FIRST_USER_ADMIN)" ] || die "verify: MAGNET_FIRST_USER_ADMIN must be empty on a domain install (it is the local-mode first-admin rule)"
-  [ -z "$(env_value MAGNET_INSECURE_DEV_AUTH)" ] || die "verify: MAGNET_INSECURE_DEV_AUTH must not be set"
+  # Each value is read into a variable first: a failing env_value then stops the script (set -e), where inside
+  # `[ -z "$(env_value K)" ]` its failure would read as an empty value and the check would pass.
+  v="$(env_value OIDC_ALLOW_INSECURE_HTTP)"
+  [ -z "$v" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
+  v="$(env_value MAGNET_BIND_ADDR)"
+  [ -z "$v" ] || die "verify: MAGNET_BIND_ADDR must be empty (loopback)"
+  v="$(env_value MAGNET_FIRST_USER_ADMIN)"
+  [ -z "$v" ] || die "verify: MAGNET_FIRST_USER_ADMIN must be empty on a domain install (it is the local-mode first-admin rule)"
+  v="$(env_value MAGNET_INSECURE_DEV_AUTH)"
+  [ -z "$v" ] || die "verify: MAGNET_INSECURE_DEV_AUTH must not be set"
 
   [ -f "$REALM_OUT" ] || die "verify: no rendered realm at $REALM_OUT; the proxy is not started without it"
   grep -qF '"registrationAllowed": false,' "$REALM_OUT" || die "verify: the realm allows sign-up; the proxy is not started"

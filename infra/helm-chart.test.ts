@@ -319,6 +319,22 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(worker.ROUTINES_API_TLS_CA).toBe('/var/run/magnet/tls/bundle.pem');
   });
 
+  it('tells the operator to set the web-app URLs as services.web-app.env, read when the container starts', () => {
+    const notes = read('templates/NOTES.txt');
+    expect(notes).toContain('services.web-app.env.<NAME>');
+    for (const name of [
+      'VITE_PLATFORM_API_URL',
+      'VITE_PLATFORM_WS_URL',
+      'VITE_OIDC_ISSUER',
+      'VITE_OIDC_CLIENT_ID',
+    ]) {
+      expect(notes).toContain(name);
+    }
+    // The chart sets none itself, and the start-up script writes only under /tmp, which every pod mounts as an emptyDir.
+    expect(read('values.yaml')).not.toMatch(/web-app:[\s\S]*?env:\s*\n\s+VITE_/);
+    expect(read('templates/deployment.yaml')).toMatch(/- name: tmp\n\s+mountPath: \/tmp/);
+  });
+
   it('documents the NULL-action grant check and the production GATE_MODE=off opt-in (#837, #905)', () => {
     for (const file of ['README.md', 'templates/NOTES.txt']) {
       const text = read(file);

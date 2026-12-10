@@ -563,6 +563,9 @@ describe('install.sh --verify (the gate)', () => {
     ['blanks around the =', 'MAGNET_FIRST_USER_ADMIN = 1'],
     ['leading blanks and export', '  export  MAGNET_FIRST_USER_ADMIN =1'],
     ['a form feed before the key', '\fMAGNET_FIRST_USER_ADMIN=1'],
+    ['a colon (Compose reads KEY: value)', 'MAGNET_FIRST_USER_ADMIN: 1'],
+    ['a colon with no blank', 'MAGNET_FIRST_USER_ADMIN:1'],
+    ['export, blanks and a colon', ' export MAGNET_FIRST_USER_ADMIN : 1'],
   ])
     test(`refuses .env that sets MAGNET_FIRST_USER_ADMIN with ${name}`, () => {
       const d = fresh();
@@ -573,12 +576,25 @@ describe('install.sh --verify (the gate)', () => {
       assert.match(r.stderr, /MAGNET_FIRST_USER_ADMIN must be empty/);
     });
 
+  test('refuses to pass an empty-value check when the key pattern cannot be read (a failing env_value is not an empty value)', () => {
+    const d = fresh();
+    // Redefine key_line_re after env-gen's own, failing only for a key that is checked after the URL checks.
+    const p = join(d, 'deploy/env-gen.sh');
+    writeFileSync(
+      p,
+      `${readFileSync(p, 'utf8')}\nkey_line_re() { [ "$1" != MAGNET_BIND_ADDR ] || return 1; printf '^%s=' "$1"; }\n`,
+    );
+    const r = install(d, '--verify');
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /cannot read key_line_re/);
+  });
+
   test('accepts an empty or commented MAGNET_FIRST_USER_ADMIN, and the key as a prefix of another name', () => {
     const d = fresh();
     const p = join(d, '.env');
     writeFileSync(
       p,
-      `${readFileSync(p, 'utf8')}# MAGNET_FIRST_USER_ADMIN=1\nMAGNET_FIRST_USER_ADMIN_NOTE=1\nexport MAGNET_FIRST_USER_ADMIN=\n`,
+      `${readFileSync(p, 'utf8')}# MAGNET_FIRST_USER_ADMIN=1\nMAGNET_FIRST_USER_ADMIN_NOTE=1\nexport MAGNET_FIRST_USER_ADMIN=\nMAGNET_FIRST_USER_ADMIN_NOTE: 1\nexport MAGNET_FIRST_USER_ADMIN:\n`,
       { mode: 0o600 },
     );
     const r = install(d, '--verify');

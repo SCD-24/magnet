@@ -62,9 +62,10 @@ validate_image_tag() {
 FILE=""
 FILE_EXISTS=0
 # Last value a line of the file gives to $1 (compose and dotenv take the last one); empty when there is none.
-# A line sets the key the way Compose's dotenv reads it: optional leading blanks, an optional `export `, blanks around `=`.
+# A line sets the key the way Compose's dotenv reads it: optional leading blanks, an optional `export `, blanks, then
+# `=` or `:` (Compose accepts `KEY: value` as well as `KEY=value`).
 # Keys are plain [A-Z0-9_] names, so they go into the pattern as they are.
-key_line_re() { printf '^[[:space:]]*(export[[:space:]]+)?%s[[:space:]]*=' "$1"; }
+key_line_re() { printf '^[[:space:]]*(export[[:space:]]+)?%s[[:space:]]*[=:]' "$1"; }
 file_value() { { grep -E "$(key_line_re "$1")" "$FILE" || true; } | tail -n 1 | sed -E "s/$(key_line_re "$1")[[:space:]]*//"; }
 file_has() { grep -qE "$(key_line_re "$1")" "$FILE"; }
 
@@ -181,11 +182,11 @@ replace_last() {
   local f="$1" key="$2" value="$3" n
   n="$({ grep -nE "$(key_line_re "$key")" "$f" || true; } | tail -n 1 | cut -d: -f1)"
   [ -n "$n" ] || die "internal error: no line for $key"
-  # Keep what the line had before the value (an `export ` prefix, blanks, the `=`), so only the value changes.
+  # Keep what the line had before the value (an `export ` prefix, blanks, the `=` or `:`), so only the value changes.
   # The blanks are [[:space:]] as in key_line_re (grep found the line with it): that class also covers form feed and
   # vertical tab, which a literal [ \t] does not. A line awk cannot match stops the run: a value without its key
   # name would be written otherwise.
-  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { if (!match($0, "^[[:space:]]*(export[[:space:]]+)?" ENVIRON["KEY"] "[[:space:]]*=")) exit 3; print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new" \
+  KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { if (!match($0, "^[[:space:]]*(export[[:space:]]+)?" ENVIRON["KEY"] "[[:space:]]*[=:]")) exit 3; print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new" \
     || die "internal error: cannot rewrite the line of $key"
   mv "$f.new" "$f"
 }
