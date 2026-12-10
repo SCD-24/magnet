@@ -958,3 +958,59 @@ describe('agent-vm-image-pull.sh', () => {
     untouched();
   });
 });
+
+describe('bake definition for the public images (list-images.mjs --publish)', () => {
+  interface PublishTarget extends BakeTarget {
+    output: string[];
+  }
+  const bake = listImages('--publish') as {
+    group: { default: { targets: string[] } };
+    target: Record<string, PublishTarget>;
+  };
+  const images = bake.group.default.targets;
+  const composeFile = parse(read('deploy/compose/services.generated.yml')) as {
+    services: Record<string, { image?: string }>;
+  };
+  const composeRepos = Object.values(composeFile.services)
+    .map((service) => /^'?(ghcr\.io\/[^:]+):/.exec(service.image ?? '')?.[1])
+    .filter((repo): repo is string => repo !== undefined);
+
+  it('publishes exactly the ghcr images the Compose stack runs, the migrator included', () => {
+    const published = images.map(
+      (name) => /name=([^,]+),/.exec(bake.target[name]?.output[0] ?? '')?.[1],
+    );
+    expect([...published].sort()).toEqual([...composeRepos].sort());
+    expect(images).toContain('migrator');
+    expect(images).toContain('web-app');
+  });
+
+  it('pushes each image by digest only: no tag, no cache import or export', () => {
+    for (const name of images) {
+      const target = bake.target[name];
+      expect(target?.output).toEqual([
+        expect.stringMatching(
+          /^type=image,name=ghcr\.io\/[^,]+,push-by-digest=true,name-canonical=true,push=true$/,
+        ),
+      ]);
+      expect(target?.tags).toBeUndefined();
+      expect(target?.['cache-from']).toBeUndefined();
+    }
+  });
+
+  it('builds the shared Rust and Node stages once and keeps them out of the pushed group', () => {
+    for (const shared of ['rust-bins', 'node-workspace']) {
+      expect(bake.target[shared]?.output).toEqual(['type=cacheonly']);
+      expect(images).not.toContain(shared);
+    }
+  });
+
+  it('builds the Compose-only firecracker stage of computer-runtime', () => {
+    expect(bake.target['computer-runtime']?.target).toBe('computer-runtime-firecracker');
+  });
+
+  it('gives the web-app image no URLs: they are read when the container starts', () => {
+    const args = bake.target['web-app']?.args ?? {};
+    expect(Object.keys(args).filter((key) => key.startsWith('VITE_'))).toEqual([]);
+    expect(Object.values(args).join('\n')).not.toContain('${');
+  });
+});
