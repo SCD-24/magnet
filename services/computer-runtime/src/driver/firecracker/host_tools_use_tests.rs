@@ -161,6 +161,32 @@ async fn a_grow_checks_then_resizes_and_stops_at_a_failed_check() {
     assert_eq!(e.kind(), DriverErrorKind::WorkspaceGrowFailed);
 }
 
+/// What `e2fsck` prints can name files inside the guest disk; the error is logged, so it must not.
+const GUEST_FILES: &str = "/home/user/secret-plans.txt has issues\n/etc/shadow-copy: bad inode\n";
+
+#[tokio::test]
+async fn a_failed_check_reports_its_status_and_line_count_but_no_file_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let vol = dir.path().join("workspace.ext4");
+    std::fs::write(&vol, vec![0u8; 8192]).unwrap();
+
+    let fake = FakeHostTools::with_checks([Check::ExitPrinting(4, GUEST_FILES)]);
+    let why = grow::fsck(&fake, &vol).await.unwrap_err();
+    assert_eq!(why, "e2fsck: exit status: 4, 2 lines of output");
+
+    // The same through a grow, whose error is what reaches the log.
+    let fake = FakeHostTools::with_checks([Check::ExitPrinting(4, GUEST_FILES)]);
+    let e = grow_volume(&fake, &vol, GIB, GROW_TIMEOUT)
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind(), DriverErrorKind::WorkspaceGrowFailed);
+    let message = format!("{e:?} {e}");
+    for leaked in ["secret-plans", "shadow-copy", "bad inode"] {
+        assert!(!message.contains(leaked), "{leaked} in {message}");
+    }
+    assert!(message.contains("exit status: 4"), "{message}");
+}
+
 #[tokio::test]
 async fn a_shared_disk_that_fails_its_check_is_replaced_by_a_labelled_one() {
     let env = env();
