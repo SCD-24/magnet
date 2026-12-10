@@ -44,7 +44,7 @@ const actions = readdirSync(fileURLToPath(new URL(ACTIONS_DIR, import.meta.url))
     doc: parse(read(`${ACTIONS_DIR}${dir}/action.yml`)) as Action,
   }));
 
-const MIN_WORKFLOWS = 7;
+const MIN_WORKFLOWS = 9;
 const SHA_PIN = /@[0-9a-f]{40}$/;
 const CHECKOUT = 'actions/checkout@';
 const PATHS_FILTER = 'dorny/paths-filter@';
@@ -82,6 +82,8 @@ const EXPECTED_WRITE_SCOPES: Record<string, string[]> = {
   'deploy.yml#apply-staging': ['id-token'],
   'deploy.yml#apply-prod': ['id-token'],
   'infra.yml#tofu-plan-staging': ['id-token', 'pull-requests'],
+  'publish-images.yml#build': ['packages'],
+  'publish-images.yml#merge': ['packages'],
 };
 
 describe('workflow hardening', () => {
