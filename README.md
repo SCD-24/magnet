@@ -42,7 +42,7 @@ What you need (these are the installer's own minimums, not measured):
 - A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64, with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
 - A domain you control. Four DNS names must point at the server before you start: `<domain>`, `api.<domain>`, `events.<domain>` and `auth.<domain>`. Ports 80 and 443 must be free and reachable from the internet (certificates are issued automatically).
 - KVM (`/dev/kvm`) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
-- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk. Both numbers are guesses of the installer, not measurements.
+- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk for the services alone. These two minimums are the installer's own, not measured. Agent computers need much more: measured on one running deployment (Docker Compose on Ubuntu under WSL2, 20 threads, 24 GB RAM; not set up with this installer), the services used about 4.7 GiB of RAM, one running agent computer used another 14.4 GiB, images took about 6 GB of disk, databases about 3 GB, and agent computer disks 122 GB. An update build took about 8 minutes with a partly warm cache.
 
 The short form, from a checkout of the repository on the server:
 
