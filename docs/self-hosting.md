@@ -16,12 +16,25 @@ On one Linux machine with Docker, from a checkout:
 deploy/install.sh local
 ```
 
+Local mode has run end to end on Fedora 45 (bare metal, with KVM).
+
 It runs a preflight first and lists every problem at once (nothing is written or started if there is one): Linux,
-x86-64 or ARM 64-bit, Docker with a reachable daemon, Compose 2.20 or newer, `/dev/kvm` and the agent VM image,
-disk, memory, and every host port the stack publishes. Then it writes `.env` with `deploy/env-gen.sh` and starts
-the stack on `http://localhost:5173/` (production mode, loopback only, plain HTTP; not for a server other people
-reach). Pass `--no-kvm` to install without agent computers (needed on ARM today). `--preflight-only` only checks;
-`--no-start` only writes `.env`.
+x86-64 or ARM 64-bit, Docker with a reachable daemon, Compose 2.20 or newer, `/dev/kvm`, disk, memory, every host
+port the stack publishes, and Magnet volumes of this checkout's Compose project left without an `.env`. Then it writes
+`.env` with `deploy/env-gen.sh` and starts the stack on `http://localhost:5173/` (production mode, loopback only,
+plain HTTP; not for a server other people reach). Pass `--no-kvm` to install without agent computers (needed on ARM
+today). `--preflight-only` only checks; `--no-start` only writes `.env`.
+
+**Agent VM image.** There is no downloadable image yet. When there is none at `.agent-vm-image/dev` (or
+`AGENT_VM_IMAGE_DIR`/`VM_IMAGE_VERSION`), the installer builds it after writing `.env` and before starting the stack:
+the same steps as `pnpm vm:image:dev` (it runs `tls-init`, then `scripts/agent-vm-image.sh`), without Node or pnpm.
+It takes several minutes and downloads the pinned Firecracker kernel. The build needs `fakeroot` (unless run as root),
+`mkfs.ext4` (e2fsprogs), `curl`, `tar`, `sha256sum`, `md5sum` and `truncate`; the preflight names the missing ones
+(Debian or Ubuntu: `sudo apt install fakeroot e2fsprogs curl`; Fedora: `sudo dnf install fakeroot e2fsprogs curl`).
+A later run finds the image and builds nothing; to rebuild it, run `pnpm vm:image:dev` or remove `.agent-vm-image/dev`.
+
+**First account.** Open `http://localhost:5173/` and use **Register** on the sign-in page. Local mode has no
+`--create-user`; see the first-account rule below.
 
 **Agent computer size.** Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace; the installer
 asks, or set `--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib`. See
@@ -55,7 +68,7 @@ especially on a shared host: whoever signs up first gets the admin role and keep
 under [Sign-in and approval](development.md#sign-in-and-approval); it needs no mail server and never applies to a
 domain install.
 
-Not done yet: the agent VM image is not downloadable (build it, or use `--no-kvm`), and whether the images are readable
+Not done yet: the agent VM image is not downloadable (the installer builds it, or use `--no-kvm`), and whether the images are readable
 without a login depends on the package visibility in GitHub, which is a repository setting this change does not make.
 
 ### 1. Env file and published ports
@@ -267,10 +280,12 @@ Without them the banner stays off and the revision label reads `unknown`.
 computer-runtime runs the real Firecracker driver by default. It needs `/dev/kvm` on the host (its
 container is privileged) and the agent VM image.
 
-- Build the image once with `pnpm vm:image:dev`. It runs `tls-init` first and bakes the dev policy-guard
-  key-set root public key into the image under `.agent-vm-image/`. See
-  [deploy/agent-vm/firecracker/README.md](../deploy/agent-vm/firecracker/README.md) for the tools it
-  needs.
+- `deploy/install.sh local` builds it for you when it is missing ([above](#one-command-local-install-linux)).
+  By hand, build the image once with `pnpm vm:image:dev`. It runs `tls-init` first and bakes the dev policy-guard
+  key-set root public key into the image under `.agent-vm-image/`. It needs Node 24 and pnpm, a complete `.env`
+  (`tls-init` runs through Compose, which reads every service's variables: write it with
+  `deploy/env-gen.sh --mode local` or the installer first), and the host tools in
+  [deploy/agent-vm/firecracker/README.md](../deploy/agent-vm/firecracker/README.md) (`fakeroot`, e2fsprogs, ...).
 - Run `pnpm vm:image:dev` before the first `docker compose up`. Otherwise Docker creates
   `.agent-vm-image` root-owned and `pnpm vm:image:dev` stops with a chown hint.
 - On a host without KVM set `VM_DRIVER=fake` and `COMPUTER_VMS_AVAILABLE=false` in `.env` together. Under
@@ -421,8 +436,10 @@ that default and the max.
   attached: then it takes the defaults. It always prints the values it chose.
 - **Checks.** Whole numbers only; the max memory may not be below the default memory. A default memory above the
   RAM-based max is a warning, not an error.
-- **Upgrades.** A re-run keeps the values in `.env` unless a flag overrides one. An `.env` from before these
-  options keeps the 8 vCPUs `deploy/services.yaml` used to set (at most the host's cores). To change a value by
+- **Upgrades.** A re-run keeps the values in `.env` unless a flag overrides one. An install from before these
+  options (an `.env` without `FIRECRACKER_VCPUS` and this checkout's Compose project already has its Postgres volume)
+  keeps the 8 vCPUs `deploy/services.yaml` used to set (at most the host's cores). A new install gets 2, also when its
+  `.env` was written by `deploy/env-gen.sh` first. To change a value by
   hand, edit `FIRECRACKER_*` in `.env` and restart computer-runtime.
 - Without the installer, Compose falls back to the same defaults (`deploy/services.yaml`).
 
