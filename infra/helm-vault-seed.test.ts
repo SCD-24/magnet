@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
 /**
@@ -22,6 +22,9 @@ import { parse } from 'yaml';
  * whole secret, patch merges, a missing path fails like KV v2), so the real script runs end to end without a Vault
  * server. The real openssl makes and checks the certificates and keys. Nothing here talks to a real Vault.
  */
+// Each case runs the real script, which makes dozens of openssl keys: slower than the 5 s default on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const SCRIPT = path('./vault/helm-seed.sh');
 const ROOT = path('..');
@@ -82,7 +85,8 @@ const kvPath = (p: string): string => join(state, 'kv', p);
 const has = (p: string, key?: string): boolean =>
   key === undefined ? existsSync(kvPath(p)) : existsSync(join(kvPath(p), key));
 const get = (p: string, key: string): string => readFileSync(join(kvPath(p), key), 'utf8');
-const keysOf = (p: string): string[] => (existsSync(kvPath(p)) ? readdirSync(kvPath(p)).sort() : []);
+const keysOf = (p: string): string[] =>
+  existsSync(kvPath(p)) ? readdirSync(kvPath(p)).sort() : [];
 const lines = (file: string): string[] =>
   existsSync(join(state, file))
     ? readFileSync(join(state, file), 'utf8').split('\n').filter(Boolean)
@@ -164,7 +168,11 @@ describe('what the script seeds matches what the chart reads', () => {
     return want;
   };
   // The three Vault client tokens are issued by helm-issue-tokens.sh, never by this script.
-  const TOKEN_PATHS = ['magnet/model-gateway/vault', 'magnet/oauth-broker/vault', 'magnet/egress-proxy/vault'];
+  const TOKEN_PATHS = [
+    'magnet/model-gateway/vault',
+    'magnet/oauth-broker/vault',
+    'magnet/egress-proxy/vault',
+  ];
 
   it('seeds every path and key of the manifest except the three client tokens', () => {
     const res = run(FULL_ENV);
@@ -198,7 +206,8 @@ describe('what the script seeds matches what the chart reads', () => {
       'magnet/temporal/internode-tls',
     ]);
     const unexpected = allPaths().filter(
-      (p) => p.startsWith('magnet/') && !read.has(p) && !extra.has(p) && p !== 'magnet/postgres/admin',
+      (p) =>
+        p.startsWith('magnet/') && !read.has(p) && !extra.has(p) && p !== 'magnet/postgres/admin',
     );
     expect(unexpected).toEqual([]);
     expect(lines('writes.log').filter((l) => l.includes('magnet/postgres/admin'))).toEqual([]);
@@ -263,7 +272,10 @@ describe('generated values', () => {
     const res = run(FULL_ENV);
     const printed = /KEYSET_ROOT_PUBKEY=([0-9a-f]{64})/.exec(res.stdout)?.[1];
     expect(printed).toBeDefined();
-    const der = openssl(['pkey', '-pubout', '-outform', 'DER'], get('magnet/policy-guard/keyset-root-key', 'root.pem'));
+    const der = openssl(
+      ['pkey', '-pubout', '-outform', 'DER'],
+      get('magnet/policy-guard/keyset-root-key', 'root.pem'),
+    );
     // spawnSync with a string encoding mangles DER; ask for hex through a second pass instead.
     const hex = spawnSync(
       'sh',
@@ -291,7 +303,9 @@ describe('generated values', () => {
     expect(has('magnet/platform-api/s3', 'secret_key')).toBe(false);
     expect(has('magnet/channel-gateway/slack')).toBe(false);
     expect(res.stdout).toContain('magnet/platform-api/s3 key secret_key: set MAGNET_S3_SECRET_KEY');
-    expect(res.stdout).toContain('magnet/oauth-broker/github key client_secret: set GITHUB_OAUTH_CLIENT_SECRET');
+    expect(res.stdout).toContain(
+      'magnet/oauth-broker/github key client_secret: set GITHUB_OAUTH_CLIENT_SECRET',
+    );
   });
 });
 
@@ -299,10 +313,14 @@ describe('certificates', () => {
   const certText = (pem: string): string => openssl(['x509', '-noout', '-text'], pem).stdout;
   const verify = (ca: string, leaf: string): boolean => {
     writeFileSync(join(work, 'ca.pem'), ca);
-    const r = spawnSync('openssl', ['verify', '-CAfile', join(work, 'ca.pem'), '-purpose', 'sslserver', '-'], {
-      input: leaf,
-      encoding: 'utf8',
-    });
+    const r = spawnSync(
+      'openssl',
+      ['verify', '-CAfile', join(work, 'ca.pem'), '-purpose', 'sslserver'],
+      {
+        input: leaf,
+        encoding: 'utf8',
+      },
+    );
     return r.status === 0;
   };
 
@@ -317,12 +335,16 @@ describe('certificates', () => {
     expect(text).toMatch(/TLS Web Client Authentication/);
     expect(verify(get('magnet/policy-guard/tls', 'bundle.pem'), crt)).toBe(true);
     const key = get('magnet/policy-guard/tls', 'tls.key');
-    expect(openssl(['pkey', '-pubout'], key).stdout).toBe(openssl(['x509', '-noout', '-pubkey'], crt).stdout);
+    expect(openssl(['pkey', '-pubout'], key).stdout).toBe(
+      openssl(['x509', '-noout', '-pubkey'], crt).stdout,
+    );
   });
 
   it('uses SEED_TRUST_DOMAIN in the SPIFFE id (the Temporal authorizer reads the same domain)', () => {
     expect(run({ ...FULL_ENV, SEED_TRUST_DOMAIN: 'corp.test' }).status).toBe(0);
-    expect(certText(get('magnet/agent-runtime/tls', 'tls.crt'))).toContain('URI:spiffe://corp.test/agent-runtime');
+    expect(certText(get('magnet/agent-runtime/tls', 'tls.crt'))).toContain(
+      'URI:spiffe://corp.test/agent-runtime',
+    );
   });
 
   it('keeps the service CA key out of magnet/*, where External Secrets reads', () => {
@@ -330,7 +352,9 @@ describe('certificates', () => {
     for (const p of allPaths().filter((q) => q.startsWith('magnet/'))) {
       for (const k of keysOf(p)) {
         if (p === 'magnet/egress-proxy/vm-ca' && k === 'ca.key') continue;
-        expect(get(p, k), `${p} ${k}`).not.toContain(get('magnet-ops/seed-ca/services', 'ca.key').trim());
+        expect(get(p, k), `${p} ${k}`).not.toContain(
+          get('magnet-ops/seed-ca/services', 'ca.key').trim(),
+        );
       }
     }
     expect(has('magnet-ops/seed-ca/services', 'ca.key')).toBe(true);
@@ -342,8 +366,12 @@ describe('certificates', () => {
     const serviceCa = get('magnet/temporal/frontend-tls', 'ca.crt');
     expect(internodeCa).not.toBe(serviceCa);
     expect(serviceCa.trim()).toBe(get('magnet/policy-guard/tls', 'bundle.pem').trim());
-    expect(certText(get('magnet/temporal/internode-tls', 'tls.crt'))).toContain('DNS:temporal-internode');
-    expect(certText(get('magnet/temporal/frontend-tls', 'tls.crt'))).toContain('DNS:temporal-frontend');
+    expect(certText(get('magnet/temporal/internode-tls', 'tls.crt'))).toContain(
+      'DNS:temporal-internode',
+    );
+    expect(certText(get('magnet/temporal/frontend-tls', 'tls.crt'))).toContain(
+      'DNS:temporal-frontend',
+    );
     // A service certificate is not valid against the internode CA.
     expect(verify(internodeCa, get('magnet/policy-guard/tls', 'tls.crt'))).toBe(false);
     expect(verify(internodeCa, get('magnet/temporal/internode-tls', 'tls.crt'))).toBe(true);
@@ -352,25 +380,60 @@ describe('certificates', () => {
   it('uses the CA of SEED_CA_CERT and never stores its key', () => {
     const ca = join(work, 'my-ca');
     openssl([
-      'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30',
-      '-keyout', `${ca}.key`, '-out', `${ca}.crt`, '-subj', '/CN=mine',
-      '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-nodes',
+      '-days',
+      '30',
+      '-keyout',
+      `${ca}.key`,
+      '-out',
+      `${ca}.crt`,
+      '-subj',
+      '/CN=mine',
+      '-addext',
+      'basicConstraints=critical,CA:TRUE',
+      '-addext',
+      'keyUsage=critical,keyCertSign,cRLSign',
     ]);
     const res = run({ SEED_CA_CERT: `${ca}.crt`, SEED_CA_KEY: `${ca}.key` });
     expect(res.status, res.stderr).toBe(0);
     expect(get('magnet/agent-worker/tls', 'bundle.pem')).toBe(readFileSync(`${ca}.crt`, 'utf8'));
     expect(has('magnet-ops/seed-ca/services')).toBe(false);
-    expect(verify(readFileSync(`${ca}.crt`, 'utf8'), get('magnet/agent-worker/tls', 'tls.crt'))).toBe(true);
-    const keyText = readFileSync(`${ca}.key`, 'utf8').split('\n').filter((l) => !l.startsWith('-----')).join('');
+    expect(
+      verify(readFileSync(`${ca}.crt`, 'utf8'), get('magnet/agent-worker/tls', 'tls.crt')),
+    ).toBe(true);
+    const keyText = readFileSync(`${ca}.key`, 'utf8')
+      .split('\n')
+      .filter((l) => !l.startsWith('-----'))
+      .join('');
     for (const p of allPaths()) for (const k of keysOf(p)) expect(get(p, k)).not.toContain(keyText);
   });
 
   it('refuses a SEED_CA_KEY that does not belong to the certificate, before writing anything', () => {
     const mk = (n: string): void => {
       openssl([
-        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30',
-        '-keyout', join(work, `${n}.key`), '-out', join(work, `${n}.crt`), '-subj', `/CN=${n}`,
-        '-addext', 'basicConstraints=critical,CA:TRUE',
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:prime256v1',
+        '-nodes',
+        '-days',
+        '30',
+        '-keyout',
+        join(work, `${n}.key`),
+        '-out',
+        join(work, `${n}.crt`),
+        '-subj',
+        `/CN=${n}`,
+        '-addext',
+        'basicConstraints=critical,CA:TRUE',
       ]);
     };
     mk('a');
@@ -385,8 +448,23 @@ describe('certificates', () => {
     const leafKey = join(work, 'leaf.key');
     const leafCrt = join(work, 'leaf.crt');
     openssl([
-      'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '30',
-      '-keyout', leafKey, '-out', leafCrt, '-subj', '/CN=leaf', '-addext', 'basicConstraints=critical,CA:FALSE',
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-nodes',
+      '-days',
+      '30',
+      '-keyout',
+      leafKey,
+      '-out',
+      leafCrt,
+      '-subj',
+      '/CN=leaf',
+      '-addext',
+      'basicConstraints=critical,CA:FALSE',
     ]);
     const res = run({ SEED_CA_CERT: leafCrt, SEED_CA_KEY: leafKey });
     expect(res.status).toBe(1);
@@ -426,7 +504,9 @@ describe('reruns and safety', () => {
     const res = run(FULL_ENV);
     expect(res.status, res.stderr).toBe(0);
     expect(get('magnet/postgres/roles', 'platform_api')).toBe('existingpw\n');
-    expect(get('magnet/platform-api/db', 'database_url')).toContain('magnet_platform_api:existingpw@');
+    expect(get('magnet/platform-api/db', 'database_url')).toContain(
+      'magnet_platform_api:existingpw@',
+    );
     expect(keysOf('magnet/postgres/roles')).toContain('keycloak');
   });
 
@@ -486,11 +566,14 @@ describe('reruns and safety', () => {
     const res = run(FULL_ENV);
     expect(res.status, res.stderr).toBe(0);
     const secrets: string[] = [];
-    for (const p of allPaths().filter((q) => q.startsWith('magnet/') || q.startsWith('magnet-ops/'))) {
+    for (const p of allPaths().filter(
+      (q) => q.startsWith('magnet/') || q.startsWith('magnet-ops/'),
+    )) {
       for (const k of keysOf(p)) {
         if (p === 'magnet/postgres/admin') continue;
         const v = get(p, k).trim();
-        if (v.length >= 8) secrets.push(v, ...v.split('\n').filter((l) => l.length >= 16 && !l.startsWith('-----')));
+        if (v.length >= 8)
+          secrets.push(v, ...v.split('\n').filter((l) => l.length >= 16 && !l.startsWith('-----')));
       }
     }
     expect(secrets.length).toBeGreaterThan(40);

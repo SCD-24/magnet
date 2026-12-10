@@ -80,7 +80,7 @@ for v in "$cert_days" "$ca_days" "$sign_days"; do
 done
 printf '%s' "$ns" | grep -Eq '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$' || die "MAGNET_NAMESPACE '$ns' is not a Kubernetes namespace name; nothing was changed."
 printf '%s' "$pg_host" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || die "PG_HOST '$pg_host' is not a host name; nothing was changed."
-printf '%s' "$pg_params" | grep -Eq '^[A-Za-z0-9_=&./:%-]*$' || die "PG_DSN_PARAMS has characters outside A-Za-z0-9_=&./:%-; nothing was changed."
+printf '%s\n' "$pg_params" | grep -Eq '^[A-Za-z0-9_=&./:%-]*$' || die "PG_DSN_PARAMS has characters outside A-Za-z0-9_=&./:%-; nothing was changed."
 printf '%s' "$trust_domain" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "SEED_TRUST_DOMAIN '$trust_domain' is not a trust domain name; nothing was changed."
 for tool in vault openssl od tail tr date; do
   command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool; nothing was changed."
