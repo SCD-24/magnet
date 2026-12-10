@@ -1,14 +1,14 @@
-//! The operations of [`FirecrackerDriver`]. Each runs under the VM's lock and holds an
+//! The operations of [`ImageDriver`]. Each runs under the VM's lock and holds an
 //! [`OpGuard`] that is disarmed only once the operation succeeded, or once the guest runs:
 //! from then on the VMM is registered, and cleanup failures are logged, never returned.
 
 use super::layout::VmLayout;
 use super::{archive, files, renewal};
-use super::{FirecrackerDriver, TERMINATE_WAIT};
+use super::{ImageDriver, TERMINATE_WAIT};
 use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, Restored, VmSpec, VmmState};
 
-impl FirecrackerDriver {
+impl ImageDriver {
     /// Boots from the image unless a registered VMM already answers.
     pub(super) async fn start_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
@@ -346,7 +346,7 @@ mod destroy_tests {
     use super::super::layout::{self as paths, VmLayout};
     use super::super::process::tests::assert_killed;
     use super::super::tests::{driver, layout, register_stand_in, spec, ID};
-    use super::super::FirecrackerDriver;
+    use super::super::ImageDriver;
     use crate::driver::{Observe, Observed, VmDriver, VmmState};
 
     /// Another VM, whose files and archive destroy must never touch.
@@ -372,7 +372,7 @@ mod destroy_tests {
     ];
 
     /// Brings VM `ID` to `start`; returns the pid of the registered VMM, if any.
-    async fn bring(d: &FirecrackerDriver, l: &VmLayout, start: Start) -> Option<u32> {
+    async fn bring(d: &ImageDriver, l: &VmLayout, start: Start) -> Option<u32> {
         let snapshot = matches!(start, Start::Hibernated | Start::Archived);
         hibernated(l, snapshot);
         match start {
@@ -431,12 +431,7 @@ mod destroy_tests {
     }
 
     /// Nothing of VM `ID` is left: no local file, archive, `.tmp-` directory or registry entry.
-    async fn assert_destroyed(
-        d: &FirecrackerDriver,
-        cfg: &FirecrackerConfig,
-        l: &VmLayout,
-        at: &str,
-    ) {
+    async fn assert_destroyed(d: &ImageDriver, cfg: &FirecrackerConfig, l: &VmLayout, at: &str) {
         let left: Vec<_> = owned(l).into_iter().filter(|p| p.exists()).collect();
         assert!(left.is_empty(), "{at}: left {left:?}");
         let cold = paths::archive_dir(cfg, ID).unwrap();

@@ -34,7 +34,7 @@ use computer_runtime::desktop::{DaemonDialer, VsockDialer};
 use computer_runtime::driver::firecracker::archive;
 use computer_runtime::driver::firecracker::config::FirecrackerConfig;
 use computer_runtime::driver::firecracker::layout::VmLayout;
-use computer_runtime::driver::firecracker::FirecrackerDriver;
+use computer_runtime::driver::firecracker::ImageDriver;
 use computer_runtime::driver::{Observe, Restored, VmDriver, VmSpec, VmmState};
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{ListInterfacesRequest, ListInterfacesResponse};
@@ -57,7 +57,7 @@ const POLL: Duration = Duration::from_millis(1);
 
 /// A Firecracker driver over its own temp directories.
 struct FirecrackerRig {
-    driver: Arc<FirecrackerDriver>,
+    driver: Arc<ImageDriver>,
     image: String,
     /// The Computer Runtime's own identity, signed by the CA the guests trust.
     runtime: MtlsConfig,
@@ -159,8 +159,8 @@ impl FirecrackerRig {
     }
 }
 
-async fn open(cfg: FirecrackerConfig) -> Arc<FirecrackerDriver> {
-    let driver = FirecrackerDriver::new(cfg)
+async fn open(cfg: FirecrackerConfig) -> Arc<ImageDriver> {
+    let driver = ImageDriver::new(cfg)
         .await
         .unwrap_or_else(|e| panic!("the Firecracker driver did not start: {e}"));
     Arc::new(driver)
@@ -198,9 +198,9 @@ fn running(pid: u32) -> bool {
 }
 
 impl Rig for FirecrackerRig {
-    type Driver = FirecrackerDriver;
+    type Driver = ImageDriver;
 
-    fn driver(&self) -> Arc<FirecrackerDriver> {
+    fn driver(&self) -> Arc<ImageDriver> {
         self.driver.clone()
     }
 

@@ -14,7 +14,7 @@ use super::super::archive::{self, tests::env, tests::hibernated};
 use super::super::config::tests::ca_with_registered_id_san;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
-use super::super::FirecrackerDriver;
+use super::super::ImageDriver;
 use super::*;
 use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::VmDriver;
@@ -267,7 +267,7 @@ async fn a_cold_boot_attaches_rootfs_workspace_the_read_only_config_drive_then_s
     image(&env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_seen(&api, running);
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
         .await
         .unwrap();
     d.start(&spec(ID)).await.unwrap();
@@ -309,7 +309,7 @@ async fn a_cold_boot_configures_no_network_interface() {
     image(&env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_seen(&api, running);
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
         .await
         .unwrap();
     d.start(&spec(ID)).await.unwrap();
@@ -356,7 +356,7 @@ async fn a_restore_keeps_the_config_drive_and_mints_nothing() {
     let record = std::fs::read(l.identity_expiry()).unwrap();
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let (server, seen) = serve_seen(&api, running);
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
         .await
         .unwrap();
     d.restore(&spec(ID)).await.unwrap();
@@ -392,7 +392,7 @@ async fn a_snapshot_without_its_config_drive_needs_a_reset() {
         image(&env);
         let api = env.cfg.image_dir.with_file_name("api.sock");
         let (server, seen) = serve_seen(&api, running);
-        let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+        let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
             .await
             .unwrap();
         let err = d.restore(&spec(ID)).await.unwrap_err();

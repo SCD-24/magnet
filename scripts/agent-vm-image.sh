@@ -8,7 +8,7 @@
 # Inputs (environment, defaults in brackets):
 #   CONTAINER_ENGINE   engine command, e.g. docker or "podman" [docker]; podman builds use --network=host.
 #   OUT                output root [./.agent-vm-image]
-#   VM_IMAGE_VERSION   output subdirectory, the FirecrackerDriver image_version [git short sha, else dev]
+#   VM_IMAGE_VERSION   output subdirectory, the ImageDriver image_version [git short sha, else dev]
 #   ALLOW_OVERWRITE=1  replace an existing $OUT/$VM_IMAGE_VERSION (local dev only); without it the
 #                      build refuses to start when that directory exists.
 #   SOURCE_DATE_EPOCH  timestamp for every inode and the superblock [commit time of HEAD]

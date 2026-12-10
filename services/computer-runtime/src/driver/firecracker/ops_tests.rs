@@ -11,7 +11,7 @@ use super::super::archive::{self, tests::env, tests::hibernated, tests::Env};
 use super::super::layout::{self as paths, VmLayout};
 use super::super::process::tests::assert_killed;
 use super::super::tests::{layout, running, serve_running, serve_seen, spec, Seen, FAULT, ID};
-use super::super::{config, process, vsock, FirecrackerDriver};
+use super::super::{config, process, vsock, ImageDriver};
 use crate::driver::{Observe, VmDriver, VmmState};
 
 /// A config whose `firecracker` is a stand-in script of the same name (so the VM layout is
@@ -98,7 +98,7 @@ async fn boot_and_restore_bind_the_configured_relays_and_stop_releases_them() {
         let server = serve_running(&api);
         let mut cfg = stand_in_cfg(&env, &api, "");
         cfg.relays.egress_proxy = Some(crate::driver::relay_tls::tests::target("127.0.0.1:9"));
-        let d = FirecrackerDriver::open(cfg).await.unwrap();
+        let d = ImageDriver::open(cfg).await.unwrap();
 
         if snapshot {
             d.restore(&spec(ID)).await.unwrap();
@@ -141,7 +141,7 @@ async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
         let env = env();
         let l = layout(&env);
         hibernated(&l, snapshot);
-        FirecrackerDriver::open(env.cfg.clone())
+        ImageDriver::open(env.cfg.clone())
             .await
             .unwrap()
             .archive(&spec(ID))
@@ -152,7 +152,7 @@ async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
         let server = serve_running(&api);
         let cold = paths::archive_dir(&env.cfg, ID).unwrap();
         let cfg = stand_in_cfg(&env, &api, &format!("chmod 555 '{}'", cold.display()));
-        let d = FirecrackerDriver::open(cfg).await.unwrap();
+        let d = ImageDriver::open(cfg).await.unwrap();
 
         d.restore_archived(&spec(ID)).await.unwrap();
         let pid = pid_of(&l);
@@ -183,7 +183,7 @@ async fn a_restored_snapshot_is_consumed_even_when_deleting_it_fails() {
     let server = serve_running(&api);
     let snapshot = l.snapshot_dir();
     let cfg = stand_in_cfg(&env, &api, &format!("chmod 555 '{}'", snapshot.display()));
-    let d = FirecrackerDriver::open(cfg).await.unwrap();
+    let d = ImageDriver::open(cfg).await.unwrap();
 
     d.restore(&spec(ID)).await.unwrap();
     let pid = pid_of(&l);
@@ -212,7 +212,7 @@ async fn a_vm_with_a_local_volume_boots_without_the_cold_tier() {
     std::fs::remove_file(env.cfg.archive_dir.join(archive::COLD_TIER_MARKER)).unwrap();
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let server = serve_running(&api);
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, ""))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
         .await
         .unwrap();
 
@@ -251,7 +251,7 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
     });
     let snapshot = l.snapshot_dir();
     let cfg = stand_in_cfg(&env, &api, &format!("chmod 555 '{}'", snapshot.display()));
-    let d = FirecrackerDriver::open(cfg).await.unwrap();
+    let d = ImageDriver::open(cfg).await.unwrap();
     d.restore(&spec(ID)).await.unwrap();
     assert!(l.snapshot_consumed().exists(), "the leftover is not there");
     d.hibernate(&spec(ID)).await.unwrap();
@@ -285,7 +285,7 @@ async fn a_snapshot_is_consumed_before_the_restored_guest_resumes() {
         let l = layout(&env);
         hibernated(&l, true);
         if archived {
-            let d = FirecrackerDriver::open(env.cfg.clone()).await.unwrap();
+            let d = ImageDriver::open(env.cfg.clone()).await.unwrap();
             d.archive(&spec(ID)).await.unwrap();
         }
         let api = env.cfg.image_dir.with_file_name("api.sock");
@@ -304,7 +304,7 @@ async fn a_snapshot_is_consumed_before_the_restored_guest_resumes() {
             running(line)
         });
         let pids = env.cfg.image_dir.with_file_name("pids");
-        let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, &log_pid(&pids)))
+        let d = ImageDriver::open(stand_in_cfg(&env, &api, &log_pid(&pids)))
             .await
             .unwrap();
         let d = &d;
@@ -364,7 +364,7 @@ async fn a_failed_resume_kills_the_vmm_and_a_reset_boots_the_volume() {
     })
     .0;
     let pids = env.cfg.image_dir.with_file_name("pids");
-    let d = FirecrackerDriver::open(stand_in_cfg(&env, &api, &log_pid(&pids)))
+    let d = ImageDriver::open(stand_in_cfg(&env, &api, &log_pid(&pids)))
         .await
         .unwrap();
     let volume = std::fs::read(l.workspace()).unwrap();

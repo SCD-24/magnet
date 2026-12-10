@@ -15,7 +15,7 @@ use super::super::layout::VmLayout;
 use super::super::ops::tests::{as_root, writable};
 use super::super::process::{self, tests::vmm_like, Vmm};
 use super::super::tests::{driver, layout, serve, serve_running, spec, ID};
-use super::super::{config, vsock, FirecrackerDriver};
+use super::super::{config, vsock, ImageDriver};
 use crate::driver::relay_tls::tests as tls;
 use crate::driver::{Observe, VmDriver, VmmState};
 
@@ -104,7 +104,7 @@ async fn a_pid_that_is_not_this_vms_vmm_is_never_adopted_or_signalled() {
         .spawn()
         .unwrap();
     let pid = other.id();
-    let open = || FirecrackerDriver::open_in(cfg.clone(), proc.clone());
+    let open = || ImageDriver::open_in(cfg.clone(), proc.clone());
 
     // A process rooted elsewhere (the host's root, another VM's root) named by the pidfile,
     // with an answering API, then a silent one.
@@ -201,7 +201,7 @@ async fn an_unidentifiable_pid_is_left_alone_and_blocks_the_vm() {
     let server = serve_running(&l.api_socket());
     std::fs::write(l.pidfile(), format!("{pid}\n")).unwrap();
 
-    let d = FirecrackerDriver::open_in(cfg.clone(), proc.clone())
+    let d = ImageDriver::open_in(cfg.clone(), proc.clone())
         .await
         .unwrap();
     assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
@@ -272,7 +272,7 @@ async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
             std::fs::set_permissions(l.run_dir(), PermissionsExt::from_mode(0o555)).unwrap();
         }
 
-        let d = FirecrackerDriver::open(cfg).await.unwrap();
+        let d = ImageDriver::open(cfg).await.unwrap();
         assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
         assert!(
             child.try_wait().unwrap().is_none(),
@@ -309,7 +309,7 @@ async fn adopted_relays_attribute_the_vm_to_its_recorded_owner() {
     let (child, _stdin, server) = unregistered(&l);
     std::fs::write(l.owner_file(), "user1").unwrap();
 
-    let d = FirecrackerDriver::open(cfg).await.unwrap();
+    let d = ImageDriver::open(cfg).await.unwrap();
     let path = l.relay_socket(vsock::EGRESS_PROXY_PORT);
     let _guest = UnixStream::connect(&path).await.unwrap();
     let mut host = tls::accept_mtls(&proxy).await;
@@ -387,7 +387,7 @@ async fn a_dropped_operation_leaves_its_vmm_to_the_next_reconcile() {
     let l = layout(&env);
     std::fs::create_dir_all(l.run_dir()).unwrap();
     let proc = env.cfg.image_dir.with_file_name("proc");
-    let d = FirecrackerDriver::open_in(env.cfg.clone(), proc.clone())
+    let d = ImageDriver::open_in(env.cfg.clone(), proc.clone())
         .await
         .unwrap();
     let mut vmm = std::process::Command::new("sleep")

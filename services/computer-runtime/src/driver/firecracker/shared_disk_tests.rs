@@ -14,7 +14,7 @@ use super::super::grow::filesystem_bytes;
 use super::super::layout::archive_dir;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
-use super::super::FirecrackerDriver;
+use super::super::ImageDriver;
 use super::*;
 use crate::driver::{Restored, VmDriver, VmSpec};
 
@@ -26,7 +26,7 @@ const LABEL_LEN: usize = 16;
 
 /// A driver over stand-ins whose shared disk is `gib`, with the requests its API saw. The API
 /// socket of an earlier driver over `env` is replaced.
-async fn driver(env: &Env, gib: u32) -> (FirecrackerDriver, Seen, tokio::task::JoinHandle<()>) {
+async fn driver(env: &Env, gib: u32) -> (ImageDriver, Seen, tokio::task::JoinHandle<()>) {
     image(env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     files::remove_now(&api).unwrap();
@@ -34,7 +34,7 @@ async fn driver(env: &Env, gib: u32) -> (FirecrackerDriver, Seen, tokio::task::J
     let mut cfg = stand_in_cfg(env, &api, "");
     cfg.workspace_gib = 1;
     cfg.shared_gib = gib;
-    (FirecrackerDriver::open(cfg).await.unwrap(), seen, server)
+    (ImageDriver::open(cfg).await.unwrap(), seen, server)
 }
 
 /// The filesystem label of the ext4 image at `path`.

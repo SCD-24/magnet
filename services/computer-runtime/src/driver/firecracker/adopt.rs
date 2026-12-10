@@ -2,10 +2,10 @@
 //! identifying, adopting and killing them is the launcher's ([`crate::driver::launcher::VmLauncher::reconcile`]).
 
 use super::layout::VmLayout;
-use super::FirecrackerDriver;
+use super::ImageDriver;
 use crate::driver::DriverError;
 
-impl FirecrackerDriver {
+impl ImageDriver {
     /// [`Self::reconcile`]s each VM the launcher knows ([`crate::driver::launcher::VmLauncher::known_vms`]); a VM whose
     /// VMM cannot be identified or killed is logged and left as it is.
     pub(super) async fn adopt(&self) -> Result<(), DriverError> {

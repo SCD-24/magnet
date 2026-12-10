@@ -43,7 +43,7 @@ async fn a_cold_boot_builds_every_disk_through_the_tools() {
     cfg.shared_gib = 1;
     let fake = Arc::new(FakeHostTools::default());
     let launcher = Arc::new(Recorder::new(false));
-    let d = FirecrackerDriver::with_parts(cfg, launcher, fake.clone())
+    let d = ImageDriver::with_parts(cfg, launcher, fake.clone())
         .await
         .unwrap();
     let mut g = guard(&l);
