@@ -1,7 +1,35 @@
-import type pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { as, seed, signUpPending, statuses } from './__fixtures__/account-cap.js';
-import { dbUrl, fixture, inTx } from './__fixtures__/db.js';
+import { dbUrl, fixture } from './__fixtures__/db.js';
+import { dropRunDatabases, prepareTestDatabases } from './test-databases.js';
+
+/**
+ * The rule under test looks at the WHOLE of registry."user" ("the only account of the install"), so
+ * these tests need an install with no other users. The shared test database never is: files that
+ * run in parallel commit users that own agents, which a test cannot delete (agent_owner_id_fkey).
+ * So the file works on its own migrated copy of the database, dropped afterwards. Provisioning
+ * migrates a template, which is slow while the whole gate runs.
+ */
+const PROVISION_TIMEOUT_MS = 120_000;
+const SLUG = 'first_admin';
+/** Unique per run, so this file only ever drops databases it provisioned itself. */
+const runId = randomUUID().slice(0, 8);
+let ownUrl = '';
+
+/** Run `fn` on the file's own database inside a transaction that is always rolled back. */
+async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
+  const c = new pg.Client({ connectionString: ownUrl });
+  await c.connect();
+  try {
+    await c.query('BEGIN');
+    await fn(c);
+  } finally {
+    await c.query('ROLLBACK');
+    await c.end();
+  }
+}
 
 const CLAIM = 'SELECT registry.claim_first_admin($1) AS held';
 const IS_FIRST = 'SELECT registry.is_first_admin($1) AS held';
@@ -29,7 +57,7 @@ async function claimRows(c: pg.Client): Promise<string[]> {
   return res.rows.map((r) => r.user_id);
 }
 
-/** The install is empty inside the test transaction: the test databases hold no users of their own. */
+/** The install is empty inside the test transaction: the file's own database starts with no users. */
 async function emptyInstall(c: pg.Client): Promise<void> {
   await as(c, 'registry_owner', async () => {
     await c.query('DELETE FROM registry.first_admin_claim');
@@ -38,6 +66,15 @@ async function emptyInstall(c: pg.Client): Promise<void> {
 }
 
 describe.skipIf(!dbUrl)('local-mode first administrator claim (0327) (integration)', () => {
+  beforeAll(async () => {
+    ownUrl = (await prepareTestDatabases(dbUrl, [SLUG], runId))[SLUG] ?? '';
+    if (!ownUrl) throw new Error('no database url for the first-admin tests');
+  }, PROVISION_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await dropRunDatabases(dbUrl, runId);
+  }, PROVISION_TIMEOUT_MS);
+
   it('the first account takes the claim and is approved; a second account never does', async () => {
     await inTx(async (c) => {
       await emptyInstall(c);

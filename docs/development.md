@@ -161,6 +161,9 @@ of the install the admin role and approves it, so no mail server or `MAGNET_ADMI
   closed: use the `MAGNET_ADMIN_EMAILS` steps above).
 - The claim holder is an admin for the admin screens (approve, reject, decisions, license, feedback). It is
   independent of `MAGNET_ADMIN_EMAILS`, which still works beside it.
+- **Register the first account yourself, right after `install.sh local`, especially on a shared host.** Whoever
+  signs up first holds the claim, and it is never given back. Until you register, anyone who can reach the sign-in page
+  of the install (another user of the same machine, or a network that can reach its ports) can take it.
 - The claim needs the account to be the only one on the install, so an install that already has two or more accounts is not changed.
 
 ### First agent

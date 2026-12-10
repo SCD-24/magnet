@@ -29,7 +29,8 @@ value that is there. `deploy/env-gen.sh --check` lists missing keys and writes n
 `deploy/status.sh --local`.
 
 The first account created on a local install becomes its admin and is approved at once (`MAGNET_FIRST_USER_ADMIN=1`,
-which `env-gen.sh` writes to a new local `.env` only). Every later account waits for approval. The rule is described
+which `env-gen.sh` writes to a new local `.env` only). Every later account waits for approval. Register that first account yourself as soon as the install finishes,
+especially on a shared host: whoever signs up first gets the admin role and keeps it. The rule is described
 under [Sign-in and approval](development.md#sign-in-and-approval); it needs no mail server and never applies to a
 domain install.
 

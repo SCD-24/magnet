@@ -287,4 +287,5 @@ main() {
   fi
 }
 
-main "$@"
+# Sourced (deploy/install.sh reads key_line_re from here), the file only defines functions; run, it generates.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi
