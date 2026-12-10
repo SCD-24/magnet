@@ -2,10 +2,10 @@
 //! [`OpGuard`] that is disarmed only once the operation succeeded, or once the guest runs:
 //! from then on the VMM is registered, and cleanup failures are logged, never returned.
 
-use super::api::ApiClient;
 use super::layout::VmLayout;
-use super::{archive, files, net, renewal};
-use super::{FirecrackerDriver, OpGuard, TERMINATE_WAIT};
+use super::{archive, files, renewal};
+use super::{FirecrackerDriver, TERMINATE_WAIT};
+use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, Restored, VmSpec, VmmState};
 
 impl FirecrackerDriver {
@@ -41,7 +41,7 @@ impl FirecrackerDriver {
             return Ok(());
         }
         let mut guard = self.guard(&layout);
-        let result = guard.set_vmm(reg.vmm).api().set_paused(paused).await;
+        let result = guard.set_vmm(reg.vmm).set_paused(paused).await;
         match result {
             Ok(()) => self.finish(guard, &layout, want),
             Err(e) => Err(self.keep(guard, &layout, reg.state, e)),
@@ -67,8 +67,8 @@ impl FirecrackerDriver {
         let mut guard = self.guard(&layout);
         let dir = layout.snapshot_dir();
         let mut state = reg.state;
-        let api = guard.set_vmm(reg.vmm).api().clone();
-        let synced = match self.snapshot(&mut guard, &layout, &api, &mut state).await {
+        guard.set_vmm(reg.vmm);
+        let synced = match self.snapshot(&mut guard, &layout, &mut state).await {
             Ok(()) => files::sync(vec![dir.clone()]).await,
             Err(e) => match files::remove(&dir).await {
                 Ok(()) => return Err(self.keep(guard, &layout, state, e)),
@@ -96,7 +96,6 @@ impl FirecrackerDriver {
         &self,
         guard: &mut OpGuard,
         layout: &VmLayout,
-        api: &ApiClient,
         state: &mut VmmState,
     ) -> Result<(), DriverError> {
         let dir = layout.snapshot_dir();
@@ -105,14 +104,15 @@ impl FirecrackerDriver {
         guard.track_temp(vmstate_tmp.clone());
         guard.track_temp(mem_tmp.clone());
         files::remove(&dir).await?;
+        let vmm = guard.vmm_mut().ok_or_else(|| no_vmm_held(layout))?;
         if *state == VmmState::Running {
-            api.set_paused(true).await?;
+            vmm.set_paused(true).await?;
             *state = VmmState::Paused;
         }
         files::mkdir(&dir)?;
-        files::own(&self.cfg, &dir)?;
-        api.snapshot_create(&layout.api_path(&vmstate_tmp)?, &layout.api_path(&mem_tmp)?)
-            .await?;
+        self.launcher.own(&dir)?;
+        let vmm = guard.vmm_mut().ok_or_else(|| no_vmm_held(layout))?;
+        vmm.snapshot(layout, &vmstate_tmp, &mem_tmp).await?;
         files::sync(vec![vmstate_tmp.clone(), mem_tmp.clone()]).await?;
         files::rename(&mem_tmp, &mem)?;
         files::rename(&vmstate_tmp, &vmstate)
@@ -260,14 +260,11 @@ impl FirecrackerDriver {
         Ok(restore)
     }
 
-    /// Whether a registered VMM answers its API.
+    /// Whether a registered VMM answers its control channel.
     pub(super) async fn answers(&self, layout: &VmLayout) -> bool {
-        let api = self
-            .registry()
-            .get(layout.vm_id())
-            .map(|r| r.vmm.api().clone());
-        match api {
-            Some(api) => api.get("/").await.is_ok(),
+        let probe = self.registry().get(layout.vm_id()).map(|r| r.vmm.probe());
+        match probe {
+            Some(probe) => probe.responds().await,
             None => false,
         }
     }
@@ -281,18 +278,11 @@ impl FirecrackerDriver {
         self.release(layout).await
     }
 
-    /// Deletes the VM's network namespace, sockets (relay sockets included) and pidfile. Runs
+    /// Releases the VM's runtime resources through the launcher ([`crate::driver::launcher::VmLauncher::release`]: for
+    /// Firecracker its network namespace, sockets (relay sockets included) and pidfile). Runs
     /// only once no VMM of the VM is held, so no relay of its own still listens there.
     pub(super) async fn release(&self, layout: &VmLayout) -> Result<(), DriverError> {
-        if self.cfg.network {
-            net::down(layout.vm_id()).await?;
-        }
-        let mut owned = layout.sockets();
-        owned.push(layout.pidfile());
-        for path in &owned {
-            files::remove(path).await?;
-        }
-        Ok(())
+        self.launcher.release(layout).await
     }
 
     /// After an `Err` that left the VMM usable: registers it back in `state`, disarms the
@@ -325,6 +315,10 @@ impl FirecrackerDriver {
         guard.disarm();
         Ok(())
     }
+}
+
+fn no_vmm_held(layout: &VmLayout) -> DriverError {
+    DriverError::new(format!("vm {}: no vmm held", layout.vm_id()))
 }
 
 fn no_vmm(op: &str, vm: &VmSpec) -> DriverError {

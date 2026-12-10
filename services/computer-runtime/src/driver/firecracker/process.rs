@@ -1,5 +1,6 @@
-//! Spawning Firecracker (directly or through the jailer) and the `OpGuard` that kills it when
-//! an operation is abandoned.
+//! Spawning Firecracker (directly or through the jailer) and the [`Vmm`] that holds the process.
+//! The operation guard that kills it when an operation is abandoned is
+//! [`crate::driver::launcher::OpGuard`].
 //!
 //! The jailer runs without `--daemonize` and `--new-pid-ns`, so it execs into Firecracker and
 //! the spawned child's pid is the Firecracker pid.
@@ -7,7 +8,7 @@
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::os::unix::fs::FileTypeExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -19,7 +20,6 @@ use super::files::{self, io_err, remove_now};
 use super::ident::Owner;
 use super::layout::VmLayout;
 use super::net;
-use super::transport;
 use crate::driver::relay::Relays;
 use crate::driver::DriverError;
 
@@ -130,30 +130,21 @@ pub async fn wait_for_api(
     }
 }
 
-/// Prepares, binds the relays, spawns ([`Vmm::spawn`] takes them, so nothing spawns first) and
-/// waits for the VM's Firecracker. The VMM, with its relays, is handed to `guard` as soon as it
-/// exists, so abandoning this call kills it and stops them.
-pub async fn launch(
-    guard: &mut OpGuard,
-    cfg: &FirecrackerConfig,
-    layout: &VmLayout,
-    api_timeout: Duration,
-) -> Result<(), DriverError> {
-    prepare(cfg, layout)?;
-    let relays = transport::bind(cfg, layout)?;
-    let api = ApiClient::new(layout.api_socket(), api_timeout);
-    let argv = firecracker_argv(cfg, layout)?;
-    let vmm = guard.set_vmm(Vmm::spawn(&argv, &layout.log(), api, relays)?);
-    let pid = vmm
-        .pid()
-        .ok_or_else(|| DriverError::new("vmm has no pid"))?;
-    let pidfile = layout.pidfile();
-    std::fs::write(&pidfile, format!("{pid}\n")).map_err(|e| io_err(&pidfile, &e))?;
-    let child = match &mut vmm.process {
-        Process::Child(c) => Some(c),
-        Process::Adopted(_) => None,
-    };
-    wait_for_api(&layout.api_socket(), child, API_SOCKET_WAIT).await
+impl Vmm {
+    /// Records the VMM's pid in the pidfile of `layout` and waits for its API socket
+    /// ([`wait_for_api`]); the last step of a launch ([`crate::driver::launcher::launch`]).
+    pub(super) async fn await_api(&mut self, layout: &VmLayout) -> Result<(), DriverError> {
+        let pid = self
+            .pid()
+            .ok_or_else(|| DriverError::new("vmm has no pid"))?;
+        let pidfile = layout.pidfile();
+        std::fs::write(&pidfile, format!("{pid}\n")).map_err(|e| io_err(&pidfile, &e))?;
+        let child = match &mut self.process {
+            Process::Child(c) => Some(c),
+            Process::Adopted(_) => None,
+        };
+        wait_for_api(&layout.api_socket(), child, API_SOCKET_WAIT).await
+    }
 }
 
 #[derive(Debug)]
@@ -173,6 +164,8 @@ pub struct Vmm {
     process: Process,
     api: ApiClient,
     relays: Relays,
+    /// The kernel command line of the guest this VMM boots ([`Self::with_boot_args`]).
+    pub(super) boot_args: String,
 }
 
 impl Vmm {
@@ -195,6 +188,7 @@ impl Vmm {
             process: Process::Child(child),
             api,
             relays: Relays::default(),
+            boot_args: String::new(),
         }
     }
 
@@ -206,6 +200,7 @@ impl Vmm {
             process: Process::Adopted(owner),
             api,
             relays: Relays::default(),
+            boot_args: String::new(),
         }
     }
 
@@ -213,6 +208,13 @@ impl Vmm {
     #[must_use]
     pub fn with_relays(mut self, relays: Relays) -> Self {
         self.relays = relays;
+        self
+    }
+
+    /// The kernel command line the guest boots with ([`crate::driver::launcher::VmHandle::boot`]).
+    #[must_use]
+    pub fn with_boot_args(mut self, boot_args: String) -> Self {
+        self.boot_args = boot_args;
         self
     }
 
@@ -297,101 +299,6 @@ pub(super) fn alive(pid: u32) -> bool {
     };
     // SAFETY: kill(2) with signal 0 only checks for existence.
     unsafe { libc::kill(pid, 0) == 0 }
-}
-
-/// Undoes a driver operation that did not finish. Unless [`OpGuard::disarm`]ed, dropping it
-/// SIGKILLs the VMM it holds (without waiting), stops that VMM's relays (dropping it) and
-/// removes the temp files it tracks (synchronously, best effort, logged). Once it has held a
-/// VMM, the VM's sockets (relay sockets included), pidfile and network are kept: that VMM may
-/// still be exiting, and the next operation's `reconcile` kills and waits for it before
-/// releasing them. Without one, it removes them too.
-#[derive(Debug)]
-pub struct OpGuard {
-    layout: VmLayout,
-    network: bool,
-    vmm: Option<Vmm>,
-    held: bool,
-    temp: Vec<PathBuf>,
-    armed: bool,
-}
-
-impl OpGuard {
-    /// An armed guard for one operation on `layout`'s VM; `network` tears its namespace down.
-    /// Dropped while armed, it drops the VMM it holds, stopping its relays.
-    #[must_use]
-    pub fn new(layout: VmLayout, network: bool) -> Self {
-        Self {
-            layout,
-            network,
-            vmm: None,
-            held: false,
-            temp: Vec::new(),
-            armed: true,
-        }
-    }
-
-    /// Takes ownership of `vmm`, killing any VMM held before.
-    pub fn set_vmm(&mut self, vmm: Vmm) -> &mut Vmm {
-        if let Some(mut old) = self.vmm.take() {
-            old.kill();
-        }
-        self.held = true;
-        self.vmm.insert(vmm)
-    }
-
-    /// The VMM held, if any.
-    pub fn vmm_mut(&mut self) -> Option<&mut Vmm> {
-        self.vmm.as_mut()
-    }
-
-    /// Hands the VMM back; the guard no longer kills it, and still keeps its resources if
-    /// dropped.
-    pub fn take_vmm(&mut self) -> Option<Vmm> {
-        self.vmm.take()
-    }
-
-    /// Deletes `path` (file or directory) if the operation is abandoned.
-    pub fn track_temp(&mut self, path: PathBuf) {
-        self.temp.push(path);
-    }
-
-    /// The operation finished: nothing is undone. Take the VMM out first with
-    /// [`OpGuard::take_vmm`] to keep it; one still held is dropped (a spawned one is killed).
-    pub fn disarm(mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for OpGuard {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let vm_id = self.layout.vm_id();
-        tracing::warn!(vm_id, "driver operation abandoned; cleaning up");
-        if let Some(vmm) = self.vmm.as_mut() {
-            vmm.kill();
-        }
-        let owned = if self.held {
-            tracing::warn!(
-                vm_id,
-                "vmm may still be exiting; reconcile releases its resources"
-            );
-            Vec::new()
-        } else {
-            let mut owned = self.layout.sockets();
-            owned.push(self.layout.pidfile());
-            owned
-        };
-        for path in owned.iter().chain(&self.temp) {
-            if let Err(e) = remove_now(path) {
-                tracing::warn!(vm_id, path = %path.display(), error = %e, "cleanup failed");
-            }
-        }
-        if self.network && !self.held {
-            net::down_blocking(vm_id);
-        }
-    }
 }
 
 #[cfg(test)]

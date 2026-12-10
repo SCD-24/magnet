@@ -3,6 +3,8 @@
 
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
@@ -11,10 +13,12 @@ use super::super::archive::tests::env;
 use super::super::config::tests::{base_env, parse};
 use super::super::ident::tests::fake_proc;
 use super::super::ident::{self, Owner};
+use super::super::launcher::FirecrackerLauncher;
 use super::super::ops::tests::stand_in_cfg;
 use super::super::tests::{layout, serve_running};
 use super::super::vsock;
 use super::*;
+use crate::driver::launcher::OpGuard;
 use crate::driver::relay_tls::tests as tls;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
@@ -230,7 +234,10 @@ async fn a_vmm_spawns_owning_the_relays_bound_before_it() {
     cfg.relays.egress_proxy = Some(tls::target("127.0.0.1:9"));
     let layout = VmLayout::new(&cfg, ID).unwrap();
     std::fs::create_dir_all(layout.run_dir()).unwrap();
-    let vmm = stand_in(&layout, transport::bind(&cfg, &layout).unwrap());
+    let vmm = stand_in(
+        &layout,
+        super::super::transport::bind(&cfg, &layout).unwrap(),
+    );
     assert_eq!(vmm.relays().len(), 1);
     vmm.terminate(WAIT).await.unwrap();
 }
@@ -250,8 +257,12 @@ async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     cfg.relays.egress_proxy = Some(tls::target_of(&target));
     std::fs::create_dir_all(l.root()).unwrap();
 
-    let mut guard = OpGuard::new(l.clone(), false);
-    launch(&mut guard, &cfg, &l, Duration::from_secs(1))
+    let launcher = Arc::new(
+        FirecrackerLauncher::new(cfg, PathBuf::from(ident::PROC))
+            .with_api_timeout(Duration::from_secs(1)),
+    );
+    let mut guard = OpGuard::new(l.clone(), launcher.clone());
+    crate::driver::launcher::launch(&*launcher, &mut guard, &l)
         .await
         .unwrap();
     let vmm = guard.take_vmm().unwrap();
@@ -302,8 +313,8 @@ async fn dropping_an_armed_guard_kills_the_vmm_and_keeps_its_pidfile() {
     }
     std::fs::write(layout.workspace(), b"data").unwrap();
 
-    let mut guard = OpGuard::new(layout.clone(), false);
-    guard.set_vmm(vmm);
+    let mut guard = super::super::launcher::test_guard(&layout);
+    guard.set_vmm(Box::new(vmm));
     guard.track_temp(tmp.clone());
     drop(guard);
 
@@ -313,7 +324,7 @@ async fn dropping_an_armed_guard_kills_the_vmm_and_keeps_its_pidfile() {
     assert!(layout.workspace().exists());
 
     std::fs::create_dir_all(&tmp).unwrap();
-    let mut guard = OpGuard::new(layout.clone(), false);
+    let mut guard = super::super::launcher::test_guard(&layout);
     guard.track_temp(tmp.clone());
     drop(guard);
     assert!(!tmp.exists());
@@ -329,8 +340,8 @@ async fn dropping_an_armed_guard_kills_an_adopted_vmm() {
     let owner = Owner::of(Path::new(ident::PROC), child.id(), &layout)
         .unwrap()
         .expect("our vmm");
-    let mut guard = OpGuard::new(layout.clone(), false);
-    guard.set_vmm(Vmm::adopted(owner, api(&layout)));
+    let mut guard = super::super::launcher::test_guard(&layout);
+    guard.set_vmm(Box::new(Vmm::adopted(owner, api(&layout))));
     drop(guard);
     let status = tokio::time::timeout(
         Duration::from_secs(10),
@@ -352,8 +363,8 @@ async fn an_adopted_pid_reused_by_another_process_is_not_signalled() {
     fake_proc(&proc, other.id(), &root, 8);
     assert!(!owner.holds());
 
-    let mut guard = OpGuard::new(layout.clone(), false);
-    guard.set_vmm(Vmm::adopted(owner.clone(), api(&layout)));
+    let mut guard = super::super::launcher::test_guard(&layout);
+    guard.set_vmm(Box::new(Vmm::adopted(owner.clone(), api(&layout))));
     drop(guard);
     let vmm = Vmm::adopted(owner, api(&layout));
     vmm.terminate(WAIT).await.unwrap();
@@ -375,8 +386,8 @@ fn a_dropped_guard_keeps_the_pidfile_of_an_unidentifiable_vmm() {
         std::fs::write(p, b"").unwrap();
     }
 
-    let mut guard = OpGuard::new(layout.clone(), false);
-    guard.set_vmm(Vmm::adopted(owner, api(&layout)));
+    let mut guard = super::super::launcher::test_guard(&layout);
+    guard.set_vmm(Box::new(Vmm::adopted(owner, api(&layout))));
     drop(guard);
     assert!(layout.pidfile().exists() && layout.api_socket().exists());
     assert!(other.try_wait().unwrap().is_none(), "signalled");
@@ -390,8 +401,8 @@ async fn a_disarmed_guard_leaves_the_vmm_running() {
     let layout = VmLayout::new(&cfg_in(dir.path(), None, false), ID).unwrap();
     let vmm = stand_in(&layout, Relays::default());
     std::fs::write(layout.api_socket(), b"").unwrap();
-    let mut guard = OpGuard::new(layout.clone(), false);
-    guard.set_vmm(vmm);
+    let mut guard = super::super::launcher::test_guard(&layout);
+    guard.set_vmm(Box::new(vmm));
     let vmm = guard.take_vmm().unwrap();
     guard.disarm();
     let pid = vmm.pid().unwrap();

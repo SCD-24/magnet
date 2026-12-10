@@ -9,11 +9,17 @@
 //! the value that drives the VMM and stop when it is dropped; their socket files go with the
 //! VM's other sockets ([`layout::VmLayout::sockets`]).
 //!
+//! The driver is the launcher-independent logic (the per-VM lock, the VM's files, the volume, the
+//! shared disk, the identity, the archive, the order of every operation and what a failure leaves
+//! behind); what only Firecracker does (the jailer, the VMM process and its API, the network
+//! namespace, adopting a VMM an earlier runtime left) is [`launcher::FirecrackerLauncher`], behind
+//! [`crate::driver::launcher::VmLauncher`].
+//!
 //! Two operations on one VM never overlap (a per-VM async mutex); operations on different VMs
 //! run concurrently.
 //!
 //! Failure rule: a dropped (abandoned) call kills the VMM it was driving and removes its
-//! partial files, whatever the operation, through the [`process::OpGuard`] it holds. A call
+//! partial files, whatever the operation, through the [`OpGuard`] it holds. A call
 //! that returns `Err` leaves the VM as it was whenever it can: `pause`, `resume` and a
 //! `hibernate` whose snapshot failed before completing (its partial snapshot removed) keep the
 //! VMM registered and running (or paused); `archive` and `restore_archived` keep the local
@@ -35,6 +41,7 @@ pub mod grow;
 pub mod host;
 pub mod ident;
 pub mod identity;
+pub mod launcher;
 pub mod layout;
 pub mod net;
 pub mod process;
@@ -58,19 +65,18 @@ use async_trait::async_trait;
 use tokio::sync::OwnedMutexGuard;
 
 use self::config::FirecrackerConfig;
+use self::launcher::FirecrackerLauncher;
 use self::layout::VmLayout;
-use self::process::{OpGuard, Vmm};
+use super::launcher::{OpGuard, VmHandle, VmLauncher};
 use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 
-/// Per-request timeout of the Firecracker API (a full snapshot writes all guest memory).
-const API_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long a killed VMM may take to disappear.
 const TERMINATE_WAIT: Duration = Duration::from_secs(10);
 
 /// A VMM this driver drives, with the guest state it last set.
 #[derive(Debug)]
 struct Registered {
-    vmm: Vmm,
+    vmm: Box<dyn VmHandle>,
     state: VmmState,
 }
 
@@ -78,8 +84,8 @@ struct Registered {
 #[derive(Debug)]
 pub struct FirecrackerDriver {
     cfg: FirecrackerConfig,
-    /// Where adopted pids are identified ([`ident::PROC`] outside tests).
-    proc: PathBuf,
+    /// The hypervisor-specific steps: everything not about files, locks and order.
+    launcher: Arc<dyn VmLauncher>,
     vms: Mutex<HashMap<String, Registered>>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -102,10 +108,20 @@ impl FirecrackerDriver {
         cfg: FirecrackerConfig,
         proc: PathBuf,
     ) -> Result<Self, DriverError> {
+        let launcher = Arc::new(FirecrackerLauncher::new(cfg.clone(), proc));
+        Self::with_launcher(cfg, launcher).await
+    }
+
+    /// A driver whose VMs `launcher` runs, with `cfg` laying out their files; adopts what the
+    /// launcher finds from a previous run.
+    pub(crate) async fn with_launcher(
+        cfg: FirecrackerConfig,
+        launcher: Arc<dyn VmLauncher>,
+    ) -> Result<Self, DriverError> {
         files::mkdir(&cfg.state_dir)?;
         let driver = Self {
             cfg,
-            proc,
+            launcher,
             vms: Mutex::default(),
             locks: Mutex::default(),
         };
@@ -124,7 +140,7 @@ impl FirecrackerDriver {
     }
 
     fn guard(&self, layout: &VmLayout) -> OpGuard {
-        OpGuard::new(layout.clone(), self.cfg.network)
+        OpGuard::new(layout.clone(), self.launcher.clone())
     }
 
     fn registry(&self) -> MutexGuard<'_, HashMap<String, Registered>> {
@@ -138,7 +154,7 @@ impl FirecrackerDriver {
         self.registry().remove(vm_id)
     }
 
-    fn put(&self, vm_id: &str, vmm: Vmm, state: VmmState) {
+    fn put(&self, vm_id: &str, vmm: Box<dyn VmHandle>, state: VmmState) {
         self.registry()
             .insert(vm_id.to_string(), Registered { vmm, state });
     }
@@ -238,14 +254,14 @@ impl VmDriver for FirecrackerDriver {
         bringup::image_digest(&self.cfg, &vm.image_version)
     }
     /// True iff the registry holds the VM's VMM running or paused, or the VM has an unregistered
-    /// VMM in flight (see [`in_flight`]), the same rule [`Observe::observe`] applies. Reads the
+    /// VMM in flight (see [`VmLauncher::in_flight`]), the same rule [`Observe::observe`] applies. Reads the
     /// registry and the filesystem: no guest call, and it never waits on a VM's lock.
     async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {
         let registered = self
             .registry()
             .get(&vm.id)
             .is_some_and(|r| matches!(r.state, VmmState::Running | VmmState::Paused));
-        Ok(registered || in_flight(&self.layout(vm)?))
+        Ok(registered || self.launcher.in_flight(&self.layout(vm)?))
     }
     /// True iff the VM has a local snapshot and its workspace volume (the rule
     /// [`Observe::observe`] reports), or is archived ([`archive::archived`]) with a manifest
@@ -285,7 +301,7 @@ impl Observe for FirecrackerDriver {
         let layout = self.layout(vm)?;
         let registered = self.registry().get(&vm.id).map(|r| r.state);
         let vmm = registered.unwrap_or_else(|| {
-            if in_flight(&layout) {
+            if self.launcher.in_flight(&layout) {
                 VmmState::Running
             } else {
                 VmmState::None
@@ -303,14 +319,6 @@ impl Observe for FirecrackerDriver {
             volume_id,
         })
     }
-}
-
-/// A live process named by the pidfile, with its API socket present.
-fn in_flight(layout: &VmLayout) -> bool {
-    let pid = std::fs::read_to_string(layout.pidfile())
-        .ok()
-        .and_then(|s| s.trim().parse::<u32>().ok());
-    pid.is_some_and(process::alive) && layout.api_socket().exists()
 }
 
 /// A local snapshot, with the workspace volume it resumes onto.

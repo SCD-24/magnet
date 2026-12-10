@@ -3,15 +3,12 @@
 
 use std::path::PathBuf;
 
-use super::api::ApiClient;
 use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
-use super::{archive, files, grow, identity, net, process, rootfs, shared_disk, size};
-use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
+use super::FirecrackerDriver;
+use super::{archive, files, grow, identity, rootfs, shared_disk};
+use crate::driver::launcher::{self, Machine, OpGuard};
 use crate::driver::{DriverError, VmSpec};
-
-/// Guest vsock context id.
-const GUEST_CID: u32 = 3;
 
 impl FirecrackerDriver {
     /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
@@ -29,7 +26,7 @@ impl FirecrackerDriver {
         manifest: Option<&archive::Manifest>,
     ) -> Result<(), DriverError> {
         if let Some(mem_mib) = vm.size.and_then(|s| s.mem_mib) {
-            size::check_this_host(mem_mib)?;
+            self.launcher.check_host_memory(mem_mib)?;
         }
         files::mkdir(layout.root())?;
         if let Some(m) = manifest.filter(|_| !layout.workspace().exists()) {
@@ -46,13 +43,12 @@ impl FirecrackerDriver {
             layout.workspace(),
             layout.shared_disk(),
         ] {
-            files::own(&self.cfg, &path)?;
+            self.launcher.own(&path)?;
         }
         identity::write_config_drive(&self.cfg, layout, vm, guard).await?;
         record_owner(layout, &vm.user_id).await?;
-        self.network_up(layout).await?;
-        process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
-        self.configure(&vmm_api(guard)?, layout, vm).await
+        launcher::launch(&*self.launcher, guard, layout).await?;
+        self.configure(guard, layout, vm).await
     }
 
     /// Copies the kernel from the image, and keeps the root disk or copies it fresh
@@ -112,42 +108,20 @@ impl FirecrackerDriver {
         files::sync(vec![layout.root().to_path_buf()]).await
     }
 
-    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`, shared
-    /// `vdd`), vsock, then `InstanceStart`.
-    /// No network interface: the vsock ports are the guest's only way out.
+    /// Configures the launched VMM at `vm`'s size with the VM's disks and starts the guest
+    /// ([`crate::driver::launcher::VmHandle::boot`]).
     async fn configure(
         &self,
-        api: &ApiClient,
+        guard: &mut OpGuard,
         layout: &VmLayout,
         vm: &VmSpec,
     ) -> Result<(), DriverError> {
-        let cfg = &self.cfg;
-        let (vcpus, mem_mib) = cfg.machine_of(vm)?;
-        api.machine_config(vcpus, mem_mib).await?;
-        api.boot_source(&layout.api_path(&layout.kernel())?, &cfg.boot_args)
-            .await?;
-        api.drive("rootfs", &layout.api_path(&layout.rootfs())?, true, false)
-            .await?;
-        api.drive(
-            "workspace",
-            &layout.api_path(&layout.workspace())?,
-            false,
-            false,
-        )
-        .await?;
-        api.drive(
-            "config",
-            &layout.api_path(&layout.config_drive())?,
-            false,
-            true,
-        )
-        .await?;
-        let shared = layout.api_path(&layout.shared_disk())?;
-        api.drive(shared_disk::DRIVE_ID, &shared, false, false)
-            .await?;
-        api.vsock(GUEST_CID, &layout.api_path(&layout.vsock_socket())?)
-            .await?;
-        api.instance_start().await
+        let (vcpus, mem_mib) = self.cfg.machine_of(vm)?;
+        let machine = Machine { vcpus, mem_mib };
+        let vmm = guard
+            .vmm_mut()
+            .ok_or_else(|| DriverError::new("no vmm launched"))?;
+        vmm.boot(layout, machine).await
     }
 
     /// Restores the local snapshot into `guard` so that every step that can fail happens
@@ -171,15 +145,14 @@ impl FirecrackerDriver {
         shared_disk::check_snapshot(layout).await?;
         let consumed = layout.snapshot_consumed();
         files::remove(&consumed).await?;
-        self.network_up(layout).await?;
-        process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
-        let vmstate = layout.api_path(&layout.snapshot_vmstate())?;
-        let mem = layout.api_path(&layout.snapshot_mem())?;
-        let api = vmm_api(guard)?;
-        api.snapshot_load(&vmstate, &mem, false).await?;
+        launcher::launch(&*self.launcher, guard, layout).await?;
+        let vmm = guard
+            .vmm_mut()
+            .ok_or_else(|| DriverError::new("no vmm launched"))?;
+        vmm.load_snapshot(layout).await?;
         files::rename(&layout.snapshot_dir(), &consumed)?;
         files::sync(vec![layout.root().to_path_buf()]).await?;
-        api.set_paused(false).await
+        vmm.set_paused(false).await
     }
 
     /// Cleanup once the guest runs and its VMM is registered: deletes the consumed snapshot
@@ -200,14 +173,6 @@ impl FirecrackerDriver {
                 tracing::warn!(vm_id, error = %e, "deleting the archive copy failed");
             }
         }
-    }
-
-    /// Creates the VMM's empty network namespace when `network` is on.
-    async fn network_up(&self, layout: &VmLayout) -> Result<(), DriverError> {
-        if !self.cfg.network {
-            return Ok(());
-        }
-        net::up(layout.vm_id()).await
     }
 }
 
@@ -238,7 +203,7 @@ pub(super) fn image_digest(
 }
 
 /// Records `user_id` as the VM's owner in [`VmLayout::owner_file`] (temp file, synced, renamed
-/// into place, root synced) for the relays to read ([`super::transport::bind`]), also after a
+/// into place, root synced) for the relays to read ([`crate::driver::launcher::bind_relays`]), also after a
 /// runtime restart. An id that is not a valid owner id is an error.
 async fn record_owner(layout: &VmLayout, user_id: &str) -> Result<(), DriverError> {
     let owner = layout::validate_owner_id(user_id)?;
@@ -247,13 +212,6 @@ async fn record_owner(layout: &VmLayout, user_id: &str) -> Result<(), DriverErro
     files::write_synced(&tmp, owner.as_bytes()).await?;
     files::rename(&tmp, &path)?;
     files::sync(vec![layout.root().to_path_buf()]).await
-}
-
-fn vmm_api(guard: &mut OpGuard) -> Result<ApiClient, DriverError> {
-    guard
-        .vmm_mut()
-        .map(|v| v.api().clone())
-        .ok_or_else(|| DriverError::new("no vmm launched"))
 }
 
 #[cfg(test)]

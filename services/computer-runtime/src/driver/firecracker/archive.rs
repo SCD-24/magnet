@@ -20,8 +20,8 @@ use serde_json::{json, Value};
 use super::config::FirecrackerConfig;
 use super::files;
 use super::layout::{archive_dir, VmLayout};
-use super::process::OpGuard;
 use super::shared_disk::ArchivedDisk;
+use crate::driver::launcher::OpGuard;
 use crate::driver::DriverError;
 
 /// Written last; its presence makes an archive complete.

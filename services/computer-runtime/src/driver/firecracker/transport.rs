@@ -11,8 +11,8 @@
 //!   VMM's listener may already be at that path; the driver releases the files with the VM's
 //!   other sockets ([`VmLayout::sockets`]).
 //!
-//! [`bind`] is the driver's way to start the relays of a VM: it reads the owner the driver
-//! recorded for the VM and hands everything else to [`super::super::relay`].
+//! The relays of a VM are started through [`crate::driver::launcher::bind_relays`], which reads
+//! the owner the driver recorded for the VM and listens through this transport.
 
 use std::io;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -25,11 +25,10 @@ use tokio::net::{UnixListener, UnixStream};
 
 use super::config::FirecrackerConfig;
 use super::files::{self, io_err, remove_now};
-use super::layout::{validate_owner_id, VmLayout};
+use super::layout::VmLayout;
 use super::vsock;
 use crate::desktop::TransportDialer;
-use crate::driver::relay::{self, RelayRoute, Relays};
-use crate::driver::transport::{GuestListener, GuestTransport, EGRESS_PROXY_PORT};
+use crate::driver::transport::{GuestListener, GuestTransport};
 use crate::driver::DriverError;
 
 /// Mode of a jailed relay socket: only its owner, the jailer uid, connects.
@@ -107,49 +106,19 @@ impl GuestTransport for FirecrackerTransport {
     }
 }
 
-/// Binds the relays of the VM of `layout` for each guest-to-host port with a target in
-/// `cfg.relays`, replacing whatever is left at its path in one step ([`listen`]). When jailed,
-/// each socket is handed to the jailer uid/gid with mode 0600, so only the jailed Firecracker
-/// (and root) can connect. Must run inside a tokio runtime. On `Err` the relays already bound
-/// stop; their files are left for the caller's cleanup. Boot, restore and adoption all come
-/// through here, so the egress relay dials over mTLS on each of them.
-pub fn bind(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<Relays, DriverError> {
-    let routes: Vec<RelayRoute> = cfg
-        .relays
-        .by_port()
-        .into_iter()
-        .map(|(port, target)| RelayRoute::new(port, target, cfg.relays.egress_proxy.as_ref()))
-        .collect();
-    let owner = routes
-        .iter()
-        .any(|r| r.port == EGRESS_PROXY_PORT)
-        .then(|| owner_of(layout))
-        .flatten();
-    let transport = FirecrackerTransport::new(cfg.clone());
-    relay::bind(&transport, layout.vm_id(), owner.as_deref(), routes)
-}
-
-/// The owner recorded in [`VmLayout::owner_file`], for the version 2 attribution line; `None`,
-/// after a warning, when it is missing, invalid, or would make the line longer than
-/// [`relay::MAX_PREAMBLE_LINE`] (the relay then writes version 1: a VM is never failed over it).
-fn owner_of(layout: &VmLayout) -> Option<String> {
-    let owner = read_owner(layout);
-    if let Err(reason) = &owner {
-        tracing::warn!(
-            vm_id = layout.vm_id(),
-            reason,
-            "owner not known; relay writes preamble v1"
-        );
-    }
-    owner.ok()
-}
-
-fn read_owner(layout: &VmLayout) -> Result<String, String> {
-    let path = layout.owner_file();
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let owner = validate_owner_id(&text).map_err(|e| e.to_string())?;
-    relay::check_owner(layout.vm_id(), owner)?;
-    Ok(owner.to_string())
+/// Binds the relays of the VM of `layout` as a [`FirecrackerLauncher`] for `cfg` does at
+/// every boot, restore and adoption ([`crate::driver::launcher::bind_relays`]). Must run inside
+/// a tokio runtime.
+#[cfg(test)]
+pub fn bind(
+    cfg: &FirecrackerConfig,
+    layout: &VmLayout,
+) -> Result<crate::driver::relay::Relays, DriverError> {
+    let launcher = super::launcher::FirecrackerLauncher::new(
+        cfg.clone(),
+        std::path::PathBuf::from(super::ident::PROC),
+    );
+    crate::driver::launcher::bind_relays(&launcher, layout)
 }
 
 /// A listener at [`VmLayout::relay_socket`] for `port`, set up before anything can reach it:
@@ -199,29 +168,6 @@ mod bind_tests {
     use super::super::config::tests::{base_env, parse};
     use super::super::vsock;
     use super::*;
-    use crate::driver::relay::{preamble, MAX_PREAMBLE_LINE, V2};
-
-    #[test]
-    fn the_owner_file_is_read_only_when_valid_and_short_enough() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = jailed_cfg(dir.path());
-        let layout = VmLayout::new(&cfg, "01J9ZK3Q4R5S6T7V8W9XYZABCD").unwrap();
-        std::fs::create_dir_all(layout.root()).unwrap();
-        assert!(read_owner(&layout).is_err(), "missing");
-        let longest = "a".repeat(MAX_PREAMBLE_LINE - preamble(V2, layout.vm_id(), Some("")).len());
-        for (text, ok) in [
-            ("user1", true),
-            (&longest, true),
-            ("", false),
-            ("a b", false),
-            ("u\n", false),
-        ] {
-            std::fs::write(layout.owner_file(), text).unwrap();
-            assert_eq!(read_owner(&layout).is_ok(), ok, "{text:?}");
-        }
-        std::fs::write(layout.owner_file(), format!("{longest}a")).unwrap();
-        assert!(read_owner(&layout).is_err(), "one byte over");
-    }
 
     /// A jailed config rooted in `dir` with the directory's owner as jailer uid/gid, relaying
     /// the egress-proxy port.

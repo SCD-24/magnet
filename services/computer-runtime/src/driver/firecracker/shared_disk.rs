@@ -17,8 +17,8 @@ use super::config::{err, num, FirecrackerConfig};
 use super::files;
 use super::grow;
 use super::layout::VmLayout;
-use super::process::OpGuard;
 use crate::config::ConfigError;
+use crate::driver::launcher::OpGuard;
 use crate::driver::DriverError;
 
 /// Shared disk size in GiB when `FIRECRACKER_SHARED_GIB` is unset: twice the server's 5 GiB
