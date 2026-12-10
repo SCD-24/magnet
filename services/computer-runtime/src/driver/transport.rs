@@ -47,6 +47,21 @@ pub const OBJECT_STORE_PORT: u32 = 4243;
 /// Every guest-to-host port; each has a relay only when its target is configured.
 pub const RELAY_PORTS: [u32; 3] = [SYNC_PORT, EGRESS_PROXY_PORT, OBJECT_STORE_PORT];
 
+/// Accepts `port` only if it is one of [`RELAY_PORTS`]: the one guest-to-host ports the host
+/// ever listens on. Every [`GuestTransport::listen`] calls this first, and so does
+/// [`super::relay::bind`], so a caller (a future launcher) cannot open a listener on any other
+/// port, such as the daemon's own.
+///
+/// # Errors
+/// A port outside [`RELAY_PORTS`].
+pub fn check_relay_port(port: u32) -> Result<(), DriverError> {
+    if RELAY_PORTS.contains(&port) {
+        Ok(())
+    } else {
+        Err(DriverError::new(format!("port {port} is not a relay port")))
+    }
+}
+
 /// A byte stream to or from a guest.
 pub trait GuestStream: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
 
@@ -74,7 +89,9 @@ pub trait GuestTransport: Send + Sync + 'static {
     async fn connect(&self, vm_id: &str, port: u32, timeout: Duration) -> io::Result<Self::Stream>;
 
     /// Starts the listener for connections the guest of `vm_id` makes to host port `port`,
-    /// replacing any earlier one for that VM and port. Must run inside a tokio runtime.
+    /// replacing any earlier one for that VM and port. Must run inside a tokio runtime. A port
+    /// outside [`RELAY_PORTS`] is an `Err` ([`check_relay_port`], to be called before anything
+    /// is created); so is a `vm_id` that is not a valid VM id.
     fn listen(&self, vm_id: &str, port: u32) -> Result<Self::Listener, DriverError>;
 }
 
