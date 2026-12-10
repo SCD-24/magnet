@@ -190,6 +190,7 @@ describe('buildAdapters base URLs', () => {
     const config = configSchema.parse({ LOG_LEVEL: 'silent' });
     expect(config.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
     expect(config.OPENAI_BASE_URL).toBe('https://api.openai.com');
+    expect(config.GEMINI_BASE_URL).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
     expect(DEFAULT_ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
     expect(DEFAULT_OPENAI_BASE_URL).toBe('https://api.openai.com');
     expect(() => buildAdapters(config, silent)).not.toThrow();
@@ -224,6 +225,68 @@ describe('model-gateway', () => {
       expect(handle.grpcPort).toBeGreaterThan(0);
     } finally {
       await handle.close();
+    }
+  });
+});
+
+describe('buildAdapters gemini (stubbed fetch, no sockets)', () => {
+  const auth = { kind: 'api_key', apiKey: 'AIza-test-key' } as const;
+  const BASE = 'https://gem.test/v1beta/openai';
+
+  function stubFetch() {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        calls.push({ url: u, init: init ?? {} });
+        if (u.endsWith('/chat/completions')) {
+          return new Response(openaiStream, { headers: { 'content-type': 'text/event-stream' } });
+        }
+        if (u.endsWith('/embeddings')) {
+          const data = [{ index: 0, embedding: [0.1, 0.2] }];
+          return Response.json({ data, usage: { prompt_tokens: 3 } });
+        }
+        return Response.json({ object: 'list', data: [] });
+      }),
+    );
+    return calls;
+  }
+
+  it('sends generate, verify and embed to GEMINI_BASE_URL with a bearer key only', async () => {
+    const calls = stubFetch();
+    const config = configSchema.parse({ LOG_LEVEL: 'silent', GEMINI_BASE_URL: BASE + '/' });
+    const { gemini } = buildAdapters(config, silent);
+    const reply = await gemini.generate(auth, { ...request, model: 'gemini-2.5-flash' });
+    expect(reply.content).toEqual([{ type: 'text', text: 'ok' }]);
+    await gemini.verify(auth);
+    await gemini.embed?.(auth, { model: 'gemini-embedding-001', inputs: ['a'] });
+    expect(calls.map((c) => `${c.init.method ?? 'GET'} ${c.url}`)).toEqual([
+      `POST ${BASE}/chat/completions`,
+      `GET ${BASE}/models`,
+      `POST ${BASE}/embeddings`,
+    ]);
+    for (const { url, init } of calls) {
+      const headers = new Headers(init.headers);
+      expect(headers.get('authorization')).toBe('Bearer AIza-test-key');
+      expect(headers.get('x-goog-api-key')).toBeNull();
+      expect(url).not.toMatch(/key=|AIza/);
+    }
+  });
+
+  it('sends only parameters Gemini takes in the generate body', async () => {
+    const calls = stubFetch();
+    const config = configSchema.parse({ LOG_LEVEL: 'silent', GEMINI_BASE_URL: BASE });
+    const { gemini } = buildAdapters(config, silent);
+    await gemini.generate(auth, { ...request, model: 'gemini-2.5-pro', effort: 'low' });
+    const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      model: 'gemini-2.5-pro',
+      reasoning_effort: 'low',
+      max_tokens: 16,
+    });
+    for (const k of ['session_id', 'prompt_cache_key', 'max_completion_tokens', 'reasoning']) {
+      expect(body).not.toHaveProperty(k);
     }
   });
 });

@@ -23,6 +23,7 @@ const COPY: Record<ModelProvider, Copy> = {
     codeLabel: 'Paste the address you were sent to',
   },
   openrouter: { name: 'OpenRouter' },
+  gemini: { name: 'Google Gemini' },
 };
 const AUTH_LABEL = { api_key: 'API key', subscription: 'Subscription' } as const;
 const REAUTH_TEXT = 'Sign-in expired. Reconnect to keep using this provider.';

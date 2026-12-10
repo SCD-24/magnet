@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type ModelProviderStatus } from '../api';
 import { ModelProvidersSection } from './ModelProvidersSection';
 
@@ -19,6 +19,7 @@ function rows(over: Partial<ModelProviderStatus> = {}): ModelProviderStatus[] {
     { ...BLANK, provider: 'anthropic', ...over },
     { ...BLANK, provider: 'openai', subscriptionAvailable: true },
     { ...BLANK, provider: 'openrouter', subscriptionAvailable: false },
+    { ...BLANK, provider: 'gemini', subscriptionAvailable: false },
   ];
 }
 
@@ -52,8 +53,28 @@ const CONNECTED = {
 describe('ModelProvidersSection', () => {
   it('lists one row per provider', async () => {
     setup();
-    expect(await screen.findAllByRole('listitem')).toHaveLength(3);
+    expect(await screen.findAllByRole('listitem')).toHaveLength(4);
     expect(screen.getByRole('heading', { name: 'OpenRouter' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Google Gemini' })).toBeInTheDocument();
+  });
+
+  it('connects Gemini with an API key only, never offering a subscription', async () => {
+    const { api, onChanged } = setup(
+      rows().map((r) => (r.provider === 'gemini' ? { ...r, subscriptionAvailable: true } : r)),
+    );
+    const heading = await screen.findByRole('heading', { name: 'Google Gemini' });
+    const item = heading.closest('li') as HTMLElement;
+    expect(item).toHaveClass('provider-gemini');
+    expect(within(item).queryByRole('button', { name: /subscription/i })).toBeNull();
+    const input = within(item).getByLabelText('API key');
+    expect(input).toHaveAttribute('type', 'password');
+    fireEvent.change(input, { target: { value: 'AIza-secret' } });
+    fireEvent.click(within(item).getByRole('button', { name: 'Save key' }));
+    await waitFor(() =>
+      expect(api.putProviderApiKey).toHaveBeenCalledWith('gemini', 'AIza-secret'),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(input).toHaveValue('');
   });
 
   it('saves a key, clears the input and refreshes', async () => {
@@ -211,7 +232,7 @@ describe('ModelProvidersSection', () => {
       <ModelProvidersSection api={api as never} onUnauthorized={jest.fn()} onChanged={jest.fn()} />,
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    expect(await screen.findAllByRole('listitem')).toHaveLength(3);
+    expect(await screen.findAllByRole('listitem')).toHaveLength(4);
     expect(api.listModelProviders).toHaveBeenCalledTimes(2);
   });
 
@@ -231,7 +252,7 @@ describe('ModelProvidersSection', () => {
     fireEvent.change(input, { target: { value: 'k' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('applies only the latest of overlapping reloads', async () => {

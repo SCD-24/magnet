@@ -77,6 +77,7 @@ const FIXED_VALUES = Object.freeze({
   OPENAI_OAUTH_REDIRECT_URI: 'http://localhost:1455/auth/callback',
   CHATGPT_BASE_URL: `${PLACEHOLDER_HOST}/chatgpt`,
   OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+  GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai',
   ANTHROPIC_CACHE_TTL: '5m',
   ANTHROPIC_CACHE_TTL_STABLE: '1h',
   WEB_ORIGIN: 'http://localhost:5173',

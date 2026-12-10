@@ -140,6 +140,7 @@ export function setup(
     anthropic: adapter(),
     openai: adapter(),
     openrouter: adapter(),
+    gemini: adapter(),
     chatgpt: adapter(),
   };
   const store = fakeStore(creds);

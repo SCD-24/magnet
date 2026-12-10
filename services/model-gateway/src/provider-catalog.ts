@@ -3,6 +3,7 @@ import { CatalogFetchError, fetchModels, isFirstPartyOpenai, secretOf } from './
 import type { Provider } from './config.js';
 import {
   anthropicEffortMode,
+  geminiSupportsEffort,
   openaiSupportsEffort,
   staticContextLength,
 } from './model-capabilities.js';
@@ -55,6 +56,8 @@ export interface ProviderCatalogOptions {
   now: () => number;
   ttlMs?: number;
   openrouterBaseUrl: string;
+  /** Gemini OpenAI-compatible base URL; defaults to Google's. */
+  geminiBaseUrl?: string;
   anthropicBaseUrl?: string;
   openaiBaseUrl?: string;
   /** Anthropic cache-write TTL that selects the static cache-write price. */
@@ -173,6 +176,7 @@ function staticEffort(
   if (provider === 'anthropic') return anthropicEffortMode(model) !== undefined;
   if (provider === 'openai')
     return isFirstPartyOpenai(o.openaiBaseUrl, cred) && openaiSupportsEffort(model);
+  if (provider === 'gemini') return geminiSupportsEffort(model);
   return false;
 }
 

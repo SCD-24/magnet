@@ -1,4 +1,6 @@
 import { abortOnSignal } from './abort.js';
+import { effortParams, limitParams } from './openai-compat-params.js';
+import { signatureField, signaturesFor, toSignatureBlock } from './gemini-signature.js';
 import { withStreamStatus } from './stream-error.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
@@ -15,7 +17,7 @@ import type {
 import { cacheTiers, resultText, usableResultParts } from './types.js';
 
 /** Which OpenAI-compatible backend to talk to. */
-export type Flavour = 'openai' | 'openrouter';
+export type Flavour = 'openai' | 'openrouter' | 'gemini';
 
 /** Model id prefixes for which OpenRouter honours explicit cache_control (see cachePlan). */
 const OPENROUTER_CACHE_PREFIXES = ['anthropic/', 'google/'];
@@ -42,6 +44,8 @@ interface ToolCall {
   id: string;
   type: 'function';
   function: { name: string; arguments: string };
+  /** Gemini only: `{ google: { thought_signature } }` on a reply or a replayed tool call. */
+  extra_content?: unknown;
 }
 
 interface ImagePart {
@@ -58,7 +62,7 @@ export interface OaiMessage {
   tool_call_id?: string;
 }
 
-/** Chat Completions params (superset across openai and openrouter). */
+/** Chat Completions params (superset across openai, openrouter and gemini). */
 export type OaiParams = Record<string, unknown> & { messages: OaiMessage[] };
 
 /** Chat Completions reply (fields used here). */
@@ -106,13 +110,14 @@ function textOf(blocks: ParamBlock[]): string {
   return blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
 }
 
-function assistantMessage(blocks: ParamBlock[]): OaiMessage {
+function assistantMessage(blocks: ParamBlock[], signed: boolean): OaiMessage {
   const text = textOf(blocks);
   const calls: ToolCall[] = [];
+  const signatures = signed ? signaturesFor(blocks) : new Map<string, string>();
   for (const b of blocks) {
     if (b.type === 'tool_use') {
       const fn = { name: b.name, arguments: JSON.stringify(b.input) };
-      calls.push({ id: b.id, type: 'function', function: fn });
+      calls.push({ id: b.id, type: 'function', function: fn, ...signatureField(signatures, b.id) });
     }
   }
   const msg: OaiMessage = { role: 'assistant', content: text === '' ? null : text };
@@ -159,13 +164,19 @@ function userMessages(blocks: ParamBlock[], supportsImages: boolean): OaiMessage
  * Translate Anthropic-shaped messages to Chat Completions messages.
  * @param messages - neutral messages.
  * @param supportsImages - false replaces tool-result images with a text placeholder.
+ * @param signed - true sends the Gemini thought signatures kept on an assistant turn back on its
+ *   tool calls; every other provider's reasoning blocks are never sent.
  * @returns Chat Completions messages (without system messages).
  */
-export function toOaiMessages(messages: NeutralMessage[], supportsImages = false): OaiMessage[] {
+export function toOaiMessages(
+  messages: NeutralMessage[],
+  supportsImages = false,
+  signed = false,
+): OaiMessage[] {
   return messages.flatMap((m): OaiMessage[] => {
     if (typeof m.content === 'string') return [{ role: m.role, content: m.content }];
     return m.role === 'assistant'
-      ? [assistantMessage(m.content)]
+      ? [assistantMessage(m.content, signed)]
       : userMessages(m.content, supportsImages);
   });
 }
@@ -223,18 +234,6 @@ function systemMessages(req: ProviderRequest, plan: CachePlan | undefined): OaiM
   return out;
 }
 
-/**
- * The flavour's effort control: `reasoning_effort` for OpenAI (and OpenAI-compatible bases),
- * `reasoning: { effort }` for OpenRouter. The gateway sets `req.effort` only for a model the
- * catalogue marks as supporting it, so an unset effort sends nothing.
- */
-function effortParams(flavour: Flavour, req: ProviderRequest): Record<string, unknown> {
-  if (req.effort === undefined) return {};
-  return flavour === 'openai'
-    ? { reasoning_effort: req.effort }
-    : { reasoning: { effort: req.effort } };
-}
-
 function toolDefs(req: ProviderRequest): unknown[] {
   return req.tools.map((t) => ({
     type: 'function',
@@ -244,7 +243,7 @@ function toolDefs(req: ProviderRequest): unknown[] {
 
 /**
  * Build Chat Completions params for a flavour.
- * @param flavour - openai or openrouter.
+ * @param flavour - openai, openrouter or gemini.
  * @param req - neutral request.
  * @param ttls - cache lifetimes for OpenRouter `anthropic/` models.
  * @returns SDK params.
@@ -255,7 +254,11 @@ export function buildOaiParams(
   ttls: CacheTtls = DEFAULT_TTLS,
 ): OaiParams {
   const plan = cachePlan(flavour, req.model, ttls);
-  const conversation = toOaiMessages(req.messages, req.supportsImages === true);
+  const conversation = toOaiMessages(
+    req.messages,
+    req.supportsImages === true,
+    flavour === 'gemini',
+  );
   if (plan !== undefined) markLast(conversation, plan.last);
   const params: OaiParams = {
     model: req.model,
@@ -264,14 +267,7 @@ export function buildOaiParams(
     ...effortParams(flavour, req),
   };
   if (req.tools.length > 0) params.tools = toolDefs(req);
-  if (flavour === 'openai') {
-    params.max_completion_tokens = req.maxTokens;
-    params.prompt_cache_key = req.prefixHash;
-  } else {
-    params.max_tokens = req.maxTokens;
-    params.session_id = req.taskId || req.prefixHash;
-  }
-  return params;
+  return Object.assign(params, limitParams(flavour, req));
 }
 
 function parseArgs(call: ToolCall, logger: OpenAICompatOptions['logger']): unknown {
@@ -285,23 +281,36 @@ function parseArgs(call: ToolCall, logger: OpenAICompatOptions['logger']): unkno
   return {};
 }
 
+/** A tool call as a tool_use block, followed by its Gemini thought signature when `signed`. */
+function callBlocks(
+  call: ToolCall,
+  logger: OpenAICompatOptions['logger'],
+  signed: boolean,
+): ReplyBlock[] {
+  const input = parseArgs(call, logger);
+  const use: ReplyBlock = { type: 'tool_use', id: call.id, name: call.function.name, input };
+  const signature = signed ? toSignatureBlock(call) : undefined;
+  return signature === undefined ? [use] : [use, signature];
+}
+
 /**
  * Map a Chat Completions reply to the neutral reply.
  * @param reply - raw SDK reply.
  * @param logger - logger for warnings (never receives argument text).
+ * @param signed - true keeps Gemini thought signatures as reasoning blocks (they come first).
  * @returns neutral reply.
  */
 export function fromOaiReply(
   reply: OaiReply,
   logger: OpenAICompatOptions['logger'],
+  signed = false,
 ): ProviderReply {
   const choice = reply.choices[0];
   const content: ReplyBlock[] = [];
   const text = choice?.message.content;
   if (typeof text === 'string' && text !== '') content.push({ type: 'text', text });
   for (const call of choice?.message.tool_calls ?? []) {
-    const input = parseArgs(call, logger);
-    content.push({ type: 'tool_use', id: call.id, name: call.function.name, input });
+    content.push(...callBlocks(call, logger, signed));
   }
   const raw = choice?.finish_reason ?? '';
   const details = reply.usage?.prompt_tokens_details;
@@ -355,7 +364,8 @@ async function generateStreamed(
   const watch = watchIdle(stream, ['connect', 'chunk'], idle);
   const release = abortOnSignal(req.signal, () => stream.abort());
   try {
-    const reply = fromOaiReply(await stream.finalChatCompletion(), opts.logger);
+    const final = await stream.finalChatCompletion();
+    const reply = fromOaiReply(final, opts.logger, opts.flavour === 'gemini');
     return withWriteTier(reply, opts, req.model);
   } catch (err) {
     if (watch.stalled()) throw new StreamStalledError();
@@ -367,7 +377,7 @@ async function generateStreamed(
 }
 
 /**
- * Create an OpenAI / OpenRouter Chat Completions adapter.
+ * Create an OpenAI / OpenRouter / Gemini Chat Completions adapter.
  * @param opts - flavour, client factory and logger.
  * @returns the adapter.
  */

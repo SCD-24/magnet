@@ -47,7 +47,13 @@ function setup(over: Partial<GenerateDeps> = {}) {
   const adapter = { generate, verify: vi.fn(), embed };
   const deps = {
     store,
-    adapters: { anthropic: adapter, openai: adapter, openrouter: adapter, chatgpt: adapter },
+    adapters: {
+      anthropic: adapter,
+      openai: adapter,
+      openrouter: adapter,
+      gemini: adapter,
+      chatgpt: adapter,
+    },
     oauth: {},
     subscriptionProviders: [],
     defaults: { frontier: [{ provider: 'anthropic', model: 'big' }], cheap: [] },

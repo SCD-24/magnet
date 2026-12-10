@@ -573,6 +573,7 @@ services:
       ANTHROPIC_CACHE_TTL_STABLE: '${ANTHROPIC_CACHE_TTL_STABLE:-1h}'
       ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
       CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
+      GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai'
       GRPC_PORT: '4102'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'

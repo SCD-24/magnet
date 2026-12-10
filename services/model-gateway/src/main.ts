@@ -61,9 +61,23 @@ function compatAdapter(
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
+/** An api-key chat adapter that also embeds, on the same base URL. */
+function embeddingAdapter(
+  flavour: Flavour,
+  logger: Logger,
+  idleTimeoutMs: number,
+  baseURL: string,
+  cacheTtls?: CacheTtls,
+) {
+  return {
+    ...compatAdapter(flavour, logger, idleTimeoutMs, baseURL, cacheTtls),
+    embed: embedCompat(baseURL, fetch),
+  };
+}
+
 /**
  * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
- * The OpenAI and OpenRouter api-key adapters also embed, on the same base URL.
+ * The OpenAI, OpenRouter and Gemini api-key adapters also embed, on the same base URL.
  * @param config - parsed service configuration.
  * @param logger - service logger.
  * @returns adapters keyed by provider.
@@ -76,16 +90,13 @@ export function buildAdapters(config: Config, logger: Logger) {
   };
   const openaiBase = `${trimSlash(config.OPENAI_BASE_URL)}/v1`;
   const openrouterBase = config.OPENROUTER_BASE_URL;
+  const geminiBase = trimSlash(config.GEMINI_BASE_URL);
   return {
     anthropic: anthropicAdapter(ttls, trimSlash(config.ANTHROPIC_BASE_URL), idle),
-    openai: {
-      ...compatAdapter('openai', logger, idle, openaiBase),
-      embed: embedCompat(openaiBase, fetch),
-    },
-    openrouter: {
-      ...compatAdapter('openrouter', logger, idle, openrouterBase, ttls),
-      embed: embedCompat(openrouterBase, fetch),
-    },
+    openai: embeddingAdapter('openai', logger, idle, openaiBase),
+    openrouter: embeddingAdapter('openrouter', logger, idle, openrouterBase, ttls),
+    // Gemini's OpenAI-compatible endpoint; the user's key goes out as a bearer header only.
+    gemini: embeddingAdapter('gemini', logger, idle, geminiBase),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -141,6 +152,7 @@ function catalogOf(config: Config, logger: Logger) {
     now: Date.now,
     ttlMs: config.MODEL_CATALOG_TTL_MS,
     openrouterBaseUrl: config.OPENROUTER_BASE_URL,
+    geminiBaseUrl: config.GEMINI_BASE_URL,
     anthropicBaseUrl: config.ANTHROPIC_BASE_URL,
     openaiBaseUrl: config.OPENAI_BASE_URL,
     anthropicCacheTtl: config.ANTHROPIC_CACHE_TTL,

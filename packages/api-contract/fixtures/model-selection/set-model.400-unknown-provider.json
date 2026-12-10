@@ -1,4 +1,4 @@
 {
   "code": "unknown_provider",
-  "message": "provider must be one of anthropic, openai, openrouter"
+  "message": "provider must be one of anthropic, openai, openrouter, gemini"
 }

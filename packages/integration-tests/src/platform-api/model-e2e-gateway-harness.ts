@@ -98,6 +98,7 @@ export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDe
     anthropic,
     openai,
     openrouter: compat('openrouter', `${provider.url}/openrouter/api/v1`),
+    gemini: compat('gemini', `${provider.url}/gemini/api/v1`),
     chatgpt: openai,
   };
 }

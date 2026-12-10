@@ -223,7 +223,7 @@ describe('ResolveModel', () => {
     expect(store.getConnection.mock.calls.map((c) => c[1])).toEqual(['openai']);
     store.getConnection.mockClear();
     await handler(reqOf());
-    expect(store.getConnection).toHaveBeenCalledTimes(3);
+    expect(store.getConnection).toHaveBeenCalledTimes(4);
   });
 
   it('reports provider_not_connected for an override whose provider is not stored', async () => {

@@ -244,6 +244,10 @@
   border-left-color: var(--model-local);
 }
 
+.provider-gemini {
+  border-left-color: var(--model-gemini);
+}
+
 .provider-row h4 {
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-md);

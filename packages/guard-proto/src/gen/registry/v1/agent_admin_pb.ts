@@ -540,7 +540,7 @@ export type SetAgentModelRequest = Message<"registry.v1.SetAgentModelRequest"> &
   agentId: string;
 
   /**
-   * 'anthropic' | 'openai' | 'openrouter'. Both provider and model empty = unpin
+   * 'anthropic' | 'openai' | 'openrouter' | 'gemini'. Both provider and model empty = unpin
    * (remove spec.model); exactly one empty is invalid.
    *
    * @generated from field: string provider = 3;

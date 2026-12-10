@@ -14,7 +14,7 @@ export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 3_600_000;
 export const DEFAULT_RETRIEVAL_INDEX_INTERVAL_MS = 5000;
 
 /** Providers the model gateway knows: the only prefixes `RETRIEVAL_EMBEDDING_MODEL` may carry. */
-export const EMBEDDING_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+export const EMBEDDING_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini'] as const;
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
