@@ -699,19 +699,21 @@ itself also refuses unattended `exec`, `exec_root`, `install` and `start_program
 With `computer.vmDriver=firecracker` computer-runtime boots real VMs, so its pod must run on a node that has `/dev/kvm`.
 The chart does not detect that; you tell it (`computer.kvm`, used only for `firecracker`, ignored for `fake`):
 
-| Value | Default | Effect on the computer-runtime Deployment only |
-| --- | --- | --- |
-| `computer.kvm.nodeSelector` | `magnet.dev/kvm: 'true'` | `spec.nodeSelector`. Label your KVM nodes: `kubectl label node <node> magnet.dev/kvm=true`. |
-| `computer.kvm.tolerations` | `[]` | `spec.tolerations`, for tainted KVM node pools. |
-| `computer.kvm.resourceName` | `''` | When set, `resources.limits.<resourceName>: <resourceCount>`, so a `/dev/kvm` device plugin (for example `devices.kubevirt.io/kvm` from KubeVirt's device plugin, or `squat.ai/kvm`) mounts the device. |
-| `computer.kvm.resourceCount` | `1` | Count for `resourceName`. |
+| Value                        | Default                  | Effect on the computer-runtime Deployment only                                                                                                                                                          |
+| ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `computer.kvm.nodeSelector`  | `magnet.dev/kvm: 'true'` | `spec.nodeSelector`. Label your KVM nodes: `kubectl label node <node> magnet.dev/kvm=true`.                                                                                                             |
+| `computer.kvm.tolerations`   | `[]`                     | `spec.tolerations`, for tainted KVM node pools.                                                                                                                                                         |
+| `computer.kvm.resourceName`  | `''`                     | When set, `resources.limits.<resourceName>: <resourceCount>`, so a `/dev/kvm` device plugin (for example `devices.kubevirt.io/kvm` from KubeVirt's device plugin, or `squat.ai/kvm`) mounts the device. |
+| `computer.kvm.resourceCount` | `1`                      | Count for `resourceName`.                                                                                                                                                                               |
 
 The render fails (G6) when the driver is `firecracker` and `nodeSelector` and `resourceName` are both empty. With only a device
 plugin, drop the label with `--set computer.kvm.nodeSelector=null`. If no node matches, the pod stays `Pending`
 (`kubectl describe pod`). NOTES.txt prints the same requirement after install.
 
-Not provided yet, so computer tools still do not work from this chart alone: the privileges and device access the Firecracker
-driver needs in the pod, the jailer, and the agent VM image directory. Nested virtualisation on a cloud VM works only where the provider
+**Not provided yet, so computer tools still do not work from this chart alone:** the pod gets no security context
+privileges, no `/dev/kvm` device mount (unless your device plugin adds one through `resourceName`), no jailer and no agent VM
+image directory (the image must be baked or mounted by you). Setting `computer.vmDriver=firecracker` today only schedules the pod
+on KVM nodes; it does not make Firecracker VMs start. Nested virtualisation on a cloud VM works only where the provider
 enables it. Render-tested only: the scheduling and resource fields are checked in `helm template` output (`infra/helm-kvm.test.ts`);
 no pod was scheduled on a real cluster.
 
@@ -725,6 +727,17 @@ rewrites the dev origin `http://localhost:5173` in `files/keycloak/magnet-realm.
 which never resolves: always set your own (`--set ingress.host=chat.example.com`; deploy.yml does). NOTES.txt warns while a
 `.example` host is set. Keycloak imports the realm only when it does not exist, so after changing the host on an existing install
 update the `magnet-web` client in the admin console.
+
+## Seeding Vault (`infra/vault/helm-seed.sh`)
+
+`infra/vault/helm-seed.sh` writes the Vault entries the ExternalSecrets read (database roles and DSNs, the Temporal
+payload key, the Keycloak admin login, policy-guard keys, the VM CA, service and Temporal certificates), with random
+values, and never replaces one that exists, so a rerun is safe. It needs an operator token (`VAULT_ADDR`, `VAULT_TOKEN`)
+and `magnet/postgres/admin` to exist already. It does not write the three Vault client tokens (use
+`infra/vault/helm-issue-tokens.sh issue`) or the S3, Slack and GitHub credentials you do not pass in the environment.
+The header of the script lists every variable. `infra/helm-vault-seed.test.ts` runs the real script against a stand-in
+`vault` CLI and checks the paths and keys against `deploy/services.yaml`; no real Vault was used. The Realm and host
+rewrite above is covered by `infra/helm-realm-host.test.ts`.
 
 ## Per-service Vault tokens (#819)
 
