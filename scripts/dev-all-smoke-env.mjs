@@ -65,7 +65,7 @@ const FIXED_VALUES = Object.freeze({
   // proves nothing still needs it.
   VAULT_REVOKE_SHARED_TOKEN: '1',
   MODEL_FRONTIER:
-    'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen',
+    'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-carbon',
   MODEL_CHEAP:
     'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite',
   CLAUDE_SUBSCRIPTION_AVAILABLE: 'true',

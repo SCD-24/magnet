@@ -42,7 +42,7 @@ describe('ListModels with a Gemini key (shipped default lists)', () => {
     const { d } = deps(onlyGemini, { defaults, allowlist: new Set() });
     const res = await createListModels(d)(reqOf());
     expect(res.models.map((m) => [m.provider, m.model, m.defaultFor])).toEqual([
-      ['gemini', 'gemini-4-hydrogen', [TaskClass.COORDINATOR]],
+      ['gemini', 'gemini-4-carbon', [TaskClass.COORDINATOR]],
       ['gemini', 'gemini-3.5-flash-lite', [TaskClass.TRIAGE]],
     ]);
   });
@@ -63,7 +63,7 @@ describe('ListModels with a Gemini key (shipped default lists)', () => {
     } as unknown as GenerateDeps['catalog'];
     const { d } = deps(onlyGemini, { defaults, allowlist: new Set(), catalog });
     expect(names(await createListModels(d)(reqOf()))).toEqual([
-      'gemini:gemini-4-hydrogen',
+      'gemini:gemini-4-carbon',
       'gemini:gemini-3.5-flash-lite',
       'gemini:gemini-2.0-flash',
     ]);
@@ -80,7 +80,7 @@ describe('ListModels with a Gemini key (shipped default lists)', () => {
     const { d } = deps(onlyGemini, { defaults, allowlist: new Set(), catalog });
     const res = await createListModels(d)(reqOf());
     expect(res.degraded).toBe(true);
-    expect(names(res)).toEqual(['gemini:gemini-4-hydrogen', 'gemini:gemini-3.5-flash-lite']);
+    expect(names(res)).toEqual(['gemini:gemini-4-carbon', 'gemini:gemini-3.5-flash-lite']);
   });
 
   it('lists Gemini together with Anthropic when both are connected (mixed providers)', async () => {
@@ -89,7 +89,7 @@ describe('ListModels with a Gemini key (shipped default lists)', () => {
     const res = await createListModels(d)(reqOf());
     expect(names(res)).toEqual([
       'anthropic:claude-sonnet-4-5',
-      'gemini:gemini-4-hydrogen',
+      'gemini:gemini-4-carbon',
       'anthropic:claude-haiku-4-5',
       'gemini:gemini-3.5-flash-lite',
     ]);
@@ -106,7 +106,7 @@ describe('ListModels with a Gemini key (shipped default lists)', () => {
     });
     const { d } = deps(onlyGemini, { defaults: classDefaultLists(legacy), allowlist: new Set() });
     expect(names(await createListModels(d)(reqOf()))).toEqual([
-      'gemini:gemini-4-hydrogen',
+      'gemini:gemini-4-carbon',
       'gemini:gemini-3.5-flash-lite',
     ]);
   });
