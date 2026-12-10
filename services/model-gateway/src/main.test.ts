@@ -191,6 +191,8 @@ describe('buildAdapters base URLs', () => {
     expect(config.ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
     expect(config.OPENAI_BASE_URL).toBe('https://api.openai.com');
     expect(config.GEMINI_BASE_URL).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
+    expect(config.GEMINI_API).toBe('interactions');
+    expect(config.GEMINI_INTERACTIONS_BASE_URL).toBe('https://generativelanguage.googleapis.com');
     expect(DEFAULT_ANTHROPIC_BASE_URL).toBe('https://api.anthropic.com');
     expect(DEFAULT_OPENAI_BASE_URL).toBe('https://api.openai.com');
     expect(() => buildAdapters(config, silent)).not.toThrow();
@@ -229,7 +231,7 @@ describe('model-gateway', () => {
   });
 });
 
-describe('buildAdapters gemini (stubbed fetch, no sockets)', () => {
+describe('buildAdapters gemini over the OpenAI-compatible API (stubbed fetch, no sockets)', () => {
   const auth = { kind: 'api_key', apiKey: 'AIza-test-key' } as const;
   const BASE = 'https://gem.test/v1beta/openai';
 
@@ -255,7 +257,11 @@ describe('buildAdapters gemini (stubbed fetch, no sockets)', () => {
 
   it('sends generate, verify and embed to GEMINI_BASE_URL with a bearer key only', async () => {
     const calls = stubFetch();
-    const config = configSchema.parse({ LOG_LEVEL: 'silent', GEMINI_BASE_URL: BASE + '/' });
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      GEMINI_API: 'openai_compat',
+      GEMINI_BASE_URL: BASE + '/',
+    });
     const { gemini } = buildAdapters(config, silent);
     const reply = await gemini.generate(auth, { ...request, model: 'gemini-2.5-flash' });
     expect(reply.content).toEqual([{ type: 'text', text: 'ok' }]);
@@ -276,7 +282,11 @@ describe('buildAdapters gemini (stubbed fetch, no sockets)', () => {
 
   it('sends only parameters Gemini takes in the generate body', async () => {
     const calls = stubFetch();
-    const config = configSchema.parse({ LOG_LEVEL: 'silent', GEMINI_BASE_URL: BASE });
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      GEMINI_API: 'openai_compat',
+      GEMINI_BASE_URL: BASE,
+    });
     const { gemini } = buildAdapters(config, silent);
     await gemini.generate(auth, { ...request, model: 'gemini-2.5-pro', effort: 'low' });
     const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
@@ -288,5 +298,77 @@ describe('buildAdapters gemini (stubbed fetch, no sockets)', () => {
     for (const k of ['session_id', 'prompt_cache_key', 'max_completion_tokens', 'reasoning']) {
       expect(body).not.toHaveProperty(k);
     }
+  });
+});
+
+describe('buildAdapters gemini over the Interactions API (stubbed fetch, no sockets)', () => {
+  const auth = { kind: 'api_key', apiKey: 'AIza-test-key' } as const;
+  const ORIGIN = 'http://127.0.0.1:41999';
+  const interactionsStream = sseBody([
+    ['step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output' } }],
+    ['step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'ok' } }],
+    [
+      'interaction.completed',
+      {
+        event_type: 'interaction.completed',
+        interaction: { status: 'completed', usage: { total_input_tokens: 2 } },
+      },
+    ],
+  ]);
+
+  function stubFetch() {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        calls.push({ url: u, init: init ?? {} });
+        if (u.endsWith('/v1beta/interactions')) {
+          return new Response(interactionsStream, {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        }
+        if (u.endsWith('/embeddings')) {
+          const data = [{ index: 0, embedding: [0.1, 0.2] }];
+          return Response.json({ data, usage: { prompt_tokens: 3 } });
+        }
+        return Response.json({ models: [] });
+      }),
+    );
+    return calls;
+  }
+
+  it('is the default: chat and verify use Google headers, embeddings keep the compat endpoint', async () => {
+    const calls = stubFetch();
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      GEMINI_INTERACTIONS_BASE_URL: ORIGIN,
+      GEMINI_BASE_URL: 'https://gem.test/v1beta/openai',
+    });
+    const { gemini } = buildAdapters(config, silent);
+    const reply = await gemini.generate(auth, { ...request, model: 'gemini-4-hydrogen' });
+    expect(reply.content).toEqual([{ type: 'text', text: 'ok' }]);
+    await gemini.verify(auth);
+    await gemini.embed?.(auth, { model: 'gemini-embedding-001', inputs: ['a'] });
+    expect(calls.map((c) => `${c.init.method ?? 'GET'} ${c.url.split('?')[0]}`)).toEqual([
+      `POST ${ORIGIN}/v1beta/interactions`,
+      `GET ${ORIGIN}/v1beta/models`,
+      'POST https://gem.test/v1beta/openai/embeddings',
+    ]);
+    const [chat, verify, embed] = calls.map((c) => new Headers(c.init.headers));
+    for (const h of [chat, verify]) {
+      expect(h?.get('x-goog-api-key')).toBe('AIza-test-key');
+      expect(h?.get('authorization')).toBeNull();
+    }
+    expect(embed?.get('authorization')).toBe('Bearer AIza-test-key');
+    for (const { url } of calls) expect(url).not.toMatch(/key=|AIza/);
+  });
+
+  it('refuses a GEMINI_INTERACTIONS_BASE_URL that is not Google or loopback at startup', () => {
+    const r = configSchema.safeParse({ GEMINI_INTERACTIONS_BASE_URL: 'https://evil.example.com' });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).not.toContain('evil.example.com');
+    expect(configSchema.safeParse({ GEMINI_API: 'bogus' }).success).toBe(false);
+    expect(configSchema.parse({ GEMINI_API: '' }).GEMINI_API).toBe('interactions');
   });
 });

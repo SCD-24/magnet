@@ -104,17 +104,35 @@ const RESPONSES_STREAM = sseBody([
   ],
 ]);
 
+/** A minimal valid Gemini Interactions stream that says "ok". */
+const GEMINI_STREAM = sseBody([
+  ['step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output' } }],
+  ['step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'ok' } }],
+  ['step.stop', { event_type: 'step.stop', index: 0 }],
+  [
+    'interaction.completed',
+    {
+      event_type: 'interaction.completed',
+      interaction: {
+        status: 'completed',
+        usage: { total_input_tokens: 1, total_output_tokens: 1 },
+      },
+    },
+  ],
+]);
+
 /** What each endpoint answers with. */
 const STREAMS: Readonly<Record<string, string>> = {
   'POST /v1/messages': ANTHROPIC_STREAM,
   'POST /v1/chat/completions': CHAT_STREAM,
   'POST /chat/completions': CHAT_STREAM,
   'POST /codex/responses': RESPONSES_STREAM,
+  'POST /v1beta/interactions': GEMINI_STREAM,
 };
 
 /**
  * Start a loopback fake provider (no keys, no internet): it records every request body and
- * answers the Anthropic, OpenAI, OpenRouter and ChatGPT generate endpoints with a minimal valid
+ * answers the Anthropic, OpenAI, OpenRouter, ChatGPT and Gemini generate endpoints with a minimal valid
  * stream, and `GET /models` (the OpenRouter catalogue) with `openrouterModels`. An unknown
  * endpoint answers 404, so a request to a path the adapter should not use fails the test.
  * @param openrouterModels - the `data` of the OpenRouter `GET /models` reply.
@@ -135,6 +153,9 @@ export async function startFakeProvider(openrouterModels: unknown[] = []): Promi
       if (stream !== undefined) {
         res.setHeader('content-type', 'text/event-stream');
         res.end(stream);
+      } else if (method === 'GET' && path === '/v1beta/models') {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ models: [] }));
       } else if (method === 'GET' && path === '/models') {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ data: openrouterModels }));

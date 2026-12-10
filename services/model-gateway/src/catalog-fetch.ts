@@ -2,10 +2,12 @@ import type { Provider } from './config.js';
 import {
   anthropicEffortMode,
   geminiSupportsEffort,
+  geminiSupportsThinkingLevel,
   isGeminiChatModel,
   openaiSupportsEffort,
   staticContextLength,
 } from './model-capabilities.js';
+import { validateGeminiOrigin } from './providers/gemini-interactions-url.js';
 import type { CatalogModel, CatalogPricing, ProviderCatalogOptions } from './provider-catalog.js';
 import type { Credential } from './vault.js';
 
@@ -19,6 +21,8 @@ const TOKENS_PER_MILLION = 1_000_000;
 const PRECISION = 12;
 const GEMINI_DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
 const GEMINI_MODEL_PREFIX = 'models/';
+const GEMINI_NATIVE_PAGE_SIZE = 200;
+const GEMINI_NATIVE_MAX_PAGES = 5;
 const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe/i;
 
 /** A non-2xx or malformed provider reply; carries only the HTTP status. */
@@ -49,10 +53,12 @@ async function getJson(
   doFetch: typeof fetch,
   url: string,
   headers: Record<string, string>,
+  redirect: 'follow' | 'error' = 'follow',
 ): Promise<Json> {
   const res = await doFetch(url, {
     method: 'GET',
     headers,
+    redirect,
     signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new CatalogFetchError(res.status);
@@ -230,8 +236,65 @@ function geminiModel(e: unknown): CatalogModel | undefined {
   return m;
 }
 
-/** Gemini's OpenAI-compatible list; the key goes in the Authorization header, never the URL. */
+/**
+ * One entry of Google's native `GET /v1beta/models` list; undefined for a non-chat model or one
+ * that lists generation methods without a chat one.
+ */
+function geminiNativeModel(entry: unknown): CatalogModel | undefined {
+  if (!isObj(entry)) return undefined;
+  const raw = str(entry.baseModelId) ?? str(entry.name);
+  if (raw === undefined) return undefined;
+  const id = raw.startsWith(GEMINI_MODEL_PREFIX) ? raw.slice(GEMINI_MODEL_PREFIX.length) : raw;
+  if (!isGeminiChatModel(id)) return undefined;
+  const methods = arr(entry.supportedGenerationMethods);
+  const chat = methods.length === 0 || methods.some((m) => /generate|interaction/i.test(String(m)));
+  if (!chat) return undefined;
+  const m: CatalogModel = {
+    provider: 'gemini',
+    model: id,
+    displayName: str(entry.displayName) ?? id,
+    supportsEffort: geminiSupportsThinkingLevel(id),
+  };
+  const ctx = tokenLimit(entry.inputTokenLimit) ?? staticContextLength('gemini', id);
+  if (ctx !== undefined) m.contextLength = ctx;
+  const maxOut = tokenLimit(entry.outputTokenLimit);
+  if (maxOut !== undefined) m.maxOutputTokens = maxOut;
+  return m;
+}
+
+/**
+ * Google's native model list (used with the Interactions API). The key goes in the
+ * `x-goog-api-key` header only, to the validated origin; a redirect is refused so the header can
+ * never follow one to another host.
+ */
+async function fetchGeminiNative(
+  o: ProviderCatalogOptions,
+  origin: string,
+  cred: Credential,
+): Promise<CatalogModel[]> {
+  const base = validateGeminiOrigin(origin);
+  const headers = { 'x-goog-api-key': secretOf(cred) };
+  const out: CatalogModel[] = [];
+  let token: string | undefined;
+  for (let page = 0; page < GEMINI_NATIVE_MAX_PAGES; page += 1) {
+    const q = new URLSearchParams({ pageSize: String(GEMINI_NATIVE_PAGE_SIZE) });
+    if (token !== undefined) q.set('pageToken', token);
+    const body = await getJson(o.fetch, `${base}/v1beta/models?${q.toString()}`, headers, 'error');
+    for (const e of arr(body.models)) {
+      const m = geminiNativeModel(e);
+      if (m !== undefined) out.push(m);
+    }
+    token = str(body.nextPageToken);
+    if (token === undefined) break;
+  }
+  return out;
+}
+
+/** Gemini's model list; the key goes in a header, never the URL. */
 async function fetchGemini(o: ProviderCatalogOptions, cred: Credential): Promise<CatalogModel[]> {
+  if (o.geminiInteractionsBaseUrl !== undefined) {
+    return fetchGeminiNative(o, o.geminiInteractionsBaseUrl, cred);
+  }
   const base = trimSlash(o.geminiBaseUrl ?? GEMINI_DEFAULT_BASE);
   const body = await getJson(o.fetch, `${base}/models`, {
     Authorization: `Bearer ${secretOf(cred)}`,

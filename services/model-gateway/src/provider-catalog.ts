@@ -4,6 +4,7 @@ import type { Provider } from './config.js';
 import {
   anthropicEffortMode,
   geminiSupportsEffort,
+  geminiSupportsThinkingLevel,
   openaiSupportsEffort,
   staticContextLength,
 } from './model-capabilities.js';
@@ -58,6 +59,12 @@ export interface ProviderCatalogOptions {
   openrouterBaseUrl: string;
   /** Gemini OpenAI-compatible base URL; defaults to Google's. */
   geminiBaseUrl?: string;
+  /**
+   * Google API origin of the Interactions API. When set, Gemini models come from Google's native
+   * list (`/v1beta/models`, key in `x-goog-api-key`) and effort follows `thinking_level`; unset
+   * keeps the OpenAI-compatible list.
+   */
+  geminiInteractionsBaseUrl?: string;
   anthropicBaseUrl?: string;
   openaiBaseUrl?: string;
   /** Anthropic cache-write TTL that selects the static cache-write price. */
@@ -176,7 +183,11 @@ function staticEffort(
   if (provider === 'anthropic') return anthropicEffortMode(model) !== undefined;
   if (provider === 'openai')
     return isFirstPartyOpenai(o.openaiBaseUrl, cred) && openaiSupportsEffort(model);
-  if (provider === 'gemini') return geminiSupportsEffort(model);
+  if (provider === 'gemini') {
+    return o.geminiInteractionsBaseUrl === undefined
+      ? geminiSupportsEffort(model)
+      : geminiSupportsThinkingLevel(model);
+  }
   return false;
 }
 

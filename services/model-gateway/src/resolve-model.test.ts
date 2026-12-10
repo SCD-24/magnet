@@ -163,6 +163,29 @@ describe('ResolveModel', () => {
     });
   });
 
+  it('resolves a Gemini pin with a Gemini key, and reports provider_not_connected without one', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'yes') };
+    const extra = { catalog, adapters: { gemini: { generate: vi.fn(), verify: vi.fn() } } };
+    const withKey = setup(
+      { ...all(), [`${ID}/gemini`]: key },
+      extra as unknown as Partial<GenerateDeps>,
+    );
+    expect(
+      await withKey.handler(reqOf({ provider: 'gemini', model: 'gemini-4-hydrogen' })),
+    ).toEqual({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      source: ModelSource.AGENT_OVERRIDE,
+      status: ModelResolveStatus.OK,
+    });
+    const without = setup(all(), extra as unknown as Partial<GenerateDeps>);
+    expect(
+      await without.handler(reqOf({ provider: 'gemini', model: 'gemini-4-hydrogen' })),
+    ).toMatchObject({
+      status: ModelResolveStatus.PROVIDER_NOT_CONNECTED,
+    });
+  });
+
   it('refreshes an expired subscription token before the catalogue lookup', async () => {
     const expired = { ...sub('active'), expiresAt: 1 };
     const fresh = { ...sub('active'), accessToken: 'fresh', expiresAt: 10 ** 13 };
