@@ -436,6 +436,27 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
     );
   });
 
+  test('a Compose `KEY: value` line counts as setting the key: kept when set, filled in place when empty', () => {
+    const s = fresh();
+    const lines = s.text().split('\n');
+    const i = lines.findIndex((l) => l.startsWith('POSTGRES_PASSWORD='));
+    const j = lines.findIndex((l) => l.startsWith('KEYCLOAK_ADMIN_PASSWORD='));
+    lines[i] = 'POSTGRES_PASSWORD: kept-by-hand';
+    lines[j] = 'export KEYCLOAK_ADMIN_PASSWORD :';
+    s.write(lines.join('\n'));
+    const r = s.run('--file', s.file);
+    assert.equal(r.status, 0, r.stderr);
+    const out = s.text().split('\n');
+    assert.equal(out.length, lines.length, 'no line was added or removed');
+    assert.equal(out[i], 'POSTGRES_PASSWORD: kept-by-hand');
+    assert.match(out[j], /^export KEYCLOAK_ADMIN_PASSWORD :[0-9a-f]{48}$/);
+    assert.equal(
+      out.filter((l) => /^POSTGRES_PASSWORD[=:]/.test(l)).length,
+      1,
+      'no second line was appended',
+    );
+  });
+
   test('a key whose name only ends like another one is not mistaken for it', () => {
     const s = scratch();
     s.write('export XPOSTGRES_PASSWORD=zzz\n# export POSTGRES_PASSWORD=zzz\n');
