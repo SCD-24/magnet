@@ -143,8 +143,11 @@ async function catalogueOf(
   }
 }
 
-/** Fetch each usable provider's catalogue with the user's credential (never throws). */
-async function loadCatalogues(deps: GenerateDeps, userId: string, connected: Connected) {
+/**
+ * Fetch each usable provider's catalogue with the user's credential (never throws); also lists
+ * the chat deciders.
+ */
+export async function loadCatalogues(deps: GenerateDeps, userId: string, connected: Connected) {
   const providers = PROVIDERS.filter((p) => isUsable(connected, p));
   const results = await Promise.all(
     providers.map((p) => catalogueOf(deps, userId, p, connected.get(p))),

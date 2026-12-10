@@ -25,9 +25,9 @@ import { createCredentialStore } from '../../../../services/model-gateway/src/va
 import type { StubProvider, StubVault } from './model-e2e-stub-harness.js';
 
 const DEFAULT_FRONTIER =
-  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5';
+  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen';
 const DEFAULT_CHEAP =
-  'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5';
+  'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite';
 const OAUTH_KEYS = [
   'ANTHROPIC_OAUTH_CLIENT_ID',
   'ANTHROPIC_OAUTH_AUTHORIZE_URL',

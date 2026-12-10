@@ -4,6 +4,7 @@ import type { ResolveModelRequest } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import type { GenerateDeps } from './deps.js';
 import { toDoc } from './generate.test.helpers.js';
+import { classDefaultLists, configSchema } from './config.js';
 import { createResolveModel } from './resolve-model.js';
 import type { Credential } from './vault.js';
 
@@ -280,5 +281,80 @@ describe('ResolveModel', () => {
     expect((err as ConnectError).code).toBe(Code.Unavailable);
     expect((err as ConnectError).message).not.toContain('503');
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('ResolveModel with a Gemini key (shipped default lists)', () => {
+  const shipped = configSchema.parse({});
+  const defaults = { frontier: shipped.MODEL_FRONTIER, cheap: shipped.MODEL_CHEAP };
+  const onlyGemini = { [`${ID}/gemini`]: key };
+
+  it('resolves the class default to a Gemini model when Gemini is the only connection', async () => {
+    const { handler } = setup(onlyGemini, { defaults });
+    expect(await handler(reqOf())).toEqual({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      source: ModelSource.CLASS_DEFAULT,
+      status: ModelResolveStatus.OK,
+    });
+    expect(await handler(reqOf({ taskClass: TaskClass.TRIAGE }))).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      status: ModelResolveStatus.OK,
+    });
+  });
+
+  it('resolves a Gemini default when the deployed lists predate Gemini (env without it)', async () => {
+    const legacy = configSchema.parse({
+      MODEL_FRONTIER:
+        'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5',
+      MODEL_CHEAP:
+        'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5',
+    });
+    const { handler } = setup(onlyGemini, { defaults: classDefaultLists(legacy) });
+    expect(await handler(reqOf())).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      status: ModelResolveStatus.OK,
+    });
+  });
+
+  it('keeps an earlier connected provider ahead of Gemini', async () => {
+    const { handler } = setup({ ...onlyGemini, [`${ID}/openai`]: key }, { defaults });
+    expect((await handler(reqOf())).provider).toBe('openai');
+  });
+
+  it('accepts a pinned default Gemini model without a catalogue read', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'unknown') };
+    const { handler } = setup(onlyGemini, {
+      defaults,
+      catalog,
+    } as unknown as Partial<GenerateDeps>);
+    const res = await handler(reqOf({ provider: 'gemini', model: 'gemini-4-hydrogen' }));
+    expect(res.status).toBe(ModelResolveStatus.OK);
+    expect(catalog.has).not.toHaveBeenCalled();
+  });
+
+  it('accepts a pinned Gemini model listed in the user catalogue', async () => {
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'yes') };
+    const { handler } = setup(onlyGemini, {
+      defaults,
+      catalog,
+    } as unknown as Partial<GenerateDeps>);
+    const res = await handler(reqOf({ provider: 'gemini', model: 'gemini-2.0-flash' }));
+    expect(res).toMatchObject({ provider: 'gemini', status: ModelResolveStatus.OK });
+    expect(catalog.has).toHaveBeenCalledWith('gemini', key, 'gemini-2.0-flash');
+  });
+
+  it('reports provider_not_connected for a Gemini pin when only another provider is connected', async () => {
+    const { handler } = setup({ [`${ID}/openai`]: key }, { defaults });
+    const res = await handler(reqOf({ provider: 'gemini', model: 'gemini-4-hydrogen' }));
+    expect(res.status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);
+  });
+
+  it('reads the gemini connection when resolving a class default', async () => {
+    const { handler, store } = setup(onlyGemini, { defaults });
+    await handler(reqOf());
+    expect(store.getConnection.mock.calls.map((c) => c[1])).toContain('gemini');
   });
 });

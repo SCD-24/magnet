@@ -92,8 +92,8 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch and for Generate / key verification (Anthropic SDK appends `/v1/messages`; OpenAI uses `{OPENAI_BASE_URL}/v1`). Trailing slashes are ignored.
 - `MODEL_CATALOG_TTL_MS` (`3600000`): catalogue cache lifetime.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (`120000`): abort a provider stream that sends no event for this long.
-- `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
-- `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
+- `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen`): ordered defaults for COORDINATOR.
+- `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
 - `TYPESAFE_BASE_URL` (`https://api.typesafe.ai`): TypeSafe API base for the `typesafe` decider.
 - `ROUTE_MAX_CONCURRENCY` (`8`): in-flight `RouteModel` decisions; a separate pool, and a full pool uses the complexity-hint rule instead of the decider.

@@ -292,3 +292,45 @@ describe('ModelSection refresh of the agent', () => {
     expect(select).toHaveValue(OPENAI_LABEL);
   });
 });
+
+describe('ModelSection with Gemini', () => {
+  const catalog = (models: { provider: string; model: string }[]) => ({
+    models: models.map((m) => ({ ...m, display_name: m.model, default_for: [] })),
+  });
+
+  it('lists and saves a Gemini model for a user whose only provider is Gemini', async () => {
+    const api = makeApi();
+    api.listModels.mockResolvedValue(catalog([{ provider: 'gemini', model: 'gemini-4-hydrogen' }]));
+    api.setAgentModel.mockResolvedValue({
+      ...AGENT,
+      model_provider: 'gemini',
+      model_id: 'gemini-4-hydrogen',
+      version: (AGENT.version ?? 0) + 1,
+    });
+    setup(api);
+    const select = await screen.findByRole('combobox', { name: 'Model' });
+    fireEvent.focus(select);
+    expect(await screen.findByRole('group', { name: 'gemini' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /^gemini-4-hydrogen/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
+    await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(1));
+    expect(api.setAgentModel.mock.calls[0][1]).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+    });
+  });
+
+  it('groups Gemini and Anthropic models side by side when both are connected', async () => {
+    const api = makeApi();
+    api.listModels.mockResolvedValue(
+      catalog([
+        { provider: 'anthropic', model: 'claude-sonnet-4-5' },
+        { provider: 'gemini', model: 'gemini-4-hydrogen' },
+      ]),
+    );
+    setup(api);
+    fireEvent.focus(await screen.findByRole('combobox', { name: 'Model' }));
+    expect(await screen.findByRole('group', { name: 'anthropic' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'gemini' })).toBeInTheDocument();
+  });
+});

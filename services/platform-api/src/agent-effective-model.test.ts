@@ -74,6 +74,22 @@ describe('GET /v1/agents/:id effective_model', () => {
     });
   });
 
+  it('reports a Gemini class default for a user whose only connection is Gemini', async () => {
+    resolveModel.mockResolvedValue({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      source: ModelSource.CLASS_DEFAULT,
+      status: ModelResolveStatus.OK,
+    });
+    const body = (await (await getOne()).json()) as { effective_model: unknown };
+    expect(body.effective_model).toEqual({
+      provider: 'gemini',
+      model: 'gemini-4-hydrogen',
+      source: 'default',
+      status: 'ok',
+    });
+  });
+
   it.each([
     [ModelResolveStatus.PROVIDER_NOT_CONNECTED, 'provider_not_connected'],
     [ModelResolveStatus.PROVIDER_NEEDS_REAUTH, 'provider_needs_reauth'],

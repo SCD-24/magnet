@@ -64,8 +64,10 @@ const FIXED_VALUES = Object.freeze({
   // A throw-away install: retire the deprecated shared token at once (#819), so the smoke also
   // proves nothing still needs it.
   VAULT_REVOKE_SHARED_TOKEN: '1',
-  MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5',
-  MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5',
+  MODEL_FRONTIER:
+    'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen',
+  MODEL_CHEAP:
+    'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite',
   CLAUDE_SUBSCRIPTION_AVAILABLE: 'true',
   ANTHROPIC_OAUTH_CLIENT_ID: 'smoke-placeholder-anthropic',
   ANTHROPIC_OAUTH_AUTHORIZE_URL: `${PLACEHOLDER_HOST}/anthropic/authorize`,
