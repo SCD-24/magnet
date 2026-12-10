@@ -77,7 +77,20 @@ function parseBlock(block: string): SseMessage | undefined {
 type Json = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const count = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : 0);
+
+/**
+ * Largest token count taken from one usage field. Far above any real context window or output
+ * limit, so a larger value is a provider fault, not usage; it is clamped so it can never
+ * overflow the cost arithmetic or the usage record.
+ */
+export const MAX_TOKEN_COUNT = 10_000_000;
+
+/**
+ * A usage field as a token count: a non-negative safe integer, clamped to {@link MAX_TOKEN_COUNT}.
+ * Anything else (missing, negative, fractional, NaN, infinite, not a number) counts as 0.
+ */
+const count = (v: unknown): number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? Math.min(v, MAX_TOKEN_COUNT) : 0;
 
 /** An error that carries only an HTTP-style status (never provider text). */
 function statusError(message: string, status: number | undefined): Error {
@@ -193,7 +206,10 @@ export class InteractionFolder {
       usage: {
         inputTokens: input,
         // Thought tokens are billed as output (and are not part of total_output_tokens).
-        outputTokens: count(usage.total_output_tokens) + count(usage.total_thought_tokens),
+        outputTokens: Math.min(
+          count(usage.total_output_tokens) + count(usage.total_thought_tokens),
+          MAX_TOKEN_COUNT,
+        ),
         cacheReadTokens: Math.min(count(usage.total_cached_tokens), input),
         cacheWriteTokens: 0,
       },
