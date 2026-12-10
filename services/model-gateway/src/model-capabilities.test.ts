@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   anthropicEffortMode,
+  geminiSupportsEffort,
+  isGeminiChatModel,
   openaiSupportsEffort,
   staticContextLength,
 } from './model-capabilities.js';
@@ -49,6 +51,25 @@ describe('openaiSupportsEffort', () => {
   });
 });
 
+describe('Gemini model ids', () => {
+  it.each([
+    ['gemini-2.5-flash', true, true],
+    ['gemini-2.5-pro', true, true],
+    ['gemini-3-pro-preview', true, true],
+    ['gemini-2.0-flash', true, false],
+    ['gemini-1.5-pro', true, false],
+    ['gemini-embedding-001', false, false],
+    ['gemini-2.5-flash-preview-tts', false, false],
+    ['gemini-2.5-flash-image', false, false],
+    ['gemini-live-2.5-flash', false, false],
+    ['gemma-3-27b-it', false, false],
+    ['imagen-4.0-generate', false, false],
+  ])('%s chat=%s effort=%s', (model, chat, effort) => {
+    expect(isGeminiChatModel(model)).toBe(chat);
+    expect(geminiSupportsEffort(model)).toBe(effort);
+  });
+});
+
 describe('staticContextLength', () => {
   it.each([
     ['anthropic', 'claude-opus-5-5', 1_000_000],
@@ -63,6 +84,9 @@ describe('staticContextLength', () => {
     ['openai', 'gpt-4o', 128_000],
     ['openai', 'o3', 200_000],
     ['openai', 'gpt-5-mini', undefined],
+    ['gemini', 'gemini-2.5-pro', 1_048_576],
+    ['gemini', 'gemini-3-flash-preview', 1_048_576],
+    ['gemini', 'gemini-1.5-pro', undefined],
     ['openrouter', 'openai/gpt-5', undefined],
   ] as const)('%s %s -> %s', (provider, model, tokens) => {
     expect(staticContextLength(provider, model)).toBe(tokens);

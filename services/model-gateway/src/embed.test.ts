@@ -33,6 +33,7 @@ function setup(creds: Record<string, Stored> = { [`${ID}/openai`]: apiKey('sk-op
     anthropic: chat(),
     openai: { ...chat(), embed },
     openrouter: { ...chat(), embed },
+    gemini: { ...chat(), embed },
     chatgpt: chat(),
   };
   const store = fakeStore(creds);

@@ -205,7 +205,7 @@ message RollbackDeploymentRequest {
 message SetAgentModelRequest {
   string user_id = 1;
   string agent_id = 2;
-  // 'anthropic' | 'openai' | 'openrouter'. Both provider and model empty = unpin
+  // 'anthropic' | 'openai' | 'openrouter' | 'gemini'. Both provider and model empty = unpin
   // (remove spec.model); exactly one empty is invalid.
   string provider = 3;
   // Provider model id. Empty only together with an empty provider (unpin).

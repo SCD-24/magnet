@@ -23,6 +23,10 @@ the stack on `http://localhost:5173/` (production mode, loopback only, plain HTT
 reach). Pass `--no-kvm` to install without agent computers (needed on ARM today). `--preflight-only` only checks;
 `--no-start` only writes `.env`.
 
+**Agent computer size.** Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace; the installer
+asks, or set `--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib`. See
+[Agent computer size](#agent-computer-size) for the max a user may choose and when the installer asks.
+
 **Images.** `local` uses the published images (x86-64 and ARM 64-bit, `ghcr.io/scd-24/magnet-*`, built by
 `.github/workflows/publish-images.yml`) when this checkout has them, so there is no first build. The preflight says
 which it will do, and why when it builds instead:
@@ -392,9 +396,35 @@ deploy/install.sh --domain magnet.example.com [--no-kvm] [--public-ip IP] [--ski
   [--pull --image-tag TAG] [--create-user EMAIL [--name "First Last"]]
 ```
 
+Both `deploy/install.sh --domain ...` and `deploy/install.sh local` also take the agent computer size options below.
+
 The checks the script makes, the files it writes and what it refuses are in
 [deploy/proxy/README.md](../deploy/proxy/README.md#install-with-deployinstallsh-s4). This section covers
 the three ways to shorten the first install. None of them has run on a real host.
+
+#### Agent computer size
+
+Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace; the installer asks, or set
+`--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib`. Users resize each computer in its settings between
+that default and the max.
+
+| Option                    | `.env` key                  | Default                                                                                |
+| ------------------------- | --------------------------- | -------------------------------------------------------------------------------------- |
+| `--agent-mem-mib N`       | `FIRECRACKER_MEM_MIB`       | 2048 (at least 128)                                                                    |
+| `--agent-max-mem-mib N`   | `FIRECRACKER_MAX_MEM_MIB`   | min(16384, (host RAM in MiB - 4800) / 2), never below the default memory               |
+| `--agent-workspace-gib N` | `FIRECRACKER_WORKSPACE_GIB` | 100 (sparse: disk is used only as it fills); `FIRECRACKER_MAX_WORKSPACE_GIB` follows it up |
+| `--agent-vcpus N`         | `FIRECRACKER_VCPUS`         | 2 (at most the host's cores and 32)                                                    |
+
+- **When it asks.** For each value that no flag and no existing `.env` line gives, when a terminal is there. It
+  reads the answer from `/dev/tty`, so `curl ... | sh` still asks; the default is in brackets and Enter takes it.
+  It never asks with `--yes` (or `--non-interactive`), with `--no-kvm`, when `CI` is set, or when no terminal is
+  attached: then it takes the defaults. It always prints the values it chose.
+- **Checks.** Whole numbers only; the max memory may not be below the default memory. A default memory above the
+  RAM-based max is a warning, not an error.
+- **Upgrades.** A re-run keeps the values in `.env` unless a flag overrides one. An `.env` from before these
+  options keeps the 8 vCPUs `deploy/services.yaml` used to set (at most the host's cores). To change a value by
+  hand, edit `FIRECRACKER_*` in `.env` and restart computer-runtime.
+- Without the installer, Compose falls back to the same defaults (`deploy/services.yaml`).
 
 #### `--pull`: prebuilt images
 

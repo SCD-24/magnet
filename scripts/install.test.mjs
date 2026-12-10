@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -370,6 +371,208 @@ describe('install.sh --render-only', () => {
     const r = install(d, '--render-only', '--domain', DOMAIN);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /template .* changed/);
+  });
+});
+
+describe('install.sh agent computer size (--agent-*, prompts, RAM-based max)', () => {
+  /** A host of `ramMib` MiB and `cpus` cores (test hooks), optionally answering prompts from `answers`. */
+  const sized = (dir, args, { ramMib = 16000, cpus = 8, answers, extra = {} } = {}) => {
+    const meminfo = join(dir, 'meminfo');
+    writeFileSync(meminfo, `MemTotal:       ${ramMib * 1024} kB\nMemFree: 1 kB\n`);
+    const env = { ...process.env, MAGNET_MEMINFO_FILE: meminfo, MAGNET_HOST_CPUS: String(cpus) };
+    delete env.MAGNET_TTY;
+    if (answers !== undefined) {
+      const tty = join(dir, 'tty-answers');
+      writeFileSync(tty, answers);
+      env.MAGNET_TTY = tty;
+    }
+    return spawnSync('bash', [join(dir, 'deploy/install.sh'), ...args], {
+      encoding: 'utf8',
+      env: { ...env, ...extra },
+    });
+  };
+  const render = ['--render-only', '--domain', DOMAIN];
+  const size = (dir) => {
+    const e = envMap(dir);
+    return {
+      mem: e.FIRECRACKER_MEM_MIB,
+      max: e.FIRECRACKER_MAX_MEM_MIB,
+      ws: e.FIRECRACKER_WORKSPACE_GIB,
+      maxWs: e.FIRECRACKER_MAX_WORKSPACE_GIB,
+      vcpus: e.FIRECRACKER_VCPUS,
+    };
+  };
+
+  test('the flags are written to .env and printed; no terminal means no question', () => {
+    const d = makeRepo();
+    const r = sized(d, [
+      ...render,
+      '--agent-mem-mib',
+      '4096',
+      '--agent-max-mem-mib=8192',
+      '--agent-workspace-gib',
+      '200',
+      '--agent-vcpus=4',
+    ]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(size(d), { mem: '4096', max: '8192', ws: '200', maxWs: '200', vcpus: '4' });
+    assert.match(r.stdout, /4096 MiB of memory, 4 vCPUs and a sparse 200 GiB workspace/);
+    assert.match(r.stdout, /raise memory to 8192 MiB and the workspace to 200 GiB/);
+    assert.doesNotMatch(r.stdout + r.stderr, /\[\d+\]:/, 'asked a question');
+  });
+
+  test('with no flag and no terminal it takes the defaults silently and prints them', () => {
+    const d = makeRepo();
+    const r = sized(d, render, { ramMib: 32000 });
+    assert.equal(r.status, 0, r.stderr);
+    // (32000 - 4800) / 2 = 13600
+    assert.deepEqual(size(d), { mem: '2048', max: '13600', ws: '100', maxWs: '100', vcpus: '2' });
+    assert.match(r.stdout, /2048 MiB of memory, 2 vCPUs and a sparse 100 GiB workspace/);
+    assert.doesNotMatch(r.stderr, /Enter keeps/);
+  });
+
+  test('the max memory is min(16384, (RAM - 4800) / 2), never below the default memory', () => {
+    for (const [ramMib, want] of [
+      [8000, '2048'], // (8000-4800)/2 = 1600, floored at the default 2048
+      [16000, '5600'],
+      [64000, '16384'], // 29600 capped at 16384
+      [4000, '2048'], // negative, floored
+    ]) {
+      const d = makeRepo();
+      const r = sized(d, render, { ramMib });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(size(d).max, want, `RAM ${ramMib}`);
+    }
+  });
+
+  test('a default memory above what the RAM suggests is a warning, not a failure', () => {
+    const d = makeRepo();
+    const r = sized(d, [...render, '--agent-mem-mib', '8192'], { ramMib: 16000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stdout,
+      /warning: the default agent memory \(8192 MiB\) is more than this host's RAM suggests \(5600 MiB/,
+    );
+    assert.deepEqual(size(d), { mem: '8192', max: '8192', ws: '100', maxWs: '100', vcpus: '2' });
+  });
+
+  test('bad values are refused before anything is written', () => {
+    for (const [args, re] of [
+      [['--agent-mem-mib', '0'], /--agent-mem-mib must be a whole number from 128/],
+      [['--agent-mem-mib', '2g'], /--agent-mem-mib must be a whole number/],
+      [['--agent-mem-mib', '-5'], /--agent-mem-mib must be a whole number/],
+      [['--agent-mem-mib', '100'], /from 128 to/],
+      [['--agent-vcpus', '0'], /--agent-vcpus must be a whole number from 1 to 4/],
+      [['--agent-vcpus', '5'], /--agent-vcpus must be a whole number from 1 to 4, not '5'/],
+      [['--agent-workspace-gib', '1.5'], /--agent-workspace-gib must be a whole number/],
+      [['--agent-workspace-gib', ''], /--agent-workspace-gib needs a value/],
+      [['--agent-mem-mib='], /--agent-mem-mib needs a value/],
+      [
+        ['--agent-mem-mib', '4096', '--agent-max-mem-mib', '2048'],
+        /max memory \(2048 MiB.*below the default \(4096 MiB/,
+      ],
+      [['--agent-vcpus'], /--agent-vcpus needs a value/],
+    ]) {
+      const d = makeRepo();
+      const r = sized(d, [...render, ...args], { cpus: 4 });
+      assert.equal(r.status, 1, `${args.join(' ')}: ${r.stdout}`);
+      assert.match(r.stderr, re, args.join(' '));
+      assert.equal(existsSync(join(d, '.env')), false, `${args.join(' ')} wrote .env`);
+    }
+  });
+
+  test('vCPUs above 32 are refused even on a bigger host', () => {
+    const d = makeRepo();
+    const r = sized(d, [...render, '--agent-vcpus', '33'], { cpus: 64 });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /from 1 to 32/);
+  });
+
+  test('with a terminal it asks for each value without a flag, default in brackets; Enter keeps it', () => {
+    const d = makeRepo();
+    // memory: 3072; vCPUs: a wrong answer, then Enter; workspace: Enter; max: Enter
+    const r = sized(d, [...render, '--agent-workspace-gib', '50'], {
+      ramMib: 16000,
+      cpus: 4,
+      answers: '3072\n9\n\n\n',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /Memory of a new agent computer, MiB \[2048\]: /);
+    assert.match(r.stderr, /vCPUs of a new agent computer \(this host has 4 cores\) \[2\]: /);
+    assert.match(r.stderr, /Please give a whole number from 1 to 4/);
+    assert.match(r.stderr, /Most memory a user may give one agent computer, MiB \[5600\]: /);
+    assert.doesNotMatch(
+      r.stderr,
+      /Workspace of a new agent computer/,
+      'asked for a value given as a flag',
+    );
+    assert.deepEqual(size(d), { mem: '3072', max: '5600', ws: '50', maxWs: '100', vcpus: '2' });
+  });
+
+  test('the max offered is at least the default memory the user just chose', () => {
+    const d = makeRepo();
+    const r = sized(d, render, { ramMib: 8000, answers: '6000\n\n\n\n' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /Most memory a user may give one agent computer, MiB \[6000\]: /);
+    assert.equal(size(d).max, '6000');
+  });
+
+  test('--yes and --non-interactive never ask, even with a terminal', () => {
+    for (const flag of ['--yes', '--non-interactive']) {
+      const d = makeRepo();
+      const r = sized(d, [...render, flag], { answers: '4096\n4\n10\n9000\n' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(r.stderr, /Enter keeps/, flag);
+      assert.equal(size(d).mem, '2048', flag);
+    }
+  });
+
+  test('three wrong answers stop the install with nothing written', () => {
+    const d = makeRepo();
+    const r = sized(d, render, { answers: 'x\ny\nz\n' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /no valid answer for 'Memory of a new agent computer, MiB'/);
+    assert.equal(existsSync(join(d, '.env')), false);
+  });
+
+  test('--no-kvm asks nothing and writes no size unless a flag asks for one', () => {
+    const d = makeRepo();
+    const r = sized(d, [...render, '--no-kvm'], { answers: '4096\n' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /Enter keeps/);
+    assert.match(r.stdout, /agent computers: none \(--no-kvm\)/);
+    assert.equal(size(d).mem, undefined);
+    const e = makeRepo();
+    assert.equal(sized(e, [...render, '--no-kvm', '--agent-vcpus', '3']).status, 0);
+    assert.equal(size(e).vcpus, '3');
+  });
+
+  test('--agent-* goes only with an install', () => {
+    const d = makeRepo();
+    assert.equal(sized(d, render).status, 0);
+    for (const args of [
+      ['--verify', '--agent-vcpus', '2'],
+      ['--render-realm', '--agent-mem-mib', '4096'],
+      ['--create-user', 'a@example.com', '--agent-vcpus', '2'],
+    ]) {
+      const r = sized(d, args);
+      assert.equal(r.status, 1, args.join(' '));
+      assert.match(r.stderr, /--agent-\* options are for an install/);
+    }
+    assert.equal(sized(d, ['--verify', '--yes']).status, 0);
+  });
+
+  test('every written key is one deploy/services.yaml passes to computer-runtime, with the same fallbacks', () => {
+    const gen = read('deploy/compose/services.generated.yml');
+    for (const [k, def] of [
+      ['FIRECRACKER_MEM_MIB', 2048],
+      ['FIRECRACKER_MAX_MEM_MIB', 16384],
+      ['FIRECRACKER_WORKSPACE_GIB', 100],
+      ['FIRECRACKER_MAX_WORKSPACE_GIB', 100],
+      ['FIRECRACKER_VCPUS', 2],
+    ])
+      assert.ok(gen.includes(`${k}: '\${${k}:-${def}}'`), k);
+    assert.doesNotMatch(gen, /FIRECRACKER_VCPUS: '8'/);
   });
 });
 

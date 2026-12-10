@@ -19,7 +19,7 @@ export const file_platform_v1_model: GenFile = /*@__PURE__*/
  */
 export type ProviderConnection = Message<"platform.v1.ProviderConnection"> & {
   /**
-   * 'anthropic' | 'openai' | 'openrouter'.
+   * 'anthropic' | 'openai' | 'openrouter' | 'gemini'.
    *
    * @generated from field: string provider = 1;
    */
@@ -1074,7 +1074,7 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
   tools: ToolSpec[];
 
   /**
-   * Provider to route to: 'anthropic' | 'openai' | 'openrouter'. Must be set together
+   * Provider to route to: 'anthropic' | 'openai' | 'openrouter' | 'gemini'. Must be set together
    * with model; when both are empty the task_class default is used.
    *
    * @generated from field: string provider = 9;
@@ -1140,7 +1140,7 @@ export const ListModelsRequestSchema: GenMessage<ListModelsRequest> = /*@__PURE_
  */
 export type ModelOption = Message<"platform.v1.ModelOption"> & {
   /**
-   * Provider: 'anthropic' | 'openai' | 'openrouter'.
+   * Provider: 'anthropic' | 'openai' | 'openrouter' | 'gemini'.
    *
    * @generated from field: string provider = 1;
    */

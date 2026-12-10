@@ -166,7 +166,7 @@ describe('ProviderConnections', () => {
   it('lets only the status listing accept a cached not-connected miss', async () => {
     const { h, store } = setup();
     await h.listConnections({ userId: ID }, platform);
-    expect(store.getConnection).toHaveBeenCalledTimes(4);
+    expect(store.getConnection).toHaveBeenCalledTimes(5);
     for (const call of store.getConnection.mock.calls) {
       expect((call as unknown[])[2]).toEqual({ allowCachedMiss: true });
     }

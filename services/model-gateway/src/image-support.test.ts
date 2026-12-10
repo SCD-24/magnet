@@ -11,6 +11,7 @@ describe('supportsImageInput', () => {
     ['openai', 'gpt-5-codex'],
     ['openai', 'o3'],
     ['openai', 'o4-mini'],
+    ['gemini', 'gemini-2.5-flash'],
     ['openrouter', 'anthropic/claude-3.5-sonnet'],
     ['openrouter', 'openai/gpt-4o'],
   ] as const)('%s:%s accepts images', (provider, model) => {
@@ -22,6 +23,7 @@ describe('supportsImageInput', () => {
     ['openai', 'gpt-4'],
     ['openai', 'o1-mini'],
     ['openai', 'my-vllm-model'],
+    ['gemini', 'gemma-3-27b-it'],
     ['openrouter', 'meta/llama:free'],
     ['openrouter', 'deepseek/deepseek-chat'],
     ['openrouter', 'gpt-4o'],

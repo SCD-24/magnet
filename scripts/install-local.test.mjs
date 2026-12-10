@@ -519,6 +519,73 @@ describe('install.sh local: options and upgrades', () => {
     assert.equal(h.calls().filter((c) => /\[up\]/.test(c)).length, 2);
   });
 
+  test('agent size: a re-run keeps the .env values, a flag overrides one, --preflight-only only checks', () => {
+    const h = harness();
+    const host = { MAGNET_HOST_CPUS: '16' };
+    let r = h.run(
+      ['--agent-mem-mib', '4096', '--agent-vcpus', '6', '--agent-max-mem-mib', '8192'],
+      host,
+    );
+    assert.equal(r.status, 0, r.stderr);
+    let e = envMap(h.env());
+    assert.equal(e.get('FIRECRACKER_MEM_MIB'), '4096');
+    assert.equal(e.get('FIRECRACKER_VCPUS'), '6');
+    assert.equal(e.get('FIRECRACKER_MAX_MEM_MIB'), '8192');
+    assert.match(r.stdout, /Agent computers: new ones get 4096 MiB of memory, 6 vCPUs/);
+    r = h.run([], { ...host, FAKE_STACK_RUNNING: '1' });
+    assert.equal(r.status, 0, r.stderr);
+    e = envMap(h.env());
+    assert.equal(e.get('FIRECRACKER_MEM_MIB'), '4096');
+    assert.equal(e.get('FIRECRACKER_VCPUS'), '6');
+    assert.equal(h.env().match(/^FIRECRACKER_VCPUS=/gm).length, 1, 'a key was written twice');
+    r = h.run(['--agent-vcpus=3'], { ...host, FAKE_STACK_RUNNING: '1' });
+    assert.equal(r.status, 0, r.stderr);
+    e = envMap(h.env());
+    assert.equal(e.get('FIRECRACKER_VCPUS'), '3');
+    assert.equal(e.get('FIRECRACKER_MEM_MIB'), '4096');
+    assert.equal(h.env().match(/^FIRECRACKER_VCPUS=/gm).length, 1);
+    const before = h.env();
+    r = h.run(['--preflight-only', '--agent-vcpus', '5'], { ...host, FAKE_STACK_RUNNING: '1' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /5 vCPUs/);
+    assert.equal(h.env(), before, '--preflight-only wrote .env');
+    r = h.run(['--preflight-only', '--agent-vcpus', '17'], { ...host, FAKE_STACK_RUNNING: '1' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--agent-vcpus must be a whole number from 1 to 16/);
+  });
+
+  test('agent size: an .env from before these settings keeps the 8 vCPUs it ran with (within the host cores)', () => {
+    for (const [cpus, want] of [
+      ['16', '8'],
+      ['4', '4'],
+    ]) {
+      const h = harness();
+      assert.equal(h.run(['--no-start'], { MAGNET_HOST_CPUS: cpus }).status, 0);
+      const old = h
+        .env()
+        .split('\n')
+        .filter((l) => !l.startsWith('FIRECRACKER_') && !l.startsWith('# Agent computer size'))
+        .join('\n');
+      writeFileSync(join(h.dir, '.env'), old, { mode: 0o600 });
+      const r = h.run(['--no-start'], { MAGNET_HOST_CPUS: cpus });
+      assert.equal(r.status, 0, r.stderr);
+      const e = envMap(h.env());
+      assert.equal(e.get('FIRECRACKER_VCPUS'), want, `${cpus} cores`);
+      assert.equal(e.get('FIRECRACKER_MEM_MIB'), '2048');
+    }
+  });
+
+  test('agent size: a bad value already in .env is refused with nothing changed', () => {
+    const h = harness();
+    assert.equal(h.run(['--no-start']).status, 0);
+    writeFileSync(join(h.dir, '.env'), `${h.env()}FIRECRACKER_MEM_MIB=lots\n`, { mode: 0o600 });
+    const before = h.env();
+    const r = h.run(['--no-start']);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /FIRECRACKER_MEM_MIB in .*\.env must be a whole number/);
+    assert.equal(h.env(), before);
+  });
+
   test('a failed `up` is reported and leaves the .env in place', () => {
     const h = harness();
     const r = h.run(['--no-kvm'], { FAKE_UP_FAIL: '1' });

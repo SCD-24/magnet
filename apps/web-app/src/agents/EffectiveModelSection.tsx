@@ -18,6 +18,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   anthropic: 'Anthropic',
   openai: 'OpenAI',
   openrouter: 'OpenRouter',
+  gemini: 'Google Gemini',
 };
 
 const PROVIDERS_HREF = settingsHref('account', 'model-providers');

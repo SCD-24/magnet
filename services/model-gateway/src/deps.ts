@@ -20,6 +20,7 @@ export interface Adapters {
   anthropic: ProviderAdapter;
   openai: ProviderAdapter;
   openrouter: ProviderAdapter;
+  gemini: ProviderAdapter;
   chatgpt: ProviderAdapter;
 }
 

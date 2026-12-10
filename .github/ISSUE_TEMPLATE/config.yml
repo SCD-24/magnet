@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Tried installing? Tell us how it went
+    url: https://github.com/SCD-24/magnet/discussions/categories/show-and-tell
+    about: Share how your install went, informally. For a step-by-step report, use the Install report form.
   - name: Questions
     url: https://github.com/SCD-24/magnet/discussions/categories/q-a
     about: Ask how to use Magnet in Discussions.

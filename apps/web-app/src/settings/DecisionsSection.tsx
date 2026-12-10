@@ -104,13 +104,15 @@ function KeyActions({ d, on, canSave }: { d: Decisions; on: boolean; canSave: bo
   );
 }
 
-function OpenRouterNote({ on }: { on: boolean }) {
+function DeciderNote({ openrouter }: { openrouter: boolean }) {
   return (
     <>
       <p className="settings-help">
-        Jev via OpenRouter uses your OpenRouter key from Model providers; it needs no key here.
+        The decider can be a chat model from any provider connected in Model providers (Anthropic,
+        OpenAI, OpenRouter or Google Gemini), TypeSafe with its own key below, or Jev through
+        OpenRouter, which uses your OpenRouter key and needs no key here.
       </p>
-      <KeyStatus name="OpenRouter" on={on} />
+      <KeyStatus name="OpenRouter (only needed for Jev)" on={openrouter} />
     </>
   );
 }
@@ -140,7 +142,7 @@ function Body({ api, onUnauthorized, d, data }: BodyProps) {
   return (
     <>
       <TypeSafeKey d={d} on={connected(data, 'typesafe')} />
-      <OpenRouterNote on={connected(data, 'openrouter')} />
+      <DeciderNote openrouter={connected(data, 'openrouter')} />
       <RoutingForm d={d} data={data} catalog={catalog} />
     </>
   );

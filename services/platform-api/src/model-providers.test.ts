@@ -51,6 +51,8 @@ async function serve(
   return `http://127.0.0.1:${server.port}`;
 }
 
+/** The model providers, in the order the listing returns them. */
+const ORDER = ['anthropic', 'openai', 'openrouter', 'gemini'];
 const headers = { authorization: 'Bearer good-a', 'content-type': 'application/json' };
 const conn = {
   provider: 'openai',
@@ -93,10 +95,10 @@ afterAll(async () => {
 });
 
 describe('GET /v1/model-providers', () => {
-  it('lists all three providers in order with availability', async () => {
+  it('lists all four providers in order with availability', async () => {
     rpc.listConnections.mockResolvedValueOnce({
       connections: [conn],
-      subscriptionProviders: ['anthropic', 'openrouter'],
+      subscriptionProviders: ['anthropic', 'openrouter', 'gemini'],
     });
     const res = await call('GET', '');
     expect(res.status).toBe(200);
@@ -114,6 +116,7 @@ describe('GET /v1/model-providers', () => {
         { provider: 'anthropic', connected: false, ...empty, subscriptionAvailable: true },
         { ...row, subscriptionAvailable: false },
         { provider: 'openrouter', connected: false, ...empty, subscriptionAvailable: false },
+        { provider: 'gemini', connected: false, ...empty, subscriptionAvailable: false },
       ],
       webSearch: { available: false, connected: false, keyHint: null },
     });
@@ -126,7 +129,7 @@ describe('GET /v1/model-providers', () => {
       subscriptionProviders: [],
     });
     const body = (await (await call('GET', '')).json()) as { providers: { provider: string }[] };
-    expect(body.providers.map((p) => p.provider)).toEqual(['anthropic', 'openai', 'openrouter']);
+    expect(body.providers.map((p) => p.provider)).toEqual(ORDER);
   });
 
   it('reports subscriptionAvailable false for anthropic when the gateway omits it', async () => {
@@ -169,7 +172,7 @@ describe('GET /v1/model-providers', () => {
     const json = (await res.json()) as { webSearch: unknown; providers: unknown[] };
     expect(json.webSearch).toEqual({ available: true, connected: true, keyHint: 'wxyz' });
     expect(WebSearchStatus.safeParse(json.webSearch).success).toBe(true);
-    expect(json.providers).toHaveLength(3);
+    expect(json.providers).toHaveLength(4);
   });
 
   it('reports web search available when the provider is set and the gateway client exists', async () => {
@@ -217,6 +220,21 @@ describe('mutations', () => {
       provider: 'openai',
       apiKey: 'sk-secret',
     });
+  });
+
+  it('PUT api-key stores a Gemini key as an api-key-only row, no subscription offered', async () => {
+    const gem = { ...conn, provider: 'gemini', keyHint: 'wxyz' };
+    rpc.putApiKey.mockResolvedValueOnce({ connection: gem });
+    const subscriptionProviders = ['anthropic', 'openai', 'gemini'];
+    rpc.listConnections.mockResolvedValueOnce({ connections: [gem], subscriptionProviders });
+    const res = await call('PUT', '/gemini/api-key', { apiKey: 'AIza-secret-wxyz' });
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    const expected = { ...row, provider: 'gemini', keyHint: 'wxyz', subscriptionAvailable: false };
+    expect(JSON.parse(text)).toEqual(expected);
+    expect(text).not.toContain('AIza-secret');
+    const sent = { userId: 'user-a', provider: 'gemini', apiKey: 'AIza-secret-wxyz' };
+    expect(rpc.putApiKey).toHaveBeenLastCalledWith(sent);
   });
 
   it('POST subscription/start returns the authorize url', async () => {
@@ -316,7 +334,7 @@ describe('web-search connection', () => {
     });
     rpc.listConnections.mockResolvedValueOnce({ connections: [wsConn], subscriptionProviders: [] });
     const list = (await (await call('GET', '')).json()) as { providers: { provider: string }[] };
-    expect(list.providers.map((p) => p.provider)).toEqual(['anthropic', 'openai', 'openrouter']);
+    expect(list.providers.map((p) => p.provider)).toEqual(ORDER);
   });
 });
 

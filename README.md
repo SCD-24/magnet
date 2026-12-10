@@ -50,6 +50,8 @@ The short form, from a checkout of the repository on the server:
 deploy/install.sh --domain magnet.example.com --create-user you@example.com
 ```
 
+Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace; the installer asks (when it runs in a terminal), or set `--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib` (and `--agent-max-mem-mib`, the most a user may give one computer in its settings; by default half of the RAM left after about 4.8 GiB for the services, at most 16 GiB). `--yes` never asks.
+
 It builds every image from source (the first build takes a while), starts the stack with the bundled TLS proxy and creates your first user with a temporary password that it prints once. `--pull` uses prebuilt images instead, once they are published to a registry you can read. Self-sign-up is off, so there is no other way to get the first user than this option or the Keycloak admin console.
 
 Everything else is in [docs/self-hosting.md](docs/self-hosting.md#single-server-with-tls): the options, a release tarball with a checked hash, backups, updates and how to remove it again.

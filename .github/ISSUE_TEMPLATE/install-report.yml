@@ -1,0 +1,83 @@
+name: Install report
+description: Tell us how installing Magnet went, whether it worked or not.
+title: 'Install: '
+labels: ['install']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Magnet. A report of a failed install helps as much as a working one.
+        Do not include secrets, tokens, license keys or passwords. For a security problem, follow SECURITY.md instead.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: How far did you get?
+      options:
+        - It installed and an agent ran
+        - It installed, but something did not work
+        - The install failed
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: How did you install?
+      options:
+        - deploy/install.sh (build from source)
+        - deploy/install.sh --pull (published images)
+        - deploy/get.sh (tarball)
+        - Helm chart
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag, or the output of `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: Provider and machine type (or "home server"), OS and version, CPU architecture.
+      placeholder: Hetzner AX41, Ubuntu 24.04, x86_64
+    validations:
+      required: true
+  - type: dropdown
+    id: kvm
+    attributes:
+      label: Does the host have /dev/kvm?
+      options:
+        - 'Yes'
+        - 'No'
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: resources
+    attributes:
+      label: RAM and free disk
+      placeholder: 16 GB RAM, 120 GB free disk
+  - type: input
+    id: duration
+    attributes:
+      label: Time from a bare server to the first agent run, if you got there
+      placeholder: 25 minutes
+  - type: textarea
+    id: failing-step
+    attributes:
+      label: Where it went wrong, if it did
+      description: The step that failed and what you expected instead.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines that matter
+      description: Remove passwords, tokens and keys first.
+      render: text
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: What was confusing in the README, what you would use Magnet for.

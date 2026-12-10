@@ -10,6 +10,16 @@
 #   deploy/install.sh --create-user you@example.com [--name "Your Name"]   # on a running install: just the user
 #   deploy/install.sh local [--no-kvm] [--pull --image-tag TAG | --build] [--preflight-only | --no-start] [--no-wait]
 #
+# Agent computer size (both modes; each value goes to .env, an existing .env value is kept unless its flag is given):
+#   --agent-mem-mib N       memory of a new agent computer, MiB (default 2048, at least 128)
+#   --agent-max-mem-mib N   the most memory a user may give one computer in its settings, MiB (default: half of the
+#                           host's RAM after about 4800 MiB for the services, at most 16384, never below the default)
+#   --agent-workspace-gib N sparse workspace volume of a new agent computer, GiB (default 100)
+#   --agent-vcpus N         vCPUs of a new agent computer (default 2, at most the host's cores and 32)
+#   --yes, --non-interactive  never ask. Without them the installer asks for each value that no flag and no .env
+#                           gives, on the terminal (/dev/tty, so `curl ... | sh` still asks), when there is one;
+#                           with no terminal it takes the defaults and prints them.
+#
 # `local` is the one-machine install: no domain, no proxy, no TLS; everything on http://localhost, every port bound
 # to 127.0.0.1. The block "local mode" above local_main says what it does. It is the same command again on an upgrade:
 # it only fills keys the .env lacks (deploy/env-gen.sh) and starts the stack.
@@ -486,6 +496,202 @@ EOF
   fi
 }
 
+# ---- agent computer size ----------------------------------------------------------------------------------------
+# The default size of a new agent computer and the most a user may give one in its settings, written to .env as the
+# FIRECRACKER_* variables computer-runtime reads (services/computer-runtime/src/driver/firecracker/config.rs, size.rs;
+# deploy/services.yaml passes them through). A value comes from its flag, else from the existing .env (an upgrade
+# keeps it), else from the answer on the terminal, else from the default. The max vCPUs are not written: the runtime
+# keeps them at 8 or the default, whichever is larger.
+AGENT_DEFAULT_MEM_MIB=2048
+AGENT_DEFAULT_VCPUS=2
+AGENT_LEGACY_VCPUS=8 # what deploy/services.yaml hardcoded before (#735); kept for an .env written before this
+AGENT_DEFAULT_WORKSPACE_GIB=100
+AGENT_DEFAULT_MAX_WORKSPACE_GIB=100
+AGENT_MAX_MEM_CEIL_MIB=16384 # the runtime's own default cap
+AGENT_SERVICES_MEM_MIB=4800  # about what the rest of the stack needs; not measured
+AGENT_MEM_BOUND_MIB=1048576  # the runtime refuses more (1 TiB)
+AGENT_WORKSPACE_BOUND_GIB=16384
+AGENT_VCPU_BOUND=32
+MEMINFO_FILE="${MAGNET_MEMINFO_FILE:-/proc/meminfo}" # a test hook; leave it unset on a real host
+# The flags (empty when not given) and --yes, set by size_opt; the resolved values, set by resolve_agent_size.
+AGENT_MEM_MIB="" AGENT_MAX_MEM_MIB="" AGENT_WORKSPACE_GIB="" AGENT_VCPUS="" ASSUME_YES=0 SIZE_FLAGS=0 SIZE_SHIFT=1
+SIZE_MEM="" SIZE_MAX_MEM="" SIZE_WORKSPACE="" SIZE_MAX_WORKSPACE="" SIZE_VCPUS=""
+
+# One size option at "$@" (shared by both modes): stores it and sets SIZE_SHIFT to the words it used.
+size_opt() {
+  local name="${1%%=*}" value
+  if [ "$1" = --yes ] || [ "$1" = --non-interactive ]; then ASSUME_YES=1; SIZE_SHIFT=1; return 0; fi
+  if [ "$name" = "$1" ]; then
+    [ "$#" -ge 2 ] || die "$1 needs a value"
+    value="$2"
+    SIZE_SHIFT=2
+  else
+    value="${1#*=}"
+    SIZE_SHIFT=1
+  fi
+  # An empty value is refused here: further on, empty means "no flag".
+  [ -n "$value" ] || die "$name needs a value (a whole number)"
+  case "$name" in
+    --agent-mem-mib) AGENT_MEM_MIB="$value" ;;
+    --agent-max-mem-mib) AGENT_MAX_MEM_MIB="$value" ;;
+    --agent-workspace-gib) AGENT_WORKSPACE_GIB="$value" ;;
+    --agent-vcpus) AGENT_VCPUS="$value" ;;
+    *) die "internal error: size option '$1'" ;;
+  esac
+  SIZE_FLAGS=1
+}
+
+host_mem_mib() { awk '/^MemTotal:/ {print int($2/1024)}' "$MEMINFO_FILE" 2>/dev/null || true; }
+host_cpus() { if [ -n "${MAGNET_HOST_CPUS:-}" ]; then printf '%s' "$MAGNET_HOST_CPUS"; else nproc 2>/dev/null || true; fi; }
+
+# The RAM-based max memory: min(16384, (host RAM in MiB - 4800) / 2), not below 0; 16384 when the RAM is unknown.
+ram_max_mem_mib() {
+  local ram half
+  ram="$(host_mem_mib)"
+  [[ "$ram" =~ ^[0-9]+$ ]] || { printf '%s' "$AGENT_MAX_MEM_CEIL_MIB"; return 0; }
+  half=$(((ram - AGENT_SERVICES_MEM_MIB) / 2))
+  [ "$half" -gt 0 ] || half=0
+  [ "$half" -le "$AGENT_MAX_MEM_CEIL_MIB" ] || half="$AGENT_MAX_MEM_CEIL_MIB"
+  printf '%s' "$half"
+}
+
+# Is $1 a whole number from $2 to $3? No sign, no leading zero, at most 9 digits.
+in_range() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
+check_size() { # what (for the message), value, low, high
+  in_range "$2" "$3" "$4" || die "$1 must be a whole number from $3 to $4, not '$2'"
+}
+
+# Where to ask: fd 3 reads the answers, fd 4 shows the questions. Never with --yes or --no-kvm, in CI, or when no
+# standard stream is a terminal; then on /dev/tty (not stdin, so `curl ... | sh` still asks) if it opens.
+# MAGNET_TTY (a test hook; leave it unset on a real host) names a file of answers instead.
+SIZE_ASK=0
+open_size_tty() {
+  local kvm="$1"
+  SIZE_ASK=0
+  [ "$ASSUME_YES" = 0 ] && [ "$kvm" != no ] || return 0
+  if [ -n "${MAGNET_TTY:-}" ]; then
+    exec 3<"$MAGNET_TTY" 4>&2
+    SIZE_ASK=1
+    return 0
+  fi
+  [ -z "${CI:-}" ] || return 0
+  { [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; } || return 0
+  # No controlling terminal (setsid, cron, some CI runners) makes the open fail: then do not ask.
+  ( exec 3</dev/tty ) 2>/dev/null || return 0
+  exec 3</dev/tty 4>/dev/tty
+  SIZE_ASK=1
+}
+close_size_tty() { [ "$SIZE_ASK" = 0 ] || exec 3<&- 4>&-; SIZE_ASK=0; }
+
+# Ask for one value on the terminal: question, default, low, high. Enter (or end of input) takes the default; a wrong
+# answer is asked again, three times at most.
+ask_size() {
+  local q="$1" def="$2" lo="$3" hi="$4" ans tries=0
+  while [ "$tries" -lt 3 ]; do
+    printf '%s [%s]: ' "$q" "$def" >&4
+    ans=""
+    IFS= read -r ans <&3 || true
+    ans="${ans//[[:space:]]/}"
+    [ -n "$ans" ] || ans="$def"
+    if in_range "$ans" "$lo" "$hi"; then printf '%s' "$ans"; return 0; fi
+    printf 'Please give a whole number from %s to %s.\n' "$lo" "$hi" >&4
+    tries=$((tries + 1))
+  done
+  die "no valid answer for '$q'; run again, or give the value as a flag"
+}
+
+# One value: the flag, else the .env, else the terminal, else the default. Args: flag value, flag name, .env key,
+# question, default, low, high.
+size_value() {
+  local flag="$1" flag_name="$2" key="$3" q="$4" def="$5" lo="$6" hi="$7" cur=""
+  if [ -n "$flag" ]; then check_size "$flag_name" "$flag" "$lo" "$hi"; printf '%s' "$flag"; return 0; fi
+  [ ! -f "$ENV_FILE" ] || cur="$(env_value "$key")"
+  if [ -n "$cur" ]; then check_size "$key in $ENV_FILE" "$cur" "$lo" "$hi"; printf '%s' "$cur"; return 0; fi
+  if [ "$SIZE_ASK" = 1 ]; then ask_size "$q" "$def" "$lo" "$hi"; return 0; fi
+  printf '%s' "$def"
+}
+
+# Decide every size value (asks on the terminal when it may) and check them together. Writes nothing. $1 kvm.
+resolve_agent_size() {
+  local kvm="$1" cpus cap cpu_hi="$AGENT_VCPU_BOUND" max_def cur_max_ws="" cpu_def="$AGENT_DEFAULT_VCPUS"
+  cpus="$(host_cpus)"
+  if [[ "$cpus" =~ ^[0-9]+$ ]] && [ "$cpus" -ge 1 ] && [ "$cpus" -lt "$cpu_hi" ]; then cpu_hi="$cpus"; fi
+  # An .env from before these settings (a re-run of `local`) ran with the 8 vCPUs deploy/services.yaml used to set:
+  # keep that, within the host's cores, rather than shrinking running installs to 2.
+  if [ -f "$ENV_FILE" ] && [ -z "$(env_value FIRECRACKER_VCPUS)" ]; then
+    cpu_def="$AGENT_LEGACY_VCPUS"
+  fi
+  [ "$cpu_def" -le "$cpu_hi" ] || cpu_def="$cpu_hi" # a one-core host
+  cap="$(ram_max_mem_mib)"
+  open_size_tty "$kvm"
+  [ "$SIZE_ASK" = 0 ] || printf 'Agent computer size (Enter keeps the value in brackets):\n' >&4
+  SIZE_MEM="$(size_value "$AGENT_MEM_MIB" --agent-mem-mib FIRECRACKER_MEM_MIB \
+    "Memory of a new agent computer, MiB" "$AGENT_DEFAULT_MEM_MIB" 128 "$AGENT_MEM_BOUND_MIB")"
+  SIZE_VCPUS="$(size_value "$AGENT_VCPUS" --agent-vcpus FIRECRACKER_VCPUS \
+    "vCPUs of a new agent computer (this host has ${cpus:-an unknown number of} cores)" \
+    "$cpu_def" 1 "$cpu_hi")"
+  SIZE_WORKSPACE="$(size_value "$AGENT_WORKSPACE_GIB" --agent-workspace-gib FIRECRACKER_WORKSPACE_GIB \
+    "Workspace of a new agent computer, GiB (sparse: it uses disk only as it fills)" \
+    "$AGENT_DEFAULT_WORKSPACE_GIB" 1 "$AGENT_WORKSPACE_BOUND_GIB")"
+  max_def="$cap"
+  [ "$max_def" -ge "$SIZE_MEM" ] || max_def="$SIZE_MEM"
+  SIZE_MAX_MEM="$(size_value "$AGENT_MAX_MEM_MIB" --agent-max-mem-mib FIRECRACKER_MAX_MEM_MIB \
+    "Most memory a user may give one agent computer, MiB" "$max_def" 128 "$AGENT_MEM_BOUND_MIB")"
+  close_size_tty
+  [ "$SIZE_MAX_MEM" -ge "$SIZE_MEM" ] \
+    || die "the agent max memory ($SIZE_MAX_MEM MiB, --agent-max-mem-mib or FIRECRACKER_MAX_MEM_MIB) is below the default ($SIZE_MEM MiB, --agent-mem-mib or FIRECRACKER_MEM_MIB); nothing was changed"
+  # The workspace cap has no flag: it is kept, and raised to the default when that is larger (the runtime refuses
+  # a cap below the default).
+  [ ! -f "$ENV_FILE" ] || cur_max_ws="$(env_value FIRECRACKER_MAX_WORKSPACE_GIB)"
+  [ -z "$cur_max_ws" ] || check_size "FIRECRACKER_MAX_WORKSPACE_GIB in $ENV_FILE" "$cur_max_ws" 1 "$AGENT_WORKSPACE_BOUND_GIB"
+  SIZE_MAX_WORKSPACE="${cur_max_ws:-$AGENT_DEFAULT_MAX_WORKSPACE_GIB}"
+  [ "$SIZE_MAX_WORKSPACE" -ge "$SIZE_WORKSPACE" ] || SIZE_MAX_WORKSPACE="$SIZE_WORKSPACE"
+  if [ "$SIZE_MEM" -gt "$cap" ]; then
+    say "warning: the default agent memory ($SIZE_MEM MiB) is more than this host's RAM suggests ($cap MiB: half of the RAM left after about $AGENT_SERVICES_MEM_MIB MiB for the services, at most $AGENT_MAX_MEM_CEIL_MIB). Several running agent computers may exhaust the memory."
+  fi
+}
+
+# One key of .env: replaced in place when a line sets it, else appended.
+set_env_key() {
+  # shellcheck disable=SC2034 # FILE is read by env-gen.sh's file_has and file_value
+  ( . "$ROOT/deploy/env-gen.sh" && FILE="$ENV_FILE" \
+    && if file_has "$1"; then
+      [ "$(file_value "$1")" = "$2" ] || replace_last "$ENV_FILE" "$1" "$2"
+    else
+      printf '%s=%s\n' "$1" "$2" >>"$ENV_FILE"
+    fi ) || die "cannot write $1 to $ENV_FILE"
+}
+
+SIZE_OFF=0
+agent_size_summary() {
+  if [ "$SIZE_OFF" = 1 ]; then printf 'agent computers: none (--no-kvm), so no size was written'; return 0; fi
+  printf 'agent computers: new ones get %s MiB of memory, %s vCPUs and a sparse %s GiB workspace; a user may raise memory to %s MiB and the workspace to %s GiB in a computer'"'"'s settings' \
+    "$SIZE_MEM" "$SIZE_VCPUS" "$SIZE_WORKSPACE" "$SIZE_MAX_MEM" "$SIZE_MAX_WORKSPACE"
+}
+
+# Write the resolved values to .env (which must exist) and say what they are. $1 kvm: with --no-kvm there are no
+# agent computers, so nothing is written unless an --agent-* flag asked for it (the .env then stays exactly what
+# deploy/env-gen.sh writes, and the Compose fallbacks apply if KVM is turned on later).
+write_agent_size() {
+  local k
+  if [ "${1:-yes}" = no ] && [ "$SIZE_FLAGS" = 0 ]; then
+    SIZE_OFF=1
+    say "$(agent_size_summary)"
+    return 0
+  fi
+  [ -f "$ENV_FILE" ] || die "internal error: no $ENV_FILE to write the agent size to"
+  [ ! -s "$ENV_FILE" ] || [ -z "$(tail -c 1 "$ENV_FILE")" ] || printf '\n' >>"$ENV_FILE"
+  if [ -z "$(env_value FIRECRACKER_MEM_MIB)$(env_value FIRECRACKER_VCPUS)$(env_value FIRECRACKER_WORKSPACE_GIB)$(env_value FIRECRACKER_MAX_MEM_MIB)" ] \
+    && ! grep -q '^# Agent computer size' "$ENV_FILE"; then
+    printf '\n# Agent computer size (deploy/install.sh --agent-*; users resize each computer between default and max).\n' >>"$ENV_FILE"
+  fi
+  for k in "FIRECRACKER_MEM_MIB=$SIZE_MEM" "FIRECRACKER_VCPUS=$SIZE_VCPUS" "FIRECRACKER_WORKSPACE_GIB=$SIZE_WORKSPACE" \
+    "FIRECRACKER_MAX_MEM_MIB=$SIZE_MAX_MEM" "FIRECRACKER_MAX_WORKSPACE_GIB=$SIZE_MAX_WORKSPACE"; do
+    set_env_key "${k%%=*}" "${k#*=}"
+  done
+  say "$(agent_size_summary)"
+}
+
 # ---- local mode -------------------------------------------------------------------------------------------------
 # `deploy/install.sh local`: one machine, one user, the browser on the same machine. In this order:
 #   1. Preflight (every problem is listed at once; nothing is written or started if there is one): Linux, x86-64 or
@@ -630,6 +836,9 @@ local_main() {
       --preflight-only) preflight_only=1; shift ;;
       --no-start) no_start=1; shift ;;
       --no-wait) wait_s=0; shift ;;
+      --agent-mem-mib | --agent-mem-mib=* | --agent-max-mem-mib | --agent-max-mem-mib=* | --agent-workspace-gib | \
+        --agent-workspace-gib=* | --agent-vcpus | --agent-vcpus=* | --yes | --non-interactive)
+        size_opt "$@"; shift "$SIZE_SHIFT" ;;
       -h | --help) sed -n '2,/^# What it does/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
       *) die "unknown option '$1' for local (see --help)" ;;
     esac
@@ -672,7 +881,11 @@ local_main() {
         images=build
       fi ;;
   esac
-  [ "$preflight_only" = 0 ] || exit 0
+  # The agent computer size: checked (and asked for) before anything is pulled or written. --preflight-only only
+  # checks the flags and the .env values; it never asks.
+  [ "$preflight_only" = 0 ] || ASSUME_YES=1
+  resolve_agent_size "$kvm"
+  [ "$preflight_only" = 0 ] || { say "$(agent_size_summary)"; exit 0; }
 
   # Pull before anything is written: a failed required pull stops with nothing written; a failed automatic pull
   # falls back to a build and records no tag.
@@ -696,6 +909,7 @@ local_main() {
   [ -f "$ROOT/deploy/env-gen.sh" ] || die "missing $ROOT/deploy/env-gen.sh"
   bash "$ROOT/deploy/env-gen.sh" "${gen[@]}" || die "deploy/env-gen.sh failed (message above)"
   [ "$pulled" = 0 ] || pin_env_image_tag "$image_tag"
+  write_agent_size "$kvm"
   [ "$no_start" = 0 ] || { say "--no-start: nothing started"; exit 0; }
 
   if [ "$pulled" = 1 ]; then
@@ -725,6 +939,8 @@ install: local install done. Open http://localhost:5173/ in a browser on this ma
   - Check the stack at any time:  deploy/status.sh --local
   - Upgrade: update the checkout, then run  deploy/install.sh local  again; it adds only the .env keys that are new.
   - $ENV_FILE holds every secret of this install and the only copy of TEMPORAL_PAYLOAD_KEY: back it up.
+  - Agent computers: $(agent_size_summary | sed 's/^agent computers: //'). Change them with the
+    --agent-* options of this command, or FIRECRACKER_* in $ENV_FILE and a restart of computer-runtime.
 EOF
 }
 
@@ -749,6 +965,9 @@ main() {
       --render-only) render_only=1; shift ;;
       --verify) verify_only=1; shift ;;
       --render-realm) render_realm_only=1; shift ;;
+      --agent-mem-mib | --agent-mem-mib=* | --agent-max-mem-mib | --agent-max-mem-mib=* | --agent-workspace-gib | \
+        --agent-workspace-gib=* | --agent-vcpus | --agent-vcpus=* | --yes | --non-interactive)
+        size_opt "$@"; shift "$SIZE_SHIFT" ;;
       -h | --help) sed -n '2,/^# What it does/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
       *) die "unknown option '$1' (see --help)" ;;
     esac
@@ -761,6 +980,10 @@ main() {
     [ "$create_user_name_set" = 0 ] || validate_name "$create_user_name"
   elif [ "$create_user_name_set" = 1 ]; then
     die "--name only goes with --create-user"
+  fi
+
+  if [ "$SIZE_FLAGS" = 1 ] && { [ "$render_realm_only" = 1 ] || [ "$verify_only" = 1 ] || { [ "$create_user" = 1 ] && [ -z "$domain" ]; }; }; then
+    die "--agent-* options are for an install; they cannot be combined with --verify, --render-realm or --create-user alone (to change a size later, edit FIRECRACKER_* in $ENV_FILE and restart computer-runtime)"
   fi
 
   if [ "$render_realm_only" = 1 ]; then
@@ -809,8 +1032,10 @@ main() {
       pull_images "$image_tag"
     fi
   fi
+  resolve_agent_size "$kvm"
 
   render_env "$domain" "$kvm" "$image_tag"
+  write_agent_size "$kvm"
   if [ "$create_user" = 1 ]; then
     # A new account stays `pending` unless its VERIFIED email is in MAGNET_ADMIN_EMAILS (migration 0251), and
     # the stack that is about to start reads this file, so the first user is approved at the first sign-in.
@@ -859,6 +1084,7 @@ main() {
   cat <<EOF
 
 install: started. Open https://$domain/ once the certificates are issued (a minute or two).
+Agent computers: $(agent_size_summary | sed 's/^agent computers: //').
 
 Next, by hand:
 $first_user_step

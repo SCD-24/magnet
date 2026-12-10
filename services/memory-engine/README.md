@@ -106,22 +106,22 @@ Pinned knowledge (`src/retrieval/pins.ts`): a user pins up to 5 documents per ag
 
 ## Config
 
-| Variable                                         | Default | Notes                                                                                                                                       |
-| ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                                           | 4080    | HTTP health port                                                                                                                            |
-| `GRPC_PORT`                                      | 4103    | gRPC port                                                                                                                                   |
-| `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset                                                           |
-| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                                                                                 |
-| `LOG_LEVEL`                                      | `info`  |                                                                                                                                             |
-| `BRAIN_JOB_INTERVAL_MS`                          | 3600000 | Pause between brain job runs (hourly); `0` disables the loop; only opted-in users are processed                                             |
-| `NATIVE_DEVELOPMENT`                             | off     | `true` or `1` turns the retrieval index on (same parsing as platform-api)                                                                   |
-| `RETRIEVAL_INDEX_INTERVAL_MS`                    | 5000    | Pause between indexer runs; `0` switches the loop off; ignored while the flag is off                                                        |
-| `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai or openrouter); any other shape is refused at start |
-| `MODEL_GATEWAY_URL`                              | unset   | model-gateway address; without it no embedding is ever requested                                                                            |
-| `SHARED_FILES_S3_ENDPOINT`                       | unset   | Object store holding the shared-file bytes; set with both keys or none                                                                      |
-| `SHARED_FILES_S3_ACCESS_KEY`                     | unset   | Access key of memory-engine's read-only object-store user (see Object-store access)                                                         |
-| `SHARED_FILES_S3_SECRET_KEY`                     | unset   | Secret key of that user; as sensitive as platform-api's                                                                                     |
-| `SHARED_FILES_S3_BUCKET`                         | unset   | Shared-files bucket; empty or unset means `magnet-shared`                                                                                   |
+| Variable                                         | Default | Notes                                                                                                                                               |
+| ------------------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                           | 4080    | HTTP health port                                                                                                                                    |
+| `GRPC_PORT`                                      | 4103    | gRPC port                                                                                                                                           |
+| `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset                                                                   |
+| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                                                                                         |
+| `LOG_LEVEL`                                      | `info`  |                                                                                                                                                     |
+| `BRAIN_JOB_INTERVAL_MS`                          | 3600000 | Pause between brain job runs (hourly); `0` disables the loop; only opted-in users are processed                                                     |
+| `NATIVE_DEVELOPMENT`                             | off     | `true` or `1` turns the retrieval index on (same parsing as platform-api)                                                                           |
+| `RETRIEVAL_INDEX_INTERVAL_MS`                    | 5000    | Pause between indexer runs; `0` switches the loop off; ignored while the flag is off                                                                |
+| `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai, openrouter or gemini); any other shape is refused at start |
+| `MODEL_GATEWAY_URL`                              | unset   | model-gateway address; without it no embedding is ever requested                                                                                    |
+| `SHARED_FILES_S3_ENDPOINT`                       | unset   | Object store holding the shared-file bytes; set with both keys or none                                                                              |
+| `SHARED_FILES_S3_ACCESS_KEY`                     | unset   | Access key of memory-engine's read-only object-store user (see Object-store access)                                                                 |
+| `SHARED_FILES_S3_SECRET_KEY`                     | unset   | Secret key of that user; as sensitive as platform-api's                                                                                             |
+| `SHARED_FILES_S3_BUCKET`                         | unset   | Shared-files bucket; empty or unset means `magnet-shared`                                                                                           |
 
 `NATIVE_DEVELOPMENT` gates the retrieval index. While it is off, memory-engine runs no indexer loop
 and requests no embeddings. While it is on, the indexer runs every `RETRIEVAL_INDEX_INTERVAL_MS`.

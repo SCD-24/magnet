@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { DECISION_PROVIDERS, configSchema, parseModelRef } from './config.js';
+import {
+  DECISION_PROVIDERS,
+  DEFAULT_GEMINI_BASE_URL,
+  PROVIDERS,
+  configSchema,
+  isSafeProviderBaseUrl,
+  isStoredProvider,
+  classDefaultLists,
+  parseModelRef,
+  withProviderDefaults,
+} from './config.js';
 
 describe('parseModelRef', () => {
   it('splits on the first colon and keeps the full model id', () => {
@@ -56,13 +66,16 @@ describe('configSchema models', () => {
       { provider: 'anthropic', model: 'claude-sonnet-4-5' },
       { provider: 'openai', model: 'gpt-5' },
       { provider: 'openrouter', model: 'anthropic/claude-sonnet-4.5' },
+      { provider: 'gemini', model: 'gemini-4-hydrogen' },
     ]);
-    expect(c.MODEL_CHEAP).toHaveLength(3);
+    expect(c.MODEL_CHEAP.at(-1)).toEqual({ provider: 'gemini', model: 'gemini-3.5-flash-lite' });
+    expect(c.MODEL_CHEAP).toHaveLength(4);
     expect(c.MODEL_ALLOWLIST).toEqual([]);
     expect(c.ANTHROPIC_OAUTH_CLIENT_ID).toBe('');
     expect(c.OPENAI_OAUTH_REDIRECT_URI).toBe('http://localhost:1455/auth/callback');
     expect(c.CHATGPT_BASE_URL).toBe('https://chatgpt.com/backend-api');
     expect(c.OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1');
+    expect(c.GEMINI_BASE_URL).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
     expect(c.ANTHROPIC_CACHE_TTL).toBe('5m');
     expect(c.ANTHROPIC_CACHE_TTL_STABLE).toBe('1h');
   });
@@ -114,5 +127,75 @@ describe('configSchema models', () => {
     expect(configSchema.safeParse({ MODEL_ALLOWLIST: 'openai:ok,nope' }).success).toBe(false);
     expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL: '2h' }).success).toBe(false);
     expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL_STABLE: '2h' }).success).toBe(false);
+  });
+});
+
+describe('gemini provider config', () => {
+  it('is a chat provider, parsed in model refs', () => {
+    expect(PROVIDERS).toContain('gemini');
+    expect(parseModelRef('gemini:gemini-3.5-flash-lite')).toEqual({
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+    });
+    expect(isStoredProvider('gemini')).toBe(true);
+  });
+
+  it('treats an empty GEMINI_BASE_URL as the default', () => {
+    expect(configSchema.parse({ GEMINI_BASE_URL: '' }).GEMINI_BASE_URL).toBe(
+      DEFAULT_GEMINI_BASE_URL,
+    );
+  });
+
+  it.each(['https://gw.example.com/v1beta/openai', 'http://127.0.0.1:4000/v1beta/openai'])(
+    'accepts %s',
+    (GEMINI_BASE_URL) => {
+      expect(configSchema.parse({ GEMINI_BASE_URL }).GEMINI_BASE_URL).toBe(GEMINI_BASE_URL);
+    },
+  );
+
+  it.each([
+    'http://gw.example.com/openai',
+    'https://user:hunter2@gw.example.com/openai',
+    'https://gw.example.com/openai?key=hunter2',
+    'https://gw.example.com/openai#hunter2',
+    'file:///etc/passwd',
+    'not a url',
+  ])('rejects %s without echoing it', (GEMINI_BASE_URL) => {
+    const r = configSchema.safeParse({ GEMINI_BASE_URL });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).not.toContain('hunter2');
+  });
+
+  it('isSafeProviderBaseUrl only passes https, or http on loopback', () => {
+    expect(isSafeProviderBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
+    expect(isSafeProviderBaseUrl('http://localhost:9/x')).toBe(true);
+    expect(isSafeProviderBaseUrl('http://openrouter.ai/api/v1')).toBe(false);
+  });
+});
+
+describe('class defaults cover every provider', () => {
+  const only = (list: string) => configSchema.parse({ MODEL_FRONTIER: list, MODEL_CHEAP: list });
+
+  it('adds the shipped default of each provider an operator list omits, after the listed ones', () => {
+    const { frontier, cheap } = classDefaultLists(only('anthropic:custom'));
+    expect(frontier[0]).toEqual({ provider: 'anthropic', model: 'custom' });
+    expect(frontier.map((r) => r.provider)).toEqual([
+      'anthropic',
+      'openai',
+      'openrouter',
+      'gemini',
+    ]);
+    expect(cheap.at(-1)).toEqual({ provider: 'gemini', model: 'gemini-3.5-flash-lite' });
+  });
+
+  it('leaves a list that already names every provider unchanged', () => {
+    const c = configSchema.parse({});
+    expect(classDefaultLists(c)).toEqual({ frontier: c.MODEL_FRONTIER, cheap: c.MODEL_CHEAP });
+  });
+
+  it('does not duplicate a provider or add a second entry for it', () => {
+    const list = [parseModelRef('gemini:a'), parseModelRef('gemini:b')];
+    const built = [parseModelRef('gemini:c'), parseModelRef('openai:d'), parseModelRef('openai:e')];
+    expect(withProviderDefaults(list, built)).toEqual([...list, parseModelRef('openai:d')]);
   });
 });

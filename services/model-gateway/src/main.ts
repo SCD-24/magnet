@@ -10,7 +10,7 @@ import {
   startHealthServer,
 } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
-import { configSchema, modelKey } from './config.js';
+import { classDefaultLists, configSchema, modelKey } from './config.js';
 import { createChatDecisionAdapter } from './decision/chat.js';
 import { createOpenrouterDecisionAdapter } from './decision/openrouter.js';
 import { createTypesafeDecisionAdapter } from './decision/typesafe.js';
@@ -21,6 +21,7 @@ import type { GenerateDeps } from './generate.js';
 import { createProviderCatalog } from './provider-catalog.js';
 import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
 import { embedCompat } from './providers/embed-compat.js';
+import { createGeminiInteractionsAdapter } from './providers/gemini-interactions.js';
 import type { AnthropicClient, CacheTtls } from './providers/anthropic.js';
 import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
@@ -61,9 +62,40 @@ function compatAdapter(
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
+/** An api-key chat adapter that also embeds, on the same base URL. */
+function embeddingAdapter(
+  flavour: Flavour,
+  logger: Logger,
+  idleTimeoutMs: number,
+  baseURL: string,
+  cacheTtls?: CacheTtls,
+) {
+  return {
+    ...compatAdapter(flavour, logger, idleTimeoutMs, baseURL, cacheTtls),
+    embed: embedCompat(baseURL, fetch),
+  };
+}
+
+/**
+ * The Gemini adapter: chat over the Interactions API (`GEMINI_API=interactions`, the default) or
+ * Google's OpenAI-compatible endpoint (`openai_compat`). Embeddings always use the compatible
+ * endpoint: the Interactions API has no embeddings call. The user's key goes out in a header
+ * only, to the validated host.
+ */
+function geminiAdapter(config: Config, logger: Logger, idle: number, compatBase: string) {
+  const compat = embeddingAdapter('gemini', logger, idle, compatBase);
+  if (config.GEMINI_API === 'openai_compat') return compat;
+  const interactions = createGeminiInteractionsAdapter({
+    baseUrl: config.GEMINI_INTERACTIONS_BASE_URL,
+    logger,
+    idleTimeoutMs: idle,
+  });
+  return { ...interactions, embed: compat.embed };
+}
+
 /**
  * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
- * The OpenAI and OpenRouter api-key adapters also embed, on the same base URL.
+ * The OpenAI, OpenRouter and Gemini api-key adapters also embed, on the same base URL.
  * @param config - parsed service configuration.
  * @param logger - service logger.
  * @returns adapters keyed by provider.
@@ -76,16 +108,12 @@ export function buildAdapters(config: Config, logger: Logger) {
   };
   const openaiBase = `${trimSlash(config.OPENAI_BASE_URL)}/v1`;
   const openrouterBase = config.OPENROUTER_BASE_URL;
+  const geminiBase = trimSlash(config.GEMINI_BASE_URL);
   return {
     anthropic: anthropicAdapter(ttls, trimSlash(config.ANTHROPIC_BASE_URL), idle),
-    openai: {
-      ...compatAdapter('openai', logger, idle, openaiBase),
-      embed: embedCompat(openaiBase, fetch),
-    },
-    openrouter: {
-      ...compatAdapter('openrouter', logger, idle, openrouterBase, ttls),
-      embed: embedCompat(openrouterBase, fetch),
-    },
+    openai: embeddingAdapter('openai', logger, idle, openaiBase),
+    openrouter: embeddingAdapter('openrouter', logger, idle, openrouterBase, ttls),
+    gemini: geminiAdapter(config, logger, idle, geminiBase),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -102,7 +130,7 @@ function buildDeps(
     adapters: buildAdapters(config, logger),
     oauth: createSubscriptionOAuth({ store, config }),
     subscriptionProviders: subscriptionProviders(config),
-    defaults: { frontier: config.MODEL_FRONTIER, cheap: config.MODEL_CHEAP },
+    defaults: classDefaultLists(config),
     allowlist: buildAllowlist(config),
     catalog: catalogOf(config, logger),
     intentJudgeMaxConcurrency: config.INTENT_JUDGE_MAX_CONCURRENCY,
@@ -141,6 +169,10 @@ function catalogOf(config: Config, logger: Logger) {
     now: Date.now,
     ttlMs: config.MODEL_CATALOG_TTL_MS,
     openrouterBaseUrl: config.OPENROUTER_BASE_URL,
+    geminiBaseUrl: config.GEMINI_BASE_URL,
+    ...(config.GEMINI_API === 'interactions'
+      ? { geminiInteractionsBaseUrl: config.GEMINI_INTERACTIONS_BASE_URL }
+      : {}),
     anthropicBaseUrl: config.ANTHROPIC_BASE_URL,
     openaiBaseUrl: config.OPENAI_BASE_URL,
     anthropicCacheTtl: config.ANTHROPIC_CACHE_TTL,
@@ -171,10 +203,11 @@ function anthropicAdapter(ttls: CacheTtls, baseURL: string, idleTimeoutMs: numbe
 
 /** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */
 function buildAllowlist(config: Config): Set<string> {
+  const { frontier, cheap } = classDefaultLists(config);
   return new Set([
     ...config.MODEL_ALLOWLIST.map(modelKey),
-    ...config.MODEL_FRONTIER.map(modelKey),
-    ...config.MODEL_CHEAP.map(modelKey),
+    ...frontier.map(modelKey),
+    ...cheap.map(modelKey),
   ]);
 }
 

@@ -277,6 +277,7 @@ describe('Generate', () => {
     const llmReads = vault.requests.filter((r) => r.path.includes('/llm/'));
     expect(llmReads.map((r) => r.path.split('/').pop()).sort()).toEqual([
       'anthropic',
+      'gemini',
       'openai',
       'openrouter',
     ]);

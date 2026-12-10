@@ -921,8 +921,14 @@ services:
       LOG_LEVEL: info
       VAULT_ADDR: https://vault:8210
       OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
-      MODEL_FRONTIER: anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5
-      MODEL_CHEAP: anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5
+      # Gemini's OpenAI-compatible endpoint; users bring their own key (Settings > Model providers).
+      GEMINI_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+      # Gemini chat API: interactions (Google's Interactions API, default) or openai_compat. The
+      # gateway refuses any Interactions origin but Google's (or loopback), so the key stays on Google.
+      GEMINI_API: interactions
+      GEMINI_INTERACTIONS_BASE_URL: https://generativelanguage.googleapis.com
+      MODEL_FRONTIER: anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen
+      MODEL_CHEAP: anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5,gemini:gemini-3.5-flash-lite
       CLAUDE_SUBSCRIPTION_AVAILABLE: 'false'
       ANTHROPIC_OAUTH_CLIENT_ID: ''
       OPENAI_OAUTH_CLIENT_ID: ''
@@ -1380,8 +1386,16 @@ services:
         # Unprivileged id each jailed VMM drops to (owns nothing else in the container).
         FIRECRACKER_JAILER_UID: '10240'
         FIRECRACKER_JAILER_GID: '10240'
-        # Guest vCPUs per agent VM (the driver defaults to 2 when unset).
-        FIRECRACKER_VCPUS: '8'
+        # Size of a new agent VM and the most a user may give one in its computer settings. From .env
+        # (deploy/install.sh --agent-mem-mib / --agent-max-mem-mib / --agent-workspace-gib /
+        # --agent-vcpus writes them); the fallbacks are the driver's own defaults. Until this was
+        # configurable the vCPUs were fixed at 8 here (#735); an installer re-run keeps 8 for such an
+        # install, a plain `docker compose up` without the variable now gets 2.
+        FIRECRACKER_MEM_MIB: '${FIRECRACKER_MEM_MIB:-2048}'
+        FIRECRACKER_MAX_MEM_MIB: '${FIRECRACKER_MAX_MEM_MIB:-16384}'
+        FIRECRACKER_WORKSPACE_GIB: '${FIRECRACKER_WORKSPACE_GIB:-100}'
+        FIRECRACKER_MAX_WORKSPACE_GIB: '${FIRECRACKER_MAX_WORKSPACE_GIB:-100}'
+        FIRECRACKER_VCPUS: '${FIRECRACKER_VCPUS:-2}'
         FIRECRACKER_IMAGE_DIR: /opt/agent-vm
         FIRECRACKER_STATE_DIR: /var/lib/magnet/firecracker
         # A separate volume, not inside the state dir; the computer-cold-tier-init one-shot
