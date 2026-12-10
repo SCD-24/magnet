@@ -1,7 +1,10 @@
 use std::ffi::OsStr;
 
 use super::*;
+use crate::driver::host_tools::run;
+use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::DriverErrorKind;
+use tokio::process::Command;
 
 const GIB: u64 = 1 << GIB_SHIFT;
 const MARKER: &str = "marker.txt";
@@ -10,7 +13,9 @@ const TEXT: &str = "the workspace survives";
 /// A real 1 GiB ext4 volume holding a marker file, written with `debugfs`.
 async fn volume(dir: &Path) -> std::path::PathBuf {
     let vol = dir.join("workspace.ext4");
-    files::create_volume(&vol, GIB).await.unwrap();
+    files::create_volume(&LinuxHostTools, &vol, GIB)
+        .await
+        .unwrap();
     let source = dir.join("source");
     std::fs::write(&source, TEXT).unwrap();
     let write = format!("write {} {MARKER}", source.display());
@@ -20,7 +25,7 @@ async fn volume(dir: &Path) -> std::path::PathBuf {
         OsStr::new(&write),
         vol.as_os_str(),
     ];
-    files::run("debugfs", &args).await.unwrap();
+    run("debugfs", &args).await.unwrap();
     vol
 }
 
@@ -46,7 +51,9 @@ async fn a_grow_keeps_the_data_and_fills_the_new_size() {
     let vol = volume(dir.path()).await;
     assert_eq!(filesystem_gib(&vol).unwrap(), Some(1));
 
-    grow_volume(&vol, 3 * GIB, GROW_TIMEOUT).await.unwrap();
+    grow_volume(&LinuxHostTools, &vol, 3 * GIB, GROW_TIMEOUT)
+        .await
+        .unwrap();
 
     assert_eq!(file_len(&vol), 3 * GIB);
     assert_eq!(filesystem_bytes(&vol).unwrap(), Some(3 * GIB));
@@ -58,8 +65,12 @@ async fn a_grow_keeps_the_data_and_fills_the_new_size() {
 async fn a_smaller_target_never_shrinks() {
     let dir = tempfile::tempdir().unwrap();
     let vol = volume(dir.path()).await;
-    grow_volume(&vol, 2 * GIB, GROW_TIMEOUT).await.unwrap();
-    grow_volume(&vol, GIB, GROW_TIMEOUT).await.unwrap();
+    grow_volume(&LinuxHostTools, &vol, 2 * GIB, GROW_TIMEOUT)
+        .await
+        .unwrap();
+    grow_volume(&LinuxHostTools, &vol, GIB, GROW_TIMEOUT)
+        .await
+        .unwrap();
     assert_eq!(file_len(&vol), 2 * GIB);
     assert_eq!(filesystem_bytes(&vol).unwrap(), Some(2 * GIB));
     assert_eq!(marker(&vol).await, TEXT);
@@ -72,7 +83,9 @@ async fn a_crash_after_the_file_was_extended_is_finished_on_the_next_boot() {
     extend(&vol, 2 * GIB).unwrap();
     assert!(filesystem_bytes(&vol).unwrap().unwrap() <= GIB);
 
-    grow_volume(&vol, GIB, GROW_TIMEOUT).await.unwrap();
+    grow_volume(&LinuxHostTools, &vol, GIB, GROW_TIMEOUT)
+        .await
+        .unwrap();
 
     assert_eq!(file_len(&vol), 2 * GIB, "the larger file stands");
     assert_eq!(filesystem_bytes(&vol).unwrap(), Some(2 * GIB));
@@ -98,9 +111,13 @@ async fn a_volume_at_its_size_runs_no_tools() {
     // Not an ext filesystem, not to be grown: nothing to do, and no tool would accept it.
     let junk = dir.path().join("junk");
     std::fs::write(&junk, b"junk").unwrap();
-    grow_volume(&junk, 4, GROW_TIMEOUT).await.unwrap();
+    grow_volume(&LinuxHostTools, &junk, 4, GROW_TIMEOUT)
+        .await
+        .unwrap();
     assert_eq!(std::fs::read(&junk).unwrap(), b"junk");
-    grow_volume(&vol, GIB, GROW_TIMEOUT).await.unwrap();
+    grow_volume(&LinuxHostTools, &vol, GIB, GROW_TIMEOUT)
+        .await
+        .unwrap();
     assert_eq!(
         written_at(&vol),
         std::time::UNIX_EPOCH,
@@ -114,7 +131,9 @@ async fn a_failed_check_fails_clearly_and_leaves_the_file_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let junk = dir.path().join("junk");
     std::fs::write(&junk, vec![0u8; 8192]).unwrap();
-    let e = grow_volume(&junk, GIB, GROW_TIMEOUT).await.unwrap_err();
+    let e = grow_volume(&LinuxHostTools, &junk, GIB, GROW_TIMEOUT)
+        .await
+        .unwrap_err();
     assert_eq!(e.kind(), DriverErrorKind::WorkspaceGrowFailed);
     assert!(e.message().starts_with(WORKSPACE_GROW_FAILED), "{e}");
     assert_eq!(file_len(&junk), 8192, "not extended");
@@ -128,7 +147,7 @@ async fn a_failed_check_fails_clearly_and_leaves_the_file_as_it_was() {
 async fn a_grow_past_its_limit_fails_clearly() {
     let volume = Path::new("workspace.ext4");
     let step = async {
-        files::run("sleep", &[OsStr::new("600")]).await.unwrap();
+        run("sleep", &[OsStr::new("600")]).await.unwrap();
         Ok::<(), DriverError>(())
     };
     let bounded = bounded_grow(volume, GROW_TIMEOUT, step).await.unwrap_err();

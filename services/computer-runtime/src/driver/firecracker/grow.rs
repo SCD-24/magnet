@@ -3,12 +3,10 @@
 //! next boot finishes. The file is never made smaller.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
-
 use super::files;
+use crate::driver::host_tools::HostTools;
 use crate::driver::DriverError;
 use crate::size::WORKSPACE_GROW_FAILED;
 
@@ -116,6 +114,7 @@ pub fn grow_budget(deadline: Duration, ready: Duration) -> u32 {
 /// `limit`. Does nothing when both already hold. On `Err` the volume keeps every byte: at worst
 /// the file is larger than its filesystem, which still mounts and which the next boot finishes.
 pub(super) async fn grow_volume(
+    tools: &dyn HostTools,
     path: &Path,
     target: u64,
     limit: Duration,
@@ -128,7 +127,7 @@ pub(super) async fn grow_volume(
         return Ok(());
     }
     tracing::info!(volume = %path.display(), from = len, to = target.max(len), "growing the volume");
-    bounded_grow(path, limit, grow_steps(path, target, len)).await
+    bounded_grow(path, limit, grow_steps(tools, path, target, len)).await
 }
 
 /// `steps`, failing clearly past `limit`; dropping them kills any tool they run.
@@ -142,15 +141,21 @@ async fn bounded_grow(
         .map_err(|_| grow_failed(path, format!("timed out after {}s", limit.as_secs())))?
 }
 
-async fn grow_steps(path: &Path, target: u64, len: u64) -> Result<(), DriverError> {
-    check_filesystem(path).await?;
+async fn grow_steps(
+    tools: &dyn HostTools,
+    path: &Path,
+    target: u64,
+    len: u64,
+) -> Result<(), DriverError> {
+    check_filesystem(tools, path).await?;
     if target > len {
         extend(path, target).map_err(|e| grow_failed(path, e))?;
         files::sync(vec![path.to_path_buf()])
             .await
             .map_err(|e| grow_failed(path, e))?;
     }
-    files::run("resize2fs", &[path.as_os_str()])
+    tools
+        .grow_ext4(path)
         .await
         .map_err(|e| grow_failed(path, e))?;
     files::sync(vec![path.to_path_buf()])
@@ -167,28 +172,22 @@ fn extend(path: &Path, target: u64) -> std::io::Result<()> {
 }
 
 /// [`fsck`] as a step of a grow.
-async fn check_filesystem(path: &Path) -> Result<(), DriverError> {
-    fsck(path).await.map_err(|why| grow_failed(path, why))
+async fn check_filesystem(tools: &dyn HostTools, path: &Path) -> Result<(), DriverError> {
+    fsck(tools, path)
+        .await
+        .map_err(|why| grow_failed(path, why))
 }
 
 /// `e2fsck -f -p`: an exit below [`E2FSCK_FAILED_FROM`] means the filesystem is clean now; `Err`
 /// says why it is not. The child is killed if the call is dropped.
-pub(super) async fn fsck(path: &Path) -> Result<(), String> {
-    let out = Command::new("e2fsck")
-        .args(["-f", "-p"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output()
+pub(super) async fn fsck(tools: &dyn HostTools, path: &Path) -> Result<(), String> {
+    let out = tools
+        .check_ext4(path)
         .await
         .map_err(|e| format!("e2fsck: {e}"))?;
-    match out.status.code() {
+    match out.code {
         Some(code) if code < E2FSCK_FAILED_FROM => Ok(()),
-        _ => Err(format!(
-            "e2fsck: {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stdout).trim()
-        )),
+        _ => Err(format!("e2fsck: {}: {}", out.status, out.stdout.trim())),
     }
 }
 

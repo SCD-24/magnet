@@ -67,6 +67,7 @@ use tokio::sync::OwnedMutexGuard;
 use self::config::FirecrackerConfig;
 use self::launcher::FirecrackerLauncher;
 use self::layout::VmLayout;
+use super::host_tools::{HostTools, LinuxHostTools};
 use super::launcher::{OpGuard, VmHandle, VmLauncher};
 use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 
@@ -86,6 +87,8 @@ pub struct FirecrackerDriver {
     cfg: FirecrackerConfig,
     /// The hypervisor-specific steps: everything not about files, locks and order.
     launcher: Arc<dyn VmLauncher>,
+    /// The host programs that copy, build and check disk images.
+    tools: Arc<dyn HostTools>,
     vms: Mutex<HashMap<String, Registered>>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -118,10 +121,20 @@ impl FirecrackerDriver {
         cfg: FirecrackerConfig,
         launcher: Arc<dyn VmLauncher>,
     ) -> Result<Self, DriverError> {
+        Self::with_parts(cfg, launcher, Arc::new(LinuxHostTools)).await
+    }
+
+    /// [`Self::with_launcher`] with the host tools `tools` instead of the Linux ones.
+    pub(crate) async fn with_parts(
+        cfg: FirecrackerConfig,
+        launcher: Arc<dyn VmLauncher>,
+        tools: Arc<dyn HostTools>,
+    ) -> Result<Self, DriverError> {
         files::mkdir(&cfg.state_dir)?;
         let driver = Self {
             cfg,
             launcher,
+            tools,
             vms: Mutex::default(),
             locks: Mutex::default(),
         };
@@ -329,3 +342,7 @@ fn local_snapshot(layout: &VmLayout) -> bool {
 #[cfg(test)]
 #[path = "driver_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "host_tools_use_tests.rs"]
+mod host_tools_use_tests;

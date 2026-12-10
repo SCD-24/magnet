@@ -30,12 +30,12 @@ impl FirecrackerDriver {
         }
         files::mkdir(layout.root())?;
         if let Some(m) = manifest.filter(|_| !layout.workspace().exists()) {
-            archive::fetch(&self.cfg, layout, m, false, guard).await?;
+            archive::fetch(&*self.tools, &self.cfg, layout, m, false, guard).await?;
         }
         files::remove(&layout.snapshot_dir()).await?;
         self.ensure_volume(guard, layout, vm).await?;
         self.size_volume(layout, vm).await?;
-        shared_disk::prepare(&self.cfg, layout, guard).await?;
+        shared_disk::prepare(&*self.tools, &self.cfg, layout, guard).await?;
         self.copy_image(layout, vm).await?;
         for path in [
             layout.kernel(),
@@ -45,7 +45,7 @@ impl FirecrackerDriver {
         ] {
             self.launcher.own(&path)?;
         }
-        identity::write_config_drive(&self.cfg, layout, vm, guard).await?;
+        identity::write_config_drive(&*self.tools, &self.cfg, layout, vm, guard).await?;
         record_owner(layout, &vm.user_id).await?;
         launcher::launch(&*self.launcher, guard, layout).await?;
         self.configure(guard, layout, vm).await
@@ -57,13 +57,20 @@ impl FirecrackerDriver {
     async fn copy_image(&self, layout: &VmLayout, vm: &VmSpec) -> Result<(), DriverError> {
         let kernel = layout::image_kernel(&self.cfg, &vm.image_version)?;
         files::remove(&layout.kernel()).await?;
-        files::sparse_copy(&kernel, &layout.kernel()).await?;
+        self.tools.copy_sparse(&kernel, &layout.kernel()).await?;
         let image = layout::image_rootfs(&self.cfg, &vm.image_version)?;
         let digest = image_digest(&self.cfg, &vm.image_version).unwrap_or_else(|e| {
             tracing::warn!(vm_id = %vm.id, error = %e, "reading the image digest failed");
             None
         });
-        rootfs::prepare(layout, &image, digest.as_deref(), vm.fresh_root).await
+        rootfs::prepare(
+            &*self.tools,
+            layout,
+            &image,
+            digest.as_deref(),
+            vm.fresh_root,
+        )
+        .await
     }
 
     /// Grows the volume to what the boot's size asks for, or the default, never down. A grow that
@@ -74,7 +81,7 @@ impl FirecrackerDriver {
         let best_effort = vm.size.is_none_or(|size| size.grow_best_effort);
         let volume = layout.workspace();
         let target = self.cfg.volume_bytes(vm);
-        match grow::grow_volume(&volume, target, self.cfg.grow_timeout()).await {
+        match grow::grow_volume(&*self.tools, &volume, target, self.cfg.grow_timeout()).await {
             Err(e) if best_effort => {
                 tracing::warn!(vm_id = %vm.id, error = %e, "booting on the volume as it is");
                 Ok(())
@@ -96,7 +103,7 @@ impl FirecrackerDriver {
             let tmp: PathBuf = volume.with_extension("ext4.tmp");
             files::remove(&tmp).await?;
             guard.track_temp(tmp.clone());
-            files::create_volume(&tmp, self.cfg.volume_bytes(vm)).await?;
+            files::create_volume(&*self.tools, &tmp, self.cfg.volume_bytes(vm)).await?;
             files::sync(vec![tmp.clone()]).await?;
             files::rename(&tmp, &volume)?;
             files::remove(&layout.volume_id()).await?;

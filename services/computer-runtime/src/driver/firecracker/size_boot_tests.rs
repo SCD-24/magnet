@@ -6,6 +6,7 @@ use super::super::grow::filesystem_bytes;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::FirecrackerDriver;
+use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::{DriverErrorKind, VmDriver, VmSpec};
 use crate::size::BootSize;
 
@@ -99,7 +100,9 @@ async fn driver_over_a_gib(
     cfg.workspace_gib = gib;
     let l = layout(env);
     std::fs::create_dir_all(l.root()).unwrap();
-    files::create_volume(&l.workspace(), GIB).await.unwrap();
+    files::create_volume(&LinuxHostTools, &l.workspace(), GIB)
+        .await
+        .unwrap();
     (
         FirecrackerDriver::open(cfg).await.unwrap(),
         l.workspace(),

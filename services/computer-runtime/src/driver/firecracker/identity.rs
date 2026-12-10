@@ -11,7 +11,6 @@
 //! [`VmLayout::config_staging`], inside the VM root, so the private key never leaves it; the
 //! staging directory is removed once the image is built.
 
-use std::ffi::OsStr;
 use std::fs::Permissions;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -29,6 +28,7 @@ use super::files::{self, io_err};
 use super::layout::VmLayout;
 use super::renewal;
 use crate::config::DEFAULT_VM_DAEMON_TLS_DOMAIN;
+use crate::driver::host_tools::HostTools;
 use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, VmSpec};
 use crate::machine::VmKind;
@@ -145,12 +145,13 @@ fn failed(what: &str, e: &dyn std::fmt::Display) -> DriverError {
 }
 
 /// Mints a fresh identity for the VM and rebuilds its config drive, for a cold boot: the files
-/// are staged, packed with `mkfs.ext4 -d` into `config.ext4.tmp` (mode 0600, handed to the
+/// are staged, packed into an ext4 image ([`HostTools::make_ext4_from_dir`]) as `config.ext4.tmp` (mode 0600, handed to the
 /// jailer uid like the other drives), which is renamed over the drive; the leaf's notAfter is
 /// then recorded ([`renewal::record`], which syncs the VM root). The staging directory is
 /// removed whether or not that worked; `guard` removes both temps if the call is dropped or
 /// fails. `vm` supplies the ids in the env file ([`daemon_env`]).
 pub async fn write_config_drive(
+    tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     vm: &VmSpec,
@@ -163,7 +164,7 @@ pub async fn write_config_drive(
     files::remove(&tmp).await?;
     let now = SystemTime::now();
     let built = match stage(cfg, vm, &staging, now).await {
-        Ok(()) => pack(&staging, &tmp).await,
+        Ok(()) => pack(tools, &staging, &tmp).await,
         Err(e) => Err(e),
     };
     let removed = files::remove(&staging).await;
@@ -279,7 +280,7 @@ fn env_id<'a>(what: &str, id: &'a str) -> Result<&'a str, DriverError> {
 }
 
 /// Packs `dir` into a new ext4 image at `image` (mode 0600, root owned by uid 0).
-async fn pack(dir: &Path, image: &Path) -> Result<(), DriverError> {
+async fn pack(tools: &dyn HostTools, dir: &Path, image: &Path) -> Result<(), DriverError> {
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -288,18 +289,7 @@ async fn pack(dir: &Path, image: &Path) -> Result<(), DriverError> {
         .map_err(|e| io_err(image, &e))?;
     file.set_len(DRIVE_BYTES).map_err(|e| io_err(image, &e))?;
     drop(file);
-    let args: [&OsStr; 9] = [
-        OsStr::new("-F"),
-        OsStr::new("-q"),
-        OsStr::new("-O"),
-        OsStr::new("^has_journal"),
-        OsStr::new("-E"),
-        OsStr::new("root_owner=0:0"),
-        OsStr::new("-d"),
-        dir.as_os_str(),
-        image.as_os_str(),
-    ];
-    files::run("mkfs.ext4", &args).await?;
+    tools.make_ext4_from_dir(image, dir).await?;
     files::sync(vec![image.to_path_buf()]).await
 }
 

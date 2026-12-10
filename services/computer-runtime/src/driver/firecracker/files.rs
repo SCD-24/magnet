@@ -1,16 +1,15 @@
 //! File operations of the Firecracker driver: sparse-aware copies, the workspace volume,
-//! fsync, hashing and ownership. External tools run as argv lists, never through a shell.
+//! fsync, hashing and ownership. The host programs that copy and build images are behind
+//! [`HostTools`](crate::driver::host_tools::HostTools).
 
-use std::ffi::OsStr;
 use std::fs::File;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 
 use super::config::FirecrackerConfig;
+use crate::driver::host_tools::HostTools;
 use crate::driver::DriverError;
 
 /// An I/O error on `path` as a driver error.
@@ -19,62 +18,36 @@ pub fn io_err(path: &Path, e: &std::io::Error) -> DriverError {
     DriverError::new(format!("{}: {e}", path.display()))
 }
 
-/// Runs `program args...` to completion; a non-zero exit is an error carrying its stderr.
-/// The child is killed if the call is dropped.
-pub async fn run(program: &str, args: &[&OsStr]) -> Result<(), DriverError> {
-    let out = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(|e| DriverError::new(format!("{program}: {e}")))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    Err(DriverError::new(format!(
-        "{program}: {}: {}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
-}
-
-/// Copies `src` to `dst` keeping holes (`cp --sparse=always`), sharing extents where the
-/// filesystem can (`--reflink=auto`). Copying a mostly empty volume writes only its data.
-pub async fn sparse_copy(src: &Path, dst: &Path) -> Result<(), DriverError> {
-    let args: [&OsStr; 5] = [
-        OsStr::new("--sparse=always"),
-        OsStr::new("--reflink=auto"),
-        OsStr::new("--"),
-        src.as_os_str(),
-        dst.as_os_str(),
-    ];
-    run("cp", &args).await
-}
-
 /// Creates an ext4 filesystem of `bytes` in a new sparse file at `path`.
-pub async fn create_volume(path: &Path, bytes: u64) -> Result<(), DriverError> {
-    make_volume(path, bytes, &[]).await
+pub async fn create_volume(
+    tools: &dyn HostTools,
+    path: &Path,
+    bytes: u64,
+) -> Result<(), DriverError> {
+    make_volume(tools, path, bytes, None).await
 }
 
-/// [`create_volume`] with the filesystem label `label` (at most 16 bytes, `mkfs.ext4 -L`).
+/// [`create_volume`] with the filesystem label `label` (at most 16 bytes).
 pub async fn create_labelled_volume(
+    tools: &dyn HostTools,
     path: &Path,
     bytes: u64,
     label: &str,
 ) -> Result<(), DriverError> {
-    make_volume(path, bytes, &[OsStr::new("-L"), OsStr::new(label)]).await
+    make_volume(tools, path, bytes, Some(label)).await
 }
 
-/// Creates the sparse file at `path` and runs `mkfs.ext4 -F -q <extra...> <path>` on it.
-async fn make_volume(path: &Path, bytes: u64, extra: &[&OsStr]) -> Result<(), DriverError> {
+/// Creates the sparse file at `path` and has `tools` make the filesystem in it.
+async fn make_volume(
+    tools: &dyn HostTools,
+    path: &Path,
+    bytes: u64,
+    label: Option<&str>,
+) -> Result<(), DriverError> {
     let file = File::create(path).map_err(|e| io_err(path, &e))?;
     file.set_len(bytes).map_err(|e| io_err(path, &e))?;
     drop(file);
-    let mut args: Vec<&OsStr> = vec![OsStr::new("-F"), OsStr::new("-q")];
-    args.extend_from_slice(extra);
-    args.push(path.as_os_str());
-    run("mkfs.ext4", &args).await
+    tools.make_ext4(path, label).await
 }
 
 /// `fsync`s each file or directory, off the async runtime.
@@ -177,6 +150,7 @@ pub(crate) mod tests {
     use std::os::unix::fs::MetadataExt;
 
     use super::*;
+    use crate::driver::host_tools::LinuxHostTools;
 
     /// A 64 MiB file with 4 KiB of data at its start and end, holes in between.
     pub(crate) fn sparse_file(path: &Path) {
@@ -194,21 +168,12 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn sparse_copies_stay_sparse() {
-        let dir = tempfile::tempdir().unwrap();
-        let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
-        sparse_file(&src);
-        assert!(blocks(&src) < (1 << 20) / 512, "the source is not sparse");
-        sparse_copy(&src, &dst).await.unwrap();
-        assert_eq!(std::fs::read(&src).unwrap(), std::fs::read(&dst).unwrap());
-        assert!(blocks(&dst) <= blocks(&src), "{} blocks", blocks(&dst));
-    }
-
-    #[tokio::test]
     async fn a_new_volume_is_a_sparse_ext4_filesystem() {
         let dir = tempfile::tempdir().unwrap();
         let vol = dir.path().join("workspace.ext4");
-        create_volume(&vol, 64 << 20).await.unwrap();
+        create_volume(&LinuxHostTools, &vol, 64 << 20)
+            .await
+            .unwrap();
         assert_eq!(std::fs::metadata(&vol).unwrap().len(), 64 << 20);
         assert!(blocks(&vol) * 512 < 32 << 20, "{} blocks", blocks(&vol));
         let mut magic = [0u8; 2];
@@ -216,17 +181,6 @@ pub(crate) mod tests {
         f.seek(SeekFrom::Start(1024 + 0x38)).unwrap();
         std::io::Read::read_exact(&mut f, &mut magic).unwrap();
         assert_eq!(u16::from_le_bytes(magic), 0xEF53, "no ext superblock");
-    }
-
-    #[tokio::test]
-    async fn failing_commands_report_their_stderr() {
-        let dir = tempfile::tempdir().unwrap();
-        let missing = dir.path().join("missing");
-        let err = sparse_copy(&missing, &dir.path().join("x"))
-            .await
-            .unwrap_err();
-        assert!(err.message().starts_with("cp: "), "{err}");
-        assert!(err.message().contains("missing"), "{err}");
     }
 
     #[tokio::test]
