@@ -17,7 +17,9 @@ Services are named after the service (not the release); install one release per 
 {{- $eventsHost := default (printf "events.%s" $host) .Values.ingress.eventsHost }}
 
 Ingress hosts: {{ $host }} (web-app{{ if .Values.keycloak.enabled }}, keycloak realm magnet at /auth/realms/magnet{{ if (dig "keycloak" "exposeAdmin" false .Values.ingress) }} and the WHOLE /auth prefix incl. the admin console (ingress.keycloak.exposeAdmin=true){{ end }}{{ end }}), {{ $apiHost }} (platform-api), {{ $eventsHost }} (event-ingestion).
-Build the web-app image with these (public) build args:
+The web-app image reads these (public) URLs when its container starts, so a prebuilt image needs no rebuild:
+set them as services.web-app.env.<NAME> (--set or a values file; the chart sets none itself). A start with a malformed value
+is refused. Building the image with the same names as build args sets their defaults instead.
   VITE_PLATFORM_API_URL={{ $scheme }}://{{ $apiHost }}
   VITE_PLATFORM_WS_URL={{ ternary "wss" "ws" (eq $scheme "https") }}://{{ $apiHost }}
   VITE_EVENT_INGESTION_URL={{ $scheme }}://{{ $eventsHost }}
@@ -27,6 +29,7 @@ Build the web-app image with these (public) build args:
   VITE_OIDC_ISSUER={{ $scheme }}://{{ $host }}/auth/realms/magnet
 {{- end }}
   VITE_OIDC_CLIENT_ID=<your OIDC client id>
+  VITE_TOOL_REQUEST_URL=<optional https link for tool requests>
 {{- if .Values.keycloak.enabled }}
 
 ACTION REQUIRED: the imported realm only allows redirect URIs/web origins for
