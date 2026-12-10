@@ -54,7 +54,7 @@
 #
 # It never overwrites an existing .env, and refuses a host that already has Magnet volumes: a new domain
 # changes the issuer, so it is a new install (see deploy/proxy/README.md, "Changing the domain").
-# Needs bash, getent, ss and coreutils; docker only for the real install. Not run on a real host yet.
+# Needs bash, getent, ss and coreutils; docker only for the real install. Has run on a real host (preview).
 #
 # --create-user EMAIL [--name "First Last"] creates the first (or any) user in the realm "magnet", so no SSH-tunnel
 # admin console step is needed. With --domain it runs after the stack was started (it waits up to
@@ -276,13 +276,31 @@ check_prereqs() {
   check_no_old_volumes
 }
 
-# Earlier Magnet state in Docker volumes stops both the domain install and the local one.
+# The Compose project of this checkout, as Compose names it: COMPOSE_PROJECT_NAME (environment, else .env), else the
+# directory name lowercased with the characters Compose drops removed (the same rule as uninstall.sh and backup.sh).
+compose_project() {
+  local p="${COMPOSE_PROJECT_NAME:-}"
+  [ -n "$p" ] || { [ ! -f "$ENV_FILE" ] || p="$(env_value COMPOSE_PROJECT_NAME)"; }
+  [ -n "$p" ] || p="$(basename "$ROOT")"
+  printf '%s' "$p" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
+}
+
+# Has this checkout's Compose project ever run? Its Postgres volume is there. Docker unreachable counts as no.
+has_project_data() {
+  local vols
+  vols="$(docker volume ls -q 2>/dev/null || true)"
+  grep -Fxq -- "$(compose_project)_postgres18-data" <<<"$vols"
+}
+
+# Earlier Magnet state in Docker volumes stops both the domain install and the local one. $1 (optional): only the
+# volumes of this Compose project count (local mode: another checkout or another project on a laptop is not ours).
 check_no_old_volumes() {
   # The realm is imported only once and an old volume would keep sign-up open.
   # main() stops on an existing .env before this, so here there is no .env: uninstall.sh and backup.sh both need
   # one and cannot help. The message names the exact volumes instead, only those of the project that was found.
-  local all vols="" p v
+  local all vols="" p v only="${1:-}"
   all="$(docker volume ls -q)"
+  [ -z "$only" ] || all="$(awk -v p="${only}_" 'index($0, p) == 1' <<<"$all")"
   if grep -qE '(^|_)(postgres18-data|vault-init-data)$' <<<"$all"; then
     while IFS= read -r p; do
       for v in postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data \
@@ -504,7 +522,7 @@ EOF
 # keeps them at 8 or the default, whichever is larger.
 AGENT_DEFAULT_MEM_MIB=2048
 AGENT_DEFAULT_VCPUS=2
-AGENT_LEGACY_VCPUS=8 # what deploy/services.yaml hardcoded before (#735); kept for an .env written before this
+AGENT_LEGACY_VCPUS=8 # what deploy/services.yaml hardcoded before (#735); kept for an install that ran before this
 AGENT_DEFAULT_WORKSPACE_GIB=100
 AGENT_DEFAULT_MAX_WORKSPACE_GIB=100
 AGENT_MAX_MEM_CEIL_MIB=16384 # the runtime's own default cap
@@ -616,9 +634,10 @@ resolve_agent_size() {
   local kvm="$1" cpus cap cpu_hi="$AGENT_VCPU_BOUND" max_def cur_max_ws="" cpu_def="$AGENT_DEFAULT_VCPUS"
   cpus="$(host_cpus)"
   if [[ "$cpus" =~ ^[0-9]+$ ]] && [ "$cpus" -ge 1 ] && [ "$cpus" -lt "$cpu_hi" ]; then cpu_hi="$cpus"; fi
-  # An .env from before these settings (a re-run of `local`) ran with the 8 vCPUs deploy/services.yaml used to set:
-  # keep that, within the host's cores, rather than shrinking running installs to 2.
-  if [ -f "$ENV_FILE" ] && [ -z "$(env_value FIRECRACKER_VCPUS)" ]; then
+  # An install from before these settings (a re-run of `local`) ran with the 8 vCPUs deploy/services.yaml used to
+  # set: keep that, within the host's cores, rather than shrinking running installs to 2. An .env alone is no
+  # evidence (deploy/env-gen.sh may have written it a minute ago); the database volume of this Compose project is.
+  if [ -f "$ENV_FILE" ] && [ -z "$(env_value FIRECRACKER_VCPUS)" ] && has_project_data; then
     cpu_def="$AGENT_LEGACY_VCPUS"
   fi
   [ "$cpu_def" -le "$cpu_hi" ] || cpu_def="$cpu_hi" # a one-core host
@@ -695,10 +714,13 @@ write_agent_size() {
 # ---- local mode -------------------------------------------------------------------------------------------------
 # `deploy/install.sh local`: one machine, one user, the browser on the same machine. In this order:
 #   1. Preflight (every problem is listed at once; nothing is written or started if there is one): Linux, x86-64 or
-#      ARM, Docker with a reachable daemon, Compose v2.20+, /dev/kvm (unless --no-kvm), the VM image for the agent
-#      computers, disk, memory, and every host port the stack publishes free.
+#      ARM, Docker with a reachable daemon, Compose v2.20+, /dev/kvm (unless --no-kvm), the host tools to build the
+#      agent VM image when there is none, disk, memory, every host port the stack publishes free, and no Magnet
+#      volumes of this Compose project without an .env.
 #   2. deploy/env-gen.sh --mode local: writes .env with every secret on the first run; on a later run it adds only the
 #      keys that are missing and never changes a value.
+#   2b. When the agent VM image is missing (and KVM is wanted): builds it like `pnpm vm:image:dev` (build_local_vm_image).
+#      That needs .env (Compose reads every service's variables for `run tls-init`), so it cannot come before step 2.
 #   3. docker compose up -d (production overlay, no proxy overlay), then deploy/status.sh --local --wait.
 # The stack is Compose production mode on loopback (docs/self-hosting.md, "Compose production mode"): single user,
 # plain HTTP on localhost, OIDC_ALLOW_INSECURE_HTTP=1 for that reason. Not for a server other people reach.
@@ -739,8 +761,46 @@ local_vm_image_dir() {
   printf '%s/%s' "$dir" "${ver:-dev}"
 }
 
+local_vm_image_present() {
+  local img
+  img="$(local_vm_image_dir)"
+  [ -f "$img/rootfs.ext4" ] && [ -f "$img/vmlinux" ]
+}
+
+# The host tools scripts/agent-vm-image.sh needs besides docker, as " name" words; empty when every one is there.
+# Node and pnpm are not among them: the installer runs the build itself (build_local_vm_image), not `pnpm vm:image`.
+vm_image_missing_tools() {
+  local t missing=""
+  for t in curl tar sha256sum md5sum truncate; do
+    command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+  done
+  command -v mkfs.ext4 >/dev/null 2>&1 || [ -x /usr/sbin/mkfs.ext4 ] || [ -x /sbin/mkfs.ext4 ] || missing="$missing mkfs.ext4(e2fsprogs)"
+  [ "$(id -u)" = 0 ] || command -v fakeroot >/dev/null 2>&1 || missing="$missing fakeroot"
+  printf '%s' "$missing"
+}
+
+# Builds the agent VM image at local_vm_image_dir, the same steps as `pnpm vm:image:dev` (package.json) without
+# Node or pnpm: tls-init makes the dev policy-guard key (the .env must exist: Compose reads every service's
+# variables), its public key is baked into the image. Runs before `up`, so Docker never creates the image directory
+# root-owned.
+build_local_vm_image() {
+  local img dir ver pub
+  img="$(local_vm_image_dir)"
+  dir="${img%/*}" ver="${img##*/}"
+  say "building the agent VM image at $img (no downloadable image yet; this takes several minutes and downloads the Firecracker kernel)"
+  local_compose run --rm tls-init || die "tls-init failed (message above); the agent VM image was not built. Run this again, or use --no-kvm."
+  pub="$(local_compose run --rm -T --entrypoint sh tls-init -c 'openssl pkey -in /tls/policy-guard/guard-root-key/root.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -dc 0-9a-f')" \
+    || die "cannot read the policy-guard root public key from tls-init; the agent VM image was not built"
+  [[ "$pub" =~ ^[0-9a-f]{64}$ ]] || die "tls-init gave no valid policy-guard root public key; the agent VM image was not built"
+  (cd "$ROOT" && umask 022 && KEYSET_ROOT_PUBKEY="$pub" OUT="$dir" VM_IMAGE_VERSION="$ver" ALLOW_OVERWRITE=1 bash scripts/agent-vm-image.sh) \
+    || die "the agent VM image build failed (message above). .env is written; fix the cause and run this again, or run again with --no-kvm to install without agent computers."
+  local_vm_image_present || die "the agent VM image build finished but $img has no rootfs.ext4 and vmlinux"
+  say "agent VM image: built at $img"
+}
+
 # Runs every check and records every problem in PROBLEMS, so one run tells the whole story. $1 kvm (yes|no).
-# Returns 1 when there is a problem.
+# Returns 1 when there is a problem. Sets VM_IMAGE_BUILD=1 when the agent VM image must be built.
+VM_IMAGE_BUILD=0
 local_preflight() {
   local kvm="$1" arch kernel docker_ok=0 ver img
   PROBLEMS=()
@@ -782,8 +842,19 @@ local_preflight() {
       problem "this user cannot read and write $LOCAL_KVM_DEVICE. Add yourself to the kvm group (sudo usermod -aG kvm \$USER, then log in again), or run again with --no-kvm."
     fi
     img="$(local_vm_image_dir)"
-    if [ ! -f "$img/rootfs.ext4" ] || [ ! -f "$img/vmlinux" ]; then
-      problem "no agent VM image at $img (rootfs.ext4 and vmlinux). There is no downloadable image yet: build one (pnpm vm:image:dev, see deploy/agent-vm/firecracker/README.md) or run again with --no-kvm to install without agent computers."
+    if ! local_vm_image_present; then
+      # There is no downloadable image: local_main builds it after .env is written. Here only what that build needs.
+      local missing
+      missing="$(vm_image_missing_tools)"
+      if [ -n "$missing" ]; then
+        problem "there is no agent VM image at $img yet, and this install builds one (there is no downloadable image). That build needs these tools, which are missing:$missing. Install them (Debian/Ubuntu: sudo apt install fakeroot e2fsprogs curl; Fedora: sudo dnf install fakeroot e2fsprogs curl), or run again with --no-kvm to install without agent computers."
+      fi
+      local parent="${img%/*}"
+      while [ ! -e "$parent" ] && [ "$parent" != "${parent%/*}" ]; do parent="${parent%/*}"; done
+      if [ -e "$parent" ] && [ ! -w "$parent" ]; then
+        problem "$parent is not writable by this user, so the agent VM image cannot be built there (a root-owned .agent-vm-image is left by a 'docker compose up' before the first image build). Run: sudo chown -R \"\$(id -u):\$(id -g)\" $parent"
+      fi
+      VM_IMAGE_BUILD=1
     fi
   fi
 
@@ -816,7 +887,7 @@ local_preflight() {
     fi
     if [ "$docker_ok" = 1 ] && [ ! -f "$ENV_FILE" ]; then
       local vol_msg
-      vol_msg="$( (check_no_old_volumes) 2>&1 || true)"
+      vol_msg="$( (check_no_old_volumes "$(compose_project)") 2>&1 || true)"
       [ -z "$vol_msg" ] || problem "${vol_msg#install: }"
     fi
   fi
@@ -868,6 +939,8 @@ local_main() {
     exit 1
   fi
   say "preflight: ok"
+  [ "$VM_IMAGE_BUILD" = 0 ] \
+    || say "agent VM image: none at $(local_vm_image_dir) yet; it is built from this checkout after .env is written, before the stack starts"
   # Which images, said before anything is pulled or written (and by --preflight-only, which pulls nothing).
   case "$images" in
     pull) say "images: the published images of tag $image_tag (--pull)" ;;
@@ -911,6 +984,7 @@ local_main() {
   [ "$pulled" = 0 ] || pin_env_image_tag "$image_tag"
   write_agent_size "$kvm"
   [ "$no_start" = 0 ] || { say "--no-start: nothing started"; exit 0; }
+  [ "$VM_IMAGE_BUILD" = 0 ] || build_local_vm_image
 
   if [ "$pulled" = 1 ]; then
     # Every Magnet image is here, web-app included: it reads its URLs from .env when the container starts. `up`

@@ -55,6 +55,8 @@ case "$1" in
       "config --services") printf 'postgres\\nmigrate\\n'; exit 0 ;;
       "ps -a") printf 'postgres|running|healthy|0\\nmigrate|exited||0\\n'; exit 0 ;;
     esac
+    # tls-init reading the policy-guard root public key (the agent VM image build): 64 hex characters.
+    case "$1 $*" in "run "*openssl*) echo 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff; exit 0 ;; esac
     [ "$FAKE_UP_FAIL" != 1 ] || { [ "$1" != up ] || { echo "up failed" >&2; exit 1; }; }
     exit 0 ;;
 esac
@@ -97,7 +99,24 @@ const TOOLS = [
   'env',
   'readlink',
   'getent',
+  'id',
+  // the agent VM image build's host tools (install.sh checks them when it must build the image)
+  'curl',
+  'tar',
+  'sha256sum',
+  'md5sum',
+  'truncate',
 ];
+
+// Stands in for scripts/agent-vm-image.sh: records what it was given and writes the two files of an image.
+const FAKE_VM_IMAGE_SCRIPT = `#!/usr/bin/env bash
+set -eu
+printf 'KEYSET_ROOT_PUBKEY=%s OUT=%s VM_IMAGE_VERSION=%s ALLOW_OVERWRITE=%s\\n' "$KEYSET_ROOT_PUBKEY" "$OUT" "$VM_IMAGE_VERSION" "\${ALLOW_OVERWRITE:-}" >>"$FAKE_VM_IMAGE_LOG"
+[ "\${FAKE_VM_IMAGE_FAIL:-}" != 1 ] || { echo "missing required tool: something" >&2; exit 2; }
+mkdir -p "$OUT/$VM_IMAGE_VERSION"
+: >"$OUT/$VM_IMAGE_VERSION/rootfs.ext4"
+: >"$OUT/$VM_IMAGE_VERSION/vmlinux"
+`;
 
 function tool(name) {
   const r = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
@@ -144,10 +163,16 @@ function harness({ docker = true, ss = true } = {}) {
   mkdirSync(join(dir, '.agent-vm-image/dev'), { recursive: true });
   writeFileSync(join(dir, '.agent-vm-image/dev/rootfs.ext4'), '');
   writeFileSync(join(dir, '.agent-vm-image/dev/vmlinux'), '');
+  mkdirSync(join(dir, 'scripts'));
+  writeFileSync(join(dir, 'scripts/agent-vm-image.sh'), FAKE_VM_IMAGE_SCRIPT);
+  // The image build's host tools that a CI runner may lack; the rest (curl, tar, ...) come from the real PATH.
+  exe('fakeroot', '#!/bin/sh\n[ "$1" != -- ] || shift\nexec "$@"\n');
+  exe('mkfs.ext4', '#!/bin/sh\nexit 0\n');
   const dockerLog = join(dir, 'docker.log');
   const volumeFile = join(dir, 'docker.volumes');
   const ssFile = join(dir, 'ss.ports');
-  for (const f of [dockerLog, volumeFile, ssFile]) writeFileSync(f, '');
+  const vmImageLog = join(dir, 'vm-image.log');
+  for (const f of [dockerLog, volumeFile, ssFile, vmImageLog]) writeFileSync(f, '');
   const baseEnv = {
     PATH: docker && ss ? `${join(dir, 'bin')}:${process.env.PATH}` : join(dir, 'bin'),
     HOME: dir,
@@ -157,10 +182,21 @@ function harness({ docker = true, ss = true } = {}) {
     FAKE_DOCKER_LOG: dockerLog,
     FAKE_DOCKER_VOLUME_FILE: volumeFile,
     FAKE_SS_FILE: ssFile,
+    FAKE_VM_IMAGE_LOG: vmImageLog,
   };
   return {
     dir,
     kvm,
+    /** The Compose project of the scratch checkout, named the way Compose and install.sh name it. */
+    project: dir
+      .split('/')
+      .pop()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, ''),
+    vmImageLog: () => readFileSync(vmImageLog, 'utf8'),
+    shell: (cmd) => spawnSync('sh', ['-c', cmd], { encoding: 'utf8', cwd: dir, env: baseEnv }),
+    /** Run with only the scratch bin dir on PATH (the linked TOOLS and the fakes), so host tools look missing. */
+    binOnlyPath: join(dir, 'bin'),
     run: (args = [], extraEnv = {}) =>
       spawnSync('bash', [join(dir, 'deploy/install.sh'), 'local', ...args], {
         encoding: 'utf8',
@@ -304,16 +340,8 @@ describe('install.sh local: the preflight', () => {
     rmSync(h.kvm);
     h.removeImage();
     const r = h.run([], { FAKE_UNAME_S: 'Darwin', FAKE_UNAME_M: 'riscv64' });
-    assertRefused(
-      h,
-      r,
-      /runs 'Darwin'/,
-      /riscv64/,
-      /docker is not installed/,
-      /KVM|kvm/,
-      /no agent VM image/,
-    );
-    assert.match(r.stderr, /5 problem/);
+    assertRefused(h, r, /runs 'Darwin'/, /riscv64/, /docker is not installed/, /KVM|kvm/);
+    assert.match(r.stderr, /4 problem/);
   });
 
   test('docker not installed: names Docker Engine and says to run again', () => {
@@ -380,14 +408,84 @@ describe('install.sh local: the preflight', () => {
     },
   );
 
-  test('no VM image: says to build one or use --no-kvm; an image under AGENT_VM_IMAGE_DIR and VM_IMAGE_VERSION counts', () => {
+  test('no VM image on a clean checkout: .env is written first, then the image is built, then the stack starts', () => {
     const h = harness();
     h.removeImage();
-    assertRefused(
-      h,
-      h.run(),
-      /no agent VM image at .*\.agent-vm-image\/dev .*vm:image:dev.*--no-kvm/,
+    const r = h.run();
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /agent VM image: none at .*\.agent-vm-image\/dev yet; it is built/);
+    assert.match(r.stdout, /agent VM image: built at .*\.agent-vm-image\/dev/);
+    assert.ok(existsSync(join(h.dir, '.agent-vm-image/dev/rootfs.ext4')));
+    // The build got the key tls-init printed, the checkout's image dir and version dev.
+    assert.match(
+      h.vmImageLog(),
+      new RegExp(
+        `^KEYSET_ROOT_PUBKEY=0011[0-9a-f]{60} OUT=${h.dir}/\\.agent-vm-image VM_IMAGE_VERSION=dev ALLOW_OVERWRITE=1$`,
+        'm',
+      ),
     );
+    // Order: tls-init runs after .env exists (Compose reads every variable), and before `up`.
+    const calls = h.calls();
+    const tls = calls.findIndex((c) => /\[run\] \[--rm\] \[tls-init\]/.test(c));
+    const up = calls.findIndex((c) => /\[up\]/.test(c));
+    assert.ok(tls >= 0 && up > tls, calls.join('\n'));
+    assert.match(calls[tls], /\[--env-file\] \[\.env\]/);
+    // A second run finds the image and builds nothing.
+    writeFileSync(join(h.dir, 'vm-image.log'), '');
+    const again = h.run();
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(h.vmImageLog(), '');
+    assert.doesNotMatch(again.stdout, /agent VM image: none/);
+  });
+
+  test('no VM image: --no-kvm builds none; --preflight-only and --no-start build none', () => {
+    const h = harness();
+    h.removeImage();
+    assert.equal(h.run(['--no-kvm']).status, 0);
+    assert.equal(h.vmImageLog(), '');
+    const p = harness();
+    p.removeImage();
+    const r = p.run(['--preflight-only']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /it is built from this checkout after \.env is written/);
+    assert.equal(p.vmImageLog(), '');
+    assert.equal(p.run(['--no-start']).status, 0);
+    assert.equal(p.vmImageLog(), '');
+    assert.equal(existsSync(join(p.dir, '.agent-vm-image')), false);
+  });
+
+  test('no VM image and the build tools missing: refused before anything is written, names fakeroot and e2fsprogs', () => {
+    const h = harness();
+    h.removeImage();
+    rmSync(join(h.dir, 'bin/fakeroot'));
+    rmSync(join(h.dir, 'bin/curl'), { force: true });
+    // Only the scratch bin on PATH, so the host's own fakeroot and curl do not count. (mkfs.ext4 is also found
+    // at /usr/sbin and /sbin, which are not on a user's PATH on Debian, so it cannot be hidden here.)
+    const r = h.run([], { PATH: h.binOnlyPath });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(
+      r.stderr,
+      /no agent VM image at .*\.agent-vm-image\/dev yet, and this install builds one/,
+    );
+    assert.match(r.stderr, /which are missing: curl fakeroot\./);
+    assert.match(r.stderr, /apt install fakeroot e2fsprogs curl/);
+    assert.match(r.stderr, /dnf install fakeroot e2fsprogs curl/);
+    assert.match(r.stderr, /--no-kvm/);
+    assert.equal(h.hasEnv(), false);
+    assert.equal(h.started(), false);
+  });
+
+  test('a failed VM image build stops before the stack starts and says .env is kept', () => {
+    const h = harness();
+    h.removeImage();
+    const r = h.run([], { FAKE_VM_IMAGE_FAIL: '1' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /agent VM image build failed .*\.env is written.*--no-kvm/);
+    assert.equal(h.hasEnv(), true);
+    assert.equal(h.started(), false);
+  });
+
+  test('an image under AGENT_VM_IMAGE_DIR and VM_IMAGE_VERSION counts; half an image is rebuilt', () => {
     const custom = harness();
     custom.removeImage();
     mkdirSync(join(custom.dir, 'imgs/v7'), { recursive: true });
@@ -398,9 +496,22 @@ describe('install.sh local: the preflight', () => {
       VM_IMAGE_VERSION: 'v7',
     });
     assert.equal(r.status, 0, r.stderr);
+    assert.equal(custom.vmImageLog(), '');
     const half = harness();
     rmSync(join(half.dir, '.agent-vm-image/dev/vmlinux'));
-    assertRefused(half, half.run(), /no agent VM image/);
+    const h2 = half.run();
+    assert.equal(h2.status, 0, h2.stderr);
+    assert.match(half.vmImageLog(), /VM_IMAGE_VERSION=dev/);
+    assert.ok(existsSync(join(half.dir, '.agent-vm-image/dev/vmlinux')));
+  });
+
+  test('a root-owned (unwritable) .agent-vm-image is a preflight problem with the chown command', () => {
+    const h = harness();
+    h.removeImage();
+    mkdirSync(join(h.dir, '.agent-vm-image'), { mode: 0o555 });
+    const r = h.run();
+    if (spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim() === '0') return; // root writes anyway
+    assertRefused(h, r, /\.agent-vm-image is not writable by this user.*sudo chown -R/);
   });
 
   test('ARM with KVM wanted: says the image is x86-64 only and offers --no-kvm', () => {
@@ -445,14 +556,38 @@ describe('install.sh local: the preflight', () => {
     assertRefused(h, h.run(['--no-kvm']), /ss \(the iproute2 package\) is not installed/);
   });
 
-  test('old Magnet volumes without an .env: refused, with the volume names', () => {
+  test('old Magnet volumes of this checkout without an .env: refused, with the volume names', () => {
     const h = harness();
-    h.setVolumes(['old_postgres18-data', 'old_vault-init-data']);
+    const p = h.project;
+    h.setVolumes([`${p}_postgres18-data`, `${p}_vault-init-data`]);
     assertRefused(
       h,
       h.run(['--no-kvm']),
-      /already has Magnet data in Docker volumes: old_postgres18-data old_vault-init-data/,
+      new RegExp(
+        `already has Magnet data in Docker volumes: ${p}_postgres18-data ${p}_vault-init-data\\.`,
+      ),
     );
+    // COMPOSE_PROJECT_NAME names the project, as it does for Compose.
+    const named = harness();
+    named.setVolumes(['mine_postgres18-data', 'mine_minio-data']);
+    assertRefused(
+      named,
+      named.run(['--no-kvm'], { COMPOSE_PROJECT_NAME: 'Mine' }),
+      /Docker volumes: mine_postgres18-data mine_minio-data\./,
+    );
+  });
+
+  test('volumes of another Compose project (same volume names) do not stop a local install', () => {
+    const h = harness();
+    h.setVolumes([
+      'a2-integ_postgres18-data',
+      'a2-integ_minio-data',
+      'a2-integ_vault-init-data',
+      `x${h.project}_postgres18-data`,
+    ]);
+    const r = h.run(['--no-kvm']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /already has Magnet data/);
   });
 
   test('with an .env and a running stack of this checkout the ports are not a clash (an upgrade)', () => {
@@ -554,13 +689,28 @@ describe('install.sh local: options and upgrades', () => {
     assert.match(r.stderr, /--agent-vcpus must be a whole number from 1 to 16/);
   });
 
-  test('agent size: an .env from before these settings keeps the 8 vCPUs it ran with (within the host cores)', () => {
+  test('agent size: a fresh install whose .env was written by env-gen.sh first gets the default 2 vCPUs', () => {
+    const h = harness();
+    // The workaround of the first real install: env-gen.sh by hand, then the installer. No volumes yet.
+    const gen = h.shell('bash deploy/env-gen.sh --mode local');
+    assert.equal(gen.status, 0, gen.stderr);
+    assert.doesNotMatch(h.env(), /^FIRECRACKER_VCPUS=/m);
+    // Volumes of another project are no evidence either.
+    h.setVolumes(['a2-integ_postgres18-data']);
+    const r = h.run(['--no-start'], { MAGNET_HOST_CPUS: '16' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(envMap(h.env()).get('FIRECRACKER_VCPUS'), '2');
+    assert.match(r.stdout, /2 vCPUs/);
+  });
+
+  test('agent size: an install from before these settings (its .env and its database volume) keeps the 8 vCPUs it ran with (within the host cores)', () => {
     for (const [cpus, want] of [
       ['16', '8'],
       ['4', '4'],
     ]) {
       const h = harness();
       assert.equal(h.run(['--no-start'], { MAGNET_HOST_CPUS: cpus }).status, 0);
+      h.setVolumes([`${h.project}_postgres18-data`, `${h.project}_vault-init-data`]);
       const old = h
         .env()
         .split('\n')

@@ -33,16 +33,43 @@ Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICE
 
 ## Try it (self-host)
 
-For one server with a real domain. This is the installer path. The developer [Quick start](#quick-start) below runs Magnet from a checkout on your own machine instead.
+One script, two installs. **Local mode** runs Magnet on one Linux machine for you alone, in your browser on that machine. The **domain install** puts it on a server with a real domain for other people to reach. Both are previews: do not use them for anything you cannot lose. The developer [Quick start](#quick-start) below runs Magnet from a checkout with `pnpm dev:all` instead.
 
-**The installer has not run on a real host yet.** Do not treat it as supported, and do not use it for anything you cannot lose. The installer's own checks and tests run against fake `docker` and `/etc/os-release`, not on a real machine.
+### One machine (local mode)
 
-What you need (these are the installer's own minimums, not measured):
+Local mode has run end to end on Fedora 45 (bare metal, with KVM). Its automated checks and tests run against a fake `docker`.
 
-- A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64, with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
+What you need:
+
+- Linux on x86-64 with Docker Engine, the Compose v2 plugin (2.20 or newer) and a user that may run `docker`.
+- KVM (`/dev/kvm`, read and write for your user: the `kvm` group) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
+- For agent computers, on the first run: `fakeroot`, `mkfs.ext4` (e2fsprogs) and `curl`. There is no downloadable agent VM image yet, so the installer builds one from the checkout (several minutes, and it downloads the Firecracker kernel). Debian or Ubuntu: `sudo apt install fakeroot e2fsprogs curl`; Fedora: `sudo dnf install fakeroot e2fsprogs curl`. Node and pnpm are not needed.
+- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk; these minimums are the installer's own. Measured on one local-mode install (Fedora 45, bare metal): the services used about 2.6 GiB of RAM. One idle agent computer at the default size (2 GiB) used about 0.5 GiB resident, and can grow to the 2 GiB it is given. Its disk used 1.8 GB on the host; the workspace is a sparse file, so tools that show apparent size report about 115 GB.
+
+```sh
+git clone https://github.com/SCD-24/magnet.git
+cd magnet
+deploy/install.sh local
+```
+
+It checks the machine first and lists every problem at once, with nothing written. Then it writes `.env` with every secret, builds the agent VM image when there is none, pulls the published images of this commit (or builds them from the checkout when they cannot be pulled), starts the stack and waits until it is healthy.
+
+Then open http://localhost:5173/ and create your account with **Register** on the sign-in page. The first account of the install becomes its admin and is approved at once; every later account waits for that admin's approval. Do it right away. Local mode has no `--create-user`.
+
+To upgrade, update the checkout and run `deploy/install.sh local` again. Check the stack with `deploy/status.sh --local`. More in [docs/self-hosting.md](docs/self-hosting.md#one-command-local-install-linux).
+
+Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace (both installs); the installer asks (when it runs in a terminal), or set `--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib` (and `--agent-max-mem-mib`, the most a user may give one computer in its settings; by default half of the RAM left after about 4.8 GiB for the services, at most 16 GiB). `--yes` never asks.
+
+### A server with a domain
+
+**The domain install has run end to end on a real host.** One real install is not broad testing, and the installer's own automated checks and tests still run against fake `docker` and `/etc/os-release`.
+
+What you need:
+
+- A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64 (the installer refuses other systems), with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
 - A domain you control. Four DNS names must point at the server before you start: `<domain>`, `api.<domain>`, `events.<domain>` and `auth.<domain>`. Ports 80 and 443 must be free and reachable from the internet (certificates are issued automatically).
-- KVM (`/dev/kvm`) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
-- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk. Both numbers are guesses of the installer, not measurements.
+- KVM (`/dev/kvm`) and the agent VM image for agent computers. This install does not build the image: build it with `pnpm vm:image:dev` ([computer-runtime](docs/self-hosting.md#computer-runtime)), which needs Node 24, pnpm, `fakeroot`, e2fsprogs and the `.env` the installer writes. Without them pass `--no-kvm`: the rest runs, agents get no computer tools.
+- The same RAM and disk minimums as local mode.
 
 The short form, from a checkout of the repository on the server:
 
@@ -50,15 +77,13 @@ The short form, from a checkout of the repository on the server:
 deploy/install.sh --domain magnet.example.com --create-user you@example.com
 ```
 
-Agent computers default to 2 GiB RAM, 2 vCPUs and a sparse 100 GiB workspace; the installer asks (when it runs in a terminal), or set `--agent-mem-mib` / `--agent-vcpus` / `--agent-workspace-gib` (and `--agent-max-mem-mib`, the most a user may give one computer in its settings; by default half of the RAM left after about 4.8 GiB for the services, at most 16 GiB). `--yes` never asks.
-
 It builds every image from source (the first build takes a while), starts the stack with the bundled TLS proxy and creates your first user with a temporary password that it prints once. `--pull` uses prebuilt images instead, once they are published to a registry you can read. Self-sign-up is off, so there is no other way to get the first user than this option or the Keycloak admin console.
 
 Everything else is in [docs/self-hosting.md](docs/self-hosting.md#single-server-with-tls): the options, a release tarball with a checked hash, backups, updates and how to remove it again.
 
 ## What is supported
 
-The closest thing to a supported path is one server running Docker Compose, installed with `deploy/install.sh` as described above. It is a preview: it has not been verified on a real host, and its checks and tests run against fakes. Parts of the Compose stack are still dev-grade, for example long-lived Vault tokens and a Docker socket mount that is root on the host. The plain Compose stack is documented for development and single-user, loopback-only use, not for internet-facing or multi-user use ([details](docs/self-hosting.md#compose-production-mode)). The installer is the one internet-facing Compose setup: it adds a TLS proxy on ports 80 and 443, and it is the preview described above. Do not put anything you cannot lose on it.
+The closest thing to a supported path is Docker Compose installed with `deploy/install.sh` as described above: local mode on one machine for one user, or one server with a domain. Both are previews: each has run on a real host, but their automated checks and tests still run against fakes. Parts of the Compose stack are still dev-grade, for example long-lived Vault tokens and a Docker socket mount that is root on the host. The plain Compose stack is documented for development and single-user, loopback-only use, not for internet-facing or multi-user use ([details](docs/self-hosting.md#compose-production-mode)). The installer is the one internet-facing Compose setup: it adds a TLS proxy on ports 80 and 443, and it is the preview described above. Do not put anything you cannot lose on it.
 
 Experimental or not there yet:
 
@@ -132,8 +157,8 @@ Before merging, run `pnpm gate --pr <n>`. See [merge gate](docs/conventions/merg
 
 Docker Compose is for development and single-user, loopback-only use. It is not supported for
 internet-facing or multi-user use. The `spire-agent` service mounts the Docker socket, which is root on
-the host. The single-server installer under [Try it](#try-it-self-host) is a preview and is not yet
-verified on a real host. The Helm chart has no recorded install on a real cluster either. See [What is supported](#what-is-supported).
+the host. The single-server installer under [Try it](#try-it-self-host) is a preview. It has run on a
+real host, but is not yet broadly tested. The Helm chart has no recorded install on a real cluster either. See [What is supported](#what-is-supported).
 
 When upgrading, run `infra/policy-upgrade/check-null-grant-actions.sql` after the migrations and
 before policy-guard serves traffic. See [docs/self-hosting.md](docs/self-hosting.md).
