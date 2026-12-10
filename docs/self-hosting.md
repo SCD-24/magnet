@@ -404,7 +404,9 @@ By default the installer builds every image from the checkout. `--pull` uses the
 - It needs `--image-tag TAG` (or `MAGNET_IMAGE_TAG` in the environment; the option wins). CI tags its images
   with the commit sha. An empty tag, `dev` and `latest` are refused, as in `deploy/update.sh`.
 - The published tags are the release tags (`vX.Y.Z`) and `sha-<commit>` (every commit of `main`). The `sha-` form is
-  checked against the checkout like a bare sha.
+  checked against the checkout like a bare sha. CI publishes at most one release tag per git tag, takes the git tag
+  name as one whole value (a name with a comma is refused), and fails rather than move a `vX.Y.Z` that already
+  holds different images.
 - A tag that is a full 40-character commit sha must be the commit of the checkout (Compose files and
   migrations have to match the images). This is skipped when the directory is not a git checkout, for
   example an unpacked release tarball: there the match is yours to check.

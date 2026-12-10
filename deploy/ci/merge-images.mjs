@@ -2,8 +2,8 @@
 /**
  * Merges the per-platform images of .github/workflows/publish-images.yml into one multi-platform tag per image.
  *
- *   node deploy/ci/merge-images.mjs --tags v1.2.3,sha-<40 hex> --check-tags              only validate the tags
- *   node deploy/ci/merge-images.mjs --tags TAGS --digests DIR [--platforms linux/amd64,linux/arm64] [--dry-run]
+ *   node deploy/ci/merge-images.mjs --tag v1.2.3 --tag sha-<40 hex> --check-tags        only validate the tags
+ *   node deploy/ci/merge-images.mjs --tag TAG [--tag TAG] --digests DIR [--platforms linux/amd64,linux/arm64] [--dry-run]
  *
  * DIR holds the files of deploy/ci/collect-digests.mjs, one per platform (found at any depth). For every image it
  * runs `docker buildx imagetools create --tag REPO:TAG REPO@DIGEST...` for every tag, then reads the pushed index
@@ -11,7 +11,7 @@
  * has a digest for EVERY platform: a half-built release is never tagged.
  *
  * Tags are only what the installer understands: a release tag (vX.Y.Z or vX.Y.Z-rc.1) or sha-<40 hex>. Never dev or
- * latest. Repositories must look like ghcr.io/<owner>/magnet-<name>. Commands run without a shell, so nothing from
+ * latest. Each --tag is checked as one whole value (never split on commas), and at most one release tag is allowed. Repositories must look like ghcr.io/<owner>/magnet-<name>. Commands run without a shell, so nothing from
  * the digest files reaches a shell line. The registry login comes from the caller (docker/login-action).
  * Needs only node and docker (buildx).
  */
@@ -27,19 +27,25 @@ const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 const PLATFORM_RE = /^linux\/(amd64|arm64)$/;
 const ARGV_START = 2; // node and the script path
 
-/** @param {string} list comma separated tags @returns {string[]} the tags, or throws */
+const RELEASE_RE = /^v[0-9]/;
+
+/**
+ * Validates tags one by one, exactly as given (no splitting: a git tag name may contain commas, so a comma is never
+ * a separator). At most one release tag per run: one git tag may not publish or overwrite several releases.
+ * @param {string[]} list the --tag values @returns {string[]} the tags, or throws
+ */
 export function parseTags(list) {
-  const tags = list
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-  if (tags.length === 0) throw new Error('no tags given');
-  for (const tag of tags) {
+  if (list.length === 0) throw new Error('no tags given (use --tag TAG, once per tag)');
+  for (const tag of list) {
     if (!TAG_RE.test(tag)) {
       throw new Error(`tag '${tag}' is not a release tag (vX.Y.Z[-suffix]) or sha-<40 hex digits>`);
     }
   }
-  return [...new Set(tags)];
+  const tags = [...new Set(list)];
+  if (tags.filter((tag) => RELEASE_RE.test(tag)).length > 1) {
+    throw new Error('more than one release tag given: one run publishes at most one release');
+  }
+  return tags;
 }
 
 /** Paths of every .json file under dir. */
@@ -121,6 +127,51 @@ function option(argv, name, fallback) {
   return argv[at + 1];
 }
 
+/** True when the index (`imagetools inspect --raw`) lists every one of the digests: the same build, tagged again. */
+export function indexHasDigests(rawIndex, digests) {
+  const listed = new Set((JSON.parse(rawIndex).manifests ?? []).map((m) => m.digest));
+  return digests.every((digest) => listed.has(digest));
+}
+
+const ABSENT_RE = /not found|manifest unknown|404/i;
+
+/**
+ * A release tag is never moved: when REPO:TAG already exists it must hold exactly these digests (a re-run of the
+ * same build is fine), otherwise the run fails before anything is pushed. Any other inspect failure fails too.
+ */
+function assertReleaseFree(repository, digests, tag) {
+  let raw;
+  try {
+    raw = execFileSync(
+      'docker',
+      ['buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--raw'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+  } catch (error) {
+    const text = `${error.stderr ?? ''}${error.message ?? ''}`;
+    if (ABSENT_RE.test(text)) return;
+    throw new Error(`cannot tell whether ${repository}:${tag} exists: ${text.trim()}`, {
+      cause: error,
+    });
+  }
+  if (!indexHasDigests(raw, digests)) {
+    throw new Error(
+      `${repository}:${tag} already exists with different images: a release tag is never overwritten`,
+    );
+  }
+}
+
+/** Every release check before the first push, so a refusal leaves no image half tagged. */
+function assertReleasesFree(merged, tags) {
+  for (const tag of tags.filter((t) => RELEASE_RE.test(t))) {
+    for (const { repository, digests } of merged.values())
+      assertReleaseFree(repository, digests, tag);
+  }
+}
+
 /** Push every tag of one image from its per-platform digests, then read the index back. */
 function mergeImage(repository, digests, tags, platforms) {
   const sources = digests.map((digest) => `${repository}@${digest}`);
@@ -136,6 +187,18 @@ function mergeImage(repository, digests, tags, platforms) {
   }
 }
 
+/** Every value of a repeated option, in order. */
+function options(argv, name) {
+  const values = [];
+  for (let at = 0; at < argv.length; at += 1) {
+    if (argv[at] !== name) continue;
+    if (at + 1 >= argv.length) throw new Error(`${name} needs a value`);
+    values.push(argv[at + 1]);
+    at += 1;
+  }
+  return values;
+}
+
 function platformsOf(argv) {
   const platforms = option(argv, '--platforms', 'linux/amd64,linux/arm64').split(',');
   for (const platform of platforms) {
@@ -144,8 +207,13 @@ function platformsOf(argv) {
   return platforms;
 }
 
+function tagsOf(argv) {
+  if (argv.includes('--tags')) throw new Error('--tags is gone: pass --tag TAG once per tag');
+  return parseTags(options(argv, '--tag'));
+}
+
 function main(argv) {
-  const tags = parseTags(option(argv, '--tags', ''));
+  const tags = tagsOf(argv);
   if (argv.includes('--check-tags')) {
     console.log(`merge-images: tags ok: ${tags.join(' ')}`);
     return;
@@ -156,6 +224,7 @@ function main(argv) {
   const files = jsonFiles(dir).map((path) => JSON.parse(readFileSync(path, 'utf8')));
   const merged = plan(files, platforms);
   const dryRun = argv.includes('--dry-run');
+  if (!dryRun) assertReleasesFree(merged, tags);
   for (const [name, { repository, digests }] of merged) {
     console.log(`merge-images: ${name}: ${tags.join(', ')} <- ${platforms.join(' + ')}`);
     if (!dryRun) mergeImage(repository, digests, tags, platforms);

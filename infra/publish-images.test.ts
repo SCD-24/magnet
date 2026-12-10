@@ -110,15 +110,21 @@ describe('publish-images.yml', () => {
     }
   });
 
-  it('tags a tag push with the version and always with sha-<commit>; never latest or dev', () => {
-    const tags = merge.steps.find((s) => s.name === 'Choose the tags');
-    expect(tags?.run).toContain('tags="sha-$GIT_SHA"');
-    expect(tags?.run).toContain('tags="$REF_NAME,$tags"');
-    expect(tags?.run).toContain('--check-tags');
+  it('passes the ref name as one --tag value of its own, never joined into a comma list; never latest or dev', () => {
+    const tags = merge.steps.find((s) => s.name === 'Merge and tag');
+    expect(tags?.run).toContain('args=(--tag "sha-$GIT_SHA")');
+    expect(tags?.run).toContain('args+=(--tag "$REF_NAME")');
+    expect(tags?.run).toContain('merge-images.mjs "${args[@]}" --digests digests');
+    for (const step of merge.steps) expect(step.run ?? '', step.name).not.toMatch(/--tags|\$tags/);
     expect(text).not.toMatch(/:latest|:dev\b|type=raw,value=latest/);
-    expect(merge.steps.find((s) => s.name === 'Merge and tag')?.run).toContain(
-      'merge-images.mjs --tags "$TAGS" --digests digests',
-    );
+  });
+
+  it('logs in to ghcr only just before the push, after every step that loads node_modules', () => {
+    const order = build.steps.map((s) => s.name);
+    const login = order.indexOf('Log in to ghcr');
+    expect(login).toBe(order.indexOf('Build and push by digest') - 1);
+    expect(login).toBeGreaterThan(order.indexOf('Bake definition'));
+    expect(build.steps.filter((s) => s.uses?.startsWith('docker/login-action@'))).toHaveLength(1);
   });
 
   it('serialises runs of one commit without cancelling a publish in progress', () => {
@@ -272,7 +278,15 @@ describe('deploy/ci/merge-images.mjs', () => {
     });
 
   it('plans one merge per image from the digests of both platforms (dry run pushes nothing)', () => {
-    const r = merge('--tags', 'v1.2.3,sha-' + 'f'.repeat(40), '--digests', files(), '--dry-run');
+    const r = merge(
+      '--tag',
+      'v1.2.3',
+      '--tag',
+      'sha-' + 'f'.repeat(40),
+      '--digests',
+      files(),
+      '--dry-run',
+    );
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(
       'platform-api: v1.2.3, sha-' + 'f'.repeat(40) + ' <- linux/amd64 + linux/arm64',
@@ -282,7 +296,7 @@ describe('deploy/ci/merge-images.mjs', () => {
 
   it('does not merge when a platform is missing', () => {
     const r = merge(
-      '--tags',
+      '--tag',
       'v1.2.3',
       '--digests',
       files({ 'digests-arm64.json': null }),
@@ -298,7 +312,7 @@ describe('deploy/ci/merge-images.mjs', () => {
       images: { 'web-app': { repository: REPOS['web-app'], digest: sha('b') } },
     };
     const r = merge(
-      '--tags',
+      '--tag',
       'v1.2.3',
       '--digests',
       files({ 'digests-arm64.json': arm }),
@@ -317,7 +331,7 @@ describe('deploy/ci/merge-images.mjs', () => {
       },
     });
     const repo = merge(
-      '--tags',
+      '--tag',
       'v1.2.3',
       '--digests',
       files({ 'digests-arm64.json': arm('docker.io/library/alpine', sha('b')) }),
@@ -326,7 +340,7 @@ describe('deploy/ci/merge-images.mjs', () => {
     expect(repo.status).toBe(1);
     expect(repo.stderr).toContain('is not a magnet image repository');
     const digest = merge(
-      '--tags',
+      '--tag',
       'v1.2.3',
       '--digests',
       files({ 'digests-arm64.json': arm(REPOS['platform-api'], 'sha256:123') }),
@@ -338,7 +352,7 @@ describe('deploy/ci/merge-images.mjs', () => {
 
   it('accepts only release tags and sha-<commit> as tags: never latest, dev, a branch name or a shell word', () => {
     for (const tag of ['v1.2.3', 'v1.2.3-rc.1', 'sha-' + 'a'.repeat(40)]) {
-      expect(merge('--tags', tag, '--check-tags').status, tag).toBe(0);
+      expect(merge('--tag', tag, '--check-tags').status, tag).toBe(0);
     }
     for (const tag of [
       'latest',
@@ -351,8 +365,35 @@ describe('deploy/ci/merge-images.mjs', () => {
       'V1.2.3',
       '',
     ]) {
-      const r = merge('--tags', tag, '--check-tags');
+      const r = merge('--tag', tag, '--check-tags');
       expect(r.status, tag).toBe(1);
     }
+  });
+
+  it('never splits a tag on commas: the git tag v9.9.9,v1.2.3 is refused as a whole, alone or with sha-<commit>', () => {
+    const shaTag = 'sha-' + 'a'.repeat(40);
+    for (const args of [
+      ['--tag', 'v9.9.9,v1.2.3'],
+      ['--tag', 'v9.9.9,v1.2.3', '--tag', shaTag],
+      ['--tag', shaTag + ',v1.2.3'],
+    ]) {
+      const r = merge(...args, '--check-tags');
+      expect(r.status, args.join(' ')).toBe(1);
+      expect(r.stderr).toContain('is not a release tag');
+      expect(r.stdout).not.toContain('tags ok');
+    }
+    const dry = merge('--tag', 'v9.9.9,v1.2.3', '--digests', files(), '--dry-run');
+    expect(dry.status).toBe(1);
+    expect(dry.stdout).not.toContain('platform-api');
+  });
+
+  it('refuses the old comma list (--tags) and more than one release tag per run', () => {
+    const old = merge('--tags', 'v1.2.3', '--check-tags');
+    expect(old.status).toBe(1);
+    expect(old.stderr).toContain('--tags is gone');
+    const two = merge('--tag', 'v1.2.3', '--tag', 'v1.2.4', '--check-tags');
+    expect(two.status).toBe(1);
+    expect(two.stderr).toContain('more than one release tag');
+    expect(merge('--check-tags').stderr).toContain('no tags given');
   });
 });
