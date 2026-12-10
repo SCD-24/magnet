@@ -1,4 +1,16 @@
+{{- /*
+The imported Keycloak realm. files/keycloak/magnet-realm.json carries the dev origin http://localhost:5173 (the
+magnet-web client's redirectUris and webOrigins, its only occurrences). While the ingress is on with a host
+(ingress.host, the one chart setting for the public host name), that origin is replaced by the ingress origin, so no
+host is baked into the file and a first install needs no manual admin-console step. Keycloak imports the realm only
+when it does not exist yet: an existing realm keeps its settings (NOTES.txt says so).
+*/ -}}
 {{- if .Values.keycloak.enabled }}
+{{- $realm := .Files.Get "files/keycloak/magnet-realm.json" }}
+{{- if and .Values.ingress.enabled .Values.ingress.host }}
+{{- $origin := printf "%s://%s" (ternary "https" "http" (default false .Values.ingress.tls.enabled)) .Values.ingress.host }}
+{{- $realm = replace "http://localhost:5173" $origin $realm }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,5 +19,5 @@ metadata:
     {{- include "magnet.labels" . | nindent 4 }}
 data:
   magnet-realm.json: |-
-    {{- .Files.Get "files/keycloak/magnet-realm.json" | nindent 4 }}
+    {{- $realm | nindent 4 }}
 {{- end }}

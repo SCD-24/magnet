@@ -105,9 +105,18 @@
       "required": ["enabled"],
       "properties": {
         "enabled": { "type": "boolean" },
-        "host": { "type": "string" },
-        "apiHost": { "type": "string" },
-        "eventsHost": { "type": "string" },
+        "host": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$"
+        },
+        "apiHost": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$"
+        },
+        "eventsHost": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$"
+        },
         "className": { "type": "string" },
         "keycloak": {
           "type": "object",
@@ -210,7 +219,23 @@
       "additionalProperties": false,
       "properties": {
         "vmDriver": { "enum": ["fake", "firecracker"] },
-        "allowNonVmTransport": { "type": "boolean" }
+        "allowNonVmTransport": { "type": "boolean" },
+        "kvm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "nodeSelector": {
+              "type": ["object", "null"],
+              "additionalProperties": { "type": "string" }
+            },
+            "tolerations": { "type": ["array", "null"] },
+            "resourceName": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$"
+            },
+            "resourceCount": { "type": "integer", "minimum": 1 }
+          }
+        }
       }
     },
     "temporalTls": {

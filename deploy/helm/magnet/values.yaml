@@ -89,6 +89,12 @@ networkPolicy:
 computer:
   vmDriver: 'fake'
   allowNonVmTransport: false
+  kvm:
+    nodeSelector:
+      magnet.dev/kvm: 'true'
+    tolerations: []
+    resourceName: ''
+    resourceCount: 1
 temporalTls:
   enabled: false
   allowPlaintext: false
