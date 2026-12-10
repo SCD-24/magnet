@@ -96,6 +96,7 @@ impl GuestTransport for FakeTransport {
     }
 
     fn listen(&self, vm_id: &str, port: u32) -> Result<FakeListener, DriverError> {
+        check_relay_port(port)?;
         let valid = !vm_id.is_empty()
             && vm_id.len() <= 64
             && vm_id

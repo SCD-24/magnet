@@ -121,7 +121,9 @@ pub trait VmLauncher: Send + Sync + Debug + 'static {
     /// Starts one listener per route for `vm_id` through the launcher's transport, replacing
     /// what an earlier one left. `owner` is the stamp's owner for the egress relay. Must run
     /// inside a tokio runtime. On `Err` the relays already bound stop. Callers go through
-    /// [`bind_relays`], which reads the owner from the host's record.
+    /// [`bind_relays`], which reads the owner from the host's record. An implementation hands
+    /// the arguments to [`relay::bind`], which refuses an invalid `vm_id` or `owner` and any port
+    /// outside [`RELAY_PORTS`](super::transport::RELAY_PORTS) before it listens on anything.
     fn start_relays(
         &self,
         vm_id: &str,

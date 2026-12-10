@@ -27,8 +27,11 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::{JoinHandle, JoinSet};
 
+use super::layout::{validate_owner_id, validate_vm_id};
 use super::relay_tls::EgressTarget;
-use super::transport::{GuestListener, GuestStream, GuestTransport, EGRESS_PROXY_PORT};
+use super::transport::{
+    check_relay_port, GuestListener, GuestStream, GuestTransport, EGRESS_PROXY_PORT,
+};
 use super::DriverError;
 
 /// Most connections relayed at once per VM and port; a connection over it is closed at once.
@@ -102,17 +105,40 @@ impl Drop for Relays {
 }
 
 /// Binds one relay per route for VM `vm_id` on `transport`, each replacing whatever listener
-/// the transport had for that VM and port. `owner` is the VM's owner from the host's record
-/// (checked with [`check_owner`]); with it the egress attribution line is version 2. Must run
-/// inside a tokio runtime. On `Err` the relays already bound stop; what the transport left for
-/// them is the caller's cleanup. Boot, restore and adoption all come through here, so the egress
-/// relay dials over mTLS on each of them.
+/// the transport had for that VM and port. `owner` is the VM's owner from the host's record;
+/// with it the egress attribution line is version 2. Must run inside a tokio runtime. On `Err`
+/// the relays already bound stop; what the transport left for them is the caller's cleanup.
+/// Boot, restore and adoption all come through here, so the egress relay dials over mTLS on
+/// each of them.
+///
+/// `bind` does not trust its arguments: the `vm_id` and the `owner` end up in the line the
+/// Egress Proxy takes as the truth about who connected, so both are checked here
+/// ([`validate_vm_id`], [`check_owner`]) and each route's port must be one of
+/// [`super::transport::RELAY_PORTS`], each once. All of that is checked before the first listener is
+/// created, so a refusal binds nothing.
+///
+/// # Errors
+/// A `vm_id` or `owner` that is not valid, a port outside the relay ports, or a listener the
+/// transport could not start.
 pub fn bind<T: GuestTransport>(
     transport: &T,
     vm_id: &str,
     owner: Option<&str>,
     routes: Vec<RelayRoute>,
 ) -> Result<Relays, DriverError> {
+    validate_vm_id(vm_id)?;
+    if let Some(owner) = owner {
+        check_owner(vm_id, owner).map_err(DriverError::new)?;
+    }
+    for (i, route) in routes.iter().enumerate() {
+        check_relay_port(route.port)?;
+        if routes[..i].iter().any(|earlier| earlier.port == route.port) {
+            return Err(DriverError::new(format!(
+                "port {} is routed twice: one listener per port",
+                route.port
+            )));
+        }
+    }
     let mut relays = Relays::default();
     for route in routes {
         let listener = transport.listen(vm_id, route.port)?;
@@ -131,9 +157,12 @@ pub fn bind<T: GuestTransport>(
     Ok(relays)
 }
 
-/// Whether `owner` fits the version 2 attribution line of VM `vm_id` within
-/// [`MAX_PREAMBLE_LINE`]; the reason when not. The caller validates the owner id itself.
+/// Whether `owner` may go on the version 2 attribution line of VM `vm_id`: a valid owner id
+/// ([`validate_owner_id`]: non-empty, ASCII letters and digits only, so no space, CR, LF or NUL
+/// can end or extend the line) that keeps the line within [`MAX_PREAMBLE_LINE`]; the reason
+/// when not. [`bind`] applies it to every owner it is given.
 pub fn check_owner(vm_id: &str, owner: &str) -> Result<(), String> {
+    validate_owner_id(owner).map_err(|e| e.message().to_string())?;
     let line = preamble(PREAMBLE_V2, vm_id, Some(owner));
     if line.len() > MAX_PREAMBLE_LINE {
         return Err(format!("owner id makes the preamble {} bytes", line.len()));

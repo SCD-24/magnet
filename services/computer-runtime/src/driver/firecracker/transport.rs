@@ -28,7 +28,7 @@ use super::files::{self, io_err, remove_now};
 use super::layout::VmLayout;
 use super::vsock;
 use crate::desktop::TransportDialer;
-use crate::driver::transport::{GuestListener, GuestTransport};
+use crate::driver::transport::{check_relay_port, GuestListener, GuestTransport};
 use crate::driver::DriverError;
 
 /// Mode of a jailed relay socket: only its owner, the jailer uid, connects.
@@ -101,6 +101,7 @@ impl GuestTransport for FirecrackerTransport {
     }
 
     fn listen(&self, vm_id: &str, port: u32) -> Result<FirecrackerListener, DriverError> {
+        check_relay_port(port)?;
         let layout = VmLayout::new(&self.cfg, vm_id)?;
         listen(&self.cfg, &layout, port).map(FirecrackerListener)
     }

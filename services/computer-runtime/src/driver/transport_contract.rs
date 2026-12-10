@@ -14,6 +14,8 @@
 //!   the same VM and port replaces the first;
 //! - the listener is restricted the way the transport defines ([`Rig::assert_restricted`]);
 //! - listeners die with their drop;
+//! - `listen` and `relay::bind` refuse any port but the relay ports, and `bind` refuses an owner or
+//!   VM id that could change the stamp line;
 //! - the stamp: through [`super::relay`] the egress proxy sees each connection stamped with the
 //!   VM the host bound it for and that VM's owner, whatever the guest wrote.
 
@@ -29,7 +31,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::driver::relay::{self, RelayRoute};
 use crate::driver::relay_tls::tests::{dns_addr, proxy_acceptor, target};
 use crate::driver::transport::{
-    GuestListener, GuestTransport, DAEMON_PORT, EGRESS_PROXY_PORT, OBJECT_STORE_PORT, SYNC_PORT,
+    GuestListener, GuestTransport, DAEMON_PORT, EGRESS_PROXY_PORT, OBJECT_STORE_PORT, RELAY_PORTS,
+    SYNC_PORT,
 };
 
 /// Guard against a hang; every wait below ends on an event long before it.
@@ -410,6 +413,96 @@ pub(crate) async fn binding_relays_twice_leaves_one_listener_and_only_routed_por
     dial_until_gone(&rig, VM_A, EGRESS_PROXY_PORT).await;
 }
 
+/// A proxy address nothing listens on: the refusal tests below never dial it, so they need no
+/// socket of their own.
+const UNUSED_PROXY: &str = "proxy.invalid:9";
+
+/// No guest can have a line of its own choosing stamped: `bind` refuses every owner that is not
+/// a plain alphanumeric id of a length that fits the line (empty, space, CR, LF, NUL, a forged
+/// second line, non-ASCII, over-long), and every VM id that is not a valid one, and creates no
+/// listener when it does. The longest owner that fits is accepted.
+pub(crate) async fn bind_refuses_a_hostile_owner_or_vm_id_and_binds_nothing<R: Rig>() {
+    let rig = R::start();
+    rig.boot(VM_A);
+    let t = rig.transport();
+    let addr = UNUSED_PROXY;
+    let longest = "a".repeat(relay::MAX_PREAMBLE_LINE - format!("MAGNET-VM 2 {VM_A} \r\n").len());
+    let hostile = [
+        String::new(),
+        "a b".into(),
+        "a\nb".into(),
+        "a\rb".into(),
+        "a\r\nMAGNET-VM 2 01J9ZK3Q4R5S6T7V8W9XYZABCE b".into(),
+        "a\0b".into(),
+        "\0".into(),
+        "caf\u{e9}".into(),
+        format!("{longest}a"),
+        "a".repeat(10_000),
+    ];
+    for owner in &hostile {
+        let bound = relay::bind(t, VM_A, Some(owner), egress_route(addr));
+        assert!(bound.is_err(), "owner {owner:?} was accepted");
+        assert!(
+            rig.guest_dial(VM_A, EGRESS_PROXY_PORT).await.is_err(),
+            "owner {owner:?} was refused but left a listener"
+        );
+    }
+    for vm in [
+        "",
+        "a b",
+        "A\r\nB",
+        "01J9ZK3Q4R5S6T7V8W9XYZABCD\n",
+        "../x",
+        &"A".repeat(65),
+    ] {
+        let bound = relay::bind(t, vm, Some("usera"), egress_route(addr));
+        assert!(bound.is_err(), "vm id {vm:?} was accepted");
+    }
+    let fits = relay::bind(t, VM_A, Some(&longest), egress_route(addr));
+    assert_eq!(fits.unwrap().len(), 1, "the longest owner that fits");
+}
+
+/// Only the relay ports can be listened on: `listen` and `bind` refuse any other (the daemon's
+/// own port, zero, an unused one, the largest), and a refused `bind` creates no listener, not
+/// even for the valid routes next to the bad one. A port routed twice is refused too.
+pub(crate) async fn only_the_relay_ports_can_be_listened_on<R: Rig>() {
+    let rig = R::start();
+    rig.boot(VM_A);
+    let t = rig.transport();
+    let addr = UNUSED_PROXY;
+    let others = [
+        DAEMON_PORT,
+        0,
+        UNSERVED_PORT,
+        EGRESS_PROXY_PORT + 1,
+        u32::MAX,
+    ];
+
+    for port in others {
+        assert!(t.listen(VM_A, port).is_err(), "listen on {port}");
+        let route = RelayRoute::new(port, addr, None);
+        assert!(
+            relay::bind(t, VM_A, None, vec![route]).is_err(),
+            "bind on {port}"
+        );
+    }
+    for port in RELAY_PORTS {
+        drop(t.listen(VM_A, port).unwrap());
+    }
+
+    let mut routes = egress_route(addr);
+    routes.push(RelayRoute::new(DAEMON_PORT, addr, None));
+    assert!(relay::bind(t, VM_A, None, routes).is_err());
+    let twice = vec![RelayRoute::new(SYNC_PORT, addr, None); 2];
+    assert!(relay::bind(t, VM_A, None, twice).is_err());
+    for port in RELAY_PORTS {
+        assert!(
+            rig.guest_dial(VM_A, port).await.is_err(),
+            "a refused bind left a listener on {port}"
+        );
+    }
+}
+
 /// Runs every case of the contract against `$rig`, one `#[tokio::test]` each.
 macro_rules! contract_tests {
     ($rig:ty) => {
@@ -422,7 +515,9 @@ macro_rules! contract_tests {
             a_listener_is_restricted_and_a_bad_vm_id_is_refused,
             a_dropped_listener_is_gone_and_leaves_the_other_vm_alone,
             each_connection_is_stamped_with_the_vm_it_was_bound_for,
-            binding_relays_twice_leaves_one_listener_and_only_routed_ports
+            binding_relays_twice_leaves_one_listener_and_only_routed_ports,
+            bind_refuses_a_hostile_owner_or_vm_id_and_binds_nothing,
+            only_the_relay_ports_can_be_listened_on
         );
     };
     (@each $rig:ty, $($case:ident),+) => {
