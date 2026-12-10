@@ -83,8 +83,13 @@ case "$VAULT_ADDR" in
   http://127.0.0.1 | http://127.0.0.1:* | http://localhost | http://localhost:* | 'http://[::1]' | 'http://[::1]:'*) ;;
   *) die "VAULT_ADDR must be https:// (plain http only for loopback): the credentials would cross the network in clear; nothing was changed." ;;
 esac
+# The day counts are matched as whole strings with case, never with grep (which would pass "30" followed by a newline):
+# plain digits only, no leading zero (the shell would read it as octal), at most six of them.
 for v in "$cert_days" "$ca_days" "$sign_days"; do
-  printf '%s' "$v" | grep -Eq '^[1-9][0-9]{0,5}$' || die "SEED_CERT_DAYS, SEED_CA_DAYS and SEED_SIGNING_KEY_DAYS must be positive whole numbers (got '$v'); nothing was changed."
+  case "$v" in
+    '' | *[!0123456789]* | 0*) die "SEED_CERT_DAYS, SEED_CA_DAYS and SEED_SIGNING_KEY_DAYS must be positive whole numbers of plain digits (got '$v'); nothing was changed." ;;
+  esac
+  [ "${#v}" -le 6 ] || die "SEED_CERT_DAYS, SEED_CA_DAYS and SEED_SIGNING_KEY_DAYS must be positive whole numbers of plain digits (got '$v'); nothing was changed."
 done
 printf '%s' "$ns" | grep -Eq '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$' || die "MAGNET_NAMESPACE '$ns' is not a Kubernetes namespace name; nothing was changed."
 printf '%s' "$pg_host" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || die "PG_HOST '$pg_host' is not a host name; nothing was changed."
