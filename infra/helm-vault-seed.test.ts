@@ -27,7 +27,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const SCRIPT = path('./vault/helm-seed.sh');
-const ROOT = path('..');
 const OPERATOR = 'op-token';
 const ADDR = 'https://vault.test:8200';
 
