@@ -37,12 +37,12 @@ For one server with a real domain. This is the installer path. The developer [Qu
 
 **The installer has run end to end on a real host.** It is still a preview: one real install is not broad testing, and the installer's own automated checks and tests still run against fake `docker` and `/etc/os-release`. Do not use it for anything you cannot lose.
 
-What you need (these are the installer's own minimums, not measured):
+What you need:
 
 - A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64, with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
 - A domain you control. Four DNS names must point at the server before you start: `<domain>`, `api.<domain>`, `events.<domain>` and `auth.<domain>`. Ports 80 and 443 must be free and reachable from the internet (certificates are issued automatically).
 - KVM (`/dev/kvm`) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
-- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk for the services alone. These two minimums are the installer's own, not measured. Agent computers need much more: measured on one running deployment (Docker Compose on Ubuntu under WSL2, 20 threads, 24 GB RAM; not set up with this installer), the services used about 4.7 GiB of RAM, one running agent computer used another 14.4 GiB, images took about 6 GB of disk, databases about 3 GB, and agent computer disks 122 GB. An update build took about 8 minutes with a partly warm cache.
+- About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk; these minimums are the installer's own. Measured on one local-mode install (Fedora 45, bare metal): the services used about 2.6 GiB of RAM. One idle agent computer at the default size (2 GiB) used about 0.5 GiB resident, and can grow to the 2 GiB it is given. Its disk used 1.8 GB on the host; the workspace is a sparse file, so tools that show apparent size report about 115 GB.
 
 The short form, from a checkout of the repository on the server:
 
