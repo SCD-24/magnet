@@ -28,7 +28,7 @@ export const DEFAULT_GEMINI_API = 'interactions';
 
 /** Default ordered model list (provider:model, comma separated) for COORDINATOR tasks. */
 export const DEFAULT_MODEL_FRONTIER =
-  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-hydrogen';
+  'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-carbon';
 
 /** Default ordered model list (provider:model, comma separated) for TRIAGE tasks. */
 export const DEFAULT_MODEL_CHEAP =
