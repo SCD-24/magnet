@@ -61,6 +61,9 @@ pub type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 /// Maximum pool connections.
 const MAX_CONNECTIONS: u32 = 8;
+/// How long a request waits for a pooled connection before the store answers "unavailable".
+/// sqlx waits 30 s by default, which outlasts the callers' own timeouts (#42).
+const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Postgres `unique_violation` SQLSTATE.
 const UNIQUE_VIOLATION: &str = "23505";
 
@@ -155,6 +158,7 @@ impl Store {
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
+            .acquire_timeout(ACQUIRE_TIMEOUT)
             .connect(url)
             .await?;
         Ok(Self { pool })
