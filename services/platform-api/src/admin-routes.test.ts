@@ -16,10 +16,17 @@ const listPendingAccounts = vi.fn();
 const decideAccount = vi.fn();
 const listAccountDecisions = vi.fn();
 let adminId = 'admin-id';
+let firstAdmin = false;
 const originalEnv = process.env.MAGNET_ADMIN_EMAILS;
 const directory = {
   ensureUser: () =>
-    Promise.resolve({ userId: adminId, username: 'a', defaultAgentId: '', status: 'approved' }),
+    Promise.resolve({
+      userId: adminId,
+      username: 'a',
+      defaultAgentId: '',
+      status: 'approved',
+      firstAdmin,
+    }),
   listPendingAccounts,
   decideAccount,
   listAccountDecisions,
@@ -36,6 +43,7 @@ afterEach(async () => {
   vi.clearAllMocks();
   setAccountCapResolver(undefined);
   adminId = 'admin-id';
+  firstAdmin = false;
   if (originalEnv === undefined) delete process.env.MAGNET_ADMIN_EMAILS;
   else process.env.MAGNET_ADMIN_EMAILS = originalEnv;
 });
@@ -87,6 +95,15 @@ describe('admin routes', () => {
     }
     expect(listPendingAccounts).not.toHaveBeenCalled();
     expect(decideAccount).not.toHaveBeenCalled();
+  });
+
+  it('lets the local-mode first admin (registry says so) in without an admin email; others stay 403', async () => {
+    listPendingAccounts.mockResolvedValue({ accounts: [] });
+    firstAdmin = true;
+    const call = await start(undefined, 'nobody@example.com', false);
+    expect((await call('/v1/admin/users?status=pending')).status).toBe(200);
+    firstAdmin = false;
+    expect((await call('/v1/admin/users?status=pending')).status).toBe(403);
   });
 
   it('lists pending accounts case-insensitively, exposing only safe fields', async () => {

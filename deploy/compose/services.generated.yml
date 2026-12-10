@@ -436,6 +436,7 @@ services:
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
+      MAGNET_FIRST_USER_ADMIN: '${MAGNET_FIRST_USER_ADMIN:-}'
       MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
       NODE_ENV: '${MAGNET_NODE_ENV:-}'
       PORT: '4060'

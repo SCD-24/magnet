@@ -54,6 +54,9 @@ message EnsureUserResponse {
   // Approval state: pending, approved or rejected.
   string status = 5;
   reserved 6;
+  // True when this user holds the local-mode first-admin claim (migration 0327) AND the registry
+  // runs with MAGNET_FIRST_USER_ADMIN=1 for a loopback http issuer. Never true in a domain install.
+  bool first_admin = 7;
 }
 
 // ResolveUserRequest identifies the OIDC identity.

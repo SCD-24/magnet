@@ -22,8 +22,9 @@ const NO_RLS_TABLES = [
   'runtime.usage_report_log',
 ];
 /** Tables with RLS but no tenant policy: only their owner role reads or writes them. */
-// account_status is reached only through registry_owner SECURITY DEFINER functions (0136).
-const OWNER_ONLY_TABLES = ['registry.account_status'];
+// account_status is reached only through registry_owner SECURITY DEFINER functions (0136), and so is
+// first_admin_claim, the one-row local-mode first-administrator claim (0327).
+const OWNER_ONLY_TABLES = ['registry.account_status', 'registry.first_admin_claim'];
 const tenantTables = tables.filter(
   (t) => !NO_RLS_TABLES.includes(t) && !OWNER_ONLY_TABLES.includes(t),
 );

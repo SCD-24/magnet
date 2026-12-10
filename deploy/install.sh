@@ -127,8 +127,16 @@ render_realm() {
   chmod 644 "$REALM_OUT"
 }
 
+# A line sets a key the way env-gen.sh and Compose's dotenv read it: leading blanks, an optional `export `, blanks
+# around `=`. The pattern is env-gen's own key_line_re (sourced in a subshell, so env-gen's die/say and its
+# set -euo/umask never reach this script): a second copy here would let `export KEY=1` pass --verify unseen.
+key_line_re() ( . "$ROOT/deploy/env-gen.sh" && key_line_re "$1" )
 # A missing key is an empty value, not a failure: under set -e a bare grep miss would end the script with no message.
-env_value() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -n 1 | cut -d= -f2-; }
+env_value() {
+  local re
+  re="$(key_line_re "$1")" || die "cannot read key_line_re from deploy/env-gen.sh"
+  { grep -E "$re" "$ENV_FILE" || true; } | tail -n 1 | sed -E "s/$re[[:space:]]*//"
+}
 
 # The gate. Everything S4 requires of the files, checked on disk. Exit non-zero on the first problem.
 verify_install() {
@@ -159,6 +167,7 @@ verify_install() {
   done
   [ -z "$(env_value OIDC_ALLOW_INSECURE_HTTP)" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
   [ -z "$(env_value MAGNET_BIND_ADDR)" ] || die "verify: MAGNET_BIND_ADDR must be empty (loopback)"
+  [ -z "$(env_value MAGNET_FIRST_USER_ADMIN)" ] || die "verify: MAGNET_FIRST_USER_ADMIN must be empty on a domain install (it is the local-mode first-admin rule)"
   [ -z "$(env_value MAGNET_INSECURE_DEV_AUTH)" ] || die "verify: MAGNET_INSECURE_DEV_AUTH must not be set"
 
   [ -f "$REALM_OUT" ] || die "verify: no rendered realm at $REALM_OUT; the proxy is not started without it"
@@ -610,8 +619,10 @@ local_main() {
   cat <<EOF
 
 install: local install done. Open http://localhost:5173/ in a browser on this machine.
-  - Create your account on the sign-in page (Register). A new account waits for approval by an admin: until the
-    first-admin step is automated, follow docs/development.md, "Sign-in and approval".
+  - Create your account on the sign-in page (Register) RIGHT AWAY, before anything else reaches this machine. The
+    FIRST account of this install becomes its admin and is approved at once; every later account waits for that
+    admin's approval (Settings, admin). On a shared host (other people can open this machine's ports, or share the
+    browser's network) do it now: whoever registers first gets the admin role, and it is never given back.
   - Check the stack at any time:  deploy/status.sh --local
   - Upgrade: update the checkout, then run  deploy/install.sh local  again; it adds only the .env keys that are new.
   - $ENV_FILE holds every secret of this install and the only copy of TEMPORAL_PAYLOAD_KEY: back it up.

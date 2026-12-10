@@ -555,6 +555,35 @@ describe('install.sh --verify (the gate)', () => {
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, msg);
     });
+
+  // Compose's dotenv accepts these spellings of a key line; --verify must see them as env-gen.sh does (key_line_re).
+  for (const [name, line] of [
+    ['a plain line', 'MAGNET_FIRST_USER_ADMIN=1'],
+    ['an export prefix', 'export MAGNET_FIRST_USER_ADMIN=1'],
+    ['blanks around the =', 'MAGNET_FIRST_USER_ADMIN = 1'],
+    ['leading blanks and export', '  export  MAGNET_FIRST_USER_ADMIN =1'],
+    ['a form feed before the key', '\fMAGNET_FIRST_USER_ADMIN=1'],
+  ])
+    test(`refuses .env that sets MAGNET_FIRST_USER_ADMIN with ${name}`, () => {
+      const d = fresh();
+      const p = join(d, '.env');
+      writeFileSync(p, `${readFileSync(p, 'utf8')}${line}\n`, { mode: 0o600 });
+      const r = install(d, '--verify');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /MAGNET_FIRST_USER_ADMIN must be empty/);
+    });
+
+  test('accepts an empty or commented MAGNET_FIRST_USER_ADMIN, and the key as a prefix of another name', () => {
+    const d = fresh();
+    const p = join(d, '.env');
+    writeFileSync(
+      p,
+      `${readFileSync(p, 'utf8')}# MAGNET_FIRST_USER_ADMIN=1\nMAGNET_FIRST_USER_ADMIN_NOTE=1\nexport MAGNET_FIRST_USER_ADMIN=\n`,
+      { mode: 0o600 },
+    );
+    const r = install(d, '--verify');
+    assert.equal(r.status, 0, r.stderr);
+  });
 });
 
 describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () => {
