@@ -86,7 +86,7 @@ that is not in the list.
   before Docker is looked at, with a message that names what was found. Nothing is written.
 - `--render-only`, `--verify` and `--render-realm` only read and write files, so they do not check the system.
 - The list is `SUPPORTED_OS` at the top of `deploy/install.sh`. The releases are the ones that the research
-  agent proposed for decision 4; **the install has not run on any of them yet** (see "Not verified").
+  agent proposed for decision 4; **the install has run end to end on one real host; which release and hardware were not recorded, so no listed release is confirmed yet** (see "Not verified").
   Add a release only after the install, update and rollback have run on it.
 - Docker Engine with the Compose v2 plugin, `age` 1.3.0 or newer (for backups; the package in some distributions is older, so `apt install age` may not be enough, see "Back up" in `deploy/backup/README.md`), `getent`, `ss` and
   `/dev/kvm` are installed by the operator; the script does not install them.
@@ -274,8 +274,9 @@ The static checks always run. The routing tests need Caddy and are skipped with 
 
 - `deploy/install.sh`, `deploy/acceptance.sh` and `deploy/proxy/proxy-guard.sh` are tested for their file
   output and logic only (`scripts/install.test.mjs`). The preflight (Docker, KVM, disk, memory, ports, DNS)
-  and the real `up` have never run. The system check is tested only against a fake `os-release` and a fake
-  `uname`, so no real Debian or Ubuntu release is known to work. The disk and memory minimums are guesses, not measured.
+  and the real `up` have run end to end on one real host, as the user reported; the release and hardware of
+  that host were not recorded. The automated tests still use only a fake `os-release` and a fake `uname`, so
+  no listed Debian or Ubuntu release is confirmed to work. The disk and memory minimums are guesses, not measured.
 - Whether platform-api, event-ingestion and policy-guard start when `https://auth.<domain>` is not yet
   reachable (first boot, before the certificate), and whether Node and the Rust services accept the Let's
   Encrypt chain, are not checked. The network alias is the answer to #905 on paper only.
