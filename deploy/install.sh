@@ -8,11 +8,16 @@
 #   deploy/install.sh --render-realm                              # re-render the realm file of an existing .env
 #   deploy/install.sh --domain magnet.example.com --create-user you@example.com [--name "Your Name"]
 #   deploy/install.sh --create-user you@example.com [--name "Your Name"]   # on a running install: just the user
-#   deploy/install.sh local [--no-kvm] [--pull --image-tag TAG] [--preflight-only | --no-start] [--no-wait]
+#   deploy/install.sh local [--no-kvm] [--pull --image-tag TAG | --build] [--preflight-only | --no-start] [--no-wait]
 #
 # `local` is the one-machine install: no domain, no proxy, no TLS; everything on http://localhost, every port bound
 # to 127.0.0.1. The block "local mode" above local_main says what it does. It is the same command again on an upgrade:
 # it only fills keys the .env lacks (deploy/env-gen.sh) and starts the stack.
+# Images (local only): by default it uses the published images (.github/workflows/publish-images.yml) when this
+# checkout has them: a clean checkout of a `v*` release tag or of a main commit whose `sha-<commit>` images exist. The
+# preflight says which, and says why when it falls back to building every image from the checkout. --build always
+# builds. --pull --image-tag TAG requires the published images of TAG (and stops when they are not there).
+# The published web-app image reads its URLs when the container starts, so local mode pulls it too.
 #
 # What it does, in this order, and stops at the first failure:
 #   1. Validates --domain as a plain lowercase DNS name (it is written into .env, the Caddyfile
@@ -29,12 +34,12 @@
 #      started otherwise.
 #   6. docker compose up -d --build with the production and proxy overlays.
 #
-# --pull (default off: the default builds every image from this checkout) uses the prebuilt Magnet images of
-# ghcr.io/scd-24 instead. It needs --image-tag TAG or MAGNET_IMAGE_TAG (a published tag; CI tags images with the
+# --pull (default off: the default builds every image from this checkout; `local` chooses by itself, see above)
+# uses the prebuilt Magnet images of ghcr.io/scd-24 instead. It needs --image-tag TAG or MAGNET_IMAGE_TAG (a published tag; CI tags images with the
 # commit sha; empty, dev and latest are refused) and a checkout at that same commit. The images are pulled in
 # the preflight, before anything is written: if a pull fails (private image, no `docker login ghcr.io`) the
-# script stops with nothing written. The web-app image is the exception: the domain is baked into it at build
-# time (VITE_* build arguments), so it is always built here from the checkout. --pull is written to .env as
+# script stops with nothing written. The web-app image is the exception in a domain install: the domain is baked
+# into it at build time (VITE_* build arguments), so it is always built here from the checkout. --pull is written to .env as
 # MAGNET_IMAGE_TAG; the images are not signed or pinned by digest.
 #
 # It never overwrites an existing .env, and refuses a host that already has Magnet volumes: a new domain
@@ -290,35 +295,87 @@ validate_image_tag() {
   [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "image tag '$t' is not a valid Docker tag (letters, digits, _ . -; at most 128 characters)"
 }
 
-# A tag that is a full commit sha must be the commit of this checkout: the Compose files, the migrations and the
-# images have to match. Skipped when this is not a git checkout (a release tarball) or git is missing.
+# A tag that is a full commit sha (`<sha>` or the `sha-<sha>` that publish-images.yml pushes for main) must be the
+# commit of this checkout: the Compose files, the migrations and the images have to match. Skipped when this is not a
+# git checkout (a release tarball) or git is missing.
 check_tag_matches_checkout() {
   local t="$1" head
-  [[ "$t" =~ ^[0-9a-f]{40}$ ]] || return 0
+  [[ "$t" =~ ^(sha-)?[0-9a-f]{40}$ ]] || return 0
+  t="${t#sha-}"
   command -v git >/dev/null || return 0
   head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" || return 0
   [ "$head" = "$t" ] || die "image tag $t is not the commit of this checkout ($head). Check out that commit, or pass the tag that belongs to this checkout."
 }
 
-# The Magnet images the Compose files name, except web-app (see the header), one per line, with the tag.
+# The Magnet images the Compose files name, one per line, without the tag. web-app is left out unless $1 is
+# with-web-app: a domain install builds it (the domain is baked in), the published image does not need that.
 magnet_images() {
+  local web="${1:-}"
   [ -f "$COMPOSE_SERVICES_FILE" ] || die "missing $COMPOSE_SERVICES_FILE"
-  { grep -oE "$IMAGE_REGISTRY_PREFIX[a-z0-9-]+:" "$COMPOSE_SERVICES_FILE" || true; } | sort -u | grep -v -- '-web-app:$' | sed 's/:$//' || true
+  { grep -oE "$IMAGE_REGISTRY_PREFIX[a-z0-9-]+:" "$COMPOSE_SERVICES_FILE" || true; } | sort -u \
+    | { if [ "$web" = with-web-app ]; then cat; else grep -v -- '-web-app:$' || true; fi; } | sed 's/:$//' || true
 }
 
-# Pull every prebuilt image, or stop. Nothing has been written when this runs.
+# Pull every prebuilt image. Options after the tag: --with-web-app (the published web-app image reads its URLs when
+# it starts, so local mode pulls it too) and --soft (return 1 with a message instead of stopping: the caller builds).
+# Nothing has been written when this runs.
 pull_images() {
-  local tag="$1" img n=0
+  local tag="$1" img n=0 web="" soft=0
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --with-web-app) web=with-web-app ;;
+      --soft) soft=1 ;;
+      *) die "internal error: pull_images option '$1'" ;;
+    esac
+    shift
+  done
   while IFS= read -r img; do
     [ -n "$img" ] || continue
     say "pulling $img:$tag"
     if ! docker pull --quiet "$img:$tag" >/dev/null; then
-      die "could not pull $img:$tag (docker's message is above). If the image is private or you are not logged in, run: docker login ghcr.io (a token with read:packages), then run this again. Or build from source: leave out --pull. Nothing was written."
+      [ "$soft" = 0 ] || { say "could not pull $img:$tag (docker's message is above)"; return 1; }
+      die "could not pull $img:$tag (docker's message is above). If the image is private or you are not logged in, run: docker login ghcr.io (a token with read:packages), then run this again. Or build from source: leave out --pull (local install: --build). Nothing was written."
     fi
     n=$((n + 1))
-  done < <(magnet_images)
+  done < <(magnet_images "$web")
   [ "$n" -gt 0 ] || die "found no Magnet image names in $COMPOSE_SERVICES_FILE; not pulling"
   say "pulled $n images"
+}
+
+# The tag of the published images that belong to this checkout, for `local` without --pull or --build: a release tag
+# (vX.Y.Z, vX.Y.Z-rc.1) on HEAD, else sha-<HEAD> (what .github/workflows/publish-images.yml pushes for a main commit).
+# Prints the tag and returns 0; or prints the reason and returns 1 when the checkout cannot have published images: not
+# a git checkout of its own (a release tarball), or uncommitted changes to tracked files (the images would not match).
+# Called in a command substitution, so the answer, not a global, carries the reason.
+RELEASE_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+auto_image_tag() {
+  local top head tag
+  command -v git >/dev/null 2>&1 || { printf '%s' "git is not installed"; return 1; }
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -z "$top" ] || [ "$(cd "$top" && pwd -P)" != "$(cd "$ROOT" && pwd -P)" ]; then
+    printf '%s' "this is not a git checkout (a release tarball has no commit to look up: pass --pull --image-tag TAG to use the images of a release)"
+    return 1
+  fi
+  git -C "$ROOT" diff --quiet HEAD -- 2>/dev/null \
+    || { printf '%s' "tracked files have uncommitted changes, so no published image matches this checkout"; return 1; }
+  head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { printf '%s' "cannot read the commit of this checkout"; return 1; }
+  # A final release (vX.Y.Z) wins over a pre-release (vX.Y.Z-rc.1) on the same commit; sort -V alone would put the rc last.
+  tag="$({ git -C "$ROOT" tag --points-at HEAD 2>/dev/null || true; } | { grep -E "$RELEASE_TAG_RE" || true; } | sort -V | { grep -v -- '-' || true; } | tail -n 1)"
+  [ -n "$tag" ] || tag="$({ git -C "$ROOT" tag --points-at HEAD 2>/dev/null || true; } | { grep -E "$RELEASE_TAG_RE" || true; } | sort -V | tail -n 1)"
+  [ -n "$tag" ] || tag="sha-$head"
+  printf '%s' "$tag"
+}
+
+# Make MAGNET_IMAGE_TAG of an existing .env the tag that was just pulled. env-gen.sh never changes a value, so an
+# upgrade to newer images would otherwise keep running the old ones. Announced, and only for `local`.
+pin_env_image_tag() {
+  local tag="$1" old
+  old="$(env_value MAGNET_IMAGE_TAG)"
+  [ -n "$old" ] && [ "$old" != "$tag" ] || return 0
+  say "MAGNET_IMAGE_TAG in $ENV_FILE: $old -> $tag (the images just pulled)"
+  ( . "$ROOT/deploy/env-gen.sh" && replace_last "$ENV_FILE" MAGNET_IMAGE_TAG "$tag" ) || die "cannot update MAGNET_IMAGE_TAG in $ENV_FILE"
 }
 
 # Compose with the installer's flags, from the repository root.
@@ -562,11 +619,12 @@ local_preflight() {
 }
 
 local_main() {
-  local kvm=yes pull=0 image_tag="" preflight_only=0 no_start=0 wait_s="${MAGNET_LOCAL_WAIT_S:-900}"
+  local kvm=yes pull=0 build=0 image_tag="" preflight_only=0 no_start=0 wait_s="${MAGNET_LOCAL_WAIT_S:-900}"
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --no-kvm) kvm=no; shift ;;
       --pull) pull=1; shift ;;
+      --build) build=1; shift ;;
       --image-tag) [ "$#" -ge 2 ] || die "--image-tag needs a value"; image_tag="$2"; shift 2 ;;
       --image-tag=*) image_tag="${1#--image-tag=}"; shift ;;
       --preflight-only) preflight_only=1; shift ;;
@@ -578,11 +636,17 @@ local_main() {
   done
   [[ "$wait_s" =~ ^[0-9]{1,4}$ ]] || die "MAGNET_LOCAL_WAIT_S must be a number of seconds"
   [ "$preflight_only" = 0 ] || [ "$no_start" = 0 ] || die "--preflight-only and --no-start cannot be combined"
+  [ "$pull" = 0 ] || [ "$build" = 0 ] || die "--pull and --build cannot be combined (--build builds every image from this checkout)"
+  # images: pull (the published images of a tag, required), auto (published images of this checkout when there are
+  # any, else build) or build.
+  local images=auto auto_tag=""
   if [ "$pull" = 1 ]; then
+    images=pull
     [ -n "$image_tag" ] || image_tag="${MAGNET_IMAGE_TAG:-}"
     validate_image_tag "$image_tag"
   else
     [ -z "$image_tag" ] || die "--image-tag only goes with --pull"
+    [ "$build" = 0 ] || images=build
   fi
   if [ -f "$ENV_FILE" ] && [ -n "$(env_value MAGNET_DOMAIN)" ]; then
     die "$ENV_FILE is a domain install (MAGNET_DOMAIN is set). 'local' is a different install: use another checkout for it. Nothing was changed."
@@ -595,25 +659,54 @@ local_main() {
     exit 1
   fi
   say "preflight: ok"
+  # Which images, said before anything is pulled or written (and by --preflight-only, which pulls nothing).
+  case "$images" in
+    pull) say "images: the published images of tag $image_tag (--pull)" ;;
+    build) say "images: building every image from this checkout (--build)" ;;
+    auto)
+      if auto_tag="$(auto_image_tag)"; then
+        say "images: trying the published images of tag $auto_tag; if they cannot be pulled this falls back to building every image from this checkout"
+      else
+        say "images: building every image from this checkout: $auto_tag"
+        auto_tag=""
+        images=build
+      fi ;;
+  esac
   [ "$preflight_only" = 0 ] || exit 0
 
-  if [ "$pull" = 1 ]; then
-    check_tag_matches_checkout "$image_tag"
-    pull_images "$image_tag"
-  fi
+  # Pull before anything is written: a failed required pull stops with nothing written; a failed automatic pull
+  # falls back to a build and records no tag.
+  local pulled=0
+  case "$images" in
+    pull)
+      check_tag_matches_checkout "$image_tag"
+      pull_images "$image_tag" --with-web-app
+      pulled=1 ;;
+    auto)
+      image_tag="$auto_tag"
+      if pull_images "$image_tag" --with-web-app --soft; then
+        pulled=1
+      else
+        say "the published images of $image_tag are not available (not published for this commit yet, no network, or private and not logged in: docker login ghcr.io with a read:packages token). Building every image from this checkout instead (the first build takes a while); --build skips this attempt next time."
+      fi ;;
+  esac
   local -a gen=(--file "$ENV_FILE" --mode local)
   [ "$kvm" != no ] || gen+=(--no-kvm)
-  [ "$pull" = 0 ] || gen+=(--image-tag "$image_tag")
+  [ "$pulled" = 0 ] || gen+=(--image-tag "$image_tag")
   [ -f "$ROOT/deploy/env-gen.sh" ] || die "missing $ROOT/deploy/env-gen.sh"
   bash "$ROOT/deploy/env-gen.sh" "${gen[@]}" || die "deploy/env-gen.sh failed (message above)"
+  [ "$pulled" = 0 ] || pin_env_image_tag "$image_tag"
   [ "$no_start" = 0 ] || { say "--no-start: nothing started"; exit 0; }
 
-  if [ "$pull" = 1 ]; then
-    say "building the web-app image (the other images were pulled)"
-    local_compose build web-app
-    say "starting the stack"
+  if [ "$pulled" = 1 ]; then
+    # Every Magnet image is here, web-app included: it reads its URLs from .env when the container starts. `up`
+    # still builds the few local-only helper images (tls-init, the spire ones) that no registry holds.
+    say "starting the stack with the published images"
     local_compose up -d
   else
+    local pinned
+    pinned="$(env_value MAGNET_IMAGE_TAG)"
+    [ -z "$pinned" ] || say "note: $ENV_FILE keeps MAGNET_IMAGE_TAG=$pinned (an earlier pull), so the images built now are tagged $pinned. Remove that line to go back to plain local images."
     say "starting the stack (the first build takes a while)"
     local_compose up -d --build
   fi

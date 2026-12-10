@@ -1,0 +1,161 @@
+name: Publish images
+
+# Builds the 17 public images (the ones docker-compose.yml runs: deploy/ci/list-images.mjs --publish) for
+# linux/amd64 and linux/arm64 and pushes them to ghcr.io/scd-24/magnet-*. Runs on main and on version tags (v1.2.3,
+# v1.2.3-rc.1), never on pull requests. A branch other than main, or a tag that is not v*, builds nothing.
+#
+#   build   one job per platform on a NATIVE runner (the Rust workspace under emulation would take hours): one
+#           `docker buildx bake` of the whole group, each image pushed BY DIGEST only (no tag), then the web-app image is
+#           pulled back by its digest and smoke-tested (deploy/ci/smoke-web-image.sh: bad start-up values refused, good
+#           values served; the containers run with no network).
+#   merge   runs only when every platform built and passed its smoke test: tags the per-platform digests into one
+#           multi-platform image per name with `docker buildx imagetools create`, then checks that both platforms are in
+#           the pushed index (deploy/ci/merge-images.mjs). Tags: the version tag (tag pushes) and sha-<commit> (always).
+#           Never `latest` or `dev`: the installer refuses those. A failed build leaves untagged digests, nothing a user
+#           can pull.
+#
+# Least privilege: the token is read-only (contents: read) everywhere except the two jobs that push, which add
+# packages: write and nothing else. No secret other than the run's own GITHUB_TOKEN; it goes to docker/login-action
+# only, and nothing here echoes it. Every action is pinned to a commit sha. Untrusted values (the tag name) reach a
+# script only through env, and are checked by merge-images.mjs --check-tags before use.
+#
+# Assumption to confirm: the arm64 jobs use the `ubuntu-24.04-arm` runner. GitHub offers it free for public
+# repositories; a private repository needs an arm64 larger runner (change the runner label of the matrix, or the job
+# stays queued).
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish per commit at a time (a tag and main can point at the same commit); a second run waits, never cancels.
+concurrency:
+  group: publish-images-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    # Forks have no right to push to the registry. Other refs than main and v* tags build nothing.
+    if: github.repository_owner == 'SCD-24' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            slug: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            slug: arm64
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      SLUG: ${{ matrix.slug }}
+      GIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to ghcr
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The commit time, so both platforms stamp the same BUILT_AT.
+      - name: Build time
+        run: echo "BUILT_AT=$(git log -1 --format=%cI)" >>"$GITHUB_ENV"
+
+      - name: Bake definition
+        run: node deploy/ci/list-images.mjs --publish >bake.json
+
+      - name: Build and push by digest
+        run: docker buildx bake --file bake.json --set "*.platform=$PLATFORM" --metadata-file meta.json
+
+      - name: Collect digests
+        run: node deploy/ci/collect-digests.mjs --bake bake.json --metadata meta.json --platform "$PLATFORM" --out "digests-$SLUG.json"
+
+      # The image comes back from the registry by digest, so what is tested is what was pushed. The test containers
+      # have no network.
+      - name: Smoke test the web-app image
+        run: |
+          digest="$(jq -r '.images["web-app"] | .repository + "@" + .digest' "digests-$SLUG.json")"
+          bash deploy/ci/smoke-web-image.sh "$digest"
+
+      - name: Upload digests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digests-${{ matrix.slug }}
+          path: digests-${{ matrix.slug }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  merge:
+    name: Tag the multi-platform images
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REF_TYPE: ${{ github.ref_type }}
+      REF_NAME: ${{ github.ref_name }}
+      GIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to ghcr
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
+
+      # The ref name is attacker-influenced only for tags somebody with push rights made; it is still validated
+      # (release tag shape or sha-<commit>) before it names an image.
+      - name: Choose the tags
+        id: tags
+        run: |
+          tags="sha-$GIT_SHA"
+          if [ "$REF_TYPE" = tag ]; then tags="$REF_NAME,$tags"; fi
+          node deploy/ci/merge-images.mjs --tags "$tags" --check-tags
+          echo "list=$tags" >>"$GITHUB_OUTPUT"
+
+      - name: Merge and tag
+        env:
+          TAGS: ${{ steps.tags.outputs.list }}
+        run: node deploy/ci/merge-images.mjs --tags "$TAGS" --digests digests

@@ -21,7 +21,24 @@ x86-64 or ARM 64-bit, Docker with a reachable daemon, Compose 2.20 or newer, `/d
 disk, memory, and every host port the stack publishes. Then it writes `.env` with `deploy/env-gen.sh` and starts
 the stack on `http://localhost:5173/` (production mode, loopback only, plain HTTP; not for a server other people
 reach). Pass `--no-kvm` to install without agent computers (needed on ARM today). `--preflight-only` only checks;
-`--no-start` only writes `.env`; `--pull --image-tag TAG` uses prebuilt images.
+`--no-start` only writes `.env`.
+
+**Images.** `local` uses the published images (x86-64 and ARM 64-bit, `ghcr.io/scd-24/magnet-*`, built by
+`.github/workflows/publish-images.yml`) when this checkout has them, so there is no first build. The preflight says
+which it will do, and why when it builds instead:
+
+- A clean checkout of a release tag (`v1.2.3`) pulls that tag; a clean checkout of any other commit pulls
+  `sha-<commit>`, which CI pushes for every commit of `main`.
+- If the images cannot be pulled (not published for that commit, no network, or the registry is private and you are
+  not logged in: `docker login ghcr.io` with a `read:packages` token), it says so and builds every image from the
+  checkout, as before. A pulled install records `MAGNET_IMAGE_TAG` in `.env`; a built one records nothing. On an upgrade
+  to a newer published tag it moves `MAGNET_IMAGE_TAG` to that tag (and says so); every other value stays.
+- A release tarball (no git history) or a checkout with uncommitted changes to tracked files always builds.
+- `--build` always builds from the checkout and never pulls. `--pull --image-tag TAG` requires the published images
+  of `TAG` (a release tag, `sha-<40 hex>`, or any other pinned tag) and stops, with nothing written, if one is missing.
+
+The web-app image reads its URLs from `.env` when its container starts, so local mode pulls it too; the domain install
+(`--domain`) is unchanged and still builds it, because it bakes the domain in.
 
 `deploy/env-gen.sh` is the `.env` generator. On the first run it creates every secret. On an upgrade, run
 `deploy/install.sh local` again (or `deploy/env-gen.sh`): it adds only the keys the file lacks and never changes a
@@ -34,7 +51,8 @@ especially on a shared host: whoever signs up first gets the admin role and keep
 under [Sign-in and approval](development.md#sign-in-and-approval); it needs no mail server and never applies to a
 domain install.
 
-Not done yet: there are no public prebuilt images or VM image to download.
+Not done yet: the agent VM image is not downloadable (build it, or use `--no-kvm`), and whether the images are readable
+without a login depends on the package visibility in GitHub, which is a repository setting this change does not make.
 
 ### 1. Env file and published ports
 
@@ -385,6 +403,8 @@ By default the installer builds every image from the checkout. `--pull` uses the
 
 - It needs `--image-tag TAG` (or `MAGNET_IMAGE_TAG` in the environment; the option wins). CI tags its images
   with the commit sha. An empty tag, `dev` and `latest` are refused, as in `deploy/update.sh`.
+- The published tags are the release tags (`vX.Y.Z`) and `sha-<commit>` (every commit of `main`). The `sha-` form is
+  checked against the checkout like a bare sha.
 - A tag that is a full 40-character commit sha must be the commit of the checkout (Compose files and
   migrations have to match the images). This is skipped when the directory is not a git checkout, for
   example an unpacked release tarball: there the match is yours to check.
@@ -392,8 +412,8 @@ By default the installer builds every image from the checkout. `--pull` uses the
   installer stops with nothing written and says to run `docker login ghcr.io` (a token that can read
   packages) or to build from source by leaving out `--pull`. **The images are private for now**, so expect to
   log in.
-- The web-app image is still built on the server: the domain is baked into it at build time (`VITE_*` build
-  arguments). `--pull` pulls the other Magnet images and builds that one. The small helper images that no
+- In a domain install the web-app image is still built on the server: the domain is baked into it at build time (`VITE_*` build
+  arguments). `--pull` pulls the other Magnet images and builds that one (`local` mode pulls it too: its URLs come from `.env` at start). The small helper images that no
   registry holds (`tls-init`, the SPIRE helpers) are built by `up` as before.
 - The tag is written to `.env` as `MAGNET_IMAGE_TAG`, so `deploy/update.sh` sees the install as pinned. The
   images are not signed and not pinned by digest.

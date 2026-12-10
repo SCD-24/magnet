@@ -30,7 +30,12 @@ const FAKE_DOCKER = `#!/bin/sh
 case "$1" in
   info) [ "$FAKE_DOCKER_INFO_FAIL" != 1 ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; exit 0 ;;
   volume) [ "$2" != ls ] || { [ ! -f "$FAKE_DOCKER_VOLUME_FILE" ] || cat "$FAKE_DOCKER_VOLUME_FILE"; }; exit 0 ;;
-  pull) exit 0 ;;
+  pull)
+    case "$FAKE_DOCKER_PULL_FAIL" in
+      "") exit 0 ;;
+      all) echo "Error response from daemon: manifest unknown" >&2; exit 1 ;;
+      *) case "$*" in *"$FAKE_DOCKER_PULL_FAIL"*) echo "Error response from daemon: denied" >&2; exit 1 ;; esac; exit 0 ;;
+    esac ;;
   compose)
     shift
     case "$1" in
@@ -178,6 +183,28 @@ function harness({ docker = true, ss = true } = {}) {
     hasEnv: () => existsSync(join(dir, '.env')),
     setPorts: (lines) => writeFileSync(ssFile, `${lines.join('\n')}\n`),
     setVolumes: (names) => writeFileSync(volumeFile, names.map((n) => `${n}\n`).join('')),
+    /** Makes the scratch repository a git checkout with one commit (and an optional tag); returns the commit. */
+    gitCheckout: (tag) => {
+      const git = (...a) =>
+        spawnSync(
+          'git',
+          [
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            ...a,
+          ],
+          { cwd: dir, encoding: 'utf8' },
+        );
+      git('init', '-q');
+      git('add', 'deploy');
+      git('commit', '-q', '-m', 'x');
+      if (tag) git('tag', tag);
+      return git('rev-parse', 'HEAD').stdout.trim();
+    },
     removeImage: () => rmSync(join(dir, '.agent-vm-image'), { recursive: true, force: true }),
   };
 }
@@ -499,7 +526,7 @@ describe('install.sh local: options and upgrades', () => {
     assert.ok(h.hasEnv());
   });
 
-  test('--pull needs a pinned tag, pulls the images, builds only web-app, and records the tag', () => {
+  test('--pull needs a pinned tag, pulls every image (web-app too), builds nothing, and records the tag', () => {
     const h = harness();
     const noTag = h.run(['--no-kvm', '--pull']);
     assert.equal(noTag.status, 1);
@@ -509,16 +536,172 @@ describe('install.sh local: options and upgrades', () => {
     assert.match(bad.stderr, /not a pinned release/);
     const r = h.run(['--no-kvm', '--pull', '--image-tag', 'v1.2.3']);
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /images: the published images of tag v1\.2\.3 \(--pull\)/);
     assert.match(
       h.callText(),
       /\[pull\] \[--quiet\] \[ghcr\.io\/scd-24\/magnet-platform-api:v1\.2\.3\]/,
     );
-    assert.doesNotMatch(h.callText(), /magnet-web-app:v1\.2\.3/);
-    assert.match(h.callText(), /\[build\] \[web-app\]/);
+    assert.match(
+      h.callText(),
+      /\[pull\] \[--quiet\] \[ghcr\.io\/scd-24\/magnet-web-app:v1\.2\.3\]/,
+    );
+    assert.doesNotMatch(h.callText(), /\[build\]/, 'the web-app is pulled, not built');
+    assert.match(h.callText(), /\[up\] \[-d\]\n/);
     assert.doesNotMatch(h.callText(), /\[up\] \[-d\] \[--build\]/);
     assert.equal(envMap(h.env()).get('MAGNET_IMAGE_TAG'), 'v1.2.3');
   });
 
+  test('--pull with an image that cannot be pulled stops with nothing written (no fallback)', () => {
+    const h = harness();
+    const r = h.run(['--no-kvm', '--pull', '--image-tag', 'v1.2.3'], {
+      FAKE_DOCKER_PULL_FAIL: 'web-app',
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /could not pull ghcr\.io\/scd-24\/magnet-web-app:v1\.2\.3/);
+    assert.match(r.stderr, /--build/);
+    assert.equal(h.hasEnv(), false);
+    assert.equal(h.started(), false);
+  });
+
+  test('--pull and --build cannot be combined; --build never pulls and builds everything', () => {
+    const both = harness().run(['--no-kvm', '--pull', '--image-tag', 'v1', '--build']);
+    assert.equal(both.status, 1);
+    assert.match(both.stderr, /--pull and --build cannot be combined/);
+    const h = harness();
+    h.gitCheckout('v1.2.3');
+    const r = h.run(['--no-kvm', '--build']);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /images: building every image from this checkout \(--build\)/);
+    assert.doesNotMatch(h.callText(), /\[pull\]/);
+    assert.match(h.callText(), /\[up\] \[-d\] \[--build\]/);
+    assert.equal(envMap(h.env()).has('MAGNET_IMAGE_TAG'), false);
+  });
+});
+
+describe('install.sh local: published images by default', () => {
+  test('a checkout of a release tag pulls that tag, web-app included, and starts without --build', () => {
+    const h = harness();
+    h.gitCheckout('v1.4.0');
+    const r = h.run(['--no-kvm']);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /images: trying the published images of tag v1\.4\.0/);
+    assert.match(
+      h.callText(),
+      /\[pull\] \[--quiet\] \[ghcr\.io\/scd-24\/magnet-web-app:v1\.4\.0\]/,
+    );
+    assert.match(
+      h.callText(),
+      /\[pull\] \[--quiet\] \[ghcr\.io\/scd-24\/magnet-migrator:v1\.4\.0\]/,
+    );
+    assert.doesNotMatch(h.callText(), /\[--build\]/);
+    assert.match(r.stdout, /starting the stack with the published images/);
+    assert.equal(envMap(h.env()).get('MAGNET_IMAGE_TAG'), 'v1.4.0');
+  });
+
+  test('an untagged commit uses sha-<commit>, and an rc tag wins over the sha', () => {
+    const h = harness();
+    const head = h.gitCheckout();
+    const r = h.run(['--no-kvm']);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.equal(envMap(h.env()).get('MAGNET_IMAGE_TAG'), `sha-${head}`);
+    assert.match(h.callText(), new RegExp(`magnet-platform-api:sha-${head}\\]`));
+    const h2 = harness();
+    h2.gitCheckout('v2.0.0-rc.1');
+    assert.equal(h2.run(['--no-kvm']).status, 0);
+    assert.equal(envMap(h2.env()).get('MAGNET_IMAGE_TAG'), 'v2.0.0-rc.1');
+  });
+
+  test('when the images are not published (or private) it says so and builds from the checkout; no tag is written', () => {
+    const h = harness();
+    h.gitCheckout('v1.4.0');
+    const r = h.run(['--no-kvm'], { FAKE_DOCKER_PULL_FAIL: 'all' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /are not available/);
+    assert.match(r.stdout, /Building every image from this checkout/);
+    assert.match(r.stdout, /docker login ghcr\.io/);
+    assert.match(h.callText(), /\[up\] \[-d\] \[--build\]/);
+    assert.equal(envMap(h.env()).has('MAGNET_IMAGE_TAG'), false);
+  });
+
+  test('a failure half way through the pulls also falls back, and records no tag', () => {
+    const h = harness();
+    h.gitCheckout();
+    const r = h.run(['--no-kvm'], { FAKE_DOCKER_PULL_FAIL: 'web-app' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(h.callText(), /\[up\] \[-d\] \[--build\]/);
+    assert.equal(envMap(h.env()).has('MAGNET_IMAGE_TAG'), false);
+  });
+
+  test('no git checkout (a tarball), or uncommitted changes: builds, and the preflight line says why', () => {
+    const tarball = harness();
+    const a = tarball.run(['--no-kvm']);
+    assert.equal(a.status, 0, `${a.stdout}\n${a.stderr}`);
+    assert.match(
+      a.stdout,
+      /images: building every image from this checkout: this is not a git checkout/,
+    );
+    assert.doesNotMatch(tarball.callText(), /\[pull\]/);
+    const dirty = harness();
+    dirty.gitCheckout('v1.4.0');
+    writeFileSync(
+      join(dirty.dir, 'deploy/install.sh'),
+      `${readFileSync(join(dirty.dir, 'deploy/install.sh'), 'utf8')}\n# local edit\n`,
+    );
+    const b = dirty.run(['--no-kvm']);
+    assert.equal(b.status, 0, `${b.stdout}\n${b.stderr}`);
+    assert.match(b.stdout, /uncommitted changes/);
+    assert.doesNotMatch(dirty.callText(), /\[pull\]/);
+  });
+
+  test('--preflight-only names the choice and pulls nothing', () => {
+    const h = harness();
+    h.gitCheckout('v1.4.0');
+    const r = h.run(['--no-kvm', '--preflight-only']);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /images: trying the published images of tag v1\.4\.0/);
+    assert.doesNotMatch(h.callText(), /\[pull\]/);
+    assert.equal(h.hasEnv(), false);
+  });
+
+  test('an upgrade to newer published images moves MAGNET_IMAGE_TAG and says so; other values stay', () => {
+    const h = harness();
+    h.gitCheckout('v1.4.0');
+    assert.equal(h.run(['--no-kvm']).status, 0);
+    const before = envMap(h.env());
+    assert.equal(before.get('MAGNET_IMAGE_TAG'), 'v1.4.0');
+    const git = (...a) =>
+      spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], {
+        cwd: h.dir,
+        encoding: 'utf8',
+      });
+    writeFileSync(join(h.dir, 'deploy/extra.txt'), 'x');
+    git('add', 'deploy');
+    git('commit', '-q', '-m', 'y');
+    git('tag', 'v1.5.0');
+    const r = h.run(['--no-kvm'], { FAKE_STACK_RUNNING: '1' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /MAGNET_IMAGE_TAG in .*: v1\.4\.0 -> v1\.5\.0/);
+    const after = envMap(h.env());
+    assert.equal(after.get('MAGNET_IMAGE_TAG'), 'v1.5.0');
+    for (const [k, v] of before)
+      if (k !== 'MAGNET_IMAGE_TAG') assert.equal(after.get(k), v, `${k} changed`);
+  });
+
+  test('--pull with a tag that is a commit sha (or sha-<sha>) must be the commit of the checkout', () => {
+    const h = harness();
+    const head = h.gitCheckout();
+    const wrong = h.run(['--no-kvm', '--pull', '--image-tag', `sha-${'b'.repeat(40)}`]);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /is not the commit of this checkout/);
+    const ok = harness();
+    const head2 = ok.gitCheckout();
+    const r = ok.run(['--no-kvm', '--pull', '--image-tag', `sha-${head2}`]);
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.notEqual(head, '');
+  });
+});
+
+describe('install.sh local: options and upgrades (more)', () => {
   test('--image-tag without --pull, an unknown option and both stop flags together are refused', () => {
     for (const args of [['--image-tag', 'v1'], ['--bogus'], ['--preflight-only', '--no-start']]) {
       const h = harness();
