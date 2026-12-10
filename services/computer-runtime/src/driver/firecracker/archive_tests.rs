@@ -8,6 +8,7 @@ use super::super::files::tests::{blocks, sparse_file};
 use super::super::identity::tests::issuer_files;
 use super::super::renewal::tests::expires_in;
 use super::*;
+use crate::driver::host_tools::LinuxHostTools;
 
 #[path = "archive_shared_tests.rs"]
 mod shared;
@@ -70,16 +71,25 @@ fn guard(layout: &VmLayout) -> OpGuard {
 
 async fn archive_ok(env: &Env, layout: &VmLayout) {
     let mut g = guard(layout);
-    archive(&env.cfg, layout, &mut g).await.unwrap();
+    archive(&LinuxHostTools, &env.cfg, layout, &mut g)
+        .await
+        .unwrap();
     g.disarm();
 }
 
 async fn fetch_ok(env: &Env, layout: &VmLayout, with_snapshot: bool) {
     let manifest = complete(&env.cfg, ID).unwrap().unwrap();
     let mut g = guard(layout);
-    fetch(&env.cfg, layout, &manifest, with_snapshot, &mut g)
-        .await
-        .unwrap();
+    fetch(
+        &LinuxHostTools,
+        &env.cfg,
+        layout,
+        &manifest,
+        with_snapshot,
+        &mut g,
+    )
+    .await
+    .unwrap();
     g.disarm();
 }
 
@@ -251,7 +261,9 @@ async fn a_dropped_archive_leaves_the_local_files_and_no_archive() {
     hibernated(&l, true);
     let call = async {
         let mut g = guard(&l);
-        archive(&env.cfg, &l, &mut g).await.unwrap();
+        archive(&LinuxHostTools, &env.cfg, &l, &mut g)
+            .await
+            .unwrap();
         g.disarm();
     };
     // Polled once: the copy is under way when the call is dropped.
@@ -290,7 +302,7 @@ async fn bad_manifests_and_corrupt_copies_are_refused() {
 
     std::fs::write(cold(&env).join(VOLUME_ID), "VOLX").unwrap();
     let mut g = guard(&l);
-    let err = fetch(&env.cfg, &l, &manifest, true, &mut g)
+    let err = fetch(&LinuxHostTools, &env.cfg, &l, &manifest, true, &mut g)
         .await
         .unwrap_err();
     drop(g);

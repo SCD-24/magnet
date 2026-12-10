@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::layout::VmLayout;
 use super::{files, grow};
+use crate::driver::host_tools::HostTools;
 use crate::driver::DriverError;
 
 /// Keeps the root disk when `fresh` is false, the disk exists, its marker equals `digest` (the
@@ -14,13 +15,14 @@ use crate::driver::DriverError;
 /// renamed); an image without a digest gets no marker, so its disk is never kept. Logs which
 /// branch was taken and why. On `Err` there is no marker, so the next boot copies again.
 pub(super) async fn prepare(
+    tools: &dyn HostTools,
     layout: &VmLayout,
     image: &Path,
     digest: Option<&str>,
     fresh: bool,
 ) -> Result<(), DriverError> {
     let vm_id = layout.vm_id();
-    let Err(reason) = keepable(layout, digest, fresh).await else {
+    let Err(reason) = keepable(tools, layout, digest, fresh).await else {
         tracing::info!(
             vm_id,
             decision = "keep",
@@ -30,11 +32,16 @@ pub(super) async fn prepare(
         return Ok(());
     };
     tracing::info!(vm_id, decision = "fresh", reason = %reason, "root disk");
-    copy_fresh(layout, image, digest).await
+    copy_fresh(tools, layout, image, digest).await
 }
 
 /// `Ok` when the root disk may be kept, else why not.
-async fn keepable(layout: &VmLayout, digest: Option<&str>, fresh: bool) -> Result<(), String> {
+async fn keepable(
+    tools: &dyn HostTools,
+    layout: &VmLayout,
+    digest: Option<&str>,
+    fresh: bool,
+) -> Result<(), String> {
     if fresh {
         return Err("a fresh root disk was asked for".into());
     }
@@ -50,13 +57,14 @@ async fn keepable(layout: &VmLayout, digest: Option<&str>, fresh: bool) -> Resul
         Ok(marker) => return Err(format!("the image changed from {marker}")),
         Err(e) => return Err(format!("no marker: {e}")),
     }
-    grow::fsck(&disk)
+    grow::fsck(tools, &disk)
         .await
         .map_err(|why| format!("file-system check failed: {why}"))
 }
 
 /// Replaces marker and disk with a fresh sparse copy of `image`, then records `digest`.
 async fn copy_fresh(
+    tools: &dyn HostTools,
     layout: &VmLayout,
     image: &Path,
     digest: Option<&str>,
@@ -65,7 +73,7 @@ async fn copy_fresh(
     files::remove(&marker).await?;
     files::remove(&disk).await?;
     files::sync(vec![layout.root().to_path_buf()]).await?;
-    files::sparse_copy(image, &disk).await?;
+    tools.copy_sparse(image, &disk).await?;
     let Some(digest) = digest else {
         return Ok(());
     };

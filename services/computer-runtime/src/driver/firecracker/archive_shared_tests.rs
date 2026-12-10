@@ -140,7 +140,7 @@ async fn a_wrong_length_shared_copy_is_refused_and_a_partial_fetch_still_reads_a
     copy.set_len(disk.len() as u64 + 1).unwrap();
 
     let mut g = guard(&l);
-    let err = fetch(&env.cfg, &l, &manifest, false, &mut g)
+    let err = fetch(&LinuxHostTools, &env.cfg, &l, &manifest, false, &mut g)
         .await
         .unwrap_err();
     drop(g);
@@ -152,7 +152,9 @@ async fn a_wrong_length_shared_copy_is_refused_and_a_partial_fetch_still_reads_a
     copy.set_len(disk.len() as u64).unwrap();
     let call = async {
         let mut g = guard(&l);
-        fetch(&env.cfg, &l, &manifest, false, &mut g).await.unwrap();
+        fetch(&LinuxHostTools, &env.cfg, &l, &manifest, false, &mut g)
+            .await
+            .unwrap();
         g.disarm();
     };
     // Polled once: the copy is under way when the call is dropped.

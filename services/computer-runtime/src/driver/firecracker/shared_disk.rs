@@ -8,16 +8,15 @@
 
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::process::Stdio;
 
 use serde_json::{json, Value};
-use tokio::process::Command;
 
 use super::config::{err, num, FirecrackerConfig};
 use super::files;
 use super::grow;
 use super::layout::VmLayout;
 use crate::config::ConfigError;
+use crate::driver::host_tools::{CheckRun, HostTools};
 use crate::driver::launcher::OpGuard;
 use crate::driver::DriverError;
 
@@ -93,12 +92,13 @@ fn size_bytes(cfg: &FirecrackerConfig) -> u64 {
 /// cannot be had back: the sync state lives on the same disk, so the guest's next sync starts from
 /// scratch, and the server holds every file of `/shared`.
 pub(super) async fn prepare(
+    tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     guard: &mut OpGuard,
 ) -> Result<(), DriverError> {
     let (disk, vm_id) = (layout.shared_disk(), layout.vm_id());
-    if disk.exists() && fails_check(vm_id, &disk).await {
+    if disk.exists() && fails_check(tools, vm_id, &disk).await {
         files::rename(&disk, &disk.with_extension(CORRUPT_EXTENSION))?;
         tracing::warn!(
             vm_id,
@@ -106,9 +106,9 @@ pub(super) async fn prepare(
         );
     }
     if !disk.exists() {
-        create(cfg, layout, guard).await?;
+        create(tools, cfg, layout, guard).await?;
     }
-    if grow::grow_volume(&disk, size_bytes(cfg), cfg.grow_timeout())
+    if grow::grow_volume(tools, &disk, size_bytes(cfg), cfg.grow_timeout())
         .await
         .is_err()
     {
@@ -123,6 +123,7 @@ pub(super) async fn prepare(
 /// Builds a new labelled disk at the configured size as `shared.ext4.tmp` (tracked by `guard`),
 /// syncs it and renames it into place, then syncs the VM root.
 async fn create(
+    tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     guard: &mut OpGuard,
@@ -131,7 +132,7 @@ async fn create(
     let tmp = disk.with_extension(STAGED_EXTENSION);
     files::remove(&tmp).await?;
     guard.track_temp(tmp.clone());
-    files::create_labelled_volume(&tmp, size_bytes(cfg), LABEL).await?;
+    files::create_labelled_volume(tools, &tmp, size_bytes(cfg), LABEL).await?;
     files::sync(vec![tmp.clone()]).await?;
     files::rename(&tmp, &disk)?;
     files::sync(vec![layout.root().to_path_buf()]).await
@@ -140,17 +141,12 @@ async fn create(
 /// Whether `e2fsck -f -p` leaves errors on `disk` (an exit of [`E2FSCK_FAILED_FROM`] or more).
 /// An `e2fsck` that cannot run or is killed proves nothing: that is logged, and the disk is kept.
 /// The output is discarded, never logged: it names files inside `/shared`.
-async fn fails_check(vm_id: &str, disk: &Path) -> bool {
-    let status = Command::new("e2fsck")
-        .args(["-f", "-p"])
-        .arg(disk)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .status()
-        .await;
-    if let Ok(Some(code)) = status.map(|s| s.code()) {
+async fn fails_check(tools: &dyn HostTools, vm_id: &str, disk: &Path) -> bool {
+    let run = tools.check_ext4(disk).await;
+    if let Ok(CheckRun {
+        code: Some(code), ..
+    }) = run
+    {
         return code >= E2FSCK_FAILED_FROM;
     }
     tracing::warn!(vm_id, "checking the shared disk failed to run; keeping it");

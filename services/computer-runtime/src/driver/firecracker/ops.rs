@@ -180,7 +180,7 @@ impl FirecrackerDriver {
             )));
         }
         let mut guard = self.guard(&layout);
-        archive::archive(&self.cfg, &layout, &mut guard).await?;
+        archive::archive(&*self.tools, &self.cfg, &layout, &mut guard).await?;
         guard.disarm();
         Ok(())
     }
@@ -250,7 +250,7 @@ impl FirecrackerDriver {
         if fetch {
             files::remove(&layout.snapshot_dir()).await?;
             files::mkdir(layout.root())?;
-            archive::fetch(&self.cfg, layout, manifest, restore, guard).await?;
+            archive::fetch(&*self.tools, &self.cfg, layout, manifest, restore, guard).await?;
         }
         if restore {
             self.load_snapshot(guard, layout).await?;

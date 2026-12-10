@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use super::super::config::tests::{base_env, parse};
 use super::*;
+use crate::driver::host_tools::LinuxHostTools;
 
 const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 /// A small ext4 image: large enough for `mkfs.ext4`, sparse on disk.
@@ -28,7 +29,9 @@ async fn rig() -> Rig {
     let layout = VmLayout::new(&parse(&env).unwrap(), VM_ID).unwrap();
     std::fs::create_dir_all(layout.root()).unwrap();
     let image = dir.path().join("image.ext4");
-    files::create_volume(&image, IMAGE_BYTES).await.unwrap();
+    files::create_volume(&LinuxHostTools, &image, IMAGE_BYTES)
+        .await
+        .unwrap();
     Rig {
         _dir: dir,
         layout,
@@ -38,7 +41,7 @@ async fn rig() -> Rig {
 
 /// A disk copied from the image at `digest`, then written to by its guest.
 async fn booted(r: &Rig, digest: &str) {
-    prepare(&r.layout, &r.image, Some(digest), false)
+    prepare(&LinuxHostTools, &r.layout, &r.image, Some(digest), false)
         .await
         .unwrap();
     let mut disk = std::fs::OpenOptions::new()
@@ -67,7 +70,7 @@ async fn a_disk_copied_from_the_current_image_is_kept() {
     let r = rig().await;
     booted(&r, "d1").await;
     assert_eq!(marker(&r).as_deref(), Some("d1"));
-    prepare(&r.layout, &r.image, Some("d1"), false)
+    prepare(&LinuxHostTools, &r.layout, &r.image, Some("d1"), false)
         .await
         .unwrap();
     assert!(guest_writes_kept(&r), "the kept disk lost its writes");
@@ -92,7 +95,7 @@ async fn the_disk_is_copied_fresh_when_it_cannot_be_kept() {
             "check fails" => std::fs::write(r.layout.rootfs(), b"not ext4").unwrap(),
             _ => {}
         }
-        prepare(&r.layout, &r.image, Some(digest), fresh)
+        prepare(&LinuxHostTools, &r.layout, &r.image, Some(digest), fresh)
             .await
             .unwrap();
         let (disk, image) = (std::fs::read(r.layout.rootfs()), std::fs::read(&r.image));
@@ -105,7 +108,9 @@ async fn the_disk_is_copied_fresh_when_it_cannot_be_kept() {
 async fn an_image_without_a_digest_is_copied_fresh_and_leaves_no_marker() {
     let r = rig().await;
     booted(&r, "d1").await;
-    prepare(&r.layout, &r.image, None, false).await.unwrap();
+    prepare(&LinuxHostTools, &r.layout, &r.image, None, false)
+        .await
+        .unwrap();
     assert!(!guest_writes_kept(&r), "kept a disk of an unknown image");
     assert_eq!(marker(&r), None);
 }
@@ -115,7 +120,7 @@ async fn a_failed_copy_leaves_no_marker() {
     let mut r = rig().await;
     booted(&r, "d1").await;
     r.image = r.layout.root().join("missing.ext4");
-    let err = prepare(&r.layout, &r.image, Some("d2"), false).await;
+    let err = prepare(&LinuxHostTools, &r.layout, &r.image, Some("d2"), false).await;
     assert!(err.is_err(), "copying a missing image succeeded");
     assert_eq!(marker(&r), None);
     assert!(!r.layout.rootfs_image().with_extension("image.tmp").exists());

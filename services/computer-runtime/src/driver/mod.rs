@@ -17,6 +17,7 @@ use crate::size::{BootSize, SizeLimits};
 pub mod config;
 mod fake;
 pub mod firecracker;
+pub mod host_tools;
 pub mod launcher;
 pub mod layout;
 pub mod relay;

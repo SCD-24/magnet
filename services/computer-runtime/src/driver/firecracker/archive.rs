@@ -21,6 +21,7 @@ use super::config::FirecrackerConfig;
 use super::files;
 use super::layout::{archive_dir, VmLayout};
 use super::shared_disk::ArchivedDisk;
+use crate::driver::host_tools::HostTools;
 use crate::driver::launcher::OpGuard;
 use crate::driver::DriverError;
 
@@ -187,6 +188,7 @@ pub fn archived_volume_id(
 /// local volume it only clears local leftovers. Removes `.tmp-` directories of earlier
 /// interrupted calls; a dropped call leaves only its own, which `guard` removes.
 pub async fn archive(
+    tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     guard: &mut OpGuard,
@@ -204,7 +206,9 @@ pub async fn archive(
     guard.track_temp(tmp.clone());
     files::mkdir(&tmp.join("snapshot"))?;
     for rel in &local {
-        files::sparse_copy(&layout.root().join(rel), &tmp.join(rel)).await?;
+        tools
+            .copy_sparse(&layout.root().join(rel), &tmp.join(rel))
+            .await?;
     }
     let mut synced: Vec<PathBuf> = local.iter().map(|rel| tmp.join(rel)).collect();
     synced.push(tmp.join("snapshot"));
@@ -231,6 +235,7 @@ pub async fn archive(
 /// and its rootfs) back under the VM root: staged as `<name>.restore`, verified against the
 /// manifest, fsynced, then renamed into place with the volume last. The archive is left as it is.
 pub async fn fetch(
+    tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     manifest: &Manifest,
@@ -256,7 +261,7 @@ pub async fn fetch(
         let tmp = staged(rel);
         files::remove(&tmp).await?;
         guard.track_temp(tmp.clone());
-        files::sparse_copy(&dir.join(rel), &tmp).await?;
+        tools.copy_sparse(&dir.join(rel), &tmp).await?;
         files::own(cfg, &tmp)?;
         synced.push(tmp);
     }

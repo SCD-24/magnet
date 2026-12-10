@@ -16,6 +16,7 @@ use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::FirecrackerDriver;
 use super::*;
+use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::VmDriver;
 use crate::machine::VmKind;
 
@@ -128,7 +129,7 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
     let mut keys = Vec::new();
     for _ in 0..2 {
         let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-        write_config_drive(&env.cfg, &l, &spec(ID), &mut guard)
+        write_config_drive(&LinuxHostTools, &env.cfg, &l, &spec(ID), &mut guard)
             .await
             .unwrap();
         guard.disarm();
@@ -184,7 +185,7 @@ async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
 
     own.user_id = "user\nVM_DAEMON_VM_ID=other".into();
     let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-    let err = write_config_drive(&env.cfg, &l, &own, &mut guard)
+    let err = write_config_drive(&LinuxHostTools, &env.cfg, &l, &own, &mut guard)
         .await
         .unwrap_err();
     assert!(err.message().contains("user id"), "{err}");
@@ -235,7 +236,7 @@ async fn the_drive_certificate_chains_to_the_bundle_root() {
     let l = layout(&env);
     std::fs::create_dir_all(l.root()).unwrap();
     let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-    write_config_drive(&env.cfg, &l, &spec(ID), &mut guard)
+    write_config_drive(&LinuxHostTools, &env.cfg, &l, &spec(ID), &mut guard)
         .await
         .unwrap();
     guard.disarm();
@@ -418,7 +419,7 @@ async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() 
         let (l, vm) = (l.clone(), spec(ID));
         async move {
             let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            let built = write_config_drive(&LinuxHostTools, &cfg, &l, &vm, &mut guard).await;
             guard.disarm();
             built
         }
@@ -461,7 +462,7 @@ async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
         let (l, vm) = (l.clone(), spec(ID));
         async move {
             let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            let built = write_config_drive(&LinuxHostTools, &cfg, &l, &vm, &mut guard).await;
             guard.disarm();
             built
         }
@@ -517,7 +518,7 @@ async fn only_certificates_of_the_issuer_and_bundle_files_reach_the_drive() {
         let (l, vm) = (l.clone(), spec(ID));
         async move {
             let mut guard = crate::driver::firecracker::launcher::test_guard(&l);
-            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            let built = write_config_drive(&LinuxHostTools, &cfg, &l, &vm, &mut guard).await;
             guard.disarm();
             built
         }

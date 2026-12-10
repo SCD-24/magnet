@@ -19,9 +19,12 @@
 //! 4. Listeners die with the VM: relays belong to the [`VmHandle`] and stop when it is dropped.
 //! 5. No shared folders or clipboard: the guest's only host files are the attached disks.
 //!
+//! The host programs that copy, build, check and grow disk images (`cp --reflink`, `mkfs.ext4`,
+//! `e2fsck`, `resize2fs`) are not the launcher's: the shared code calls them through
+//! [`super::host_tools::HostTools`].
+//!
 //! What this seam does not yet cover: [`VmLayout`] and `FirecrackerConfig` are still the
-//! per-VM paths and settings of every launcher, and the host tools (`mkfs.ext4`, `e2fsck`,
-//! `resize2fs`, `cp --reflink`) are called by the shared code.
+//! per-VM paths and settings of every launcher.
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -363,7 +366,7 @@ mod owner_tests {
 }
 
 #[cfg(test)]
-mod seam_tests {
+pub(crate) mod seam_tests {
     use std::sync::Mutex;
 
     use super::super::firecracker::config::tests::{base_env, parse};
@@ -374,14 +377,14 @@ mod seam_tests {
 
     /// A launcher that records what the shared code asks of it and starts nothing.
     #[derive(Debug)]
-    struct Recorder {
+    pub(crate) struct Recorder {
         targets: RelayTargets,
         leftovers: Vec<PathBuf>,
         calls: Mutex<Vec<String>>,
     }
 
     impl Recorder {
-        fn new(egress: bool) -> Self {
+        pub(crate) fn new(egress: bool) -> Self {
             let mut cfg = parse(&base_env()).unwrap();
             if egress {
                 cfg.relays.egress_proxy = Some(target("127.0.0.1:9"));
