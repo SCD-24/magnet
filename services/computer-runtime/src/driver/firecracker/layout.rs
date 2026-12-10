@@ -6,57 +6,14 @@ use std::path::{Path, PathBuf};
 
 use super::config::FirecrackerConfig;
 use super::vsock;
+pub use crate::driver::layout::{validate_image_version, validate_owner_id, validate_vm_id};
 use crate::driver::DriverError;
 
-/// Longest accepted VM id (the jailer's `--id` limit).
-const MAX_ID_LEN: usize = 64;
 /// Longest Unix socket path (`sun_path` is 108 bytes including the NUL).
 const MAX_SOCKET_PATH: usize = 107;
 /// Extension of a relay socket's path while it is bound and set up, before the rename over the
 /// socket path.
 const PENDING_EXTENSION: &str = "tmp";
-
-/// Accepts a VM id made of the ULID (Crockford base32, upper case) alphabet, 1 to 64 long.
-pub fn validate_vm_id(id: &str) -> Result<&str, DriverError> {
-    let ok = !id.is_empty()
-        && id.len() <= MAX_ID_LEN
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b.is_ascii_uppercase() && !b"ILOU".contains(&b)));
-    if ok {
-        Ok(id)
-    } else {
-        Err(DriverError::new(format!("invalid vm id {id:?}")))
-    }
-}
-
-/// Accepts an owner (user) id safe to write on the egress proxy's attribution line: non-empty,
-/// ASCII letters and digits only (the rule `identity` applies to ids in the guest's env file).
-pub fn validate_owner_id(id: &str) -> Result<&str, DriverError> {
-    if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
-        Ok(id)
-    } else {
-        Err(DriverError::new(format!("invalid owner id {id:?}")))
-    }
-}
-
-/// Accepts an image version usable as one path component: `[A-Za-z0-9._-]`, 1 to 64 long,
-/// not starting with a dot.
-pub fn validate_image_version(version: &str) -> Result<&str, DriverError> {
-    let ok = !version.is_empty()
-        && version.len() <= MAX_ID_LEN
-        && !version.starts_with('.')
-        && version
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    if ok {
-        Ok(version)
-    } else {
-        Err(DriverError::new(format!(
-            "invalid image version {version:?}"
-        )))
-    }
-}
 
 /// The per-VM files: `<state_dir>/<firecracker binary name>/<vm_id>/root/...`, the jailer's
 /// chroot root, so paths stay identical across boots and restores.

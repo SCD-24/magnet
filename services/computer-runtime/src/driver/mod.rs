@@ -10,8 +10,10 @@ use crate::config::DriverConfig;
 use crate::machine::VmKind;
 use crate::size::{BootSize, SizeLimits};
 
+pub mod config;
 mod fake;
 pub mod firecracker;
+pub mod layout;
 pub mod relay;
 pub mod relay_tls;
 pub mod transport;
