@@ -66,7 +66,7 @@ describe('configSchema models', () => {
       { provider: 'anthropic', model: 'claude-sonnet-4-5' },
       { provider: 'openai', model: 'gpt-5' },
       { provider: 'openrouter', model: 'anthropic/claude-sonnet-4.5' },
-      { provider: 'gemini', model: 'gemini-4-hydrogen' },
+      { provider: 'gemini', model: 'gemini-4-carbon' },
     ]);
     expect(c.MODEL_CHEAP.at(-1)).toEqual({ provider: 'gemini', model: 'gemini-3.5-flash-lite' });
     expect(c.MODEL_CHEAP).toHaveLength(4);

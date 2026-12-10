@@ -285,6 +285,19 @@ compose_project() {
   printf '%s' "$p" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
 }
 
+# A COMPOSE_PROJECT_NAME that is set (environment, else .env) must be one Compose accepts: lowercase letters, digits,
+# '-' and '_', starting with a letter or digit. Checked before anything is written; never lowercased silently, since
+# Compose itself refuses the name and the volumes would then not be the ones this script looked at.
+validate_compose_project_name() {
+  local p="${COMPOSE_PROJECT_NAME:-}" from="the environment"
+  if [ -z "$p" ] && [ -f "$ENV_FILE" ]; then p="$(env_value COMPOSE_PROJECT_NAME)"; from="$ENV_FILE"; fi
+  [ -n "$p" ] || return 0
+  [[ "$p" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && return 0
+  local hint=""
+  [[ "$p" =~ [A-Z] ]] && hint=" It has uppercase letters; use '$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')' if that is the name you meant."
+  die "COMPOSE_PROJECT_NAME '$p' (from $from) is not a valid Compose project name: Docker Compose requires lowercase letters, digits, '-' and '_', starting with a letter or digit.$hint Nothing was written."
+}
+
 # Has this checkout's Compose project ever run? Its Postgres volume is there. Docker unreachable counts as no.
 has_project_data() {
   local vols
@@ -813,7 +826,7 @@ local_preflight() {
     x86_64 | amd64) ;;
     aarch64 | arm64)
       if [ "$kvm" = yes ]; then
-        problem "this is an ARM machine ('$arch'). The stack runs, but the agent computer image is x86-64 only today, so agent computers cannot start here. Run again with --no-kvm to install without agent computers."
+        problem "this is an ARM machine ('$arch'). Agent computers currently need an x86_64 host with KVM: the agent computer image is x86-64 only today, so an image built here could not boot. The rest of the stack runs on ARM: run again with --no-kvm to install without agent computers (nothing is built for them then)."
       fi ;;
     *) problem "this machine is '${arch:-unknown}'; only x86-64 and ARM 64-bit (aarch64) are supported." ;;
   esac
@@ -928,6 +941,7 @@ local_main() {
     [ -z "$image_tag" ] || die "--image-tag only goes with --pull"
     [ "$build" = 0 ] || images=build
   fi
+  validate_compose_project_name
   if [ -f "$ENV_FILE" ] && [ -n "$(env_value MAGNET_DOMAIN)" ]; then
     die "$ENV_FILE is a domain install (MAGNET_DOMAIN is set). 'local' is a different install: use another checkout for it. Nothing was changed."
   fi
@@ -1090,6 +1104,7 @@ main() {
   fi
 
   validate_domain "$domain"
+  validate_compose_project_name
   if [ "$pull" = 1 ]; then
     [ -n "$image_tag" ] || image_tag="${MAGNET_IMAGE_TAG:-}"
     validate_image_tag "$image_tag"

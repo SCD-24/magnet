@@ -293,7 +293,7 @@ describe('ResolveModel with a Gemini key (shipped default lists)', () => {
     const { handler } = setup(onlyGemini, { defaults });
     expect(await handler(reqOf())).toEqual({
       provider: 'gemini',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-4-carbon',
       source: ModelSource.CLASS_DEFAULT,
       status: ModelResolveStatus.OK,
     });
@@ -314,7 +314,7 @@ describe('ResolveModel with a Gemini key (shipped default lists)', () => {
     const { handler } = setup(onlyGemini, { defaults: classDefaultLists(legacy) });
     expect(await handler(reqOf())).toMatchObject({
       provider: 'gemini',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-4-carbon',
       status: ModelResolveStatus.OK,
     });
   });
@@ -330,7 +330,7 @@ describe('ResolveModel with a Gemini key (shipped default lists)', () => {
       defaults,
       catalog,
     } as unknown as Partial<GenerateDeps>);
-    const res = await handler(reqOf({ provider: 'gemini', model: 'gemini-4-hydrogen' }));
+    const res = await handler(reqOf({ provider: 'gemini', model: 'gemini-4-carbon' }));
     expect(res.status).toBe(ModelResolveStatus.OK);
     expect(catalog.has).not.toHaveBeenCalled();
   });
