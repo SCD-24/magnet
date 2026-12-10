@@ -400,7 +400,7 @@ async fn a_dropped_operation_leaves_its_vmm_to_the_next_reconcile() {
     std::fs::write(proc.join(pid.to_string()).join("cmdline"), args).unwrap();
     let owner = Owner::of(&proc, pid, &l).unwrap().expect("this vm's vmm");
     let api = ApiClient::new(l.api_socket(), Duration::from_secs(1));
-    d.put(ID, Vmm::adopted(owner, api), VmmState::Running);
+    d.put(ID, Box::new(Vmm::adopted(owner, api)), VmmState::Running);
     std::fs::write(l.pidfile(), format!("{pid}\n")).unwrap();
     // Accepts connections into its backlog and never answers.
     let silent = tokio::net::UnixListener::bind(l.api_socket()).unwrap();

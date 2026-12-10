@@ -27,9 +27,9 @@ use rcgen::{
 use super::config::{ca_certificate_pem, ca_certificates_pem, certificates_pem, FirecrackerConfig};
 use super::files::{self, io_err};
 use super::layout::VmLayout;
-use super::process::OpGuard;
 use super::renewal;
 use crate::config::DEFAULT_VM_DAEMON_TLS_DOMAIN;
+use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, VmSpec};
 use crate::machine::VmKind;
 

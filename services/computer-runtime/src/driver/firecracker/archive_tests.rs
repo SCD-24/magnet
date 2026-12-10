@@ -65,7 +65,7 @@ fn layout(env: &Env) -> VmLayout {
 }
 
 fn guard(layout: &VmLayout) -> OpGuard {
-    OpGuard::new(layout.clone(), false)
+    crate::driver::firecracker::launcher::test_guard(layout)
 }
 
 async fn archive_ok(env: &Env, layout: &VmLayout) {

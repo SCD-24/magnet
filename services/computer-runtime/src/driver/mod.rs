@@ -1,5 +1,9 @@
 //! The hypervisor seam. [`firecracker::FirecrackerDriver`] runs real VMs; `FakeDriver` is the
 //! in-memory implementation used by unit and integration tests.
+//!
+//! Beneath the driver sit two seams for other hypervisors: [`transport`] (the host side of the
+//! vsock link) and [`launcher`] (starting, pausing, snapshotting and killing the hypervisor
+//! process of one VM); Firecracker is the first implementation of both.
 
 use std::fmt;
 use std::sync::Arc;
@@ -13,6 +17,7 @@ use crate::size::{BootSize, SizeLimits};
 pub mod config;
 mod fake;
 pub mod firecracker;
+pub mod launcher;
 pub mod layout;
 pub mod relay;
 pub mod relay_tls;

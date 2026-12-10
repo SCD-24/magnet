@@ -7,6 +7,7 @@ use tokio::task::JoinHandle;
 
 use super::archive::tests::{env, hibernated, Env};
 use super::process::tests::{assert_killed, vmm_like};
+use super::process::Vmm;
 use super::*;
 use crate::driver::DriverErrorKind;
 use crate::machine::VmKind;
@@ -39,7 +40,7 @@ pub(super) fn register_stand_in(d: &FirecrackerDriver, l: &VmLayout, state: VmmS
     let child = process::spawn(&["sleep".into(), "60".into()], &l.log()).unwrap();
     let pid = child.id().unwrap();
     let api = api::ApiClient::new(l.api_socket(), Duration::from_secs(1));
-    d.put(ID, Vmm::from_child(child, api), state);
+    d.put(ID, Box::new(Vmm::from_child(child, api)), state);
     pid
 }
 
