@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { E2E_APP_BUILT_AT } from './mock/build';
+import { signIn } from './support/a11y';
 
 const BANNER_TEXT = "Magnet's server is out of date, so some features may not work.";
 const UNSUPPORTED_TEXT = "Your server doesn't support this yet.";
@@ -12,7 +13,8 @@ const NEWER_BUILT_AT = new Date(WEB_BUILT_MS + ONE_DAY_MS).toISOString();
 const STATUS_NOT_FOUND = 404;
 
 /**
- * Serves the real GET /v1/me with its `server` build replaced, and opens the app.
+ * Serves the real GET /v1/me with its `server` build replaced, and signs in through the stubbed
+ * OIDC round trip (signIn), which waits for the callback redirect before the chat header.
  * @param page - the Playwright page.
  * @param builtAt - the server's build time; its version always differs from the web build's.
  */
@@ -26,17 +28,13 @@ async function openWithServerBuild(page: Page, builtAt: string): Promise<void> {
       json: { ...body, server: { version: OTHER_VERSION, builtAt } },
     });
   });
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
+  await signIn(page);
 }
 
 const banner = (page: Page) => page.getByRole('status').filter({ hasText: BANNER_TEXT });
 
 test('matching builds show no banner', async ({ page }) => {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
+  await signIn(page);
   await expect(banner(page)).toHaveCount(0);
 });
 
