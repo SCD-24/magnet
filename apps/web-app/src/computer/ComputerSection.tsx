@@ -124,9 +124,26 @@ function ComputerActions({ session, canTakeOver, onOpenSharedFiles }: ActionsPro
   );
 }
 
-function ComputerNotice({ phase, end }: { phase: LivePhase; end: LiveEnd | undefined }) {
+interface NoticeProps {
+  phase: LivePhase;
+  end: LiveEnd | undefined;
+  /** The agent's @handle, or undefined when none is known. */
+  owner: string | undefined;
+}
+
+function ComputerNotice({ phase, end, owner }: NoticeProps) {
+  const computer = (owner ?? 'the agent') + "'s computer";
   if (phase === 'waking') {
-    return <p className="settings-help">Waking the computer. The view opens when it is ready.</p>;
+    return (
+      <p className="settings-help">{'Waking ' + computer + '. The view opens when it is ready.'}</p>
+    );
+  }
+  if (phase === 'connecting') {
+    return (
+      <p className="settings-help" role="status">
+        {'Connecting to ' + computer + '…'}
+      </p>
+    );
   }
   if (phase !== 'ended' || !end) return null;
   return (
@@ -208,7 +225,12 @@ function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
   return (
     <>
       <p className="settings-help">{computerCaption(control.driving, owner)}</p>
-      <LiveView host={live.host} handle={handle} interactive={control.driving} />
+      <LiveView
+        host={live.host}
+        handle={handle}
+        {...(owner ? { owner } : {})}
+        interactive={control.driving}
+      />
     </>
   );
 }
@@ -305,7 +327,7 @@ function ComputerBody(props: BodyProps) {
     <>
       {!expanded && banner}
       <StatusLine session={session} />
-      <ComputerNotice phase={live.phase} end={live.end} />
+      <ComputerNotice phase={live.phase} end={live.end} owner={owner} />
       <Frame session={session} handle={handle} owner={owner} />
       <ComputerActions
         session={session}

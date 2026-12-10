@@ -82,6 +82,15 @@
   font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
   pointer-events: none;
+  max-width: calc(100% - 2 * var(--space-2));
+}
+
+/* Only the handle shrinks; LIVE and the state stay whole. */
+.computer-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .computer-chip-dot {
