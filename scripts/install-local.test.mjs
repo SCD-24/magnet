@@ -519,6 +519,66 @@ describe('install.sh local: the preflight', () => {
     assertRefused(h, h.run([], { FAKE_UNAME_M: 'aarch64' }), /ARM machine.*x86-64 only.*--no-kvm/);
   });
 
+  test('ARM without an agent VM image: refused before the image is built, says agent computers need x86_64 with KVM', () => {
+    for (const arch of ['aarch64', 'arm64']) {
+      const h = harness();
+      h.removeImage();
+      const r = h.run([], { FAKE_UNAME_M: arch });
+      assertRefused(h, r, new RegExp(`'${arch}'.*need an x86_64 host with KVM.*--no-kvm`));
+      assert.equal(h.vmImageLog(), '', `${arch}: the agent VM image build ran`);
+      assert.doesNotMatch(h.callText(), /tls-init/, `${arch}: tls-init ran`);
+      assert.equal(
+        existsSync(join(h.dir, '.agent-vm-image')),
+        false,
+        `${arch}: an image dir was made`,
+      );
+    }
+  });
+
+  test('ARM with --no-kvm and no agent VM image: installs without building the image', () => {
+    const h = harness();
+    h.removeImage();
+    const r = h.run(['--no-kvm'], { FAKE_UNAME_M: 'aarch64' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.equal(h.vmImageLog(), '', 'the agent VM image build ran');
+    assert.doesNotMatch(r.stdout, /building the agent VM image/);
+    assert.equal(envMap(h.env()).get('VM_DRIVER'), 'fake');
+    assert.ok(h.started());
+  });
+
+  test('an uppercase COMPOSE_PROJECT_NAME is refused before anything is written, not lowercased', () => {
+    const h = harness();
+    const r = h.run(['--no-kvm'], { COMPOSE_PROJECT_NAME: 'Mine' });
+    assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+    assert.match(
+      r.stderr,
+      /COMPOSE_PROJECT_NAME 'Mine' \(from the environment\) is not a valid Compose project name.*lowercase.*use 'mine'/,
+    );
+    assert.equal(h.hasEnv(), false, 'a .env was written');
+    assert.equal(h.started(), false, 'the stack was started');
+    assert.equal(h.callText(), '', 'docker was called');
+  });
+
+  test('an uppercase COMPOSE_PROJECT_NAME in .env is refused too, and .env is left as it was', () => {
+    const h = harness();
+    assert.equal(h.run(['--no-kvm']).status, 0);
+    writeFileSync(join(h.dir, '.env'), `${h.env()}COMPOSE_PROJECT_NAME=MyMagnet\n`);
+    const before = h.env();
+    const r = h.run(['--no-kvm']);
+    assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+    assert.match(
+      r.stderr,
+      /COMPOSE_PROJECT_NAME 'MyMagnet' \(from .*\.env\) is not a valid Compose project name/,
+    );
+    assert.equal(h.env(), before);
+  });
+
+  test('a lowercase COMPOSE_PROJECT_NAME with digits, - and _ is accepted', () => {
+    const h = harness();
+    const r = h.run(['--no-kvm'], { COMPOSE_PROJECT_NAME: 'magnet_2-dev' });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  });
+
   test('an architecture that is neither x86-64 nor ARM is refused even with --no-kvm', () => {
     const h = harness();
     assertRefused(
@@ -572,7 +632,7 @@ describe('install.sh local: the preflight', () => {
     named.setVolumes(['mine_postgres18-data', 'mine_minio-data']);
     assertRefused(
       named,
-      named.run(['--no-kvm'], { COMPOSE_PROJECT_NAME: 'Mine' }),
+      named.run(['--no-kvm'], { COMPOSE_PROJECT_NAME: 'mine' }),
       /Docker volumes: mine_postgres18-data mine_minio-data\./,
     );
   });

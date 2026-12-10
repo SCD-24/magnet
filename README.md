@@ -43,6 +43,7 @@ What you need:
 
 - Linux on x86-64 with Docker Engine, the Compose v2 plugin (2.20 or newer) and a user that may run `docker`.
 - KVM (`/dev/kvm`, read and write for your user: the `kvm` group) for agent computers. Without it pass `--no-kvm`: the rest runs, agents get no computer tools.
+- Agent computers currently need an x86_64 host: the agent VM image is x86-64 only. On ARM (aarch64/arm64) the installer stops unless you pass `--no-kvm`, which installs without agent computers and builds no image.
 - For agent computers, on the first run: `fakeroot`, `mkfs.ext4` (e2fsprogs) and `curl`. There is no downloadable agent VM image yet, so the installer builds one from the checkout (several minutes, and it downloads the Firecracker kernel). Debian or Ubuntu: `sudo apt install fakeroot e2fsprogs curl`; Fedora: `sudo dnf install fakeroot e2fsprogs curl`. Node and pnpm are not needed.
 - About 8 GiB of RAM (the installer refuses less than 7000 MiB) and 40 GiB of free disk; these minimums are the installer's own. Measured on one local-mode install (Fedora 45, bare metal): the services used about 2.6 GiB of RAM. One idle agent computer at the default size (2 GiB) used about 0.5 GiB resident, and can grow to the 2 GiB it is given. Its disk used 1.8 GB on the host; the workspace is a sparse file, so tools that show apparent size report about 115 GB.
 
