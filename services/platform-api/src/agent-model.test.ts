@@ -165,7 +165,7 @@ describe('PUT /v1/agents/:id/model validation', () => {
       400,
       {
         code: 'unknown_provider',
-        message: 'provider must be one of anthropic, openai, openrouter',
+        message: 'provider must be one of anthropic, openai, openrouter, gemini',
       },
     ]);
   });

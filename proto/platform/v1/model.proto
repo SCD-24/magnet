@@ -40,7 +40,7 @@ service UserSecrets {
 
 // ProviderConnection is the non-secret state of one connected provider.
 message ProviderConnection {
-  // 'anthropic' | 'openai' | 'openrouter'.
+  // 'anthropic' | 'openai' | 'openrouter' | 'gemini'.
   string provider = 1;
   // 'api_key' | 'subscription'.
   string auth_kind = 2;
@@ -380,7 +380,7 @@ message GenerateRequest {
   int32 max_tokens = 7;
   // Tools the model may call.
   repeated ToolSpec tools = 8;
-  // Provider to route to: 'anthropic' | 'openai' | 'openrouter'. Must be set together
+  // Provider to route to: 'anthropic' | 'openai' | 'openrouter' | 'gemini'. Must be set together
   // with model; when both are empty the task_class default is used.
   string provider = 9;
   // Provider model id (OpenRouter ids may contain '/' and ':'). Must be allowlisted.
@@ -401,7 +401,7 @@ message ListModelsRequest {
 
 // ModelOption is one selectable provider/model pair.
 message ModelOption {
-  // Provider: 'anthropic' | 'openai' | 'openrouter'.
+  // Provider: 'anthropic' | 'openai' | 'openrouter' | 'gemini'.
   string provider = 1;
   // Provider model id, as accepted in GenerateRequest.model.
   string model = 2;

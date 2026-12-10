@@ -46,7 +46,7 @@ describe('validateSpec', () => {
     expect(codeOf(() => validateSpec({ ...base, tools }))).toBe(Code.InvalidArgument);
   });
   it('accepts each supported provider and rejects an unknown one', () => {
-    for (const provider of ['anthropic', 'openai', 'openrouter']) {
+    for (const provider of ['anthropic', 'openai', 'openrouter', 'gemini']) {
       const spec = validateSpec({ ...base, model: { provider, id: 'm' } });
       expect(spec.model?.provider).toBe(provider);
     }

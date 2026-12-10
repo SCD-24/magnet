@@ -8,7 +8,7 @@ import type {
 import type { DecisionsApi } from './decisionsApi';
 
 /** Model vendor a user can connect. */
-export type ModelProvider = 'anthropic' | 'openai' | 'openrouter';
+export type ModelProvider = 'anthropic' | 'openai' | 'openrouter' | 'gemini';
 
 /** Which stored credential serves a provider's calls. */
 export type ModelProviderAuthMode = ContractAuthMode;

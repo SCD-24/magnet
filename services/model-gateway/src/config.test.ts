@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DECISION_PROVIDERS, configSchema, parseModelRef } from './config.js';
+import {
+  DECISION_PROVIDERS,
+  DEFAULT_GEMINI_BASE_URL,
+  PROVIDERS,
+  configSchema,
+  isSafeProviderBaseUrl,
+  isStoredProvider,
+  parseModelRef,
+} from './config.js';
 
 describe('parseModelRef', () => {
   it('splits on the first colon and keeps the full model id', () => {
@@ -63,6 +71,7 @@ describe('configSchema models', () => {
     expect(c.OPENAI_OAUTH_REDIRECT_URI).toBe('http://localhost:1455/auth/callback');
     expect(c.CHATGPT_BASE_URL).toBe('https://chatgpt.com/backend-api');
     expect(c.OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1');
+    expect(c.GEMINI_BASE_URL).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
     expect(c.ANTHROPIC_CACHE_TTL).toBe('5m');
     expect(c.ANTHROPIC_CACHE_TTL_STABLE).toBe('1h');
   });
@@ -114,5 +123,48 @@ describe('configSchema models', () => {
     expect(configSchema.safeParse({ MODEL_ALLOWLIST: 'openai:ok,nope' }).success).toBe(false);
     expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL: '2h' }).success).toBe(false);
     expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL_STABLE: '2h' }).success).toBe(false);
+  });
+});
+
+describe('gemini provider config', () => {
+  it('is a chat provider, parsed in model refs', () => {
+    expect(PROVIDERS).toContain('gemini');
+    expect(parseModelRef('gemini:gemini-2.5-flash')).toEqual({
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+    });
+    expect(isStoredProvider('gemini')).toBe(true);
+  });
+
+  it('treats an empty GEMINI_BASE_URL as the default', () => {
+    expect(configSchema.parse({ GEMINI_BASE_URL: '' }).GEMINI_BASE_URL).toBe(
+      DEFAULT_GEMINI_BASE_URL,
+    );
+  });
+
+  it.each(['https://gw.example.com/v1beta/openai', 'http://127.0.0.1:4000/v1beta/openai'])(
+    'accepts %s',
+    (GEMINI_BASE_URL) => {
+      expect(configSchema.parse({ GEMINI_BASE_URL }).GEMINI_BASE_URL).toBe(GEMINI_BASE_URL);
+    },
+  );
+
+  it.each([
+    'http://gw.example.com/openai',
+    'https://user:hunter2@gw.example.com/openai',
+    'https://gw.example.com/openai?key=hunter2',
+    'https://gw.example.com/openai#hunter2',
+    'file:///etc/passwd',
+    'not a url',
+  ])('rejects %s without echoing it', (GEMINI_BASE_URL) => {
+    const r = configSchema.safeParse({ GEMINI_BASE_URL });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).not.toContain('hunter2');
+  });
+
+  it('isSafeProviderBaseUrl only passes https, or http on loopback', () => {
+    expect(isSafeProviderBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
+    expect(isSafeProviderBaseUrl('http://localhost:9/x')).toBe(true);
+    expect(isSafeProviderBaseUrl('http://openrouter.ai/api/v1')).toBe(false);
   });
 });

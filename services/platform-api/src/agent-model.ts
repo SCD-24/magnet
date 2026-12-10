@@ -56,7 +56,7 @@ const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 /** Providers the registry's agent-definition schema accepts. */
-export const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
+export const PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini'];
 const MODEL_NOT_AVAILABLE =
   'That model is not available for your connected providers. Pick one from the list.';
 const PRECONDITIONS = ['no_active_definition'];

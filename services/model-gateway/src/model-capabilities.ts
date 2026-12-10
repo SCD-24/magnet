@@ -90,6 +90,34 @@ export function openaiSupportsEffort(model: string): boolean {
   return OPENAI_REASONING.test(model) && !OPENAI_NO_EFFORT.test(model);
 }
 
+/** Gemini chat models: `gemini-` ids only (Gemma and other listed models lack tools). */
+const GEMINI_CHAT = /^gemini-/;
+const GEMINI_NON_CHAT = /embedding|tts|image|imagen|veo|audio|live|aqa|transcribe/;
+/** Gemini 2.5 and later take `reasoning_effort` (2.5 maps it to a thinking budget). */
+const GEMINI_EFFORT = /^gemini-(?:2\.5|[3-9])(?:[.-]|$)/;
+/** Gemini 2.5 and 3.x list a 1,048,576 token input window. */
+const GEMINI_CONTEXT = /^gemini-(?:2\.5|3)(?:[.-]|$)/;
+const GEMINI_CONTEXT_TOKENS = 1_048_576;
+
+/**
+ * Whether a Gemini model id is a text chat model (not embedding, speech, image, video, live or
+ * Gemma), judged on the id because the OpenAI-compatible list carries nothing else.
+ * @param model - Gemini model id without the `models/` prefix.
+ * @returns true for a chat model.
+ */
+export function isGeminiChatModel(model: string): boolean {
+  return GEMINI_CHAT.test(model) && !GEMINI_NON_CHAT.test(model);
+}
+
+/**
+ * Whether a Gemini model takes `reasoning_effort` (2.5 and later chat models).
+ * @param model - Gemini model id.
+ * @returns true for a known thinking model.
+ */
+export function geminiSupportsEffort(model: string): boolean {
+  return isGeminiChatModel(model) && GEMINI_EFFORT.test(model);
+}
+
 /**
  * Context window from the maintained model-id map, for providers whose model list omits it.
  * OpenRouter (which lists it) and unknown ids return undefined.
@@ -100,5 +128,6 @@ export function openaiSupportsEffort(model: string): boolean {
 export function staticContextLength(provider: Provider, model: string): number | undefined {
   if (provider === 'anthropic') return anthropicContextLength(model);
   if (provider === 'openai') return OPENAI_CONTEXT.find((e) => e.id.test(model))?.tokens;
+  if (provider === 'gemini') return GEMINI_CONTEXT.test(model) ? GEMINI_CONTEXT_TOKENS : undefined;
   return undefined;
 }

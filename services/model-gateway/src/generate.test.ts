@@ -226,7 +226,7 @@ describe('Generate', () => {
     store.getConnection.mockClear();
     await handler(req());
     expect(new Set(store.getConnection.mock.calls.map((c) => c[1]))).toEqual(
-      new Set(['anthropic', 'openai', 'openrouter']),
+      new Set(['anthropic', 'openai', 'openrouter', 'gemini']),
     );
   });
 

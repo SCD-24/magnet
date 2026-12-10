@@ -82,18 +82,20 @@ describe('Generate with a negative credential cache', () => {
     const vault = fakeVault(onlyAnthropic);
     const { handler, adapters } = run(vault);
     await handler(req());
-    expect(vault.reads).toHaveBeenCalledTimes(3);
+    expect(vault.reads).toHaveBeenCalledTimes(4);
     vault.advance(NEGATIVE_CACHE_TTL_MS - 1);
     expect((await handler(req())).provider).toBe('anthropic');
-    expect(vault.reads).toHaveBeenCalledTimes(3);
+    expect(vault.reads).toHaveBeenCalledTimes(4);
     vault.advance(2);
     await handler(req());
     expect(vault.reads.mock.calls).toEqual([
       ['anthropic'],
       ['openai'],
       ['openrouter'],
+      ['gemini'],
       ['openai'],
       ['openrouter'],
+      ['gemini'],
     ]);
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(3);
   });
@@ -117,6 +119,7 @@ describe('Generate with a negative credential cache', () => {
     await vault.store.put(ID, 'anthropic', apiKey());
     await vault.store.put(ID, 'openai', apiKey('sk-openai'));
     await vault.store.put(ID, 'openrouter', apiKey('sk-or'));
+    await vault.store.put(ID, 'gemini', apiKey('sk-gem'));
     vault.setMode('down');
     expect((await handler(req())).provider).toBe('anthropic');
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
@@ -180,7 +183,7 @@ describe('intent judge with a negative credential cache', () => {
     const { judge, adapters } = judgeOver(vault);
     expect((await errOf(judge(judgeReq))).rawMessage).toBe('no_model_connected');
     expect((await errOf(judge(judgeReq))).rawMessage).toBe('no_model_connected');
-    expect(vault.reads).toHaveBeenCalledTimes(3);
+    expect(vault.reads).toHaveBeenCalledTimes(4);
     await vault.store.put(ID, 'openai', apiKey('sk-openai'));
     await judge(judgeReq);
     expect(adapters.openai.generate).toHaveBeenCalledTimes(1);
@@ -199,12 +202,12 @@ describe('loadConnections with a cached miss', () => {
   it('serves a not-connected miss from cache only when the caller opts in, for NEGATIVE_CACHE_TTL_MS', async () => {
     const vault = fakeVault({ anthropic: apiKey() });
     await load(vault, true);
-    expect(vault.reads).toHaveBeenCalledTimes(3);
+    expect(vault.reads).toHaveBeenCalledTimes(4);
     await load(vault, true);
-    expect(vault.reads).toHaveBeenCalledTimes(3);
+    expect(vault.reads).toHaveBeenCalledTimes(4);
     vault.advance(NEGATIVE_CACHE_TTL_MS + 1);
     await load(vault, true);
-    expect(vault.reads).toHaveBeenCalledTimes(5);
+    expect(vault.reads).toHaveBeenCalledTimes(7);
   });
 
   it('re-reads misses by default so an outage rejects with Unavailable', async () => {

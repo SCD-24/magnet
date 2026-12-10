@@ -26,7 +26,7 @@ type SetModelInit = MessageInitShape<typeof SetAgentModelResponseSchema>;
 type UpdateProfileInit = MessageInitShape<typeof UpdateAgentProfileResponseSchema>;
 
 const MAX_MODEL_LEN = 256;
-const MODEL_PROVIDERS = ['anthropic', 'openai', 'openrouter'];
+const MODEL_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini'];
 const base = { userId: userIdSchema, agentId: ulidSchema };
 const versionSchema = z.number().int().min(0);
 const createSchema = z.object({ ...base, specJson: z.instanceof(Uint8Array) });

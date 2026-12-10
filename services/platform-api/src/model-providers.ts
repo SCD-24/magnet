@@ -21,7 +21,7 @@ export interface ModelProvidersDeps {
 }
 
 /** Providers listed by GET /v1/model-providers, in order. */
-export const MODEL_PROVIDER_NAMES = ['anthropic', 'openai', 'openrouter'] as const;
+export const MODEL_PROVIDER_NAMES = ['anthropic', 'openai', 'openrouter', 'gemini'] as const;
 
 interface Ctx {
   client: Client<typeof ProviderConnections>;
@@ -54,7 +54,8 @@ const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 const MAX_SECRET_LEN = 4096;
-const NO_SUBSCRIPTION = 'openrouter';
+/** Providers that take an API key only: no subscription sign-in is ever offered. */
+const NO_SUBSCRIPTION: readonly string[] = ['openrouter', 'gemini'];
 const AUTH_MODES: readonly string[] = ['api_key', 'subscription'];
 const CODE_SHAPE = /^[a-z][a-z_]{0,63}$/;
 const ROOT = /^\/v1\/model-providers$/;
@@ -149,10 +150,10 @@ async function fullRow(
   return toRow(ctx.provider, conn, subscriptionOffered(ctx.provider, r.subscriptionProviders));
 }
 
-/** Whether the gateway offers subscription sign-in for the provider (never openrouter/web-search). */
+/** Whether the gateway offers subscription sign-in for the provider (never openrouter, gemini or web-search). */
 function subscriptionOffered(provider: string, subscriptionProviders: string[]): boolean {
   return (
-    provider !== NO_SUBSCRIPTION &&
+    !NO_SUBSCRIPTION.includes(provider) &&
     provider !== WEB_SEARCH_CONNECTION &&
     subscriptionProviders.includes(provider)
   );

@@ -116,7 +116,7 @@ Pinned knowledge (`src/retrieval/pins.ts`): a user pins up to 5 documents per ag
 | `BRAIN_JOB_INTERVAL_MS`                          | 3600000 | Pause between brain job runs (hourly); `0` disables the loop; only opted-in users are processed                                             |
 | `NATIVE_DEVELOPMENT`                             | off     | `true` or `1` turns the retrieval index on (same parsing as platform-api)                                                                   |
 | `RETRIEVAL_INDEX_INTERVAL_MS`                    | 5000    | Pause between indexer runs; `0` switches the loop off; ignored while the flag is off                                                        |
-| `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai or openrouter); any other shape is refused at start |
+| `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai, openrouter or gemini); any other shape is refused at start |
 | `MODEL_GATEWAY_URL`                              | unset   | model-gateway address; without it no embedding is ever requested                                                                            |
 | `SHARED_FILES_S3_ENDPOINT`                       | unset   | Object store holding the shared-file bytes; set with both keys or none                                                                      |
 | `SHARED_FILES_S3_ACCESS_KEY`                     | unset   | Access key of memory-engine's read-only object-store user (see Object-store access)                                                         |

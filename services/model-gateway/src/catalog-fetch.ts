@@ -1,6 +1,8 @@
 import type { Provider } from './config.js';
 import {
   anthropicEffortMode,
+  geminiSupportsEffort,
+  isGeminiChatModel,
   openaiSupportsEffort,
   staticContextLength,
 } from './model-capabilities.js';
@@ -15,6 +17,8 @@ const ANTHROPIC_PAGE_LIMIT = 1000;
 const ANTHROPIC_MAX_PAGES = 20;
 const TOKENS_PER_MILLION = 1_000_000;
 const PRECISION = 12;
+const GEMINI_DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
+const GEMINI_MODEL_PREFIX = 'models/';
 const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe/i;
 
 /** A non-2xx or malformed provider reply; carries only the HTTP status. */
@@ -213,6 +217,30 @@ function openaiModel(e: unknown, firstParty: boolean): CatalogModel | undefined 
   return m;
 }
 
+/** One Gemini `GET /models` entry (ids come as `models/<id>`); undefined for a non-chat model. */
+function geminiModel(e: unknown): CatalogModel | undefined {
+  const raw = isObj(e) ? str(e.id) : undefined;
+  if (raw === undefined) return undefined;
+  const id = raw.startsWith(GEMINI_MODEL_PREFIX) ? raw.slice(GEMINI_MODEL_PREFIX.length) : raw;
+  if (!isGeminiChatModel(id)) return undefined;
+  const m: CatalogModel = { provider: 'gemini', model: id, displayName: id };
+  m.supportsEffort = geminiSupportsEffort(id);
+  const ctx = staticContextLength('gemini', id);
+  if (ctx !== undefined) m.contextLength = ctx;
+  return m;
+}
+
+/** Gemini's OpenAI-compatible list; the key goes in the Authorization header, never the URL. */
+async function fetchGemini(o: ProviderCatalogOptions, cred: Credential): Promise<CatalogModel[]> {
+  const base = trimSlash(o.geminiBaseUrl ?? GEMINI_DEFAULT_BASE);
+  const body = await getJson(o.fetch, `${base}/models`, {
+    Authorization: `Bearer ${secretOf(cred)}`,
+  });
+  return arr(body.data)
+    .map(geminiModel)
+    .filter((m): m is CatalogModel => m !== undefined);
+}
+
 /**
  * Fetch one provider's model list with the user's credential.
  * @param o - catalogue options (fetch and base URLs).
@@ -228,5 +256,6 @@ export function fetchModels(
 ): Promise<CatalogModel[]> {
   if (provider === 'openrouter') return fetchOpenrouter(o, cred);
   if (provider === 'anthropic') return fetchAnthropic(o, cred);
+  if (provider === 'gemini') return fetchGemini(o, cred);
   return fetchOpenai(o, cred);
 }

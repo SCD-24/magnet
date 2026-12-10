@@ -8,7 +8,7 @@ Commands: `pnpm --filter @magnet/model-gateway dev | test | lint | typecheck | b
 
 Credentials are per user. There are no operator LLM keys and **no operator fallback**: a user without a connection gets `provider_not_connected`.
 
-Vault KV v2 layout (provider is `anthropic`, `openai` or `openrouter`):
+Vault KV v2 layout (provider is `anthropic`, `openai`, `openrouter` or `gemini`):
 
 - `secret/users/<uid>/llm/<provider>`: one document per user and provider, holding an optional `apiKey` credential, an optional `subscription` credential and `authMode` (`api_key` or `subscription`). A record in the single-credential shape is also read: a key-only record reads as mode `api_key`, a subscription-only record as mode `subscription`. Saving the first credential sets the mode to its kind; saving the second kind keeps the mode. Writes use Vault KV v2 check-and-set with a bounded retry. DeleteConnection removes the whole document.
 - `secret/users/<uid>/llm-pending/<provider>`: a pending subscription OAuth link (between `StartSubscriptionLink` and `CompleteSubscriptionLink`).
@@ -58,7 +58,7 @@ Requests authenticated with the subscription carry a fixed first system block, e
 
 ## Providers and model selection
 
-Providers: `anthropic`, `openai`, `openrouter`. Models are written `provider:model`, split on the first `:` (OpenRouter ids may contain `/` and `:`).
+Providers: `anthropic`, `openai`, `openrouter`, `gemini`. Gemini is API-key only (no subscription sign-in), reached through Google's OpenAI-compatible endpoint (`GEMINI_BASE_URL`, default `https://generativelanguage.googleapis.com/v1beta/openai`; https only, http on loopback; no credentials, query or fragment) with the user's key as `Authorization: Bearer`, never in the URL. There is no deployment-level Gemini key. Models are written `provider:model`, split on the first `:` (OpenRouter ids may contain `/` and `:`).
 
 - Task-class defaults: `MODEL_FRONTIER` (COORDINATOR) and `MODEL_CHEAP` (TRIAGE) are ordered comma lists of `provider:model`; the first entry whose provider the user has connected is used.
 - Per-agent selection: a request may set `provider` and `model` together. The pair must be in a class default list, in `MODEL_ALLOWLIST`, or in the provider catalogue fetched with the user's own credential (see below), else `PermissionDenied` (`model not allowed`). When the catalogue cannot be read (cold cache and the provider list call failed) the pair is neither accepted nor refused: the call fails `Unavailable` (`model catalogue unavailable`); a stale cached catalogue is still used. Setting only one, or an unknown provider, is `InvalidArgument`.
@@ -67,6 +67,7 @@ Providers: `anthropic`, `openai`, `openrouter`. Models are written `provider:mod
 
 `ListModels` and explicit selection use each connected provider's real model list, fetched with the user's credential:
 
+- Gemini: `GET {GEMINI_BASE_URL}/models` (Bearer, never a query key). Only `gemini-` chat models are kept (embedding, tts, image, live and Gemma ids are dropped); the list carries no prices, so Gemini models are unpriced. Effort support (2.5 and later) and the 1,048,576 context window come from the model id.
 - OpenRouter: `GET {OPENROUTER_BASE_URL}/models` (Bearer). Only models that output text and support `tools` are kept; per-token prices are converted to USD per 1M tokens; `context_length` is passed through. Slug ids (`vendor/model:variant`) are kept as is.
 - Anthropic: `GET {ANTHROPIC_BASE_URL}/v1/models` (`x-api-key`, or Bearer + `anthropic-beta: oauth-2025-04-20` for subscriptions), paged with `after_id` while `has_more`.
 - OpenAI: `GET {OPENAI_BASE_URL}/v1/models` (Bearer); embedding, tts, whisper, dall-e, moderation, image, audio, realtime and transcribe ids are dropped. ChatGPT subscription credentials have no model-list endpoint, so only defaults/allowlist are served for them.
@@ -85,6 +86,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `OPENAI_OAUTH_AUTHORIZE_URL` (`https://auth.openai.com/oauth/authorize`), `OPENAI_OAUTH_TOKEN_URL` (`https://auth.openai.com/oauth/token`), `OPENAI_OAUTH_REDIRECT_URI` (`http://localhost:1455/auth/callback`).
 - `CHATGPT_BASE_URL` (`https://chatgpt.com/backend-api`): backend used for ChatGPT subscription calls.
 - `OPENROUTER_BASE_URL` (`https://openrouter.ai/api/v1`).
+- `GEMINI_BASE_URL` (`https://generativelanguage.googleapis.com/v1beta/openai`): Gemini's OpenAI-compatible endpoint. Validated at start: https (http only for a loopback host), no credentials, query or fragment; a bad value fails start without echoing it.
 - `ANTHROPIC_BASE_URL` (`https://api.anthropic.com`), `OPENAI_BASE_URL` (`https://api.openai.com`): bases for the model catalogue fetch and for Generate / key verification (Anthropic SDK appends `/v1/messages`; OpenAI uses `{OPENAI_BASE_URL}/v1`). Trailing slashes are ignored.
 - `MODEL_CATALOG_TTL_MS` (`3600000`): catalogue cache lifetime.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (`120000`): abort a provider stream that sends no event for this long.
@@ -147,7 +149,7 @@ Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSE
 
 Embeddings use the user's own provider connection for the requested `provider` and `model`, are never failed over to another model (vectors of two models are not comparable), and their cost is not part of an agent's spend.
 
-- `user_id` must be a ULID, `provider` one of `anthropic`, `openai`, `openrouter`, `model` 1 to 200 characters, and `inputs` 1 to 64 texts of 1 to 8000 characters each; else `InvalidArgument`.
+- `user_id` must be a ULID, `provider` one of `anthropic`, `openai`, `openrouter`, `gemini`, `model` 1 to 200 characters, and `inputs` 1 to 64 texts of 1 to 8000 characters each; else `InvalidArgument`.
 - No connection for the provider → `FailedPrecondition` `no_credentials`. A subscription credential, or a provider without an embeddings endpoint (`anthropic`) → `FailedPrecondition` `embeddings_unsupported`. OpenAI and OpenRouter api keys embed via `POST <base>/embeddings` on the same base URL as `Generate`.
 - Response: one vector per input in input order, all of one length (`dimensions`), and `input_tokens`. An answer without exactly one vector per input, or with vectors of different lengths, fails `Unavailable`.
 - Retries and error mapping as for `Generate` (401 recovery once, 429/5xx backoff, `Unauthenticated`, `ResourceExhausted`, `Unavailable`).

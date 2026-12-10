@@ -10,6 +10,12 @@ export const DEFAULT_GRPC_PORT = 4102;
 /** Default OpenRouter API base URL. */
 export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
+/**
+ * Default Google Gemini API base URL: the OpenAI-compatible endpoint (the SDK appends
+ * `/chat/completions`, `/models` and `/embeddings`). The key is sent as a bearer header.
+ */
+export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+
 /** Default ordered model list (provider:model, comma separated) for COORDINATOR tasks. */
 export const DEFAULT_MODEL_FRONTIER =
   'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5';
@@ -62,7 +68,7 @@ export const DEFAULT_ROUTE_DECISION_TIMEOUT_MS = 3000;
 export const DEFAULT_ROUTE_MAX_CONCURRENCY = 8;
 
 /** Supported model providers. */
-export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+export const PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini'] as const;
 
 /**
  * Decision providers: connections stored like a provider key (`users/<uid>/llm/<name>`) that
@@ -125,6 +131,25 @@ export const modelKey = (ref: ModelRef): string => `${ref.provider}:${ref.model}
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
+/**
+ * Whether a provider base URL is safe to send an api key to: https (http only on a loopback host
+ * for dev and test stubs), with no credentials, query or fragment in it.
+ * @param raw - the configured base URL.
+ * @returns true when acceptable.
+ */
+export function isSafeProviderBaseUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  const bare = url.username === '' && url.password === '' && url.search === '' && url.hash === '';
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  const scheme = url.protocol === 'https:' || (url.protocol === 'http:' && loopback);
+  return bare && scheme;
+}
+
 /** Treat empty env strings (as in .env.example) as unset. */
 const emptyAsUnset = (v: unknown): unknown => (v === '' ? undefined : v);
 
@@ -184,6 +209,11 @@ export const configSchema = z
     OPENAI_OAUTH_REDIRECT_URI: withDefault(DEFAULT_OPENAI_OAUTH_REDIRECT_URI),
     CHATGPT_BASE_URL: withDefault(DEFAULT_CHATGPT_BASE_URL),
     OPENROUTER_BASE_URL: withDefault(DEFAULT_OPENROUTER_BASE_URL),
+    // Fixed message: the configured value is never echoed.
+    GEMINI_BASE_URL: withDefault(DEFAULT_GEMINI_BASE_URL).refine(isSafeProviderBaseUrl, {
+      error:
+        'GEMINI_BASE_URL must be an https URL (http only for loopback) without credentials, query or fragment',
+    }),
     ANTHROPIC_BASE_URL: withDefault(DEFAULT_ANTHROPIC_BASE_URL),
     OPENAI_BASE_URL: withDefault(DEFAULT_OPENAI_BASE_URL),
     MODEL_CATALOG_TTL_MS: z.preprocess(
