@@ -69,7 +69,15 @@ cert_days="${SEED_CERT_DAYS:-365}"
 ca_days="${SEED_CA_DAYS:-3650}"
 sign_days="${SEED_SIGNING_KEY_DAYS:-365}"
 
-# Everything is checked before the first Vault call, so a typo changes nothing.
+# Everything is checked before the first Vault call, so a typo changes nothing. grep matches line by line, so a value
+# with a newline would pass when one of its lines fits: a newline is refused first.
+nl="$(printf '\nx')"
+nl="${nl%x}"
+for v in "$ns" "$pg_host" "$pg_params" "$trust_domain"; do
+  case "$v" in
+    *"$nl"*) die "MAGNET_NAMESPACE, PG_HOST, PG_DSN_PARAMS and SEED_TRUST_DOMAIN must be one line each; nothing was changed." ;;
+  esac
+done
 case "$VAULT_ADDR" in
   https://*) ;;
   http://127.0.0.1 | http://127.0.0.1:* | http://localhost | http://localhost:* | 'http://[::1]' | 'http://[::1]:'*) ;;
@@ -127,6 +135,7 @@ need_set() {
   have=0
   total=0
   set_exists=0
+  set_exists_path="$ns_path"
   for k in "$@"; do
     total=$((total + 1))
     lookup "$ns_path" "$k"
@@ -149,6 +158,7 @@ write_set() {
   shift
   ws_count=$(($# / 2))
   ws_keys=""
+  ws_first_key="$1"
   ws_i=0
   while [ "$ws_i" -lt "$ws_count" ]; do
     ws_keys="$ws_keys $1"
@@ -156,7 +166,16 @@ write_set() {
     shift 2
     ws_i=$((ws_i + 1))
   done
-  if [ "$set_exists" -eq 1 ]; then
+  # put or patch is decided for this path only: the answer of need_set counts when it was asked about this very path
+  # (another need_set in between, such as store_ca's, says nothing about it), otherwise the path is looked up here.
+  if [ "${set_exists_path:-}" = "$ws_path" ]; then
+    ws_exists="$set_exists"
+  else
+    lookup "$ws_path" "$ws_first_key"
+    ws_exists=0
+    [ "$lk" = path-absent ] || ws_exists=1
+  fi
+  if [ "$ws_exists" -eq 1 ]; then
     vault kv patch -mount="$mount" "$ws_path" "$@" >/dev/null </dev/null || die "writing $mount/$ws_path failed"
   else
     vault kv put -mount="$mount" "$ws_path" "$@" >/dev/null </dev/null || die "writing $mount/$ws_path failed"

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
 /**
@@ -94,5 +95,55 @@ describe('Keycloak realm import follows ingress.host', () => {
     const file = readFileSync(join(chart, 'files/keycloak/magnet-realm.json'), 'utf8');
     const text = realm('--set', 'ingress.host=chat.example.com');
     expect(text).toBe(file.trimEnd().replaceAll(DEV_ORIGIN, 'https://chat.example.com'));
+  });
+});
+
+describe('ingress host values are host names', () => {
+  const BAD = [
+    'a"b.example.com',
+    'a.example.com","https://evil.test/*',
+    'a.example.com,b.example.com',
+    '*.example.com',
+    'example.com/evil',
+    'example.com\nx.test',
+    'EXAMPLE.com',
+    '-a.example.com',
+    'localhost',
+  ];
+
+  // A values file, not --set: helm's --set splits a value at its commas.
+  let dir = '';
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'helm-host-'));
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const withValue = (key: string, value: string): string[] => {
+    const file = join(dir, 'values.json');
+    writeFileSync(file, JSON.stringify({ ingress: { [key]: value } }));
+    return ['-f', file];
+  };
+
+  for (const key of ['host', 'apiHost', 'eventsHost']) {
+    itHelm(`rejects a malformed ingress.${key}`, () => {
+      for (const value of BAD) {
+        expect(() => realm(...withValue(key, value)), `${key}=${value}`).toThrow(/ingress/);
+      }
+    });
+  }
+
+  itHelm('accepts ordinary host names, also on apiHost and eventsHost', () => {
+    const client = webClient(
+      realm(
+        '--set-string',
+        'ingress.host=chat.example.com',
+        '--set-string',
+        'ingress.apiHost=api-1.chat.example.com',
+        '--set-string',
+        'ingress.eventsHost=events.chat.example.com',
+      ),
+    );
+    expect(client.redirectUris).toEqual(['https://chat.example.com/*']);
   });
 });

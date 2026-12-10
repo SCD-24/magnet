@@ -376,6 +376,31 @@ describe('certificates', () => {
     expect(verify(internodeCa, get('magnet/temporal/internode-tls', 'tls.crt'))).toBe(true);
   });
 
+  it('seeds again after the Temporal internode entry is deleted while its CA is kept', () => {
+    expect(run(FULL_ENV).status).toBe(0);
+    const caBefore = get('magnet-ops/seed-ca/temporal-internode', 'ca.crt');
+    const keyBefore = get('magnet-ops/seed-ca/temporal-internode', 'ca.key');
+    const certBefore = get('magnet/temporal/internode-tls', 'tls.crt');
+    rmSync(kvPath('magnet/temporal/internode-tls'), { recursive: true });
+    const res = run(FULL_ENV);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain('seeded secret/magnet/temporal/internode-tls');
+    expect(keysOf('magnet/temporal/internode-tls')).toEqual(['ca.crt', 'tls.crt', 'tls.key']);
+    expect(get('magnet-ops/seed-ca/temporal-internode', 'ca.crt')).toBe(caBefore);
+    expect(get('magnet-ops/seed-ca/temporal-internode', 'ca.key')).toBe(keyBefore);
+    expect(get('magnet/temporal/internode-tls', 'ca.crt').trim()).toBe(caBefore.trim());
+    expect(get('magnet/temporal/internode-tls', 'tls.crt')).not.toBe(certBefore);
+    expect(verify(caBefore, get('magnet/temporal/internode-tls', 'tls.crt'))).toBe(true);
+  });
+
+  it('writes the recreated internode entry with put, not patch, although its CA entry exists', () => {
+    expect(run(FULL_ENV).status).toBe(0);
+    rmSync(kvPath('magnet/temporal/internode-tls'), { recursive: true });
+    rmSync(join(state, 'writes.log'));
+    expect(run(FULL_ENV).status).toBe(0);
+    expect(lines('writes.log')).toEqual(['put magnet/temporal/internode-tls']);
+  });
+
   it('uses the CA of SEED_CA_CERT and never stores its key', () => {
     const ca = join(work, 'my-ca');
     openssl([
@@ -552,6 +577,23 @@ describe('reruns and safety', () => {
     ]) {
       const res = run(extra);
       expect(res.status, JSON.stringify(extra)).not.toBe(0);
+      expect(res.stderr, JSON.stringify(extra)).toContain('nothing was changed');
+    }
+    expect(existsSync(join(state, 'calls.log'))).toBe(false);
+  });
+
+  it('refuses a newline in a checked value, before any Vault call (grep matches line by line)', () => {
+    for (const extra of [
+      { MAGNET_NAMESPACE: 'magnet\nBAD NS!' },
+      { MAGNET_NAMESPACE: 'magnet\n' },
+      { PG_HOST: 'db.test\nevil' },
+      { PG_DSN_PARAMS: 'sslmode=require\nx y' },
+      { PG_DSN_PARAMS: 'sslmode=require\n' },
+      { SEED_TRUST_DOMAIN: 'magnet.local\nbasicConstraints=critical,CA:TRUE' },
+    ]) {
+      const res = run(extra);
+      expect(res.status, JSON.stringify(extra)).toBe(1);
+      expect(res.stderr, JSON.stringify(extra)).toContain('must be one line each');
       expect(res.stderr, JSON.stringify(extra)).toContain('nothing was changed');
     }
     expect(existsSync(join(state, 'calls.log'))).toBe(false);
