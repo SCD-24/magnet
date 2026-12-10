@@ -1,4 +1,6 @@
-/** Build-time configuration read from VITE_* variables. */
+import { runtimeConfig } from './runtimeConfig';
+
+/** Configuration read from /config.js (written when the container starts) or, failing that, VITE_* build variables. */
 export interface Env {
   oidcIssuer: string;
   oidcClientId: string;
@@ -31,12 +33,12 @@ function orNull(value: string | undefined): string | null {
 }
 
 /**
- * Reads every VITE_* variable. This is the only module that touches import.meta.env,
- * so tests mock it with jest.mock('./env').
+ * Reads every VITE_* variable: the runtime config first, then the build-time values. This is the only
+ * module that touches import.meta.env, so tests mock it with jest.mock('./env').
  * @returns the typed environment.
  */
 export function getEnv(): Env {
-  const env = import.meta.env;
+  const env = { ...import.meta.env, ...runtimeConfig() };
   return {
     oidcIssuer: env.VITE_OIDC_ISSUER ?? '',
     oidcClientId: env.VITE_OIDC_CLIENT_ID ?? '',
