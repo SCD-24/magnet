@@ -36,7 +36,7 @@ The product goal is that every agent can run on a different model. Most of the m
 ### 2. Per-agent resolution order
 For each model call, the gateway resolves:
 1. **The agent override** (`spec.model`), if it is set, allowed (decision 1), and its provider is connected and usable. If the override is set but not usable, the call **fails** with `provider_not_connected`, `provider_needs_reauth` or `model not allowed`. It does not silently run on another model, because the user chose that model for that agent.
-2. Otherwise, the **class default**: the first entry in `MODEL_FRONTIER` (COORDINATOR) or `MODEL_CHEAP` (TRIAGE) whose provider the user has connected.
+2. Otherwise, the **class default**: the first entry in `MODEL_FRONTIER` (COORDINATOR) or `MODEL_CHEAP` (TRIAGE) whose provider the user has connected. A provider the list does not name still gets its shipped default appended after the listed entries (`withProviderDefaults`).
 3. Otherwise `provider_not_connected`, and the agent shows a "connect a provider" state.
 
 **Built (#174):** `rpc ResolveModel` in `proto/platform/v1/model.proto` (`services/model-gateway/src/resolve-model.ts`) runs the same resolution without calling a provider. `GET /v1/agents/{id}` returns `effective_model {provider, model, source: agent|default, status}`, or `null` when the gateway is unreachable (zod `EffectiveModel` in `packages/api-contract/src/model-selection.ts`). The web app does not show it yet (planned: #217).
