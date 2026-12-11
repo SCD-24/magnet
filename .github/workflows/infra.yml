@@ -513,9 +513,12 @@ jobs:
             exit 1
           fi
 
-      # Completed Temporal Job pods (schema, namespace) stay until their TTL and are never Ready.
+      # One-off Job pods (Temporal schema and namespace setup) run to completion, are never Ready and stay until
+      # their TTL. The phase filter only skips the ones already finished when kubectl lists the pods, so one
+      # still running then made the wait time out. Skip every Job-owned pod (the Job controller labels them
+      # `job-name`); `helm install --wait=legacy` already fails on a Job that fails.
       - name: Wait for pods
-        run: kubectl wait --for=condition=Ready pod -l app.kubernetes.io/instance=magnet --field-selector=status.phase!=Succeeded -n magnet --timeout=5m
+        run: kubectl wait --for=condition=Ready pod -l 'app.kubernetes.io/instance=magnet,!job-name' --field-selector=status.phase!=Succeeded -n magnet --timeout=5m
 
       - name: Health checks
         run: deploy/ci/check-health.sh
