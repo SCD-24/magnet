@@ -48,6 +48,8 @@ export interface RouteClash {
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
   path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time`;
+/** The route trigger's per-(user, host) advisory lock (migration 0169, seed 169), same key. */
+const HOST_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text, 169))`;
 const LOCK_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND id = $2 FOR UPDATE`;
 const REPLACE_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = now(),
@@ -219,6 +221,12 @@ function toHostRoute(row: UserSecretRow): HostRoute {
  * The routes of the user's set secrets on a row's host once this write is done: every other set
  * secret, plus the row itself when `keep` is true (a value is being stored) and not when it is
  * being revoked. Pending and revoked rows never route.
+ *
+ * Takes the host's per-(user, host) advisory lock first, held to the end of the transaction, so
+ * the read, the gateway write that follows it and the commit are one unit per host: a concurrent
+ * writer of the same host waits and then reads what this one committed. The route trigger only
+ * takes this lock when a routing column changes, so a write of `ask_each_time` alone, a value
+ * upload or a revoke would otherwise read stale routes and the last gateway write would win.
  * @param client - a client running under the user's RLS context.
  * @param row - the locked row the write is about.
  * @param keep - whether the row itself is a route after the write.
@@ -228,6 +236,7 @@ export async function hostRoutes(
   row: UserSecretRow,
   keep: boolean,
 ): Promise<HostRoute[]> {
+  await client.query(HOST_LOCK_SQL, [row.user_id, row.host]);
   const rows = await listActiveHostSecrets(client, { userId: row.user_id, host: row.host });
   const routes = rows.filter((r) => (r.id === row.id ? keep : r.status === 'set'));
   return routes.map(toHostRoute);
