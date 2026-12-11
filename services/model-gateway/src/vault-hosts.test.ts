@@ -15,12 +15,14 @@ function reply(body: unknown, status = 200): Response {
 describe('user secret host index', () => {
   const HOST = 'api.github.com';
   /** A real store over an in-memory KV v2 keyed by Vault path. */
-  function pathVault(beforeCall: (path: string, method: string) => void = () => undefined) {
+  function pathVault(
+    beforeCall: (path: string, method: string) => void | Promise<void> = () => undefined,
+  ) {
     const docs = new Map<string, unknown>();
     const versions = new Map<string, number>();
     const f = vi.fn(async (url: string, init: RequestInit) => {
       const path = url.replace(/^.*\/v1\/secret\/(data|metadata)\//, '');
-      beforeCall(path, init.method ?? 'GET');
+      await beforeCall(path, init.method ?? 'GET');
       const version = versions.get(path) ?? 0;
       if (init.method === 'POST') {
         const body = JSON.parse(init.body as string) as {
@@ -31,7 +33,10 @@ describe('user secret host index', () => {
         docs.set(path, body.data);
         versions.set(path, version + 1);
       }
-      if (init.method === 'DELETE') docs.delete(path);
+      if (init.method === 'DELETE') {
+        docs.delete(path);
+        versions.delete(path); // a metadata DELETE drops every version
+      }
       if (init.method !== 'GET') return NO_CONTENT();
       if (!docs.has(path)) return reply({ errors: [] }, 404);
       return reply({ data: { data: docs.get(path), metadata: { version } } });
@@ -164,21 +169,109 @@ describe('user secret host index', () => {
       expect(index()).toMatchObject({ routes: routed });
     });
 
-    it('accepts an equal or newer generation and removes the index on an empty list', async () => {
+    it('accepts an equal or newer generation', async () => {
       const { store, index } = pathVault();
       await store.putHostRoutes(UID, HOST, routed, { generation: OLDER });
       await store.putHostRoutes(UID, HOST, routed, { generation: OLDER });
       await store.putHostRoutes(UID, HOST, [second as HostRoute], { generation: NEWER });
       expect(index()).toMatchObject({ routes: [second], generation: NEWER });
+    });
+
+    it('leaves a placeholder index with the generation when the last route is removed', async () => {
+      const { store, index, docs } = pathVault();
+      await store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: OLDER });
+      await store.deleteUserSecret(UID, 'gh', [], { generation: NEWER });
+      expect(index()).toEqual({ routes: [], generation: NEWER });
+      expect(docs.has(`users/${UID}/creds/gh`)).toBe(false);
+      expect(await store.getHostHandle(UID, HOST)).toBeUndefined();
       await store.putHostRoutes(UID, HOST, [], { generation: NEWER + 1 });
+      expect(index()).toEqual({ routes: [], generation: NEWER + 1 });
+    });
+
+    it('refuses a write older than the removal of the last route, so it cannot revive it', async () => {
+      const { store, index, docs } = pathVault();
+      await store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: OLDER });
+      await store.deleteUserSecret(UID, 'gh', [], { generation: NEWER });
+      const late = { generation: OLDER + 1 };
+      await expect(
+        store.putUserSecret(UID, 'gh', HOST, inject, routed, late),
+      ).rejects.toBeInstanceOf(StaleHostWriteError);
+      await expect(store.putHostRoutes(UID, HOST, routed, late)).rejects.toBeInstanceOf(
+        StaleHostWriteError,
+      );
+      expect(index()).toEqual({ routes: [], generation: NEWER });
+      expect(docs.has(`users/${UID}/creds/gh`)).toBe(false);
+    });
+
+    it('removes the index on an empty list when there is no generation to keep', async () => {
+      const { store, index } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed);
+      await store.putHostRoutes(UID, HOST, []);
       expect(index()).toBeUndefined();
     });
 
-    it('writes unconditionally without a generation, as before', async () => {
+    it('stores the generation in the credential record', async () => {
+      const { store, docs } = pathVault();
+      await store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: OLDER });
+      expect(docs.get(`users/${UID}/creds/gh`)).toEqual({
+        ...inject,
+        host: HOST,
+        generation: OLDER,
+      });
+    });
+
+    it('a late older value write cannot replace a newer value', async () => {
+      // infosec-mag's repro (#122, M1): A's credential POST is held in flight while B rotates it.
+      const credPath = `users/${UID}/creds/gh`;
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached = (): void => undefined;
+      const aAtCreds = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let gated = false;
+      const { store, docs, index } = pathVault(async (path, method) => {
+        if (path !== credPath || method !== 'POST' || gated) return;
+        gated = true;
+        reached();
+        await held;
+      });
+      const old = { header: 'Authorization', value: 'Bearer OLD-VALUE' };
+      const fresh = { header: 'Authorization', value: 'Bearer NEW-VALUE' };
+      const a = store.putUserSecret(UID, 'gh', HOST, old, routed, { generation: OLDER });
+      const aOutcome = a.then(
+        () => 'written',
+        (err: unknown) => err,
+      );
+      await aAtCreds;
+      await store.putUserSecret(UID, 'gh', HOST, fresh, routed, { generation: NEWER });
+      release();
+      expect(await aOutcome).toBeInstanceOf(StaleHostWriteError);
+      expect(docs.get(credPath)).toMatchObject({ ...fresh, generation: NEWER });
+      expect(index()).toMatchObject({ routes: routed, generation: NEWER });
+    });
+
+    it('a generation 0 write keeps the stored generation of the index and the record', async () => {
+      const { store, docs, index } = pathVault();
+      await store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: NEWER });
+      await store.putUserSecret(UID, 'gh', HOST, inject, [first as HostRoute]);
+      expect(index()).toMatchObject({ routes: [first], generation: NEWER });
+      expect(docs.get(`users/${UID}/creds/gh`)).toMatchObject({ generation: NEWER });
+      await store.deleteUserSecret(UID, 'gh', []);
+      expect(index()).toEqual({ routes: [], generation: NEWER });
+    });
+
+    it('skips the staleness check without a generation, and keeps the stored generation', async () => {
       const { store, index } = pathVault();
       await store.putHostRoutes(UID, HOST, routed, { generation: NEWER });
       await store.putHostRoutes(UID, HOST, [first as HostRoute]);
-      expect(index()).toEqual({ handle: 'user.github-default', routes: [first] });
+      expect(index()).toEqual({
+        handle: 'user.github-default',
+        routes: [first],
+        generation: NEWER,
+      });
     });
 
     it('ends the Vault calls of a write when its request signal aborts', async () => {

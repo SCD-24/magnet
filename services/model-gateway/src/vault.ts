@@ -374,7 +374,7 @@ export function createCredentialStore(opts: CredentialStoreOptions): GatewayStor
   const cache = createCache(now);
   const rest = {
     ...handleApi(call, now),
-    ...userSecretApi(call, { readSecret, writeSecret, removeSecret, secretPath }),
+    ...userSecretApi(call, { readSecret, removeSecret, secretPath }),
   };
   return { ...credApi(call, cache), ...pendingApi(call), ...rest };
 }

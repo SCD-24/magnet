@@ -42,8 +42,9 @@ export class StaleHostWriteError extends Error {
 
 /**
  * What a write may carry besides its data. `generation` orders the writes of one (user, host): a
- * write below the stored generation is refused with {@link StaleHostWriteError}; 0 or absent
- * writes unconditionally. `signal` ends the Vault calls of the write when the request is gone.
+ * write below the stored generation of the index (or of the credential record it writes) is
+ * refused with {@link StaleHostWriteError}; 0 or absent skips that check, and keeps the stored
+ * generation. `signal` ends the Vault calls of the write when the request is gone.
  */
 export interface WriteGuard {
   generation?: number;
@@ -51,9 +52,10 @@ export interface WriteGuard {
 }
 
 /**
- * User secrets: `creds/<handle>` = {header, value, host} or {injections, host}, plus a host index
- * `hosts/<host>` = {handle?, routes}. Writes and deletes take the host's remaining routes; none
- * removes the index.
+ * User secrets: `creds/<handle>` = {header, value, host, generation?} or {injections, host,
+ * generation?}, plus a host index `hosts/<host>` = {handle?, routes, generation?}. Writes and
+ * deletes take the host's remaining routes; none leaves `{routes: [], generation}` (the egress
+ * proxy reads it as no route), or removes the index when there is no generation to keep.
  */
 export interface UserSecretStore {
   getHostHandle(userId: string, host: string): Promise<string | undefined>;
@@ -81,10 +83,9 @@ export interface UserSecretStore {
   getPublicValues(userId: string, handle: string): Promise<PublicValue[] | undefined>;
 }
 
-/** The Vault KV primitives the host index is built on, supplied by the credential store. */
+/** The Vault KV primitives the user secrets are built on (writes go through check-and-set), supplied by the credential store. */
 export interface KvIo {
   readSecret(call: Call, path: string): Promise<Record<string, unknown> | undefined>;
-  writeSecret(call: Call, path: string, data: object): Promise<void>;
   removeSecret(call: Call, path: string): Promise<void>;
   secretPath(userId: string, provider: string, dir: string): string;
 }
@@ -101,11 +102,6 @@ function userPath(kv: KvIo, userId: string, dir: 'creds' | 'hosts', segment: str
   return kv.secretPath(userId, segment, dir);
 }
 
-async function writeIndex(call: Call, kv: KvIo, path: string, routes: HostRoute[]): Promise<void> {
-  if (routes.length === 0) await kv.removeSecret(call, path);
-  else await kv.writeSecret(call, path, { ...legacyHandle(routes), routes });
-}
-
 const isStale = (doc: Record<string, unknown> | undefined, generation: number): boolean =>
   typeof doc?.generation === 'number' && doc.generation > generation;
 
@@ -116,28 +112,55 @@ async function checkNotStale(call: Call, path: string, generation: number): Prom
   }
 }
 
+/** The generation a document is stored with: this write's, else (generation 0) the stored one. */
+function storedGeneration(data: Record<string, unknown> | undefined, generation: number): number {
+  if (generation > 0) return generation;
+  return typeof data?.generation === 'number' ? data.generation : 0;
+}
+
+const withGeneration = (generation: number): { generation?: number } =>
+  generation > 0 ? { generation } : {};
+
 /**
- * Write the host index only while it is no newer than `generation`, with check-and-set on its KV
- * version: a write that lost a race re-reads and either goes on or is refused as stale, so a
- * request that timed out and lands late cannot overwrite a newer index. Generation 0 writes
- * unconditionally. An empty route list removes the index (a removed index keeps no generation).
+ * Write the document `next` builds at `path` only while the stored one is no newer than
+ * `generation`, with check-and-set on its KV version: a write that lost a race re-reads and either
+ * goes on or is refused as stale, so a request that timed out and lands late cannot overwrite a
+ * newer document. Generation 0 skips the staleness check, but keeps the stored generation. `next`
+ * gets the generation to store and returns the document, or undefined to remove the secret.
  */
-async function writeIndexGuarded(
+async function writeGuarded(
+  call: Call,
+  kv: KvIo,
+  path: string,
+  generation: number,
+  next: (stored: number) => object | undefined,
+): Promise<void> {
+  for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt += 1) {
+    const { data, version } = await readVersioned(call, path);
+    if (generation > 0 && isStale(data, generation)) throw new StaleHostWriteError();
+    const doc = next(storedGeneration(data, generation));
+    if (doc === undefined) return data === undefined ? undefined : kv.removeSecret(call, path);
+    if (await casWrite(call, path, doc, version)) return;
+  }
+  throw new ConnectionWriteConflictError();
+}
+
+/**
+ * Write the host index under {@link writeGuarded}. An empty route list leaves a placeholder
+ * `{routes: [], generation}` (the egress proxy reads it as no route), so a write older than the
+ * removal that lands afterwards is still refused; with no generation to keep, the index is removed.
+ */
+function writeIndexGuarded(
   call: Call,
   kv: KvIo,
   path: string,
   routes: HostRoute[],
   generation: number,
 ): Promise<void> {
-  if (generation === 0) return writeIndex(call, kv, path, routes);
-  for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt += 1) {
-    const { data, version } = await readVersioned(call, path);
-    if (isStale(data, generation)) throw new StaleHostWriteError();
-    if (routes.length === 0) return data === undefined ? undefined : kv.removeSecret(call, path);
-    const doc = { ...legacyHandle(routes), routes, generation };
-    if (await casWrite(call, path, doc, version)) return;
-  }
-  throw new ConnectionWriteConflictError();
+  return writeGuarded(call, kv, path, generation, (stored) => {
+    if (routes.length > 0) return { ...legacyHandle(routes), routes, ...withGeneration(stored) };
+    return stored > 0 ? { routes: [], generation: stored } : undefined;
+  });
 }
 
 /** The Vault calls of one write: they end with the request's signal as well as their own deadline. */
@@ -167,6 +190,7 @@ async function readPublicValues(
 
 type Paths = (u: string, dir: 'creds' | 'hosts', segment: string) => string;
 
+/** Check the index, store the credential and then the index: both writes refuse a stale generation. */
 async function putWithIndex(
   c: Call,
   kv: KvIo,
@@ -176,7 +200,11 @@ async function putWithIndex(
 ): Promise<void> {
   const index = path(w.userId, 'hosts', w.host);
   await checkNotStale(c, index, generation);
-  await kv.writeSecret(c, path(w.userId, 'creds', w.handle), { ...w.inject, host: w.host });
+  const record = { ...w.inject, host: w.host };
+  await writeGuarded(c, kv, path(w.userId, 'creds', w.handle), generation, (stored) => ({
+    ...record,
+    ...withGeneration(stored),
+  }));
   await writeIndexGuarded(c, kv, index, routes, generation);
 }
 
