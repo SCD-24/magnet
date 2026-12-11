@@ -7,12 +7,15 @@ const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 interface Step {
+  name?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, unknown>;
   with?: Record<string, unknown>;
 }
 interface Job {
   name?: string;
+  outputs?: Record<string, string>;
   needs?: string[];
   if?: string;
   'timeout-minutes'?: number;
@@ -28,6 +31,7 @@ interface Workflow {
 
 const ci = parse(read('../.github/workflows/ci.yml')) as Workflow;
 const infraWorkflow = parse(read('../.github/workflows/infra.yml')) as Workflow;
+const webE2e = parse(read('../.github/workflows/web-e2e.yml')) as Workflow;
 const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
@@ -60,6 +64,94 @@ describe('changes jobs fetch only the paths they read', () => {
       'sparse-checkout': '.github/workflows/infra.yml',
       'sparse-checkout-cone-mode': false,
     });
+  });
+
+  it('web-e2e.yml checks out blobless with an exact non-cone sparse list', () => {
+    expect(checkoutOf(webE2e)?.with).toEqual({
+      filter: 'blob:none',
+      'sparse-checkout': '.github/workflows/web-e2e.yml',
+      'sparse-checkout-cone-mode': false,
+    });
+  });
+});
+
+// The pull_request checkout is GitHub's merge of the PR into the current base branch. The event's
+// pull_request.base.sha can be older than that base, and diffing against it counts every later
+// commit on the base branch as a change of the PR (a README-only PR then ran the full suite).
+describe('ci.yml scopes a pull request to its own changes', () => {
+  const step = ci.jobs['changes']?.steps?.find((s) => s.name === 'Compute affected packages');
+
+  it('diffs the merge commit against its first parent', () => {
+    expect(step?.run).toContain('args=(--base HEAD^1)');
+  });
+
+  it('runs everything when the checkout is not a merge commit', () => {
+    expect(step?.run).toContain(
+      'if [ "$EVENT_NAME" = pull_request ] && git rev-parse --verify -q HEAD^2 >/dev/null; then',
+    );
+  });
+
+  it('does not read the event base sha', () => {
+    expect(JSON.stringify(step)).not.toContain('pull_request.base.sha');
+  });
+});
+
+describe('web-e2e.yml runs Playwright only for changes that reach the web app', () => {
+  const changes = webE2e.jobs['changes'];
+  const filterStep = changes?.steps?.find((s) => s.uses?.startsWith('dorny/paths-filter@'));
+  const filters = parse(String(filterStep?.with?.['filters'])) as Record<string, string[]>;
+  const resolve = changes?.steps?.find((s) => s.name === 'Resolve outputs');
+  const on = webE2e.on as Record<string, unknown>;
+
+  it.each(['playwright', 'playwright-visual'])(
+    '%s waits for the changes job and its e2e output',
+    (id) => {
+      expect(webE2e.jobs[id]?.needs).toEqual(['changes']);
+      expect(webE2e.jobs[id]?.if).toBe("needs.changes.outputs.e2e == 'true'");
+    },
+  );
+
+  it('filters on the web app, the packages it builds and imports, the manifests and CI files', () => {
+    expect(filters['e2e']).toEqual([
+      'apps/web-app/**',
+      'packages/**',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'package.json',
+      'tsconfig.base.json',
+      '.github/actions/**',
+      '.github/workflows/web-e2e.yml',
+    ]);
+  });
+
+  it('takes the e2e output from the resolve step, which reads the filter', () => {
+    expect(changes?.outputs?.['e2e']).toBe('${{ steps.out.outputs.e2e }}');
+    expect(resolve?.env?.['E2E']).toBe('${{ steps.filter.outputs.e2e }}');
+  });
+
+  // A later push to main cancels the earlier run (cancel-in-progress), and its filter sees only
+  // its own commits, so the nightly run is what covers a web change on main.
+  it('runs everything nightly and on manual dispatch, on any ref', () => {
+    expect(on).toHaveProperty('schedule');
+    expect(on).toHaveProperty('workflow_dispatch');
+    expect(resolve?.run).toContain(
+      'if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then',
+    );
+    // A manual run on a branch must not resolve to false: the jobs would report skipped, which
+    // counts as a pass on the head commit.
+    expect(resolve?.run).toContain('E2E=true');
+    expect(resolve?.run).not.toContain('GITHUB_REF');
+    expect(resolve?.run).not.toContain('E2E=false');
+  });
+
+  it('keeps the nightly run out of the group a push to main cancels', () => {
+    expect((webE2e as { concurrency?: { group?: string } }).concurrency?.group).toBe(
+      "${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'run' }}",
+    );
+  });
+
+  it('is path-filtered by the changes job, not workflow-level paths', () => {
+    expect(webE2e.on.pull_request ?? {}).not.toHaveProperty('paths');
   });
 });
 

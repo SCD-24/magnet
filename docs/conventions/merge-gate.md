@@ -35,7 +35,7 @@ The gate's `db:migrate` step runs against whatever `DATABASE_URL` points at, usu
 
 Where the scope is decided:
 
-- Pull requests: the `Changes` job of `.github/workflows/ci.yml` runs `affected.mjs --base <PR base sha>`, and the TypeScript, Rust and Integration jobs run only for the affected packages, crates and integration flag.
+- Pull requests: the `Changes` job of `.github/workflows/ci.yml` runs `affected.mjs --base HEAD^1` on the merge commit GitHub checks out, so the base is the branch the PR was merged into and the diff is exactly the PR's changes, and the TypeScript, Rust and Integration jobs run only for the affected packages, crates and integration flag.
 - Push to `main` and the nightly schedule (`0 3 * * *`): `affected.mjs --full`, so everything runs.
 - The gate follows the same rule: on `main`, or with no merge-base, it runs full; otherwise it uses the affected set. It has no schedule, so the nightly full run exists only in CI.
 

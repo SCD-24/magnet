@@ -132,7 +132,7 @@ jobs:
       pnpm: ${{ steps.affected.outputs.pnpm }}
       cargo: ${{ steps.affected.outputs.cargo }}
     steps:
-      # Full history so scripts/affected.mjs can diff against the PR base.
+      # Full history so scripts/affected.mjs can diff against the base the PR was merged into.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -142,14 +142,19 @@ jobs:
       # Pull requests are scoped to the affected packages and crates; push to main and the
       # nightly schedule always run everything (--full). affected.mjs also falls back to a full
       # run on any doubt.
+      # On a pull request the checkout is GitHub's merge of the PR into the current base branch,
+      # so HEAD^1 is that base and the diff is exactly what the PR changes. The event's
+      # pull_request.base.sha can be an older base, which would count every later commit on the
+      # base branch as changed by the PR.
       - name: Compute affected packages
         id: affected
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT_NAME" = pull_request ]; then
-            args=(--base "$BASE_SHA")
+          # Only a merge commit has HEAD^2; anything else gets a full run rather than a diff
+          # against the PR head's own parent.
+          if [ "$EVENT_NAME" = pull_request ] && git rev-parse --verify -q HEAD^2 >/dev/null; then
+            args=(--base HEAD^1)
           else
             args=(--full)
           fi
