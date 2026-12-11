@@ -498,7 +498,7 @@ schemas:
       'registry.purge_agent(ulid,ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101); also deletes the agent's thread state rows under the exclusive per-agent state lock (0282)."
+        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101); also deletes the agent's thread state rows under the exclusive per-agent state lock (0282) and its secret windows (0330)."
       'registry.resolve_channel_identity(text,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
@@ -647,8 +647,9 @@ schemas:
             vm_id: [INSERT]
             closed_at: [UPDATE]
       registry_owner:
-        reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows; SELECT on user_id and agent_id is for the WHERE clause (0282)."
+        reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows and secret windows; SELECT on user_id and agent_id is for the WHERE clause (0282, 0330)."
         tables:
+          secret_window: [DELETE]
           thread_state: [DELETE]
       runtime_service:
         reason: "Agent runtime: tasks, its subscriber cursor, immutable agent messages, sub-agents, releasing desktop holds, a thread's state row with its compaction summary only, and append-only room pause replay progress (0012, 0013, 0020, 0147, 0273, 0281)."
@@ -709,7 +710,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports and replayed-wake rows, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows and exec end markers, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330)."
       'runtime.work_item_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
