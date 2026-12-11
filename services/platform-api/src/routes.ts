@@ -24,7 +24,7 @@ import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-noti
 import { dispatchAgentSpend } from './agent-budget.js';
 import { AGENT_USAGE_PATH } from './agent-usage.js';
 import { AccountGateError } from './account-gate.js';
-import { authenticate } from './route-auth.js';
+import { authenticate, freshStepUp } from './route-auth.js';
 import type { Caller } from './route-auth.js';
 import { handleAdmin, isAdminCaller, isAdminRoute } from './admin-routes.js';
 import { sendAuthError } from './auth-unavailable.js';
@@ -318,7 +318,7 @@ function dispatchRouted(
   res: ServerResponse,
 ): Promise<void> | null {
   return (
-    dispatchUserSettings(deps, c.userId, req, path, res) ??
+    dispatchUserSettings(deps, c.userId, req, path, res, freshStepUp(deps, c)) ??
     dispatchTaskCancel(deps, c.userId, req, path, res) ??
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??

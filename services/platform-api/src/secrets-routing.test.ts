@@ -25,6 +25,7 @@ import {
   HTTP_BAD_REQUEST,
   HTTP_CONFLICT,
   HTTP_CREATED,
+  HTTP_FORBIDDEN,
   HTTP_NOT_FOUND,
   HTTP_OK,
 } from './secrets-harness.js';
@@ -195,11 +196,76 @@ describe('PATCH /v1/secrets/:id/routing', () => {
       routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
     });
     putHostRoutes.mockClear();
-    expect((await patch(mine.id, { askEachTime: false })).status).toBe(HTTP_OK);
+    const stepUp = 'good-a-stepup';
+    const off = await call(
+      'PATCH',
+      `/v1/secrets/${mine.id}/routing`,
+      { askEachTime: false },
+      stepUp,
+    );
+    expect(off.status).toBe(HTTP_OK);
     expect(db.rows[0]).toMatchObject({ ask_each_time: false });
     expect(putHostRoutes).toHaveBeenCalledWith({
       ...{ userId: USER, host: HOST },
       routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+    });
+  });
+
+  describe('turning askEachTime off (needs a fresh step-up, #45)', () => {
+    const STEP_UP = 'good-a-stepup';
+    const off = (id: string, token?: string) =>
+      call('PATCH', `/v1/secrets/${id}/routing`, { askEachTime: false }, token);
+
+    it('refuses without a step-up: 403, row unchanged, no gateway call', async () => {
+      const mine = seed(USER, { host: HOST, status: 'set', ask_each_time: true });
+      const res = await off(mine.id);
+      expect(res.status).toBe(HTTP_FORBIDDEN);
+      expect(await errorOf(res)).toMatchObject({ code: 'step_up_required' });
+      expect(db.rows[0]).toMatchObject({ ask_each_time: true });
+      expect(putHostRoutes).not.toHaveBeenCalled();
+    });
+
+    it('refuses on a pending secret too, and when other fields ride along', async () => {
+      const pending = seed(USER, { host: HOST, status: 'pending', ask_each_time: true });
+      expect((await off(pending.id)).status).toBe(HTTP_FORBIDDEN);
+      const set = seed(USER, {
+        name: 'b',
+        host: 'b.example.com',
+        status: 'set',
+        ask_each_time: true,
+      });
+      const res = await call('PATCH', `/v1/secrets/${set.id}/routing`, {
+        askEachTime: false,
+        unscopedDefault: true,
+      });
+      expect(res.status).toBe(HTTP_FORBIDDEN);
+      expect(db.rows.map((r) => r.ask_each_time)).toEqual([true, true]);
+      expect(db.rows[1]).toMatchObject({ unscoped_default: false });
+    });
+
+    it('goes ahead with a fresh step-up and sends the host routes with the flag off', async () => {
+      const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', ask_each_time: true });
+      expect((await off(mine.id, STEP_UP)).status).toBe(HTTP_OK);
+      expect(db.rows[0]).toMatchObject({ ask_each_time: false });
+      expect(putHostRoutes).toHaveBeenCalledWith({
+        ...{ userId: USER, host: HOST },
+        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+      });
+    });
+
+    it('needs none when the flag is already off, or when turning it on', async () => {
+      const mine = seed(USER, { host: HOST, status: 'set', ask_each_time: false });
+      expect((await off(mine.id)).status).toBe(HTTP_OK);
+      const res = await call('PATCH', `/v1/secrets/${mine.id}/routing`, { askEachTime: true });
+      expect(res.status).toBe(HTTP_OK);
+      expect(db.rows[0]).toMatchObject({ ask_each_time: true });
+    });
+
+    it('needs none for other routing changes on a secret that asks each time', async () => {
+      const mine = seed(USER, { host: HOST, status: 'set', ask_each_time: true });
+      const res = await call('PATCH', `/v1/secrets/${mine.id}/routing`, { unscopedDefault: true });
+      expect(res.status).toBe(HTTP_OK);
+      expect(db.rows[0]).toMatchObject({ ask_each_time: true, unscoped_default: true });
     });
   });
 

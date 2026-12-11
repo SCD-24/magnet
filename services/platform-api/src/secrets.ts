@@ -263,14 +263,21 @@ async function getValues(c: Ctx, id: string): Promise<void> {
   }
 }
 
+/** Whether a patch turns `ask_each_time` off on a row where it is on: it weakens the gate. */
+function turnsAskOff(row: UserSecretRow, patch: UpdateSecretRoutingRequest): boolean {
+  return row.ask_each_time && patch.askEachTime === false;
+}
+
 /** Change a live secret's routing and send its host's routes; only a set secret routes. */
 async function patchRow(
   client: pg.PoolClient,
   grpc: Client<typeof UserSecrets>,
-  at: { userId: string; id: string; patch: UpdateSecretRoutingRequest },
+  at: { userId: string; id: string; patch: UpdateSecretRoutingRequest; stepUp: boolean },
 ): Promise<UserSecretRow | Refusal> {
   const row = await lockLiveSecret(client, at.userId, at.id);
   if (typeof row === 'string') return row;
+  // Judged on the row as locked, so a concurrent flip cannot make a stale read skip the step-up.
+  if (turnsAskOff(row, at.patch) && !at.stepUp) return 'step_up_required';
   const done = await changeRouting(client, row, at.patch);
   if (done.status !== 'set') return done;
   const routes = await hostRoutes(client, done, true);
@@ -278,14 +285,15 @@ async function patchRow(
   return done;
 }
 
-async function patchRouting(c: Ctx, id: string): Promise<void> {
+async function patchRouting(c: Ctx, id: string, stepUp: boolean): Promise<void> {
   const grpc = gateway(c);
   if (grpc !== undefined && !UUID.test(id)) return refuse(c.res, 'unknown');
   const patch = grpc === undefined ? undefined : await parseBody(c, UpdateSecretRoutingRequest);
   if (grpc === undefined || patch === undefined || !(await ownsAgents(c, patch.agentIds ?? [])))
     return;
   try {
-    const run = (client: pg.PoolClient) => patchRow(client, grpc, { userId: c.userId, id, patch });
+    const run = (client: pg.PoolClient) =>
+      patchRow(client, grpc, { userId: c.userId, id, patch, stepUp });
     const done = await inUser(c, run);
     if (typeof done === 'string') return refuse(c.res, done);
     sendJson(c.res, HTTP_OK, toSummary(done));
@@ -348,7 +356,7 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
  * store the value; 409 when the name, host or route is taken), `PUT /v1/secrets/:id/value` (fill or
  * replace; 400 when the body does not fit the scheme, 409 when revoked),
  * `GET /v1/secrets/:id/public-values` (the non-secret values of a set `headers` secret; empty when
- * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes),
+ * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes; 403 `step_up_required` when it turns `askEachTime` off without a fresh step-up),
  * `DELETE /v1/secrets/:id` (revoke, idempotent) and `DELETE /v1/secrets/:id/record` (delete a
  * revoked row; 409 when not revoked, 404 once gone). A value goes to the model gateway and is not
  * stored or logged here; only the gateway's non-secret values are ever returned.
@@ -357,6 +365,8 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
  * @param req - request.
  * @param path - request path.
  * @param res - response.
+ * @param stepUp - the caller holds a fresh step-up; turning `askEachTime` off on a secret where it
+ *   is on needs it, else 403 `step_up_required` and nothing changes (turning it on needs none).
  * @returns the handler promise, or null when no secret route matches.
  */
 export function dispatchSecrets(
@@ -365,6 +375,7 @@ export function dispatchSecrets(
   req: IncomingMessage,
   path: string,
   res: ServerResponse,
+  stepUp = false,
 ): Promise<void> | null {
   if (!isSecretsRoute(req.method, path)) return null;
   const c = { deps, userId, req, res };
@@ -372,7 +383,7 @@ export function dispatchSecrets(
   const recordId = SECRET_RECORD_PATH.exec(path)?.[1];
   if (recordId !== undefined) return deleteRecord(c, recordId);
   const routingId = SECRET_ROUTING_PATH.exec(path)?.[1];
-  if (routingId !== undefined) return patchRouting(c, routingId);
+  if (routingId !== undefined) return patchRouting(c, routingId, stepUp);
   const valueId = SECRET_VALUE_PATH.exec(path)?.[1];
   if (valueId !== undefined) return putValue(c, valueId);
   const publicId = SECRET_PUBLIC_VALUES_PATH.exec(path)?.[1];

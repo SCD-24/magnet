@@ -11,6 +11,7 @@ import type { HostRoute, UserSecrets } from '@magnet/guard-proto';
 import { sendError } from '@magnet/service-kit';
 
 const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
@@ -26,6 +27,7 @@ const REFUSALS = {
   wrong_values: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: values'],
   unavailable: [HTTP_UNAVAILABLE, 'secrets_unavailable', 'secret store unavailable'],
   upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
+  step_up_required: [HTTP_FORBIDDEN, 'step_up_required', 'step-up required'],
   unknown: [HTTP_NOT_FOUND, 'unknown_secret', 'unknown secret'],
   not_configured: [HTTP_UNAVAILABLE, 'unavailable', 'secret store not configured'],
 } as const;

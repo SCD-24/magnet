@@ -9,12 +9,14 @@ import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
+import type { Verifier } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 export const HTTP_OK = 200;
 export const HTTP_CREATED = 201;
 export const HTTP_NO_CONTENT = 204;
 export const HTTP_BAD_REQUEST = 400;
+export const HTTP_FORBIDDEN = 403;
 export const HTTP_NOT_FOUND = 404;
 export const HTTP_CONFLICT = 409;
 export const HTTP_BAD_GATEWAY = 502;
@@ -184,7 +186,7 @@ export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<
     host: '127.0.0.1',
     logger: createLogger('test', 'trace', { write: (line: string) => void logLines.push(line) }),
     handler: createRoutes({
-      verifier: stubVerifier,
+      verifier,
       userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
       agents,
       pool: fakePool(db),
@@ -193,6 +195,15 @@ export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<
     }),
   });
 }
+
+/** `good-<name>` is a plain login; `good-<name>-stepup` carries a fresh step-up (acr, auth_time). */
+const verifier: Verifier = {
+  async verify(input) {
+    const stepUp = (input ?? '').endsWith('-stepup');
+    const id = await stubVerifier.verify((input ?? '').replace(/-stepup$/, ''));
+    return stepUp ? { ...id, acr: 'stepup', authTime: Math.floor(Date.now() / 1000) } : id;
+  },
+};
 
 export const call = (
   method: string,
