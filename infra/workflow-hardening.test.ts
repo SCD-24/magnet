@@ -69,6 +69,7 @@ const TOKEN_KEEPING_JOBS = [
   'dev-all-smoke.yml#changes',
   'full-stack-e2e.yml#changes',
   'infra.yml#changes',
+  'web-e2e.yml#changes',
 ];
 const CHANGES_PERMISSIONS = { contents: 'read', 'pull-requests': 'read' };
 
@@ -117,7 +118,7 @@ describe('workflow hardening', () => {
     expect(unpinned).toEqual([]);
   });
 
-  it('checks out with persist-credentials: false, except the three changes jobs', () => {
+  it('checks out with persist-credentials: false, except the four changes jobs', () => {
     const checkouts = allSteps().filter(({ step }) => step.uses?.startsWith(CHECKOUT));
     expect(checkouts.length).toBeGreaterThan(0);
     const persisting = checkouts
