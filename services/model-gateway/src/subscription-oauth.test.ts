@@ -201,6 +201,16 @@ describe('complete', () => {
     expect(mem.pending.size).toBe(0);
   });
 
+  it('reports a refused token redirect as provider_unavailable, not the fetch error', async () => {
+    const { oauth, fetchMock } = setup();
+    fetchMock.mockRejectedValue(
+      new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
+    );
+    await oauth.start(UID, 'openai');
+    const err = await code(oauth.complete(UID, 'openai', 'c'));
+    expect(err).toEqual({ code: Code.Unavailable, msg: 'provider_unavailable' });
+  });
+
   it('rejects malformed anthropic input and failed exchanges', async () => {
     const { oauth, mem } = setup();
     await oauth.start(UID, 'anthropic');

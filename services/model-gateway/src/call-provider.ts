@@ -61,9 +61,32 @@ const TRANSIENT_ERROR_NAMES: ReadonlySet<string> = new Set([
   'APIConnectionTimeoutError',
 ]);
 
-/** Whether `err` is a connection that dropped or timed out before the provider answered. */
+/** How far down an error's `cause` chain a refused redirect is looked for. */
+const MAX_CAUSE_DEPTH = 4;
+/** What undici's fetch reports for a redirect refused under `redirect: 'error'` (the cause of its "fetch failed"). */
+const REDIRECT_REFUSED = /unexpected redirect/i;
+
+/**
+ * Whether `err`, or an error in its `cause` chain, is fetch refusing a redirect (`redirect: 'error'`
+ * on every provider call, so a key header never follows one to another host). The Anthropic SDK
+ * wraps that failure in an `APIConnectionError`; the other adapters let the fetch TypeError through.
+ * The text is only matched here, never copied.
+ */
+function isRedirectRefused(err: unknown): boolean {
+  let cur: unknown = err;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && cur instanceof Error; depth += 1) {
+    if (REDIRECT_REFUSED.test(cur.message)) return true;
+    cur = cur.cause;
+  }
+  return false;
+}
+
+/**
+ * Whether `err` is a connection that dropped or timed out before the provider answered. A refused
+ * redirect is not: it is deterministic, so a retry would only repeat it after the backoff.
+ */
 function isDroppedConnection(err: unknown): boolean {
-  return err instanceof Error && TRANSIENT_ERROR_NAMES.has(err.name);
+  return err instanceof Error && TRANSIENT_ERROR_NAMES.has(err.name) && !isRedirectRefused(err);
 }
 
 /** Longest wait a provider's Retry-After may impose on one retry. */
@@ -122,6 +145,9 @@ function isContextTooLong(status: number | undefined, err: unknown): boolean {
   if (e?.code === CONTEXT_LENGTH_CODE) return true;
   return typeof e?.message === 'string' && CONTEXT_TOO_LONG_TEXT.test(e.message);
 }
+
+/** Fixed message for a provider that answered with a redirect, which is refused. */
+const REDIRECT_REFUSED_MESSAGE = 'model provider unavailable (redirect refused)';
 
 function toConnectError(status: number | undefined, tooLong = false): ConnectError {
   const metadata = statusMetadata(status, tooLong);
@@ -186,6 +212,13 @@ function logFields(ctx: FailureCtx, err: unknown): Record<string, unknown> {
 
 /** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
 function failProvider(ctx: FailureCtx, err: unknown, status: number | undefined): ConnectError {
+  if (status === undefined && isRedirectRefused(err)) {
+    ctx.deps.logger.warn(
+      { ...logFields(ctx, err), reason: 'redirect_refused' },
+      'model provider call failed',
+    );
+    return new ConnectError(REDIRECT_REFUSED_MESSAGE, Code.Unavailable);
+  }
   ctx.deps.logger.warn({ ...logFields(ctx, err), status }, 'model provider call failed');
   return toConnectError(status, isContextTooLong(status, err));
 }
