@@ -7,6 +7,7 @@ import { ApplicationFailure } from '@temporalio/activity';
 import { z } from 'zod';
 import { cancellableCall, cancelSourceOf, finalWriter, stopIfCancelled } from './cancellation.js';
 import { appendCall, callEntryOf } from './call-log.js';
+import { noteLayers } from './prefix-layers.js';
 import { heartbeatCheckpoint, inActivity, unavailableResultStore } from './checkpoint.js';
 import type {
   CheckpointRound,
@@ -125,12 +126,14 @@ export async function generateOrFail(
  * settle failure is returned with the reply, after the call is folded in. The call sits between
  * two cancellation safe points: a cancelled step makes no call, a call aborted by the cancel ends
  * as the cancellation, and a reply that arrives after the cancel is counted, then discarded.
+ * With `request`, the entry carries its prefix-layer hashes (see noteLayers).
  */
 export async function loggedCall(
   deps: ActivityDeps,
   state: RoundState,
   round: number,
   gateway: (signal?: AbortSignal) => Promise<GenerateResult>,
+  request?: GenerateRequest,
 ): Promise<CostedReply> {
   const cancel = cancelSourceOf(deps);
   const clock = deps.now ?? Date.now;
@@ -140,6 +143,7 @@ export async function loggedCall(
   const durationMs = Math.max(0, clock() - at);
   const settled = await state.budget.settle(raw);
   const entry = callEntryOf(settled.reply, round, at, durationMs);
+  if (request !== undefined) noteLayers(entry, request, state.lastCall);
   for (const usage of [state.total, state.own, state.unsaved]) {
     addUsage(usage, settled.reply);
     appendCall(usage, entry);

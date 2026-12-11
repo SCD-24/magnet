@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput, StepResult, StepState } from '@magnet/runtime-contracts';
-import { stepStateSchema } from '@magnet/runtime-contracts';
+import { stepCallLogEntrySchema, stepStateSchema } from '@magnet/runtime-contracts';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
 import { MAX_CALL_LOG_ENTRIES, WRAP_UP_ROUND } from './call-log.js';
+import { prefixLayers } from './prefix-layers.js';
 import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
 import type { ResultStore } from './checkpoint.js';
-import type { GenerateResult } from './index.js';
+import type { GenerateRequest, GenerateResult } from './index.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import { promptSizeOf } from './prompt-parts.js';
 import { allow, ask, base, harness, ID, textRes, useRes } from './step-harness.js';
@@ -96,7 +97,14 @@ describe('runAgentStep call log', () => {
       at: START_MS + at,
       durationMs,
     });
-    expect(payload?.callLog).toEqual([
+    // The layer hashes have their own test below; here only the usage fields are compared.
+    const withoutLayers = logOf(payload).map((e) => {
+      const rest = { ...e };
+      delete rest.layers;
+      delete rest.firstChangedLayer;
+      return rest;
+    });
+    expect(withoutLayers).toEqual([
       entry(1, 0, 30, 'tool_use'),
       entry(2, 30, 50, 'tool_use'),
       entry(3, 80, 70, 'tool_use'),
@@ -307,5 +315,47 @@ describe('runAgentStep call log limits and failures', () => {
     expect(logOf(payload)).toEqual([
       expect.objectContaining({ round: 0, inputTokens: 100, at: START_MS, durationMs: 40 }),
     ]);
+  });
+
+  it('logs the prefix layers of each call and the first layer that changed since the last', async () => {
+    const gw = timedGateway([
+      { ...useRes('echo'), ...call(1) },
+      { ...useRes('echo'), ...call(2) },
+      { ...textRes('done'), ...call(3) },
+    ]);
+    const sent: GenerateRequest[] = [];
+    const model = {
+      generate: (req: GenerateRequest) => {
+        sent.push(structuredClone(req));
+        return gw.model.generate();
+      },
+    };
+    const h = timed(gw, [allow('ok')], { model });
+    await h.acts.runAgentStep({ ...base, instructions: 'secret-marker-7731 instructions' });
+    const [payload] = recorded(h);
+    const log = logOf(payload);
+    expect(log).toHaveLength(3);
+    // Each entry carries the hashes of the request it was made with.
+    log.forEach((e, i) => {
+      const req = sent[i];
+      if (req === undefined) throw new Error('expected a model call');
+      expect(e.layers).toEqual(prefixLayers(req));
+    });
+    // The first call of the attempt has no earlier call to compare with.
+    expect(log[0]).not.toHaveProperty('firstChangedLayer');
+    // Each later round only added the previous round's messages to the history.
+    expect(log.slice(1).map((e) => e.firstChangedLayer)).toEqual(['messages', 'messages']);
+    expect(JSON.stringify(payload)).not.toContain('secret-marker-7731');
+  });
+
+  it('leaves the entries of the wrap-up call and of a capped step with layers too', async () => {
+    const gw = timedGateway([{ ...useRes('echo'), ...call(1) }]);
+    const h = timed(gw, [allow('ok')], { maxToolRounds: 2 });
+    await h.acts.runAgentStep(base);
+    const [payload] = recorded(h);
+    const log = logOf(payload);
+    expect(log.map((e) => e.round)).toEqual([0, 1, WRAP_UP_ROUND]);
+    expect(log.every((e) => stepCallLogEntrySchema.safeParse(e).success)).toBe(true);
+    expect(log.every((e) => e.layers !== undefined)).toBe(true);
   });
 });

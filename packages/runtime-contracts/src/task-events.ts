@@ -232,7 +232,35 @@ export interface StepCallLogEntry {
   /** Wall-clock epoch milliseconds when the call started. */
   at: number;
   durationMs: number;
+  /** Short hashes of the request's prefix layers (never content); absent on older events. */
+  layers?: StepCallLayers;
+  /**
+   * The first layer, in request order, whose hash differs from the previous call's in the same
+   * attempt; absent on a call with no previous call to compare with and on older events.
+   */
+  firstChangedLayer?: StepFirstChangedLayer;
 }
+
+/** Hashes of the layers of a model request, in request order: first 16 hex characters of a sha256. */
+export interface StepCallLayers {
+  tools: string;
+  system: string;
+  context: string;
+  /** Every message but the last one (the stable history prefix). */
+  messages: string;
+}
+
+/** What `firstChangedLayer` can name: a layer of StepCallLayers, or 'none' when all four are equal. */
+export const STEP_FIRST_CHANGED_LAYERS = [
+  'none',
+  'tools',
+  'system',
+  'context',
+  'messages',
+] as const;
+export type StepFirstChangedLayer = (typeof STEP_FIRST_CHANGED_LAYERS)[number];
+
+const layerHash = z.string().regex(/^[0-9a-f]{16}$/);
 
 /** Zod schema of StepCallLogEntry; strict so unknown keys and bigint are rejected. */
 export const stepCallLogEntrySchema = z
@@ -249,6 +277,11 @@ export const stepCallLogEntrySchema = z
     stopReason: z.string().optional(),
     at: usageCount,
     durationMs: usageCount,
+    layers: z
+      .object({ tools: layerHash, system: layerHash, context: layerHash, messages: layerHash })
+      .strict()
+      .optional(),
+    firstChangedLayer: z.enum(STEP_FIRST_CHANGED_LAYERS).optional(),
   })
   .strict();
 

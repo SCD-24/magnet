@@ -5,6 +5,7 @@ import {
   MAX_POLICY_REASONS,
   policyReasonsOf,
   policyReasonsSchema,
+  stepCallLogEntrySchema,
   TASK_CANCEL_MAX_TASKS,
   TASK_CANCEL_REASONS,
   TASK_FAILURE_CODES,
@@ -128,5 +129,65 @@ describe('policyReasonsOf and task.failed policyReasons (#860 G2)', () => {
     expect(policyReasonsSchema.safeParse(['do this now']).success).toBe(false);
     const parsed = taskFailedPayloadSchema.safeParse({ ...base, policyReasons: ['rule_ask'] });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe('stepCallLogEntrySchema layers', () => {
+  const entry = {
+    round: 0,
+    provider: 'p',
+    model: 'm',
+    inputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 1,
+    pricingKnown: false,
+    at: 1,
+    durationMs: 1,
+  };
+  const hex = '0123456789abcdef';
+  const layers = { tools: hex, system: hex, context: hex, messages: hex };
+
+  it('parses an entry without layers, as older events have', () => {
+    expect(stepCallLogEntrySchema.safeParse(entry).success).toBe(true);
+  });
+
+  it('parses an entry with layers and a first changed layer', () => {
+    for (const first of ['none', 'tools', 'system', 'context', 'messages']) {
+      const parsed = stepCallLogEntrySchema.safeParse({
+        ...entry,
+        layers,
+        firstChangedLayer: first,
+      });
+      expect(parsed.success).toBe(true);
+    }
+  });
+
+  it('rejects a hash that is not 16 lowercase hex characters', () => {
+    for (const bad of [
+      'xyz0123456789abc',
+      'ABCDEF0123456789',
+      hex.slice(1),
+      `0`,
+      '',
+      'ab cdef012345678',
+    ]) {
+      const parsed = stepCallLogEntrySchema.safeParse({
+        ...entry,
+        layers: { ...layers, system: bad },
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it('rejects a missing layer, an extra key and an unknown first changed layer', () => {
+    const partial = { system: hex, context: hex, messages: hex };
+    expect(stepCallLogEntrySchema.safeParse({ ...entry, layers: partial }).success).toBe(false);
+    expect(
+      stepCallLogEntrySchema.safeParse({ ...entry, layers: { ...layers, text: 'x' } }).success,
+    ).toBe(false);
+    expect(
+      stepCallLogEntrySchema.safeParse({ ...entry, firstChangedLayer: 'volatile' }).success,
+    ).toBe(false);
   });
 });
