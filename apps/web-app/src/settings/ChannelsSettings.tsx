@@ -76,7 +76,7 @@ export function AccountSettings(props: AccountSettingsProps) {
       <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
       <RetrievalSection {...{ api, onUnauthorized }} />
       <SecretsSection
-        {...{ api, onUnauthorized, onOpenAgentComputer: props.onOpenAgentComputer }}
+        {...{ api, stepUp, onUnauthorized, onOpenAgentComputer: props.onOpenAgentComputer }}
       />
       <AgentBudgetDefaultSettings {...{ api, onUnauthorized }} />
       <LinkSection
