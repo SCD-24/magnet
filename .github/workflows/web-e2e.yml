@@ -9,6 +9,12 @@
 # projects compare screenshots with baselines rendered in that same image by
 # `pnpm --filter @magnet/web-app test:e2e:visual:docker` (see apps/web-app/e2e/README.md).
 # e2e/run-shards.test.ts fails when this tag drifts from the installed version.
+#
+# Gating: the workflow triggers on every PR and push to main, and the `changes` job decides whether
+# the Playwright jobs run (dorny/paths-filter). Unrelated PRs and pushes see the jobs as skipped,
+# which satisfies a required check (a workflow-level `paths` filter would leave it pending). The
+# jobs run only when the web app, the workspace packages it builds and imports, the dependency
+# manifests, the shared CI actions or this workflow change.
 name: Web E2E
 
 on:
@@ -24,7 +30,48 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      # The steps below read no working-tree files: dorny/paths-filter with inline filters reads no files (API on pull_request, git objects on push).
+      # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
+      # root-level file).
+      # The token stays persisted here (no persist-credentials opt-out), on purpose. The next step,
+      # dorny/paths-filter, runs `git fetch origin <before sha>` on push events
+      # (src/main.ts, src/git.ts ensureRefAvailable at the pinned sha) and that fetch needs the
+      # persisted token while the repo is private. This job holds only contents: read and
+      # pull-requests: read and checks out one file.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          filter: blob:none
+          sparse-checkout: .github/workflows/web-e2e.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
+        with:
+          filters: |
+            e2e:
+              - 'apps/web-app/**'
+              - 'packages/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'tsconfig.base.json'
+              - '.github/actions/**'
+              - '.github/workflows/web-e2e.yml'
+
   playwright:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     # Measured on PR #36: the three shards (1 worker each) took 20.6, 28.8 and 33.0 minutes of
     # test time, so 45 leaves ~12 minutes over the slowest shard for setup and the build.
@@ -55,6 +102,8 @@ jobs:
           retention-days: 7
 
   playwright-visual:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     # Measured on PR #36: the 300 visual tests took ~10-12 minutes including setup, so 30
     # leaves about 2.5x headroom.

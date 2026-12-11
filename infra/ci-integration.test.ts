@@ -7,8 +7,10 @@ const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 interface Step {
+  name?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, unknown>;
   with?: Record<string, unknown>;
 }
 interface Job {
@@ -28,6 +30,7 @@ interface Workflow {
 
 const ci = parse(read('../.github/workflows/ci.yml')) as Workflow;
 const infraWorkflow = parse(read('../.github/workflows/infra.yml')) as Workflow;
+const webE2e = parse(read('../.github/workflows/web-e2e.yml')) as Workflow;
 const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
@@ -60,6 +63,60 @@ describe('changes jobs fetch only the paths they read', () => {
       'sparse-checkout': '.github/workflows/infra.yml',
       'sparse-checkout-cone-mode': false,
     });
+  });
+
+  it('web-e2e.yml checks out blobless with an exact non-cone sparse list', () => {
+    expect(checkoutOf(webE2e)?.with).toEqual({
+      filter: 'blob:none',
+      'sparse-checkout': '.github/workflows/web-e2e.yml',
+      'sparse-checkout-cone-mode': false,
+    });
+  });
+});
+
+// The pull_request checkout is GitHub's merge of the PR into the current base branch. The event's
+// pull_request.base.sha can be older than that base, and diffing against it counts every later
+// commit on the base branch as a change of the PR (a README-only PR then ran the full suite).
+describe('ci.yml scopes a pull request to its own changes', () => {
+  const step = ci.jobs['changes']?.steps?.find((s) => s.name === 'Compute affected packages');
+
+  it('diffs the merge commit against its first parent', () => {
+    expect(step?.run).toContain('args=(--base HEAD^1)');
+  });
+
+  it('does not read the event base sha', () => {
+    expect(JSON.stringify(step)).not.toContain('pull_request.base.sha');
+  });
+});
+
+describe('web-e2e.yml runs Playwright only for changes that reach the web app', () => {
+  const filters = webE2e.jobs['changes']?.steps?.find((s) =>
+    s.uses?.startsWith('dorny/paths-filter@'),
+  )?.with?.['filters'];
+
+  it.each(['playwright', 'playwright-visual'])(
+    '%s waits for the changes job and its e2e output',
+    (id) => {
+      expect(webE2e.jobs[id]?.needs).toEqual('changes');
+      expect(webE2e.jobs[id]?.if).toBe("needs.changes.outputs.e2e == 'true'");
+    },
+  );
+
+  it.each([
+    'apps/web-app/**',
+    'packages/**',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    'package.json',
+    'tsconfig.base.json',
+    '.github/actions/**',
+    '.github/workflows/web-e2e.yml',
+  ])('filters on %s', (path) => {
+    expect(String(filters)).toContain(`- '${path}'`);
+  });
+
+  it('is path-filtered by the changes job, not workflow-level paths', () => {
+    expect(webE2e.on.pull_request ?? {}).not.toHaveProperty('paths');
   });
 });
 
