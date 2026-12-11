@@ -18,6 +18,7 @@ import { RoutingCells } from './SecretRoutingFields';
 import { OffOnSharedBanner, StatusCellContent, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
+import { ROUTE_ABSENT_TEXT } from './secretWhereCopy';
 import { InlineError } from '../states/InlineError';
 import type { SecretWhereMap } from '../secretWhere';
 
@@ -322,6 +323,12 @@ function OffBanner({ rows, where }: { rows: SecretSummary[]; where: Control['whe
   return <OffOnSharedBanner rows={rows} map={where.map} />;
 }
 
+/** Under the table when this server cannot report where secrets work: say what is still true. */
+function RouteAbsent({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
+  if (where.phase !== 'absent' || rows.length === 0) return null;
+  return <p className="settings-help">{ROUTE_ABSENT_TEXT}</p>;
+}
+
 function SecretsBody({
   secrets,
   api,
@@ -339,6 +346,7 @@ function SecretsBody({
       {rows !== null && <WhereError where={control.where} />}
       {rows !== null && <OffBanner rows={rows} where={control.where} />}
       {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
+      {rows !== null && <RouteAbsent rows={rows} where={control.where} />}
       <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">
         {status}

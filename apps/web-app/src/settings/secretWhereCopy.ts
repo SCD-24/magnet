@@ -310,3 +310,7 @@ export function offBannerText(names: string[]): string {
   const list = rest > 0 ? `${first}, ${second} and ${String(rest)} more` : `${first} and ${second}`;
   return `${String(names.length)} secrets are off on your shared computer: ${list}. Their ticked agents can't use them there. Each is marked below with ways to fix it.`;
 }
+
+/** Said under the table when the server does not report where secrets work. */
+export const ROUTE_ABSENT_TEXT =
+  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents is not sent while any agent there has root.";
