@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { abortOnSignal } from './abort.js';
 import { buildGeminiBody } from './gemini-interactions-request.js';
 import { InteractionFolder, SseParser } from './gemini-interactions-stream.js';
-import type { FoldLogger } from './gemini-interactions-stream.js';
+import type { FoldLogger, SseMessage } from './gemini-interactions-stream.js';
 import { validateGeminiOrigin } from './gemini-interactions-url.js';
 import {
   DEFAULT_STREAM_CONTENT_TIMEOUT_MS,
@@ -23,7 +23,9 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
 /** Most body bytes read from a refused request, only to recognise a prompt past the window. */
-const MAX_ERROR_BODY_CHARS = 8192;
+export const MAX_ERROR_BODY_BYTES = 8192;
+/** Most bytes one streamed reply may hold in total (per-event size is capped separately). */
+export const MAX_RESPONSE_BYTES = 67_108_864;
 /** Gemini's wording for a prompt past the context window ("input token count ... exceeds"). */
 const CONTEXT_TOO_LONG_TEXT = /token count|too long|context window|maximum number of tokens/i;
 /** The code the gateway's retry logic reads as "prompt past the context window". */
@@ -37,6 +39,8 @@ export interface GeminiInteractionsOptions {
   logger?: FoldLogger;
   idleTimeoutMs?: number;
   contentTimeoutMs?: number;
+  /** Cap on the whole streamed reply in bytes; defaults to {@link MAX_RESPONSE_BYTES}. */
+  maxResponseBytes?: number;
 }
 
 /** The api key of an api-key credential. */
@@ -65,13 +69,34 @@ function connectionError(): Error {
   });
 }
 
-/** Read a bounded prefix of a refused request's body; never throws. */
+/**
+ * Read at most {@link MAX_ERROR_BODY_BYTES} of a refused request's body, then cancel the rest
+ * so a large body is never buffered; never throws.
+ */
 async function errorBodyPrefix(res: Response): Promise<string> {
+  if (res.body === null) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
-    return (await res.text()).slice(0, MAX_ERROR_BODY_CHARS);
+    while (size < MAX_ERROR_BODY_BYTES) {
+      const r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value);
+      size += r.value.byteLength;
+    }
   } catch {
-    return '';
+    // an unreadable body just means no text to match
   }
+  await reader.cancel().catch(() => undefined);
+  const all = new Uint8Array(Math.min(size, MAX_ERROR_BODY_BYTES));
+  let at = 0;
+  for (const c of chunks) {
+    const part = c.subarray(0, all.length - at);
+    all.set(part, at);
+    at += part.length;
+  }
+  return new TextDecoder().decode(all);
 }
 
 /**
@@ -104,19 +129,41 @@ function newCall(): Call {
   return { controller, events };
 }
 
-/** Read the SSE body to its end, folding events; every chunk is a liveness signal. */
-async function readStream(res: Response, call: Call, folder: InteractionFolder, touch: () => void) {
+/** Fold the messages one chunk completed; every message is a content signal. */
+function foldMessages(messages: SseMessage[], call: Call, folder: InteractionFolder): void {
+  for (const message of messages) {
+    if (message.data === '[DONE]') continue;
+    folder.handle(parseEvent(message.data));
+    call.events.emit('content');
+  }
+}
+
+/**
+ * Read the SSE body to its end, folding events; every chunk is a liveness signal. The whole
+ * reply is capped at `maxBytes`: past it the download is cancelled and the call fails.
+ */
+async function readStream(
+  res: Response,
+  call: Call,
+  folder: InteractionFolder,
+  touch: () => void,
+  maxBytes: number,
+) {
   if (res.body === null) throw connectionError();
+  let total = 0;
   const parser = new SseParser();
   const decoder = new TextDecoder();
   const reader = res.body.getReader();
-  for (let r = await reader.read(); !r.done; r = await reader.read()) {
-    touch();
-    for (const message of parser.push(decoder.decode(r.value, { stream: true }))) {
-      if (message.data === '[DONE]') continue;
-      folder.handle(parseEvent(message.data));
-      call.events.emit('content');
+  try {
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      total += r.value.byteLength;
+      if (total > maxBytes) throw new Error('model provider response too large');
+      touch();
+      foldMessages(parser.push(decoder.decode(r.value, { stream: true })), call, folder);
     }
+  } catch (err) {
+    await reader.cancel().catch(() => undefined);
+    throw err;
   }
 }
 
@@ -169,7 +216,7 @@ async function generateStreamed(
   try {
     const res = await post(opts, auth, req, call);
     watch.touch();
-    await readStream(res, call, folder, watch.touch);
+    await readStream(res, call, folder, watch.touch, opts.maxResponseBytes ?? MAX_RESPONSE_BYTES);
     if (!folder.completed) throw connectionError();
     return folder.result();
   } catch (err) {

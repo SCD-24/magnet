@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { createGeminiInteractionsAdapter } from './gemini-interactions.js';
+import type { GeminiInteractionsOptions } from './gemini-interactions.js';
 import type { ProviderAdapter, ProviderAuth, ProviderRequest } from './types.js';
 
 export const KEY = 'AIza-secret-key-123';
@@ -65,6 +66,7 @@ export interface Harness {
 /** An adapter over a fake fetch; `calls` records every request. */
 export function setup(
   respond: (url: string, init: RequestInit) => Response | Promise<Response>,
+  extra: Partial<GeminiInteractionsOptions> = {},
 ): Harness {
   const calls: { url: string; init: RequestInit; body: Record<string, unknown> }[] = [];
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -79,6 +81,7 @@ export function setup(
     fetch: fetchFn,
     logger: { warn },
     idleTimeoutMs: 50,
+    ...extra,
   });
   return { adapter, calls, warn };
 }
