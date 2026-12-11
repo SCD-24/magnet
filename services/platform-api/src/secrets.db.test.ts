@@ -180,6 +180,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
           expect.objectContaining({ handle: 'user.two' }),
         ],
       }),
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     expect((await call('DELETE', `/v1/secrets/${one.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(deleteSecret).toHaveBeenCalledWith(
@@ -197,6 +198,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(filled.status).toBe(HTTP_OK);
     expect(putSecret).toHaveBeenLastCalledWith(
       expect.objectContaining({ userId: userA, name: 'jira', host: 'jira.example.com' }),
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     const replaced = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: 'fake-two' });
     expect(replaced.status).toBe(HTTP_OK);

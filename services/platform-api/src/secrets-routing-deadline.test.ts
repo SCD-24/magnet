@@ -1,7 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 import {
-  HTTP_NO_CONTENT,
   HTTP_UNAVAILABLE,
   CREATE,
   FAKE_VALUE,
@@ -16,6 +15,8 @@ import {
   useSecretsHarness,
 } from './secrets-harness.js';
 import { PUT_HOST_ROUTES_TIMEOUT_MS, SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
+
+const HTTP_NO_CONTENT = 204;
 
 useSecretsHarness();
 
