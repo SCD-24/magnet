@@ -122,6 +122,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/agents/:id/skills` |  |
 | **PUT** | `/v1/agents/:id/skills/:key` |  |
 | **GET** | `/v1/secrets` |  |
+| **GET** | `/v1/secrets/where` | For each of the caller's set secrets, the computers it reaches (`shared` or `own`) and its state on each (`attached`, `withheld_shared_computer`, `needs_window`), by the egress proxy's rule; 502/503 when the placement or the registry cannot answer |
 | **POST** | `/v1/secrets` | Create a secret; scheme `headers` takes `injections` and `values` instead of `value` |
 | **PUT** | `/v1/secrets/:id/value` | Set a secret's `value`, or the `values` of a `headers` secret (one per stored header, in order) |
 | **GET** | `/v1/secrets/:id/public-values` | The non-secret header values of the caller's set `headers` secret; empty when pending or another scheme |

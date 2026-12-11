@@ -71,6 +71,16 @@ describe('SecretRoutingEdit', () => {
     expect(screen.getByRole('button', { name: /^Edit routing/ })).toHaveFocus();
   });
 
+  it('gives the Edit routing button a stable id for the row, so focus can return to it', () => {
+    setup();
+    const button = screen.getByRole('button', { name: 'Edit routing github-token' });
+    expect(button).toHaveAttribute('id', `secret-${ROW.id}-edit-routing`);
+    open();
+    expect(document.getElementById(`secret-${ROW.id}-edit-routing`)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.getElementById(`secret-${ROW.id}-edit-routing`)).toHaveFocus();
+  });
+
   it('blocks Save while a prefix is invalid', () => {
     setup();
     open();

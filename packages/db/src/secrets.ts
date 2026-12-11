@@ -275,3 +275,42 @@ export async function agentSecretsAttachable(
   // A missing answer is "no": the fact is never guessed in the agent's favour.
   return res.rows[0]?.attachable === true;
 }
+
+/** What the Settings page needs to know about the user's computers to say where a secret works. */
+export interface SecretsPlacement {
+  /** The user's shared computer, or null when none exists yet. */
+  sharedVm: string | null;
+  /** A non-isolated agent has root turned on now. */
+  rootNow: boolean;
+  /** Root was used on the shared computer since its system disk was last replaced. */
+  rootBefore: boolean;
+  /** Agents with their own computer; any other agent is on the shared one. */
+  isolatedAgents: string[];
+}
+
+/**
+ * The placement facts of the calling user's computers (#125, #24, migration 0332): the same inputs
+ * as the Guard's `attached_secrets` rule and `computer.agent_secrets_attachable`, without a
+ * setting or a VM state. The tenant is the session's `app.user_id`.
+ * Needs EXECUTE on `computer.secrets_placement` (granted to `platform_api_secrets`).
+ * @param client - client scoped to the user.
+ * @returns the facts, or null when no tenant is set (the function then returns no row).
+ */
+export async function secretsPlacement(
+  client: pg.PoolClient | pg.Client,
+): Promise<SecretsPlacement | null> {
+  const res = await client.query<{
+    shared_vm: string | null;
+    root_now: boolean;
+    root_before: boolean;
+    isolated_agents: string[];
+  }>('SELECT shared_vm, root_now, root_before, isolated_agents FROM computer.secrets_placement()');
+  const row = res.rows[0];
+  if (row === undefined) return null;
+  return {
+    sharedVm: row.shared_vm,
+    rootNow: row.root_now,
+    rootBefore: row.root_before,
+    isolatedAgents: row.isolated_agents,
+  };
+}

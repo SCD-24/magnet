@@ -44,6 +44,15 @@ export const AGENT_B = ulid();
 /** In-memory runtime.user_secret that rolls back to its state at BEGIN, as Postgres would. */
 export interface FakeDb {
   rows: UserSecretRow[];
+  /** What `computer.secrets_placement()` answers; none (no row) when unset. */
+  placement?:
+    | {
+        shared_vm: string | null;
+        root_now: boolean;
+        root_before: boolean;
+        isolated_agents: string[];
+      }
+    | undefined;
   /** When set, the next INSERT raises it, as the route-guard trigger would on a lost race. */
   raise?: Error | undefined;
 }
@@ -159,6 +168,8 @@ export function fakePool(db: FakeDb): pg.Pool {
     const query = vi.fn((sql: string, p: unknown[] = []) => {
       if (sql === 'BEGIN') snapshot = db.rows.map((r) => ({ ...r }));
       if (sql === 'ROLLBACK') db.rows = snapshot;
+      if (sql.includes('computer.secrets_placement'))
+        return answer(db.placement ? [db.placement] : []);
       if (sql.includes('runtime.user_secret_host_generation')) return nextGeneration(p);
       if (!sql.includes('runtime.user_secret')) return Promise.resolve(NONE);
       if (sql.startsWith('INSERT')) return insertRow(db, p);
@@ -188,7 +199,8 @@ export const userSecrets = {
   ...{ putSecret, deleteSecret, putHostRoutes, getPublicValues },
 } as unknown as Client<typeof UserSecrets>;
 export const getAgent: Mock<(req: Record<string, unknown>) => Promise<unknown>> = vi.fn();
-export const agents = { getAgent } as unknown as Client<typeof Agents>;
+export const listAgents: Mock<(req: Record<string, unknown>) => Promise<unknown>> = vi.fn();
+export const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
 export const logLines: string[] = [];
 let server: HttpServer;
 let base: string;
@@ -251,6 +263,10 @@ export function useSecretsHarness(): void {
     putHostRoutes.mockReset().mockResolvedValue({});
     getPublicValues.mockReset().mockResolvedValue({ values: [] });
     db.raise = undefined;
+    db.placement = undefined;
     getAgent.mockReset().mockResolvedValue({});
+    listAgents
+      .mockReset()
+      .mockResolvedValue({ agents: [{ id: AGENT_A }, { id: AGENT_B }], nextPageToken: '' });
   });
 }

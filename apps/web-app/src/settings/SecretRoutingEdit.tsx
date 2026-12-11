@@ -77,13 +77,8 @@ function EditForm(props: SecretRoutingEditProps & { onClose: () => void }) {
   );
 }
 
-/**
- * Edits which requests a secret serves. Renders nothing for a revoked secret. Closing gives focus
- * back to the button that opened the form.
- * @param props - the row, agents, routing call and write runner.
- * @returns the button, or the form while open.
- */
-export function SecretRoutingEdit(props: SecretRoutingEditProps) {
+/** Open or closed; closing gives focus back to the button that opened the form. */
+function useEditOpen() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
@@ -92,16 +87,31 @@ export function SecretRoutingEdit(props: SecretRoutingEditProps) {
     restore.current = false;
     button.current?.focus();
   }, [open]);
+  const close = (): void => {
+    restore.current = true;
+    setOpen(false);
+  };
+  return { open, show: () => setOpen(true), close, button };
+}
+
+/**
+ * Edits which requests a secret serves. Renders nothing for a revoked secret. Closing gives focus
+ * back to the button that opened the form.
+ * @param props - the row, agents, routing call and write runner.
+ * @returns the button, or the form while open.
+ */
+export function SecretRoutingEdit(props: SecretRoutingEditProps) {
+  const edit = useEditOpen();
   if (props.row.status === 'revoked') return null;
-  if (open) {
-    const close = (): void => {
-      restore.current = true;
-      setOpen(false);
-    };
-    return <EditForm {...props} onClose={close} />;
-  }
+  if (edit.open) return <EditForm {...props} onClose={edit.close} />;
   return (
-    <button ref={button} type="button" className="button" onClick={() => setOpen(true)}>
+    <button
+      ref={edit.button}
+      id={`secret-${props.row.id}-edit-routing`}
+      type="button"
+      className="button"
+      onClick={edit.show}
+    >
       Edit routing<span className="visually-hidden"> {props.row.name}</span>
     </button>
   );
