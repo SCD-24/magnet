@@ -9,7 +9,7 @@ name: Full-stack e2e
 # Gating: the workflow triggers on every PR and push to main, and the `changes` job decides whether
 # the e2e job runs (dorny/paths-filter). Unrelated PRs and pushes see the job as skipped, which
 # satisfies a required check (a workflow-level `paths` filter would leave it pending). It also runs
-# nightly and on manual dispatch, on main only.
+# nightly and on manual dispatch, on any ref.
 
 on:
   pull_request:
@@ -73,7 +73,8 @@ jobs:
               - '.env.example'
               - '.github/workflows/full-stack-e2e.yml'
 
-      # Scheduled and manual runs always run the e2e job, but only on main.
+      # Scheduled and manual runs always run the e2e job, on any ref: a manual run on a branch must
+      # run it, because a skipped required check reads as a pass.
       - name: Resolve outputs
         id: out
         env:
@@ -81,7 +82,7 @@ jobs:
           E2E: ${{ steps.filter.outputs.e2e }}
         run: |
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
-            if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi
+            E2E=true
           fi
           echo "e2e=${E2E:-false}" >>"$GITHUB_OUTPUT"
 

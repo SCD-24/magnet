@@ -8,7 +8,7 @@ name: Dev-all smoke
 # the smoke job runs (dorny/paths-filter). Unrelated PRs and pushes see the job as skipped, which
 # satisfies a required check (a workflow-level `paths` filter would leave it pending). The smoke
 # runs only when scripts, the service manifest, the Compose/infra configs, application code,
-# dependency locks or this workflow change; it also runs nightly and on manual dispatch, on main only.
+# dependency locks or this workflow change; it also runs nightly and on manual dispatch, on any ref.
 
 on:
   pull_request:
@@ -80,7 +80,8 @@ jobs:
               - '.github/workflows/dev-all-smoke.yml'
               - '.github/actions/**'
 
-      # Scheduled and manual runs go everywhere, but only on main.
+      # Scheduled and manual runs go everywhere, on any ref: a manual run on a branch must run the
+      # job, because a skipped required check reads as a pass.
       - name: Resolve outputs
         id: out
         env:
@@ -88,7 +89,7 @@ jobs:
           SMOKE: ${{ steps.filter.outputs.smoke }}
         run: |
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
-            if [ "$GITHUB_REF" = refs/heads/main ]; then SMOKE=true; else SMOKE=false; fi
+            SMOKE=true
           fi
           echo "smoke=${SMOKE:-false}" >>"$GITHUB_OUTPUT"
 

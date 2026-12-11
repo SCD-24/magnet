@@ -10,7 +10,7 @@ name: Infra
 # jobs run (dorny/paths-filter). Unrelated PRs and pushes see the jobs as skipped, which satisfies a
 # required check (a workflow-level `paths` filter would leave it pending). The expensive Kind smoke
 # install runs only when deploy/**, infra/**, a Dockerfile, deploy/services.yaml, this workflow or
-# the scripts it uses change; it also runs nightly and on manual dispatch, on main only.
+# the scripts it uses change; it also runs nightly and on manual dispatch, on any ref.
 
 on:
   pull_request:
@@ -88,7 +88,8 @@ jobs:
               - '.github/workflows/infra.yml'
               - '.github/actions/**'
 
-      # Scheduled and manual runs go everywhere, but only on main.
+      # Scheduled and manual runs go everywhere, on any ref: a manual run on a branch must run the
+      # jobs, because a skipped required check reads as a pass.
       - name: Resolve outputs
         id: out
         env:
@@ -97,7 +98,8 @@ jobs:
           SMOKE: ${{ steps.filter.outputs.smoke }}
         run: |
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
-            if [ "$GITHUB_REF" = refs/heads/main ]; then INFRA=true; SMOKE=true; else INFRA=false; SMOKE=false; fi
+            INFRA=true
+            SMOKE=true
           fi
           echo "infra=${INFRA:-false}" >>"$GITHUB_OUTPUT"
           echo "smoke=${SMOKE:-false}" >>"$GITHUB_OUTPUT"
