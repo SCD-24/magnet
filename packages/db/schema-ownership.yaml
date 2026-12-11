@@ -629,9 +629,13 @@ schemas:
             outcome: [UPDATE]
             reason: [UPDATE]
       policy_owner:
-        reason: "The Policy Guard (a member of policy_owner) opens and closes secret windows: it inserts a window's ids and expiry, never opened_at or closed_at, and may change closed_at only, so a window cannot be extended; rows are never deleted by it (0324)."
+        reason: "The Policy Guard (a member of policy_owner) opens and closes secret windows: it inserts a window's ids and expiry, never opened_at or closed_at, and may change closed_at only, so a window cannot be extended; rows are never deleted by it (0324). It also records that an exec ended (secret_exec_end: INSERT of user_id, task_id and exec_id only, never ended_at; no UPDATE, no DELETE), so an open that arrives after its exec's close is refused (0329)."
         tables: {}
         columns:
+          secret_exec_end:
+            exec_id: [INSERT]
+            task_id: [INSERT]
+            user_id: [INSERT]
           secret_window:
             agent_id: [INSERT]
             exec_id: [INSERT]
