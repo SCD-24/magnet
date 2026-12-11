@@ -274,7 +274,7 @@ async function budgetedCall(
   const request = buildGenerateRequest(input, messages, routines, cap);
   sized.promptSize ??= promptSizeOf(request, input, cap);
   const gateway = (signal?: AbortSignal) => generateOrFail(deps, request, signal);
-  const { reply, failure } = await loggedCall(deps, state, round, gateway);
+  const { reply, failure } = await loggedCall(deps, state, round, gateway, request);
   if (failure !== undefined) throw failure;
   return reply;
 }
