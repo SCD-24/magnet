@@ -135,4 +135,25 @@ describe('TypeSafe decision adapter', () => {
     expect([url, init.method]).toEqual(['http://ts:1/v1/models', 'GET']);
     expect(await setup(json(body), false).adapter.listModels(auth)).toEqual([]);
   });
+
+  it.each(['decide', 'listModels'] as const)(
+    '%s: refuses redirects so the bearer key cannot follow one to another host',
+    async (op) => {
+      // Emulates fetch on a 302: `redirect: 'error'` rejects, any other mode would resend the
+      // Authorization header to the redirect target.
+      const forwarded: (string | null)[] = [];
+      const { adapter, fetchMock } = setup(async (_url, init) => {
+        if (init.redirect === 'error') throw new TypeError('fetch failed: unexpected redirect');
+        forwarded.push(new Headers(init.headers).get('Authorization'));
+        return new Response('{}');
+      });
+      const call =
+        op === 'decide'
+          ? adapter.decide(auth, input, new AbortController().signal)
+          : adapter.listModels(auth);
+      expect(await kindOf(call)).toBe('unavailable');
+      expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].redirect).toBe('error');
+      expect(forwarded).toEqual([]);
+    },
+  );
 });

@@ -85,7 +85,29 @@ export async function requireApiKey(
 }
 
 /**
- * Send one authenticated JSON request and read the JSON reply. 401/429/529 and other non-2xx
+ * The fetch options for one System One request. `redirect: 'error'` refuses a redirect: the
+ * request carries the user's api key and must not follow one to another host.
+ * @param apiKey - the user's api key.
+ * @param signal - abort signal for the call.
+ * @param body - JSON body to POST; a GET when absent.
+ * @returns the request init.
+ */
+function requestInit(apiKey: string, signal: AbortSignal, body: unknown): RequestInit {
+  const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const init: RequestInit = {
+    method: body === undefined ? 'GET' : 'POST',
+    headers,
+    signal,
+    redirect: 'error',
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return init;
+}
+
+/**
+ * Send one authenticated JSON request and read the JSON reply. A redirect is refused
+ * (reported as `unavailable`). 401/429/529 and other non-2xx
  * statuses map through {@link errorForStatus}; an abort is `timeout`, a network failure
  * `unavailable` and an unreadable body `invalid_answer`.
  * @param target - endpoint, fetch and api key.
@@ -99,10 +121,7 @@ export async function requestJson(
   body?: unknown,
 ): Promise<unknown> {
   throwIfTimedOut(signal);
-  const headers: Record<string, string> = { Authorization: `Bearer ${target.apiKey}` };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const init: RequestInit = { method: body === undefined ? 'GET' : 'POST', headers, signal };
-  if (body !== undefined) init.body = JSON.stringify(body);
+  const init = requestInit(target.apiKey, signal, body);
   let res: Response;
   try {
     res = await target.fetch(target.url, init);
