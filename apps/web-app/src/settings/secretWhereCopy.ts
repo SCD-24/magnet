@@ -291,3 +291,22 @@ export function offOnShared(row: SecretSummary, where: SecretWhere | undefined):
     (line) => line.kind === 'shared' && line.state === 'withheld_shared_computer',
   );
 }
+
+/** Secrets named in the banner before "and n more". */
+const BANNER_NAMES = 2;
+
+/**
+ * The section banner: which secrets are off on the shared computer.
+ * @param names - names of the affected secrets.
+ * @returns the sentence, or an empty string when there are none.
+ */
+export function offBannerText(names: string[]): string {
+  const [first, second] = names;
+  if (first === undefined) return '';
+  if (second === undefined) {
+    return `${first} is off on your shared computer. Its ticked agents can't use it there. Each affected secret is marked below with ways to fix it.`;
+  }
+  const rest = names.length - BANNER_NAMES;
+  const list = rest > 0 ? `${first}, ${second} and ${String(rest)} more` : `${first} and ${second}`;
+  return `${String(names.length)} secrets are off on your shared computer: ${list}. Their ticked agents can't use them there. Each is marked below with ways to fix it.`;
+}

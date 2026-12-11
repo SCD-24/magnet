@@ -15,7 +15,7 @@ import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingCells } from './SecretRoutingFields';
-import { StatusCellContent, WhereCellContent } from './WhereCell';
+import { OffOnSharedBanner, StatusCellContent, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
 import { InlineError } from '../states/InlineError';
@@ -316,6 +316,12 @@ function WhereError({ where }: { where: Control['where'] }) {
   );
 }
 
+/** Above the table, only once the read answered: never a warning while loading or after a failure. */
+function OffBanner({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
+  if (where.phase !== 'ready') return null;
+  return <OffOnSharedBanner rows={rows} map={where.map} />;
+}
+
 function SecretsBody({
   secrets,
   api,
@@ -331,6 +337,7 @@ function SecretsBody({
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
       {rows !== null && <WhereError where={control.where} />}
+      {rows !== null && <OffBanner rows={rows} where={control.where} />}
       {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
       <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">

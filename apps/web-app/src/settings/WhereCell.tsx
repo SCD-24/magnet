@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
 import { secretAgentName } from '../chat/secretRequests';
-import type { SecretWhere, WhereComputer } from '../secretWhere';
+import type { SecretWhere, SecretWhereMap, WhereComputer } from '../secretWhere';
 import { SkeletonRows } from '../states/Skeleton';
 import { GiveOwnComputer } from './GiveOwnComputer';
 import { WhereChip, WhereIcon } from './WhereChip';
@@ -11,6 +11,7 @@ import {
   NO_AGENTS_VIEW,
   lineView,
   noComputersView,
+  offBannerText,
   offOnShared,
   orderedLines,
   statusText,
@@ -235,4 +236,16 @@ export function StatusCellContent(props: {
       {offOnShared(row, where) && <Warning text={OFF_ON_SHARED} className="settings-help" />}
     </>
   );
+}
+
+/**
+ * The banner above the table: one static sentence naming the secrets that are off on the shared
+ * computer. It is not a live region, so it does not speak on every reload.
+ * @param props - the rows and the server's answers.
+ * @returns the banner, or nothing when no set secret is withheld.
+ */
+export function OffOnSharedBanner(props: { rows: SecretSummary[]; map: SecretWhereMap }) {
+  const names = props.rows.filter((row) => offOnShared(row, props.map[row.id])).map((r) => r.name);
+  if (names.length === 0) return null;
+  return <Warning text={offBannerText(names)} />;
 }
