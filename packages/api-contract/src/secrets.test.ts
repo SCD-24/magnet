@@ -101,6 +101,7 @@ describe('SecretSummary fields', () => {
       agentIds: ['agent-1'],
       unscopedDefault: false,
       respectExistingAuth: true,
+      askEachTime: false,
       injections: [],
     };
     expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
@@ -171,6 +172,25 @@ describe('UpdateSecretRoutingRequest', () => {
     expect(UpdateSecretRoutingRequest.safeParse({ pathPrefixes: ['/a'], extra: 1 }).success).toBe(
       false,
     );
+  });
+
+  it('accepts askEachTime alone, and only as a boolean', () => {
+    expect(UpdateSecretRoutingRequest.safeParse({ askEachTime: true }).success).toBe(true);
+    expect(UpdateSecretRoutingRequest.safeParse({ askEachTime: false }).success).toBe(true);
+    expect(UpdateSecretRoutingRequest.safeParse({ askEachTime: 'true' }).success).toBe(false);
+    expect(UpdateSecretRoutingRequest.safeParse({ askEachTime: null }).success).toBe(false);
+  });
+
+  it('still refuses an unknown key next to askEachTime', () => {
+    expect(UpdateSecretRoutingRequest.safeParse({ askEachTime: true, extra: 1 }).success).toBe(
+      false,
+    );
+  });
+
+  it('is not a field of the create request', () => {
+    const body = create('api.github.com');
+    expect(CreateSecretRequest.safeParse(body).success).toBe(true);
+    expect(CreateSecretRequest.safeParse({ ...body, askEachTime: true }).success).toBe(false);
   });
 });
 

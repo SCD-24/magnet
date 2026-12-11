@@ -239,6 +239,40 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
     });
   });
 
+  it('stores ask_each_time false on insert, even if the input carries the flag (#45)', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const sneaky = { userId: A, ...REQUEST, askEachTime: true };
+      const row = await insertSecretRequest(c, sneaky);
+      expect(row.ask_each_time).toBe(false);
+    });
+  });
+
+  it('updateSecretRouting writes ask_each_time alone and keeps the other routing columns', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const row = await insertSecretRequest(c, {
+        ...{ userId: A, ...REQUEST, pathPrefixes: ['/repos'], agentIds: [A] },
+        ...{ unscopedDefault: false, respectExistingAuth: true },
+      });
+      const on = await updateSecretRouting(c, { userId: A, secretId: row.id, askEachTime: true });
+      expect(on).toMatchObject({ ...row, ask_each_time: true, updated_at: on?.updated_at });
+      const off = await updateSecretRouting(c, { userId: A, secretId: row.id, askEachTime: false });
+      expect(off).toMatchObject({ ...row, ask_each_time: false, updated_at: off?.updated_at });
+      const other = await updateSecretRouting(c, { userId: A, secretId: row.id, pathPrefixes: [] });
+      expect(other).toMatchObject({ ask_each_time: false, path_prefixes: [] });
+    });
+  });
+
+  it('does not let another tenant change ask_each_time', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const row = await insertSecretRequest(c, { userId: A, ...REQUEST });
+      await asTenant(c, B);
+      const change = { userId: B, secretId: row.id, askEachTime: true };
+      expect(await updateSecretRouting(c, change)).toBeNull();
+      await asTenant(c, A);
+      expect((await getUserSecret(c, A, row.id))?.ask_each_time).toBe(false);
+    });
+  });
+
   it('lets the platform role mark a secret set and then revoked', async () => {
     await asRole('platform_api_secrets', A, async () => {
       const row = await insertSecretRequest(c, { userId: A, ...REQUEST });

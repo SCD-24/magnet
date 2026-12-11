@@ -26,6 +26,7 @@ const ROW: SecretSummary = {
   agentIds: [],
   unscopedDefault: false,
   respectExistingAuth: false,
+  askEachTime: false,
   injections: [],
 };
 const OTHER: SecretSummary = {

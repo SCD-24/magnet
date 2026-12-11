@@ -302,6 +302,8 @@ export const UpdateSecretRoutingRequest = z
     agentIds: AgentIds.optional(),
     unscopedDefault: z.boolean().optional(),
     respectExistingAuth: z.boolean().optional(),
+    /** "Ask me each time": the egress proxy injects the secret only while a window is open. */
+    askEachTime: z.boolean().optional(),
   })
   .strict()
   .superRefine((req, ctx) => {
@@ -346,6 +348,8 @@ export const SecretSummary = z.object({
   agentIds: z.array(z.string()),
   unscopedDefault: z.boolean(),
   respectExistingAuth: z.boolean(),
+  /** "Ask me each time": injected only while a secret window is open; may lag up to ~30 s. */
+  askEachTime: z.boolean(),
   /** The headers of a `headers` secret; empty for other schemes. */
   injections: z.array(SecretInjectionSummary),
 });

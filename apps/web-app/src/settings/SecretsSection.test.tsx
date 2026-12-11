@@ -20,6 +20,7 @@ const SET: SecretSummary = {
   agentIds: [],
   unscopedDefault: false,
   respectExistingAuth: false,
+  askEachTime: false,
   injections: [],
 };
 const PENDING: SecretSummary = {

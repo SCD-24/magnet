@@ -67,6 +67,12 @@ export interface InsertSecretRequestInput extends SecretRoutingInput {
 export interface UpdateSecretRoutingInput extends SecretRoutingInput {
   userId: string;
   secretId: string;
+  /**
+   * "Ask me each time" (#45). Only the user's own session changes it, so it is not part of
+   * {@link SecretRoutingInput}, which the agent's secret request shares: a new request is
+   * always stored with the column default (false).
+   */
+  askEachTime?: boolean;
 }
 
 /** The live secrets of one user on one host. */
@@ -82,11 +88,12 @@ const INSERT_SQL = `INSERT INTO runtime.user_secret
   (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id,
     path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ${COLUMNS}`;
-const ROUTING_COLUMNS: [keyof SecretRoutingInput, string][] = [
+const ROUTING_COLUMNS: [keyof SecretRoutingInput | 'askEachTime', string][] = [
   ['pathPrefixes', 'path_prefixes'],
   ['agentIds', 'agent_ids'],
   ['unscopedDefault', 'unscoped_default'],
   ['respectExistingAuth', 'respect_existing_auth'],
+  ['askEachTime', 'ask_each_time'],
 ];
 const LIST_ACTIVE_HOST_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND host = $2 AND status <> 'revoked' ORDER BY created_at, name`;

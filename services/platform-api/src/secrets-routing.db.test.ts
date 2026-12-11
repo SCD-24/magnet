@@ -173,4 +173,76 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
     expect(((await res.json()) as { code: string }).code).toBe('secret_revoked');
     expect(await rowOf(mine)).toMatchObject({ status: 'revoked', unscoped_default: false });
   });
+
+  describe('two writers of one host', () => {
+    type Sent = {
+      routes: { handle: string; askEachTime: boolean; respectExistingAuth: boolean }[];
+    };
+    const sentRoute = (call: unknown[] | undefined, handle: string) =>
+      (call?.[0] as Sent).routes.find((r) => r.handle === handle);
+    const lockWaiters = () =>
+      vi.waitFor(async () => {
+        const waiting = await admin.query(
+          "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+        );
+        expect(waiting.rowCount).toBeGreaterThan(0);
+      });
+    // Holds the first gateway write open, so the first writer keeps its transaction (and the host
+    // lock) while the second one starts; the second must queue instead of reading stale routes.
+    const holdFirstWrite = () => {
+      let release: () => void = () => undefined;
+      const held = new Promise<object>((resolve) => (release = () => resolve({})));
+      putHostRoutes.mockImplementationOnce(() => held);
+      return release;
+    };
+
+    it('keeps ask_each_time in the last host index when another PATCH of the host races it', async () => {
+      const first = await create('first', { pathPrefixes: ['/a'] });
+      const second = await create('second', { pathPrefixes: ['/b'] });
+      putHostRoutes.mockClear();
+      const release = holdFirstWrite();
+      const flag = patch(first, { askEachTime: true });
+      await vi.waitFor(() => expect(putHostRoutes).toHaveBeenCalledTimes(1));
+      // respectExistingAuth is not a column of the route trigger: only the new lock can queue it.
+      const other = patch(second, { respectExistingAuth: true });
+      await lockWaiters();
+      release();
+      expect([(await flag).status, (await other).status]).toEqual([HTTP_OK, HTTP_OK]);
+      const last = putHostRoutes.mock.calls.at(-1);
+      expect(sentRoute(last, 'user.first')?.askEachTime).toBe(true);
+      expect(sentRoute(last, 'user.second')?.respectExistingAuth).toBe(true);
+      expect(await rowOf(first)).toMatchObject({ ask_each_time: true });
+    });
+
+    it('keeps ask_each_time in the host index when a value upload of another secret races it', async () => {
+      const first = await create('first', { pathPrefixes: ['/a'] });
+      const second = await create('second', { pathPrefixes: ['/b'] });
+      putHostRoutes.mockClear();
+      const release = holdFirstWrite();
+      const flag = patch(first, { askEachTime: true });
+      await vi.waitFor(() => expect(putHostRoutes).toHaveBeenCalledTimes(1));
+      const upload = call('PUT', `/v1/secrets/${second}/value`, { value: FAKE_VALUE });
+      await lockWaiters();
+      release();
+      expect([(await flag).status, (await upload).status]).toEqual([HTTP_OK, HTTP_OK]);
+      const sent = putSecret.mock.calls.at(-1)?.[0] as Sent;
+      expect(sent.routes.find((r) => r.handle === 'user.first')?.askEachTime).toBe(true);
+      expect(await rowOf(first)).toMatchObject({ ask_each_time: true });
+    });
+
+    it('keeps ask_each_time in the host index when a revoke of another secret races it', async () => {
+      const first = await create('first', { pathPrefixes: ['/a'] });
+      const second = await create('second', { pathPrefixes: ['/b'] });
+      putHostRoutes.mockClear();
+      const release = holdFirstWrite();
+      const flag = patch(first, { askEachTime: true });
+      await vi.waitFor(() => expect(putHostRoutes).toHaveBeenCalledTimes(1));
+      const revoke = call('DELETE', `/v1/secrets/${second}`);
+      await lockWaiters();
+      release();
+      expect([(await flag).status, (await revoke).status]).toEqual([HTTP_OK, 204]);
+      const sent = deleteSecret.mock.calls.at(-1)?.[0] as Sent;
+      expect(sent.routes.map((r) => [r.handle, r.askEachTime])).toEqual([['user.first', true]]);
+    });
+  });
 });
