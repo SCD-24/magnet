@@ -257,10 +257,13 @@ describe('PATCH /v1/secrets/:id/routing', () => {
       const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', ask_each_time: true });
       expect((await off(mine.id, STEP_UP)).status).toBe(HTTP_OK);
       expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-      expect(putHostRoutes).toHaveBeenCalledWith({
-        ...{ userId: USER, host: HOST },
-        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-      });
+      expect(putHostRoutes).toHaveBeenCalledWith(
+        {
+          ...{ userId: USER, host: HOST },
+          routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+        },
+        DEADLINE,
+      );
     });
 
     it('needs none when the flag is already off, or when turning it on', async () => {
