@@ -3,6 +3,12 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Per-call prefix-layer hashes in the step call log (#91)
+
+**Who:** operators of `agent-worker` (and anything that reads a step checkpoint). **Nothing to do on upgrade; deploy `agent-worker`. Rollback note: an old worker cannot read checkpoints written by the new one.**
+
+- Each entry of a step's call log now carries `layers` (short sha256 hashes of the tools, system, context and message-history layers, salted with the user and agent id; never content) and `firstChangedLayer`. The call-log schema is strict, so a worker from before this change fails to parse a checkpoint that holds them. Before rolling `agent-worker` back, let in-flight steps finish (drain), or expect those steps to fail until the new worker is back.
+
 ## Helm: one value for `TEMPORAL_PAYLOAD_STRICT`, and optional alerts (#946)
 
 **Who:** Helm installs that plan to turn strict payload mode on. **Nothing to do on upgrade; behaviour is unchanged (strict stays off).**
