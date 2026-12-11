@@ -27,7 +27,7 @@ use super::vm_tunnel::Tunnel;
 use super::{cred_failure, ProxyState};
 use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, HostIndexCache};
-use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict};
+use crate::decision::{self, CallerKind, Decision, ReasonCode, SecretWithheld, Verdict};
 use crate::forward::{
     inject_record, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress,
     ProxyBody,
@@ -188,6 +188,7 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
     let method = req.method().to_string();
     let attached = routing::attached_now(session).await;
     let (resp, selection) = respond(session, req, attached).await;
+    let withheld = resp.extensions().get::<SecretWithheld>().copied();
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let d = Decision {
         decision: reason.map_or(Verdict::Allow, |_| Verdict::Refuse),
@@ -201,7 +202,12 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
         cred: selection.map(|s| s.route.handle.clone()),
     };
     let matched = routing::cred_match(selection, &resp);
-    decision::emit_intercepted(&d, session.agent.as_deref(), session.system, matched);
+    decision::emit_intercepted(
+        &d,
+        session.agent.as_deref(),
+        session.system,
+        (matched, withheld),
+    );
     resp
 }
 
@@ -235,10 +241,14 @@ async fn respond(
         Err(e) => return (cred_failure(e), None),
     };
     let selection = routing::choose(session, (attached, &open), req.uri().path());
-    let resp = match selection {
+    let withheld = routing::withheld_now(session, (attached, &open), req.uri().path(), selection);
+    let mut resp = match selection {
         Some(selection) => routing::with_route(session, url, req, selection).await,
         None => send(session, url, req, &Auth::Passthrough).await,
     };
+    if let Some(withheld) = withheld {
+        resp.extensions_mut().insert(withheld);
+    }
     (resp, selection)
 }
 
