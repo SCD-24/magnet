@@ -26,6 +26,10 @@ pub struct Route {
     pub unscoped_default: bool,
     /// Keep an `Authorization` header the client already sent.
     pub respect_existing_auth: bool,
+    /// "Ask me each time" (#45, infosec G1): the secret is injected only while an open secret window
+    /// of the calling agent names it, whatever the VM allows otherwise and whether or not the route
+    /// is attached to the agent.
+    pub ask_each_time: bool,
 }
 
 impl Route {
@@ -73,7 +77,8 @@ pub struct Selection<'a> {
 /// Picks the route for one request, or `None` when no route applies.
 ///
 /// Only routes for all agents, or attached to `agent`, are eligible; with `system` or no
-/// agent only all-agents routes are. Among eligible routes the longest whole-segment prefix
+/// agent only all-agents routes are. A route that is `ask_each_time` is never eligible here: it
+/// needs an open window ([`select_open`]). Among eligible routes the longest whole-segment prefix
 /// match wins (attached beats all-agents on a tie); otherwise the default route (attached
 /// beats all-agents). `path` is the path as sent; anything from `?` or `#` is ignored.
 #[must_use]
@@ -84,12 +89,14 @@ pub fn select<'a>(
     host: &str,
     path: &str,
 ) -> Option<Selection<'a>> {
-    select_with(routes, host, path, |r| eligible(r, agent, system))
+    select_with(routes, host, path, |r| usable_plain(r, agent, system))
 }
 
 /// [`select`] with open secret windows: a route is also eligible when [`window_grants`] it.
 /// `attached` says whether routes attached only to `agent` may be used without a window
 /// (`routing::attached_now`); a window grants a route attached to `agent` even when it is false.
+/// A route that is `ask_each_time` is eligible only when a window grants it: `attached` and the
+/// route being for all agents change nothing for it (G1).
 #[must_use]
 pub fn select_open<'a>(
     routes: &'a [Route],
@@ -102,13 +109,14 @@ pub fn select_open<'a>(
 ) -> Option<Selection<'a>> {
     let plain = agent.filter(|_| attached);
     select_with(routes, host, path, |r| {
-        eligible(r, plain, system) || window_grants(r, agent, system, open)
+        usable_plain(r, plain, system) || window_grants(r, agent, system, open)
     })
 }
 
-/// Whether an open window lets `agent` use `route`: never for `system` or no agent, only for a
-/// route attached to `agent` (all-agents routes need no window), and only when the route's handle
-/// is among the `open` handles. The Guard's list never widens the route's own agent list.
+/// Whether an open window lets `agent` use `route`: never for `system` or no agent, and only when
+/// the route's handle is among the `open` handles. A route attached to agents needs `agent` on its
+/// own list (the Guard's list never widens it). A route for all agents needs no window, so a window
+/// grants it only when it is `ask_each_time`.
 #[must_use]
 pub(crate) fn window_grants(
     route: &Route,
@@ -119,7 +127,23 @@ pub(crate) fn window_grants(
     let Some(agent) = agent.filter(|_| !system) else {
         return false;
     };
-    route.attached() && route.agents.iter().any(|a| a == agent) && open.contains(&route.handle)
+    let listed = if route.attached() {
+        route.agents.iter().any(|a| a == agent)
+    } else {
+        route.ask_each_time
+    };
+    listed && open.contains(&route.handle)
+}
+
+/// Whether the Guard must be asked about windows for `agent`: a route of the host is
+/// `ask_each_time` and could apply to the agent (for all agents, or listing it), or attached secrets
+/// are withheld (`attached` false) and a route lists the agent.
+#[must_use]
+pub(crate) fn needs_windows(routes: &[Route], agent: &str, attached: bool) -> bool {
+    let lists = |r: &Route| r.agents.iter().any(|a| a == agent);
+    routes
+        .iter()
+        .any(|r| (r.ask_each_time && (!r.attached() || lists(r))) || (!attached && lists(r)))
 }
 
 /// The selection among the routes `pred` keeps; see [`select`].
@@ -134,6 +158,12 @@ fn select_with<'a>(
     path_segments(path, fold)
         .and_then(|segments| select_by_prefix(&eligible, &segments, fold))
         .or_else(|| select_default(&eligible))
+}
+
+/// [`eligible`] for a route that needs no window: an `ask_each_time` route never is (G1).
+#[must_use]
+pub(crate) fn usable_plain(route: &Route, agent: Option<&str>, system: bool) -> bool {
+    !route.ask_each_time && eligible(route, agent, system)
 }
 
 /// The agent gate of [`select`]: an all-agents route, or one attached to `agent`

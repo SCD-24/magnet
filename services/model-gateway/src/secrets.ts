@@ -96,6 +96,7 @@ function checkRoute(route: ProtoRoute, host: string): HostRoute {
     agents: [...route.agents],
     unscoped_default: route.unscopedDefault,
     respect_existing_auth: route.respectExistingAuth,
+    ask_each_time: route.askEachTime,
   };
 }
 

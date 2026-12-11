@@ -203,10 +203,10 @@ describe('UserSecrets.DeleteSecret', () => {
 describe('UserSecrets.PutHostRoutes', () => {
   it('rewrites the host index', async () => {
     const { kv, impl } = setup();
-    const routes = [route({ prefixes: ['/a'], respectExistingAuth: true })];
+    const routes = [route({ prefixes: ['/a'], respectExistingAuth: true, askEachTime: true })];
     await expect(impl.putHostRoutes(putRoutes({ routes }), platform)).resolves.toEqual({});
     expect(kv.get(hostPath(HOST))).toEqual({
-      routes: [stored({ prefixes: ['/a'], respect_existing_auth: true })],
+      routes: [stored({ prefixes: ['/a'], respect_existing_auth: true, ask_each_time: true })],
     });
   });
 

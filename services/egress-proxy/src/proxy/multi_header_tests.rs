@@ -155,6 +155,7 @@ fn respecting(records: &FakeStore) {
         agents: Vec::new(),
         unscoped_default: false,
         respect_existing_auth: true,
+        ask_each_time: false,
     };
     records
         .routes

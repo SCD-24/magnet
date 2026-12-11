@@ -8,6 +8,8 @@ export interface HostRoute {
   agents: string[];
   unscoped_default: boolean;
   respect_existing_auth: boolean;
+  /** "Ask me each time" (#45): injected only while a secret window is open. Absent in older documents: false. */
+  ask_each_time: boolean;
 }
 
 /** One header of a multi-header record; only a `secret: false` value may be read back. */

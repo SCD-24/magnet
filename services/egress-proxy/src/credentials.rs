@@ -151,6 +151,7 @@ fn default_route(handle: String) -> Route {
         agents: Vec::new(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 

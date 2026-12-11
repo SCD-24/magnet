@@ -34,6 +34,8 @@ export interface UserSecretRow {
   agent_ids: string[];
   unscoped_default: boolean;
   respect_existing_auth: boolean;
+  /** "Ask me each time" (#45): the egress proxy injects it only while a secret window is open. */
+  ask_each_time: boolean;
   /** The headers of a `headers` secret; empty for every other scheme. */
   injections: SecretInjection[];
 }
@@ -75,7 +77,7 @@ export interface ListActiveHostSecretsInput {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time`;
 const INSERT_SQL = `INSERT INTO runtime.user_secret
   (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id,
     path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections)

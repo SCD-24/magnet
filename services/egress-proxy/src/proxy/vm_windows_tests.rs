@@ -29,6 +29,15 @@ fn route(handle: &str, agents: &[&str]) -> Route {
         agents: agents.iter().map(|a| (*a).to_owned()).collect(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
+    }
+}
+
+/// A route whose secret is "ask me each time" (#45, infosec G1).
+fn asking(handle: &str, agents: &[&str]) -> Route {
+    Route {
+        ask_each_time: true,
+        ..route(handle, agents)
     }
 }
 
@@ -302,4 +311,133 @@ async fn a_request_refused_for_size_costs_no_windows_call() {
         at_connect,
         "refused before windows were asked"
     );
+}
+
+// ---- "ask me each time" on the proxy path (#45, infosec G1) ----
+
+/// The G1 exploit: the secret is attached to the agent on its own VM (`attached_secrets` true), it is
+/// flagged, and no window is open. Nothing is injected; the host is an opaque tunnel with the
+/// reason logged, and the Guard was asked about windows.
+#[tokio::test]
+async fn a_flagged_attached_secret_is_not_injected_on_an_unshared_vm_without_a_window() {
+    capture_logs();
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[])),
+        vec![asking(DOCS, &[AGENT])],
+    )
+    .await;
+    f.placement.say_attached(true);
+    assert_opaque(&r, &agent_preamble()).await;
+    let logs = captured();
+    assert_has(
+        connect_line(&logs),
+        "secret_withheld=\"secret_needs_window\"",
+    );
+    assert_lacks(&logs, &SECRET_PARTS);
+    assert_eq!(f.windows.calls(), 1, "a flagged candidate asks the Guard");
+}
+
+#[tokio::test]
+async fn a_flagged_all_agents_secret_is_not_injected_without_a_window_on_either_kind_of_vm() {
+    for attached in [true, false] {
+        let (r, f) = rig_windows(GateMode::Shadow, Ok(handles(&[])), vec![asking(DOCS, &[])]).await;
+        f.placement.say_attached(attached);
+        assert_opaque(&r, &agent_preamble()).await;
+        assert_eq!(f.windows.calls(), 1, "attached={attached}");
+    }
+}
+
+#[tokio::test]
+async fn a_flagged_attached_secret_is_injected_while_its_window_is_open_on_an_unshared_vm() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![asking(DOCS, &[AGENT])],
+    )
+    .await;
+    f.placement.say_attached(true);
+    let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+    assert_status(&text, 200);
+    assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+}
+
+#[tokio::test]
+async fn a_flagged_all_agents_secret_is_injected_while_its_window_is_open() {
+    for attached in [true, false] {
+        let (r, f) = rig_windows(
+            GateMode::Shadow,
+            Ok(handles(&[DOCS])),
+            vec![asking(DOCS, &[])],
+        )
+        .await;
+        f.placement.say_attached(attached);
+        let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+        assert_status(&text, 200);
+        assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+    }
+}
+
+/// The window closes while the connection is open: the very next request carries no secret, also
+/// on a VM where attached secrets are allowed (the plain path used to inject it).
+#[tokio::test]
+async fn a_flagged_secret_stops_at_the_next_request_when_its_window_closes() {
+    let (r, f) = rig_windows(
+        GateMode::Shadow,
+        Ok(handles(&[DOCS])),
+        vec![asking(DOCS, &[AGENT])],
+    )
+    .await;
+    f.placement.say_attached(true);
+    let (s, head) = connect(r.vm, &agent_preamble()).await;
+    assert_status(&head, 200);
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    assert_has(
+        &keep_alive(&mut tls, &r).await,
+        "authorization: bearer fake-user.docs",
+    );
+    f.windows.say(Ok(handles(&[])));
+    assert_lacks(&keep_alive(&mut tls, &r).await, &["fake-user.docs"]);
+}
+
+#[tokio::test]
+async fn a_windows_failure_for_a_flagged_secret_refuses_the_connect_whatever_the_vm_allows() {
+    for attached in [true, false] {
+        let (r, f) = rig_windows(
+            GateMode::Shadow,
+            Err(Code::Unavailable),
+            vec![asking(DOCS, &[AGENT])],
+        )
+        .await;
+        f.placement.say_attached(attached);
+        assert_connect_refused(&r, "secret_window_unavailable").await;
+    }
+}
+
+#[tokio::test]
+async fn a_window_for_another_secret_does_not_release_a_flagged_one() {
+    let routes = vec![asking(DOCS, &[AGENT]), route("user.other", &[OTHER_AGENT])];
+    let (r, f) = rig_windows(GateMode::Shadow, Ok(handles(&["user.other"])), routes).await;
+    f.placement.say_attached(true);
+    assert_opaque(&r, &agent_preamble()).await;
+    assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+}
+
+/// An unflagged secret keeps its behaviour: no windows call on a VM that allows attached secrets, and
+/// an all-agents unflagged route needs no window anywhere.
+#[tokio::test]
+async fn unflagged_secrets_never_ask_about_windows_when_attached_secrets_are_allowed() {
+    for agents in [&[AGENT][..], &[][..]] {
+        let (r, f) = rig_windows(
+            GateMode::Shadow,
+            Ok(handles(&[])),
+            vec![route(DOCS, agents)],
+        )
+        .await;
+        f.placement.say_attached(true);
+        let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
+        assert_status(&text, 200);
+        assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+        assert_eq!(f.windows.calls(), 0);
+    }
 }

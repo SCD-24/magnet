@@ -47,7 +47,7 @@ export interface RouteClash {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time`;
 const LOCK_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND id = $2 FOR UPDATE`;
 const REPLACE_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = now(),
@@ -210,6 +210,7 @@ function toHostRoute(row: UserSecretRow): HostRoute {
   return {
     ...{ handle: `user.${row.name}`, prefixes: row.path_prefixes, agents: row.agent_ids },
     ...{ unscopedDefault: row.unscoped_default, respectExistingAuth: row.respect_existing_auth },
+    askEachTime: row.ask_each_time,
   } as HostRoute;
 }
 

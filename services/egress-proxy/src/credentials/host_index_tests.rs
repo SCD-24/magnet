@@ -76,6 +76,7 @@ fn fixture_shapes_parse_to_routes() {
         agents: vec![],
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     };
     assert_eq!(legacy, vec![all_agents_default]);
     let routed = fixture_routes("routed").unwrap();

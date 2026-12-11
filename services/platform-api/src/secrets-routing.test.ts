@@ -127,6 +127,17 @@ describe('PUT /v1/secrets/:id/value routes', () => {
 });
 
 describe('DELETE /v1/secrets/:id routes', () => {
+  it('carries ask_each_time of a remaining secret into its route (G1)', async () => {
+    const host = 'h.example.com';
+    const gone = seed(USER, { name: 'gone', host, status: 'set', path_prefixes: ['/a'] });
+    seed(USER, { name: 'asks', host, status: 'set', path_prefixes: ['/b'], ask_each_time: true });
+    await call('DELETE', `/v1/secrets/${gone.id}`);
+    expect(deleteSecret).toHaveBeenCalledWith({
+      ...{ userId: USER, name: 'gone' },
+      routes: [{ ...ROUTE_OPEN, handle: 'user.asks', prefixes: ['/b'], askEachTime: true }],
+    });
+  });
+
   it('sends the routes that remain on the host, without the revoked secret', async () => {
     const host = 'h.example.com';
     const gone = seed(USER, { name: 'gone', host, status: 'set', path_prefixes: ['/a'] });

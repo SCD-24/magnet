@@ -24,6 +24,9 @@ struct RouteEntry {
     agents: Vec<String>,
     unscoped_default: bool,
     respect_existing_auth: bool,
+    /// Absent in documents written before the flag existed: false.
+    #[serde(default)]
+    ask_each_time: bool,
 }
 
 /// A host index document: the legacy `{handle}` or `{handle?, routes}`.
@@ -53,6 +56,7 @@ impl RouteEntry {
             agents: self.agents,
             unscoped_default: self.unscoped_default,
             respect_existing_auth: self.respect_existing_auth,
+            ask_each_time: self.ask_each_time,
         })
     }
 }
