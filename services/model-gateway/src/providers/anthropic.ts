@@ -98,13 +98,16 @@ const byteSink = new AsyncLocalStorage<() => void>();
  * Fetch that reports every response chunk to the current call's watchdog. The SDK drops SSE `ping`
  * events before they reach any stream event, so response bytes are the only signal that a stream
  * which is only pinging is alive. Outside a `generate` call it is plain fetch.
+ *
+ * `redirect: 'error'` is forced: the request carries the api key or oauth token in a header, so a
+ * redirect must never be followed to another host (same rule as the other provider calls).
  */
 async function byteObservingFetch(
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
 ): Promise<Response> {
   const sink = byteSink.getStore();
-  const res = await fetch(input, init);
+  const res = await fetch(input, { ...init, redirect: 'error' });
   if (sink === undefined || res.body === null) return res;
   sink();
   const body = res.body.pipeThrough(
