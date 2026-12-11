@@ -426,11 +426,11 @@ const SYSTEM_SUBJECT: &str = "00000000000000000000000000";
 /// `NotAttached` when the route does not list the agent, `PrefixMismatch` when the path is outside
 /// the route's prefixes, `NotOwned` when the host has no such
 /// route; the store's error otherwise.
-// Windows are deliberately not checked here: the Guard checks them before it signs the token (README, Secret windows).
 ///
-/// Note (#45 G1): this check uses plain `eligible`, so it does not look at `ask_each_time`. The
-/// token path relies on the Guard's `window_gate` (per task, on any VM) before it signs the token;
-/// the Guard is the only token minter. Do not mint tokens elsewhere without the same window check.
+/// Windows are deliberately not checked here (README, Secret windows). This check uses plain
+/// `eligible`, so it ignores `ask_each_time`: the token path relies on the Guard's `window_gate`
+/// (per task, on any VM) before it signs the token. The Guard is the only token minter; do not
+/// mint tokens elsewhere without the same window check.
 async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredError> {
     if !claims.cred.starts_with(USER_HANDLE_PREFIX) || claims.sub == SYSTEM_SUBJECT {
         return Ok(());
