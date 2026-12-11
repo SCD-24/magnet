@@ -176,13 +176,29 @@ describe('gemini provider config', () => {
   });
 
   it.each([
-    'https://gw.example.com/v1beta/openai',
+    'https://generativelanguage.googleapis.com/v1beta/openai',
     'http://127.0.0.1:4000/v1beta/openai',
-    'http://gemini-proxy.internal:8080/v1beta/openai',
-  ])('accepts GEMINI_BASE_URL %s with the override', (GEMINI_BASE_URL) => {
+    'http://localhost:4000/v1beta/openai',
+  ])('accepts GEMINI_BASE_URL %s with the override (Google or loopback)', (GEMINI_BASE_URL) => {
     const c = configSchema.parse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true', GEMINI_BASE_URL });
     expect(c.GEMINI_BASE_URL).toBe(GEMINI_BASE_URL);
   });
+
+  it.each(['GEMINI_BASE_URL', 'GEMINI_INTERACTIONS_BASE_URL'])(
+    'keeps %s pinned to Google with the override: a non-loopback custom host is refused',
+    (key) => {
+      for (const bad of [
+        'https://gw.example.com',
+        'http://gemini-proxy.internal:8080',
+        'http://10.0.0.5:4000',
+        'https://generativelanguage.googleapis.com.evil.example',
+      ]) {
+        const r = configSchema.safeParse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true', [key]: bad });
+        expect(r.success, bad).toBe(false);
+        expect(JSON.stringify(r.error?.issues)).toContain(key);
+      }
+    },
+  );
 
   it.each([
     'https://user:hunter2@gw.example.com/openai',

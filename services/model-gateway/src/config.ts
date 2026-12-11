@@ -233,7 +233,14 @@ const PROVIDER_BASE_URL_KEYS = [
 ] as const;
 
 /** Fixed start-up error for a refused base URL: names the variable and the rule, never the value. */
-function baseUrlMessage(key: (typeof PROVIDER_BASE_URL_KEYS)[number]): string {
+function baseUrlMessage(
+  key: (typeof PROVIDER_BASE_URL_KEYS)[number],
+  allowCustom: boolean,
+): string {
+  if (key === 'GEMINI_BASE_URL' && allowCustom) {
+    // The override does not lift the Google pin: only a loopback stub may differ.
+    return `${key} must be an https URL on ${GEMINI_API_HOST} (or a loopback address) with no credentials, query or fragment`;
+  }
   const pin = key === 'GEMINI_BASE_URL' ? ' on ' + GEMINI_API_HOST : '';
   return (
     key +
@@ -242,6 +249,40 @@ function baseUrlMessage(key: (typeof PROVIDER_BASE_URL_KEYS)[number]): string {
     ' with no credentials, query or fragment and a public host;' +
     ' set ALLOW_CUSTOM_PROVIDER_BASE_URLS=true to use another or a private host'
   );
+}
+
+/** The Interactions origin: Google, or a loopback stub with the override. */
+function checkInteractionsBaseUrl(raw: string, allowCustom: boolean, ctx: z.RefinementCtx): void {
+  if (isAcceptableBaseUrl(raw, { pinnedHost: GEMINI_API_HOST, allowCustom })) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['GEMINI_INTERACTIONS_BASE_URL'],
+    message:
+      'GEMINI_INTERACTIONS_BASE_URL must be https://' +
+      GEMINI_API_HOST +
+      '; set ALLOW_CUSTOM_PROVIDER_BASE_URLS=true to use a loopback stub',
+  });
+}
+
+/** Refuse provider base URLs that break the rules above, with fixed messages that never echo them. */
+function checkProviderBaseUrls(
+  c: { ALLOW_CUSTOM_PROVIDER_BASE_URLS: boolean; GEMINI_INTERACTIONS_BASE_URL: string } & Record<
+    (typeof PROVIDER_BASE_URL_KEYS)[number],
+    string
+  >,
+  ctx: z.RefinementCtx,
+): void {
+  const allowCustom = c.ALLOW_CUSTOM_PROVIDER_BASE_URLS;
+  for (const key of PROVIDER_BASE_URL_KEYS) {
+    const rule = {
+      allowCustom,
+      ...(key === 'GEMINI_BASE_URL' ? { pinnedHost: GEMINI_API_HOST } : {}),
+    };
+    if (!isAcceptableBaseUrl(c[key], rule)) {
+      ctx.addIssue({ code: 'custom', path: [key], message: baseUrlMessage(key, allowCustom) });
+    }
+  }
+  checkInteractionsBaseUrl(c.GEMINI_INTERACTIONS_BASE_URL, allowCustom, ctx);
 }
 
 /** Environment schema for model-gateway. */
@@ -311,32 +352,7 @@ export const configSchema = z
     },
     { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   )
-  .superRefine((c, ctx) => {
-    for (const key of PROVIDER_BASE_URL_KEYS) {
-      const rule = {
-        allowCustom: c.ALLOW_CUSTOM_PROVIDER_BASE_URLS,
-        ...(key === 'GEMINI_BASE_URL' ? { pinnedHost: GEMINI_API_HOST } : {}),
-      };
-      if (!isAcceptableBaseUrl(c[key], rule)) {
-        ctx.addIssue({ code: 'custom', path: [key], message: baseUrlMessage(key) });
-      }
-    }
-    // Loopback stubs for the Interactions origin are an override too (the field check allows them).
-    const interactions = {
-      pinnedHost: GEMINI_API_HOST,
-      allowCustom: c.ALLOW_CUSTOM_PROVIDER_BASE_URLS,
-    };
-    if (!isAcceptableBaseUrl(c.GEMINI_INTERACTIONS_BASE_URL, interactions)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['GEMINI_INTERACTIONS_BASE_URL'],
-        message:
-          'GEMINI_INTERACTIONS_BASE_URL must be https://' +
-          GEMINI_API_HOST +
-          '; set ALLOW_CUSTOM_PROVIDER_BASE_URLS=true to use a loopback stub',
-      });
-    }
-  });
+  .superRefine(checkProviderBaseUrls);
 
 /** Parsed model-gateway configuration. */
 export type Config = z.output<typeof configSchema>;
