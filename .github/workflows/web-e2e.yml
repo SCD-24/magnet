@@ -14,13 +14,18 @@
 # the Playwright jobs run (dorny/paths-filter). Unrelated PRs and pushes see the jobs as skipped,
 # which satisfies a required check (a workflow-level `paths` filter would leave it pending). The
 # jobs run only when the web app, the workspace packages it builds and imports, the dependency
-# manifests, the shared CI actions or this workflow change.
+# manifests, the shared CI actions or this workflow change. They also run nightly and on manual
+# dispatch, on main only, so a web change on main whose run was cancelled by a later push is still
+# covered.
 name: Web E2E
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -37,7 +42,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      e2e: ${{ steps.filter.outputs.e2e }}
+      e2e: ${{ steps.out.outputs.e2e }}
     steps:
       # The steps below read no working-tree files: dorny/paths-filter with inline filters reads no files (API on pull_request, git objects on push).
       # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
@@ -56,6 +61,7 @@ jobs:
 
       - name: Filter changed paths
         id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
         with:
           filters: |
@@ -69,8 +75,20 @@ jobs:
               - '.github/actions/**'
               - '.github/workflows/web-e2e.yml'
 
+      # Scheduled and manual runs go everywhere, but only on main.
+      - name: Resolve outputs
+        id: out
+        env:
+          EVENT: ${{ github.event_name }}
+          E2E: ${{ steps.filter.outputs.e2e }}
+        run: |
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi
+          fi
+          echo "e2e=${E2E:-false}" >>"$GITHUB_OUTPUT"
+
   playwright:
-    needs: changes
+    needs: [changes]
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     # Measured on PR #36: the three shards (1 worker each) took 20.6, 28.8 and 33.0 minutes of
@@ -102,7 +120,7 @@ jobs:
           retention-days: 7
 
   playwright-visual:
-    needs: changes
+    needs: [changes]
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     # Measured on PR #36: the 300 visual tests took ~10-12 minutes including setup, so 30

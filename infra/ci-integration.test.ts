@@ -15,6 +15,7 @@ interface Step {
 }
 interface Job {
   name?: string;
+  outputs?: Record<string, string>;
   needs?: string[];
   if?: string;
   'timeout-minutes'?: number;
@@ -84,39 +85,95 @@ describe('ci.yml scopes a pull request to its own changes', () => {
     expect(step?.run).toContain('args=(--base HEAD^1)');
   });
 
+  it('runs everything when the checkout is not a merge commit', () => {
+    expect(step?.run).toContain(
+      'if [ "$EVENT_NAME" = pull_request ] && git rev-parse --verify -q HEAD^2 >/dev/null; then',
+    );
+  });
+
   it('does not read the event base sha', () => {
     expect(JSON.stringify(step)).not.toContain('pull_request.base.sha');
   });
 });
 
 describe('web-e2e.yml runs Playwright only for changes that reach the web app', () => {
-  const filters = webE2e.jobs['changes']?.steps?.find((s) =>
-    s.uses?.startsWith('dorny/paths-filter@'),
-  )?.with?.['filters'];
+  const changes = webE2e.jobs['changes'];
+  const filterStep = changes?.steps?.find((s) => s.uses?.startsWith('dorny/paths-filter@'));
+  const filters = parse(String(filterStep?.with?.['filters'])) as Record<string, string[]>;
+  const resolve = changes?.steps?.find((s) => s.name === 'Resolve outputs');
+  const on = webE2e.on as Record<string, unknown>;
 
   it.each(['playwright', 'playwright-visual'])(
     '%s waits for the changes job and its e2e output',
     (id) => {
-      expect(webE2e.jobs[id]?.needs).toEqual('changes');
+      expect(webE2e.jobs[id]?.needs).toEqual(['changes']);
       expect(webE2e.jobs[id]?.if).toBe("needs.changes.outputs.e2e == 'true'");
     },
   );
 
-  it.each([
-    'apps/web-app/**',
-    'packages/**',
-    'pnpm-lock.yaml',
-    'pnpm-workspace.yaml',
-    'package.json',
-    'tsconfig.base.json',
-    '.github/actions/**',
-    '.github/workflows/web-e2e.yml',
-  ])('filters on %s', (path) => {
-    expect(String(filters)).toContain(`- '${path}'`);
+  it('filters on the web app, the packages it builds and imports, the manifests and CI files', () => {
+    expect(filters['e2e']).toEqual([
+      'apps/web-app/**',
+      'packages/**',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'package.json',
+      'tsconfig.base.json',
+      '.github/actions/**',
+      '.github/workflows/web-e2e.yml',
+    ]);
+  });
+
+  it('takes the e2e output from the resolve step, which reads the filter', () => {
+    expect(changes?.outputs?.['e2e']).toBe('${{ steps.out.outputs.e2e }}');
+    expect(resolve?.env?.['E2E']).toBe('${{ steps.filter.outputs.e2e }}');
+  });
+
+  // A later push to main cancels the earlier run (cancel-in-progress), and its filter sees only
+  // its own commits, so the nightly run is what covers a web change on main.
+  it('runs everything nightly and on manual dispatch, on main only', () => {
+    expect(on).toHaveProperty('schedule');
+    expect(on).toHaveProperty('workflow_dispatch');
+    expect(resolve?.run).toContain(
+      'if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then',
+    );
+    expect(resolve?.run).toContain(
+      'if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi',
+    );
   });
 
   it('is path-filtered by the changes job, not workflow-level paths', () => {
     expect(webE2e.on.pull_request ?? {}).not.toHaveProperty('paths');
+  });
+});
+
+describe('ci.yml integration split', () => {
+  it('runs every integration part in exactly one job', () => {
+    const parts = Object.values(ci.jobs)
+      .map((j) => j.env?.['INTEGRATION_PART'])
+      .filter((p) => p !== undefined);
+    expect(parts.sort()).toEqual(['rust', 'vitest']);
+  });
+
+  it('gives the Vitest half its Temporal test server', () => {
+    expect(ci.jobs['integration']?.env).toHaveProperty('TEMPORAL_TEST_SERVER');
+  });
+
+  it('sets up Rust in the Vitest half before the egress gate e2e suite runs', () => {
+    const steps = ci.jobs['integration']?.steps ?? [];
+    const rustAt = steps.findIndex((s) => s.uses === './.github/actions/setup-rust');
+    const testsAt = steps.findIndex((s) => s.run === 'pnpm test:integration');
+    expect(rustAt).toBeGreaterThanOrEqual(0);
+    expect(rustAt).toBeLessThan(testsAt);
+  });
+
+  it('is path-filtered by the changes job, not workflow-level paths', () => {
+    expect(ci.on.pull_request ?? {}).not.toHaveProperty('paths');
+  });
+
+  it('has the root script and README docs', () => {
+    expect(pkg.scripts['test:integration']).toBeTruthy();
+    expect(read('../README.md')).toContain('pnpm test:integration');
   });
 });
 

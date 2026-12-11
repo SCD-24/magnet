@@ -151,7 +151,9 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = pull_request ]; then
+          # Only a merge commit has HEAD^2; anything else gets a full run rather than a diff
+          # against the PR head's own parent.
+          if [ "$EVENT_NAME" = pull_request ] && git rev-parse --verify -q HEAD^2 >/dev/null; then
             args=(--base HEAD^1)
           else
             args=(--full)
