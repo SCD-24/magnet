@@ -7,7 +7,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{connect, new_id, set_control_lock, Harness, Seed};
+use common::{connect, lazy_store, new_id, set_control_lock, Harness, Seed};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
     CheckEgressRequest, CheckEgressResponse, EgressAllowReason, EgressDecision,
@@ -389,6 +389,42 @@ async fn the_principal_error_wins_over_host_not_exact_when_both_fail() {
         .await
         .unwrap_err();
     assert_status(&err, Code::InvalidArgument, "host_not_exact");
+}
+
+/// Longest a refusal the Guard already knows may take while the store is down. The store here keeps
+/// sqlx's default 30 s acquire timeout, so only an answer that never waits for the store passes.
+const PROMPT: Duration = Duration::from_secs(3);
+
+async fn prompt<T>(answer: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(PROMPT, answer)
+        .await
+        .expect("a refusal known from the principal waited for the store")
+}
+
+#[tokio::test]
+async fn a_refusal_from_the_principal_does_not_wait_for_a_slow_store() {
+    let h = Harness::new(lazy_store());
+    let (user, foreign, healthy) = (new_id(), new_id(), new_id());
+    h.principals
+        .not_owned
+        .lock()
+        .unwrap()
+        .insert(foreign.clone());
+    h.principals
+        .outage_for
+        .lock()
+        .unwrap()
+        .insert(healthy.clone());
+    for host in [HOST, "a\0.com"] {
+        let err = prompt(check_egress(&h.deps, request(&user, &foreign, host)))
+            .await
+            .unwrap_err();
+        assert_status(&err, Code::NotFound, "agent_not_found");
+    }
+    let err = prompt(check_egress(&h.deps, request(&user, &healthy, HOST)))
+        .await
+        .unwrap_err();
+    assert_status(&err, Code::Unavailable, "dependency_unavailable");
 }
 
 #[tokio::test]
