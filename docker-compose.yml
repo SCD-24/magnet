@@ -176,7 +176,7 @@ services:
   # Databases are pre-created by infra/postgres/init; the temporal role has no CREATEDB.
   # `temporal` waits for it to complete.
   temporal-schema:
-    image: temporalio/admin-tools:1.32.2
+    image: temporalio/admin-tools:1.32.3
     entrypoint: ['/bin/sh', '/temporal/schema.sh']
     environment:
       SQL_PLUGIN: postgres12
@@ -197,7 +197,7 @@ services:
   # Temporal server. The image renders its persistence config from these env vars; it does not
   # touch the schema (temporal-schema) or create namespaces (temporal-init).
   temporal:
-    image: temporalio/server:1.32.2
+    image: temporalio/server:1.32.3
     depends_on:
       bind-guard:
         condition: service_completed_successfully
@@ -230,7 +230,7 @@ services:
   # One-shot: creates the `default` namespace (24h retention) once the server reports SERVING
   # (infra/temporal/init.sh). An existing namespace is left unchanged, so this is safe on every `up`.
   temporal-init:
-    image: temporalio/admin-tools:1.32.2
+    image: temporalio/admin-tools:1.32.3
     entrypoint: ['/bin/sh', '/temporal/init.sh']
     environment:
       TEMPORAL_ADDRESS: temporal:7233

@@ -6,10 +6,10 @@
 # The final stage is the stock image of the same Temporal version, so its entrypoint, config template and
 # admin tools layout stay as the Helm subchart and docker-compose expect; only the server binary is replaced.
 # Keep TEMPORAL_VERSION in step with go.mod (go.temporal.io/server), docker-compose.yml and the subchart's
-# server.image.tag. Both base images are pinned by digest (multi-arch index digests, resolved 2026-11-26);
+# server.image.tag. Both base images are pinned by digest (multi-arch index digests; golang resolved 2026-11-26, temporalio/server 2026-12-11);
 # bump the tag and the digest together.
 ARG GO_VERSION=1.26.11
-ARG TEMPORAL_VERSION=1.32.2
+ARG TEMPORAL_VERSION=1.32.3
 
 FROM golang:${GO_VERSION}-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
 WORKDIR /src
@@ -19,5 +19,5 @@ COPY infra/temporal-server/ ./
 RUN CGO_ENABLED=0 go test ./... \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/temporal-server .
 
-FROM temporalio/server:${TEMPORAL_VERSION}@sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670
+FROM temporalio/server:${TEMPORAL_VERSION}@sha256:58396de462cc6bba5fc9590412ca1a1e7a112f2a1ae048b1db93b0ca5d8aa3a3
 COPY --from=build /out/temporal-server /usr/local/bin/temporal-server

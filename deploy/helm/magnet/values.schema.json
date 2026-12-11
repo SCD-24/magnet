@@ -341,7 +341,7 @@
       }
     },
     "temporalServerTls": {
-      "description": "One block of temporal.server.tls.* (Temporal subchart 1.8.0). Other subchart keys stay allowed; the ones the chart reads are typed (#946).",
+      "description": "One block of temporal.server.tls.* (Temporal subchart 1.9.0). Other subchart keys stay allowed; the ones the chart reads are typed (#946).",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },

@@ -3,6 +3,24 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Temporal server 1.32.3 and OpenTelemetry 1.47 (#30)
+
+**Who:** operators of the in-cluster Temporal (Helm) and of the Compose stack. **Schedule a Temporal restart; no schema change, no data migration.**
+
+- The Temporal server is now 1.32.3 everywhere: `docker-compose.yml` (`temporalio/server` and `temporalio/admin-tools`),
+  the Helm subchart (`temporal` 1.8.0 → 1.9.0, whose default server image is 1.32.3) and the Magnet server image
+  built from `infra/temporal-server` (stock `temporalio/server:1.32.3` base, pinned by digest). The Go module
+  uses `go.opentelemetry.io/otel`, `otel/sdk`, `otel/trace` and `otel/log` 1.47.0 (what server 1.32.3 requires).
+- Upstream v1.32.3 is a patch release (Nexus completion request ID validation, schedule migration validation,
+  a system-role check on Elasticsearch search-attribute operations, pgx 5.13.0, Alpine package upgrades). Its
+  `schema/` directory is identical to 1.32.2, so `temporal-schema` has nothing new to apply.
+- Subchart 1.9.0 renames the namespace job's init container from `create-default-namespace` to `create-namespace-0`
+  (`kubectl logs job/temporal-namespace-… -c create-namespace-0`). Its web UI image moves to 2.59.0.
+- Roll out by deploying the new `magnet-temporal-server` image and restarting Temporal. Running workflows survive a
+  frontend restart, but pick a quiet moment.
+- Tested: Go build, vet and tests of `infra/temporal-server`, and the Helm render. Not run: the image build, the Compose
+  stack and the kind smoke (`deploy/ci/check-temporal-tls.sh`); run them before deploying.
+
 ## Per-call prefix-layer hashes in the step call log (#91)
 
 **Who:** operators of `agent-worker` (and anything that reads a step checkpoint). **Nothing to do on upgrade; deploy `agent-worker`. Rollback note: an old worker cannot read checkpoints written by the new one.**

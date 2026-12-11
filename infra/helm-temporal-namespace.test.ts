@@ -71,7 +71,7 @@ describe.skipIf(!helmAvailable)(
       expect(jobs).toHaveLength(1);
       expect(jobs[0]?.metadata?.annotations?.['helm.sh/hook']).toBeUndefined();
       const init = jobs[0]?.spec?.template?.spec?.initContainers ?? [];
-      expect(init.map((c) => c.name)).toEqual(['create-default-namespace']);
+      expect(init.map((c) => c.name)).toEqual(['create-namespace-0']);
       // 24h retention, like compose's temporal-init (TEMPORAL_NAMESPACE_RETENTION), not the subchart's 3d.
       expect(init[0]?.args?.join(' ')).toMatch(
         /temporal operator namespace create -n default --retention 24h$/,

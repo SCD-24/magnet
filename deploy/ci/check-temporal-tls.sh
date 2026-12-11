@@ -165,7 +165,7 @@ if ! kubectl -n "$ns" wait --for=condition=complete "job/$job" --timeout=180s; t
   echo "::error::Job ${job} did not complete in 180s, so Temporal namespace default may not exist"
   kubectl -n "$ns" get "job/$job" -o jsonpath='{.status}' || true
   echo
-  kubectl -n "$ns" logs "job/$job" -c create-default-namespace --tail=50 || true
+  kubectl -n "$ns" logs "job/$job" -c create-namespace-0 --tail=50 || true
   exit 1
 fi
 ns_done=$(kubectl -n "$ns" get "job/$job" -o json | jq -er '.status.completionTime | fromdateiso8601')

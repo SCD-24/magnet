@@ -52,7 +52,7 @@ const chartVersion = (deps: Dependency[], name: string): string | undefined =>
 // subchart gets an image override, so the chart pin IS the server version. Bumping Compose without
 // moving the chart pin (and this table) makes the tests below fail.
 const CHART_APP_VERSION: Record<string, Record<string, string>> = {
-  temporal: { '1.8.0': '1.32.2' },
+  temporal: { '1.9.0': '1.32.3' },
   spire: { '0.31.0': '1.16.0' },
 };
 
