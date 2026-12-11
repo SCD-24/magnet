@@ -51,7 +51,7 @@ describe('POST /v1/secrets routing', () => {
     expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT_A });
     const route = { handle: 'user.github', prefixes: ['/repos/acme'], agents: [AGENT_A] };
     expect(putSecret.mock.calls[0]?.[0].routes).toEqual([
-      { ...route, unscopedDefault: true, respectExistingAuth: true },
+      { ...route, unscopedDefault: true, respectExistingAuth: true, askEachTime: false },
     ]);
   });
 
