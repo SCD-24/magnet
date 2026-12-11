@@ -31,6 +31,38 @@ _Screenshots come from the web app running against its fixture mock API, so the 
 
 Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a license: see [COMMERCIAL.md](COMMERCIAL.md).
 
+## How Magnet compares
+
+Magnet is a team of agents you own: each user connects their own model keys, and the agents work together in rooms. Two other projects look similar from a distance, so here is how they differ. The OpenBot and Grok Bot columns come from their own docs and from press coverage, read in December 2026. We did not run either one, so check them before you decide.
+
+|                         | Magnet                                                                                                 | [OpenBot](https://github.com/CopilotKit/openbot)                                                                 | Grok Bot (xAI)                                                |
+| :---------------------- | :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------ |
+| Made for                | One person or a small group, with a team of agents                                                     | A company that wants a governed workspace for the agents it already has                                          | Individuals and teams who want hosted always-on agents        |
+| Who pays for the models | You, with your own keys at each provider. There is no operator key and no fallback                     | The operator, who sets the model keys for the deployment                                                         | xAI, inside a subscription                                    |
+| Model choice            | Anthropic, OpenAI, OpenRouter and Gemini, mixed per agent                                              | OpenAI, Claude, Gemini and OpenAI-compatible models                                                              | xAI's Grok models                                             |
+| Agents working together | Rooms of 2 to 8 agents with a lead, delegation, work items, routines and skills                        | Bots share channels and can be handed work. Its main idea is bringing in agents you already run (AG-UI)          | Separate Bots can hand off files and sessions                 |
+| Agent computer          | A Firecracker microVM per user, with a separate Linux user per agent. Needs KVM                        | A container per bot. Sandboxes such as Daytona, E2B and Modal can be plugged in                                  | One cloud computer per account, shared by that account's Bots |
+| Approvals               | A separate policy service asks before sensitive actions. Irreversible actions need a hardware-key step | Approval cards for actions such as delete, send and pay, with rules and audit                                    | Runs to the end and asks when something needs approval        |
+| Where it runs           | Your own server, installed with `deploy/install.sh`. No hosted version                                 | Your own cluster, or desktop apps for Mac and Windows                                                            | xAI's cloud. Desktop and iOS                                  |
+| Code and licence        | Source-available, [PolyForm Noncommercial](LICENSE). Commercial use needs a [licence](COMMERCIAL.md)   | Template is MIT. Its memory and governance layer is separately licensed, and production use needs a paid licence | Closed source                                                 |
+
+**Why choose Magnet**
+
+- **Your keys, your cost.** You pay your model providers directly and switch or mix them per agent. Nothing is bundled into a subscription, so your limits are the ones your own provider sets.
+- **Your data stays with you.** Magnet runs on your server. Each user's data and agent computer are isolated from other users by design, and actions that need approval go through a separate policy service.
+- **A team, not one bot.** Agents in a room work on the same task, hand work to each other, run on schedules and keep work items.
+- **No single vendor.** Switching from one model provider to another needs no migration.
+
+**Where the others are ahead**
+
+- **Setup.** Grok Bot is hosted, so there is nothing to install. OpenBot has desktop apps for Mac and Windows. Magnet is a server you install yourself, and it has no desktop app or hosted version.
+- **Company features.** OpenBot has organizations, roles and company sign-in. Magnet has none of these and is built for one person or a small group.
+- **Bringing your own agent.** OpenBot connects agents built with other frameworks. Magnet has no equivalent today.
+- **Where you chat.** Grok Bot and OpenBot offer Slack and Teams. Magnet has adapters for them, but they are tested in code only. Magnet has no meeting bots and no mobile app, only a web app that works on a phone.
+- **Local models.** OpenBot lists OpenAI-compatible models. Magnet has no local or open-weight model support yet.
+
+Several other open-source projects also describe themselves as Grok Bot alternatives. We have not compared them.
+
 ## Try it (self-host)
 
 One script, two installs. **Local mode** runs Magnet on one Linux machine for you alone, in your browser on that machine. The **domain install** puts it on a server with a real domain for other people to reach. Both are previews: do not use them for anything you cannot lose. The developer [Quick start](#quick-start) below runs Magnet from a checkout with `pnpm dev:all` instead.
