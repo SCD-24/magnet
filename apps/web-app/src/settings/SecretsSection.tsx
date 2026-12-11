@@ -11,11 +11,13 @@ import {
 import { isSecretAuthError, secretErrorText, type SecretsApi } from '../secretsApi';
 import { SecretAddForm } from './SecretAddForm';
 import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
+import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingCells } from './SecretRoutingFields';
 import { WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
+import type { StepUpState } from '../auth';
 import { InlineError } from '../states/InlineError';
 import type { SecretWhereMap } from '../secretWhere';
 
@@ -51,6 +53,8 @@ interface Control {
   reload: () => void;
   run: Run;
   onUnauthorized: () => void;
+  /** Starts a step-up sign-in (returning to Settings); absent when the app cannot. */
+  stepUp?: ((state: StepUpState) => Promise<void>) | undefined;
 }
 
 /** The agents, only to name who asked; without them a row falls back to a generic name. */
@@ -120,12 +124,13 @@ function useControl(
   secrets: SecretsApi,
   onUnauthorized: () => void,
   onGiveOwn?: (agentId: string) => void,
+  stepUp?: Control['stepUp'],
 ): Control {
   const loaded = useSecretRows(secrets, onUnauthorized);
   const where = useSecretWhere(secrets, onUnauthorized);
   const agents = useAgents(api);
   const runner = useRunner(loaded, where, onUnauthorized);
-  return { ...loaded, ...runner, where, onGiveOwn, agents, onUnauthorized };
+  return { ...loaded, ...runner, where, onGiveOwn, agents, onUnauthorized, stepUp };
 }
 
 export interface RowProps {
@@ -197,6 +202,7 @@ function RowActions(props: RowProps) {
         <span className="visually-hidden"> {row.name}</span>
       </button>
       <SecretRoutingEdit {...props} />
+      <SecretAskEachTime {...props} />
       <RevokeButton {...props} />
     </div>
   );
@@ -309,8 +315,9 @@ function SecretsBody({
   api,
   onUnauthorized,
   onOpenAgentComputer,
+  stepUp,
 }: SecretsSectionProps & { secrets: SecretsApi }) {
-  const control = useControl(api, secrets, onUnauthorized, onOpenAgentComputer);
+  const control = useControl(api, secrets, onUnauthorized, onOpenAgentComputer, stepUp);
   const { rows, loadFailed, status } = control;
   return (
     <section id="secrets" className="settings-section" aria-labelledby="secrets-heading">
@@ -333,6 +340,8 @@ export interface SecretsSectionProps {
   onUnauthorized: () => void;
   /** Opens an agent's Computer tab, leaving Settings. Without it the page offers no such button. */
   onOpenAgentComputer?: (agentId: string) => void;
+  /** Starts a step-up sign-in; turning "Ask me each time" off needs one. */
+  stepUp?: ((state: StepUpState) => Promise<void>) | undefined;
 }
 
 /**

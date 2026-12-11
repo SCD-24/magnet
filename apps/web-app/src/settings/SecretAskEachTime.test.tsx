@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { SecretSummary } from '@magnet/api-contract/secrets';
+import { ApiError } from '../api';
+import { secretErrorText } from '../secretsApi';
+import type { RowProps } from './SecretsSection';
+import { SecretAskEachTime } from './SecretAskEachTime';
+
+const ROW: SecretSummary = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'github-token',
+  host: 'api.github.com',
+  scheme: 'bearer',
+  status: 'set',
+  reason: null,
+  requestedByAgent: null,
+  taskId: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  setAt: '2026-01-02T00:00:00.000Z',
+  pathPrefixes: [],
+  agentIds: [],
+  unscopedDefault: false,
+  respectExistingAuth: false,
+  askEachTime: false,
+  injections: [],
+};
+const ON: SecretSummary = { ...ROW, askEachTime: true };
+const STEP_UP = "Confirm it's you to turn this off.";
+const stepUpError = () => new ApiError(403, 'step_up_required', 'step_up_required');
+
+function setup(row: SecretSummary, failure?: unknown) {
+  const updateRouting = jest.fn();
+  if (failure) updateRouting.mockRejectedValue(failure);
+  else updateRouting.mockResolvedValue({ ...row, askEachTime: !row.askEachTime });
+  const run = jest.fn(async (call: () => Promise<unknown>, done: string) => {
+    try {
+      await call();
+      return null;
+    } catch (error) {
+      void done;
+      return secretErrorText(error);
+    }
+  });
+  const stepUp = jest.fn().mockResolvedValue(undefined);
+  render(
+    <SecretAskEachTime
+      row={row}
+      secrets={{ updateRouting } as unknown as RowProps['secrets']}
+      control={{ run, stepUp }}
+    />,
+  );
+  return { updateRouting, run, stepUp };
+}
+
+const toggle = () =>
+  act(
+    async () => void fireEvent.click(screen.getByRole('switch', { name: /^Ask me each time for/ })),
+  );
+
+describe('SecretAskEachTime', () => {
+  it('shows the stored state and sends only askEachTime when turned on', async () => {
+    const { updateRouting, run } = setup(ROW);
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    await toggle();
+    expect(updateRouting).toHaveBeenCalledWith(ROW.id, { askEachTime: true });
+    expect(run.mock.calls[0]?.[1]).toMatch(/up to a minute/);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends askEachTime false when turned off', async () => {
+    const { updateRouting } = setup(ON);
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    await toggle();
+    expect(updateRouting).toHaveBeenCalledWith(ROW.id, { askEachTime: false });
+  });
+
+  it('asks to verify when the backend wants a step-up, and starts it for Settings', async () => {
+    const { stepUp } = setup(ON, stepUpError());
+    await toggle();
+    expect(screen.getByRole('alert')).toHaveTextContent(STEP_UP);
+    expect(stepUp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Verify/ }));
+    expect(stepUp).toHaveBeenCalledWith({ approvalId: '', threadId: '', returnTo: 'settings' });
+  });
+
+  it('shows the fixed text, and no Verify, for any other failure', async () => {
+    setup(ON, new ApiError(502, 'unknown', 'bad_gateway'));
+    await toggle();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the secret store.');
+    expect(screen.queryByRole('button', { name: /^Verify/ })).toBeNull();
+  });
+
+  it('offers no switch on a revoked secret', () => {
+    setup({ ...ROW, status: 'revoked' });
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
