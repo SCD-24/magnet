@@ -73,7 +73,11 @@ describe('adapters with in-stream errors', () => {
     const body = `event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n`;
     const base = await sseStub(body);
     const adapters = buildAdapters(
-      configSchema.parse({ LOG_LEVEL: 'silent', ANTHROPIC_BASE_URL: base }),
+      configSchema.parse({
+        LOG_LEVEL: 'silent',
+        ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+        ANTHROPIC_BASE_URL: base,
+      }),
       silent,
     );
     await expect(adapters.anthropic.generate(auth, request)).rejects.toMatchObject({
@@ -84,7 +88,11 @@ describe('adapters with in-stream errors', () => {
   it('openai rejects with status 502', async () => {
     const base = await sseStub(`data: {"error":{"code":502,"message":"x"}}\n\n`);
     const adapters = buildAdapters(
-      configSchema.parse({ LOG_LEVEL: 'silent', OPENAI_BASE_URL: base }),
+      configSchema.parse({
+        LOG_LEVEL: 'silent',
+        ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+        OPENAI_BASE_URL: base,
+      }),
       silent,
     );
     await expect(adapters.openai.generate(auth, request)).rejects.toMatchObject({ status: 502 });

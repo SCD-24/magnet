@@ -4,7 +4,6 @@ import {
   DEFAULT_GEMINI_BASE_URL,
   PROVIDERS,
   configSchema,
-  isSafeProviderBaseUrl,
   isStoredProvider,
   classDefaultLists,
   parseModelRef,
@@ -41,6 +40,7 @@ describe('configSchema decision routing', () => {
 
   it('parses overrides and rejects a timeout or pool below 1', () => {
     const c = configSchema.parse({
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       TYPESAFE_BASE_URL: 'http://ts:1',
       ROUTE_DECISION_TIMEOUT_MS: '500',
       ROUTE_MAX_CONCURRENCY: '2',
@@ -146,30 +146,127 @@ describe('gemini provider config', () => {
     );
   });
 
-  it.each(['https://gw.example.com/v1beta/openai', 'http://127.0.0.1:4000/v1beta/openai'])(
-    'accepts %s',
-    (GEMINI_BASE_URL) => {
-      expect(configSchema.parse({ GEMINI_BASE_URL }).GEMINI_BASE_URL).toBe(GEMINI_BASE_URL);
-    },
-  );
+  it('pins GEMINI_BASE_URL to Google by default', () => {
+    expect(
+      configSchema.parse({
+        GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      }).GEMINI_BASE_URL,
+    ).toBe('https://generativelanguage.googleapis.com/v1beta/openai/');
+  });
 
   it.each([
-    'http://gw.example.com/openai',
+    'https://gw.example.com/v1beta/openai',
+    'https://generativelanguage.googleapis.com.evil.example/v1beta/openai',
+    'https://generativelanguage.googleapis.com:8443/v1beta/openai',
+    'http://generativelanguage.googleapis.com/v1beta/openai',
+    'http://127.0.0.1:4000/v1beta/openai',
+    'https://user:hunter2@generativelanguage.googleapis.com/v1beta/openai',
+    'https://generativelanguage.googleapis.com/openai?key=hunter2',
+    'https://generativelanguage.googleapis.com/openai#hunter2',
+    'file:///etc/passwd',
+    'not a url',
+  ])('refuses GEMINI_BASE_URL %s without the override, without echoing it', (GEMINI_BASE_URL) => {
+    const r = configSchema.safeParse({ GEMINI_BASE_URL });
+    expect(r.success).toBe(false);
+    const text = JSON.stringify(r.error?.issues);
+    expect(text).toContain('GEMINI_BASE_URL');
+    expect(text).toContain('ALLOW_CUSTOM_PROVIDER_BASE_URLS');
+    expect(text).not.toContain('hunter2');
+    expect(text).not.toContain('evil.example');
+  });
+
+  it.each([
+    'https://gw.example.com/v1beta/openai',
+    'http://127.0.0.1:4000/v1beta/openai',
+    'http://gemini-proxy.internal:8080/v1beta/openai',
+  ])('accepts GEMINI_BASE_URL %s with the override', (GEMINI_BASE_URL) => {
+    const c = configSchema.parse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true', GEMINI_BASE_URL });
+    expect(c.GEMINI_BASE_URL).toBe(GEMINI_BASE_URL);
+  });
+
+  it.each([
     'https://user:hunter2@gw.example.com/openai',
     'https://gw.example.com/openai?key=hunter2',
     'https://gw.example.com/openai#hunter2',
+    'http://gw.example.com/openai',
     'file:///etc/passwd',
     'not a url',
-  ])('rejects %s without echoing it', (GEMINI_BASE_URL) => {
-    const r = configSchema.safeParse({ GEMINI_BASE_URL });
+  ])('still refuses GEMINI_BASE_URL %s with the override', (GEMINI_BASE_URL) => {
+    const r = configSchema.safeParse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true', GEMINI_BASE_URL });
     expect(r.success).toBe(false);
     expect(JSON.stringify(r.error?.issues)).not.toContain('hunter2');
   });
 
-  it('isSafeProviderBaseUrl only passes https, or http on loopback', () => {
-    expect(isSafeProviderBaseUrl('https://openrouter.ai/api/v1')).toBe(true);
-    expect(isSafeProviderBaseUrl('http://localhost:9/x')).toBe(true);
-    expect(isSafeProviderBaseUrl('http://openrouter.ai/api/v1')).toBe(false);
+  it.each([
+    'ANTHROPIC_BASE_URL',
+    'OPENAI_BASE_URL',
+    'OPENROUTER_BASE_URL',
+    'CHATGPT_BASE_URL',
+    'TYPESAFE_BASE_URL',
+  ])('validates %s: public https only without the override', (key) => {
+    expect(configSchema.safeParse({ [key]: 'https://llm.example.com/x' }).success).toBe(true);
+    for (const bad of [
+      'http://llm.example.com/x',
+      'https://user:hunter2@llm.example.com/x',
+      'https://llm.example.com/x?k=hunter2',
+      'https://localhost:8443',
+      'https://127.0.0.1',
+      'https://10.0.0.5',
+      'https://169.254.169.254/latest',
+      'https://metadata.google.internal',
+      'https://[::1]',
+      'https://vault',
+    ]) {
+      const r = configSchema.safeParse({ [key]: bad });
+      expect(r.success, bad).toBe(false);
+      const text = JSON.stringify(r.error?.issues);
+      expect(text).toContain(key);
+      expect(text).not.toContain('hunter2');
+    }
+  });
+
+  it('lets the override point every provider at a private or loopback host', () => {
+    const c = configSchema.parse({
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: '1',
+      ANTHROPIC_BASE_URL: 'http://127.0.0.1:9001',
+      OPENAI_BASE_URL: 'http://vllm.internal:8000',
+      OPENROUTER_BASE_URL: 'https://10.1.2.3/api/v1',
+      CHATGPT_BASE_URL: 'http://localhost:9003',
+      TYPESAFE_BASE_URL: 'http://ts:1',
+    });
+    expect(c.OPENAI_BASE_URL).toBe('http://vllm.internal:8000');
+  });
+
+  it('leaves the override off unless it is true or 1', () => {
+    expect(configSchema.parse({}).ALLOW_CUSTOM_PROVIDER_BASE_URLS).toBe(false);
+    expect(
+      configSchema.parse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: '' }).ALLOW_CUSTOM_PROVIDER_BASE_URLS,
+    ).toBe(false);
+    expect(
+      configSchema.parse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'yes' })
+        .ALLOW_CUSTOM_PROVIDER_BASE_URLS,
+    ).toBe(false);
+    expect(
+      configSchema.parse({ ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true' })
+        .ALLOW_CUSTOM_PROVIDER_BASE_URLS,
+    ).toBe(true);
+  });
+
+  it('accepts every shipped default without the override', () => {
+    expect(configSchema.safeParse({}).success).toBe(true);
+  });
+
+  it('needs the override for a loopback GEMINI_INTERACTIONS_BASE_URL (a test stub)', () => {
+    const url = 'http://127.0.0.1:41999';
+    const r = configSchema.safeParse({ GEMINI_INTERACTIONS_BASE_URL: url });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toContain('ALLOW_CUSTOM_PROVIDER_BASE_URLS');
+    expect(
+      configSchema.parse({
+        ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+        GEMINI_INTERACTIONS_BASE_URL: url,
+      }).GEMINI_INTERACTIONS_BASE_URL,
+    ).toBe(url);
   });
 });
 

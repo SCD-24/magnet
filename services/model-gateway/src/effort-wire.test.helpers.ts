@@ -60,6 +60,7 @@ export function useFakeProvider() {
     config(): Config {
       return configSchema.parse({
         LOG_LEVEL: 'silent',
+        ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
         ANTHROPIC_BASE_URL: fake.url,
         OPENAI_BASE_URL: fake.url,
         OPENROUTER_BASE_URL: fake.url,

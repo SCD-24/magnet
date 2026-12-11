@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { DEFAULT_GEMINI_ORIGIN, isValidGeminiOrigin } from './providers/gemini-interactions-url.js';
+import {
+  DEFAULT_GEMINI_ORIGIN,
+  GEMINI_API_HOST,
+  isValidGeminiOrigin,
+} from './providers/gemini-interactions-url.js';
+import { isAcceptableBaseUrl } from './provider-base-url.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './providers/stream-idle.js';
 
 /** Default HTTP port for model-gateway. */
@@ -179,25 +184,6 @@ export const modelKey = (ref: ModelRef): string => `${ref.provider}:${ref.model}
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
-/**
- * Whether a provider base URL is safe to send an api key to: https (http only on a loopback host
- * for dev and test stubs), with no credentials, query or fragment in it.
- * @param raw - the configured base URL.
- * @returns true when acceptable.
- */
-export function isSafeProviderBaseUrl(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  const bare = url.username === '' && url.password === '' && url.search === '' && url.hash === '';
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-  const scheme = url.protocol === 'https:' || (url.protocol === 'http:' && loopback);
-  return bare && scheme;
-}
-
 /** Treat empty env strings (as in .env.example) as unset. */
 const emptyAsUnset = (v: unknown): unknown => (v === '' ? undefined : v);
 
@@ -236,6 +222,28 @@ const boolFlag = z.preprocess(
     .transform((v) => v === 'true' || v === '1'),
 );
 
+/** Provider base URLs checked by {@link isAcceptableBaseUrl} (the key of each goes to that URL). */
+const PROVIDER_BASE_URL_KEYS = [
+  'ANTHROPIC_BASE_URL',
+  'OPENAI_BASE_URL',
+  'OPENROUTER_BASE_URL',
+  'CHATGPT_BASE_URL',
+  'GEMINI_BASE_URL',
+  'TYPESAFE_BASE_URL',
+] as const;
+
+/** Fixed start-up error for a refused base URL: names the variable and the rule, never the value. */
+function baseUrlMessage(key: (typeof PROVIDER_BASE_URL_KEYS)[number]): string {
+  const pin = key === 'GEMINI_BASE_URL' ? ' on ' + GEMINI_API_HOST : '';
+  return (
+    key +
+    ' must be an https URL' +
+    pin +
+    ' with no credentials, query or fragment and a public host;' +
+    ' set ALLOW_CUSTOM_PROVIDER_BASE_URLS=true to use another or a private host'
+  );
+}
+
 /** Environment schema for model-gateway. */
 export const configSchema = z
   .object({
@@ -246,6 +254,7 @@ export const configSchema = z
     GRPC_TLS_CA: optional,
     VAULT_ADDR: optional,
     VAULT_TOKEN: optional,
+    ALLOW_CUSTOM_PROVIDER_BASE_URLS: boolFlag,
     CLAUDE_SUBSCRIPTION_AVAILABLE: boolFlag,
     ANTHROPIC_OAUTH_CLIENT_ID: emptyDefault,
     ANTHROPIC_OAUTH_AUTHORIZE_URL: withDefault(DEFAULT_ANTHROPIC_OAUTH_AUTHORIZE_URL),
@@ -257,13 +266,10 @@ export const configSchema = z
     OPENAI_OAUTH_REDIRECT_URI: withDefault(DEFAULT_OPENAI_OAUTH_REDIRECT_URI),
     CHATGPT_BASE_URL: withDefault(DEFAULT_CHATGPT_BASE_URL),
     OPENROUTER_BASE_URL: withDefault(DEFAULT_OPENROUTER_BASE_URL),
-    // Fixed message: the configured value is never echoed.
-    GEMINI_BASE_URL: withDefault(DEFAULT_GEMINI_BASE_URL).refine(isSafeProviderBaseUrl, {
-      error:
-        'GEMINI_BASE_URL must be an https URL (http only for loopback) without credentials, query or fragment',
-    }),
+    // Checked against ALLOW_CUSTOM_PROVIDER_BASE_URLS below (fixed messages, the value is never echoed).
+    GEMINI_BASE_URL: withDefault(DEFAULT_GEMINI_BASE_URL),
     GEMINI_API: z.preprocess(emptyAsUnset, z.enum(GEMINI_APIS).default(DEFAULT_GEMINI_API)),
-    // The Interactions API key goes only to Google's origin (or loopback); fixed message, no echo.
+    // The Interactions API key goes only to Google's origin (or loopback for a stub); fixed message, no echo.
     GEMINI_INTERACTIONS_BASE_URL: withDefault(DEFAULT_GEMINI_ORIGIN).refine(isValidGeminiOrigin, {
       error:
         'GEMINI_INTERACTIONS_BASE_URL must be https://generativelanguage.googleapis.com or a loopback address',
@@ -304,7 +310,33 @@ export const configSchema = z
       return set === 0 || set === TLS_KEYS.length;
     },
     { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
-  );
+  )
+  .superRefine((c, ctx) => {
+    for (const key of PROVIDER_BASE_URL_KEYS) {
+      const rule = {
+        allowCustom: c.ALLOW_CUSTOM_PROVIDER_BASE_URLS,
+        ...(key === 'GEMINI_BASE_URL' ? { pinnedHost: GEMINI_API_HOST } : {}),
+      };
+      if (!isAcceptableBaseUrl(c[key], rule)) {
+        ctx.addIssue({ code: 'custom', path: [key], message: baseUrlMessage(key) });
+      }
+    }
+    // Loopback stubs for the Interactions origin are an override too (the field check allows them).
+    const interactions = {
+      pinnedHost: GEMINI_API_HOST,
+      allowCustom: c.ALLOW_CUSTOM_PROVIDER_BASE_URLS,
+    };
+    if (!isAcceptableBaseUrl(c.GEMINI_INTERACTIONS_BASE_URL, interactions)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GEMINI_INTERACTIONS_BASE_URL'],
+        message:
+          'GEMINI_INTERACTIONS_BASE_URL must be https://' +
+          GEMINI_API_HOST +
+          '; set ALLOW_CUSTOM_PROVIDER_BASE_URLS=true to use a loopback stub',
+      });
+    }
+  });
 
 /** Parsed model-gateway configuration. */
 export type Config = z.output<typeof configSchema>;
