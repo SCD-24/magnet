@@ -29,8 +29,11 @@ import {
   HTTP_NOT_FOUND,
   HTTP_OK,
 } from './secrets-harness.js';
+import { PUT_HOST_ROUTES_TIMEOUT_MS } from './secrets-gateway.js';
 
 useSecretsHarness();
+
+const DEADLINE = { timeoutMs: PUT_HOST_ROUTES_TIMEOUT_MS };
 
 describe('POST /v1/secrets routing', () => {
   it('stores the routing fields, canonical, and returns them in the summary', async () => {
@@ -191,24 +194,25 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     expect(SecretSummary.parse(await res.json())).toMatchObject({ askEachTime: true });
     expect(db.rows[0]).toMatchObject({ ask_each_time: true });
     expect(putHostRoutes).toHaveBeenCalledTimes(1);
-    expect(putHostRoutes).toHaveBeenCalledWith({
-      ...{ userId: USER, host: HOST },
-      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
-    });
-    putHostRoutes.mockClear();
-    const stepUp = 'good-a-stepup';
-    const off = await call(
-      'PATCH',
-      `/v1/secrets/${mine.id}/routing`,
-      { askEachTime: false },
-      stepUp,
+    expect(putHostRoutes).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, host: HOST },
+        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
+      },
+      DEADLINE,
     );
+    putHostRoutes.mockClear();
+    const url = `/v1/secrets/${mine.id}/routing`;
+    const off = await call('PATCH', url, { askEachTime: false }, 'good-a-stepup');
     expect(off.status).toBe(HTTP_OK);
     expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-    expect(putHostRoutes).toHaveBeenCalledWith({
-      ...{ userId: USER, host: HOST },
-      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-    });
+    expect(putHostRoutes).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, host: HOST },
+        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+      },
+      DEADLINE,
+    );
   });
 
   describe('turning askEachTime off (needs a fresh step-up, #45)', () => {
@@ -228,12 +232,7 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     it('refuses on a pending secret too, and when other fields ride along', async () => {
       const pending = seed(USER, { host: HOST, status: 'pending', ask_each_time: true });
       expect((await off(pending.id)).status).toBe(HTTP_FORBIDDEN);
-      const set = seed(USER, {
-        name: 'b',
-        host: 'b.example.com',
-        status: 'set',
-        ask_each_time: true,
-      });
+      const set = seed(USER, { host: 'b.example.com', status: 'set', ask_each_time: true });
       const res = await call('PATCH', `/v1/secrets/${set.id}/routing`, {
         askEachTime: false,
         unscopedDefault: true,
@@ -247,10 +246,13 @@ describe('PATCH /v1/secrets/:id/routing', () => {
       const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', ask_each_time: true });
       expect((await off(mine.id, STEP_UP)).status).toBe(HTTP_OK);
       expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-      expect(putHostRoutes).toHaveBeenCalledWith({
-        ...{ userId: USER, host: HOST },
-        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-      });
+      expect(putHostRoutes).toHaveBeenCalledWith(
+        {
+          ...{ userId: USER, host: HOST },
+          routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+        },
+        DEADLINE,
+      );
     });
 
     it('needs none when the flag is already off, or when turning it on', async () => {

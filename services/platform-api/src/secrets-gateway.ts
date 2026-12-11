@@ -17,6 +17,13 @@ const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 
+/**
+ * Longest a PutHostRoutes call may take. It is made inside the transaction that holds the secret's
+ * row lock and the host's advisory lock, so a hung gateway must not hold them indefinitely. The
+ * gateway's own Vault write is cut at 5 s (`VAULT_TIMEOUT_MS`); this leaves room for it and the hop.
+ */
+export const PUT_HOST_ROUTES_TIMEOUT_MS = 10_000;
+
 /** Fixed answers. No message ever carries a gateway or database error text. */
 const REFUSALS = {
   conflict: [HTTP_CONFLICT, 'secret_conflict', 'a secret with this name or host exists'],
@@ -113,6 +120,24 @@ export function putSecret(
   const username = row.username ?? '';
   const meta = { ...{ userId: row.user_id, name, host, scheme }, header, username };
   return viaGateway(() => grpc.putSecret({ ...meta, ...payload(row, given), routes }));
+}
+
+/**
+ * Send a host's full route list to the gateway, which rewrites the host index in Vault. The call
+ * has a deadline ({@link PUT_HOST_ROUTES_TIMEOUT_MS}); a missed one answers 503 like an unreachable
+ * gateway, and the caller's transaction rolls back.
+ * @param grpc - UserSecrets client.
+ * @param at - the user and the host.
+ * @param routes - every live route of the host.
+ * @param timeoutMs - the deadline; tests shorten it.
+ */
+export function putHostRoutes(
+  grpc: Client<typeof UserSecrets>,
+  at: { userId: string; host: string },
+  routes: HostRoute[],
+  timeoutMs = PUT_HOST_ROUTES_TIMEOUT_MS,
+): Promise<void> {
+  return viaGateway(() => grpc.putHostRoutes({ ...at, routes }, { timeoutMs }));
 }
 
 /**
