@@ -28,9 +28,13 @@ import {
   HTTP_FORBIDDEN,
   HTTP_NOT_FOUND,
   HTTP_OK,
+  HTTP_UNAVAILABLE,
 } from './secrets-harness.js';
+import { PUT_HOST_ROUTES_TIMEOUT_MS } from './secrets-gateway.js';
 
 useSecretsHarness();
+
+const DEADLINE = { timeoutMs: PUT_HOST_ROUTES_TIMEOUT_MS };
 
 describe('POST /v1/secrets routing', () => {
   it('stores the routing fields, canonical, and returns them in the summary', async () => {
@@ -191,10 +195,13 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     expect(SecretSummary.parse(await res.json())).toMatchObject({ askEachTime: true });
     expect(db.rows[0]).toMatchObject({ ask_each_time: true });
     expect(putHostRoutes).toHaveBeenCalledTimes(1);
-    expect(putHostRoutes).toHaveBeenCalledWith({
-      ...{ userId: USER, host: HOST },
-      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
-    });
+    expect(putHostRoutes).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, host: HOST },
+        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
+      },
+      DEADLINE,
+    );
     putHostRoutes.mockClear();
     const stepUp = 'good-a-stepup';
     const off = await call(
@@ -205,10 +212,13 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     );
     expect(off.status).toBe(HTTP_OK);
     expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-    expect(putHostRoutes).toHaveBeenCalledWith({
-      ...{ userId: USER, host: HOST },
-      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-    });
+    expect(putHostRoutes).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, host: HOST },
+        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+      },
+      DEADLINE,
+    );
   });
 
   describe('turning askEachTime off (needs a fresh step-up, #45)', () => {
@@ -375,6 +385,16 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     const res = await patch(mine.id, { pathPrefixes: ['/a'] });
     expect(res.status).toBe(HTTP_CONFLICT);
     expect((await errorOf(res)).message).toContain('"racer"');
+  });
+
+  it('puts a deadline on PutHostRoutes and answers 503, rolled back, when it is missed', async () => {
+    putHostRoutes.mockRejectedValue(new ConnectError('slow secret detail', Code.DeadlineExceeded));
+    const mine = seed(USER, { host: HOST, status: 'set', path_prefixes: ['/a'] });
+    const res = await patch(mine.id, { pathPrefixes: ['/b'] });
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    expect(JSON.stringify(await res.json())).not.toContain('slow secret detail');
+    expect(db.rows[0]?.path_prefixes).toEqual(['/a']);
+    expect(putHostRoutes.mock.calls[0]?.[1]).toEqual(DEADLINE);
   });
 
   it('rolls the row back and answers 502 when the gateway fails', async () => {

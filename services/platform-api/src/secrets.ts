@@ -18,6 +18,7 @@ import {
   GatewayFailure,
   misfit,
   publicValues,
+  putHostRoutes,
   putSecret,
   refuse,
   viaGateway,
@@ -281,7 +282,7 @@ async function patchRow(
   const done = await changeRouting(client, row, at.patch);
   if (done.status !== 'set') return done;
   const routes = await hostRoutes(client, done, true);
-  await viaGateway(() => grpc.putHostRoutes({ userId: at.userId, host: done.host, routes }));
+  await putHostRoutes(grpc, { userId: at.userId, host: done.host }, routes);
   return done;
 }
 

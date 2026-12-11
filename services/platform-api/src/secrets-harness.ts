@@ -165,7 +165,7 @@ export function fakePool(db: FakeDb): pg.Pool {
 export const db: FakeDb = { rows: [] };
 /** The gateway request a stub receives; only `routes` is read by the tests. */
 type GatewayRequest = { routes: unknown[] } & Record<string, unknown>;
-type GatewayStub = Mock<(req: GatewayRequest) => Promise<unknown>>;
+type GatewayStub = Mock<(req: GatewayRequest, opts?: { timeoutMs?: number }) => Promise<unknown>>;
 export const putSecret: GatewayStub = vi.fn();
 export const deleteSecret: GatewayStub = vi.fn();
 export const putHostRoutes: GatewayStub = vi.fn();
