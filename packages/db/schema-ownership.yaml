@@ -132,6 +132,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, agent_worker_secrets]
         reason: "The secrets tool's list must tell an agent the truth about whether its ticked secrets are attached (#45, #24): one boolean, true on the agent's own computer or while no agent on the shared one has root and it is not root_tainted, the Guard's attached_secrets rule. The worker role has no grant on computer.vm or computer.agent_settings; the tenant is the session's app.user_id, never an argument, so only the caller's own user is judged, and with no tenant it answers false (0328)."
+      'computer.secrets_placement()':
+        owner: computer_owner
+        execute: [computer_owner, platform_api_secrets]
+        reason: "The Settings -> Secrets page must say whether a ticked secret is sent from the shared computer (#125, #24): one row with the shared computer's id, whether a non-isolated agent has root now, whether root was used there (root_tainted) and the ids of agents with their own computer. platform_api_secrets has no grant on computer.vm or computer.agent_settings; the tenant is the session's app.user_id, never an argument, so only the caller's own user is read, and with no tenant it returns no row (0331)."
       'computer.agent_wake_holding_task(text)':
         owner: computer_owner
         execute: [computer_owner, computer_service]

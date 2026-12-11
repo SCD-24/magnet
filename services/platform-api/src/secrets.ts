@@ -24,6 +24,7 @@ import {
   refuse,
 } from './secrets-gateway.js';
 import type { Refusal } from './secrets-gateway.js';
+import { readWhere, sendWhere } from './secrets-where.js';
 import {
   canonicalPrefixes,
   changeRouting,
@@ -41,6 +42,8 @@ import {
 
 /** Path of the secret list (GET) and of creating a secret (POST). */
 export const SECRETS_PATH = '/v1/secrets';
+/** Path of where each secret works, per computer (GET). */
+export const SECRETS_WHERE_PATH = '/v1/secrets/where';
 /** Path of setting or replacing a secret's value (PUT); capture 1 is the secret id. */
 export const SECRET_VALUE_PATH = /^\/v1\/secrets\/([^/]+)\/value$/;
 /** Path of reading a secret's non-secret values (GET); capture 1 is the secret id. */
@@ -96,6 +99,7 @@ interface Ctx {
  */
 export function isSecretsRoute(method: string | undefined, path: string): boolean {
   if (path === SECRETS_PATH) return method === 'GET' || method === 'POST';
+  if (path === SECRETS_WHERE_PATH) return method === 'GET';
   if (SECRET_VALUE_PATH.test(path)) return method === 'PUT';
   if (SECRET_ROUTING_PATH.test(path)) return method === 'PATCH';
   if (SECRET_PUBLIC_VALUES_PATH.test(path)) return method === 'GET';
@@ -353,8 +357,8 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
 }
 
 /**
- * Handle the secret routes: `GET /v1/secrets[?status=][&taskId=]`, `POST /v1/secrets` (create and
- * store the value; 409 when the name, host or route is taken), `PUT /v1/secrets/:id/value` (fill or
+ * Handle the secret routes: `GET /v1/secrets[?status=][&taskId=]`, `GET /v1/secrets/where` (where
+ * each set secret works; 502 when unknown), `POST /v1/secrets` (create and store the value; 409 when the name, host or route is taken), `PUT /v1/secrets/:id/value` (fill or
  * replace; 400 when the body does not fit the scheme, 409 when revoked),
  * `GET /v1/secrets/:id/public-values` (the non-secret values of a set `headers` secret; empty when
  * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes; 403 `step_up_required` when it turns `askEachTime` off without a fresh step-up),
@@ -381,6 +385,9 @@ export function dispatchSecrets(
   if (!isSecretsRoute(req.method, path)) return null;
   const c = { deps, userId, req, res };
   if (path === SECRETS_PATH) return req.method === 'GET' ? listSecrets(c) : createSecret(c);
+  if (path === SECRETS_WHERE_PATH) {
+    return sendWhere(res, () => inUser(c, (cl) => readWhere(cl, userId)), deps.agents, userId);
+  }
   const recordId = SECRET_RECORD_PATH.exec(path)?.[1];
   if (recordId !== undefined) return deleteRecord(c, recordId);
   const routingId = SECRET_ROUTING_PATH.exec(path)?.[1];
