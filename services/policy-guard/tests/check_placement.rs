@@ -353,3 +353,58 @@ fn only_the_egress_proxy_workload_may_ask() {
     let err = check_egress_proxy(&other).unwrap_err();
     assert_eq!(code(&err), (Code::PermissionDenied, "caller_not_allowed"));
 }
+
+/// Cases shared with the SQL function `computer.agent_secrets_attachable` (migration 0328, test
+/// `agent-secrets-attachable.db.test.ts`), which `secrets list` uses: both must answer every case
+/// like the Guard does here.
+const ATTACHED_VECTORS: &str = include_str!("../testdata/attached-secrets-vectors.json");
+
+fn flag(v: &serde_json::Value, key: &str) -> bool {
+    v[key].as_bool().expect("vector flag is a boolean")
+}
+
+#[tokio::test]
+async fn attached_secrets_answers_every_shared_vector() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    let vectors: serde_json::Value = serde_json::from_str(ATTACHED_VECTORS).expect("vectors");
+    let cases = vectors["cases"].as_array().expect("cases");
+    assert!(cases.len() >= 10, "the vector file lost cases");
+    for case in cases {
+        let (h, seed) = (&h, Seed::new(seed.pool.clone()).await);
+        let name = case["name"].as_str().unwrap();
+        let others: Vec<String> = case["others"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|_| new_id())
+            .collect();
+        let mut agents = vec![seed.agent.as_str()];
+        agents.extend(others.iter().map(String::as_str));
+        registry_rows(&seed, &agents).await;
+        let shared = vm(&seed, None).await;
+        let agent = &case["agent"];
+        set_root(
+            &seed,
+            &seed.agent,
+            flag(agent, "isolated"),
+            flag(agent, "root"),
+        )
+        .await;
+        for (id, other) in others.iter().zip(case["others"].as_array().unwrap()) {
+            set_root(&seed, id, flag(other, "isolated"), flag(other, "root")).await;
+        }
+        set_tainted(&seed, &shared, flag(case, "shared_tainted")).await;
+        let on = if flag(agent, "isolated") {
+            vm(&seed, Some(&seed.agent)).await
+        } else {
+            shared
+        };
+        assert_eq!(
+            attached(h, &seed.user, &seed.agent, &on).await,
+            flag(case, "attachable"),
+            "{name}"
+        );
+    }
+}
