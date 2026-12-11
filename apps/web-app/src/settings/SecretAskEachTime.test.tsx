@@ -27,7 +27,7 @@ const ON: SecretSummary = { ...ROW, askEachTime: true };
 const STEP_UP = "Confirm it's you to turn this off.";
 const stepUpError = () => new ApiError(403, 'step_up_required', 'step_up_required');
 
-function setup(row: SecretSummary, failure?: unknown) {
+function setup(row: SecretSummary, failure?: unknown, stepUpFailure?: unknown) {
   const updateRouting = jest.fn();
   if (failure) updateRouting.mockRejectedValue(failure);
   else updateRouting.mockResolvedValue({ ...row, askEachTime: !row.askEachTime });
@@ -40,15 +40,15 @@ function setup(row: SecretSummary, failure?: unknown) {
       return secretErrorText(error);
     }
   });
-  const stepUp = jest.fn().mockResolvedValue(undefined);
-  render(
-    <SecretAskEachTime
-      row={row}
-      secrets={{ updateRouting } as unknown as RowProps['secrets']}
-      control={{ run, stepUp }}
-    />,
+  const stepUp = jest.fn();
+  if (stepUpFailure) stepUp.mockRejectedValue(stepUpFailure);
+  else stepUp.mockResolvedValue(undefined);
+  const secrets = { updateRouting } as unknown as RowProps['secrets'];
+  const view = (shown: SecretSummary) => (
+    <SecretAskEachTime row={shown} secrets={secrets} control={{ run, stepUp }} />
   );
-  return { updateRouting, run, stepUp };
+  const { rerender } = render(view(row));
+  return { updateRouting, run, stepUp, reload: (next: SecretSummary) => rerender(view(next)) };
 }
 
 const toggle = () =>
@@ -105,6 +105,33 @@ describe('SecretAskEachTime', () => {
     setup(ON, new ApiError(502, 'unknown', 'bad_gateway'));
     await toggle();
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('drops the saved state on every reload, also one that returns the same stored state', async () => {
+    const { reload } = setup(ON);
+    await toggle();
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    // The list is read again and the secret is still on (the write was undone elsewhere).
+    reload({ ...ON });
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('keeps the saved state while the same row is rendered again', async () => {
+    const { reload } = setup(ON);
+    await toggle();
+    reload(ON);
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('says so, and offers Verify again, when the passkey check cannot start', async () => {
+    const { stepUp } = setup(ON, stepUpError(), new Error('passkey cancelled detail'));
+    await toggle();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Verify/ })));
+    expect(stepUp).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent("Could not confirm it's you. Try again.");
+    expect(screen.getByRole('alert')).not.toHaveTextContent('passkey cancelled detail');
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: /^Verify/ })).toBeEnabled();
   });
 
   it('offers no switch on a revoked secret', () => {
