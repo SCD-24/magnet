@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError } from '../api';
 import type { RowProps } from './SecretsSection';
 
@@ -18,13 +18,23 @@ const HELP =
 const needsStepUp = (error: unknown): boolean =>
   error instanceof ApiError && error.code === 'step_up_required';
 
+/** The state the switch shows: the saved write's, until a reload brings a new stored state. */
+function useShown(stored: boolean): [boolean, (saved: boolean) => void] {
+  const [saved, setSaved] = useState<boolean | null>(null);
+  useEffect(() => {
+    setSaved(null);
+  }, [stored]);
+  return [saved ?? stored, setSaved];
+}
+
 /** The switch's save: turning it on needs no step-up, turning it off may ask for one. */
 function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
   const [error, setError] = useState('');
   const [verify, setVerify] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [on, setSaved] = useShown(row.askEachTime);
   const toggle = async (): Promise<void> => {
-    const next = !row.askEachTime;
+    const next = !on;
     let asked = false;
     const call = () =>
       secrets.updateRouting(row.id, { askEachTime: next }).catch((failure: unknown) => {
@@ -34,10 +44,11 @@ function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
     setBusy(true);
     const failed = await control.run(call, next ? ON_DONE : OFF_DONE);
     setBusy(false);
+    if (failed === null) setSaved(next);
     setVerify(asked);
     setError(asked ? STEP_UP_TEXT : (failed ?? ''));
   };
-  return { error, verify, busy, toggle };
+  return { error, verify, busy, on, toggle };
 }
 
 type AskForm = ReturnType<typeof useAskSave>;
@@ -50,7 +61,7 @@ function AskSwitch({ row, form, id }: { row: RowProps['row']; form: AskForm; id:
         <button
           type="button"
           role="switch"
-          aria-checked={row.askEachTime}
+          aria-checked={form.on}
           aria-label={`Ask me each time for ${row.name}`}
           aria-describedby={`${id}-help`}
           disabled={form.busy}
