@@ -113,20 +113,48 @@ exit 0
 `;
 
 const dirs: string[] = [];
+
+/** Stops every nginx a call of `smoke()` started in `dir`. */
+function stopNginx(dir: string): void {
+  for (const pid of spawnSync('sh', ['-c', `cat ${dir}/*/nginx.pid 2>/dev/null`], {
+    encoding: 'utf8',
+  })
+    .stdout.split('\n')
+    .filter(Boolean)) {
+    spawnSync('kill', [pid]);
+  }
+}
+
 afterAll(() => {
   for (const d of dirs) {
-    for (const pid of spawnSync('sh', ['-c', `cat ${d}/*/nginx.pid 2>/dev/null`], {
-      encoding: 'utf8',
-    })
-      .stdout.split('\n')
-      .filter(Boolean)) {
-      spawnSync('kill', [pid]);
-    }
+    stopNginx(d);
     rmSync(d, { recursive: true, force: true });
   }
 });
 
-let nextPort = 45100 + (process.pid % 400);
+/**
+ * A loopback port the OS has just handed out (listen on 0, read the port, close). A guess such as `45100 + pid % 400`
+ * collides with whatever else runs on the machine (a parallel test worker, another job): nginx then fails with
+ * "Address already in use". A port the OS assigned is free now, and the OS does not assign one again while a
+ * container of this file still listens on it. The window between closing here and nginx binding is not zero, but it
+ * is a few milliseconds, not the whole run.
+ */
+function freePort(): number {
+  const r = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "const s=require('net').createServer();s.on('error',()=>process.exit(1));" +
+        "s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close(()=>process.exit(0))})",
+    ],
+    { encoding: 'utf8' },
+  );
+  const port = Number(r.stdout);
+  if (r.status !== 0 || !Number.isInteger(port) || port < 1) {
+    throw new Error(`could not get a free port from the OS: ${r.stderr}`);
+  }
+  return port;
+}
 
 /** Runs the smoke script against the fake. `entrypoint` replaces the image's start-up script (to simulate a bug). */
 function smoke(opts: { entrypoint?: string; csp?: (conf: string) => string } = {}) {
@@ -148,7 +176,7 @@ function smoke(opts: { entrypoint?: string; csp?: (conf: string) => string } = {
   );
   writeFileSync(join(dir, 'bin/docker'), FAKE_DOCKER);
   chmodSync(join(dir, 'bin/docker'), 0o755);
-  const port = nextPort++;
+  const port = freePort();
   const result = spawnSync('bash', [`${root}deploy/ci/smoke-web-image.sh`, 'magnet-web-app:test'], {
     encoding: 'utf8',
     timeout: 120_000,
@@ -161,6 +189,8 @@ function smoke(opts: { entrypoint?: string; csp?: (conf: string) => string } = {
       SMOKE_RUN_TIMEOUT_S: '2',
     },
   });
+  // A container that was meant to stay up (the "accepts every value" case) must not hold its port until afterAll.
+  stopNginx(dir);
   return { ...result, calls: readFileSync(join(dir, 'calls.log'), 'utf8') };
 }
 
