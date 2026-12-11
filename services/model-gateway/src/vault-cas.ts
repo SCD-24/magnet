@@ -3,7 +3,13 @@ import type { AuthMode, ConnectionDocument } from './vault-document.js';
 import type { Credential } from './vault.js';
 
 /** One Vault KV v2 request: secret kind (`data`/`metadata`), path, method and optional JSON body. */
-export type Call = (kind: string, path: string, method: string, body?: object) => Promise<Response>;
+export type Call = (
+  kind: string,
+  path: string,
+  method: string,
+  body?: object,
+  signal?: AbortSignal,
+) => Promise<Response>;
 
 /** How many check-and-set writes a connection update tries before giving up. */
 export const CAS_MAX_ATTEMPTS = 5;
@@ -84,7 +90,12 @@ export async function readVersioned(
 }
 
 /** Write `data` only while the secret is at version `cas`; false on a version mismatch. */
-async function casWrite(call: Call, path: string, data: object, cas: number): Promise<boolean> {
+export async function casWrite(
+  call: Call,
+  path: string,
+  data: object,
+  cas: number,
+): Promise<boolean> {
   const res = await call('data', path, 'POST', { options: { cas }, data });
   if (res.status === HTTP_BAD_REQUEST) return false;
   if (!res.ok) throw new Error(`vault write failed: HTTP ${res.status}`);

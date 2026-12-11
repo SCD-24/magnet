@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { HandlerContext } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT,
@@ -237,6 +238,49 @@ describe('UserSecrets.PutHostRoutes', () => {
     const logs = logsOf(logger);
     expect(logs).toContain(HOST);
     for (const hidden of [SECRET_PATH, AGENT]) expect(logs).not.toContain(hidden);
+  });
+});
+
+describe('UserSecrets write generation and abort signal', () => {
+  const NEWER = 2_000n;
+  const OLDER = 1_000n;
+
+  it('answers Aborted to a write older than the stored index and keeps the index', async () => {
+    const { kv, impl } = setup();
+    await impl.putHostRoutes(putRoutes({ generation: NEWER }), platform);
+    const late = putRoutes({ routes: [route({ handle: 'user.late' })], generation: OLDER });
+    expect(await codeOf(impl.putHostRoutes(late, platform))).toBe(Code.Aborted);
+    expect(kv.get(hostPath(HOST))).toMatchObject({ routes: [stored()], generation: 2_000 });
+  });
+
+  it('answers Aborted to a stale put and delete without touching the credential', async () => {
+    const { kv, impl } = setup();
+    await impl.putSecret(put({ generation: NEWER }), platform);
+    expect(await codeOf(impl.putSecret(put({ name: 'late', generation: OLDER }), platform))).toBe(
+      Code.Aborted,
+    );
+    expect(kv.has(credPath('late'))).toBe(false);
+    const stale = { ...del('github', []), generation: OLDER };
+    expect(await codeOf(impl.deleteSecret(stale, platform))).toBe(Code.Aborted);
+    expect(kv.has(credPath('github'))).toBe(true);
+  });
+
+  it('refuses a generation too large for a JS number before touching Vault', async () => {
+    const { fetchFn, impl } = setup();
+    const big = putRoutes({ generation: BigInt(Number.MAX_SAFE_INTEGER) + 1n });
+    expect(await codeOf(impl.putHostRoutes(big, platform))).toBe(Code.InvalidArgument);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('ends the Vault calls when the request is aborted', async () => {
+    const { fetchFn, impl } = setup();
+    const gone = new AbortController();
+    const ctx = { ...platform, signal: gone.signal } as HandlerContext;
+    await impl.putHostRoutes(putRoutes({ generation: NEWER }), ctx);
+    const signals = fetchFn.mock.calls.map(([, init]) => init.signal as AbortSignal);
+    expect(signals.length).toBeGreaterThan(0);
+    gone.abort();
+    expect(signals.every((s) => s.aborted)).toBe(true);
   });
 });
 

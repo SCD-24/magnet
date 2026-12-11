@@ -42,7 +42,7 @@ path "secret/metadata/users/+/creds/web-search" {
   capabilities = ["read", "delete"]
 }
 
-# delete: writeIndex removes a host index through a metadata DELETE when its last route goes.
+# delete: a host index with no route and no generation to keep is removed through a metadata DELETE.
 path "secret/metadata/users/+/hosts/*" {
   capabilities = ["delete"]
 }

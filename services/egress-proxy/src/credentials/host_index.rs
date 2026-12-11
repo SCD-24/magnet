@@ -63,12 +63,15 @@ impl RouteEntry {
 
 impl HostDoc {
     /// The routes of the document; routes win over a top-level handle. Fails
-    /// closed on anything malformed, never returning a partial list.
+    /// closed on anything malformed, never returning a partial list. A document
+    /// of `routes: []` and no handle (the placeholder left when the last route
+    /// was removed) holds no route: none, not an error.
     pub(crate) fn into_routes(self) -> Result<Vec<Route>, CredError> {
         match (self.routes, self.handle) {
             (Some(routes), _) if !routes.is_empty() => {
                 routes.into_iter().map(RouteEntry::into_route).collect()
             }
+            (Some(_), None) => Ok(Vec::new()),
             (None, Some(handle)) if safe_handle(&handle) => Ok(vec![default_route(handle)]),
             _ => Err(CredError::Unavailable),
         }

@@ -40,7 +40,8 @@ pub(crate) fn vault_hosts_body(line: &str) -> Option<String> {
         "foreign" => {
             r#"{"routes":[{"handle":"h1","prefixes":[],"agents":[],"unscoped_default":false,"respect_existing_auth":false}]}"#
         }
-        "empty" => r#"{"routes":[]}"#,
+        "empty" => r#"{"routes":[],"generation":7}"#,
+        "emptyhandle" => r#"{"handle":"user.a","routes":[]}"#,
         "nothing" => r"{}",
         "nine" => return Some(prefix_doc(&["/p"; 9])),
         "slash" => return Some(prefix_doc(&["/a/"])),
@@ -104,11 +105,23 @@ async fn vault_parses_both_shapes_and_fails_closed_on_malformed() {
     assert_eq!(legacy.len(), 1);
     assert!(legacy[0].agents.is_empty() && legacy[0].prefixes.is_empty());
     assert_eq!(store.host_routes("u1", "none.test").await.unwrap(), vec![]);
+    // The placeholder left when the last route was removed: no route, not an error.
+    assert_eq!(store.host_routes("u1", "empty.rt").await.unwrap(), vec![]);
     let eight = store.host_routes("u1", "eight.rt").await.unwrap();
     assert_eq!(eight[0].prefixes.len(), 8);
     let bad = [
-        "badjson", "badtype", "nohandle", "unsafe", "foreign", "empty", "nothing", "nine", "slash",
-        "bare", "gap", "relative",
+        "badjson",
+        "badtype",
+        "nohandle",
+        "unsafe",
+        "foreign",
+        "emptyhandle",
+        "nothing",
+        "nine",
+        "slash",
+        "bare",
+        "gap",
+        "relative",
     ];
     for name in bad {
         let got = store.host_routes("u1", &format!("{name}.rt")).await;

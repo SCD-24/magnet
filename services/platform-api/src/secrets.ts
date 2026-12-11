@@ -28,7 +28,7 @@ import {
   canonicalPrefixes,
   changeRouting,
   findRouteClash,
-  hostRoutes,
+  hostWrite,
   insertSetSecret,
   listedSummaries,
   lockLiveSecret,
@@ -195,7 +195,7 @@ async function createRow(
   const clash = await findRouteClash(client, c.userId, body);
   if (clash !== null) throw new RouteConflict(clash.name, clash.where);
   const made = await insertSetSecret(client, c.userId, body);
-  await putSecret(grpc, made, body, await hostRoutes(client, made, true));
+  await putSecret(grpc, made, body, await hostWrite(client, made, true));
   return made;
 }
 
@@ -223,7 +223,7 @@ async function replaceValue(
   if (typeof row === 'string') return row;
   const bad = misfit(row, at.body);
   if (bad !== undefined) return bad;
-  await putSecret(grpc, row, at.body, await hostRoutes(client, row, true));
+  await putSecret(grpc, row, at.body, await hostWrite(client, row, true));
   return markValueStored(client, row);
 }
 
@@ -281,8 +281,8 @@ async function patchRow(
   if (turnsAskOff(row, at.patch) && !at.stepUp) return 'step_up_required';
   const done = await changeRouting(client, row, at.patch);
   if (done.status !== 'set') return done;
-  const routes = await hostRoutes(client, done, true);
-  await putHostRoutes(grpc, { userId: at.userId, host: done.host }, routes);
+  const write = await hostWrite(client, done, true);
+  await putHostRoutes(grpc, { userId: at.userId, host: done.host }, write);
   return done;
 }
 
@@ -313,8 +313,8 @@ async function revokeRow(
   const row = await lockUserSecret(client, userId, id);
   if (row === null) return 'unknown';
   if (row.status !== 'revoked') {
-    const routes = await hostRoutes(client, row, false);
-    await deleteSecret(grpc, { userId, name: row.name }, routes);
+    const write = await hostWrite(client, row, false);
+    await deleteSecret(grpc, { userId, name: row.name }, write);
     await markRevoked(client, row);
   }
   return undefined;

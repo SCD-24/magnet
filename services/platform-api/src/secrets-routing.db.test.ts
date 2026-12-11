@@ -177,6 +177,7 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
   describe('two writers of one host', () => {
     type Sent = {
       routes: { handle: string; askEachTime: boolean; respectExistingAuth: boolean }[];
+      generation: bigint;
     };
     const sentRoute = (call: unknown[] | undefined, handle: string) =>
       (call?.[0] as Sent).routes.find((r) => r.handle === handle);
@@ -211,6 +212,11 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       const last = putHostRoutes.mock.calls.at(-1);
       expect(sentRoute(last, 'user.first')?.askEachTime).toBe(true);
       expect(sentRoute(last, 'user.second')?.respectExistingAuth).toBe(true);
+      // The queued writer takes its generation after the first has finished: it is the higher one.
+      const generations = putHostRoutes.mock.calls.map(([req]) => (req as Sent).generation);
+      expect(generations).toHaveLength(2);
+      expect(generations[0]).toBeGreaterThan(0n);
+      expect(generations[1]).toBeGreaterThan(generations[0] as bigint);
       expect(await rowOf(first)).toMatchObject({ ask_each_time: true });
     });
 
