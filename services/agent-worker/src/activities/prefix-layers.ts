@@ -17,8 +17,15 @@ const HASH_HEX_CHARS = 16;
 /** The layers in request order: the first that differs names where a cached prefix broke. */
 const LAYER_ORDER = ['tools', 'system', 'context', 'messages'] as const;
 
-function shortHash(feed: (update: (chunk: string) => void) => void): string {
+/**
+ * sha256 of a layer, salted with the request's user and agent so the same text hashes differently
+ * for another user or agent: a logged hash cannot be matched against another tenant's, or guessed
+ * from a known prompt without knowing both ids. The salt is constant within an agent, so two calls
+ * of one attempt still compare.
+ */
+function shortHash(scope: string, feed: (update: (chunk: string) => void) => void): string {
   const hash = createHash('sha256');
+  hash.update(scope);
   feed((chunk) => hash.update(chunk));
   return hash.digest('hex').slice(0, HASH_HEX_CHARS);
 }
@@ -62,17 +69,19 @@ function canonicalTools(tools: GenerateRequest['tools']): unknown[] {
 
 /**
  * Hash each layer of a request.
- * @param req - the gateway request.
- * @returns first 16 hex characters of the sha256 of each layer: `tools` (in name order),
+ * @param req - the gateway request; its `userId` and `agentId` salt every hash.
+ * @returns first 16 hex characters of the salted sha256 of each layer: `tools` (in name order),
  * `system`, `context`, and `messages` (every message but the last, the stable history prefix).
  */
 export function prefixLayers(req: GenerateRequest): StepCallLayers {
+  // Length-prefixed, so ('a', 'bc') and ('ab', 'c') cannot collide; ends with a separator.
+  const scope = `${req.userId.length}:${req.userId}${req.agentId.length}:${req.agentId}\n`;
   return {
-    tools: shortHash((update) => update(JSON.stringify(canonicalTools(req.tools)))),
-    system: shortHash((update) => update(req.system)),
-    context: shortHash((update) => update(req.context)),
+    tools: shortHash(scope, (update) => update(JSON.stringify(canonicalTools(req.tools)))),
+    system: shortHash(scope, (update) => update(req.system)),
+    context: shortHash(scope, (update) => update(req.context)),
     // One update per message keeps a history with large images from becoming one huge string.
-    messages: shortHash((update) => {
+    messages: shortHash(scope, (update) => {
       for (const m of req.messages.slice(0, -1)) update(`${JSON.stringify(m)}\n`);
     }),
   };

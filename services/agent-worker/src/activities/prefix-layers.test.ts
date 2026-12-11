@@ -35,6 +35,24 @@ function request(over: Partial<GenerateRequest> = {}): GenerateRequest {
 }
 
 describe('prefixLayers', () => {
+  it('salts every layer with the user and the agent', () => {
+    const base = prefixLayers(request());
+    for (const other of [
+      request({ userId: 'u2' }),
+      request({ agentId: 'a2' }),
+      // The ids are length-prefixed: moving a character between them is another scope.
+      request({ userId: 'ua', agentId: '' }),
+    ]) {
+      const salted = prefixLayers(other);
+      for (const layer of ['tools', 'system', 'context', 'messages'] as const) {
+        expect(salted[layer]).not.toBe(base[layer]);
+      }
+    }
+    expect(prefixLayers(request({ userId: 'u', agentId: 'ab' }))).not.toEqual(
+      prefixLayers(request({ userId: 'ua', agentId: 'b' })),
+    );
+  });
+
   it('gives the same hashes for the same request rendered twice', () => {
     expect(prefixLayers(request())).toEqual(prefixLayers(request()));
   });
