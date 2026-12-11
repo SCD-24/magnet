@@ -123,7 +123,11 @@ const openaiStream = sseBody([
 describe('buildAdapters base URLs', () => {
   it('sends Anthropic generate and verify to ANTHROPIC_BASE_URL', async () => {
     const { base, seen } = await stub({ data: [], has_more: false }, anthropicStream);
-    const config = configSchema.parse({ LOG_LEVEL: 'silent', ANTHROPIC_BASE_URL: base });
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+      ANTHROPIC_BASE_URL: base,
+    });
     const { anthropic } = buildAdapters(config, silent);
     const auth = { kind: 'api_key', apiKey: 'sk-ant-test' } as const;
     const reply = await anthropic.generate(auth, request);
@@ -140,7 +144,11 @@ describe('buildAdapters base URLs', () => {
 
   it('sends Anthropic oauth as a bearer token with the oauth beta and pinned version', async () => {
     const { base, seen } = await stub({ data: [], has_more: false }, anthropicStream);
-    const config = configSchema.parse({ LOG_LEVEL: 'silent', ANTHROPIC_BASE_URL: base });
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+      ANTHROPIC_BASE_URL: base,
+    });
     const { anthropic } = buildAdapters(config, silent);
     const auth = { kind: 'oauth', accessToken: 'oat-test' } as const;
     await anthropic.generate(auth, request);
@@ -158,7 +166,11 @@ describe('buildAdapters base URLs', () => {
 
   it('sends OpenAI generate and verify to OPENAI_BASE_URL', async () => {
     const { base, seen } = await stub({ object: 'list', data: [] }, openaiStream);
-    const config = configSchema.parse({ LOG_LEVEL: 'silent', OPENAI_BASE_URL: base });
+    const config = configSchema.parse({
+      LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+      OPENAI_BASE_URL: base,
+    });
     const { openai } = buildAdapters(config, silent);
     const auth = { kind: 'api_key', apiKey: 'sk-oai-test' } as const;
     const reply = await openai.generate(auth, request);
@@ -176,6 +188,7 @@ describe('buildAdapters base URLs', () => {
     const o = await stub({ object: 'list', data: [] });
     const config = configSchema.parse({
       LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       ANTHROPIC_BASE_URL: `${a.base}//`,
       OPENAI_BASE_URL: `${o.base}/`,
     });
@@ -259,6 +272,7 @@ describe('buildAdapters gemini over the OpenAI-compatible API (stubbed fetch, no
     const calls = stubFetch();
     const config = configSchema.parse({
       LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       GEMINI_API: 'openai_compat',
       GEMINI_BASE_URL: BASE + '/',
     });
@@ -284,6 +298,7 @@ describe('buildAdapters gemini over the OpenAI-compatible API (stubbed fetch, no
     const calls = stubFetch();
     const config = configSchema.parse({
       LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       GEMINI_API: 'openai_compat',
       GEMINI_BASE_URL: BASE,
     });
@@ -342,6 +357,7 @@ describe('buildAdapters gemini over the Interactions API (stubbed fetch, no sock
     const calls = stubFetch();
     const config = configSchema.parse({
       LOG_LEVEL: 'silent',
+      ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       GEMINI_INTERACTIONS_BASE_URL: ORIGIN,
       GEMINI_BASE_URL: 'https://gem.test/v1beta/openai',
     });

@@ -57,8 +57,10 @@ describe('GEMINI_INTERACTIONS_BASE_URL in the gateway config', () => {
 
   it('accepts a loopback stub and refuses another host at startup', () => {
     expect(
-      configSchema.parse({ GEMINI_INTERACTIONS_BASE_URL: 'http://127.0.0.1:41999' })
-        .GEMINI_INTERACTIONS_BASE_URL,
+      configSchema.parse({
+        ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
+        GEMINI_INTERACTIONS_BASE_URL: 'http://127.0.0.1:41999',
+      }).GEMINI_INTERACTIONS_BASE_URL,
     ).toBe('http://127.0.0.1:41999');
     expect(
       configSchema.safeParse({ GEMINI_INTERACTIONS_BASE_URL: 'https://evil.example.com' }).success,
