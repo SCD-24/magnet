@@ -176,6 +176,8 @@ async function postToken(
       Accept: 'application/json',
     },
     body: json ? JSON.stringify(body) : new URLSearchParams(body).toString(),
+    // The body carries the authorization code or refresh token (307/308 would resend it): refuse.
+    redirect: 'error',
   });
   if (res.status === HTTP_TOO_MANY || res.status >= HTTP_SERVER_ERROR) {
     throw fail(Code.Unavailable, 'provider_unavailable');

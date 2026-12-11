@@ -118,6 +118,17 @@ describe('buildResponsesBody user block order', () => {
 });
 
 describe('chatgpt adapter', () => {
+  it('refuses redirects on generate and verify (bearer and account id must not follow one)', async () => {
+    const { adapter, fetchMock } = setup(sse({ type: 'response.completed', response: {} }));
+    await adapter.generate(auth, req());
+    await adapter.verify(auth);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      const [, init] = call as unknown as [string, RequestInit];
+      expect(init.redirect).toBe('error');
+    }
+  });
+
   it('posts a streamed stateless request with bearer and account headers', async () => {
     const { adapter, fetchMock } = setup(sse({ type: 'response.completed', response: {} }));
     await adapter.generate(auth, req());

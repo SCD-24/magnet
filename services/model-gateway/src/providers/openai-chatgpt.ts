@@ -269,6 +269,11 @@ function mapUsage(usage: RawUsage): ProviderReply['usage'] {
   };
 }
 
+/** Models probe options: the bearer and account id must never follow a redirect. */
+function modelsInit(auth: ProviderAuth): RequestInit {
+  return { headers: headersFor(auth), redirect: 'error' };
+}
+
 /**
  * Create the OpenAI subscription (ChatGPT backend, Responses API) adapter.
  * @param opts - base URL, optional fetch and logger.
@@ -290,12 +295,14 @@ export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
           Accept: 'text/event-stream',
         },
         body: JSON.stringify(buildResponsesBody(req)),
+        // The request carries the bearer token and account id: never follow a redirect.
+        redirect: 'error',
       });
       await ensureOk(res);
       return replyFromStream(await res.text(), opts.logger);
     },
     async verify(auth) {
-      await ensureOk(await doFetch(`${base}/codex/models`, { headers: headersFor(auth) }));
+      await ensureOk(await doFetch(`${base}/codex/models`, modelsInit(auth)));
     },
   };
 }
