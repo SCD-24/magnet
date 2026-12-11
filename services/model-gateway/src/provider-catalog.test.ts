@@ -341,6 +341,28 @@ describe('ProviderCatalog', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it.each(['openrouter', 'anthropic', 'openai'] as const)(
+    '%s: the model-list request refuses redirects so the key cannot follow one to another host',
+    async (provider) => {
+      const { catalog, fetchFn } = setup(() => json({ data: [] }));
+      await catalog.list(provider, key());
+      expect(fetchFn).toHaveBeenCalled();
+      for (const [, init] of fetchFn.mock.calls as [string, RequestInit][]) {
+        expect(init.redirect).toBe('error');
+      }
+    },
+  );
+
+  it('anthropic: a redirect (fetch rejects under redirect:error) degrades the list without leaking the key', async () => {
+    const { catalog, lines } = setup((_url, init) => {
+      if (init.redirect === 'error') throw new TypeError('fetch failed: unexpected redirect');
+      return json({ data: [] });
+    });
+    const res = await catalog.list('anthropic', key());
+    expect(res).toEqual({ models: [], degraded: true });
+    expect(lines.join('')).not.toContain(SECRET);
+  });
+
   it('never logs the credential', async () => {
     const { catalog, lines } = setup(() => json({}, 401));
     await catalog.list('anthropic', key());
