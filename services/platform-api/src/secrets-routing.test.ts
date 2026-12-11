@@ -183,6 +183,68 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     expect(logLines.join('')).not.toContain(FAKE_VALUE);
   });
 
+  it('rewrites the host index when askEachTime changes, and returns the flag (#45)', async () => {
+    const mine = seed(USER, { name: 'mine', host: HOST, status: 'set' });
+    const res = await patch(mine.id, { askEachTime: true });
+    expect(res.status).toBe(HTTP_OK);
+    expect(SecretSummary.parse(await res.json())).toMatchObject({ askEachTime: true });
+    expect(db.rows[0]).toMatchObject({ ask_each_time: true });
+    expect(putHostRoutes).toHaveBeenCalledTimes(1);
+    expect(putHostRoutes).toHaveBeenCalledWith({
+      ...{ userId: USER, host: HOST },
+      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
+    });
+    putHostRoutes.mockClear();
+    expect((await patch(mine.id, { askEachTime: false })).status).toBe(HTTP_OK);
+    expect(db.rows[0]).toMatchObject({ ask_each_time: false });
+    expect(putHostRoutes).toHaveBeenCalledWith({
+      ...{ userId: USER, host: HOST },
+      routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
+    });
+  });
+
+  it('sends every route of the host, with the flag only on the patched secret', async () => {
+    const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', path_prefixes: ['/m'] });
+    seed(USER, { name: 'other', host: HOST, status: 'set', path_prefixes: ['/o'] });
+    await patch(mine.id, { askEachTime: true });
+    const routes = putHostRoutes.mock.calls[0]?.[0].routes as { handle: string }[];
+    expect(routes).toEqual([
+      { ...ROUTE_OPEN, handle: 'user.mine', prefixes: ['/m'], askEachTime: true },
+      { ...ROUTE_OPEN, handle: 'user.other', prefixes: ['/o'], askEachTime: false },
+    ]);
+  });
+
+  it('stores askEachTime of a pending secret, and the later value upload sends it', async () => {
+    const mine = seed(USER, { name: 'mine', host: HOST, status: 'pending' });
+    expect((await patch(mine.id, { askEachTime: true })).status).toBe(HTTP_OK);
+    expect(db.rows[0]).toMatchObject({ ask_each_time: true });
+    expect(putHostRoutes).not.toHaveBeenCalled();
+    await call('PUT', `/v1/secrets/${mine.id}/value`, { value: FAKE_VALUE });
+    expect(putSecret.mock.calls[0]?.[0].routes).toEqual([
+      { ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true },
+    ]);
+  });
+
+  it('rolls askEachTime back and answers 502 when the gateway fails', async () => {
+    putHostRoutes.mockRejectedValue(new ConnectError('boom', Code.Internal));
+    const mine = seed(USER, { host: HOST, status: 'set' });
+    expect((await patch(mine.id, { askEachTime: true })).status).toBe(HTTP_BAD_GATEWAY);
+    expect(db.rows[0]).toMatchObject({ ask_each_time: false });
+  });
+
+  it('refuses a non-boolean askEachTime', async () => {
+    const mine = seed(USER, { host: HOST, status: 'set' });
+    const res = await patch(mine.id, { askEachTime: 'yes' });
+    expect(res.status).toBe(HTTP_BAD_REQUEST);
+    expect(putHostRoutes).not.toHaveBeenCalled();
+  });
+
+  it('does not accept askEachTime when a secret is created', async () => {
+    const res = await call('POST', '/v1/secrets', { ...CREATE, askEachTime: true });
+    expect(res.status).toBe(HTTP_BAD_REQUEST);
+    expect(db.rows).toEqual([]);
+  });
+
   it('edits a pending secret without calling the gateway', async () => {
     const mine = seed(USER, { host: HOST, status: 'pending' });
     const res = await patch(mine.id, { unscopedDefault: true });

@@ -25,6 +25,7 @@ export const SET: SecretSummary = {
   agentIds: ['A1'],
   unscopedDefault: false,
   respectExistingAuth: false,
+  askEachTime: false,
   injections: [],
 };
 /** Test fixture or helper for the Where-it-works specs. */

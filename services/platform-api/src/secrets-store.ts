@@ -73,6 +73,7 @@ export function toSummary(row: UserSecretRow): SecretSummary {
     agentIds: row.agent_ids,
     unscopedDefault: row.unscoped_default,
     respectExistingAuth: row.respect_existing_auth,
+    askEachTime: row.ask_each_time,
     injections: row.injections,
   };
 }

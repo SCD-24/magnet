@@ -79,6 +79,13 @@ describe('executeSecrets', () => {
     );
   });
 
+  it.each(['askEachTime', 'ask_each_time'])('refuses %s in the input (#45)', async (key) => {
+    mocks.list.mockResolvedValue([]);
+    const out = await request({ ...REQUEST, [key]: true });
+    expect(out).toMatchObject({ ok: false, text: expect.stringContaining(key) });
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
   it('inserts a headers request with its injections and shows names and flags only', async () => {
     mocks.list.mockResolvedValue([]);
     mocks.insert.mockResolvedValue(row({ scheme: 'headers', injections: STORED_PAIR }));
