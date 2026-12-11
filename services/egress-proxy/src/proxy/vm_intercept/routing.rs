@@ -16,7 +16,9 @@ use crate::proxy::{cred_failure, ProxyState};
 use crate::vm::gate::Who;
 use crate::vm::placement::PlacementGate;
 use crate::vm::policy::HTTPS_PORT;
-use crate::vm::route_select::{eligible, select_open, window_grants, Route, Selection};
+use crate::vm::route_select::{
+    eligible, needs_windows, select_open, usable_plain, window_grants, Route, Selection,
+};
 
 /// What the host index says for one VM CONNECT.
 #[derive(Debug, Default)]
@@ -48,7 +50,7 @@ pub(in crate::proxy) async fn routes_for(
     };
     let creds = state.creds.as_ref();
     let routes = interceptor.index.lookup_routes(creds, uid, host).await?;
-    let eligible = |r: &Route| eligible(r, who.route_agent(), who.system);
+    let eligible = |r: &Route| usable_plain(r, who.route_agent(), who.system);
     if routes.iter().any(eligible) || window_open(state, who, vm_id, &routes).await? {
         return Ok(Found {
             routes: Some(routes),
@@ -62,8 +64,9 @@ pub(in crate::proxy) async fn routes_for(
 }
 
 /// Whether an open secret window of `who`'s agent on `vm_id` grants one of `routes`. Asks the Guard
-/// only for a window candidate (an agent, not `system`, placement answered, attached secrets
-/// withheld) and only when a route lists that agent; never cached.
+/// only for a window candidate (an agent, not `system`, placement answered) and only when
+/// [`needs_windows`]: attached secrets are withheld and a route lists the agent, or a route is
+/// `ask_each_time` and could apply to it (G1). Never cached.
 ///
 /// # Errors
 /// [`CredError::WindowUnavailable`]: the Guard could not say which windows are open.
@@ -73,7 +76,7 @@ async fn window_open(
     vm_id: &str,
     routes: &[Route],
 ) -> Result<bool, CredError> {
-    let candidate = !who.system && !who.attached_secrets && who.placement_failure.is_none();
+    let candidate = !who.system && who.placement_failure.is_none();
     let (true, Some(uid), Some(agent), Some(windows)) = (
         candidate,
         who.user,
@@ -82,7 +85,7 @@ async fn window_open(
     ) else {
         return Ok(false);
     };
-    if !lists_agent(routes, agent) {
+    if !needs_windows(routes, agent, who.attached_secrets) {
         return Ok(false);
     }
     let open = windows
@@ -92,11 +95,6 @@ async fn window_open(
     Ok(routes
         .iter()
         .any(|r| window_grants(r, Some(agent), false, &open)))
-}
-
-/// Whether any of `routes` is attached to `agent`.
-fn lists_agent(routes: &[Route], agent: &str) -> bool {
-    routes.iter().any(|r| r.agents.iter().any(|a| a == agent))
 }
 
 /// Why none of `routes` is eligible for `who`; `None` when `routes` is empty (no secret is stored
@@ -115,6 +113,11 @@ pub(in crate::proxy) fn withheld_reason(routes: &[Route], who: Who<'_>) -> Optio
         SecretWithheld::NoAgentIdentity
     } else if !who.attached_secrets {
         SecretWithheld::RootSharedVm
+    } else if routes
+        .iter()
+        .any(|r| r.ask_each_time && eligible(r, who.route_agent(), false))
+    {
+        SecretWithheld::NeedsWindow
     } else {
         SecretWithheld::NotAttachedToAgent
     })
@@ -171,9 +174,10 @@ pub(in crate::proxy) async fn attached_for_request(
 }
 
 /// The handles of the open secret windows of the connection's agent for this request. Asked of
-/// the Guard on every request (never cached) but only when attached secrets are not allowed
-/// ([`attached_now`] said no), the caller is an agent and not `system`, and a route of the host
-/// lists that agent; otherwise none.
+/// the Guard on every request (never cached) but only when the caller is an agent and not `system`
+/// and [`needs_windows`]: attached secrets are not allowed ([`attached_now`] said no) and a route
+/// lists the agent, or a route of the host is `ask_each_time` and could apply to it (G1); otherwise
+/// none.
 ///
 /// # Errors
 /// [`CredError::WindowUnavailable`]: the Guard could not say which windows are open. The caller
@@ -181,10 +185,10 @@ pub(in crate::proxy) async fn attached_for_request(
 pub(super) async fn open_now(session: &Session, attached: bool) -> Result<Vec<String>, CredError> {
     let windows = session.state.vm.config.windows.as_deref();
     let agent = session.agent.as_deref().filter(|_| !session.system);
-    let (false, Some(agent), Some(windows)) = (attached, agent, windows) else {
+    let (Some(agent), Some(windows)) = (agent, windows) else {
         return Ok(Vec::new());
     };
-    if !lists_agent(&session.routes, agent) {
+    if !needs_windows(&session.routes, agent, attached) {
         return Ok(Vec::new());
     }
     windows

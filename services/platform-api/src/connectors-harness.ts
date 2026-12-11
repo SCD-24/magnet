@@ -33,6 +33,7 @@ export function secret(userId: string, over: Partial<UserSecretRow>): UserSecret
       unscoped_default: false,
       respect_existing_auth: false,
       injections: [],
+      ask_each_time: false,
     },
     ...over,
   };

@@ -29,6 +29,7 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str], respect: bool) -> Rou
         agents: agents.iter().map(|a| (*a).to_owned()).collect(),
         unscoped_default: false,
         respect_existing_auth: respect,
+        ask_each_time: false,
     }
 }
 

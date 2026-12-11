@@ -50,6 +50,7 @@ export const route = (over: Partial<HostRoute> = {}) =>
     agents: [],
     unscopedDefault: false,
     respectExistingAuth: false,
+    askEachTime: false,
     ...over,
   }) as HostRoute;
 /** The Vault (snake_case) shape of {@link route}'s defaults. */
@@ -59,6 +60,7 @@ export const stored = (over: object = {}) => ({
   agents: [],
   unscoped_default: false,
   respect_existing_auth: false,
+  ask_each_time: false,
   ...over,
 });
 export const logsOf = (logger: {

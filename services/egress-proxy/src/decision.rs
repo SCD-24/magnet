@@ -130,6 +130,9 @@ pub enum SecretWithheld {
     RootSharedVm,
     /// The agent is placed and may use attached secrets, but none on this host lists it.
     NotAttachedToAgent,
+    /// The host has an "ask me each time" secret for the agent and none of the agent's windows is
+    /// open (#45).
+    NeedsWindow,
 }
 
 impl SecretWithheld {
@@ -142,6 +145,7 @@ impl SecretWithheld {
             Self::NoAgentIdentity => "no_agent_identity",
             Self::RootSharedVm => "root_shared_vm",
             Self::NotAttachedToAgent => "secret_not_attached_to_you",
+            Self::NeedsWindow => "secret_needs_window",
         }
     }
 }

@@ -466,6 +466,9 @@ message HostRoute {
   repeated string agents = 3;
   bool unscoped_default = 4;
   bool respect_existing_auth = 5;
+  // The secret is "ask me each time" (#45): the egress proxy injects it only while an open
+  // secret window of the calling agent names it. Absent (false) for every other secret.
+  bool ask_each_time = 6;
 }
 
 // SecretInjection is one value injected into an outgoing request for a secret.

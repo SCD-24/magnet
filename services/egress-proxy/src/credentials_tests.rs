@@ -216,6 +216,7 @@ async fn service_harness(host: Option<&str>) -> Harness {
         agents: vec![],
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     };
     store
         .routes
@@ -420,6 +421,7 @@ fn host_route(handle: &str, agents: &[&str]) -> Route {
         agents: agents.iter().map(ToString::to_string).collect(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 

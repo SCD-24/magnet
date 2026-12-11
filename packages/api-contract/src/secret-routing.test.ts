@@ -110,7 +110,10 @@ describe('host-index.fixture.json', () => {
     expect(Object.keys(fixture.legacy)).toEqual(['handle']);
     for (const r of fixture.routed.routes) {
       expect(Object.keys(r).sort()).toEqual(
-        ['agents', 'handle', 'prefixes', 'respect_existing_auth', 'unscoped_default'].sort(),
+        [
+          ...['agents', 'ask_each_time', 'handle', 'prefixes'],
+          ...['respect_existing_auth', 'unscoped_default'],
+        ].sort(),
       );
     }
   });

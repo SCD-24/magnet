@@ -28,6 +28,7 @@ fn route(handle: &str, agents: &[&str]) -> Route {
         agents: agents.iter().map(|a| (*a).to_owned()).collect(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 
@@ -163,7 +164,8 @@ async fn an_all_agents_secret_is_injected_and_logs_no_reason() {
 #[tokio::test]
 async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
     use crate::decision::SecretWithheld::{
-        NoAgentIdentity, NotAttachedToAgent, PlacementUnavailable, RootSharedVm, SystemCaller,
+        NeedsWindow, NoAgentIdentity, NotAttachedToAgent, PlacementUnavailable, RootSharedVm,
+        SystemCaller,
     };
     let labels = [
         (SystemCaller, "system_caller"),
@@ -171,6 +173,7 @@ async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
         (NoAgentIdentity, "no_agent_identity"),
         (RootSharedVm, "root_shared_vm"),
         (NotAttachedToAgent, "secret_not_attached_to_you"),
+        (NeedsWindow, "secret_needs_window"),
     ];
     for (reason, label) in labels {
         assert_eq!(reason.as_str(), label);

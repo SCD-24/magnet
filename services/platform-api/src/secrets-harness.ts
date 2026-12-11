@@ -33,6 +33,7 @@ export const CREATE = {
 const NONE = { rows: [], rowCount: 0 };
 export const ROUTE_OPEN = {
   ...{ prefixes: [], agents: [], unscopedDefault: false, respectExistingAuth: false },
+  askEachTime: false,
 };
 export const ROUTE_GITHUB = { ...ROUTE_OPEN, handle: 'user.github' };
 export const AGENT_A = ulid();
@@ -67,6 +68,7 @@ export function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow
     unscoped_default: false,
     respect_existing_auth: false,
     injections: [],
+    ask_each_time: false,
     ...over,
   };
 }

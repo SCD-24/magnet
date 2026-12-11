@@ -2,7 +2,9 @@
 
 use serde::Deserialize;
 
-use super::route_select::{path_within_prefixes, select, Route, Tier};
+use super::route_select::{
+    needs_windows, path_within_prefixes, select, select_open, window_grants, Route, Tier,
+};
 
 const VECTORS: &str =
     include_str!("../../../../packages/api-contract/src/secret-routing.vectors.json");
@@ -40,6 +42,7 @@ impl From<VectorRoute> for Route {
             agents: v.agents,
             unscoped_default: v.unscoped_default,
             respect_existing_auth: false,
+            ask_each_time: false,
         }
     }
 }
@@ -76,6 +79,7 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str]) -> Route {
         agents: agents.iter().map(|a| (*a).to_owned()).collect(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 
@@ -204,6 +208,7 @@ fn prefixed(prefixes: &[&str]) -> Route {
         agents: vec![],
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 
@@ -275,6 +280,7 @@ mod windows {
             agents: agents.iter().map(|a| (*a).to_owned()).collect(),
             unscoped_default: false,
             respect_existing_auth: false,
+            ask_each_time: false,
         }
     }
 
@@ -350,4 +356,147 @@ mod windows {
         let mine = [route("user.docs", &[AGENT])];
         assert!(select_open(&mine, Some(AGENT), true, false, HOST, "/", &handles).is_none());
     }
+}
+
+// ---- "ask me each time" (#45, infosec G1) ----
+
+const ASKED: &str = "user.asked";
+
+fn asking(handle: &str, prefixes: &[&str], agents: &[&str]) -> Route {
+    Route {
+        ask_each_time: true,
+        ..route(handle, prefixes, agents)
+    }
+}
+
+fn open(handles: &[&str]) -> Vec<String> {
+    handles.iter().map(|h| (*h).to_owned()).collect()
+}
+
+fn chosen(
+    routes: &[Route],
+    agent: Option<&str>,
+    (system, attached): (bool, bool),
+    open_handles: &[&str],
+) -> Option<String> {
+    let open = open(open_handles);
+    select_open(
+        routes,
+        agent,
+        system,
+        attached,
+        "api.example.com",
+        "/",
+        &open,
+    )
+    .map(|s| s.route.handle.clone())
+}
+
+#[test]
+fn a_flagged_route_is_never_picked_without_a_window_whatever_attached_says() {
+    for routes in [
+        vec![asking(ASKED, &[], &[])],
+        vec![asking(ASKED, &[], &["agent-1"])],
+    ] {
+        assert!(select(&routes, AGENT, false, "api.example.com", "/").is_none());
+        for attached in [true, false] {
+            assert_eq!(chosen(&routes, AGENT, (false, attached), &[]), None);
+            assert_eq!(
+                chosen(&routes, AGENT, (false, attached), &["user.other"]),
+                None
+            );
+        }
+    }
+}
+
+#[test]
+fn a_flagged_route_is_picked_while_its_window_is_open_whatever_attached_says() {
+    for routes in [
+        vec![asking(ASKED, &[], &[])],
+        vec![asking(ASKED, &[], &["agent-1"])],
+    ] {
+        for attached in [true, false] {
+            assert_eq!(
+                chosen(&routes, AGENT, (false, attached), &[ASKED]).as_deref(),
+                Some(ASKED)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_window_never_widens_a_flagged_route_past_its_agent_list_nor_to_system_or_no_agent() {
+    let attached_to_other = vec![asking(ASKED, &[], &["agent-2"])];
+    assert_eq!(
+        chosen(&attached_to_other, AGENT, (false, true), &[ASKED]),
+        None
+    );
+    let all_agents = vec![asking(ASKED, &[], &[])];
+    assert_eq!(
+        chosen(&all_agents, AGENT, (true, true), &[ASKED]),
+        None,
+        "system"
+    );
+    assert_eq!(
+        chosen(&all_agents, None, (false, true), &[ASKED]),
+        None,
+        "no agent"
+    );
+}
+
+#[test]
+fn a_window_does_not_make_an_unflagged_all_agents_route_depend_on_it() {
+    let routes = vec![route("user.plain", &[], &[])];
+    assert_eq!(
+        chosen(&routes, AGENT, (false, true), &[]).as_deref(),
+        Some("user.plain")
+    );
+    assert!(!window_grants(
+        &routes[0],
+        AGENT,
+        false,
+        &open(&["user.plain"])
+    ));
+}
+
+#[test]
+fn a_flagged_route_without_a_window_leaves_the_rest_of_the_host_to_the_others() {
+    let routes = vec![
+        asking(ASKED, &["/repos/x/magnet"], &[]),
+        route("user.plain", &[], &[]),
+    ];
+    let path = "/repos/x/magnet/pulls";
+    let pick = |open_handles: &[&str]| {
+        let open = open(open_handles);
+        select_open(&routes, AGENT, false, true, "api.example.com", path, &open)
+            .map(|s| s.route.handle.clone())
+    };
+    assert_eq!(pick(&[]).as_deref(), Some("user.plain"));
+    assert_eq!(pick(&[ASKED]).as_deref(), Some(ASKED));
+}
+
+#[test]
+fn windows_are_asked_about_only_when_a_route_could_need_one() {
+    let plain_all = vec![route("user.plain", &[], &[])];
+    let plain_attached = vec![route("user.plain", &[], &["agent-1"])];
+    let ask_all = vec![asking(ASKED, &[], &[])];
+    let ask_attached = vec![asking(ASKED, &[], &["agent-1"])];
+    let ask_other = vec![asking(ASKED, &[], &["agent-2"])];
+    let agent = "agent-1";
+    assert!(!needs_windows(&plain_all, agent, true));
+    assert!(
+        !needs_windows(&plain_all, agent, false),
+        "all-agents routes need no window"
+    );
+    assert!(!needs_windows(&plain_attached, agent, true));
+    assert!(
+        needs_windows(&plain_attached, agent, false),
+        "attached secrets withheld"
+    );
+    assert!(needs_windows(&ask_all, agent, true));
+    assert!(needs_windows(&ask_attached, agent, true));
+    assert!(
+        !needs_windows(&ask_other, agent, true),
+        "not this agent's route"
+    );
 }

@@ -33,6 +33,7 @@ export function startVault(seed: VaultSeed): Promise<EphemeralServer> {
     agents: [seed.agentId],
     unscoped_default: false,
     respect_existing_auth: false,
+    ask_each_time: false,
   };
   const docs = new Map<string, unknown>([
     [`${base}/creds/${seed.handle}`, { header: 'Authorization', value: seed.secret }],

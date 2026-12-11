@@ -30,6 +30,7 @@ fn route(handle: &str, agents: &[&str]) -> Route {
         agents: agents.iter().map(|a| (*a).to_owned()).collect(),
         unscoped_default: false,
         respect_existing_auth: false,
+        ask_each_time: false,
     }
 }
 
@@ -304,6 +305,7 @@ mod per_request {
             agents: agents.iter().map(|a| (*a).to_owned()).collect(),
             unscoped_default: false,
             respect_existing_auth: false,
+            ask_each_time: false,
         }
     }
 

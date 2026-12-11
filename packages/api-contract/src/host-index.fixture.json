@@ -10,14 +10,16 @@
         "prefixes": [],
         "agents": [],
         "unscoped_default": false,
-        "respect_existing_auth": false
+        "respect_existing_auth": false,
+        "ask_each_time": false
       },
       {
         "handle": "user.github-magnet",
         "prefixes": ["/repos/scd-24/magnet"],
         "agents": ["agent-1"],
         "unscoped_default": false,
-        "respect_existing_auth": true
+        "respect_existing_auth": true,
+        "ask_each_time": true
       }
     ]
   },
@@ -28,7 +30,8 @@
         "prefixes": ["/repos/scd-24/magnet"],
         "agents": [],
         "unscoped_default": true,
-        "respect_existing_auth": false
+        "respect_existing_auth": false,
+        "ask_each_time": false
       }
     ]
   }
