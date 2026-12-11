@@ -133,6 +133,10 @@ pub enum SecretWithheld {
     /// The host has an "ask me each time" secret for the agent and none of the agent's windows is
     /// open (#45).
     NeedsWindow,
+    /// The connection opened with attached secrets allowed, but the Guard's check for this request
+    /// said no (root turned on or tainted the VM, the agent is no longer placed, or the Guard did
+    /// not answer in time): a secret attached to the agent was left out of this request (#24).
+    AttachedRecheckDenied,
 }
 
 impl SecretWithheld {
@@ -146,6 +150,7 @@ impl SecretWithheld {
             Self::RootSharedVm => "root_shared_vm",
             Self::NotAttachedToAgent => "secret_not_attached_to_you",
             Self::NeedsWindow => "secret_needs_window",
+            Self::AttachedRecheckDenied => "attached_recheck_denied",
         }
     }
 }
@@ -224,10 +229,17 @@ pub fn emit_connect(
     );
 }
 
-/// [`emit_attributed`] for a request on an intercepted connection, with how its
-/// credential was chosen.
-pub fn emit_intercepted(d: &Decision, agent_id: Option<&str>, system: bool, matched: CredMatch) {
-    log_decision(d, agent_id, system, (matched.as_str(), ""));
+/// [`emit_attributed`] for a request on an intercepted connection, with how its credential was
+/// chosen and, when a secret attached to the caller's agent was left out of this request, why
+/// (`secret_withheld` field, empty when `None`).
+pub fn emit_intercepted(
+    d: &Decision,
+    agent_id: Option<&str>,
+    system: bool,
+    (matched, withheld): (CredMatch, Option<SecretWithheld>),
+) {
+    let withheld = withheld.map_or("", SecretWithheld::as_str);
+    log_decision(d, agent_id, system, (matched.as_str(), withheld));
 }
 
 /// `labels` is `cred_match` and `secret_withheld`; each is empty when it does not apply.

@@ -1,4 +1,4 @@
-//! #45: a CONNECT to a host with stored secrets, none of which reaches the caller, says why on its
+//! #45, #24: a CONNECT to a host with stored secrets, none of which reaches the caller, says why on its
 //! `egress.decision` line (`secret_withheld`), and no log line holds a secret value.
 
 use std::sync::Arc;
@@ -6,8 +6,8 @@ use std::sync::Arc;
 use tonic::Code;
 
 use crate::proxy::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig_with, seen,
-    store_pinned_to, through, Rig, UP, V2,
+    assert_has, assert_lacks, assert_opaque, assert_status, connect, default_reply, rig_with, seen,
+    store_pinned_to, through, tls_over, Rig, UP, V2,
 };
 use crate::proxy::vm_tests::{capture_logs, captured};
 use crate::vm::gate_tests::AGENT;
@@ -164,8 +164,8 @@ async fn an_all_agents_secret_is_injected_and_logs_no_reason() {
 #[tokio::test]
 async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
     use crate::decision::SecretWithheld::{
-        NeedsWindow, NoAgentIdentity, NotAttachedToAgent, PlacementUnavailable, RootSharedVm,
-        SystemCaller,
+        AttachedRecheckDenied, NeedsWindow, NoAgentIdentity, NotAttachedToAgent,
+        PlacementUnavailable, RootSharedVm, SystemCaller,
     };
     let labels = [
         (SystemCaller, "system_caller"),
@@ -174,8 +174,97 @@ async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
         (RootSharedVm, "root_shared_vm"),
         (NotAttachedToAgent, "secret_not_attached_to_you"),
         (NeedsWindow, "secret_needs_window"),
+        (AttachedRecheckDenied, "attached_recheck_denied"),
     ];
     for (reason, label) in labels {
         assert_eq!(reason.as_str(), label);
     }
+}
+
+/// The decision lines of the requests (not the CONNECT) of an intercepted connection.
+fn request_lines(logs: &str) -> Vec<&str> {
+    let is_request = |l: &&str| l.contains("egress.decision") && l.contains("method=GET");
+    logs.lines().filter(is_request).collect()
+}
+
+/// One keep-alive request on `tls`; returns once the whole `ok` reply is read.
+async fn keep_alive_get(tls: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let get = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
+    tls.write_all(get.as_bytes()).await.unwrap();
+    let mut got = Vec::new();
+    while !got.ends_with(b"\r\n\r\nok") {
+        let mut buf = [0u8; 512];
+        let n = tls.read(&mut buf).await.unwrap();
+        assert!(n > 0, "connection closed early: {got:?}");
+        got.extend_from_slice(&buf[..n]);
+    }
+}
+
+#[tokio::test]
+async fn the_request_served_by_an_all_agents_secret_says_the_attached_one_is_withheld_by_root() {
+    capture_logs();
+    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
+    let r = rig_placed(Ok(true), false, routes).await;
+    let get = format!("GET / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n");
+    let text = through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get).await;
+    assert_status(&text, 200);
+    let up = &seen(&r.log)[0];
+    assert_has(up, "authorization: bearer fake-user.all");
+    assert_lacks(up, &["fake-user.docs"]);
+    let logs = captured();
+    assert_lacks(&logs, &SECRET_PARTS);
+    let lines = request_lines(&logs);
+    assert_eq!(lines.len(), 1, "{logs}");
+    assert_has(lines[0], "secret_withheld=\"root_shared_vm\"");
+    assert_has(lines[0], "cred=\"user.all\"");
+    assert_has(lines[0], format!("agent_id=\"{AGENT}\""));
+    assert_lacks(lines[0], &[DOCS]);
+}
+
+#[tokio::test]
+async fn a_request_no_attached_secret_could_serve_logs_no_reason_even_under_root() {
+    capture_logs();
+    let r = rig_placed(Ok(true), false, vec![route(ALL, &[])]).await;
+    let get = format!("GET / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n");
+    assert_status(
+        &through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get).await,
+        200,
+    );
+    let logs = captured();
+    assert_lacks(&logs, &SECRET_PARTS);
+    let lines = request_lines(&logs);
+    assert_eq!(lines.len(), 1, "{logs}");
+    assert_has(lines[0], "secret_withheld=\"\"");
+}
+
+#[tokio::test]
+async fn root_turned_on_mid_connection_is_logged_on_the_next_request_only() {
+    capture_logs();
+    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
+    let fake: Arc<FakePlacement> = FakePlacement::new(Ok(true));
+    let store = store_pinned_to(Some(UP));
+    store.routes.lock().unwrap().insert(UP.into(), routes);
+    let placement = fake.gate();
+    let r = rig_with(default_reply(), store, move |c| {
+        c.vm.gate_mode = GateMode::Shadow;
+        c.vm.attach_placement(placement);
+    })
+    .await;
+    let (s, head) = connect(r.vm, &agent_preamble(AGENT)).await;
+    assert_status(&head, 200);
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    keep_alive_get(&mut tls).await;
+    fake.say_attached(false);
+    tokio::time::sleep(crate::vm::placement::ATTACHED_TTL + std::time::Duration::from_millis(100))
+        .await;
+    keep_alive_get(&mut tls).await;
+    let logs = captured();
+    assert_lacks(&logs, &SECRET_PARTS);
+    let lines = request_lines(&logs);
+    assert_eq!(lines.len(), 2, "{logs}");
+    assert_has(lines[0], "cred=\"user.docs\"");
+    assert_has(lines[0], "secret_withheld=\"\"");
+    assert_has(lines[1], "cred=\"user.all\"");
+    assert_has(lines[1], "secret_withheld=\"attached_recheck_denied\"");
 }

@@ -60,6 +60,14 @@ describe('putHostRoutes', () => {
     const quick = clientWith(() => Promise.resolve({}));
     await expect(putHostRoutes(quick, AT, WRITE, SHORT_MS)).resolves.toBeUndefined();
   });
+
+  it('answers a write the gateway found stale (Aborted) as "upstream", without its text', async () => {
+    const stale = clientWith(() => Promise.reject(new ConnectError('newer write', Code.Aborted)));
+    const err: unknown = await putHostRoutes(stale, AT, WRITE).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GatewayFailure);
+    expect((err as GatewayFailure).refusal).toBe('upstream');
+    expect(String(err)).not.toContain('newer write');
+  });
 });
 
 /** A gateway whose PutSecret and DeleteSecret hang until the deadline cancels them. */

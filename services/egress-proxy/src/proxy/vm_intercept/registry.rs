@@ -86,7 +86,12 @@ async fn logged(session: &Registry, req: Request<Incoming>) -> Response<ProxyBod
         vm_id: Some(session.vm_id.clone()),
         cred: None,
     };
-    decision::emit_intercepted(&d, session.agent.as_deref(), false, CredMatch::NoRoute);
+    decision::emit_intercepted(
+        &d,
+        session.agent.as_deref(),
+        false,
+        (CredMatch::NoRoute, None),
+    );
     resp
 }
 

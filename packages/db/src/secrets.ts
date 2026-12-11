@@ -289,7 +289,7 @@ export interface SecretsPlacement {
 }
 
 /**
- * The placement facts of the calling user's computers (#125, #24, migration 0331): the same inputs
+ * The placement facts of the calling user's computers (#125, #24, migration 0332): the same inputs
  * as the Guard's `attached_secrets` rule and `computer.agent_secrets_attachable`, without a
  * setting or a VM state. The tenant is the session's `app.user_id`.
  * Needs EXECUTE on `computer.secrets_placement` (granted to `platform_api_secrets`).

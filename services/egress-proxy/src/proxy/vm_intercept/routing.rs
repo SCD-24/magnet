@@ -209,6 +209,33 @@ pub(super) fn choose<'a>(
     select_open(routes, agent, system, attached, host, path, open)
 }
 
+/// Why a secret attached to the connection's agent was left out of the request for `path`, when it
+/// was (#24): attached secrets are off for this request ([`attached_now`] said no) and the route
+/// the request would have selected with them on differs from the one it got. `None` when nothing
+/// attached would have been used, so a request no attached secret could serve says nothing. The
+/// label is fixed: never a handle, a value or a path.
+pub(super) fn withheld_now(
+    session: &Session,
+    (attached, open): (bool, &[String]),
+    path: &str,
+    selection: Option<Selection<'_>>,
+) -> Option<SecretWithheld> {
+    let agent = session
+        .agent
+        .as_deref()
+        .filter(|_| !attached && !session.system)?;
+    let (routes, host) = (&session.routes, &session.host);
+    let would = select_open(routes, Some(agent), false, true, host, path, open)?;
+    if selection.is_some_and(|s| s.route.handle == would.route.handle) {
+        return None;
+    }
+    Some(if session.attached_secrets {
+        SecretWithheld::AttachedRecheckDenied
+    } else {
+        SecretWithheld::RootSharedVm
+    })
+}
+
 /// Sends with the selected route's credential, pinned to the CONNECT host.
 pub(super) async fn with_route(
     session: &Session,

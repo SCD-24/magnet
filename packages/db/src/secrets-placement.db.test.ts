@@ -16,7 +16,7 @@ import {
 import { migrationsDir } from './migrate.js';
 import { secretsPlacement } from './secrets.js';
 
-const MIGRATION = '0331_secrets_placement.sql';
+const MIGRATION = '0332_secrets_placement.sql';
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const VM_SQL = `INSERT INTO computer.vm (id, user_id, kind, agent_id, state, image_version)
@@ -72,7 +72,7 @@ async function placementOf(c: pg.Client, user: string): ReturnType<typeof secret
   }
 }
 
-describe.skipIf(!dbUrl)('computer.secrets_placement, migration 0331 (integration)', () => {
+describe.skipIf(!dbUrl)('computer.secrets_placement, migration 0332 (integration)', () => {
   it('reports the shared computer with no root and nobody isolated', async () => {
     await inTx(async (c) => {
       await seed(c);
