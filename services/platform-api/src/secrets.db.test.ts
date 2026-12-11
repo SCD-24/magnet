@@ -22,6 +22,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoutes } from './routes.js';
+import { SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -179,12 +180,16 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
           expect.objectContaining({ handle: 'user.two' }),
         ],
       }),
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     expect((await call('DELETE', `/v1/secrets/${one.id}`)).status).toBe(HTTP_NO_CONTENT);
-    expect(deleteSecret).toHaveBeenCalledWith({
-      ...{ userId: userA, name: 'one' },
-      routes: [expect.objectContaining({ handle: 'user.two', prefixes: ['/b'] })],
-    });
+    expect(deleteSecret).toHaveBeenCalledWith(
+      {
+        ...{ userId: userA, name: 'one' },
+        routes: [expect.objectContaining({ handle: 'user.two', prefixes: ['/b'] })],
+      },
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
+    );
   });
 
   it('fills a pending row with its metadata, replaces it, and revokes it', async () => {
@@ -193,12 +198,16 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(filled.status).toBe(HTTP_OK);
     expect(putSecret).toHaveBeenLastCalledWith(
       expect.objectContaining({ userId: userA, name: 'jira', host: 'jira.example.com' }),
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     const replaced = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: 'fake-two' });
     expect(replaced.status).toBe(HTTP_OK);
     expect(putSecret).toHaveBeenCalledTimes(2);
     expect((await call('DELETE', `/v1/secrets/${pending.id}`)).status).toBe(HTTP_NO_CONTENT);
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: userA, name: 'jira', routes: [] });
+    expect(deleteSecret).toHaveBeenCalledWith(
+      { userId: userA, name: 'jira', routes: [] },
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
+    );
     expect((await rowsOf(userA))[0]?.status).toBe('revoked');
     const again = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: 'fake-three' });
     expect(again.status).toBe(HTTP_CONFLICT);

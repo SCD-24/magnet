@@ -16,12 +16,12 @@ import type pg from 'pg';
 import type { z } from 'zod';
 import {
   GatewayFailure,
+  deleteSecret,
   misfit,
   publicValues,
   putHostRoutes,
   putSecret,
   refuse,
-  viaGateway,
 } from './secrets-gateway.js';
 import type { Refusal } from './secrets-gateway.js';
 import {
@@ -314,7 +314,7 @@ async function revokeRow(
   if (row === null) return 'unknown';
   if (row.status !== 'revoked') {
     const routes = await hostRoutes(client, row, false);
-    await viaGateway(() => grpc.deleteSecret({ userId, name: row.name, routes }));
+    await deleteSecret(grpc, { userId, name: row.name }, routes);
     await markRevoked(client, row);
   }
   return undefined;
