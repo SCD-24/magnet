@@ -131,15 +131,17 @@ describe('web-e2e.yml runs Playwright only for changes that reach the web app', 
 
   // A later push to main cancels the earlier run (cancel-in-progress), and its filter sees only
   // its own commits, so the nightly run is what covers a web change on main.
-  it('runs everything nightly and on manual dispatch, on main only', () => {
+  it('runs everything nightly and on manual dispatch, on any ref', () => {
     expect(on).toHaveProperty('schedule');
     expect(on).toHaveProperty('workflow_dispatch');
     expect(resolve?.run).toContain(
       'if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then',
     );
-    expect(resolve?.run).toContain(
-      'if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi',
-    );
+    // A manual run on a branch must not resolve to false: the jobs would report skipped, which
+    // counts as a pass on the head commit.
+    expect(resolve?.run).toContain('E2E=true');
+    expect(resolve?.run).not.toContain('GITHUB_REF');
+    expect(resolve?.run).not.toContain('E2E=false');
   });
 
   it('keeps the nightly run out of the group a push to main cancels', () => {

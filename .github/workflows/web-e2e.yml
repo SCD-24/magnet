@@ -15,7 +15,7 @@
 # which satisfies a required check (a workflow-level `paths` filter would leave it pending). The
 # jobs run only when the web app, the workspace packages it builds and imports, the dependency
 # manifests, the shared CI actions or this workflow change. They also run nightly and on manual
-# dispatch, on main only, so a web change on main whose run was cancelled by a later push is still
+# dispatch, on any ref, so a web change on main whose run was cancelled by a later push is still
 # covered.
 name: Web E2E
 
@@ -76,7 +76,8 @@ jobs:
               - '.github/actions/**'
               - '.github/workflows/web-e2e.yml'
 
-      # Scheduled and manual runs go everywhere, but only on main.
+      # Scheduled and manual runs go everywhere, on any ref: a manual run on a branch must run
+      # the jobs, because a skipped required check reads as a pass.
       - name: Resolve outputs
         id: out
         env:
@@ -84,7 +85,7 @@ jobs:
           E2E: ${{ steps.filter.outputs.e2e }}
         run: |
           if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
-            if [ "$GITHUB_REF" = refs/heads/main ]; then E2E=true; else E2E=false; fi
+            E2E=true
           fi
           echo "e2e=${E2E:-false}" >>"$GITHUB_OUTPUT"
 
