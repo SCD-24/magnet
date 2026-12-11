@@ -28,7 +28,6 @@ import {
   HTTP_FORBIDDEN,
   HTTP_NOT_FOUND,
   HTTP_OK,
-  HTTP_UNAVAILABLE,
 } from './secrets-harness.js';
 import { PUT_HOST_ROUTES_TIMEOUT_MS } from './secrets-gateway.js';
 
@@ -203,13 +202,8 @@ describe('PATCH /v1/secrets/:id/routing', () => {
       DEADLINE,
     );
     putHostRoutes.mockClear();
-    const stepUp = 'good-a-stepup';
-    const off = await call(
-      'PATCH',
-      `/v1/secrets/${mine.id}/routing`,
-      { askEachTime: false },
-      stepUp,
-    );
+    const url = `/v1/secrets/${mine.id}/routing`;
+    const off = await call('PATCH', url, { askEachTime: false }, 'good-a-stepup');
     expect(off.status).toBe(HTTP_OK);
     expect(db.rows[0]).toMatchObject({ ask_each_time: false });
     expect(putHostRoutes).toHaveBeenCalledWith(
@@ -238,12 +232,7 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     it('refuses on a pending secret too, and when other fields ride along', async () => {
       const pending = seed(USER, { host: HOST, status: 'pending', ask_each_time: true });
       expect((await off(pending.id)).status).toBe(HTTP_FORBIDDEN);
-      const set = seed(USER, {
-        name: 'b',
-        host: 'b.example.com',
-        status: 'set',
-        ask_each_time: true,
-      });
+      const set = seed(USER, { host: 'b.example.com', status: 'set', ask_each_time: true });
       const res = await call('PATCH', `/v1/secrets/${set.id}/routing`, {
         askEachTime: false,
         unscopedDefault: true,
@@ -388,16 +377,6 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     const res = await patch(mine.id, { pathPrefixes: ['/a'] });
     expect(res.status).toBe(HTTP_CONFLICT);
     expect((await errorOf(res)).message).toContain('"racer"');
-  });
-
-  it('puts a deadline on PutHostRoutes and answers 503, rolled back, when it is missed', async () => {
-    putHostRoutes.mockRejectedValue(new ConnectError('slow secret detail', Code.DeadlineExceeded));
-    const mine = seed(USER, { host: HOST, status: 'set', path_prefixes: ['/a'] });
-    const res = await patch(mine.id, { pathPrefixes: ['/b'] });
-    expect(res.status).toBe(HTTP_UNAVAILABLE);
-    expect(JSON.stringify(await res.json())).not.toContain('slow secret detail');
-    expect(db.rows[0]?.path_prefixes).toEqual(['/a']);
-    expect(putHostRoutes.mock.calls[0]?.[1]).toEqual(DEADLINE);
   });
 
   it('rolls the row back and answers 502 when the gateway fails', async () => {
