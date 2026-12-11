@@ -578,9 +578,10 @@ schemas:
           room_member:
             wake: [UPDATE]
       platform_api_secrets:
-        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086); delete is limited to revoked rows (0123).'
+        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086); delete is limited to revoked rows (0123). It also keeps the per-host write generation counter, insert and update only, never delete (0331).'
         tables:
           user_secret: [DELETE, INSERT, UPDATE]
+          user_secret_host_generation: [INSERT, UPDATE]
       platform_api_setups:
         reason: "Platform API writes the user's saved setups (0176)."
         tables:
@@ -710,7 +711,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows and exec end markers, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows, exec end markers and secret host generation counters, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330, 0331)."
       'runtime.work_item_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
