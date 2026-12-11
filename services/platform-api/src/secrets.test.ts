@@ -62,6 +62,7 @@ describe('POST /v1/secrets', () => {
         username: '',
         value: FAKE_VALUE,
         routes: [ROUTE_GITHUB],
+        generation: expect.any(BigInt),
       },
       { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
@@ -148,6 +149,7 @@ describe('PUT /v1/secrets/:id/value', () => {
         username: 'bot',
         value: FAKE_VALUE,
         routes: [{ ...ROUTE_OPEN, handle: 'user.jira' }],
+        generation: expect.any(BigInt),
       },
       { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
@@ -202,7 +204,7 @@ describe('DELETE /v1/secrets/:id', () => {
     const set = seed(USER, { name: 'gone', status: 'set' });
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(deleteSecret).toHaveBeenCalledWith(
-      { userId: USER, name: 'gone', routes: [] },
+      { userId: USER, name: 'gone', routes: [], generation: expect.any(BigInt) },
       { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     expect(db.rows[0]).toMatchObject({ status: 'revoked' });

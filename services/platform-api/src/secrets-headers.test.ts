@@ -49,6 +49,7 @@ const PUT_HEADERS = {
   ...{ userId: USER, name: 'two', host: 'two.example.com', scheme: 'headers' },
   ...{ header: '', username: '', value: '', injections: SENT },
   routes: [{ ...ROUTE_OPEN, handle: 'user.two' }],
+  generation: expect.any(BigInt),
 };
 const stored = (over: Parameters<typeof seed>[1] = {}) =>
   seed(USER, {

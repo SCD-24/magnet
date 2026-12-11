@@ -242,12 +242,44 @@ export async function hostRoutes(
   return routes.map(toHostRoute);
 }
 
+/**
+ * What a gateway write for the row's host carries: the host's routes after the write, and a fresh
+ * generation. Locks the host ({@link hostRoutes}) first, so the generation is taken under it.
+ * @param client - a client running under the user's RLS context.
+ * @param row - the locked row the write is about.
+ * @param keep - whether the row itself is a route after the write.
+ */
+export async function hostWrite(
+  client: pg.PoolClient,
+  row: UserSecretRow,
+  keep: boolean,
+): Promise<{ routes: HostRoute[]; generation: bigint }> {
+  const routes = await hostRoutes(client, row, keep);
+  return { routes, generation: await hostGeneration(client) };
+}
+
 /** The prefixes in canonical form for the host (the schema already validated them). */
 export function canonicalPrefixes(prefixes: string[], host: string): string[] {
   return prefixes.map((raw) => {
     const res = normalizePrefix(raw, host);
     return res.ok ? res.prefix : raw;
   });
+}
+
+const GENERATION_SQL = `SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS generation`;
+
+/**
+ * The write generation for the gateway call that follows: the database clock in microseconds. Take
+ * it after {@link hostRoutes} has locked the host: writers of one host then run one at a time, so a
+ * later lock holder always gets a higher number. The gateway refuses a write that carries a lower
+ * number than the host index it finds, so a timed-out request that lands late cannot overwrite a
+ * newer change. (About 1.8e15 today, inside the exact range of a JS number until the year 2255.)
+ * @param client - the client that holds the host lock.
+ * @returns the generation, above zero.
+ */
+export async function hostGeneration(client: pg.PoolClient): Promise<bigint> {
+  const { rows } = await client.query<{ generation: string }>(GENERATION_SQL);
+  return BigInt(rows[0]?.generation ?? 1);
 }
 
 /** The first key two secrets share: a prefix, else the host default. */

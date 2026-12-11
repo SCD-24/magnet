@@ -101,13 +101,20 @@ type Setup = FakeVault & {
 /** In-memory Vault KV v2 behind a fetch double. */
 function fakeVault(): FakeVault {
   const kv = new Map<string, unknown>();
+  const versions = new Map<string, number>();
   const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
     const [, kind, path] = /\/v1\/secret\/(data|metadata)\/(.*)$/.exec(url) ?? [];
-    if (init.method === 'POST')
-      kv.set(path, (JSON.parse(init.body as string) as { data: unknown }).data);
-    else if (init.method === 'DELETE') kv.delete(path);
+    const version = versions.get(path) ?? 0;
+    if (init.method === 'POST') {
+      const body = JSON.parse(init.body as string) as { data: unknown; options?: { cas: number } };
+      if (body.options !== undefined && body.options.cas !== version) {
+        return new Response(JSON.stringify({ errors: ['check-and-set'] }), { status: 400 });
+      }
+      kv.set(path, body.data);
+      versions.set(path, version + 1);
+    } else if (init.method === 'DELETE') kv.delete(path);
     else if (kind === 'data' && kv.has(path)) {
-      return new Response(JSON.stringify({ data: { data: kv.get(path) } }));
+      return new Response(JSON.stringify({ data: { data: kv.get(path), metadata: { version } } }));
     } else return new Response(JSON.stringify({ errors: [] }), { status: 404 });
     return new Response(null, { status: 204 });
   });
@@ -137,12 +144,13 @@ export const put = (over: object = {}) =>
     value: VALUE,
     injections: [] as SecretInjection[],
     routes: [route()],
+    generation: 0n,
     ...over,
   }) as PutSecretRequest;
 export const del = (name: string, routes: HostRoute[] = []) =>
-  ({ userId: UID, name, routes }) as DeleteSecretRequest;
+  ({ userId: UID, name, routes, generation: 0n }) as DeleteSecretRequest;
 export const putRoutes = (over: object = {}) =>
-  ({ userId: UID, host: HOST, routes: [route()], ...over }) as PutHostRoutesRequest;
+  ({ userId: UID, host: HOST, routes: [route()], generation: 0n, ...over }) as PutHostRoutesRequest;
 
 export const getValues = (over: object = {}) =>
   ({ userId: UID, name: 'github', ...over }) as GetPublicValuesRequest;

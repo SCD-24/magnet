@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCredentialStore } from './vault.js';
 import type { HostRoute } from './vault.js';
+import { StaleHostWriteError } from './vault-hosts.js';
 import fixture from '../../../packages/api-contract/src/host-index.fixture.json' with { type: 'json' };
 
 const SECRET = 'sk-ant-super-secret';
@@ -14,23 +15,33 @@ function reply(body: unknown, status = 200): Response {
 describe('user secret host index', () => {
   const HOST = 'api.github.com';
   /** A real store over an in-memory KV v2 keyed by Vault path. */
-  function pathVault() {
+  function pathVault(beforeCall: (path: string, method: string) => void = () => undefined) {
     const docs = new Map<string, unknown>();
+    const versions = new Map<string, number>();
     const f = vi.fn(async (url: string, init: RequestInit) => {
       const path = url.replace(/^.*\/v1\/secret\/(data|metadata)\//, '');
-      if (init.method === 'POST')
-        docs.set(path, (JSON.parse(init.body as string) as { data: unknown }).data);
+      beforeCall(path, init.method ?? 'GET');
+      const version = versions.get(path) ?? 0;
+      if (init.method === 'POST') {
+        const body = JSON.parse(init.body as string) as {
+          data: unknown;
+          options?: { cas: number };
+        };
+        if (body.options !== undefined && body.options.cas !== version) return reply({}, 400);
+        docs.set(path, body.data);
+        versions.set(path, version + 1);
+      }
       if (init.method === 'DELETE') docs.delete(path);
       if (init.method !== 'GET') return NO_CONTENT();
       if (!docs.has(path)) return reply({ errors: [] }, 404);
-      return reply({ data: { data: docs.get(path), metadata: { version: 1 } } });
+      return reply({ data: { data: docs.get(path), metadata: { version } } });
     });
     const store = createCredentialStore({
       addr: 'http://vault:8200',
       token: 'tok',
       fetch: f as unknown as typeof fetch,
     });
-    return { store, docs, index: () => docs.get(`users/${UID}/hosts/${HOST}`) };
+    return { store, docs, versions, f, index: () => docs.get(`users/${UID}/hosts/${HOST}`) };
   }
   const routed = fixture.routed.routes as HostRoute[];
   const inject = { header: 'Authorization', value: SECRET };
@@ -112,5 +123,87 @@ describe('user secret host index', () => {
     const { store, docs } = pathVault();
     docs.set(`users/${UID}/hosts/${HOST}`, fixture.legacy);
     expect(await store.getHostHandle(UID, HOST)).toBe('user.github-pat');
+  });
+
+  describe('write generation', () => {
+    const NEWER = 2_000;
+    const OLDER = 1_000;
+    const [first, second] = routed;
+
+    it('stores the generation of the last write with the index', async () => {
+      const { store, index } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed, { generation: OLDER });
+      expect(index()).toMatchObject({ routes: routed, generation: OLDER });
+    });
+
+    it('refuses a host routes write older than the stored index and keeps the index', async () => {
+      const { store, index } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed, { generation: NEWER });
+      await expect(
+        store.putHostRoutes(UID, HOST, [first as HostRoute], { generation: OLDER }),
+      ).rejects.toBeInstanceOf(StaleHostWriteError);
+      expect(index()).toMatchObject({ routes: routed, generation: NEWER });
+    });
+
+    it('refuses a stale put before it stores the credential', async () => {
+      const { store, docs } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed, { generation: NEWER });
+      await expect(
+        store.putUserSecret(UID, 'late', HOST, inject, routed, { generation: OLDER }),
+      ).rejects.toBeInstanceOf(StaleHostWriteError);
+      expect(docs.has(`users/${UID}/creds/late`)).toBe(false);
+    });
+
+    it('refuses a stale delete and keeps the credential and the index', async () => {
+      const { store, docs, index } = pathVault();
+      await store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: NEWER });
+      await expect(
+        store.deleteUserSecret(UID, 'gh', [], { generation: OLDER }),
+      ).rejects.toBeInstanceOf(StaleHostWriteError);
+      expect(docs.has(`users/${UID}/creds/gh`)).toBe(true);
+      expect(index()).toMatchObject({ routes: routed });
+    });
+
+    it('accepts an equal or newer generation and removes the index on an empty list', async () => {
+      const { store, index } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed, { generation: OLDER });
+      await store.putHostRoutes(UID, HOST, routed, { generation: OLDER });
+      await store.putHostRoutes(UID, HOST, [second as HostRoute], { generation: NEWER });
+      expect(index()).toMatchObject({ routes: [second], generation: NEWER });
+      await store.putHostRoutes(UID, HOST, [], { generation: NEWER + 1 });
+      expect(index()).toBeUndefined();
+    });
+
+    it('writes unconditionally without a generation, as before', async () => {
+      const { store, index } = pathVault();
+      await store.putHostRoutes(UID, HOST, routed, { generation: NEWER });
+      await store.putHostRoutes(UID, HOST, [first as HostRoute]);
+      expect(index()).toEqual({ handle: 'user.github-default', routes: [first] });
+    });
+
+    it('ends the Vault calls of a write when its request signal aborts', async () => {
+      const { store, f } = pathVault();
+      const gone = new AbortController();
+      await store.putHostRoutes(UID, HOST, routed, { generation: OLDER, signal: gone.signal });
+      const signals = f.mock.calls.map(([, init]) => init.signal as AbortSignal);
+      expect(signals.length).toBeGreaterThan(0);
+      expect(signals.some((s) => s.aborted)).toBe(false);
+      gone.abort();
+      expect(signals.every((s) => s.aborted)).toBe(true);
+    });
+
+    it('re-reads after losing a compare-and-set race and then refuses as stale', async () => {
+      const path = `users/${UID}/hosts/${HOST}`;
+      const { store, docs, versions, index } = pathVault((at, method) => {
+        if (method !== 'POST' || at !== path || versions.get(path) === 2) return;
+        // A newer writer lands between our read and our write.
+        docs.set(path, { routes: routed, generation: NEWER });
+        versions.set(path, 2);
+      });
+      await expect(
+        store.putHostRoutes(UID, HOST, [first as HostRoute], { generation: OLDER }),
+      ).rejects.toBeInstanceOf(StaleHostWriteError);
+      expect(index()).toMatchObject({ routes: routed, generation: NEWER });
+    });
   });
 });

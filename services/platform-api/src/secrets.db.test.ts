@@ -187,6 +187,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
       {
         ...{ userId: userA, name: 'one' },
         routes: [expect.objectContaining({ handle: 'user.two', prefixes: ['/b'] })],
+        generation: expect.any(BigInt),
       },
       { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
@@ -205,7 +206,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(putSecret).toHaveBeenCalledTimes(2);
     expect((await call('DELETE', `/v1/secrets/${pending.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(deleteSecret).toHaveBeenCalledWith(
-      { userId: userA, name: 'jira', routes: [] },
+      { userId: userA, name: 'jira', routes: [], generation: expect.any(BigInt) },
       { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
     );
     expect((await rowsOf(userA))[0]?.status).toBe('revoked');

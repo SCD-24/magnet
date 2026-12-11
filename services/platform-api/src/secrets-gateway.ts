@@ -28,6 +28,12 @@ export const SECRET_WRITE_TIMEOUT_MS = 10_000;
 /** Longest a PutHostRoutes call may take; see {@link SECRET_WRITE_TIMEOUT_MS}. */
 export const PUT_HOST_ROUTES_TIMEOUT_MS = SECRET_WRITE_TIMEOUT_MS;
 
+/** What a gateway write for one host carries: its routes after the write and the write generation. */
+export interface HostWrite {
+  routes: HostRoute[];
+  generation: bigint;
+}
+
 /** Fixed answers. No message ever carries a gateway or database error text. */
 const REFUSALS = {
   conflict: [HTTP_CONFLICT, 'secret_conflict', 'a secret with this name or host exists'],
@@ -116,21 +122,22 @@ function payload(row: UserSecretRow, given: SetSecretValueRequest) {
  * @param grpc - UserSecrets client.
  * @param row - the secret; `given` must fit it ({@link misfit}).
  * @param given - the value, or the values of a `headers` secret.
- * @param routes - the routes of the row's host after this write.
- * @param timeoutMs - the deadline; tests shorten it.
+ * @param write - the routes of the row's host after this write, and the host's write generation
+ *   ({@link hostGeneration}): the gateway refuses a write older than its stored host index.
+ * @param timeoutMs - the deadline ({@link SECRET_WRITE_TIMEOUT_MS}); tests shorten it.
  */
 export function putSecret(
   grpc: Client<typeof UserSecrets>,
   row: UserSecretRow,
   given: SetSecretValueRequest,
-  routes: HostRoute[],
+  write: HostWrite,
   timeoutMs = SECRET_WRITE_TIMEOUT_MS,
 ): Promise<void> {
   const { name, host, scheme } = row;
   const header = row.header ?? '';
   const username = row.username ?? '';
   const meta = { ...{ userId: row.user_id, name, host, scheme }, header, username };
-  const request = { ...meta, ...payload(row, given), routes };
+  const request = { ...meta, ...payload(row, given), ...write };
   return viaGateway(() => grpc.putSecret(request, { timeoutMs }));
 }
 
@@ -140,16 +147,17 @@ export function putSecret(
  * {@link GatewayFailure} and the caller's transaction rolls back.
  * @param grpc - UserSecrets client.
  * @param at - the user and the secret's name.
- * @param routes - the routes of the host that remain after the removal.
+ * @param write - the routes of the secret's host that remain, and the host's write generation
+ *   ({@link hostGeneration}).
  * @param timeoutMs - the deadline; tests shorten it.
  */
 export function deleteSecret(
   grpc: Client<typeof UserSecrets>,
   at: { userId: string; name: string },
-  routes: HostRoute[],
+  write: HostWrite,
   timeoutMs = SECRET_WRITE_TIMEOUT_MS,
 ): Promise<void> {
-  return viaGateway(() => grpc.deleteSecret({ ...at, routes }, { timeoutMs }));
+  return viaGateway(() => grpc.deleteSecret({ ...at, ...write }, { timeoutMs }));
 }
 
 /**
@@ -158,16 +166,17 @@ export function deleteSecret(
  * (503 `secrets_timeout`), and the caller's transaction rolls back.
  * @param grpc - UserSecrets client.
  * @param at - the user and the host.
- * @param routes - every live route of the host.
+ * @param write - every live route of the host, and the host's write generation
+ *   ({@link hostGeneration}).
  * @param timeoutMs - the deadline; tests shorten it.
  */
 export function putHostRoutes(
   grpc: Client<typeof UserSecrets>,
   at: { userId: string; host: string },
-  routes: HostRoute[],
+  write: HostWrite,
   timeoutMs = PUT_HOST_ROUTES_TIMEOUT_MS,
 ): Promise<void> {
-  return viaGateway(() => grpc.putHostRoutes({ ...at, routes }, { timeoutMs }));
+  return viaGateway(() => grpc.putHostRoutes({ ...at, ...write }, { timeoutMs }));
 }
 
 /**

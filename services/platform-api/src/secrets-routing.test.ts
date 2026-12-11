@@ -34,6 +34,15 @@ import { SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
 useSecretsHarness();
 
 const DEADLINE = { timeoutMs: SECRET_WRITE_TIMEOUT_MS };
+const GEN = expect.any(BigInt);
+const minePut = (askEachTime: boolean) => [
+  {
+    ...{ userId: USER, host: 'api.github.com' },
+    routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime }],
+    generation: GEN,
+  },
+  DEADLINE,
+];
 
 describe('POST /v1/secrets routing', () => {
   it('stores the routing fields, canonical, and returns them in the summary', async () => {
@@ -137,7 +146,8 @@ describe('DELETE /v1/secrets/:id routes', () => {
     seed(USER, { name: 'asks', host, status: 'set', path_prefixes: ['/b'], ask_each_time: true });
     await call('DELETE', `/v1/secrets/${gone.id}`);
     const routes = [{ ...ROUTE_OPEN, handle: 'user.asks', prefixes: ['/b'], askEachTime: true }];
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes }, DEADLINE);
+    const args = { userId: USER, name: 'gone', routes, generation: GEN };
+    expect(deleteSecret).toHaveBeenCalledWith(args, DEADLINE);
   });
 
   it('sends the routes that remain on the host, without the revoked secret', async () => {
@@ -154,7 +164,8 @@ describe('DELETE /v1/secrets/:id routes', () => {
     await call('DELETE', `/v1/secrets/${gone.id}`);
     const stays = { ...ROUTE_OPEN, handle: 'user.stays', prefixes: ['/b'] };
     const routes = [{ ...stays, respectExistingAuth: true }];
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes }, DEADLINE);
+    const args = { userId: USER, name: 'gone', routes, generation: GEN };
+    expect(deleteSecret).toHaveBeenCalledWith(args, DEADLINE);
   });
 });
 
@@ -189,25 +200,13 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     expect(SecretSummary.parse(await res.json())).toMatchObject({ askEachTime: true });
     expect(db.rows[0]).toMatchObject({ ask_each_time: true });
     expect(putHostRoutes).toHaveBeenCalledTimes(1);
-    expect(putHostRoutes).toHaveBeenCalledWith(
-      {
-        ...{ userId: USER, host: HOST },
-        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: true }],
-      },
-      DEADLINE,
-    );
+    expect(putHostRoutes).toHaveBeenCalledWith(...minePut(true));
     putHostRoutes.mockClear();
     const url = `/v1/secrets/${mine.id}/routing`;
     const off = await call('PATCH', url, { askEachTime: false }, 'good-a-stepup');
     expect(off.status).toBe(HTTP_OK);
     expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-    expect(putHostRoutes).toHaveBeenCalledWith(
-      {
-        ...{ userId: USER, host: HOST },
-        routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-      },
-      DEADLINE,
-    );
+    expect(putHostRoutes).toHaveBeenCalledWith(...minePut(false));
   });
 
   describe('turning askEachTime off (needs a fresh step-up, #45)', () => {
@@ -241,13 +240,7 @@ describe('PATCH /v1/secrets/:id/routing', () => {
       const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', ask_each_time: true });
       expect((await off(mine.id, STEP_UP)).status).toBe(HTTP_OK);
       expect(db.rows[0]).toMatchObject({ ask_each_time: false });
-      expect(putHostRoutes).toHaveBeenCalledWith(
-        {
-          ...{ userId: USER, host: HOST },
-          routes: [{ ...ROUTE_OPEN, handle: 'user.mine', askEachTime: false }],
-        },
-        DEADLINE,
-      );
+      expect(putHostRoutes).toHaveBeenCalledWith(...minePut(false));
     });
 
     it('needs none when the flag is already off, or when turning it on', async () => {

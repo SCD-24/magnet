@@ -145,10 +145,16 @@ async function isSecretNotFound(res: Response): Promise<boolean> {
 
 const isOk = (res: Response): boolean => res.status >= HTTP_OK_MIN && res.status <= HTTP_OK_MAX;
 
+/** The per-call deadline, and the caller's own signal when there is one: either ends the call. */
+function withDeadline(cancel: AbortSignal | undefined): AbortSignal {
+  const deadline = AbortSignal.timeout(VAULT_TIMEOUT_MS);
+  return cancel === undefined ? deadline : AbortSignal.any([deadline, cancel]);
+}
+
 function makeCall(opts: CredentialStoreOptions): Call {
   const doFetch = opts.fetch ?? fetch;
   const base = `${opts.addr.replace(/\/+$/, '')}/v1/${MOUNT}`;
-  return (kind, path, method, body) =>
+  return (kind, path, method, body, cancel) =>
     doFetch(`${base}/${kind}/${path}`, {
       method,
       headers: {
@@ -156,7 +162,7 @@ function makeCall(opts: CredentialStoreOptions): Call {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(VAULT_TIMEOUT_MS),
+      signal: withDeadline(cancel),
       // The token goes in a header: never follow a redirect to another host (#819, infosec I2).
       redirect: 'error',
     });

@@ -501,6 +501,8 @@ message PutSecretRequest {
   repeated HostRoute routes = 8;
   // Values injected into outgoing requests for this secret.
   repeated SecretInjection injections = 9;
+  // Write generation of the host (see PutHostRoutesRequest.generation).
+  uint64 generation = 10;
 }
 
 message PutSecretResponse {}
@@ -510,6 +512,8 @@ message DeleteSecretRequest {
   string name = 2;
   // Routes of all the user's remaining active secrets on host after this delete.
   repeated HostRoute routes = 3;
+  // Write generation of the host (see PutHostRoutesRequest.generation).
+  uint64 generation = 4;
 }
 
 message DeleteSecretResponse {}
@@ -518,6 +522,11 @@ message PutHostRoutesRequest {
   string user_id = 1;
   string host = 2;
   repeated HostRoute routes = 3;
+  // Write generation of the host: it grows with every write the caller makes for one (user, host),
+  // taken while the caller holds that host's lock. The host index keeps the generation of its last
+  // write, and a write below it is refused with ABORTED, so a request that timed out and lands
+  // late cannot overwrite a newer one. 0 (absent) writes unconditionally, as before.
+  uint64 generation = 4;
 }
 
 message PutHostRoutesResponse {}
