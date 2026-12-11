@@ -49,16 +49,20 @@ export function secretOf(cred: Credential): string {
 
 const trimSlash = (u: string): string => u.replace(/\/+$/, '');
 
+/**
+ * GET a JSON object. A redirect is refused (`redirect: 'error'`): the request carries the user's
+ * provider key (`x-api-key`, `Authorization`, `x-goog-api-key`) and must not follow a redirect to
+ * another host.
+ */
 async function getJson(
   doFetch: typeof fetch,
   url: string,
   headers: Record<string, string>,
-  redirect: 'follow' | 'error' = 'follow',
 ): Promise<Json> {
   const res = await doFetch(url, {
     method: 'GET',
     headers,
-    redirect,
+    redirect: 'error',
     signal: AbortSignal.timeout(CATALOG_FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new CatalogFetchError(res.status);
@@ -279,7 +283,7 @@ async function fetchGeminiNative(
   for (let page = 0; page < GEMINI_NATIVE_MAX_PAGES; page += 1) {
     const q = new URLSearchParams({ pageSize: String(GEMINI_NATIVE_PAGE_SIZE) });
     if (token !== undefined) q.set('pageToken', token);
-    const body = await getJson(o.fetch, `${base}/v1beta/models?${q.toString()}`, headers, 'error');
+    const body = await getJson(o.fetch, `${base}/v1beta/models?${q.toString()}`, headers);
     for (const e of arr(body.models)) {
       const m = geminiNativeModel(e);
       if (m !== undefined) out.push(m);
