@@ -171,6 +171,7 @@ type UserSettingsDeps = SkillsDeps &
 /**
  * The `/v1/me` settings and skill routes (with versions and proposals), the setup routes, the
  * task status routes, the default agent budget routes, the thread routes, then feedback reports.
+ * The secret routes sit here too and take `stepUp`, whether the caller holds a fresh step-up.
  */
 function dispatchSkillsAndSetups(
   deps: UserSettingsDeps,
@@ -178,12 +179,14 @@ function dispatchSkillsAndSetups(
   req: IncomingMessage,
   path: string,
   res: ServerResponse,
+  stepUp: boolean,
 ): Promise<void> | null {
   return (
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSkillVersions(deps, userId, req, path, res) ??
     dispatchSkillProposals(deps, userId, req, path, res) ??
     dispatchSetups(deps, userId, req, path, res) ??
+    dispatchSecrets(deps, userId, req, path, res, stepUp) ??
     dispatchTaskStatus(deps, userId, req, path, res) ??
     dispatchQuestions(deps, userId, req, path, res) ??
     dispatchAgentBudgetDefault(deps, userId, req, path, res) ??
@@ -199,6 +202,7 @@ function dispatchSkillsAndSetups(
  * @param req - request.
  * @param path - request path.
  * @param res - response.
+ * @param stepUp - the caller holds a fresh step-up (passed on to the secret routes).
  * @returns the handler promise, or null when none matches.
  */
 export function dispatchUserSettings(
@@ -207,10 +211,10 @@ export function dispatchUserSettings(
   req: IncomingMessage,
   path: string,
   res: ServerResponse,
+  stepUp = false,
 ): Promise<void> | null {
   return (
-    dispatchSkillsAndSetups(deps, userId, req, path, res) ??
-    dispatchSecrets(deps, userId, req, path, res) ??
+    dispatchSkillsAndSetups(deps, userId, req, path, res, stepUp) ??
     dispatchConnectors(deps, userId, req, path, res) ??
     dispatchConnectionChanges(deps, userId, req, path, res) ??
     dispatchConnectorsListed(deps, userId, req, path, res) ??

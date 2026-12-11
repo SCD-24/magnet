@@ -5,6 +5,7 @@ import { AuthError } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import { isErasureGateRoute } from './account-erasure.js';
 import { assertAccountApproved } from './account-gate.js';
+import { hasFreshStepUp } from './channels.js';
 import type { Verifier } from './routes.js';
 import { ensureUserRequest } from './stream-auth.js';
 import { identityKey } from './user-cache.js';
@@ -23,6 +24,20 @@ export interface Caller {
   emailVerified: boolean;
   /** The registry says this user holds the local-mode first-admin claim (0327); false in a domain install. */
   firstAdmin?: boolean | undefined;
+}
+
+const MS_PER_SEC = 1000;
+
+/**
+ * Whether the caller holds a step-up at most 300 s old.
+ * @param deps - route dependencies; `now` is the clock in epoch milliseconds (tests).
+ * @param caller - the caller's `acr` and `auth_time` claims.
+ */
+export function freshStepUp(
+  deps: { now?: (() => number) | undefined },
+  caller: Pick<Caller, 'acr' | 'authTime'>,
+): boolean {
+  return hasFreshStepUp(caller, Math.floor((deps.now ?? Date.now)() / MS_PER_SEC));
 }
 
 /** The dependencies {@link authenticate} needs. */
