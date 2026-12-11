@@ -11,6 +11,7 @@ import {
   NO_AGENTS_VIEW,
   lineView,
   noComputersView,
+  offOnShared,
   orderedLines,
   statusText,
   type StateView,
@@ -32,9 +33,9 @@ export interface WhereCellProps {
   onGiveOwn?: (agentId: string) => void;
 }
 
-function Warning({ text }: { text: string }) {
+function Warning({ text, className }: { text: string; className?: string }) {
   return (
-    <p className="where-warning">
+    <p className={className === undefined ? 'where-warning' : `where-warning ${className}`}>
       <WhereIcon icon="warning" tone="warning" />
       <span>
         <span className="visually-hidden">Warning: </span>
@@ -211,4 +212,27 @@ export function WhereCellContent(props: WhereCellProps) {
   if (where.computers.length === 0)
     return <Single view={noComputersView(row, agents)} agents={agents} />;
   return <ComputerLines {...props} where={where} />;
+}
+
+/** What the Status cell adds under the status word for a set secret that is off on the shared computer. */
+const OFF_ON_SHARED = 'Off on shared computer';
+
+/**
+ * The Status cell: the status word, and for a set secret withheld on the shared computer a second
+ * line with a warning icon, so the eye that lands on "Set" also sees it is off. Static text.
+ * @param props - the secret, its status word, and the server's answer for it (none while loading or failed).
+ * @returns the cell's content.
+ */
+export function StatusCellContent(props: {
+  row: SecretSummary;
+  label: string;
+  where: SecretWhere | undefined;
+}) {
+  const { row, label, where } = props;
+  return (
+    <>
+      {label}
+      {offOnShared(row, where) && <Warning text={OFF_ON_SHARED} className="settings-help" />}
+    </>
+  );
 }

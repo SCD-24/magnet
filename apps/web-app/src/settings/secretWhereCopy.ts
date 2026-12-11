@@ -277,3 +277,17 @@ export function savedNote(where: SecretWhere | undefined, agents: Agent[]): stri
   }
   return '';
 }
+
+/**
+ * Whether a set secret is off on the shared computer: some shared line is withheld. Pending and
+ * revoked secrets are never reported, and a failed or missing answer is not a warning either.
+ * @param row - the secret.
+ * @param where - the state the server reported for it, if any.
+ * @returns true when the Status cell and the banner should say so.
+ */
+export function offOnShared(row: SecretSummary, where: SecretWhere | undefined): boolean {
+  if (row.status !== 'set' || where?.secretState !== 'ok') return false;
+  return where.computers.some(
+    (line) => line.kind === 'shared' && line.state === 'withheld_shared_computer',
+  );
+}

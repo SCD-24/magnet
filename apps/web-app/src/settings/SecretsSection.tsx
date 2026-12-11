@@ -15,7 +15,7 @@ import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingCells } from './SecretRoutingFields';
-import { WhereCellContent } from './WhereCell';
+import { StatusCellContent, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
 import { InlineError } from '../states/InlineError';
@@ -238,7 +238,13 @@ function SecretRow(props: RowProps) {
       <td>{row.host}</td>
       <RoutingCells row={row} agents={control.agents} />
       <WhereCell {...props} />
-      <td>{STATUS_LABELS[row.status]}</td>
+      <td>
+        <StatusCellContent
+          row={row}
+          label={STATUS_LABELS[row.status]}
+          where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
+        />
+      </td>
       <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
       <td>
         {row.status === 'revoked' ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
