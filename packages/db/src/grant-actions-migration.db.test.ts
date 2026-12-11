@@ -7,6 +7,7 @@ import {
   asTenant,
   dbUrl,
   expectDenied,
+  lockMigrationDdl,
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
@@ -64,6 +65,8 @@ describe.skipIf(!dbUrl)('grant actions migration 0222 (integration)', () => {
   it('backfills the allowlist actions, unions duplicate entries, leaves unmatched grants NULL', async () => {
     await c.query('BEGIN');
     try {
+      // The migration is re-applied after the seed: lock before any table is touched.
+      await lockMigrationDdl(c);
       const agent = await seedAgent([
         { tool_id: 'files', version: 1, actions: ['read', 'list'] },
         { tool_id: 'files', version: 1, actions: ['read', 'write'] },
