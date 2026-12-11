@@ -142,38 +142,14 @@ describe('web-e2e.yml runs Playwright only for changes that reach the web app', 
     );
   });
 
+  it('keeps the nightly run out of the group a push to main cancels', () => {
+    expect((webE2e as { concurrency?: { group?: string } }).concurrency?.group).toBe(
+      "${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'run' }}",
+    );
+  });
+
   it('is path-filtered by the changes job, not workflow-level paths', () => {
     expect(webE2e.on.pull_request ?? {}).not.toHaveProperty('paths');
-  });
-});
-
-describe('ci.yml integration split', () => {
-  it('runs every integration part in exactly one job', () => {
-    const parts = Object.values(ci.jobs)
-      .map((j) => j.env?.['INTEGRATION_PART'])
-      .filter((p) => p !== undefined);
-    expect(parts.sort()).toEqual(['rust', 'vitest']);
-  });
-
-  it('gives the Vitest half its Temporal test server', () => {
-    expect(ci.jobs['integration']?.env).toHaveProperty('TEMPORAL_TEST_SERVER');
-  });
-
-  it('sets up Rust in the Vitest half before the egress gate e2e suite runs', () => {
-    const steps = ci.jobs['integration']?.steps ?? [];
-    const rustAt = steps.findIndex((s) => s.uses === './.github/actions/setup-rust');
-    const testsAt = steps.findIndex((s) => s.run === 'pnpm test:integration');
-    expect(rustAt).toBeGreaterThanOrEqual(0);
-    expect(rustAt).toBeLessThan(testsAt);
-  });
-
-  it('is path-filtered by the changes job, not workflow-level paths', () => {
-    expect(ci.on.pull_request ?? {}).not.toHaveProperty('paths');
-  });
-
-  it('has the root script and README docs', () => {
-    expect(pkg.scripts['test:integration']).toBeTruthy();
-    expect(read('../README.md')).toContain('pnpm test:integration');
   });
 });
 

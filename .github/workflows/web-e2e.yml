@@ -27,8 +27,9 @@ on:
     - cron: '27 3 * * *'
   workflow_dispatch:
 
+# The nightly run has its own group, so a push to main does not cancel it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'run' }}
   cancel-in-progress: true
 
 permissions:
