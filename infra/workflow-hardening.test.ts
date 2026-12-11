@@ -1,4 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
@@ -10,8 +13,10 @@ const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 interface Step {
+  name?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
 interface Job {
@@ -162,5 +167,67 @@ describe('workflow hardening', () => {
       }
     }
     expect(actual).toEqual(EXPECTED_WRITE_SCOPES);
+  });
+});
+
+// A job that `needs: changes` and is skipped reports "skipped", which a required check counts as a
+// pass. So a scheduled or manual run must switch every gated job on whatever the ref is, or a
+// manual run on a branch passes without running anything. These tests run each workflow's
+// "Resolve outputs" script in bash, the way the runner does.
+const GATED_WORKFLOWS = ['dev-all-smoke.yml', 'full-stack-e2e.yml', 'infra.yml', 'web-e2e.yml'];
+
+/** Runs the resolve script for one event and ref; every filter output is set to `filter`. */
+const resolveOutputs = (
+  file: string,
+  event: string,
+  ref: string,
+  filter: string,
+): Record<string, string> => {
+  const step = workflows
+    .find((w) => w.file === file)
+    ?.doc.jobs['changes']?.steps?.find((s) => s.name === 'Resolve outputs');
+  const env: Record<string, string> = { PATH: process.env['PATH'] ?? '' };
+  for (const name of Object.keys(step?.env ?? {})) env[name] = filter;
+  const outFile = join(mkdtempSync(join(tmpdir(), 'resolve-')), 'out');
+  const result = spawnSync('bash', ['-e', '-c', step?.run ?? 'exit 1'], {
+    env: { ...env, EVENT: event, GITHUB_REF: ref, GITHUB_OUTPUT: outFile },
+  });
+  expect(result.status, String(result.stderr)).toBe(0);
+  return Object.fromEntries(
+    readFileSync(outFile, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('='))
+      .map((line) => line.split('=') as [string, string]),
+  );
+};
+
+describe.each(GATED_WORKFLOWS)('%s changes job gating', (file) => {
+  const refs = ['refs/heads/main', 'refs/heads/feature/x', 'refs/tags/v1.0.0'];
+
+  it.each(['schedule', 'workflow_dispatch'])(
+    '%s switches every gated job on, on any ref',
+    (event) => {
+      for (const ref of refs) {
+        const outputs = resolveOutputs(file, event, ref, 'false');
+        expect(Object.keys(outputs).length).toBeGreaterThan(0);
+        expect(Object.values(outputs), `${event} on ${ref}`).toEqual(
+          Object.keys(outputs).map(() => 'true'),
+        );
+      }
+    },
+  );
+
+  it.each(['pull_request', 'push'])('%s follows the path filter', (event) => {
+    const off = resolveOutputs(file, event, 'refs/heads/main', 'false');
+    const on = resolveOutputs(file, event, 'refs/heads/main', 'true');
+    expect(Object.values(off).every((v) => v === 'false')).toBe(true);
+    expect(Object.values(on).every((v) => v === 'true')).toBe(true);
+  });
+
+  it('does not branch on the ref', () => {
+    const step = workflows
+      .find((w) => w.file === file)
+      ?.doc.jobs['changes']?.steps?.find((s) => s.name === 'Resolve outputs');
+    expect(step?.run).not.toContain('GITHUB_REF');
   });
 });
