@@ -27,6 +27,7 @@ import {
   HTTP_BAD_GATEWAY,
   HTTP_UNAVAILABLE,
 } from './secrets-harness.js';
+import { SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
 
 useSecretsHarness();
 
@@ -54,13 +55,16 @@ describe('POST /v1/secrets', () => {
     const text = await res.text();
     expect(SecretSummary.parse(JSON.parse(text))).toMatchObject({ name: 'github', status: 'set' });
     expect(text).not.toContain(FAKE_VALUE);
-    expect(putSecret).toHaveBeenCalledWith({
-      ...{ userId: USER, name: 'github', host: 'api.github.com', scheme: 'bearer' },
-      header: '',
-      username: '',
-      value: FAKE_VALUE,
-      routes: [ROUTE_GITHUB],
-    });
+    expect(putSecret).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, name: 'github', host: 'api.github.com', scheme: 'bearer' },
+        header: '',
+        username: '',
+        value: FAKE_VALUE,
+        routes: [ROUTE_GITHUB],
+      },
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
+    );
     expect(db.rows).toHaveLength(1);
     expect(db.rows[0]).toMatchObject({ status: 'set' });
     expect(JSON.stringify(db.rows)).not.toContain(FAKE_VALUE);
@@ -137,13 +141,16 @@ describe('PUT /v1/secrets/:id/value', () => {
     expect(SecretSummary.parse(JSON.parse(text))).toMatchObject({ id: pending.id, status: 'set' });
     expect(JSON.parse(text).setAt).not.toBeNull();
     expect(text).not.toContain(FAKE_VALUE);
-    expect(putSecret).toHaveBeenCalledWith({
-      ...{ userId: USER, name: 'jira', host: 'jira.example.com', scheme: 'basic' },
-      header: '',
-      username: 'bot',
-      value: FAKE_VALUE,
-      routes: [{ ...ROUTE_OPEN, handle: 'user.jira' }],
-    });
+    expect(putSecret).toHaveBeenCalledWith(
+      {
+        ...{ userId: USER, name: 'jira', host: 'jira.example.com', scheme: 'basic' },
+        header: '',
+        username: 'bot',
+        value: FAKE_VALUE,
+        routes: [{ ...ROUTE_OPEN, handle: 'user.jira' }],
+      },
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
+    );
     expect(db.rows[0]).toMatchObject({ status: 'set' });
   });
 
@@ -194,7 +201,10 @@ describe('DELETE /v1/secrets/:id', () => {
   it('removes the value from the gateway and marks the row revoked, idempotently', async () => {
     const set = seed(USER, { name: 'gone', status: 'set' });
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes: [] });
+    expect(deleteSecret).toHaveBeenCalledWith(
+      { userId: USER, name: 'gone', routes: [] },
+      { timeoutMs: SECRET_WRITE_TIMEOUT_MS },
+    );
     expect(db.rows[0]).toMatchObject({ status: 'revoked' });
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(deleteSecret).toHaveBeenCalledTimes(1);

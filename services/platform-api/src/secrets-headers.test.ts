@@ -27,6 +27,7 @@ import {
   HTTP_BAD_GATEWAY,
   HTTP_UNAVAILABLE,
 } from './secrets-harness.js';
+import { SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
 
 useSecretsHarness();
 
@@ -68,7 +69,7 @@ describe('POST /v1/secrets with scheme headers', () => {
       expect(JSON.stringify(db.rows)).not.toContain(value);
       expect(logLines.join('\n')).not.toContain(value);
     }
-    expect(putSecret).toHaveBeenCalledWith(PUT_HEADERS);
+    expect(putSecret).toHaveBeenCalledWith(PUT_HEADERS, { timeoutMs: SECRET_WRITE_TIMEOUT_MS });
     expect(db.rows[0]).toMatchObject({ status: 'set', injections: INJECTIONS });
     const list = await (await call('GET', '/v1/secrets')).json();
     expect(list).toEqual([expect.objectContaining({ injections: INJECTIONS })]);
@@ -110,7 +111,7 @@ describe('PUT /v1/secrets/:id/value with scheme headers', () => {
       injections: INJECTIONS,
     });
     expect(text).not.toContain(FAKE_VALUE);
-    expect(putSecret).toHaveBeenCalledWith(PUT_HEADERS);
+    expect(putSecret).toHaveBeenCalledWith(PUT_HEADERS, { timeoutMs: SECRET_WRITE_TIMEOUT_MS });
   });
 
   it.each([

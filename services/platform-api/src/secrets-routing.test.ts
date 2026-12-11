@@ -29,11 +29,11 @@ import {
   HTTP_NOT_FOUND,
   HTTP_OK,
 } from './secrets-harness.js';
-import { PUT_HOST_ROUTES_TIMEOUT_MS } from './secrets-gateway.js';
+import { SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
 
 useSecretsHarness();
 
-const DEADLINE = { timeoutMs: PUT_HOST_ROUTES_TIMEOUT_MS };
+const DEADLINE = { timeoutMs: SECRET_WRITE_TIMEOUT_MS };
 
 describe('POST /v1/secrets routing', () => {
   it('stores the routing fields, canonical, and returns them in the summary', async () => {
@@ -136,10 +136,8 @@ describe('DELETE /v1/secrets/:id routes', () => {
     const gone = seed(USER, { name: 'gone', host, status: 'set', path_prefixes: ['/a'] });
     seed(USER, { name: 'asks', host, status: 'set', path_prefixes: ['/b'], ask_each_time: true });
     await call('DELETE', `/v1/secrets/${gone.id}`);
-    expect(deleteSecret).toHaveBeenCalledWith({
-      ...{ userId: USER, name: 'gone' },
-      routes: [{ ...ROUTE_OPEN, handle: 'user.asks', prefixes: ['/b'], askEachTime: true }],
-    });
+    const routes = [{ ...ROUTE_OPEN, handle: 'user.asks', prefixes: ['/b'], askEachTime: true }];
+    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes }, DEADLINE);
   });
 
   it('sends the routes that remain on the host, without the revoked secret', async () => {
@@ -154,12 +152,9 @@ describe('DELETE /v1/secrets/:id routes', () => {
     });
     seed(USER, { name: 'wait', host, status: 'pending', path_prefixes: ['/c'] });
     await call('DELETE', `/v1/secrets/${gone.id}`);
-    expect(deleteSecret).toHaveBeenCalledWith({
-      ...{ userId: USER, name: 'gone' },
-      routes: [
-        { ...ROUTE_OPEN, handle: 'user.stays', prefixes: ['/b'], respectExistingAuth: true },
-      ],
-    });
+    const stays = { ...ROUTE_OPEN, handle: 'user.stays', prefixes: ['/b'] };
+    const routes = [{ ...stays, respectExistingAuth: true }];
+    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes }, DEADLINE);
   });
 });
 

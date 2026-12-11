@@ -18,11 +18,15 @@ const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 
 /**
- * Longest a PutHostRoutes call may take. It is made inside the transaction that holds the secret's
- * row lock and the host's advisory lock, so a hung gateway must not hold them indefinitely. The
- * gateway's own Vault write is cut at 5 s (`VAULT_TIMEOUT_MS`); this leaves room for it and the hop.
+ * Longest a gateway write (PutSecret, DeleteSecret, PutHostRoutes) may take. Each is made inside
+ * the transaction that holds the secret's row lock and the host's advisory lock, so a hung gateway
+ * must not hold them indefinitely: a missed deadline throws, the transaction rolls back and the
+ * locks go. The gateway's own Vault calls are cut at 5 s each (`VAULT_TIMEOUT_MS`).
  */
-export const PUT_HOST_ROUTES_TIMEOUT_MS = 10_000;
+export const SECRET_WRITE_TIMEOUT_MS = 10_000;
+
+/** Longest a PutHostRoutes call may take; see {@link SECRET_WRITE_TIMEOUT_MS}. */
+export const PUT_HOST_ROUTES_TIMEOUT_MS = SECRET_WRITE_TIMEOUT_MS;
 
 /** Fixed answers. No message ever carries a gateway or database error text. */
 const REFUSALS = {
@@ -33,6 +37,9 @@ const REFUSALS = {
   wrong_value: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: value'],
   wrong_values: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: values'],
   unavailable: [HTTP_UNAVAILABLE, 'secrets_unavailable', 'secret store unavailable'],
+  // Distinct from `unavailable`: the call may have reached Vault, so a retry is safe (every write
+  // is idempotent) but the outcome of this attempt is unknown.
+  timeout: [HTTP_UNAVAILABLE, 'secrets_timeout', 'secret store timed out'],
   upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
   step_up_required: [HTTP_FORBIDDEN, 'step_up_required', 'step-up required'],
   unknown: [HTTP_NOT_FOUND, 'unknown_secret', 'unknown secret'],
@@ -63,7 +70,8 @@ function gatewayRefusal(err: unknown): Refusal {
   const code = err instanceof ConnectError ? err.code : undefined;
   if (code === Code.AlreadyExists) return 'conflict';
   if (code === Code.InvalidArgument) return 'invalid';
-  if (code === Code.Unavailable || code === Code.DeadlineExceeded) return 'unavailable';
+  if (code === Code.DeadlineExceeded) return 'timeout';
+  if (code === Code.Unavailable) return 'unavailable';
   return 'upstream';
 }
 
@@ -103,29 +111,51 @@ function payload(row: UserSecretRow, given: SetSecretValueRequest) {
 }
 
 /**
- * Store a row's secret in Vault through the gateway with the row's own metadata.
+ * Store a row's secret in Vault through the gateway with the row's own metadata. The call has a
+ * deadline ({@link SECRET_WRITE_TIMEOUT_MS}); a missed one is a `timeout` {@link GatewayFailure}.
  * @param grpc - UserSecrets client.
  * @param row - the secret; `given` must fit it ({@link misfit}).
  * @param given - the value, or the values of a `headers` secret.
  * @param routes - the routes of the row's host after this write.
+ * @param timeoutMs - the deadline; tests shorten it.
  */
 export function putSecret(
   grpc: Client<typeof UserSecrets>,
   row: UserSecretRow,
   given: SetSecretValueRequest,
   routes: HostRoute[],
+  timeoutMs = SECRET_WRITE_TIMEOUT_MS,
 ): Promise<void> {
   const { name, host, scheme } = row;
   const header = row.header ?? '';
   const username = row.username ?? '';
   const meta = { ...{ userId: row.user_id, name, host, scheme }, header, username };
-  return viaGateway(() => grpc.putSecret({ ...meta, ...payload(row, given), routes }));
+  const request = { ...meta, ...payload(row, given), routes };
+  return viaGateway(() => grpc.putSecret(request, { timeoutMs }));
+}
+
+/**
+ * Remove a row's secret from Vault through the gateway, which also rewrites the host's routes. The
+ * call has a deadline ({@link SECRET_WRITE_TIMEOUT_MS}); a missed one is a `timeout`
+ * {@link GatewayFailure} and the caller's transaction rolls back.
+ * @param grpc - UserSecrets client.
+ * @param at - the user and the secret's name.
+ * @param routes - the routes of the host that remain after the removal.
+ * @param timeoutMs - the deadline; tests shorten it.
+ */
+export function deleteSecret(
+  grpc: Client<typeof UserSecrets>,
+  at: { userId: string; name: string },
+  routes: HostRoute[],
+  timeoutMs = SECRET_WRITE_TIMEOUT_MS,
+): Promise<void> {
+  return viaGateway(() => grpc.deleteSecret({ ...at, routes }, { timeoutMs }));
 }
 
 /**
  * Send a host's full route list to the gateway, which rewrites the host index in Vault. The call
- * has a deadline ({@link PUT_HOST_ROUTES_TIMEOUT_MS}); a missed one answers 503 like an unreachable
- * gateway, and the caller's transaction rolls back.
+ * has a deadline ({@link PUT_HOST_ROUTES_TIMEOUT_MS}); a missed one is a `timeout` {@link GatewayFailure}
+ * (503 `secrets_timeout`), and the caller's transaction rolls back.
  * @param grpc - UserSecrets client.
  * @param at - the user and the host.
  * @param routes - every live route of the host.

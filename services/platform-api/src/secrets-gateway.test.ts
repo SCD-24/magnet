@@ -1,7 +1,15 @@
 import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
 import { UserSecrets } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
-import { GatewayFailure, PUT_HOST_ROUTES_TIMEOUT_MS, putHostRoutes } from './secrets-gateway.js';
+import type { UserSecretRow } from '@magnet/db';
+import {
+  GatewayFailure,
+  PUT_HOST_ROUTES_TIMEOUT_MS,
+  SECRET_WRITE_TIMEOUT_MS,
+  deleteSecret,
+  putHostRoutes,
+  putSecret,
+} from './secrets-gateway.js';
 
 const AT = { userId: '01HZX3K9Q2M8R5T7V0W4Y6B1CD', host: 'api.github.com' };
 const SHORT_MS = 50;
@@ -27,7 +35,7 @@ describe('putHostRoutes', () => {
     });
   });
 
-  it('gives up on a gateway that never answers, as "unavailable" without its text', async () => {
+  it('gives up on a gateway that never answers, as "timeout" without its text', async () => {
     let aborted = false;
     const hung = clientWith(
       (signal) =>
@@ -41,7 +49,7 @@ describe('putHostRoutes', () => {
     const started = Date.now();
     const err: unknown = await putHostRoutes(hung, AT, [], SHORT_MS).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(GatewayFailure);
-    expect((err as GatewayFailure).refusal).toBe('unavailable');
+    expect((err as GatewayFailure).refusal).toBe('timeout');
     expect(String(err)).not.toContain('hung gateway detail');
     expect(aborted).toBe(true);
     expect(Date.now() - started).toBeLessThan(SHORT_MS * 40);
@@ -50,5 +58,75 @@ describe('putHostRoutes', () => {
   it('passes a quick answer through', async () => {
     const quick = clientWith(() => Promise.resolve({}));
     await expect(putHostRoutes(quick, AT, [], SHORT_MS)).resolves.toBeUndefined();
+  });
+});
+
+/** A gateway whose PutSecret and DeleteSecret hang until the deadline cancels them. */
+function hungGateway(seen: { aborted: number }) {
+  const hang = (signal: AbortSignal) =>
+    new Promise<object>((_resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        seen.aborted += 1;
+        reject(new ConnectError('hung gateway detail', Code.Canceled));
+      });
+    });
+  const transport = createRouterTransport(({ service }) => {
+    service(UserSecrets, {
+      putSecret: (_req, ctx) => hang(ctx.signal),
+      deleteSecret: (_req, ctx) => hang(ctx.signal),
+    });
+  });
+  return createClient(UserSecrets, transport);
+}
+
+describe('putSecret and deleteSecret deadline', () => {
+  const ROW = {
+    ...{ user_id: AT.userId, name: 'gh', host: AT.host, scheme: 'bearer' },
+    ...{ header: null, username: null, injections: [] },
+  } as unknown as UserSecretRow;
+
+  it('share the 10 s write deadline with PutHostRoutes', () => {
+    expect(SECRET_WRITE_TIMEOUT_MS).toBe(10_000);
+    expect(PUT_HOST_ROUTES_TIMEOUT_MS).toBe(SECRET_WRITE_TIMEOUT_MS);
+  });
+
+  it('pass the deadline on the call', async () => {
+    const stubs = {
+      putSecret: vi.fn().mockResolvedValue({}),
+      deleteSecret: vi.fn().mockResolvedValue({}),
+    };
+    const grpc = stubs as unknown as Parameters<typeof putSecret>[0];
+    await putSecret(grpc, ROW, { value: 'v' }, []);
+    await deleteSecret(grpc, { userId: AT.userId, name: 'gh' }, []);
+    const opts = { timeoutMs: SECRET_WRITE_TIMEOUT_MS };
+    expect(stubs.putSecret).toHaveBeenCalledWith(expect.objectContaining({ name: 'gh' }), opts);
+    expect(stubs.deleteSecret).toHaveBeenCalledWith(
+      { userId: AT.userId, name: 'gh', routes: [] },
+      opts,
+    );
+  });
+
+  it('give up on a hung gateway as "timeout" without its text, and abort the call', async () => {
+    const seen = { aborted: 0 };
+    const hung = hungGateway(seen);
+    const started = Date.now();
+    const errs = await Promise.all([
+      putSecret(hung, ROW, { value: 'v' }, [], SHORT_MS).catch((e: unknown) => e),
+      deleteSecret(hung, { userId: AT.userId, name: 'gh' }, [], SHORT_MS).catch((e: unknown) => e),
+    ]);
+    for (const err of errs) {
+      expect(err).toBeInstanceOf(GatewayFailure);
+      expect((err as GatewayFailure).refusal).toBe('timeout');
+      expect(String(err)).not.toContain('hung gateway detail');
+    }
+    expect(seen.aborted).toBe(2);
+    expect(Date.now() - started).toBeLessThan(SHORT_MS * 40);
+  });
+
+  it('keep "unavailable" for an unreachable gateway, apart from "timeout"', async () => {
+    const down = { putSecret: vi.fn().mockRejectedValue(new ConnectError('x', Code.Unavailable)) };
+    const grpc = down as unknown as Parameters<typeof putSecret>[0];
+    const err: unknown = await putSecret(grpc, ROW, { value: 'v' }, []).catch((e: unknown) => e);
+    expect((err as GatewayFailure).refusal).toBe('unavailable');
   });
 });
