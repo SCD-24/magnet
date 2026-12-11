@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ApiError } from '../api';
 import type { RowProps } from './SecretsSection';
 
@@ -11,6 +11,7 @@ const ON_DONE =
   'Ask me each time is on. It can take up to a minute before an agent is asked every time.';
 const OFF_DONE = 'Ask me each time is off.';
 const STEP_UP_TEXT = "Confirm it's you to turn this off.";
+const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
   'An agent can use this secret only after you allow it for a command. Turning this off needs you to confirm it is you.';
 
@@ -18,13 +19,27 @@ const HELP =
 const needsStepUp = (error: unknown): boolean =>
   error instanceof ApiError && error.code === 'step_up_required';
 
-/** The state the switch shows: the saved write's, until a reload brings a new stored state. */
-function useShown(stored: boolean): [boolean, (saved: boolean) => void] {
-  const [saved, setSaved] = useState<boolean | null>(null);
-  useEffect(() => {
-    setSaved(null);
-  }, [stored]);
-  return [saved ?? stored, setSaved];
+/**
+ * The state the switch shows: the saved write's, until the list is read again. Every read brings
+ * new row objects, so a saved state belongs to the row it was saved against and is dropped when
+ * any reload replaces that row, even one that returns the same stored state as before.
+ */
+function useShown(row: RowProps['row']): [boolean, (saved: boolean) => void] {
+  const [saved, setSaved] = useState<{ on: boolean; row: RowProps['row'] } | null>(null);
+  const shown = saved !== null && saved.row === row ? saved.on : row.askEachTime;
+  return [shown, (on) => setSaved({ on, row })];
+}
+
+/** Starts the step-up sign-in; one that cannot start (a failed or cancelled passkey check) is said, not thrown. */
+function useStepUpStart(
+  stepUp: SecretAskEachTimeProps['control']['stepUp'],
+  fail: (text: string) => void,
+) {
+  return (): void => {
+    stepUp?.({ approvalId: '', threadId: '', returnTo: 'settings' }).catch(() =>
+      fail(STEP_UP_FAILED_TEXT),
+    );
+  };
 }
 
 /** The switch's save: turning it on needs no step-up, turning it off may ask for one. */
@@ -32,7 +47,7 @@ function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
   const [error, setError] = useState('');
   const [verify, setVerify] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [on, setSaved] = useShown(row.askEachTime);
+  const [on, setSaved] = useShown(row);
   const toggle = async (): Promise<void> => {
     const next = !on;
     let asked = false;
@@ -48,7 +63,8 @@ function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
     setVerify(asked);
     setError(asked ? STEP_UP_TEXT : (failed ?? ''));
   };
-  return { error, verify, busy, on, toggle };
+  const startStepUp = useStepUpStart(control.stepUp, setError);
+  return { error, verify, busy, on, toggle, startStepUp };
 }
 
 type AskForm = ReturnType<typeof useAskSave>;
@@ -93,7 +109,6 @@ export function SecretAskEachTime(props: SecretAskEachTimeProps) {
   const form = useAskSave(props);
   if (row.status === 'revoked') return null;
   const id = `secret-${row.id}-ask`;
-  const verify = (): void => void stepUp?.({ approvalId: '', threadId: '', returnTo: 'settings' });
   return (
     <div>
       <AskSwitch {...{ row, form, id }} />
@@ -103,7 +118,7 @@ export function SecretAskEachTime(props: SecretAskEachTimeProps) {
         </p>
       )}
       {form.verify && stepUp && (
-        <button type="button" className="button" onClick={verify}>
+        <button type="button" className="button" onClick={form.startStepUp}>
           Verify
           <span className="visually-hidden"> to turn off ask me each time for {row.name}</span>
         </button>
