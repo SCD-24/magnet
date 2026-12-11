@@ -282,7 +282,9 @@ mod tests {
         assert_eq!(p.metadata["encryption-key-id"], b"k1".to_vec());
         // Bound to the target workflow (#946 step 6): the Node codec needs the same one to decode.
         assert_eq!(p.metadata["encryption-aad"], b"wf-v1".to_vec());
+        // The plaintext JSON must not show through. A bare "A1" would also match random
+        // ciphertext bytes about once in 600 runs; the quoted value is four bytes, not two.
         let text = String::from_utf8_lossy(&p.data);
-        assert!(!text.contains("approvalId") && !text.contains("A1"));
+        assert!(!text.contains("approvalId") && !text.contains(r#""A1""#));
     }
 }

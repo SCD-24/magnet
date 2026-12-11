@@ -4,7 +4,7 @@
 
 # Magnet
 
-**A workspace for AI teammates.** Run agents on sandboxed VMs, each on the model you choose, with a policy service that asks you before anything sensitive happens.
+**A workspace for AI teammates.** Run agents on sandboxed VMs, each on the model you choose, with a separate policy service that checks every tool call and, by default, asks you before risky ones.
 
 [Try it (self-host)](#try-it-self-host) · [Quick start](#quick-start) · [Self-host](docs/self-hosting.md) · [Architecture](docs/architecture/overview.md) · [Docs](docs/)
 

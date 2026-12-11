@@ -201,13 +201,23 @@ fn transparent_egress_starts_only_when_switched_on_over_vsock() {
     }
 }
 
+/// A loopback port free for both UDP and TCP, as the DNS listener binds it for both. A port
+/// probed for one protocol only can be held in the other, by this test or a parallel one.
+fn free_udp_and_tcp_port() -> SocketAddr {
+    loop {
+        let tcp = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = tcp.local_addr().unwrap();
+        if std::net::UdpSocket::bind(addr).is_ok() {
+            return addr;
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_transparent_port_already_taken_leaves_the_dns_port_free() {
-    let probe = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let dns_addr = probe.local_addr().unwrap();
-    drop(probe);
     let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let addr = taken.local_addr().unwrap();
+    let dns_addr = free_udp_and_tcp_port();
     let Err(err) = start_transparent_egress(dns_addr, addr, std::future::pending()).await else {
         panic!("bound a taken port");
     };

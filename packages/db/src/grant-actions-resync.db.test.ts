@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { A, asTenant, dbUrl, randomUlid, reapplyMigrationSql } from './__fixtures__/db.js';
+import {
+  A,
+  asTenant,
+  dbUrl,
+  lockMigrationDdl,
+  randomUlid,
+  reapplyMigrationSql,
+} from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION = readFileSync(resolve(migrationsDir, '0223_grant_actions_resync.sql'), 'utf8');
@@ -59,6 +66,7 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
   it('adds the actions a later migration put on the allowlist, fills NULL, keeps the rest', async () => {
     await c.query('BEGIN');
     try {
+      await lockMigrationDdl(c);
       // The state 0222_web_reach_tools leaves after 0222_grant_actions: the allowlist has
       // read_page and the new tools, the grants still carry the older lists (or NULL).
       const agent = await seedAgent([
@@ -93,6 +101,7 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
   it('removes an action that left the allowlist', async () => {
     await c.query('BEGIN');
     try {
+      await lockMigrationDdl(c);
       const agent = await seedAgent([{ tool_id: 'files', version: 1, actions: ['read'] }]);
       await grant(agent, 'files', ['read', 'write']);
       await reapplyMigrationSql(c, MIGRATION);
@@ -105,6 +114,7 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
   it('keeps a wildcard grant NULL and the deny/approve modes, and leaves an agent without an active definition alone', async () => {
     await c.query('BEGIN');
     try {
+      await lockMigrationDdl(c);
       const agent = await seedAgent([
         { tool_id: 'files', version: 1, actions: ['read'] },
         { tool_id: 'computer', version: 1, actions: ['exec'] },
@@ -161,6 +171,7 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
   it('builds the list from string entries only: no NULL element from a non-string entry', async () => {
     await c.query('BEGIN');
     try {
+      await lockMigrationDdl(c);
       const agent = await seedAgent([
         { tool_id: 'files', version: 1, actions: ['read', null, 3, { a: 1 }, ['x'], true, 'list'] },
         { tool_id: 'rooms', version: 1, actions: [null] },
