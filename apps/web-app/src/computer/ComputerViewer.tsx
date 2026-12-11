@@ -105,6 +105,7 @@ function ExpandedFrame({ host, handle, driving }: FrameProps) {
       host={host}
       label="Expanded live view of the computer"
       handle={handle ?? 'The agent'}
+      {...(handle ? { owner: handle } : {})}
       interactive={driving}
     />
   );

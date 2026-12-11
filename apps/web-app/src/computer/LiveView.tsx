@@ -8,6 +8,8 @@ export interface LiveViewProps {
   label?: string;
   /** The agent's handle with its leading @, for the accessible names. */
   handle?: string;
+  /** The agent's @handle when it is really known, shown in the chip: a screenshot of the frame says whose desktop it is. */
+  owner?: string;
   /** True while this window drives the computer: the frame takes keyboard input. */
   interactive?: boolean;
 }
@@ -35,6 +37,19 @@ function frameLabel({ label, handle, interactive }: LiveViewProps): string {
   return `${name} (view only)`;
 }
 
+/** The chip's words: LIVE, the agent's handle when known (it alone truncates), and who holds the keyboard. */
+function ChipText({ owner, interactive }: { owner: string | undefined; interactive: boolean }) {
+  const state = interactive ? "You're in control" : 'View only';
+  if (!owner) return <>{'LIVE · ' + state}</>;
+  return (
+    <>
+      <span>LIVE ·</span>
+      <span className="computer-chip-name">{owner}</span>
+      <span>· {state}</span>
+    </>
+  );
+}
+
 /**
  * Frame that shows the live desktop. It adopts the shared host element, so the inline view and the
  * expanded viewer take turns showing the same connection. Watching, the frame is a view-only image;
@@ -56,7 +71,7 @@ export function LiveView(props: LiveViewProps) {
       <div className="computer-frame-mount" ref={mount} />
       <span className="computer-chip" aria-hidden="true">
         <span className="computer-chip-dot" />
-        {interactive ? "LIVE · You're in control" : 'LIVE · View only'}
+        <ChipText owner={props.owner} interactive={interactive} />
       </span>
     </div>
   );
