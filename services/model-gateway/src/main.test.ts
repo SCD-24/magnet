@@ -246,7 +246,7 @@ describe('model-gateway', () => {
 
 describe('buildAdapters gemini over the OpenAI-compatible API (stubbed fetch, no sockets)', () => {
   const auth = { kind: 'api_key', apiKey: 'AIza-test-key' } as const;
-  const BASE = 'https://gem.test/v1beta/openai';
+  const BASE = 'http://127.0.0.1:41998/v1beta/openai';
 
   function stubFetch() {
     const calls: { url: string; init: RequestInit }[] = [];
@@ -359,7 +359,7 @@ describe('buildAdapters gemini over the Interactions API (stubbed fetch, no sock
       LOG_LEVEL: 'silent',
       ALLOW_CUSTOM_PROVIDER_BASE_URLS: 'true',
       GEMINI_INTERACTIONS_BASE_URL: ORIGIN,
-      GEMINI_BASE_URL: 'https://gem.test/v1beta/openai',
+      GEMINI_BASE_URL: 'http://127.0.0.1:41998/v1beta/openai',
     });
     const { gemini } = buildAdapters(config, silent);
     const reply = await gemini.generate(auth, { ...request, model: 'gemini-4-hydrogen' });
@@ -369,7 +369,7 @@ describe('buildAdapters gemini over the Interactions API (stubbed fetch, no sock
     expect(calls.map((c) => `${c.init.method ?? 'GET'} ${c.url.split('?')[0]}`)).toEqual([
       `POST ${ORIGIN}/v1beta/interactions`,
       `GET ${ORIGIN}/v1beta/models`,
-      'POST https://gem.test/v1beta/openai/embeddings',
+      'POST http://127.0.0.1:41998/v1beta/openai/embeddings',
     ]);
     const [chat, verify, embed] = calls.map((c) => new Headers(c.init.headers));
     for (const h of [chat, verify]) {

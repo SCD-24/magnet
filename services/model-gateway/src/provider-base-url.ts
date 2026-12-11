@@ -34,7 +34,10 @@ type HostKind = 'public' | 'nonpublic' | 'ipv6';
 export interface BaseUrlRule {
   /** The only host the URL may have (and no explicit port); unset allows any public host. */
   pinnedHost?: string;
-  /** The operator override: allow private, loopback and internal hosts and other hosts. */
+  /**
+   * The operator override: allow private, loopback and internal hosts and other hosts. When
+   * `pinnedHost` is set the pin holds; only a loopback host (a stub) may differ from it.
+   */
   allowCustom: boolean;
 }
 
@@ -92,6 +95,9 @@ function classify(host: string): HostKind {
   return isNonPublicName(host) ? 'nonpublic' : 'public';
 }
 
+/** Hosts a development or test stub may use in place of a pinned host (the key stays local). */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
 /** Lower-case host without a trailing root dot (`localhost.` is still localhost). */
 const hostOf = (url: URL): string => url.hostname.toLowerCase().replace(/\.$/, '');
 
@@ -104,7 +110,8 @@ const hostOf = (url: URL): string => url.hostname.toLowerCase().replace(/\.$/, '
  * and, when `pinnedHost` is set, exactly that host with no explicit port.
  *
  * With the override: any host, but still no credentials, query or fragment, and `http` only for
- * a loopback, private or internal host (a key never goes in clear to a public host).
+ * a loopback, private or internal host (a key never goes in clear to a public host). A URL with a
+ * `pinnedHost` stays pinned under the override: only that host over https, or a loopback stub.
  * @param raw - the configured base URL.
  * @param rule - the pin and the override flag.
  * @returns true when acceptable.
@@ -116,6 +123,11 @@ export function isAcceptableBaseUrl(raw: string, rule: BaseUrlRule): boolean {
   if (!bare || (url.protocol !== 'https:' && url.protocol !== 'http:')) return false;
   const host = hostOf(url);
   const kind = classify(host);
+  if (rule.allowCustom && rule.pinnedHost !== undefined) {
+    // A pinned URL (Gemini) keeps its host pin under the override; only a loopback stub may differ.
+    if (LOOPBACK_HOSTS.has(host)) return true;
+    return url.protocol === 'https:' && url.hostname === rule.pinnedHost && url.port === '';
+  }
   if (rule.allowCustom)
     return url.protocol === 'https:' || kind === 'nonpublic' || host === '[::1]';
   const pinned =

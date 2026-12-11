@@ -82,10 +82,29 @@ describe('isAcceptableBaseUrl pinned to Google', () => {
     expect(isAcceptableBaseUrl(raw, google)).toBe(false);
   });
 
-  it('is lifted by the override', () => {
-    expect(isAcceptableBaseUrl('https://gw.example.com', { ...google, allowCustom: true })).toBe(
-      true,
-    );
+  it('stays pinned under the override: Google over https, or a loopback stub only', () => {
+    const custom = { ...google, allowCustom: true };
+    for (const ok of [
+      'https://generativelanguage.googleapis.com/v1beta/openai',
+      'http://127.0.0.1:4000/v1beta/openai',
+      'http://localhost:4000',
+      'https://localhost:8443',
+      'http://[::1]:4000',
+    ]) {
+      expect(isAcceptableBaseUrl(ok, custom), ok).toBe(true);
+    }
+    for (const bad of [
+      'https://gw.example.com',
+      'http://vllm.internal:8000',
+      'http://10.0.0.5:8000',
+      'https://generativelanguage.googleapis.com.evil.example',
+      'https://generativelanguage.googleapis.com:8443',
+      'http://generativelanguage.googleapis.com',
+      'http://127.0.0.1:4000/?k=1',
+      'http://user:pw@127.0.0.1:4000',
+    ]) {
+      expect(isAcceptableBaseUrl(bad, custom), bad).toBe(false);
+    }
   });
 });
 
