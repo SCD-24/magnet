@@ -161,24 +161,39 @@ function openaiIdentity(idToken: string | undefined): { accountId?: string; emai
   return out;
 }
 
+/** POST the token request. No answer (a refused redirect, a network failure) is `provider_unavailable`, like a 5xx. */
+async function sendToken(
+  doFetch: typeof fetch,
+  provider: string,
+  pc: ProviderOAuth,
+  fields: Record<string, string>,
+): Promise<Response> {
+  const body = { ...fields, client_id: pc.clientId };
+  const json = provider === 'anthropic';
+  try {
+    return await doFetch(pc.tokenUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': json ? 'application/json' : 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: json ? JSON.stringify(body) : new URLSearchParams(body).toString(),
+      // The body carries the authorization code or refresh token (307/308 would resend it): refuse.
+      redirect: 'error',
+    });
+  } catch {
+    // Never the raw fetch error: it names the host and is not a categorised failure.
+    throw fail(Code.Unavailable, 'provider_unavailable');
+  }
+}
+
 async function postToken(
   doFetch: typeof fetch,
   provider: string,
   pc: ProviderOAuth,
   fields: Record<string, string>,
 ): Promise<TokenResponse | undefined> {
-  const body = { ...fields, client_id: pc.clientId };
-  const json = provider === 'anthropic';
-  const res = await doFetch(pc.tokenUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': json ? 'application/json' : 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-    },
-    body: json ? JSON.stringify(body) : new URLSearchParams(body).toString(),
-    // The body carries the authorization code or refresh token (307/308 would resend it): refuse.
-    redirect: 'error',
-  });
+  const res = await sendToken(doFetch, provider, pc, fields);
   if (res.status === HTTP_TOO_MANY || res.status >= HTTP_SERVER_ERROR) {
     throw fail(Code.Unavailable, 'provider_unavailable');
   }
