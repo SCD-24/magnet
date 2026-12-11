@@ -213,7 +213,7 @@ services:
       VISIBILITY_DBNAME: temporal_visibility
       DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/config/dynamicconfig/docker.yaml
       # Fixed when the database was first created and can never change; pinned so it does not
-      # depend on the image default (4 in both auto-setup 1.25.2 and server 1.32.2).
+      # depend on the image default (4 in both auto-setup 1.25.2 and server 1.32.3).
       NUM_HISTORY_SHARDS: 4
     volumes:
       - ./infra/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro
