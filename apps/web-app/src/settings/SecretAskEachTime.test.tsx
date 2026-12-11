@@ -89,6 +89,24 @@ describe('SecretAskEachTime', () => {
     expect(screen.queryByRole('button', { name: /^Verify/ })).toBeNull();
   });
 
+  it('shows the new state at once after a saved turn-off, before the list reloads', async () => {
+    setup(ON);
+    await toggle();
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('shows the new state at once after a saved turn-on', async () => {
+    setup(ROW);
+    await toggle();
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('keeps the old state when the save fails', async () => {
+    setup(ON, new ApiError(502, 'unknown', 'bad_gateway'));
+    await toggle();
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('offers no switch on a revoked secret', () => {
     setup({ ...ROW, status: 'revoked' });
     expect(screen.queryByRole('switch')).toBeNull();
