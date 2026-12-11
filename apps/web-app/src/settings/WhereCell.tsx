@@ -1,15 +1,17 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
 import { secretAgentName } from '../chat/secretRequests';
 import type { SecretWhere, SecretWhereMap, WhereComputer } from '../secretWhere';
 import { SkeletonRows } from '../states/Skeleton';
 import { GiveOwnComputer } from './GiveOwnComputer';
+import { WithheldFix, type OpenToAll } from './WhereFix';
 import { WhereChip, WhereIcon } from './WhereChip';
 import {
   CANT_TELL,
   NO_AGENTS_VIEW,
   lineView,
+  type LineView,
   noComputersView,
   offBannerText,
   offOnShared,
@@ -32,6 +34,8 @@ export interface WhereCellProps {
   where: SecretWhere | undefined;
   /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: (agentId: string) => void;
+  /** Opens the secret to all agents; absent when the page cannot. */
+  onOpenToAll?: OpenToAll;
 }
 
 function Warning({ text, className }: { text: string; className?: string }) {
@@ -101,8 +105,14 @@ function AgentNames({ ids, agents }: { ids: string[]; agents: Agent[] }) {
   );
 }
 
-function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[] }) {
-  const { view, agents, ids = [] } = props;
+function ViewBody(props: {
+  view: StateView;
+  agents: Agent[];
+  ids?: string[];
+  /** The ways to fix the state; they sit between the explanation and the closing line. */
+  fix?: ReactNode;
+}) {
+  const { view, agents, ids = [], fix } = props;
   return (
     <>
       <p className="settings-help where-short">
@@ -111,28 +121,42 @@ function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[] }) {
       </p>
       {view.warning && <Warning text={view.warning} />}
       <AgentNames ids={ids} agents={agents} />
+      {view.body && <p className="settings-help where-body">{view.body}</p>}
+      {fix}
+      {view.last && <p className="settings-help where-last">{view.last}</p>}
       {view.details && <Details text={view.details} />}
     </>
   );
 }
 
-/** One computer: its name, the state chip, the sentence, the warning, the details and the button. */
+/** The buttons under a line: the two fixes when the secret is off here, else give-own alone. */
+function LineFix(props: WhereCellProps & { line: WhereComputer; view: LineView }) {
+  const { row, agents, view, onGiveOwn, onOpenToAll } = props;
+  if (view.canOpenToAll) {
+    return <WithheldFix {...{ row, agents, onGiveOwn, onOpenToAll }} agentIds={view.agentIds} />;
+  }
+  if (!view.canGiveOwn || !onGiveOwn) return null;
+  return (
+    <GiveOwnComputer
+      secretName={row.name}
+      agentIds={view.agentIds}
+      agents={agents}
+      onGive={onGiveOwn}
+    />
+  );
+}
+
+/** One computer: its name, the state chip, the sentence, the warning, the details and the buttons. */
 function Line(props: WhereCellProps & { line: WhereComputer }) {
-  const { row, agents, line, onGiveOwn } = props;
+  const { row, agents, line } = props;
   const view = lineView(row, line, agents);
+  const fix = <LineFix {...props} view={view} />;
   return (
     <li className="where-line">
       <span className="where-title">{view.title}</span>{' '}
       <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
-      <ViewBody view={view} agents={agents} ids={view.agentIds} />
-      {view.canGiveOwn && onGiveOwn && (
-        <GiveOwnComputer
-          secretName={row.name}
-          agentIds={view.agentIds}
-          agents={agents}
-          onGive={onGiveOwn}
-        />
-      )}
+      <ViewBody view={view} agents={agents} ids={view.agentIds} fix={view.canOpenToAll && fix} />
+      {!view.canOpenToAll && fix}
     </li>
   );
 }

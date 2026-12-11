@@ -213,14 +213,22 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
+/** Leaves all agents unchecked; the runner reads the list and the state again and says it. */
+function openToAll({ row, secrets, control }: RowProps): Promise<string | null> {
+  const call = () => secrets.updateRouting(row.id, { agentIds: [] });
+  return control.run(call, `${row.name} is now open to all agents.`);
+}
+
 /** The "Where it works" cell; none while the server does not report it. */
-function WhereCell({ row, control }: RowProps) {
+function WhereCell(props: RowProps) {
+  const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
   if (where.phase === 'absent') return null;
+  const onOpenToAll = () => openToAll(props);
   return (
     <td>
       <WhereCellContent
-        {...{ row, agents, onGiveOwn }}
+        {...{ row, agents, onGiveOwn, onOpenToAll }}
         phase={where.phase}
         where={where.map[row.id]}
       />
