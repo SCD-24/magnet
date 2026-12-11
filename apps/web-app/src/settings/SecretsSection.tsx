@@ -15,9 +15,10 @@ import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingCells } from './SecretRoutingFields';
-import { WhereCellContent } from './WhereCell';
+import { OffOnSharedBanner, StatusCellContent, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
+import { ROUTE_ABSENT_TEXT } from './secretWhereCopy';
 import { InlineError } from '../states/InlineError';
 import type { SecretWhereMap } from '../secretWhere';
 
@@ -212,14 +213,22 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
+/** Leaves all agents unchecked; the runner reads the list and the state again and says it. */
+function openToAll({ row, secrets, control }: RowProps): Promise<string | null> {
+  const call = () => secrets.updateRouting(row.id, { agentIds: [] });
+  return control.run(call, `${row.name} is now open to all agents.`);
+}
+
 /** The "Where it works" cell; none while the server does not report it. */
-function WhereCell({ row, control }: RowProps) {
+function WhereCell(props: RowProps) {
+  const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
   if (where.phase === 'absent') return null;
+  const onOpenToAll = () => openToAll(props);
   return (
     <td>
       <WhereCellContent
-        {...{ row, agents, onGiveOwn }}
+        {...{ row, agents, onGiveOwn, onOpenToAll }}
         phase={where.phase}
         where={where.map[row.id]}
       />
@@ -238,7 +247,13 @@ function SecretRow(props: RowProps) {
       <td>{row.host}</td>
       <RoutingCells row={row} agents={control.agents} />
       <WhereCell {...props} />
-      <td>{STATUS_LABELS[row.status]}</td>
+      <td>
+        <StatusCellContent
+          row={row}
+          label={STATUS_LABELS[row.status]}
+          where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
+        />
+      </td>
       <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
       <td>
         {row.status === 'revoked' ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
@@ -310,6 +325,18 @@ function WhereError({ where }: { where: Control['where'] }) {
   );
 }
 
+/** Above the table, only once the read answered: never a warning while loading or after a failure. */
+function OffBanner({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
+  if (where.phase !== 'ready') return null;
+  return <OffOnSharedBanner rows={rows} map={where.map} />;
+}
+
+/** Under the table when this server cannot report where secrets work: say what is still true. */
+function RouteAbsent({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
+  if (where.phase !== 'absent' || rows.length === 0) return null;
+  return <p className="settings-help">{ROUTE_ABSENT_TEXT}</p>;
+}
+
 function SecretsBody({
   secrets,
   api,
@@ -325,7 +352,9 @@ function SecretsBody({
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
       {rows !== null && <WhereError where={control.where} />}
+      {rows !== null && <OffBanner rows={rows} where={control.where} />}
       {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
+      {rows !== null && <RouteAbsent rows={rows} where={control.where} />}
       <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">
         {status}

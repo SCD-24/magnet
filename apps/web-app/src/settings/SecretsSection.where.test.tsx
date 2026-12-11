@@ -82,23 +82,18 @@ describe('Where it works: one test per state', () => {
     expect(
       within(cell()).getByText('An agent on this computer has root turned on.'),
     ).toBeInTheDocument();
-    await details(cell());
     expect(
-      within(cell()).getByText(
-        /@atlas can't use it here\. If you turn root off for every agent here, it comes back\./,
-      ),
+      within(cell()).getByText(/^@atlas can't use github-token here\. Magnet doesn't send/),
+    ).toBeVisible();
+    expect(
+      within(cell()).getByText('If you turn root off for every agent here, it comes back.'),
     ).toBeVisible();
   });
 
   it('C: withheld, root used before', async () => {
     await setup(answer([shared({ state: 'withheld_shared_computer', rootBefore: true })]));
     expect(within(cell()).getByText('Root was used on this computer.')).toBeInTheDocument();
-    await details(cell());
-    expect(
-      within(cell()).getByText(
-        /Turning root off does not bring it back\. Give @atlas its own computer to use it\./,
-      ),
-    ).toBeVisible();
+    expect(within(cell()).getByText('Turning root off does not bring it back.')).toBeVisible();
   });
 
   it('C: root now and before reads as root used before, because turning root off will not help', async () => {

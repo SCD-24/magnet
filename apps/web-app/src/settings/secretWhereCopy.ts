@@ -21,6 +21,10 @@ export interface StateView {
   shortWarns?: boolean;
   /** A second, always visible warning line. */
   warning?: string;
+  /** Always visible text after the short sentence: who is affected and why. */
+  body?: string;
+  /** The last always visible line, after the fixes: what turning root off does. */
+  last?: string;
   details?: string;
 }
 
@@ -31,6 +35,8 @@ export interface LineView extends StateView {
   agentIds: string[];
   /** Whether "Give this agent its own computer" belongs on the line. */
   canGiveOwn: boolean;
+  /** Whether "Open to all agents" belongs on the line: the shared computer withholds the secret. */
+  canOpenToAll: boolean;
 }
 
 /** "Can't tell": any state this client does not know, and any state it could not read. */
@@ -121,29 +127,46 @@ function rootUnknown(line: WhereComputer): boolean {
   return line.rootNow === 'unknown' || line.rootBefore === 'unknown';
 }
 
-function withheldView(line: WhereComputer, agents: Agent[]): StateView {
-  const one = line.agentIds.length === 1 ? namesOf(agents, line.agentIds) : 'an agent';
-  let short = 'Not sent from this computer.';
-  let end = `Give ${one} its own computer to use it.`;
+/** Agents named in the always-visible sentence before "and n more". */
+const MAX_NAMED_IN_BODY = 3;
+
+/** "@a, @b, @c and 2 more": the names, capped, for a sentence. */
+function cappedNames(agents: Agent[], ids: string[]): string {
+  if (ids.length <= MAX_NAMED_IN_BODY) return namesOf(agents, ids);
+  const shown = ids.slice(0, MAX_NAMED_IN_BODY).map((id) => secretAgentName(agents, id));
+  return `${shown.join(', ')} and ${String(ids.length - shown.length)} more`;
+}
+
+/** The sentence about turning root off, per cause; none when neither root flag says anything. */
+function withheldLast(line: WhereComputer): string | undefined {
   // Root used before wins: turning root off then does not bring the secret back.
-  if (line.rootBefore === true) {
-    short = 'Root was used on this computer.';
-    end = `Turning root off does not bring it back. Give ${one} its own computer to use it.`;
-  } else if (line.rootNow === true && line.rootBefore === false) {
-    short = 'An agent on this computer has root turned on.';
-    end = `If you turn root off for every agent here, it comes back. Or give ${one} its own computer.`;
-  } else if (rootUnknown(line)) {
-    // The server did not say whether root is or was used: do not claim there is none.
-    short = 'Root may be on or may have been used on this computer.';
-    end = `Turning root off may not bring it back. Give ${one} its own computer to use it.`;
+  if (line.rootBefore === true) return 'Turning root off does not bring it back.';
+  if (line.rootNow === true && line.rootBefore === false) {
+    return 'If you turn root off for every agent here, it comes back.';
   }
-  const why =
-    'Magnet stops sending a ticked secret from a computer shared with root, because root can pretend to be another agent.';
-  const cant = `${namesOf(agents, line.agentIds)} can't use it here.`;
+  if (rootUnknown(line)) return 'Turning root off may not bring it back.';
+  return undefined;
+}
+
+function withheldShort(line: WhereComputer): string {
+  if (line.rootBefore === true) return 'Root was used on this computer.';
+  if (line.rootNow === true && line.rootBefore === false) {
+    return 'An agent on this computer has root turned on.';
+  }
+  // The server did not say whether root is or was used: do not claim there is none.
+  if (rootUnknown(line)) return 'Root may be on or may have been used on this computer.';
+  return 'Not sent from this computer.';
+}
+
+function withheldView(row: SecretSummary, line: WhereComputer, agents: Agent[]): StateView {
+  const who = cappedNames(agents, line.agentIds);
   return {
     ...{ chip: 'Off on this computer', icon: 'warning', tone: 'warning', shortWarns: true },
-    short,
-    details: `${why} ${cant} ${end}`,
+    short: withheldShort(line),
+    body: `${who} can't use ${row.name} here. Magnet doesn't send a secret limited to certain agents from a computer shared with root, because root can pretend to be another agent.`,
+    last: withheldLast(line),
+    details:
+      "Off means Magnet keeps this secret off every request from this computer, so the ticked agents' requests go out without it. It can take up to 30 seconds to take effect.",
   };
 }
 
@@ -185,7 +208,7 @@ function notUsedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): 
 
 function sharedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): StateView {
   if (line.state === 'attached') return sharedAttached(row);
-  if (line.state === 'withheld_shared_computer') return withheldView(line, agents);
+  if (line.state === 'withheld_shared_computer') return withheldView(row, line, agents);
   if (line.state === 'needs_window') return windowView(line, agents);
   if (line.state === 'secret_not_attached_to_you') return notUsedView(row, line, agents);
   return CANT_TELL;
@@ -228,6 +251,7 @@ export function lineView(row: SecretSummary, line: WhereComputer, agents: Agent[
     title: titleOf(line, agents),
     agentIds: line.agentIds,
     canGiveOwn: offered && line.agentIds.length > 0 && view !== CANT_TELL,
+    canOpenToAll: line.kind === 'shared' && line.state === 'withheld_shared_computer',
   };
 }
 
@@ -277,3 +301,40 @@ export function savedNote(where: SecretWhere | undefined, agents: Agent[]): stri
   }
   return '';
 }
+
+/**
+ * Whether a set secret is off on the shared computer: some shared line is withheld. Pending and
+ * revoked secrets are never reported, and a failed or missing answer is not a warning either.
+ * @param row - the secret.
+ * @param where - the state the server reported for it, if any.
+ * @returns true when the Status cell and the banner should say so.
+ */
+export function offOnShared(row: SecretSummary, where: SecretWhere | undefined): boolean {
+  if (row.status !== 'set' || where?.secretState !== 'ok') return false;
+  return where.computers.some(
+    (line) => line.kind === 'shared' && line.state === 'withheld_shared_computer',
+  );
+}
+
+/** Secrets named in the banner before "and n more". */
+const BANNER_NAMES = 2;
+
+/**
+ * The section banner: which secrets are off on the shared computer.
+ * @param names - names of the affected secrets.
+ * @returns the sentence, or an empty string when there are none.
+ */
+export function offBannerText(names: string[]): string {
+  const [first, second] = names;
+  if (first === undefined) return '';
+  if (second === undefined) {
+    return `${first} is off on your shared computer. Its ticked agents can't use it there. Each affected secret is marked below with ways to fix it.`;
+  }
+  const rest = names.length - BANNER_NAMES;
+  const list = rest > 0 ? `${first}, ${second} and ${String(rest)} more` : `${first} and ${second}`;
+  return `${String(names.length)} secrets are off on your shared computer: ${list}. Their ticked agents can't use them there. Each is marked below with ways to fix it.`;
+}
+
+/** Said under the table when the server does not report where secrets work. */
+export const ROUTE_ABSENT_TEXT =
+  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents is not sent while any agent there has root.";

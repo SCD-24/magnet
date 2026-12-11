@@ -1,16 +1,20 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
 import { secretAgentName } from '../chat/secretRequests';
-import type { SecretWhere, WhereComputer } from '../secretWhere';
+import type { SecretWhere, SecretWhereMap, WhereComputer } from '../secretWhere';
 import { SkeletonRows } from '../states/Skeleton';
 import { GiveOwnComputer } from './GiveOwnComputer';
+import { WithheldFix, type OpenToAll } from './WhereFix';
 import { WhereChip, WhereIcon } from './WhereChip';
 import {
   CANT_TELL,
   NO_AGENTS_VIEW,
   lineView,
+  type LineView,
   noComputersView,
+  offBannerText,
+  offOnShared,
   orderedLines,
   statusText,
   type StateView,
@@ -30,11 +34,13 @@ export interface WhereCellProps {
   where: SecretWhere | undefined;
   /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: (agentId: string) => void;
+  /** Opens the secret to all agents; absent when the page cannot. */
+  onOpenToAll?: OpenToAll;
 }
 
-function Warning({ text }: { text: string }) {
+function Warning({ text, className }: { text: string; className?: string }) {
   return (
-    <p className="where-warning">
+    <p className={className === undefined ? 'where-warning' : `where-warning ${className}`}>
       <WhereIcon icon="warning" tone="warning" />
       <span>
         <span className="visually-hidden">Warning: </span>
@@ -99,8 +105,14 @@ function AgentNames({ ids, agents }: { ids: string[]; agents: Agent[] }) {
   );
 }
 
-function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[] }) {
-  const { view, agents, ids = [] } = props;
+function ViewBody(props: {
+  view: StateView;
+  agents: Agent[];
+  ids?: string[];
+  /** The ways to fix the state; they sit between the explanation and the closing line. */
+  fix?: ReactNode;
+}) {
+  const { view, agents, ids = [], fix } = props;
   return (
     <>
       <p className="settings-help where-short">
@@ -109,28 +121,42 @@ function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[] }) {
       </p>
       {view.warning && <Warning text={view.warning} />}
       <AgentNames ids={ids} agents={agents} />
+      {view.body && <p className="settings-help where-body">{view.body}</p>}
+      {fix}
+      {view.last && <p className="settings-help where-last">{view.last}</p>}
       {view.details && <Details text={view.details} />}
     </>
   );
 }
 
-/** One computer: its name, the state chip, the sentence, the warning, the details and the button. */
+/** The buttons under a line: the two fixes when the secret is off here, else give-own alone. */
+function LineFix(props: WhereCellProps & { line: WhereComputer; view: LineView }) {
+  const { row, agents, view, onGiveOwn, onOpenToAll } = props;
+  if (view.canOpenToAll) {
+    return <WithheldFix {...{ row, agents, onGiveOwn, onOpenToAll }} agentIds={view.agentIds} />;
+  }
+  if (!view.canGiveOwn || !onGiveOwn) return null;
+  return (
+    <GiveOwnComputer
+      secretName={row.name}
+      agentIds={view.agentIds}
+      agents={agents}
+      onGive={onGiveOwn}
+    />
+  );
+}
+
+/** One computer: its name, the state chip, the sentence, the warning, the details and the buttons. */
 function Line(props: WhereCellProps & { line: WhereComputer }) {
-  const { row, agents, line, onGiveOwn } = props;
+  const { row, agents, line } = props;
   const view = lineView(row, line, agents);
+  const fix = <LineFix {...props} view={view} />;
   return (
     <li className="where-line">
       <span className="where-title">{view.title}</span>{' '}
       <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
-      <ViewBody view={view} agents={agents} ids={view.agentIds} />
-      {view.canGiveOwn && onGiveOwn && (
-        <GiveOwnComputer
-          secretName={row.name}
-          agentIds={view.agentIds}
-          agents={agents}
-          onGive={onGiveOwn}
-        />
-      )}
+      <ViewBody view={view} agents={agents} ids={view.agentIds} fix={view.canOpenToAll && fix} />
+      {!view.canOpenToAll && fix}
     </li>
   );
 }
@@ -211,4 +237,39 @@ export function WhereCellContent(props: WhereCellProps) {
   if (where.computers.length === 0)
     return <Single view={noComputersView(row, agents)} agents={agents} />;
   return <ComputerLines {...props} where={where} />;
+}
+
+/** What the Status cell adds under the status word for a set secret that is off on the shared computer. */
+const OFF_ON_SHARED = 'Off on shared computer';
+
+/**
+ * The Status cell: the status word, and for a set secret withheld on the shared computer a second
+ * line with a warning icon, so the eye that lands on "Set" also sees it is off. Static text.
+ * @param props - the secret, its status word, and the server's answer for it (none while loading or failed).
+ * @returns the cell's content.
+ */
+export function StatusCellContent(props: {
+  row: SecretSummary;
+  label: string;
+  where: SecretWhere | undefined;
+}) {
+  const { row, label, where } = props;
+  return (
+    <>
+      {label}
+      {offOnShared(row, where) && <Warning text={OFF_ON_SHARED} className="settings-help" />}
+    </>
+  );
+}
+
+/**
+ * The banner above the table: one static sentence naming the secrets that are off on the shared
+ * computer. It is not a live region, so it does not speak on every reload.
+ * @param props - the rows and the server's answers.
+ * @returns the banner, or nothing when no set secret is withheld.
+ */
+export function OffOnSharedBanner(props: { rows: SecretSummary[]; map: SecretWhereMap }) {
+  const names = props.rows.filter((row) => offOnShared(row, props.map[row.id])).map((r) => r.name);
+  if (names.length === 0) return null;
+  return <Warning text={offBannerText(names)} />;
 }
