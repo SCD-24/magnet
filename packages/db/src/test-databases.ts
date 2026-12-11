@@ -10,6 +10,12 @@ const MAINTENANCE_DB = 'postgres';
 const TEMPLATE_SLUG = 'template';
 /** argv index of the first slug on the CLI (after node and the script path). */
 const FIRST_SLUG_INDEX = 2;
+/** Postgres SQLSTATE `insufficient_privilege`: DROP ... WITH (FORCE) may not terminate a backend. */
+const INSUFFICIENT_PRIVILEGE = '42501';
+/** Tries at a forced drop that is refused for a backend the role may not terminate. */
+const DROP_ATTEMPTS = 5;
+/** Pause between those tries: such a backend (an autovacuum worker) is usually gone by then. */
+const DROP_RETRY_MS = 500;
 /** Characters LIKE treats specially (plus its escape character), escaped in run prefixes. */
 const LIKE_SPECIALS = /[\\_%]/g;
 
@@ -71,7 +77,43 @@ export async function dropDatabases(baseUrl: string, names: string[]): Promise<v
 }
 
 /**
- * Drop every database created for one run (its template and copies).
+ * Whether `err` is Postgres refusing DROP DATABASE ... WITH (FORCE) because a connection to it
+ * belongs to a role the caller may not terminate (typically an autovacuum worker of a superuser).
+ */
+function isTerminateDenied(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return (
+    e?.code === INSUFFICIENT_PRIVILEGE &&
+    typeof e.message === 'string' &&
+    e.message.includes('permission denied to terminate process')
+  );
+}
+
+/**
+ * Cleanup drop of one test database. A refusal to terminate a backend is retried a few times and
+ * then tolerated with a warning: the leftover database is only scratch data (its name carries the
+ * run id), and failing the test run for it would turn a green run red. Any other error is thrown.
+ */
+async function dropTolerant(admin: pg.Client, name: string): Promise<void> {
+  const sql = `DROP DATABASE IF EXISTS ${pg.escapeIdentifier(name)} WITH (FORCE)`;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await admin.query(sql);
+      return;
+    } catch (err) {
+      if (!isTerminateDenied(err)) throw err;
+      if (attempt >= DROP_ATTEMPTS) {
+        process.stderr.write(`test-databases: left ${name} in place: ${(err as Error).message}\n`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, DROP_RETRY_MS));
+    }
+  }
+}
+
+/**
+ * Drop every database created for one run (its template and copies). A database that cannot be
+ * dropped because Postgres refuses to terminate one of its backends is left behind with a warning.
  * @param baseUrl - base DATABASE_URL; its role needs CREATEDB.
  * @param runId - the run id the databases were provisioned with.
  */
@@ -86,9 +128,7 @@ export async function dropRunDatabases(baseUrl: string, runId: string): Promise<
     const found = await admin.query('SELECT datname FROM pg_database WHERE datname LIKE $1', [
       `${prefix}%`,
     ]);
-    for (const row of found.rows) {
-      await admin.query(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(row.datname)} WITH (FORCE)`);
-    }
+    for (const row of found.rows) await dropTolerant(admin, row.datname);
   } finally {
     await admin.end();
   }
