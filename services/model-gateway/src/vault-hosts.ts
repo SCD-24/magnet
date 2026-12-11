@@ -121,12 +121,19 @@ function storedGeneration(data: Record<string, unknown> | undefined, generation:
 const withGeneration = (generation: number): { generation?: number } =>
   generation > 0 ? { generation } : {};
 
+/** What a guarded write stored: the KV version it created, and whether the secret was new. */
+interface Written {
+  version: number;
+  created: boolean;
+}
+
 /**
  * Write the document `next` builds at `path` only while the stored one is no newer than
  * `generation`, with check-and-set on its KV version: a write that lost a race re-reads and either
  * goes on or is refused as stale, so a request that timed out and lands late cannot overwrite a
  * newer document. Generation 0 skips the staleness check, but keeps the stored generation. `next`
  * gets the generation to store and returns the document, or undefined to remove the secret.
+ * Answers what it stored, or undefined when it wrote nothing.
  */
 async function writeGuarded(
   call: Call,
@@ -134,13 +141,19 @@ async function writeGuarded(
   path: string,
   generation: number,
   next: (stored: number) => object | undefined,
-): Promise<void> {
+): Promise<Written | undefined> {
   for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt += 1) {
     const { data, version } = await readVersioned(call, path);
     if (generation > 0 && isStale(data, generation)) throw new StaleHostWriteError();
     const doc = next(storedGeneration(data, generation));
-    if (doc === undefined) return data === undefined ? undefined : kv.removeSecret(call, path);
-    if (await casWrite(call, path, doc, version)) return;
+    if (doc === undefined) {
+      if (data !== undefined) await kv.removeSecret(call, path);
+      return undefined;
+    }
+    // A check-and-set write at `version` creates version `version + 1`.
+    if (await casWrite(call, path, doc, version)) {
+      return { version: version + 1, created: data === undefined };
+    }
   }
   throw new ConnectionWriteConflictError();
 }
@@ -157,10 +170,11 @@ function writeIndexGuarded(
   routes: HostRoute[],
   generation: number,
 ): Promise<void> {
-  return writeGuarded(call, kv, path, generation, (stored) => {
+  const next = (stored: number): object | undefined => {
     if (routes.length > 0) return { ...legacyHandle(routes), routes, ...withGeneration(stored) };
     return stored > 0 ? { routes: [], generation: stored } : undefined;
-  });
+  };
+  return writeGuarded(call, kv, path, generation, next).then(() => undefined);
 }
 
 /** The Vault calls of one write: they end with the request's signal as well as their own deadline. */
@@ -190,7 +204,29 @@ async function readPublicValues(
 
 type Paths = (u: string, dir: 'creds' | 'hosts', segment: string) => string;
 
-/** Check the index, store the credential and then the index: both writes refuse a stale generation. */
+/**
+ * Remove the credential at `path` only while it is still the record a refused write created
+ * (`version`, `generation`): a newer writer that replaced it since keeps its value. The read and
+ * the removal are two calls (a KV v2 metadata delete has no check-and-set), so a newer write that
+ * lands between them is still lost; its put then finds the credential missing and fails closed.
+ */
+async function removeOwnRecord(
+  call: Call,
+  kv: KvIo,
+  path: string,
+  own: { version: number; generation: number },
+): Promise<void> {
+  const { data, version } = await readVersioned(call, path);
+  if (version === own.version && data?.generation === own.generation) {
+    await kv.removeSecret(call, path);
+  }
+}
+
+/**
+ * Check the index, store the credential and then the index: both writes refuse a stale generation.
+ * A write that created the credential and then found the index newer takes it back, so a refused
+ * put does not leave the value of a secret deleted meanwhile in Vault (#124).
+ */
 async function putWithIndex(
   c: Call,
   kv: KvIo,
@@ -201,11 +237,19 @@ async function putWithIndex(
   const index = path(w.userId, 'hosts', w.host);
   await checkNotStale(c, index, generation);
   const record = { ...w.inject, host: w.host };
-  await writeGuarded(c, kv, path(w.userId, 'creds', w.handle), generation, (stored) => ({
+  const credPath = path(w.userId, 'creds', w.handle);
+  const written = await writeGuarded(c, kv, credPath, generation, (stored) => ({
     ...record,
     ...withGeneration(stored),
   }));
-  await writeIndexGuarded(c, kv, index, routes, generation);
+  try {
+    await writeIndexGuarded(c, kv, index, routes, generation);
+  } catch (err) {
+    if (err instanceof StaleHostWriteError && written?.created === true) {
+      await removeOwnRecord(c, kv, credPath, { version: written.version, generation });
+    }
+    throw err;
+  }
 }
 
 async function deleteWithIndex(
@@ -216,9 +260,17 @@ async function deleteWithIndex(
   [routes, generation]: [HostRoute[], number],
 ): Promise<void> {
   const credPath = path(at.userId, 'creds', at.handle);
-  const host = (await kv.readSecret(c, credPath))?.host;
+  const stored = (await readVersioned(c, credPath)).data;
+  if (generation > 0 && isStale(stored, generation)) throw new StaleHostWriteError();
+  const host = stored?.host;
   if (typeof host === 'string') {
     await writeIndexGuarded(c, kv, path(at.userId, 'hosts', host), routes, generation);
+  }
+  // Judged again right before the removal: a newer put may have stored its credential since. A KV v2
+  // metadata delete has no check-and-set, so a put landing between this read and the delete is
+  // still lost; its index write is then the newer one and the secret is re-sent by its owner.
+  if (generation > 0 && isStale((await readVersioned(c, credPath)).data, generation)) {
+    throw new StaleHostWriteError();
   }
   await kv.removeSecret(c, credPath);
 }
