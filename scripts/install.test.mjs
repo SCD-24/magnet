@@ -103,6 +103,32 @@ describe('install.sh --domain validation', () => {
   });
 });
 
+describe('install.sh COMPOSE_PROJECT_NAME', () => {
+  const run = (dir, name) =>
+    spawnSync('bash', [join(dir, 'deploy/install.sh'), '--domain', DOMAIN, '--render-only'], {
+      encoding: 'utf8',
+      env: { ...process.env, COMPOSE_PROJECT_NAME: name },
+    });
+
+  test('an uppercase name is refused with a clear error before anything is written', () => {
+    const dir = makeRepo();
+    const r = run(dir, 'Magnet');
+    assert.notEqual(r.status, 0);
+    assert.match(
+      r.stderr,
+      /COMPOSE_PROJECT_NAME 'Magnet'.*not a valid Compose project name.*lowercase.*use 'magnet'/,
+    );
+    assert.equal(existsSync(join(dir, '.env')), false);
+    assert.equal(existsSync(realmPath(dir)), false);
+  });
+
+  test('a lowercase name passes', () => {
+    const dir = makeRepo();
+    const r = run(dir, 'magnet-prod_1');
+    assert.equal(r.status, 0, r.stderr);
+  });
+});
+
 describe('install.sh supported-system check (#1020)', () => {
   /**
    * Runs the real install (not --render-only) with a fake os-release and, when given, a fake `uname -m`.
