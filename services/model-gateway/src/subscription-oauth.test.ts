@@ -139,6 +139,7 @@ describe('complete', () => {
       status: 'active',
     });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.redirect).toBe('error'); // 307/308 would resend the code
     expect(JSON.parse(init.body as string)).toMatchObject({
       grant_type: 'authorization_code',
       code: 'abc',
@@ -240,6 +241,7 @@ describe('refresh', () => {
       status: 'active',
     });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.redirect).toBe('error'); // 307/308 would resend the refresh token
     expect(JSON.parse(init.body as string)).toMatchObject({
       grant_type: 'refresh_token',
       refresh_token: 'rt0',
