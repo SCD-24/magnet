@@ -68,11 +68,19 @@ const CLOSE_DETACHED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at =
        AND (s.status <> 'set' \
             OR NOT (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
 
-/// Whether the exec already has a closed window: it ended (or its window ran out or was detached),
-/// and an exec that ended opens nothing more (I1).
-const EXEC_ENDED_SQL: &str = "SELECT EXISTS (SELECT 1 FROM runtime.secret_window w \
-     WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
-       AND w.task_id = ($3::text)::public.ulid AND w.exec_id = $4 AND w.closed_at IS NOT NULL)";
+/// Whether the exec has ended: its end was recorded (`MARK_ENDED_SQL`, G2), or it already has a
+/// closed window (it ended, or its window ran out or was detached). An exec that ended opens nothing
+/// more (I1).
+const EXEC_ENDED_SQL: &str = "SELECT EXISTS (SELECT 1 FROM runtime.secret_exec_end e \
+       WHERE e.user_id = $1::text AND e.task_id = ($3::text)::public.ulid AND e.exec_id = $4) \
+     OR EXISTS (SELECT 1 FROM runtime.secret_window w \
+       WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
+         AND w.task_id = ($3::text)::public.ulid AND w.exec_id = $4 AND w.closed_at IS NOT NULL)";
+
+/// Records that the exec ended, whether or not it had a window, so an open that arrives after its
+/// close is refused (G2). Idempotent: a second close of the exec changes nothing.
+const MARK_ENDED_SQL: &str = "INSERT INTO runtime.secret_exec_end (user_id, task_id, exec_id) \
+     VALUES (($1::text)::public.ulid, ($2::text)::public.ulid, $3) ON CONFLICT DO NOTHING";
 
 /// Whether the agent has an open window of `task` for the secret `$4`, on any VM: not closed, not
 /// expired, and its secret still `set` and still attached to the agent.
@@ -118,7 +126,7 @@ pub enum Opened {
     NoSuchSecret,
     /// An unexpired window for this agent, secret and VM is already open; nothing was opened.
     AlreadyOpen,
-    /// The exec already has a closed window, so it ended: nothing was opened (I1).
+    /// The exec ended (its end was recorded, or it has a closed window): nothing was opened (I1, G2).
     ExecEnded,
 }
 
@@ -264,7 +272,8 @@ impl Store {
     }
 
     /// Closes the open windows of `exec_id` in `task_id` that `agent_id` ran; returns how many.
-    /// Zero when there is none or they are closed already.
+    /// Zero when there is none or they are closed already. It also records that the exec ended,
+    /// even when it had no window, so a later open of the exec is refused (G2).
     pub async fn close_secret_windows(
         &self,
         user_id: &str,
@@ -276,12 +285,20 @@ impl Store {
         // transaction's start, so a window an open committed after the first pass began has an
         // `opened_at` the first pass cannot close at; the second pass starts after it and can (I1).
         let mut closed = 0;
-        for _ in 0..2 {
+        for pass in 0..2 {
             let mut tx = self.begin(user_id).await?;
             sqlx::query(LOCK_EXEC_SQL)
                 .bind(exec_lock_key(task_id, exec_id))
                 .execute(&mut *tx)
                 .await?;
+            if pass == 0 {
+                sqlx::query(MARK_ENDED_SQL)
+                    .bind(user_id)
+                    .bind(task_id)
+                    .bind(exec_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             closed += sqlx::query(CLOSE_SQL)
                 .bind(user_id)
                 .bind(agent_id)

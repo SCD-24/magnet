@@ -264,6 +264,68 @@ async fn an_exec_that_ended_opens_nothing_more() {
 }
 
 #[tokio::test]
+async fn a_close_before_the_first_open_still_ends_the_exec() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    // G2: the exec has no window when it ends, so there is no closed row to remember it by.
+    assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
+    assert_eq!(
+        open(&h, &window(&seed, NAME, "e1")).await,
+        Opened::ExecEnded
+    );
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
+    // A second close changes nothing and the exec stays ended.
+    assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
+    assert_eq!(
+        open(&h, &window(&seed, NAME, "e1")).await,
+        Opened::ExecEnded
+    );
+    let mut tx = seed.tx().await;
+    let markers: i64 = sqlx::query_scalar("SELECT count(*) FROM runtime.secret_exec_end")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        markers, 1,
+        "one marker per exec, however often it is closed"
+    );
+}
+
+#[tokio::test]
+async fn the_end_of_one_exec_does_not_end_another_exec_or_task() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
+    assert_eq!(open(&h, &window(&seed, NAME, "e2")).await, Opened::Yes);
+    // The same exec id in another user's task is another exec.
+    let other = Seed::new(seed.pool.clone()).await;
+    add_secret(&other, NAME, "set", &[]).await;
+    assert_eq!(open(&h, &window(&other, NAME, "e1")).await, Opened::Yes);
+}
+
+#[tokio::test]
+async fn a_refused_close_leaves_no_marker() {
+    let Some((h, seed)) = setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    // The caller does not own the task: NOT_FOUND, and it must not end the owner's exec.
+    let stranger = Seed::new(seed.pool.clone()).await;
+    let err = close(&h, &stranger.agent, &seed.task, "e1")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::NotFound);
+    assert_eq!(open(&h, &window(&seed, NAME, "e1")).await, Opened::Yes);
+}
+
+#[tokio::test]
 async fn an_open_racing_the_close_of_its_exec_never_leaves_a_window_open() {
     let Some((h, seed)) = setup().await else {
         return;
