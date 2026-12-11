@@ -275,7 +275,7 @@ describe.skipIf(!helmAvailable)(
       expect(helm(...KIND, '--set-string', 'temporalAuthz.checkClientSans=yes').status).not.toBe(0);
     });
 
-    describe('validate-temporal-tls.yaml follows Go truthiness for a service `enabled` (subchart 1.8.0)', () => {
+    describe('validate-temporal-tls.yaml follows Go truthiness for a service `enabled` (subchart 1.9.0)', () => {
       const stock = (svc: string) => [
         '--set',
         `temporal.server.${svc}.image.repository=temporalio/server`,

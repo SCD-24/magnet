@@ -1,4 +1,4 @@
-// Magnet Temporal server: the start-up of go.temporal.io/server v1.32.2 cmd/server/main.go (MIT, Copyright (c)
+// Magnet Temporal server: the start-up of go.temporal.io/server v1.32.3 cmd/server/main.go (MIT, Copyright (c)
 // 2025 Temporal Technologies Inc.) with one change: the frontend authorizer and claim mapper are Magnet's
 // (package authz, #946) instead of the ones chosen by the `global.authorization` config block.
 // Keep in step with the pinned go.temporal.io/server version on every upgrade.

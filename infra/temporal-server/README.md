@@ -1,6 +1,6 @@
 # Magnet Temporal server (authorizer and claim mapper, #946)
 
-Stock `go.temporal.io/server` v1.32.2 (the version of the 1.8.0 subchart and `docker-compose.yml`) with one
+Stock `go.temporal.io/server` v1.32.3 (the version of the 1.9.0 subchart and `docker-compose.yml`) with one
 change: the frontend uses Magnet's claim mapper and authorizer instead of the ones chosen by the
 `global.authorization` config block. `main.go` is the upstream `cmd/server/main.go` of that version with the
 authorization block replaced; re-diff it on every Temporal upgrade.
@@ -44,4 +44,4 @@ clients, then switch to `enforce`. The chart (`deploy/helm/magnet`) runs this im
 cd infra/temporal-server && go test ./...
 ```
 
-Needs Go 1.26.10 or newer (the `go.temporal.io/server` v1.32.2 requirement).
+Needs Go 1.26.11 or newer (the `go.temporal.io/server` v1.32.3 requirement).

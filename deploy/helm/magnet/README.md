@@ -17,8 +17,8 @@ Helm sets no `MAGNET_INSECURE_DEV_AUTH`, and the chart refuses to render if a se
 
 ## Dependency upgrades
 
-The Temporal subchart jumped from 0.62.0 to 1.8.0 (server 1.32.2) and its values keys changed
-(`persistence.datastores.*`). This is verified for fresh installs only. Do not upgrade an existing
+The Temporal subchart jumped from 0.62.0 to 1.8.0 and its values keys changed
+(`persistence.datastores.*`); it is now 1.9.0 (server 1.32.3). This is verified for fresh installs only. Do not upgrade an existing
 release across that jump in one step; upgrade through intermediate Temporal versions, or reinstall
 a non-production environment.
 
@@ -174,7 +174,7 @@ plaintext in Temporal's database, its backups or the Temporal UI.
 `temporalTls.enabled=true` (set by `values-selfhost.yaml`, `values-saas.yaml` and the kind smoke overlay; off in the dev defaults) makes the in-cluster Temporal frontend require a client certificate and makes every Temporal client present
 one (#906):
 
-- **Server:** the overlays turn on `temporal.server.tls.frontend` and `.internode` (subchart 1.8.0, `requireClientAuth: true`).
+- **Server:** the overlays turn on `temporal.server.tls.frontend` and `.internode` (subchart 1.9.0, `requireClientAuth: true`).
   The chart creates the two ExternalSecrets `magnet-temporal-frontend-tls` and `magnet-temporal-internode-tls` from
   the Vault paths `magnet/temporal/frontend-tls` and `magnet/temporal/internode-tls`, each with `tls.crt`, `tls.key`
   and `ca.crt`. **You must create these in Vault** (issue both from a CA the other trusts; the frontend certificate
