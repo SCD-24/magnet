@@ -38,16 +38,16 @@ export interface SecretWhereAnswer {
 }
 
 /**
- * The state of a secret on the shared computer: the Guard's `attached_secrets` rule (a secret
- * with agents ticked is not sent while a non-isolated agent there has root or root was used there)
- * and the proxy's ask-each-time rule, which comes first. An all-agents secret stays attached.
+ * The state of a secret on the shared computer, in the order the egress proxy's `withheld_reason`
+ * gives it: the Guard's `attached_secrets` rule first (a secret with agents ticked is not sent
+ * while a non-isolated agent there has root or root was used there), then ask-each-time. So a
+ * ticked ask-each-time secret under root says `withheld_shared_computer` (the proxy's
+ * `RootSharedVm`), not `needs_window`. An all-agents secret stays eligible under root.
  */
 function sharedState(row: UserSecretRow, placement: SecretsPlacement): WhereState {
-  if (row.ask_each_time) return 'needs_window';
   const ticked = row.agent_ids.length > 0;
-  return ticked && (placement.rootNow || placement.rootBefore)
-    ? 'withheld_shared_computer'
-    : 'attached';
+  if (ticked && (placement.rootNow || placement.rootBefore)) return 'withheld_shared_computer';
+  return row.ask_each_time ? 'needs_window' : 'attached';
 }
 
 /** The shared computer's line for the agents of a secret that run there. */

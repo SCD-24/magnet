@@ -90,11 +90,25 @@ describe('GET /v1/secrets/where', () => {
     ]);
   });
 
-  it('says needs_window for an ask-each-time secret, not withheld', async () => {
-    const ask = seed(USER, { status: 'set', agent_ids: [AGENT_A], ask_each_time: true });
-    db.placement = { ...CALM, root_now: true };
-    expect(parseSecretWhere(await get())[ask.id]?.computers[0]?.state).toBe('needs_window');
-  });
+  it.each([
+    ['ticked, calm computer', [AGENT_A], CALM, 'needs_window'],
+    ['ticked, root now', [AGENT_A], { ...CALM, root_now: true }, 'withheld_shared_computer'],
+    [
+      'ticked, root used before',
+      [AGENT_A],
+      { ...CALM, root_before: true },
+      'withheld_shared_computer',
+    ],
+    ['all agents, root now', [], { ...CALM, root_now: true }, 'needs_window'],
+    ['all agents, root used before', [], { ...CALM, root_before: true }, 'needs_window'],
+  ])(
+    'ask-each-time secret, %s: the proxy rule puts root first',
+    async (_n, agents, placement, want) => {
+      const ask = seed(USER, { status: 'set', agent_ids: agents, ask_each_time: true });
+      db.placement = placement;
+      expect(parseSecretWhere(await get())[ask.id]?.computers[0]?.state).toBe(want);
+    },
+  );
 
   it('skips pending and revoked secrets, other users and agents that are not active', async () => {
     seed(USER, { status: 'pending', agent_ids: [AGENT_A] });
