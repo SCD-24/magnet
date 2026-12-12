@@ -48,6 +48,7 @@ const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 const REASON_MAX_LENGTH = 500;
 /** `list` reason for a secret ticked for the agent that its shared computer withholds (#24). */
 const WITHHELD_REASON = 'withheld_shared_computer';
+const NEEDS_WINDOW_REASON = 'needs_window';
 
 /** One secrets tool call, with its scope from trusted step state. */
 export interface SecretsCall {
@@ -101,16 +102,28 @@ function view(r: UserSecretRow) {
  *   for an `ask_each_time` secret with no open window, so the hint says "may". The code is the one
  *   the settings page gives the same state (`withheld_shared_computer`, `secretWhere.ts`).
  *
- * TODO(#45 P8/P10, reserved, NOT emitted yet): `needs_window` (a window opens a withheld secret
- * for one command, `exec with_secret`, not built) and `no_agents_ticked` (needs the P10 explicit
- * "no agents" encoding).
+ * - `needs_window` (#45): the secret is set and the agent may use it, but the user chose "ask me each
+ *   time" (`ask_each_time`). The proxy attaches no such secret without an open window, and no
+ *   approval path exists yet, so it cannot be used for now. It comes after `withheld_shared_computer`,
+ *   the order of `sharedState` (`secrets-where.ts`) and of the proxy's `withheld_reason`.
+ *
+ * TODO(#45 P10, reserved, NOT emitted yet): `no_agents_ticked` (needs the P10 explicit "no agents"
+ * encoding).
  */
 export type SecretUnusableReason =
-  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you' | typeof WITHHELD_REASON;
+  | 'secret_revoked'
+  | 'secret_not_set'
+  | 'secret_not_attached_to_you'
+  | typeof WITHHELD_REASON
+  | typeof NEEDS_WINDOW_REASON;
 
 /** What the agent is told next when a ticked secret is withheld on its computer. */
 const WITHHELD_HINT =
   'Requests from your computer do not carry this secret while root is on, or was used, on the shared computer. Ask the user to give you your own computer: then it works again and stays limited to you. The secrets send action may still call its host with it, because that request is made outside your computer, but it is refused for a sub-agent and for a secret that asks each time while no window is open.';
+
+/** What the agent is told next when a secret asks the user each time. */
+const NEEDS_WINDOW_HINT =
+  'This secret asks the user each time. Until that approval exists, it cannot be used.';
 
 /** Whether `r` is set and passes the agent gate by being ticked for `agentId` (not by being open to all). */
 function tickedFor(r: UserSecretRow, agentId: string): boolean {
@@ -131,7 +144,14 @@ function unusableReason(
   if (r.status !== 'set') return 'secret_not_set';
   // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
   if (!routeEligible(r.agent_ids, agentId)) return 'secret_not_attached_to_you';
-  return tickedFor(r, agentId) && !attachable ? WITHHELD_REASON : undefined;
+  if (tickedFor(r, agentId) && !attachable) return WITHHELD_REASON;
+  return r.ask_each_time ? NEEDS_WINDOW_REASON : undefined;
+}
+
+/** The hint that goes with `reason`, if it has one. */
+function hintFor(reason: SecretUnusableReason): { hint?: string } {
+  if (reason === WITHHELD_REASON) return { hint: WITHHELD_HINT };
+  return reason === NEEDS_WINDOW_REASON ? { hint: NEEDS_WINDOW_HINT } : {};
 }
 
 /**
@@ -142,7 +162,7 @@ function listView(r: UserSecretRow, agentId: string, attachable: boolean) {
   const reason = unusableReason(r, agentId, attachable);
   const base = { ...view(r), path_prefixes: r.path_prefixes };
   if (reason === undefined) return { ...base, usable_by_you: true };
-  const hint = reason === WITHHELD_REASON ? { hint: WITHHELD_HINT } : {};
+  const hint = hintFor(reason);
   return { ...base, usable_by_you: false, reason, ...hint };
 }
 
