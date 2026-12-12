@@ -99,10 +99,13 @@ type Setup = FakeVault & {
 };
 
 /** In-memory Vault KV v2 behind a fetch double. */
-function fakeVault(): FakeVault {
+function fakeVault(onCall?: (url: string, init: RequestInit) => void): FakeVault {
   const kv = new Map<string, unknown>();
   const versions = new Map<string, number>();
   const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
+    onCall?.(url, init);
+    // Like fetch: a call whose signal has fired does not reach Vault.
+    if (init.signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const [, kind, path] = /\/v1\/secret\/(data|metadata)\/(.*)$/.exec(url) ?? [];
     const version = versions.get(path) ?? 0;
     if (init.method === 'POST') {
@@ -121,8 +124,9 @@ function fakeVault(): FakeVault {
   return { kv, fetchFn };
 }
 
-export function setup(): Setup {
-  const { kv, fetchFn } = fakeVault();
+/** @param onCall - runs at the start of every Vault call (before it can be refused as aborted). */
+export function setup(onCall?: (url: string, init: RequestInit) => void): Setup {
+  const { kv, fetchFn } = fakeVault(onCall);
   const store = createCredentialStore({
     addr: 'http://vault:8200',
     token: 'tok',

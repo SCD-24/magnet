@@ -209,21 +209,47 @@ function format(scheme: Scheme, req: PutReq): UserSecretRecord {
   return { header: 'Authorization', value: `Basic ${basic}` };
 }
 
-/** The write generation of a request (0: unconditional) with the request's abort signal. */
+/**
+ * Most time all the Vault calls of one write (PutSecret, DeleteSecret, PutHostRoutes) may take
+ * together. It is below the 10 s deadline platform-api puts on these calls, so the gateway stops
+ * writing before the caller gives up; each single call is also cut at `VAULT_TIMEOUT_MS`.
+ */
+export const VAULT_WRITE_BUDGET_MS = 8_000;
+
+/** The write budget, and the caller's own signal (its deadline or a closed request) when there is one. */
+function budgetSignal(caller: AbortSignal | undefined): AbortSignal {
+  const budget = AbortSignal.timeout(VAULT_WRITE_BUDGET_MS);
+  return caller === undefined ? budget : AbortSignal.any([budget, caller]);
+}
+
+/** The write generation of a request (0: unconditional) with the signal that ends its Vault calls. */
 function guardOf(req: { generation: bigint }, ctx: HandlerContext): WriteGuard {
   if (req.generation > BigInt(Number.MAX_SAFE_INTEGER))
     throw invalidArgument('generation is too large');
-  return { generation: Number(req.generation), signal: ctx.signal };
+  return { generation: Number(req.generation), signal: budgetSignal(ctx.signal) };
 }
 
-/** Run a Vault-touching step; any non-Connect failure becomes Unavailable with a fixed message. */
-async function vaultCall<T>(deps: GenerateDeps, userId: string, run: () => Promise<T>): Promise<T> {
+/**
+ * Run a Vault-touching step; any non-Connect failure becomes Unavailable with a fixed message. A
+ * write whose signal fired (budget spent, caller's deadline passed or request gone) becomes
+ * DeadlineExceeded instead: the caller then knows the write may have landed in part.
+ */
+async function vaultCall<T>(
+  deps: GenerateDeps,
+  userId: string,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   try {
     return await run();
   } catch (err) {
     if (err instanceof ConnectError) throw err;
     if (err instanceof StaleHostWriteError) {
       throw new ConnectError('a newer write exists for this host', Code.Aborted);
+    }
+    if (signal?.aborted === true) {
+      deps.logger.warn({ userId }, 'user secret vault write ran out of time');
+      throw new ConnectError('vault write timed out', Code.DeadlineExceeded);
     }
     deps.logger.warn({ userId }, 'user secret vault call failed');
     throw new ConnectError('vault unavailable', Code.Unavailable);
@@ -250,8 +276,11 @@ async function putSecret(deps: GenerateDeps, req: PutReq, guard: WriteGuard) {
   const { scheme, routes } = checkPut(req);
   const handle = handleOf(req.name);
   const store = secretStore(deps);
-  await vaultCall(deps, req.userId, () =>
-    store.putUserSecret(req.userId, handle, req.host, format(scheme, req), routes, guard),
+  await vaultCall(
+    deps,
+    req.userId,
+    () => store.putUserSecret(req.userId, handle, req.host, format(scheme, req), routes, guard),
+    guard.signal,
   );
   deps.logger.info({ userId: req.userId, handle, host: req.host, scheme }, 'user secret stored');
   return {};
@@ -266,8 +295,11 @@ async function deleteSecret(
   checkName(req.name);
   const routes = checkRoutes(req.routes, NO_HOST);
   const handle = handleOf(req.name);
-  await vaultCall(deps, req.userId, () =>
-    secretStore(deps).deleteUserSecret(req.userId, handle, routes, guard),
+  await vaultCall(
+    deps,
+    req.userId,
+    () => secretStore(deps).deleteUserSecret(req.userId, handle, routes, guard),
+    guard.signal,
   );
   deps.logger.info({ userId: req.userId, handle }, 'user secret deleted');
   return {};
@@ -281,8 +313,11 @@ async function putHostRoutes(
   if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkHost(req.host);
   const routes = checkRoutes(req.routes, req.host);
-  await vaultCall(deps, req.userId, () =>
-    secretStore(deps).putHostRoutes(req.userId, req.host, routes, guard),
+  await vaultCall(
+    deps,
+    req.userId,
+    () => secretStore(deps).putHostRoutes(req.userId, req.host, routes, guard),
+    guard.signal,
   );
   deps.logger.info({ userId: req.userId, host: req.host }, 'host routes stored');
   return {};

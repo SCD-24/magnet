@@ -15,6 +15,7 @@ import {
   useSecretsHarness,
 } from './secrets-harness.js';
 import { PUT_HOST_ROUTES_TIMEOUT_MS, SECRET_WRITE_TIMEOUT_MS } from './secrets-gateway.js';
+import { CLEANUP_TIMEOUT_MS } from './secrets-value.js';
 
 const HTTP_NO_CONTENT = 204;
 
@@ -71,5 +72,69 @@ describe('secret writes: PutSecret and DeleteSecret deadline', () => {
     // The retry is not blocked by the failed attempt: the row was rolled back, not left locked.
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(db.rows[0]).toMatchObject({ status: 'revoked' });
+  });
+});
+
+describe('secret writes: cleanup after a PutSecret that timed out (#121)', () => {
+  const missed = () => new ConnectError(`slow `, Code.DeadlineExceeded);
+
+  it('deletes what a timed-out create may have written, with a newer generation, and answers 503 secrets_timeout', async () => {
+    putSecret.mockRejectedValue(missed());
+    const res = await call('POST', '/v1/secrets', CREATE);
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    expect(await res.json()).toMatchObject({ code: 'secrets_timeout' });
+    expect(db.rows).toEqual([]);
+    expect(deleteSecret).toHaveBeenCalledTimes(1);
+    const [req, opts] = deleteSecret.mock.calls[0] ?? [];
+    expect(req).toMatchObject({ userId: USER, name: 'github', routes: [] });
+    expect(opts).toEqual({ timeoutMs: CLEANUP_TIMEOUT_MS });
+    const generationOf = (r: unknown): bigint => (r as { generation: bigint }).generation;
+    expect(generationOf(req)).toBeGreaterThan(generationOf(putSecret.mock.calls[0]?.[0]));
+  });
+
+  it('leaves the other routes of the host in place when it cleans up', async () => {
+    seed(USER, { name: 'other', host: 'api.github.com', status: 'set', path_prefixes: ['/a'] });
+    putSecret.mockRejectedValue(missed());
+    await call('POST', '/v1/secrets', { ...CREATE, pathPrefixes: ['/b'] });
+    const req = deleteSecret.mock.calls[0]?.[0];
+    expect(req?.routes).toHaveLength(1);
+    expect(req?.routes[0]).toMatchObject({ handle: 'user.other' });
+  });
+
+  it('still answers 503 secrets_timeout, logging a warning, when the cleanup fails too', async () => {
+    putSecret.mockRejectedValue(missed());
+    deleteSecret.mockRejectedValue(new ConnectError(`down `, Code.Unavailable));
+    const res = await call('POST', '/v1/secrets', CREATE);
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    expect(await res.json()).toMatchObject({ code: 'secrets_timeout' });
+    expect(logLines.join('\n')).toContain('cleanup after a timed-out secret write failed');
+    expect(logLines.join('\n')).not.toContain(FAKE_VALUE);
+  });
+
+  it('cleans up a value put on a pending secret that timed out, and keeps the row pending', async () => {
+    const pending = seed(USER);
+    putSecret.mockRejectedValue(missed());
+    const res = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: FAKE_VALUE });
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    expect(deleteSecret).toHaveBeenCalledTimes(1);
+    expect(deleteSecret.mock.calls[0]?.[0]).toMatchObject({ userId: USER, name: pending.name });
+    expect(db.rows[0]).toMatchObject({ status: 'pending', set_at: null });
+  });
+
+  it('does not delete the old value when a replacement of a set secret times out', async () => {
+    const set = seed(USER, { status: 'set' });
+    putSecret.mockRejectedValue(missed());
+    const res = await call('PUT', `/v1/secrets/${set.id}/value`, { value: FAKE_VALUE });
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    expect(deleteSecret).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unavailable', Code.Unavailable],
+    ['invalid', Code.InvalidArgument],
+  ])('does not clean up after a %s failure of the create', async (_label, code) => {
+    putSecret.mockRejectedValue(new ConnectError('x', code));
+    await call('POST', '/v1/secrets', CREATE);
+    expect(deleteSecret).not.toHaveBeenCalled();
   });
 });
