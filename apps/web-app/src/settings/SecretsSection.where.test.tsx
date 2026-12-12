@@ -223,8 +223,16 @@ describe('Where it works: one test per state', () => {
     expect(within(cell()).queryByRole('button')).toBeNull();
   });
 
-  it('G: needs_window on an own computer is not understood either', async () => {
-    await setup(answer([own({ state: 'needs_window' })]));
+  it('D: needs_window on an own computer is only during a command, with no root warning', async () => {
+    await setup(answer([{ ...own({ state: 'needs_window' }), rootNow: undefined }]));
+    expect(within(cell()).getByText("@atlas's own computer")).toBeInTheDocument();
+    expect(within(cell()).getByText('Only during a command')).toBeInTheDocument();
+    expect(within(cell()).queryByText('Attached')).toBeNull();
+    expect(within(cell()).queryByText(/Warning:/)).toBeNull();
+  });
+
+  it('G: withheld_shared_computer on an own computer is not understood', async () => {
+    await setup(answer([own({ state: 'withheld_shared_computer' })]));
     expect(within(cell()).getByText("Can't tell")).toBeInTheDocument();
   });
 

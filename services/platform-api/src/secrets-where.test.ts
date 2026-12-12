@@ -81,6 +81,20 @@ describe('GET /v1/secrets/where', () => {
     ]);
   });
 
+  it('says needs_window on an own computer for an ask-each-time secret, root or not', async () => {
+    const ask = seed(USER, { status: 'set', agent_ids: [AGENT_A, AGENT_B], ask_each_time: true });
+    db.placement = { ...CALM, root_now: true, isolated_agents: [AGENT_A] };
+    const lines = parseSecretWhere(await get())[ask.id]?.computers;
+    expect(lines).toEqual([
+      expect.objectContaining({
+        kind: 'shared',
+        agentIds: [AGENT_B],
+        state: 'withheld_shared_computer',
+      }),
+      expect.objectContaining({ kind: 'own', agentIds: [AGENT_A], state: 'needs_window' }),
+    ]);
+  });
+
   it('keeps an all-agents secret attached on the shared computer under root', async () => {
     const open = seed(USER, { status: 'set', agent_ids: [] });
     db.placement = { ...CALM, root_now: true, root_before: true };
