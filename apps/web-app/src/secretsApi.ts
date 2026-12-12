@@ -11,6 +11,7 @@ import { parseSecretWhere, type SecretWhereMap } from './secretWhere';
 const REASON_CONFLICT = 'secret_conflict';
 const REASON_REVOKED = 'secret_revoked';
 const REASON_NOT_REVOKED = 'secret_not_revoked';
+const REASON_TIMEOUT = 'secrets_timeout';
 const TEXT_IN_USE =
   'That name or host is already in use. A revoked name stays taken until its record is deleted, so choose another.';
 const TEXT_NOT_REVOKED = 'Only revoked secrets can be deleted.';
@@ -19,6 +20,8 @@ const TEXT_INVALID = 'That was not accepted. Check it and try again.';
 const TEXT_TOO_LONG = 'That value is too long.';
 const TEXT_GONE = 'This secret no longer exists.';
 const TEXT_UNREACHABLE = 'Could not reach the secret store. Try again.';
+const TEXT_TIMED_OUT =
+  'The secret store took too long, so this was not saved. Check the list, then try again.';
 const TEXT_FAILED = 'Something went wrong. Try again.';
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -119,6 +122,7 @@ export function secretErrorText(error: unknown): string {
   if (error.code === 'validation') return TEXT_INVALID;
   if (error.code === 'too_large') return TEXT_TOO_LONG;
   if (error.code === 'not_found') return TEXT_GONE;
+  if (error.reason === REASON_TIMEOUT) return TEXT_TIMED_OUT;
   const down = error.status === HTTP_BAD_GATEWAY || error.status === HTTP_UNAVAILABLE;
   return down ? TEXT_UNREACHABLE : TEXT_FAILED;
 }

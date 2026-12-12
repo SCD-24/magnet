@@ -582,7 +582,7 @@ schemas:
           room_member:
             wake: [UPDATE]
       platform_api_secrets:
-        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086); delete is limited to revoked rows (0123). It also keeps the per-host write generation counter, insert and update only, never delete (0331).'
+        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086); delete is limited to revoked rows (0123). It also keeps the per-host write generation counter, insert and update only, never delete (0331), and takes write generations from runtime.user_secret_generation_seq (USAGE, 0333).'
         tables:
           user_secret: [DELETE, INSERT, UPDATE]
           user_secret_host_generation: [INSERT, UPDATE]

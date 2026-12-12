@@ -255,7 +255,7 @@ export async function hostWrite(
   keep: boolean,
 ): Promise<{ routes: HostRoute[]; generation: bigint }> {
   const routes = await hostRoutes(client, row, keep);
-  return { routes, generation: await hostGeneration(client, row) };
+  return { routes, generation: await hostGeneration(client) };
 }
 
 /** The prefixes in canonical form for the host (the schema already validated them). */
@@ -267,35 +267,27 @@ export function canonicalPrefixes(prefixes: string[], host: string): string[] {
 }
 
 /**
- * Counts per (user, host): the next generation is the larger of the database clock in microseconds
- * and the last one handed out plus one (migration 0331), so a clock that steps back never lowers it.
+ * The next number of the sequence (migration 0333). A sequence is not undone by a rollback, so a
+ * number handed out in a transaction that later rolled back (a gateway call that timed out) is
+ * never handed out again, whatever the database clock does.
  */
-const GENERATION_SQL = `INSERT INTO runtime.user_secret_host_generation AS g (user_id, host, generation)
-  VALUES ($1, $2, (extract(epoch FROM clock_timestamp()) * 1000000)::bigint)
-  ON CONFLICT (user_id, host) DO UPDATE
-    SET generation = GREATEST(EXCLUDED.generation, g.generation + 1)
-  RETURNING generation`;
+const GENERATION_SQL = `SELECT nextval('runtime.user_secret_generation_seq')::bigint AS generation`;
 
 /**
- * The write generation for the gateway call that follows: GREATEST(database clock in microseconds,
- * last generation of this host + 1), stored per (user, host). Take it after {@link hostRoutes} has
- * locked the host: writers of one host then run one at a time, so a later lock holder always gets
- * a higher number, even when the database clock stepped back. The gateway refuses a write that
- * carries a lower number than the host index or credential it finds, so a timed-out request that
- * lands late cannot overwrite a newer change. (About 1.8e15 today, inside the exact range of a JS
- * number until the year 2255.)
+ * The write generation for the gateway call that follows: the next value of
+ * `runtime.user_secret_generation_seq`, seeded above the database clock in microseconds and above
+ * every generation handed out before (#127). Take it after {@link hostRoutes} has locked the host:
+ * writers of one host then run one at a time, so a later lock holder always gets a higher number.
+ * The gateway refuses a write that carries a lower number than the host index or credential it
+ * finds, so a timed-out request that lands late cannot overwrite a newer change; and because the
+ * number survives a rollback and a clock that stepped back, a later write never carries the number
+ * of an earlier one that timed out. (About 1.8e15 today; the sequence stops at 2^53 - 1, the
+ * largest number the gateway takes, instead of going above it.)
  * @param client - the client that holds the host lock.
- * @param at - the user and the host the write is about.
  * @returns the generation, above zero.
  */
-export async function hostGeneration(
-  client: pg.PoolClient,
-  at: { user_id: string; host: string },
-): Promise<bigint> {
-  const { rows } = await client.query<{ generation: string }>(GENERATION_SQL, [
-    at.user_id,
-    at.host,
-  ]);
+export async function hostGeneration(client: pg.PoolClient): Promise<bigint> {
+  const { rows } = await client.query<{ generation: string }>(GENERATION_SQL);
   return BigInt(rows[0]?.generation ?? 1);
 }
 

@@ -1,32 +1,37 @@
 /**
- * The write generation of a host over real Postgres (migration 0331): it never goes down, even
- * when the database clock reads below what was handed out before (#123 F2b), and it is per host.
+ * The write generation over real Postgres (migration 0333, #127): it comes from a sequence, so a
+ * rolled-back transaction and a database clock that reads below what was handed out before do not
+ * bring a number back.
  *
  * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
  */
-import { createPool, migrate, withUserContext } from '@magnet/db';
+import { createPool, migrate } from '@magnet/db';
 import type pg from 'pg';
-import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hostGeneration } from './secrets-store.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-const MICROS_PER_YEAR = 31_557_600_000_000n;
+const SEQUENCE = 'runtime.user_secret_generation_seq';
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
 describe.skipIf(databaseUrl === undefined)('hostGeneration (requires DATABASE_URL)', () => {
-  const user = ulid();
-  const other = ulid();
   let pool: pg.Pool;
-  const next = (u: string, host: string): Promise<bigint> =>
-    withUserContext(pool, u, (c) => hostGeneration(c, { user_id: u, host }));
-  /** Plants a counter as if an earlier write had been handed `generation`. */
-  const plant = (u: string, host: string, generation: bigint): Promise<unknown> =>
-    withUserContext(pool, u, (c) =>
-      c.query(
-        'INSERT INTO runtime.user_secret_host_generation (user_id, host, generation) VALUES ($1, $2, $3)',
-        [u, host, generation.toString()],
-      ),
-    );
+  /** One generation taken as the secrets writer, in a transaction that commits or rolls back. */
+  async function take(commit: boolean): Promise<bigint> {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE platform_api_secrets');
+      const generation = await hostGeneration(client);
+      await client.query(commit ? 'COMMIT' : 'ROLLBACK');
+      return generation;
+    } catch (error) {
+      await client.query('ROLLBACK'); // a failed take must not leave an aborted transaction in the pool
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 
   beforeAll(async () => {
     await migrate(databaseUrl ?? '');
@@ -36,27 +41,43 @@ describe.skipIf(databaseUrl === undefined)('hostGeneration (requires DATABASE_UR
     await pool.end();
   });
 
-  it('rises with every write of a host', async () => {
-    const a = await next(user, 'rises.example.com');
-    const b = await next(user, 'rises.example.com');
-    const c = await next(user, 'rises.example.com');
+  it('rises with every write', async () => {
+    const a = await take(true);
+    const b = await take(true);
     expect(b).toBeGreaterThan(a);
-    expect(c).toBeGreaterThan(b);
   });
 
-  it('keeps rising after the clock stepped back: the next one is the last plus one', async () => {
-    // The database clock reads about now; a generation a year ahead stands for a clock that has
-    // since stepped back by that much.
-    const ahead = BigInt(Date.now()) * 1000n + MICROS_PER_YEAR;
-    await plant(user, 'jump.example.com', ahead);
-    expect(await next(user, 'jump.example.com')).toBe(ahead + 1n);
-    expect(await next(user, 'jump.example.com')).toBe(ahead + 2n);
+  it('is seeded above the database clock in microseconds', async () => {
+    const { rows } = await pool.query<{ micros: string }>(
+      'SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS micros',
+    );
+    expect(await take(true)).toBeGreaterThan(BigInt(rows[0]?.micros ?? '0'));
   });
 
-  it('counts each host and each user on its own', async () => {
-    const ahead = BigInt(Date.now()) * 1000n + MICROS_PER_YEAR;
-    await plant(user, 'own.example.com', ahead);
-    expect(await next(user, 'other-host.example.com')).toBeLessThan(ahead);
-    expect(await next(other, 'own.example.com')).toBeLessThan(ahead);
+  it('is not handed out again after the transaction that took it rolled back', async () => {
+    const lost = await take(false);
+    const next = await take(true);
+    expect(next).toBeGreaterThan(lost);
+  });
+
+  it('keeps rising after a rollback and a clock that stepped back (#127)', async () => {
+    // The timed-out write took `lost` and rolled back. The clock then steps back: modelled by
+    // moving the sequence a year ahead of it and a rolled-back take, as the clock reads below both.
+    const lost = await take(false);
+    const year = 31_557_600_000_000n;
+    await pool.query('SELECT setval($1, $2)', [SEQUENCE, (lost + year).toString()]);
+    const revoke = await take(true);
+    expect(revoke).toBeGreaterThan(lost);
+    expect(await take(true)).toBeGreaterThan(revoke);
+  });
+
+  it('stops at the largest number the gateway takes instead of going above it', async () => {
+    const before = await pool.query<{ last_value: string }>(`SELECT last_value FROM ${SEQUENCE}`);
+    try {
+      await pool.query('SELECT setval($1, $2)', [SEQUENCE, MAX_SAFE.toString()]);
+      await expect(take(true)).rejects.toMatchObject({ code: '2200H' });
+    } finally {
+      await pool.query('SELECT setval($1, $2)', [SEQUENCE, before.rows[0]?.last_value ?? '1']);
+    }
   });
 });
