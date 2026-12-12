@@ -148,17 +148,17 @@ function deleteRow(db: FakeDb, p: string[]) {
   return answer(gone.map((r) => ({ id: r.id })));
 }
 
-/** Last generation handed out per (user, host), as the runtime.user_secret_host_generation table. */
-const generations = new Map<string, bigint>();
+/**
+ * The last number of runtime.user_secret_generation_seq: like the sequence, it is not undone by a
+ * ROLLBACK, and a clock that steps back does not lower it.
+ */
+let lastGeneration = 0n;
 
-/** The per-host generation upsert: the larger of a clock and the last one plus one. */
-function nextGeneration(p: unknown[]) {
-  const key = `${String(p[0])}/${String(p[1])}`;
+/** nextval of the generation sequence, seeded from the clock as the migration seeds it. */
+function nextGeneration() {
   const clock = BigInt(Date.now()) * 1000n;
-  const last = generations.get(key);
-  const next = last === undefined || clock > last ? clock : last + 1n;
-  generations.set(key, next);
-  return answer([{ generation: next.toString() }]);
+  lastGeneration = clock > lastGeneration ? clock : lastGeneration + 1n;
+  return answer([{ generation: lastGeneration.toString() }]);
 }
 
 /** A pool whose clients answer the user_secret SQL from `db`. */
@@ -170,7 +170,7 @@ export function fakePool(db: FakeDb): pg.Pool {
       if (sql === 'ROLLBACK') db.rows = snapshot;
       if (sql.includes('computer.secrets_placement'))
         return answer(db.placement ? [db.placement] : []);
-      if (sql.includes('runtime.user_secret_host_generation')) return nextGeneration(p);
+      if (sql.includes('runtime.user_secret_generation_seq')) return nextGeneration();
       if (!sql.includes('runtime.user_secret')) return Promise.resolve(NONE);
       if (sql.startsWith('INSERT')) return insertRow(db, p);
       if (sql.startsWith('UPDATE')) return updateRow(db, sql, p);

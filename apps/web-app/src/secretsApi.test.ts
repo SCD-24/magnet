@@ -208,6 +208,7 @@ describe('secretErrorText', () => {
     [new ApiError(404, 'not_found', 'unknown_secret'), /no longer exists/],
     [new ApiError(503, 'unknown', 'secrets_unavailable'), /Could not reach/],
     [new ApiError(502, 'unknown', 'bad_gateway'), /Could not reach/],
+    [new ApiError(503, 'unknown', 'secrets_timeout'), /took too long.*try again/],
     [new Error(FAKE_VALUE), /Something went wrong/],
   ])('gives a fixed message for %s', (error, text) => {
     const message = secretErrorText(error);
