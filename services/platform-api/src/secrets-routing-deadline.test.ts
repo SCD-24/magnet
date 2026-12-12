@@ -131,10 +131,48 @@ describe('secret writes: cleanup after a PutSecret that timed out (#121)', () =>
 
   it.each([
     ['unavailable', Code.Unavailable],
-    ['invalid', Code.InvalidArgument],
-  ])('does not clean up after a %s failure of the create', async (_label, code) => {
-    putSecret.mockRejectedValue(new ConnectError('x', code));
-    await call('POST', '/v1/secrets', CREATE);
+    ['upstream', Code.Internal],
+    ['timeout', Code.DeadlineExceeded],
+  ])(
+    'cleans up a create whose write failed with %s: the call may have been applied (one Vault call past its own 5 s limit inside the 8 s budget)',
+    async (_label, code) => {
+      putSecret.mockRejectedValue(new ConnectError('x', code));
+      await call('POST', '/v1/secrets', CREATE);
+      expect(db.rows).toEqual([]);
+      expect(deleteSecret).toHaveBeenCalledTimes(1);
+      expect(deleteSecret.mock.calls[0]?.[0]).toMatchObject({
+        userId: USER,
+        name: 'github',
+        routes: [],
+      });
+    },
+  );
+
+  it('cleans up a value put on a pending secret after Unavailable, and keeps the row pending', async () => {
+    const pending = seed(USER);
+    putSecret.mockRejectedValue(new ConnectError('x', Code.Unavailable));
+    const res = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: FAKE_VALUE });
+    expect(await res.json()).toMatchObject({ code: 'secrets_unavailable' });
+    expect(deleteSecret).toHaveBeenCalledTimes(1);
+    expect(db.rows[0]).toMatchObject({ status: 'pending', set_at: null });
+  });
+
+  it('does not delete the old value when a replacement of a set secret fails with Unavailable', async () => {
+    const set = seed(USER, { status: 'set' });
+    putSecret.mockRejectedValue(new ConnectError('x', Code.Unavailable));
+    await call('PUT', `/v1/secrets/${set.id}/value`, { value: FAKE_VALUE });
     expect(deleteSecret).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['invalid', Code.InvalidArgument],
+    ['conflict', Code.AlreadyExists],
+  ])(
+    'does not clean up after a %s failure of the create: Vault refused the write',
+    async (_label, code) => {
+      putSecret.mockRejectedValue(new ConnectError('x', code));
+      await call('POST', '/v1/secrets', CREATE);
+      expect(deleteSecret).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -1,6 +1,6 @@
 /**
- * Storing a secret's value, with a best-effort cleanup after a PutSecret that timed out. The late
- * call may still have written the credential to Vault while the transaction rolls back, which
+ * Storing a secret's value, with a best-effort cleanup after a PutSecret whose outcome is unknown
+ * (a timeout, Unavailable or an upstream error). The call may still have written the credential to Vault while the transaction rolls back, which
  * would leave a live credential with no row (a created secret) or a live value on a pending row;
  * the cleanup deletes it again.
  */
@@ -34,9 +34,18 @@ async function cleanUp(
 }
 
 /**
- * Store a row's value in Vault through the gateway. When the call misses its deadline and the row
- * has no value in Vault yet (`fresh`: just created, or still pending), the credential the late call
- * may have written is deleted again; the caller's transaction still rolls back on the rethrown failure.
+ * Whether a failed PutSecret may still have written the credential: every gateway failure except
+ * the two that say Vault refused the write (`invalid`, `conflict`). A per-call timeout, a reset
+ * after the request was sent and a bad gateway answer all leave the outcome unknown.
+ */
+function outcomeUnknown(err: unknown): boolean {
+  return err instanceof GatewayFailure && err.refusal !== 'invalid' && err.refusal !== 'conflict';
+}
+
+/**
+ * Store a row's value in Vault through the gateway. When the call fails with an unknown outcome
+ * (anything but `invalid` or `conflict`, a timeout included) and the row has no value in Vault yet
+ * (`fresh`: just created, or still pending), the credential the call may have written is deleted again; the caller's transaction still rolls back on the rethrown failure.
  * @param grpc - UserSecrets client.
  * @param client - the client of the transaction, holding the host lock.
  * @param at - the locked row, the value to store, and whether the row had no value in Vault before.
@@ -51,15 +60,14 @@ export async function putSecretOrClean(
   try {
     await putSecret(grpc, at.row, at.given, await hostWrite(client, at.row, true));
   } catch (err) {
-    const timedOut = err instanceof GatewayFailure && err.refusal === 'timeout';
-    if (timedOut && at.fresh) await cleanUp(grpc, client, at.row, logger);
+    if (at.fresh && outcomeUnknown(err)) await cleanUp(grpc, client, at.row, logger);
     throw err;
   }
 }
 
 /**
  * Store the value of a pending or set secret; the row stays as it was when the store fails. A
- * timeout on a pending row (no value in Vault before) deletes what the late call may have written.
+ * failure with an unknown outcome on a pending row (no value in Vault before) deletes what the call may have written.
  * @param client - a client running under the user's RLS context, inside its transaction.
  * @param grpc - UserSecrets client.
  * @param at - the user, the secret id and the body.

@@ -2,6 +2,7 @@ import { Code } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VAULT_WRITE_BUDGET_MS } from './secrets.js';
+import { VAULT_TIMEOUT_MS } from './vault.js';
 import {
   credPath,
   codeOf,
@@ -82,6 +83,24 @@ describe('UserSecrets write deadline', () => {
       throw new Error('vault down');
     });
     expect(await codeOf(impl.putSecret(put(), platform))).toBe(Code.Unavailable);
+  });
+
+  it('answers Unavailable, with the credential already written, when one call passes its own 5 s limit inside the budget', async () => {
+    // The per-call deadline of the host index write fires; the 8 s budget has not. platform-api sees
+    // `unavailable` and must still clean up, because the credential is in Vault (#121, M1).
+    const perCall = new AbortController();
+    const budget = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      if (ms === VAULT_TIMEOUT_MS) return perCall.signal;
+      return ms === VAULT_WRITE_BUDGET_MS ? budget.signal : realTimeout(ms);
+    });
+    const { kv, impl } = setup((url, init) => {
+      if (init.method === 'POST' && url.includes('/hosts/')) perCall.abort();
+    });
+    expect(await codeOf(impl.putSecret(put({ generation: 5n }), platform))).toBe(Code.Unavailable);
+    expect(budget.signal.aborted).toBe(false);
+    expect(kv.has(credPath('github'))).toBe(true);
+    expect(kv.has(hostPath('api.example.com'))).toBe(false);
   });
 
   it('gives each write its own budget', async () => {
