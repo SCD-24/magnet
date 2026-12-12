@@ -189,7 +189,8 @@ function windowView(line: WhereComputer, agents: Agent[]): StateView {
   return {
     ...{ chip: 'Only during a command', icon: 'clock', tone: 'accent' },
     short: 'Not attached unless an agent asks for it.',
-    warning: rootWarning(line),
+    // Root on the shared computer does not touch an agent's own computer.
+    warning: line.kind === 'own' ? undefined : rootWarning(line),
     details: `${list} get it only for a command they run with this secret, or for a request they send through Magnet. Any other request from this computer goes out without it. A command's access ends when the command ends, or after ${minutes} minutes at most.`,
   };
 }
@@ -216,8 +217,10 @@ function sharedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): S
 
 function viewOf(row: SecretSummary, line: WhereComputer, agents: Agent[]): StateView {
   if (line.kind === 'shared') return sharedView(row, line, agents);
-  // An own computer is only ever "attached"; any other state there is not understood.
+  // An own computer is "attached", or "needs_window" for an ask-each-time secret; any other state
+  // there (withheld on the shared computer's root rule) is not understood.
   if (line.kind === 'own' && line.state === 'attached') return ownView(row, line, agents);
+  if (line.kind === 'own' && line.state === 'needs_window') return windowView(line, agents);
   return CANT_TELL;
 }
 

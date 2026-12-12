@@ -66,13 +66,16 @@ function sharedComputer(
   };
 }
 
-/** The line for an agent with its own computer, where the shared-root rule never applies. */
-function ownComputer(agent: string): WhereComputer {
+/**
+ * The line for an agent with its own computer. The shared-root rule never applies there, but the
+ * proxy still holds an ask-each-time secret back until a window is open, so it says `needs_window`.
+ */
+function ownComputer(row: UserSecretRow, agent: string): WhereComputer {
   return {
     kind: 'own',
     id: agent,
     agentIds: [agent],
-    state: 'attached',
+    state: row.ask_each_time ? 'needs_window' : 'attached',
     rootNow: false,
     rootBefore: false,
   };
@@ -98,7 +101,8 @@ export function whereOfSecret(
   const onShared = reach.filter((a) => !isolated.has(a));
   if (onShared.length > 0) computers.push(sharedComputer(row, placement, onShared));
   // An all-agents secret names no agent, so it has no own-computer line; only ticked agents do.
-  if (ticked) computers.push(...reach.filter((a) => isolated.has(a)).map(ownComputer));
+  if (ticked)
+    computers.push(...reach.filter((a) => isolated.has(a)).map((a) => ownComputer(row, a)));
   return { id: row.id, secretState: 'ok', computers };
 }
 
