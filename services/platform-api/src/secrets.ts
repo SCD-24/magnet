@@ -12,18 +12,18 @@ import type { Agents, UserSecrets } from '@magnet/guard-proto';
 import { deleteRevokedSecret, getUserSecret, listUserSecrets, withUserContext } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import type { z } from 'zod';
 import {
   GatewayFailure,
   deleteSecret,
-  misfit,
   publicValues,
   putHostRoutes,
-  putSecret,
   refuse,
 } from './secrets-gateway.js';
 import type { Refusal } from './secrets-gateway.js';
+import { putSecretOrClean, replaceValue } from './secrets-value.js';
 import { readWhere, sendWhere } from './secrets-where.js';
 import {
   canonicalPrefixes,
@@ -31,11 +31,10 @@ import {
   findRouteClash,
   hostWrite,
   insertSetSecret,
-  listedSummaries,
   lockLiveSecret,
+  listedSummaries,
   lockUserSecret,
   markRevoked,
-  markValueStored,
   RouteConflict,
   toSummary,
 } from './secrets-store.js';
@@ -62,6 +61,8 @@ export interface SecretsDeps {
   agents: Client<typeof Agents>;
   /** UserSecrets client; absent when MODEL_GATEWAY_URL is unset (writes then answer 503). */
   userSecrets?: Client<typeof UserSecrets> | undefined;
+  /** Receives the warning of a failed cleanup after a timed-out secret write. */
+  logger?: Logger | undefined;
 }
 
 const HTTP_OK = 200;
@@ -199,7 +200,7 @@ async function createRow(
   const clash = await findRouteClash(client, c.userId, body);
   if (clash !== null) throw new RouteConflict(clash.name, clash.where);
   const made = await insertSetSecret(client, c.userId, body);
-  await putSecret(grpc, made, body, await hostWrite(client, made, true));
+  await putSecretOrClean(grpc, client, { row: made, given: body, fresh: true }, c.deps.logger);
   return made;
 }
 
@@ -217,20 +218,6 @@ async function createSecret(c: Ctx): Promise<void> {
   }
 }
 
-/** Store the value of a pending or set secret; the row stays as it was when the store fails. */
-async function replaceValue(
-  client: pg.PoolClient,
-  grpc: Client<typeof UserSecrets>,
-  at: { userId: string; id: string; body: SetSecretValueRequest },
-): Promise<UserSecretRow | Refusal> {
-  const row = await lockLiveSecret(client, at.userId, at.id);
-  if (typeof row === 'string') return row;
-  const bad = misfit(row, at.body);
-  if (bad !== undefined) return bad;
-  await putSecret(grpc, row, at.body, await hostWrite(client, row, true));
-  return markValueStored(client, row);
-}
-
 async function putValue(c: Ctx, id: string): Promise<void> {
   const grpc = gateway(c);
   if (grpc === undefined) return;
@@ -239,7 +226,7 @@ async function putValue(c: Ctx, id: string): Promise<void> {
   if (body === undefined) return;
   const at = { userId: c.userId, id, body };
   try {
-    const done = await inUser(c, (client) => replaceValue(client, grpc, at));
+    const done = await inUser(c, (client) => replaceValue(client, grpc, at, c.deps.logger));
     if (typeof done === 'string') return refuse(c.res, done);
     sendJson(c.res, HTTP_OK, toSummary(done));
   } catch (err) {

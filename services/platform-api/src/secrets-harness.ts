@@ -206,11 +206,14 @@ let server: HttpServer;
 let base: string;
 
 export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<HttpServer> {
+  const logger = createLogger('test', 'trace', {
+    write: (line: string) => void logLines.push(line),
+  });
   return startHttpServer({
     service: 'platform-api',
     port: 0,
     host: '127.0.0.1',
-    logger: createLogger('test', 'trace', { write: (line: string) => void logLines.push(line) }),
+    logger,
     handler: createRoutes({
       verifier,
       userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
@@ -218,6 +221,7 @@ export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<
       pool: fakePool(db),
       userSecrets: secrets,
       webOrigin: 'https://app.example',
+      logger,
     }),
   });
 }
