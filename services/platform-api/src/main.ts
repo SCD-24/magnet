@@ -33,6 +33,7 @@ import { createStream } from './stream.js';
 import type { Stream } from './stream.js';
 import { createUserCache, invalidatingAgentAdmin } from './user-cache.js';
 import { startLicensing } from './lease-loop.js';
+import { startSecretsResync } from './secrets-resync.js';
 import { startUsageReportLoop } from './usage-report-loop.js';
 
 const SERVICE_NAME = 'platform-api';
@@ -129,8 +130,10 @@ function buildFull(logger: Logger, deps: FullDeps) {
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
   const usageReport = usageReportOf(pool, deps, logger);
+  // #45 W8 (migration 0337): writes again the Vault host indexes of the hosts the migration changed.
+  const resync = startSecretsResync({ pool, userSecrets: clients.userSecrets, logger });
   const closePools = async (): Promise<void> => {
-    await Promise.all([usageReport.stop(), licensing.stop()]);
+    await Promise.all([usageReport.stop(), licensing.stop(), resync.stop()]);
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
   return { closePools, handler, stream, pool };

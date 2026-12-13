@@ -92,13 +92,14 @@ describe('GET /v1/secrets/where', () => {
     ]);
   });
 
-  it('keeps an all-agents secret attached on the shared computer under root', async () => {
+  it('says no_agents_ticked, with no computer, for a secret that lists no agent (#45 W8)', async () => {
     const open = seed(USER, { status: 'set', agent_ids: [] });
-    db.placement = { ...CALM, root_now: true, root_before: true };
-    const lines = parseSecretWhere(await get())[open.id]?.computers;
-    expect(lines).toEqual([
-      expect.objectContaining({ kind: 'shared', agentIds: [AGENT_A, AGENT_B], state: 'attached' }),
-    ]);
+    for (const placement of [CALM, { ...CALM, root_now: true, root_before: true }]) {
+      db.placement = placement;
+      expect(await get()).toEqual({
+        secrets: [{ id: open.id, secretState: 'no_agents_ticked', computers: [] }],
+      });
+    }
   });
 
   const ROOT_NOW = { ...CALM, root_now: true };
@@ -109,12 +110,6 @@ describe('GET /v1/secrets/where', () => {
     ['ticked, root used before', [AGENT_A], false, ROOT_BEFORE, 'needs_window'],
     ['ticked, ask each time, calm computer', [AGENT_A], true, CALM, 'needs_window'],
     ['ticked, ask each time, root now', [AGENT_A], true, ROOT_NOW, 'needs_window'],
-    ['all agents, calm computer', [], false, CALM, 'attached'],
-    ['all agents, root now', [], false, ROOT_NOW, 'attached'],
-    ['all agents, root used before', [], false, ROOT_BEFORE, 'attached'],
-    ['all agents, ask each time, calm computer', [], true, CALM, 'needs_window'],
-    ['all agents, ask each time, root now', [], true, ROOT_NOW, 'needs_window'],
-    ['all agents, ask each time, root used before', [], true, ROOT_BEFORE, 'needs_window'],
   ])(
     'the shared computer, %s: the proxy rule gives the same state with or without root',
     async (_n, agents, ask, placement, want) => {
@@ -191,7 +186,7 @@ describe('GET /v1/secrets/where', () => {
   });
 
   it('reads every page of agents', async () => {
-    const mine = seed(USER, { status: 'set', agent_ids: [] });
+    const mine = seed(USER, { status: 'set', agent_ids: [AGENT_A, AGENT_B] });
     db.placement = CALM;
     listAgents
       .mockResolvedValueOnce({ agents: [{ id: AGENT_A }], nextPageToken: 'p2' })

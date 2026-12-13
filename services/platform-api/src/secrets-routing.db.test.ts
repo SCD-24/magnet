@@ -47,7 +47,8 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const create = async (name: string, extra: object = {}): Promise<string> => {
-    const body = { name, host: HOST, scheme: 'bearer', value: FAKE_VALUE, ...extra };
+    // A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick one agent.
+    const body = { name, host: HOST, scheme: 'bearer', value: FAKE_VALUE, agentIds: [AGENT], ...extra };
     const res = await call('POST', '/v1/secrets', body);
     expect(res.status).toBe(HTTP_CREATED);
     return ((await res.json()) as { id: string }).id;
@@ -140,9 +141,9 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       await racer.query('BEGIN');
       await racer.query("SELECT set_config('app.user_id', $1, true)", [user]);
       await racer.query(
-        `INSERT INTO runtime.user_secret (user_id, name, host, scheme, status, set_at, path_prefixes)
-         VALUES ($1, 'racer', $2, 'bearer', 'set', now(), '{/a}')`,
-        [user, HOST],
+        `INSERT INTO runtime.user_secret (user_id, name, host, scheme, status, set_at, path_prefixes, agent_ids)
+         VALUES ($1, 'racer', $2, 'bearer', 'set', now(), '{/a}', ARRAY[$3::text])`,
+        [user, HOST, AGENT],
       );
       const pending = patch(mine, { pathPrefixes: ['/a'] });
       await vi.waitFor(async () => {

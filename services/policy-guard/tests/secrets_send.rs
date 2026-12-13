@@ -179,7 +179,7 @@ async fn t1_a_ticked_agent_is_allowed_and_an_unticked_one_is_blocked() {
 }
 
 #[tokio::test]
-async fn t1_a_secret_that_lists_no_agent_is_open_to_every_agent() {
+async fn t1_a_secret_that_lists_no_agent_is_nobodys() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     add_secret(&seed, &Row::set(&[])).await;
@@ -187,8 +187,9 @@ async fn t1_a_secret_that_lists_no_agent_is_open_to_every_agent() {
     let out = propose_action(&h.deps, &seed.agent, send(&seed, NAME, URL))
         .await
         .unwrap();
-    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
-    assert_eq!(h.dispatches(), 1);
+    assert_eq!(out.outcome(), Outcome::Block, "{}", out.reason);
+    assert_eq!(out.reason, REASON_NOT_ATTACHED);
+    assert_eq!(h.dispatches(), 0);
     drop_secrets(&seed).await;
     seed.cleanup().await;
 }
@@ -198,7 +199,7 @@ async fn t1_another_users_secret_of_the_same_name_is_not_found() {
     let Some(pool) = connect().await else { return };
     let owner = Seed::new(pool.clone()).await;
     let other = Seed::new(pool.clone()).await;
-    add_secret(&owner, &Row::set(&[])).await;
+    add_secret(&owner, &Row::set(&[&owner.agent])).await;
     let h = harness(pool);
     let out = propose_action(&h.deps, &other.agent, send(&other, NAME, URL))
         .await
@@ -215,7 +216,8 @@ async fn t1_another_users_secret_of_the_same_name_is_not_found() {
 async fn t5_a_wrong_host_or_prefix_is_refused_before_dispatch() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
-    let mut row = Row::set(&[]);
+    let agents = [seed.agent.as_str()];
+    let mut row = Row::set(&agents);
     row.prefixes = &["/v1/items"];
     add_secret(&seed, &row).await;
     let h = harness(pool);
@@ -257,7 +259,7 @@ async fn t5_a_wrong_host_or_prefix_is_refused_before_dispatch() {
 async fn t5_a_destination_or_handle_that_is_not_the_arguments_is_refused() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
-    add_secret(&seed, &Row::set(&[])).await;
+    add_secret(&seed, &Row::set(&[&seed.agent])).await;
     let h = harness(pool);
 
     let mut req = send(&seed, NAME, URL);
@@ -416,7 +418,7 @@ async fn ask_each_time_asks_for_every_send_and_dispatches_only_after_the_approva
 async fn a_denied_or_expired_ask_each_time_send_dispatches_nothing() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
-    add_secret(&seed, &Row::asking(&[])).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
     let h = harness(pool);
     for (status, expired) in [("denied", false), ("approved", true)] {
         let req = send(&seed, NAME, URL);
@@ -501,7 +503,7 @@ async fn an_unattended_send_of_an_ask_each_time_secret_is_refused_even_when_appr
 async fn an_open_window_of_this_task_does_not_stand_in_for_the_approval() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
-    add_secret(&seed, &Row::asking(&[])).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
     let h = harness(pool);
     assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
     expect_ask(&h, &seed, send(&seed, NAME, URL)).await;
@@ -537,7 +539,21 @@ async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_com
         REASON_NOT_ATTACHED,
     )
     .await;
+    // A secret that lists no agent is nobody's, ask each time or not.
     migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
+    expect(
+        &h,
+        &seed,
+        send(&seed, NAME, URL),
+        Outcome::Block,
+        REASON_NOT_ATTACHED,
+    )
+    .await;
+    let attach = format!(
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['{}']",
+        seed.agent
+    );
+    migrator(&seed, Box::leak(attach.into_boxed_str())).await;
     expect(
         &h,
         &seed,

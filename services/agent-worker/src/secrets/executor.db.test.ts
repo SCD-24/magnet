@@ -168,6 +168,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
         ...REQUEST,
         name: 'late',
         pathPrefixes: ['/repos/o/r'],
+        agentIds: [s.agentId],
       });
     });
     await expect(raced).rejects.toMatchObject({ code: '23505', detail: 'github' });
