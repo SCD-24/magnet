@@ -93,6 +93,14 @@ const TASK_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
        AND s.status = 'set' \
        AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
 
+/// Whether the exec `$4` of the agent in task `$3` has an open window for the secret `$5`.
+const EXEC_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
+     FROM runtime.secret_window w \
+     JOIN runtime.user_secret s ON s.user_id = w.user_id AND s.id = w.secret_id \
+     WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
+       AND w.task_id = ($3::text)::public.ulid AND w.exec_id = $4 AND s.name = $5 \
+       AND w.closed_at IS NULL AND w.expires_at > now())";
+
 /// Serializes the open and the close of one exec, so a close cannot run between an open's check
 /// and its insert (I1). Released at the end of the transaction.
 const LOCK_EXEC_SQL: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))";
@@ -268,6 +276,23 @@ impl Store {
             .fetch_one(&mut *tx)
             .await?;
         tx.commit().await?;
+        Ok(open)
+    }
+
+    /// Whether `exec_id` of `task_id` already has an open window of `agent_id` for `secret`: the
+    /// window an earlier, concurrent or repeated proposal of the same exec opened. A read that
+    /// fails is an error, never "open" and never "none".
+    pub async fn exec_has_open_window(&self, w: &NewWindow<'_>) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin(w.user_id).await?;
+        let open = sqlx::query_scalar::<_, bool>(EXEC_WINDOW_SQL)
+            .bind(w.user_id)
+            .bind(w.agent_id)
+            .bind(w.task_id)
+            .bind(w.exec_id)
+            .bind(w.secret)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.rollback().await?;
         Ok(open)
     }
 

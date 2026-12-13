@@ -87,7 +87,19 @@ impl Call<'_> {
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
         match ev.decision.outcome {
-            crate::eval::Outcome::Allow => self.commit_allow(ev, approval_id).await,
+            crate::eval::Outcome::Allow => {
+                let allowed = self.commit_allow(ev, approval_id).await;
+                // A window opened for this ALLOW stays only while the ALLOW stands: a failed
+                // commit, or a recorded answer that is not an ALLOW (an approval that expired or
+                // was consumed elsewhere), leaves nothing open for a command that will not run.
+                if allowed
+                    .as_ref()
+                    .map_or(true, |o| o.outcome() != PbOutcome::Allow)
+                {
+                    self.close_unrecorded_exec_window().await;
+                }
+                allowed
+            }
             crate::eval::Outcome::Ask => self.record_ask(ev).await,
             crate::eval::Outcome::Block => {
                 self.record_judged_block(&ev.decision, ev.judge_reason.as_deref())
@@ -126,6 +138,10 @@ impl Call<'_> {
         });
         if let Some(sub) = &self.sub {
             payload["sub_agent_id"] = json!(sub.id);
+        }
+        // The name of the secret an exec asked for, never a value: opening is logged with the agent.
+        if let Some(name) = self.with_secret_name() {
+            payload["with_secret"] = json!(name);
         }
         if let Some(why) = recordable_judge_reason(d, judge_reason) {
             payload["judge_reason"] = json!(why);
