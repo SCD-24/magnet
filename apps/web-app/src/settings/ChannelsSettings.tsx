@@ -71,7 +71,7 @@ export function AccountSettings(props: AccountSettingsProps) {
   const [providersRev, onChanged] = useProvidersRev(props.onProvidersChanged);
   useRowHighlight(props.row);
   return (
-    <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
+    <SettingsPage width="wide" title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
       <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
       <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
       <RetrievalSection {...{ api, onUnauthorized }} />
