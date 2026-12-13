@@ -92,8 +92,10 @@ describe('POST /v1/secrets routing', () => {
     ['the host default', {}, {}, 'on the host default'],
     ['an overlapping agent', { agentIds: [AGENT_A] }, { agent_ids: [AGENT_A, AGENT_B] }, 'default'],
   ])('answers 409 naming the secret it conflicts with: %s', async (_, body, over, where) => {
-    seed(USER, { name: 'taken', host: 'api.github.com', status: 'set', ...over });
-    const res = await call('POST', '/v1/secrets', { ...CREATE, ...body });
+    // A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick AGENT_A on both.
+    const taken = { name: 'taken', host: 'api.github.com', status: 'set', agent_ids: [AGENT_A] };
+    seed(USER, { ...taken, ...over });
+    const res = await call('POST', '/v1/secrets', { agentIds: [AGENT_A], ...CREATE, ...body });
     expect(res.status).toBe(HTTP_CONFLICT);
     const json = (await res.json()) as { code: string; message: string };
     expect(json.code).toBe('secret_conflict');
@@ -341,8 +343,11 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     ['a prefix', { pathPrefixes: ['/a'] }, { path_prefixes: ['/a'] }, 'on prefix /a'],
     ['the host default', { unscopedDefault: true }, {}, 'on the host default'],
   ])('answers 409 naming the other secret: %s', async (_, body, over, where) => {
-    seed(USER, { name: 'taken', host: HOST, status: 'set', ...over });
-    const mine = seed(USER, { name: 'mine', host: HOST, status: 'set', path_prefixes: ['/m'] });
+    // Secrets that list no agent clash with nothing (#45 W8): both tick AGENT_A.
+    seed(USER, { name: 'taken', host: HOST, status: 'set', agent_ids: [AGENT_A], ...over });
+    const mine = seed(USER, {
+      ...{ name: 'mine', host: HOST, status: 'set', path_prefixes: ['/m'], agent_ids: [AGENT_A] },
+    });
     const res = await patch(mine.id, body);
     expect(res.status).toBe(HTTP_CONFLICT);
     const json = await errorOf(res);

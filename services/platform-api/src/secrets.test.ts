@@ -4,6 +4,7 @@ import { SecretSummary } from '@magnet/api-contract/secrets';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_A,
   CREATE,
   FAKE_VALUE,
   ROUTE_GITHUB,
@@ -89,12 +90,10 @@ describe('POST /v1/secrets', () => {
 
   it('answers 409 for a taken name, a taken host and the name of a revoked secret', async () => {
     seed(USER, { name: 'github', host: 'other.example.com', status: 'revoked' });
-    seed(USER, { name: 'x', host: 'api.github.com' });
-    for (const body of [
-      CREATE,
-      { ...CREATE, name: 'fresh' },
-      { ...CREATE, host: 'ok.example.com' },
-    ]) {
+    // The host clash needs a shared agent: a secret that lists none is nobody's (#45 W8).
+    seed(USER, { name: 'x', host: 'api.github.com', agent_ids: [AGENT_A] });
+    const mine = { ...CREATE, agentIds: [AGENT_A] };
+    for (const body of [mine, { ...mine, name: 'fresh' }, { ...mine, host: 'ok.example.com' }]) {
       const res = await call('POST', '/v1/secrets', body);
       expect(res.status).toBe(HTTP_CONFLICT);
       expect(await res.json()).toMatchObject({ code: 'secret_conflict' });
