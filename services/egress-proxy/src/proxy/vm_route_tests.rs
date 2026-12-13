@@ -30,11 +30,11 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str], respect: bool) -> Rou
     }
 }
 
-/// `user.gh` for every agent under `/repo.git`; `user.docs` the default of
+/// `user.gh` for [`AGENT`] under `/repo.git`; `user.docs` the default of
 /// [`AGENT`], keeping a client's own `Authorization`.
 fn routed() -> Vec<Route> {
     vec![
-        route(HANDLE, &["/repo.git"], &[], false),
+        route(HANDLE, &["/repo.git"], &[AGENT], false),
         route(DOCS, &[], &[AGENT], true),
     ]
 }
@@ -107,7 +107,7 @@ async fn each_request_on_one_connection_selects_its_own_route() {
 #[tokio::test]
 async fn no_selected_route_injects_nothing_and_keeps_the_client_authorization() {
     capture_logs();
-    let r = rig_routed(routed()).await;
+    let r = rig_routed(vec![route(HANDLE, &["/repo.git"], &[AGENT], false)]).await;
     let text = intercepted(&r, &get("/other", true, true)).await;
     assert_status(&text, 200);
     let up = &seen(&r.log)[0];
@@ -122,7 +122,7 @@ async fn no_selected_route_injects_nothing_and_keeps_the_client_authorization() 
 }
 
 #[tokio::test]
-async fn a_legacy_secret_is_the_host_default() {
+async fn a_legacy_secret_is_the_default_of_the_agent_the_index_names() {
     capture_logs();
     let r = rig().await;
     assert_status(&intercepted(&r, &get("/anything", true, true)).await, 200);
@@ -130,7 +130,7 @@ async fn a_legacy_secret_is_the_host_default() {
     let lines = decision_lines(&logs);
     assert_eq!(lines.len(), 1, "{logs}");
     assert_has(lines[0], format!("cred=\"{HANDLE}\""));
-    assert_has(lines[0], "cred_match=\"host_default\"");
+    assert_has(lines[0], "cred_match=\"agent_default\"");
 }
 
 #[tokio::test]
@@ -160,7 +160,7 @@ async fn respect_existing_auth_never_keeps_a_proxy_control_header() {
     for header in ["Proxy-Authorization", "X-Execution-Token"] {
         let mut store = store_pinned_to(Some(UP));
         store.record_header = header;
-        let routes = vec![route(DOCS, &[], &[], true)];
+        let routes = vec![route(DOCS, &[], &[AGENT], true)];
         store.routes.lock().unwrap().insert(UP.into(), routes);
         let r = rig_with(default_reply(), store, |_| {}).await;
         let request = format!(
