@@ -23,6 +23,7 @@ use crate::credentials::{CredError, Credential, CredentialRecord, CredentialStor
 use crate::credentials_tests::FakeStore;
 use crate::test_util::{http_response, test_config, Log, MapLookup};
 use crate::vm::ca_tests::{client_pinned_to, test_vm_ca, tls_upstream};
+use crate::vm::route_select::Route;
 
 const UP: &str = "up.test";
 const HANDLE: &str = "user.gh";
@@ -30,9 +31,9 @@ const HANDLE: &str = "user.gh";
 const FAKE_SECRET: &str = "Bearer fake-secret-value";
 const RUNTIME_ID: &str = "spiffe://magnet.local/computer-runtime";
 const AGENT_WORKER_ID: &str = "spiffe://magnet.local/agent-worker";
-/// A v2 preamble and the CONNECT that would make the proxy read the store.
+/// A v2 preamble naming an agent the fake store lists, and the CONNECT that would make the proxy read the store.
 const CLAIM: &str =
-    "MAGNET-VM 2 VM01 u1\r\nCONNECT up.test:443 HTTP/1.1\r\nHost: up.test:443\r\n\r\n";
+    "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\nCONNECT up.test:443 HTTP/1.1\r\nHost: up.test:443\r\n\r\n";
 const GET: &str = "GET /x HTTP/1.1\r\nHost: up.test\r\nConnection: close\r\n\r\n";
 const REFUSED_LOG: &str = "egress.vm_peer_refused";
 
@@ -55,6 +56,10 @@ impl CredentialStore for CountingStore {
 
     async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {
         self.inner.host_handle(uid, host).await
+    }
+
+    async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
+        self.inner.host_routes(uid, host).await
     }
 }
 

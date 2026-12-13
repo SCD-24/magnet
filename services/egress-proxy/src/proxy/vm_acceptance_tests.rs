@@ -2,8 +2,8 @@
 //! upstream, the logged `cred`/`cred_match`, and what never leaks.
 
 use crate::proxy::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_status, rig, rig_with, seen, store_pinned_to, through, Rig,
-    FAKE_SECRET_LOWER, HANDLE, MISMATCH, UP, V2,
+    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig, rig_with, seen,
+    store_pinned_to, through, Rig, FAKE_SECRET_LOWER, HANDLE, MISMATCH, UP, V2,
 };
 use crate::proxy::vm_tests::{capture_logs, captured};
 use crate::test_util::http_response;
@@ -132,7 +132,6 @@ async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
         route(A, &[], &[AGENT], false),
         route(B, &[], &[OTHER_AGENT], false),
     ];
-    let client = "bearer client-supplied";
     let cases = [
         (preamble(AGENT), "bearer fake-user.a", A, "agent_default"),
         (
@@ -141,7 +140,6 @@ async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
             B,
             "agent_default",
         ),
-        (preamble("system"), client, "", "none"),
     ];
     for (pre, auth, cred, matched) in cases {
         let r = rig_routes(routes.clone()).await;
@@ -156,6 +154,12 @@ async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
         run_checks(&r, &[(auth, cred, matched)]);
         assert_lacks(&text, &["fake-"]);
     }
+    // No route lists `system` (#45 W8), so nothing is intercepted: the guest sees the upstream's
+    // own certificate through an opaque tunnel and its own credentials go upstream untouched.
+    let store = store_pinned_to(Some(UP));
+    store.routes.lock().unwrap().insert(UP.into(), routes);
+    let r = rig_with(default_reply(), store, |_| {}).await;
+    assert_opaque(&r, &preamble("system")).await;
 }
 
 #[tokio::test]

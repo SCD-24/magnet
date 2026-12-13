@@ -81,7 +81,7 @@ pub(crate) async fn header_store(header: Option<&str>, host: &str) -> VaultStore
         let name = header.as_deref().unwrap_or(uid);
         let data = if req.contains("/hosts/") {
             let route = serde_json::json!({
-                "handle": "user.gh", "prefixes": [], "agents": ["agent"],
+                "handle": "user.gh", "prefixes": [], "agents": [TEST_AGENT, "agent"],
                 "unscoped_default": false, "respect_existing_auth": false
             });
             serde_json::json!({ "routes": [route] })

@@ -110,7 +110,7 @@ async fn repeated_intercepted_requests_read_the_record_once() {
 async fn another_user_on_the_same_host_reads_its_own_record() {
     let r = rig().await;
     assert_status(&intercepted(&r, SPOOFY_GET).await, 200);
-    let other = "MAGNET-VM 2 VM01 u2\r\n";
+    let other = "MAGNET-VM 2 VM01 u2\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
     let text = through(r.vm, other, &r.proxy_root, SPOOFY_GET).await;
     assert_status(&text, 403);
     assert_eq!(record_reads(&r), 2);
