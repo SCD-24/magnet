@@ -277,14 +277,14 @@ describe('executeSecrets', () => {
       expect(await listed(over)).toMatchObject({ usable_by_you: false, reason });
     });
 
-    it('never emits the reserved placement reasons from the secret rows alone', async () => {
+    it('never emits the reserved placement reasons from rows without ask_each_time', async () => {
       const reasons = [];
       for (const agent_ids of [[], ['a1'], ['a2']]) {
         for (const status of ['pending', 'set', 'revoked']) {
           reasons.push((await listed({ agent_ids, status }))['reason']);
         }
       }
-      for (const reserved of ['needs_window', 'root_tainted', 'no_agents_ticked']) {
+      for (const reserved of ['root_tainted', 'no_agents_ticked']) {
         expect(reasons).not.toContain(reserved);
       }
     });

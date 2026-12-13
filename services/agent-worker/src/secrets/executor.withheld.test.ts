@@ -16,6 +16,7 @@ vi.mock('@magnet/db', () => ({
 import { executeSecrets, SECRETS_FAILED_TEXT } from './executor.js';
 
 const WITHHELD = 'withheld_shared_computer';
+const NEEDS_WINDOW = 'needs_window';
 const row = (over: Record<string, unknown> = {}) => ({
   ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'set' },
   ...{ id: 'row-1', user_id: 'u1', reason: 'secret-reason' },
@@ -108,5 +109,56 @@ describe('secrets list on a computer that withholds agent-scoped secrets (#24, #
     const text = JSON.stringify(await listed([{ agent_ids: ['a1', 'a2'] }]));
     expect(text).not.toContain('secret-reason');
     expect(text).not.toContain('a2');
+  });
+
+  describe('a secret that asks the user each time (#45)', () => {
+    const ASK = { ask_each_time: true };
+
+    it('is needs_window for an all-agents secret, with a hint', async () => {
+      const [got] = await listed([{ ...ASK, agent_ids: [] }]);
+      expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
+      expect(String(got?.['hint'])).toContain('asks the user each time');
+    });
+
+    it('is needs_window for a ticked secret on a computer that attaches it', async () => {
+      mocks.attachable.mockResolvedValue(true);
+      const [got] = await listed([ASK]);
+      expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
+    });
+
+    it('is withheld_shared_computer, not needs_window, for a ticked secret under root', async () => {
+      mocks.attachable.mockResolvedValue(false);
+      const [got] = await listed([ASK]);
+      expect(got).toMatchObject({ usable_by_you: false, reason: WITHHELD });
+      expect(String(got?.['hint'])).toContain('own computer');
+    });
+
+    it('keeps revoked, not set and not attached first, even when it asks each time', async () => {
+      mocks.attachable.mockResolvedValue(false);
+      const got = await listed([
+        { ...ASK, status: 'revoked' },
+        { ...ASK, status: 'pending' },
+        { ...ASK, agent_ids: ['a2'] },
+      ]);
+      expect(got.map((g) => g['reason'])).toEqual([
+        'secret_revoked',
+        'secret_not_set',
+        'secret_not_attached_to_you',
+      ]);
+    });
+
+    it('leaves a secret that does not ask each time usable', async () => {
+      const [got] = await listed([{ ask_each_time: false, agent_ids: [] }]);
+      expect(got).toMatchObject({ usable_by_you: true });
+      expect(got).not.toHaveProperty('hint');
+    });
+
+    it('gives a short hint with no value, no reset and no other agent', async () => {
+      const text = JSON.stringify(await listed([{ ...ASK, agent_ids: [] }]));
+      const hint = String((JSON.parse(text) as Record<string, unknown>[])[0]?.['hint']);
+      expect(hint.length).toBeLessThan(120);
+      expect(hint.toLowerCase()).not.toContain('reset');
+      expect(text).not.toContain('secret-reason');
+    });
   });
 });
