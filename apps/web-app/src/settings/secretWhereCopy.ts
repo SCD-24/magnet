@@ -170,15 +170,15 @@ function withheldView(row: SecretSummary, line: WhereComputer, agents: Agent[]):
   };
 }
 
+/** The warning under "Only during a command": another agent with root can use the secret while a command runs. */
+const ROOT_CAN_USE =
+  'Another agent with root on this computer can also use it while the command runs.';
+
 function rootWarning(line: WhereComputer): string | undefined {
-  if (line.rootNow === true) {
-    return 'Root is on for an agent here. While a command runs with this secret, that agent can use it too.';
-  }
-  if (line.rootBefore === true) {
-    return 'Root was used on this computer. While a command runs with this secret, an agent here could use it too.';
-  }
+  if (line.rootNow === true) return ROOT_CAN_USE;
+  if (line.rootBefore === true) return `Root was used on this computer. ${ROOT_CAN_USE}`;
   if (rootUnknown(line)) {
-    return "Magnet couldn't tell whether root is or was used here. While a command runs with this secret, an agent here may be able to use it too.";
+    return "Magnet couldn't tell whether root is or was used here. If an agent has root, it can also use it while the command runs.";
   }
   return undefined;
 }
@@ -188,7 +188,7 @@ function windowView(line: WhereComputer, agents: Agent[]): StateView {
   const minutes = String(WINDOW_MINUTES);
   return {
     ...{ chip: 'Only during a command', icon: 'clock', tone: 'accent' },
-    short: 'Not attached unless an agent asks for it.',
+    short: 'Only during a command that asks for it.',
     // Root on the shared computer does not touch an agent's own computer.
     warning: line.kind === 'own' ? undefined : rootWarning(line),
     details: `${list} get it only for a command they run with this secret, or for a request they send through Magnet. Any other request from this computer goes out without it. A command's access ends when the command ends, or after ${minutes} minutes at most.`,
@@ -340,4 +340,4 @@ export function offBannerText(names: string[]): string {
 
 /** Said under the table when the server does not report where secrets work. */
 export const ROUTE_ABSENT_TEXT =
-  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents is not sent while any agent there has root.";
+  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents may not be sent from it, or only during a command that asks for it.";

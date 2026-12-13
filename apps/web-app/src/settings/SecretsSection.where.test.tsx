@@ -113,9 +113,7 @@ describe('Where it works: one test per state', () => {
   it('D: only during a command, no root, no warning line', async () => {
     await setup(answer([shared({ state: 'needs_window' })]));
     expect(within(cell()).getByText('Only during a command')).toBeInTheDocument();
-    expect(
-      within(cell()).getByText('Not attached unless an agent asks for it.'),
-    ).toBeInTheDocument();
+    expect(within(cell()).getByText('Only during a command that asks for it.')).toBeInTheDocument();
     expect(within(cell()).queryByText(/Warning:/)).toBeNull();
     await details(cell());
     expect(
@@ -128,17 +126,17 @@ describe('Where it works: one test per state', () => {
     [
       'root now only',
       { rootNow: true },
-      'Root is on for an agent here. While a command runs with this secret, that agent can use it too.',
+      'Another agent with root on this computer can also use it while the command runs.',
     ],
     [
       'root before only',
       { rootBefore: true },
-      'Root was used on this computer. While a command runs with this secret, an agent here could use it too.',
+      'Root was used on this computer. Another agent with root on this computer can also use it while the command runs.',
     ],
     [
       'both',
       { rootNow: true, rootBefore: true },
-      'Root is on for an agent here. While a command runs with this secret, that agent can use it too.',
+      'Another agent with root on this computer can also use it while the command runs.',
     ],
   ])('D: warning line, %s, is always visible and not an alert', async (_name, flags, text) => {
     await setup(answer([shared({ state: 'needs_window', ...flags })]));
@@ -164,7 +162,7 @@ describe('Where it works: one test per state', () => {
       ]),
     );
     const warning = within(cell()).getByText(
-      /Magnet couldn't tell whether root is or was used here/,
+      /Magnet couldn't tell whether root is or was used here. If an agent has root, it can also use it while the command runs\./,
     );
     expect(warning).toBeVisible();
     expect(warning.closest('[role="alert"]')).toBeNull();

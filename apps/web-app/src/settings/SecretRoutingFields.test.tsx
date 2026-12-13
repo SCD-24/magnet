@@ -73,7 +73,9 @@ describe('SecretRoutingFields agents', () => {
       screen.getByText(/Leave all unchecked and every agent can use this secret/),
     ).toBeVisible();
     expect(
-      screen.getByText(/a checked agent loses the secret while any agent there has root/),
+      screen.getByText(
+        /a checked agent gets it only during a command that asks for it\. Another agent with root on that computer can also use it while the command runs/,
+      ),
     ).toBeVisible();
     expect(
       screen.getByText(

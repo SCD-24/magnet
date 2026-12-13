@@ -4,7 +4,7 @@ import { SecretsSection } from './SecretsSection';
 import { ATLAS, SET, client, setup } from './whereTestKit';
 
 const LINE =
-  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents is not sent while any agent there has root.";
+  "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents may not be sent from it, or only during a command that asks for it.";
 
 describe('No data: route absent', () => {
   it('says what is still true under the table when the server answers 404, and hides the column', async () => {
