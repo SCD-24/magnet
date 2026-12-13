@@ -25,6 +25,7 @@ const WHO: Who<'static> = Who {
     agent: Some(AGENT),
     system: false,
     attached_secrets: true,
+    shared_root: false,
     placement_failure: None,
 };
 
@@ -304,6 +305,7 @@ async fn system_marker_reaches_only_allowlisted_hosts_and_no_identity_gets_no_pa
         agent: None,
         system: true,
         attached_secrets: true,
+        shared_root: false,
         placement_failure: None,
     };
     assert_eq!(
@@ -358,6 +360,7 @@ async fn off_and_shadow_never_ask_never_refuse_never_watch() {
             agent: None,
             system: false,
             attached_secrets: true,
+            shared_root: false,
             placement_failure: None,
         };
         for who in [WHO, system, none] {

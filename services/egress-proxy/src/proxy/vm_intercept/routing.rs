@@ -111,12 +111,10 @@ pub(in crate::proxy) fn withheld_reason(routes: &[Route], who: Who<'_>) -> Optio
         SecretWithheld::PlacementUnavailable
     } else if who.agent.is_none() {
         SecretWithheld::NoAgentIdentity
-    } else if !who.attached_secrets {
-        SecretWithheld::RootSharedVm
-    } else if routes
-        .iter()
-        .any(|r| r.ask_each_time && eligible(r, who.route_agent(), false))
-    {
+    } else if routes.iter().any(|r| eligible(r, who.agent, false)) {
+        // Only a route that needs a window can be eligible here, because the caller found no route
+        // usable without one: it is "ask me each time", or it is attached to the agent on a VM that
+        // attaches nothing directly (the shared one, whether or not root is on).
         SecretWithheld::NeedsWindow
     } else {
         SecretWithheld::NotAttachedToAgent
@@ -232,7 +230,7 @@ pub(super) fn withheld_now(
     Some(if session.attached_secrets {
         SecretWithheld::AttachedRecheckDenied
     } else {
-        SecretWithheld::RootSharedVm
+        SecretWithheld::NeedsWindow
     })
 }
 

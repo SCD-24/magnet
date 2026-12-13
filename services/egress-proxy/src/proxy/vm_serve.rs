@@ -216,8 +216,9 @@ pub(super) async fn confirm_agent(config: &VmConfig, head: VmHead) -> VmHead {
         Placement { placed: false, .. } => head.without_agent(),
         Placement {
             attached_secrets: false,
+            shared_root,
             ..
-        } => head.without_attached_secrets(),
+        } => head.without_attached_secrets(shared_root),
         _ => head,
     }
 }

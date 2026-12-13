@@ -35,6 +35,8 @@ pub enum Caller {
         nocred: bool,
         /// Whether routes attached only to `agent_id` may be used; see [`Who::attached_secrets`].
         attached_secrets: bool,
+        /// Whether root can act as a sibling on the shared VM; see [`Who::shared_root`].
+        shared_root: bool,
         /// Why the Guard could not answer for the named agent; see [`Who::placement_failure`].
         placement_failure: Option<&'static str>,
     },
@@ -49,6 +51,7 @@ impl From<VmHead> for Caller {
             system: head.system,
             nocred: head.nocred,
             attached_secrets: head.attached_secrets,
+            shared_root: head.shared_root,
             placement_failure: head.placement_failure,
         }
     }
@@ -78,6 +81,7 @@ pub(super) async fn logged(
 ) -> Response<ProxyBody> {
     let (method, host, port) = target_of(&req);
     let mut agent = (None, false);
+    let mut root_shared = false;
     let (kind, vm_id, resp) = match caller {
         Caller::Service => (CallerKind::Service, None, handle(state, req).await),
         Caller::Vm {
@@ -87,6 +91,7 @@ pub(super) async fn logged(
             system,
             nocred,
             attached_secrets,
+            shared_root,
             placement_failure,
         } => {
             let who = Who {
@@ -94,6 +99,7 @@ pub(super) async fn logged(
                 agent: agent_id.as_deref(),
                 system,
                 attached_secrets,
+                shared_root,
                 placement_failure,
             };
             let resp = if nocred {
@@ -102,6 +108,7 @@ pub(super) async fn logged(
                 handle_vm(state, &vm_id, who, req).await
             };
             agent = (agent_id, system);
+            root_shared = shared_root;
             (CallerKind::Vm, Some(vm_id), resp)
         }
     };
@@ -122,7 +129,7 @@ pub(super) async fn logged(
         },
         agent.0.as_deref(),
         agent.1,
-        withheld,
+        (withheld, root_shared),
     );
     resp
 }

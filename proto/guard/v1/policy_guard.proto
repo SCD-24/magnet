@@ -573,11 +573,18 @@ message CheckAgentPlacementResponse {
   // Whether the agent's computer is that VM: it is the agent's own isolated VM, or the user's
   // shared VM and the agent is not isolated.
   bool placed = 1;
-  // Whether the proxy may inject secrets attached only to this agent on this VM. False, and so
-  // also for a Guard that does not send the field, while the VM is the user's shared VM and any
-  // agent placed there has root: root can run as a sibling, so the agent line proves nothing.
-  // Meaningful only when `placed`.
+  // Whether the proxy may inject secrets attached only to this agent on this VM without an open
+  // secret window. True on the agent's own isolated VM only. False, and so also for a Guard that
+  // does not send the field, on the user's shared VM whether or not root is on: agents run there
+  // as siblings, so the agent line proves nothing and the secret needs a window. Meaningful only
+  // when `placed`.
   bool attached_secrets = 2;
+  // Whether root can act as a sibling on the shared VM: an agent placed there has root, or root ran
+  // there since its system disk was last replaced. False on an isolated VM and for a Guard that
+  // does not send the field. For the "another agent with root can use this while it is open"
+  // warning and the proxy's log only; it never changes `attached_secrets`. Meaningful only when
+  // `placed`.
+  bool shared_root = 3;
 }
 
 // ListOpenSecretWindowsRequest names the agent and the VM it runs on.

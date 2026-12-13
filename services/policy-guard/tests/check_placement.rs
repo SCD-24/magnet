@@ -112,6 +112,18 @@ async fn attached(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
     r.attached_secrets
 }
 
+/// The `shared_root` answer (the warning fact) for an agent placed on `vm`.
+async fn shared_root(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
+    let r = check_agent_placement(&h.deps, request(user, agent, vm))
+        .await
+        .unwrap();
+    assert!(
+        r.placed,
+        "the agent must be placed for this answer to count"
+    );
+    r.shared_root
+}
+
 async fn set_root(seed: &Seed, agent: &str, isolated: bool, root: bool) {
     let mut tx = seed.tx().await;
     sqlx::query(
@@ -130,7 +142,7 @@ async fn set_root(seed: &Seed, agent: &str, isolated: bool, root: bool) {
 }
 
 #[tokio::test]
-async fn the_shared_vm_carries_attached_secrets_until_a_non_isolated_agent_there_has_root() {
+async fn the_shared_vm_never_carries_attached_secrets_and_root_only_sets_the_warning_fact() {
     let Some((h, seed)) = setup().await else {
         return;
     };
@@ -138,21 +150,25 @@ async fn the_shared_vm_carries_attached_secrets_until_a_non_isolated_agent_there
     registry_rows(&seed, &[&seed.agent, &sibling]).await;
     let shared = vm(&seed, None).await;
     assert!(
-        attached(&h, &seed.user, &seed.agent, &shared).await,
-        "no root anywhere"
-    );
-    set_root(&seed, &sibling, false, true).await;
-    assert!(
         !attached(&h, &seed.user, &seed.agent, &shared).await,
+        "calm shared computer: a ticked secret still needs a window (#45)"
+    );
+    assert!(!shared_root(&h, &seed.user, &seed.agent, &shared).await);
+    set_root(&seed, &sibling, false, true).await;
+    assert!(!attached(&h, &seed.user, &seed.agent, &shared).await);
+    assert!(!attached(&h, &seed.user, &sibling, &shared).await);
+    assert!(
+        shared_root(&h, &seed.user, &seed.agent, &shared).await,
         "a root sibling can run as this agent"
     );
     assert!(
-        !attached(&h, &seed.user, &sibling, &shared).await,
+        shared_root(&h, &seed.user, &sibling, &shared).await,
         "and the root agent's own line proves nothing either"
     );
     set_root(&seed, &sibling, false, false).await;
+    assert!(!attached(&h, &seed.user, &seed.agent, &shared).await);
     assert!(
-        attached(&h, &seed.user, &seed.agent, &shared).await,
+        !shared_root(&h, &seed.user, &seed.agent, &shared).await,
         "root turned off again"
     );
 }
@@ -167,7 +183,7 @@ async fn root_of_an_isolated_agent_is_not_on_the_shared_vm_and_isolated_vms_keep
     let shared = vm(&seed, None).await;
     set_root(&seed, &isolated_root, true, true).await;
     assert!(
-        attached(&h, &seed.user, &seed.agent, &shared).await,
+        !shared_root(&h, &seed.user, &seed.agent, &shared).await,
         "an isolated agent's root is in its own VM, not the shared one"
     );
     let own = vm(&seed, Some(&isolated_root)).await;
@@ -175,6 +191,7 @@ async fn root_of_an_isolated_agent_is_not_on_the_shared_vm_and_isolated_vms_keep
         attached(&h, &seed.user, &isolated_root, &own).await,
         "an isolated VM has no sibling"
     );
+    assert!(!shared_root(&h, &seed.user, &isolated_root, &own).await);
 }
 
 async fn set_tainted(seed: &Seed, vm: &str, tainted: bool) {
@@ -189,14 +206,15 @@ async fn set_tainted(seed: &Seed, vm: &str, tainted: bool) {
 }
 
 #[tokio::test]
-async fn a_tainted_shared_vm_has_no_attached_secrets_until_the_taint_is_cleared() {
+async fn a_tainted_shared_vm_sets_the_warning_fact_until_the_taint_is_cleared() {
     let Some((h, seed)) = setup().await else {
         return;
     };
     let sibling = new_id();
     registry_rows(&seed, &[&seed.agent, &sibling]).await;
     let shared = vm(&seed, None).await;
-    assert!(attached(&h, &seed.user, &seed.agent, &shared).await);
+    assert!(!attached(&h, &seed.user, &seed.agent, &shared).await);
+    assert!(!shared_root(&h, &seed.user, &seed.agent, &shared).await);
     set_tainted(&seed, &shared, true).await;
     assert!(
         placed(&h, &seed.user, &seed.agent, &shared).await.unwrap(),
@@ -204,12 +222,16 @@ async fn a_tainted_shared_vm_has_no_attached_secrets_until_the_taint_is_cleared(
     );
     assert!(
         !attached(&h, &seed.user, &seed.agent, &shared).await,
+        "never attached on the shared VM, tainted or not"
+    );
+    assert!(
+        shared_root(&h, &seed.user, &seed.agent, &shared).await,
         "root ran here, and no agent has root now"
     );
-    assert!(!attached(&h, &seed.user, &sibling, &shared).await);
+    assert!(shared_root(&h, &seed.user, &sibling, &shared).await);
     set_tainted(&seed, &shared, false).await;
     assert!(
-        attached(&h, &seed.user, &seed.agent, &shared).await,
+        !shared_root(&h, &seed.user, &seed.agent, &shared).await,
         "cleared on a fresh disk"
     );
 }
@@ -226,6 +248,10 @@ async fn the_taint_is_ignored_on_an_isolated_vm() {
         attached(&h, &seed.user, &seed.agent, &own).await,
         "an isolated VM has no sibling"
     );
+    assert!(
+        !shared_root(&h, &seed.user, &seed.agent, &own).await,
+        "a taint of the isolated VM is not the shared VM's root"
+    );
 }
 
 #[tokio::test]
@@ -238,7 +264,11 @@ async fn another_users_root_agent_does_not_matter() {
     let stranger = Seed::new(seed.pool.clone()).await;
     registry_rows(&stranger, &[&stranger.agent]).await;
     set_root(&stranger, &stranger.agent, false, true).await;
-    assert!(attached(&h, &seed.user, &seed.agent, &shared).await);
+    assert!(!attached(&h, &seed.user, &seed.agent, &shared).await);
+    assert!(
+        !shared_root(&h, &seed.user, &seed.agent, &shared).await,
+        "another user's root is not on this user's shared VM"
+    );
 }
 
 #[tokio::test]
@@ -250,7 +280,7 @@ async fn not_placed_never_says_attached_secrets() {
     let r = check_agent_placement(&h.deps, request(&seed.user, &seed.agent, &new_id()))
         .await
         .unwrap();
-    assert!(!r.placed && !r.attached_secrets);
+    assert!(!r.placed && !r.attached_secrets && !r.shared_root);
 }
 
 #[tokio::test]
@@ -354,7 +384,7 @@ fn only_the_egress_proxy_workload_may_ask() {
     assert_eq!(code(&err), (Code::PermissionDenied, "caller_not_allowed"));
 }
 
-/// Cases shared with the SQL function `computer.agent_secrets_attachable` (migration 0328, test
+/// Cases shared with the SQL function `computer.agent_secrets_attachable` (migration 0335, test
 /// `agent-secrets-attachable.db.test.ts`), which `secrets list` uses: both must answer every case
 /// like the Guard does here.
 const ATTACHED_VECTORS: &str = include_str!("../testdata/attached-secrets-vectors.json");
@@ -405,6 +435,11 @@ async fn attached_secrets_answers_every_shared_vector() {
             attached(h, &seed.user, &seed.agent, &on).await,
             flag(case, "attachable"),
             "{name}"
+        );
+        assert_eq!(
+            shared_root(h, &seed.user, &seed.agent, &on).await,
+            flag(case, "shared_root"),
+            "{name}: shared_root"
         );
     }
 }

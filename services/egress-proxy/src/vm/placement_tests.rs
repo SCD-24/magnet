@@ -20,6 +20,8 @@ pub(crate) struct FakePlacement {
     answer: Mutex<Result<bool, Code>>,
     /// What a placed answer says of attached secrets.
     attached: Mutex<bool>,
+    /// What a placed answer says of root acting as a sibling on the shared VM.
+    shared_root: Mutex<bool>,
     /// Every call waits forever while set.
     pub(crate) hang: Mutex<bool>,
     /// Every call waits this long before it answers (a slow Guard).
@@ -33,6 +35,7 @@ impl FakePlacement {
         Arc::new(Self {
             answer: Mutex::new(answer),
             attached: Mutex::new(true),
+            shared_root: Mutex::new(false),
             hang: Mutex::new(false),
             delay: Mutex::new(Duration::ZERO),
             asked: Mutex::default(),
@@ -50,6 +53,11 @@ impl FakePlacement {
 
     pub(crate) fn say(&self, answer: Result<bool, Code>) {
         *self.answer.lock().unwrap() = answer;
+    }
+
+    /// Makes placed answers say whether root can act as a sibling on the shared VM.
+    pub(crate) fn say_shared_root(&self, root: bool) {
+        *self.shared_root.lock().unwrap() = root;
     }
 
     /// Makes placed answers say whether attached secrets may be injected.
@@ -73,10 +81,12 @@ impl PlacementBackend for FakePlacement {
         }
         let answer = *self.answer.lock().unwrap();
         let attached_secrets = *self.attached.lock().unwrap();
+        let shared_root = *self.shared_root.lock().unwrap();
         answer
             .map(|placed| Placement {
                 placed,
                 attached_secrets,
+                shared_root,
             })
             .map_err(|c| Status::new(c, "fake"))
     }
@@ -264,10 +274,12 @@ async fn a_vm_past_its_share_loses_the_claim_and_gets_slots_back_when_checks_end
 async fn the_guard_answer_on_attached_secrets_is_kept_with_the_placement() {
     let fake = FakePlacement::new(Ok(true));
     fake.say_attached(false);
+    fake.say_shared_root(true);
     let gate = fake.gate();
     let want = Placement {
         placed: true,
         attached_secrets: false,
+        shared_root: true,
     };
     assert_eq!(gate.placement(USER, AGENT, VM).await, want);
     assert_eq!(

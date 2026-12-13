@@ -53,6 +53,10 @@ pub struct Placement {
     /// placed there has root, which can run as a sibling (#900, #804 item D). Meaningful only when
     /// `placed`. A Guard that does not send the field says false.
     pub attached_secrets: bool,
+    /// Root can act as a sibling on the shared VM (an agent placed there has root, or root ran
+    /// there since its disk was replaced). For the log only: it never changes `attached_secrets`.
+    /// Meaningful only when `placed`. A Guard that does not send the field says false.
+    pub shared_root: bool,
 }
 
 /// The Guard's placement question, abstracted so tests need no network.
@@ -79,6 +83,7 @@ impl PlacementBackend for GuardCheck {
         Ok(Placement {
             placed: resp.placed,
             attached_secrets: resp.attached_secrets,
+            shared_root: resp.shared_root,
         })
     }
 }
@@ -316,6 +321,7 @@ impl Inner {
                 // Not placed never carries secrets, whatever the field says.
                 let answer = Placement {
                     attached_secrets: answer.placed && answer.attached_secrets,
+                    shared_root: answer.placed && answer.shared_root,
                     ..answer
                 };
                 if !answer.placed {

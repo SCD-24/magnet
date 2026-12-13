@@ -14,7 +14,10 @@ const AGENT_PAGE = 100;
 /** The registry answers a page well inside this. */
 const REGISTRY_TIMEOUT_MS = 4000;
 
-/** The state of a secret on one computer; the same words as `secrets list` and the proxy log. */
+/**
+ * The state of a secret on one computer; the same words as `secrets list` and the proxy log.
+ * `withheld_shared_computer` is never sent now; it stays in the type for clients of older servers.
+ */
 export type WhereState = 'attached' | 'withheld_shared_computer' | 'needs_window';
 
 /** One computer a secret may reach, as `GET /v1/secrets/where` reports it. */
@@ -38,16 +41,16 @@ export interface SecretWhereAnswer {
 }
 
 /**
- * The state of a secret on the shared computer, in the order the egress proxy's `withheld_reason`
- * gives it: the Guard's `attached_secrets` rule first (a secret with agents ticked is not sent
- * while a non-isolated agent there has root or root was used there), then ask-each-time. So a
- * ticked ask-each-time secret under root says `withheld_shared_computer` (the proxy's
- * `RootSharedVm`), not `needs_window`. An all-agents secret stays eligible under root.
+ * The state of a secret on the shared computer, by the egress proxy's rule (#45): a secret ticked for
+ * agents is never attached directly there, whether or not root is on (`secret_needs_window`), and an
+ * ask-each-time secret needs a window too. An all-agents secret is attached. Root (`rootNow`,
+ * `rootBefore`) only decides the warning the page shows, so it is sent with the line and never
+ * changes the state. `withheld_shared_computer` is no longer produced (the web app keeps it in its
+ * list for an older server).
  */
-function sharedState(row: UserSecretRow, placement: SecretsPlacement): WhereState {
+function sharedState(row: UserSecretRow): WhereState {
   const ticked = row.agent_ids.length > 0;
-  if (ticked && (placement.rootNow || placement.rootBefore)) return 'withheld_shared_computer';
-  return row.ask_each_time ? 'needs_window' : 'attached';
+  return ticked || row.ask_each_time ? 'needs_window' : 'attached';
 }
 
 /** The shared computer's line for the agents of a secret that run there. */
@@ -60,7 +63,7 @@ function sharedComputer(
     kind: 'shared',
     id: placement.sharedVm ?? '',
     agentIds,
-    state: sharedState(row, placement),
+    state: sharedState(row),
     rootNow: placement.rootNow,
     rootBefore: placement.rootBefore,
   };

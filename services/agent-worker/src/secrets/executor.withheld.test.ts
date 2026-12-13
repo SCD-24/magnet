@@ -15,7 +15,6 @@ vi.mock('@magnet/db', () => ({
 
 import { executeSecrets, SECRETS_FAILED_TEXT } from './executor.js';
 
-const WITHHELD = 'withheld_shared_computer';
 const NEEDS_WINDOW = 'needs_window';
 const row = (over: Record<string, unknown> = {}) => ({
   ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'set' },
@@ -31,35 +30,28 @@ const listed = async (rows: Record<string, unknown>[]) => {
   return (out as { result: { secrets: Record<string, unknown>[] } }).result.secrets;
 };
 
-describe('secrets list on a computer that withholds agent-scoped secrets (#24, #45)', () => {
+describe('secrets list on the shared computer: a ticked secret needs a window (#24, #45)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
-  it('does not call a ticked secret usable when the proxy will not attach it (#24)', async () => {
+  it('says needs_window, never withheld_shared_computer, for a ticked secret off an own computer', async () => {
     mocks.attachable.mockResolvedValue(false);
     const [got] = await listed([{}]);
-    expect(got).toMatchObject({ usable_by_you: false, reason: WITHHELD });
+    expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
+    expect(JSON.stringify(got)).not.toContain('withheld_shared_computer');
   });
 
-  it('names its own computer first, and never a reset or unticking the agents', async () => {
+  it('tells the agent to run the command with with_secret, or to use send, and never to reset', async () => {
     mocks.attachable.mockResolvedValue(false);
     const [got] = await listed([{}]);
     const hint = String(got?.['hint']);
-    expect(hint.indexOf('own computer')).toBeGreaterThan(-1);
-    expect(hint.indexOf('own computer')).toBeLessThan(hint.indexOf('secrets send'));
+    expect(hint).toContain('with_secret');
+    expect(hint).toContain('send');
+    expect(hint).toContain('10 minutes');
     expect(hint.toLowerCase()).not.toContain('reset');
     expect(hint.toLowerCase()).not.toContain('untick');
-  });
-
-  it('does not promise that secrets send works: it may, with two named exceptions', async () => {
-    mocks.attachable.mockResolvedValue(false);
-    const [got] = await listed([{}]);
-    const hint = String(got?.['hint']);
-    expect(hint).toContain('may still');
-    expect(hint).not.toMatch(/still carries|always|will work/);
-    expect(hint).toContain('sub-agent');
-    expect(hint).toContain('asks each time');
+    expect(hint.toLowerCase()).not.toContain('root');
   });
 
   it('asks about the calling agent only, from trusted step state', async () => {
@@ -85,7 +77,7 @@ describe('secrets list on a computer that withholds agent-scoped secrets (#24, #
     ]);
   });
 
-  it('keeps a ticked secret usable where the computer attaches it', async () => {
+  it('keeps a ticked secret usable on the own computer of the agent, where it is attached', async () => {
     mocks.attachable.mockResolvedValue(true);
     const [got] = await listed([{}]);
     expect(got).toMatchObject({ usable_by_you: true });
@@ -123,17 +115,18 @@ describe('secrets list on a computer that withholds agent-scoped secrets (#24, #
       expect(hint).not.toContain('Until that approval exists');
     });
 
-    it('is needs_window for a ticked secret on a computer that attaches it', async () => {
+    it('is needs_window for a ticked secret on an own computer, with the ask-each-time hint', async () => {
       mocks.attachable.mockResolvedValue(true);
       const [got] = await listed([ASK]);
       expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
+      expect(String(got?.['hint'])).toContain('asks the user each time');
     });
 
-    it('is withheld_shared_computer, not needs_window, for a ticked secret under root', async () => {
+    it('is needs_window with the ask-each-time hint for a ticked secret on the shared computer', async () => {
       mocks.attachable.mockResolvedValue(false);
       const [got] = await listed([ASK]);
-      expect(got).toMatchObject({ usable_by_you: false, reason: WITHHELD });
-      expect(String(got?.['hint'])).toContain('own computer');
+      expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
+      expect(String(got?.['hint'])).toContain('asks the user each time');
     });
 
     it('keeps revoked, not set and not attached first, even when it asks each time', async () => {

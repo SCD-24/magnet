@@ -125,16 +125,15 @@ pub enum SecretWithheld {
     /// Guard says the agent is not placed on this VM. Only all-agents secrets apply. With a Guard
     /// client such a connection is refused before any route lookup, so only gate mode `off` sets it.
     NoAgentIdentity,
-    /// The agent is placed on a shared VM where root can act as a sibling (root is on for a
-    /// non-isolated agent, or the VM is root-tainted): secrets attached only to an agent are off.
-    RootSharedVm,
     /// The agent is placed and may use attached secrets, but none on this host lists it.
     NotAttachedToAgent,
-    /// The host has an "ask me each time" secret for the agent and none of the agent's windows is
-    /// open (#45).
+    /// The host has a secret for the agent that works only through a secret window, and none of the
+    /// agent's windows is open (#45): an "ask me each time" secret, or a secret ticked for the agent
+    /// while it is on the user's shared VM, where an agent's secret is never attached directly,
+    /// whether or not root is on.
     NeedsWindow,
-    /// The connection opened with attached secrets allowed, but the Guard's check for this request
-    /// said no (root turned on or tainted the VM, the agent is no longer placed, or the Guard did
+    /// The connection opened with attached secrets allowed (the agent's own isolated VM), but the
+    /// Guard's check for this request said no (the agent is no longer placed there, or the Guard did
     /// not answer in time): a secret attached to the agent was left out of this request (#24).
     AttachedRecheckDenied,
 }
@@ -147,7 +146,6 @@ impl SecretWithheld {
             Self::SystemCaller => "system_caller",
             Self::PlacementUnavailable => "placement_unavailable",
             Self::NoAgentIdentity => "no_agent_identity",
-            Self::RootSharedVm => "root_shared_vm",
             Self::NotAttachedToAgent => "secret_not_attached_to_you",
             Self::NeedsWindow => "secret_needs_window",
             Self::AttachedRecheckDenied => "attached_recheck_denied",
@@ -210,7 +208,7 @@ impl CredMatch {
 /// [`emit`] plus the agent behind a VM request: `agent_id` is the agent's
 /// ULID and `system` marks root system traffic. Empty and false when unknown.
 pub fn emit_attributed(d: &Decision, agent_id: Option<&str>, system: bool) {
-    log_decision(d, agent_id, system, ("", ""));
+    log_decision(d, agent_id, system, ("", ""), false);
 }
 
 /// [`emit_attributed`] for a VM request that may be a CONNECT whose host has secrets none of which
@@ -219,13 +217,14 @@ pub fn emit_connect(
     d: &Decision,
     agent_id: Option<&str>,
     system: bool,
-    withheld: Option<SecretWithheld>,
+    (withheld, root_shared_vm): (Option<SecretWithheld>, bool),
 ) {
     log_decision(
         d,
         agent_id,
         system,
         ("", withheld.map_or("", SecretWithheld::as_str)),
+        root_shared_vm,
     );
 }
 
@@ -237,13 +236,28 @@ pub fn emit_intercepted(
     agent_id: Option<&str>,
     system: bool,
     (matched, withheld): (CredMatch, Option<SecretWithheld>),
+    root_shared_vm: bool,
 ) {
     let withheld = withheld.map_or("", SecretWithheld::as_str);
-    log_decision(d, agent_id, system, (matched.as_str(), withheld));
+    log_decision(
+        d,
+        agent_id,
+        system,
+        (matched.as_str(), withheld),
+        root_shared_vm,
+    );
 }
 
 /// `labels` is `cred_match` and `secret_withheld`; each is empty when it does not apply.
-fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, labels: (&str, &str)) {
+/// `root_shared_vm` is true while the caller's VM is the shared one and root can act as a sibling there
+/// (the Guard's `shared_root`): a fact for the warning, never a reason a secret was withheld.
+fn log_decision(
+    d: &Decision,
+    agent_id: Option<&str>,
+    system: bool,
+    labels: (&str, &str),
+    root_shared_vm: bool,
+) {
     let (cred_match, secret_withheld) = labels;
     tracing::info!(
         target: "egress.decision",
@@ -260,6 +274,7 @@ fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, labels: (&st
         cred = d.cred.as_deref().unwrap_or(""),
         cred_match,
         secret_withheld,
+        root_shared_vm,
     );
 }
 

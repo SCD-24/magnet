@@ -26,7 +26,7 @@ const CALM = { shared_vm: 'vm-shared', root_now: false, root_before: false, isol
 const get = async () => (await call('GET', '/v1/secrets/where')).json() as Promise<unknown>;
 
 describe('GET /v1/secrets/where', () => {
-  it('reports a ticked secret as withheld on the shared computer while root is on', async () => {
+  it('reports a ticked secret as needing a window on the shared computer, with the root warning facts', async () => {
     const mine = seed(USER, { status: 'set', agent_ids: [AGENT_A] });
     db.placement = { ...CALM, root_now: true };
     expect(await get()).toEqual({
@@ -39,7 +39,7 @@ describe('GET /v1/secrets/where', () => {
               kind: 'shared',
               id: 'vm-shared',
               agentIds: [AGENT_A],
-              state: 'withheld_shared_computer',
+              state: 'needs_window',
               rootNow: true,
               rootBefore: false,
             },
@@ -49,22 +49,19 @@ describe('GET /v1/secrets/where', () => {
     });
   });
 
-  it('keeps saying withheld after root is off when it was used there', async () => {
+  it('keeps the root-used-before fact for the warning after root is off, with the same state', async () => {
     seed(USER, { status: 'set', agent_ids: [AGENT_A] });
     db.placement = { ...CALM, root_before: true };
     const body = parseSecretWhere(await get());
     const line = Object.values(body)[0]?.computers[0];
-    expect(line).toMatchObject({
-      state: 'withheld_shared_computer',
-      rootNow: false,
-      rootBefore: true,
-    });
+    expect(line).toMatchObject({ state: 'needs_window', rootNow: false, rootBefore: true });
   });
 
-  it('attaches on a calm shared computer', async () => {
+  it('needs a window on a calm shared computer too: root decides only the warning (#45)', async () => {
     seed(USER, { status: 'set', agent_ids: [AGENT_A] });
     db.placement = CALM;
-    expect(Object.values(parseSecretWhere(await get()))[0]?.computers[0]?.state).toBe('attached');
+    const line = Object.values(parseSecretWhere(await get()))[0]?.computers[0];
+    expect(line).toMatchObject({ state: 'needs_window', rootNow: false, rootBefore: false });
   });
 
   it('gives an agent with its own computer its own line, and the others the shared one', async () => {
@@ -75,7 +72,7 @@ describe('GET /v1/secrets/where', () => {
       expect.objectContaining({
         kind: 'shared',
         agentIds: [AGENT_B],
-        state: 'withheld_shared_computer',
+        state: 'needs_window',
       }),
       expect.objectContaining({ kind: 'own', agentIds: [AGENT_A], state: 'attached' }),
     ]);
@@ -89,7 +86,7 @@ describe('GET /v1/secrets/where', () => {
       expect.objectContaining({
         kind: 'shared',
         agentIds: [AGENT_B],
-        state: 'withheld_shared_computer',
+        state: 'needs_window',
       }),
       expect.objectContaining({ kind: 'own', agentIds: [AGENT_A], state: 'needs_window' }),
     ]);
@@ -104,25 +101,48 @@ describe('GET /v1/secrets/where', () => {
     ]);
   });
 
+  const ROOT_NOW = { ...CALM, root_now: true };
+  const ROOT_BEFORE = { ...CALM, root_before: true };
   it.each([
-    ['ticked, calm computer', [AGENT_A], CALM, 'needs_window'],
-    ['ticked, root now', [AGENT_A], { ...CALM, root_now: true }, 'withheld_shared_computer'],
-    [
-      'ticked, root used before',
-      [AGENT_A],
-      { ...CALM, root_before: true },
-      'withheld_shared_computer',
-    ],
-    ['all agents, root now', [], { ...CALM, root_now: true }, 'needs_window'],
-    ['all agents, root used before', [], { ...CALM, root_before: true }, 'needs_window'],
+    ['ticked, calm computer', [AGENT_A], false, CALM, 'needs_window'],
+    ['ticked, root now', [AGENT_A], false, ROOT_NOW, 'needs_window'],
+    ['ticked, root used before', [AGENT_A], false, ROOT_BEFORE, 'needs_window'],
+    ['ticked, ask each time, calm computer', [AGENT_A], true, CALM, 'needs_window'],
+    ['ticked, ask each time, root now', [AGENT_A], true, ROOT_NOW, 'needs_window'],
+    ['all agents, calm computer', [], false, CALM, 'attached'],
+    ['all agents, root now', [], false, ROOT_NOW, 'attached'],
+    ['all agents, root used before', [], false, ROOT_BEFORE, 'attached'],
+    ['all agents, ask each time, calm computer', [], true, CALM, 'needs_window'],
+    ['all agents, ask each time, root now', [], true, ROOT_NOW, 'needs_window'],
+    ['all agents, ask each time, root used before', [], true, ROOT_BEFORE, 'needs_window'],
   ])(
-    'ask-each-time secret, %s: the proxy rule puts root first',
-    async (_n, agents, placement, want) => {
-      const ask = seed(USER, { status: 'set', agent_ids: agents, ask_each_time: true });
+    'the shared computer, %s: the proxy rule gives the same state with or without root',
+    async (_n, agents, ask, placement, want) => {
+      const row = seed(USER, { status: 'set', agent_ids: agents, ask_each_time: ask });
       db.placement = placement;
-      expect(parseSecretWhere(await get())[ask.id]?.computers[0]?.state).toBe(want);
+      const line = parseSecretWhere(await get())[row.id]?.computers[0];
+      expect(line?.state).toBe(want);
+      expect(line).toMatchObject({
+        rootNow: placement.root_now,
+        rootBefore: placement.root_before,
+      });
     },
   );
+
+  it('never answers withheld_shared_computer any more', async () => {
+    seed(USER, { name: 'a', status: 'set', agent_ids: [AGENT_A] });
+    seed(USER, {
+      name: 'b',
+      host: 'b.example.com',
+      status: 'set',
+      agent_ids: [],
+      ask_each_time: true,
+    });
+    for (const placement of [CALM, ROOT_NOW, ROOT_BEFORE, { ...ROOT_NOW, ...ROOT_BEFORE }]) {
+      db.placement = placement;
+      expect(JSON.stringify(await get())).not.toContain('withheld_shared_computer');
+    }
+  });
 
   it('skips pending and revoked secrets, other users and agents that are not active', async () => {
     seed(USER, { status: 'pending', agent_ids: [AGENT_A] });
@@ -183,13 +203,14 @@ describe('GET /v1/secrets/where', () => {
   });
 });
 
-/** The cases the Guard and migration 0328 read too: the page must not drift from the proxy. */
+/** The cases the Guard and migration 0335 read too: the page must not drift from the proxy. */
 interface Vector {
   name: string;
   agent: { isolated: boolean; root: boolean };
   others: { isolated: boolean; root: boolean }[];
   shared_tainted: boolean;
   attachable: boolean;
+  shared_root: boolean;
 }
 const VECTORS = JSON.parse(
   readFileSync(
@@ -211,5 +232,7 @@ describe('whereOfSecret against the shared attached-secrets vectors', () => {
     const secret = row(USER, { status: 'set', agent_ids: ['A0'] });
     const line = whereOfSecret(secret, placement, new Set(ids)).computers[0];
     expect(line?.state === 'attached').toBe(v.attachable);
+    // The root facts on a shared line are the warning fact of the vector; an own computer has none.
+    expect(Boolean(line?.rootNow || line?.rootBefore)).toBe(!v.agent.isolated && v.shared_root);
   });
 });

@@ -1,4 +1,4 @@
-//! #45 P7: an open secret window lets a placed agent on a shared VM with root use a secret attached
+//! #45 P7, W6a: an open secret window lets a placed agent on a shared VM (calm or with root) use a secret attached
 //! to it. Asked per request, after placement, for the connection's VM; fail closed; uncached.
 
 use std::time::Duration;
@@ -53,7 +53,7 @@ fn handles(list: &[&str]) -> Vec<String> {
     list.iter().map(|h| (*h).to_owned()).collect()
 }
 
-/// A rig in `mode` whose Guard places the agent (attached secrets withheld: shared VM with root)
+/// A rig in `mode` whose Guard places the agent (attached secrets withheld: the shared VM, calm: root is not on)
 /// and answers `open` for its windows, with `routes` stored for the host.
 async fn rig_windows(
     mode: GateMode,
@@ -88,7 +88,7 @@ fn vms_asked(f: &Fakes) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_open_window_injects_the_agents_secret_on_a_shared_vm_with_root() {
+async fn an_open_window_injects_the_agents_secret_on_a_calm_shared_vm() {
     capture_logs();
     let (r, f) = rig_windows(
         GateMode::Shadow,
@@ -106,7 +106,7 @@ async fn an_open_window_injects_the_agents_secret_on_a_shared_vm_with_root() {
 }
 
 #[tokio::test]
-async fn no_open_window_leaves_the_host_an_opaque_tunnel_as_today() {
+async fn no_open_window_on_a_calm_shared_vm_leaves_the_host_an_opaque_tunnel() {
     capture_logs();
     let (r, _) = rig_windows(
         GateMode::Shadow,
@@ -116,7 +116,10 @@ async fn no_open_window_leaves_the_host_an_opaque_tunnel_as_today() {
     .await;
     assert_opaque(&r, &agent_preamble()).await;
     let logs = captured();
-    assert_has(connect_line(&logs), "secret_withheld=\"root_shared_vm\"");
+    assert_has(
+        connect_line(&logs),
+        "secret_withheld=\"secret_needs_window\"",
+    );
     assert_lacks(&logs, &SECRET_PARTS);
 }
 

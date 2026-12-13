@@ -80,6 +80,8 @@ struct Session {
     /// Guard said when the connection opened. Once false it stays false; when true each request
     /// asks again ([`routing::attached_now`], #900 part B).
     attached_secrets: bool,
+    /// Whether root can act as a sibling on the shared VM ([`Who::shared_root`]); logged only.
+    shared_root: bool,
     system: bool,
     host: String,
     slot: Arc<VmSlot>,
@@ -114,6 +116,7 @@ pub(super) fn begin(
         routes,
         agent: who.agent.map(str::to_owned),
         attached_secrets: who.attached_secrets,
+        shared_root: who.shared_root,
         system: who.system,
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),
@@ -207,6 +210,7 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
         session.agent.as_deref(),
         session.system,
         (matched, withheld),
+        session.shared_root,
     );
     resp
 }

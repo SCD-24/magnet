@@ -87,7 +87,7 @@ pub(crate) struct Rig {
     pub(crate) secret_windows: Arc<SecretWindows>,
 }
 
-/// Placement answers `placed` (attached secrets withheld, as on a shared VM with root); windows
+/// Placement answers `placed` (attached secrets withheld, as on the shared VM, root or not); windows
 /// answer `open`.
 pub(crate) fn rig(placed: Result<bool, Code>, open: Result<Vec<String>, Code>) -> Rig {
     let order = Order::default();

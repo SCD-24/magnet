@@ -17,13 +17,14 @@ import {
 import { migrationsDir } from './migrate.js';
 import { agentSecretsAttachable } from './secrets.js';
 
-const MIGRATION = '0328_agent_secrets_attachable.sql';
+const MIGRATIONS = ['0328_agent_secrets_attachable.sql', '0335_shared_computer_needs_window.sql'];
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const VM_SQL = `INSERT INTO computer.vm (id, user_id, kind, agent_id, state, image_version)
   VALUES ($1, $2, $3, $4, 'running', 'img-1')`;
 const SETTINGS_SQL = `INSERT INTO computer.agent_settings (user_id, agent_id, isolated, root_enabled)
-  VALUES ($1, $2, $3, $4)`;
+  VALUES ($1, $2, $3, $4)
+  ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = EXCLUDED.isolated, root_enabled = EXCLUDED.root_enabled`;
 const CALL = 'SELECT computer.agent_secrets_attachable($1::text::public.ulid) AS ok';
 
 /** The cases the Guard's own test (`check_placement.rs`) reads too, so the two rules cannot drift. */
@@ -33,6 +34,8 @@ interface Vector {
   others: { isolated: boolean; root: boolean }[];
   shared_tainted: boolean;
   attachable: boolean;
+  /** The warning fact, which `computer.secrets_placement` reports; never changes `attachable`. */
+  shared_root: boolean;
 }
 const VECTORS = JSON.parse(
   readFileSync(
@@ -92,11 +95,11 @@ async function asked(c: pg.Client, user: string, agent: string): Promise<boolean
   }
 }
 
-describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0328 (integration)', () => {
-  it('is true on a shared computer where no agent has root', async () => {
+describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0335 (integration)', () => {
+  it('is false on a calm shared computer: a ticked secret needs a window there (#45)', async () => {
     await inTx(async (c) => {
       await seed(c);
-      expect(await asked(c, A, a1)).toBe(true);
+      expect(await asked(c, A, a1)).toBe(false);
     });
   });
 
@@ -130,30 +133,31 @@ describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0328 (inte
     });
   });
 
-  it('does not count root of an agent that has its own computer', async () => {
+  it('is true for an agent with its own computer, and false for one on the calm shared computer next to it', async () => {
     await inTx(async (c) => {
       await seed(c);
       await setting(c, A, a2, { isolated: true, root: true });
-      expect(await asked(c, A, a1)).toBe(true);
+      expect(await asked(c, A, a2)).toBe(true);
+      expect(await asked(c, A, a1)).toBe(false);
     });
   });
 
   it("answers for the session tenant only: another user's root changes nothing", async () => {
     await inTx(async (c) => {
       await seed(c);
-      await setting(c, B, b1, { root: true });
-      expect(await asked(c, B, b1)).toBe(false);
-      expect(await asked(c, A, a1)).toBe(true);
-      // A's agent id asked from B's session is judged on B's computers, never A's.
-      await setting(c, A, a2, { root: true });
+      await setting(c, B, b1, { root: true, isolated: true });
+      expect(await asked(c, B, b1)).toBe(true);
       expect(await asked(c, A, a1)).toBe(false);
+      // A's agent id asked from B's session is judged on B's computers, never A's.
+      await setting(c, A, a1, { isolated: true });
+      expect(await asked(c, A, a1)).toBe(true);
       await c.query('SET LOCAL ROLE computer_service');
       await asTenant(c, B);
       await c.query('UPDATE computer.agent_settings SET root_enabled = false WHERE agent_id = $1', [
         b1,
       ]);
       await c.query('RESET ROLE');
-      expect(await asked(c, B, a1)).toBe(true);
+      expect(await asked(c, B, a1)).toBe(false);
     });
   });
 
@@ -216,11 +220,15 @@ describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0328 (inte
   );
 
   it('can be applied twice: the second run changes nothing', async () => {
-    const sql = await readFile(resolve(migrationsDir, MIGRATION), 'utf8');
     await inTx(async (c) => {
-      await reapplyMigrationSql(c, sql);
-      await reapplyMigrationSql(c, sql);
+      for (const file of MIGRATIONS) {
+        const sql = await readFile(resolve(migrationsDir, file), 'utf8');
+        await reapplyMigrationSql(c, sql);
+        await reapplyMigrationSql(c, sql);
+      }
       await seed(c);
+      expect(await asked(c, A, a1)).toBe(false);
+      await setting(c, A, a1, { isolated: true });
       expect(await asked(c, A, a1)).toBe(true);
     });
   });
