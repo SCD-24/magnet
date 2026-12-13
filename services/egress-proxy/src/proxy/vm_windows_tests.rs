@@ -346,7 +346,12 @@ async fn a_flagged_attached_secret_is_not_injected_on_an_unshared_vm_without_a_w
 #[tokio::test]
 async fn a_flagged_secret_with_no_agents_is_never_injected_and_asks_no_window() {
     for attached in [true, false] {
-        let (r, f) = rig_windows(GateMode::Shadow, Ok(handles(&[DOCS])), vec![asking(DOCS, &[])]).await;
+        let (r, f) = rig_windows(
+            GateMode::Shadow,
+            Ok(handles(&[DOCS])),
+            vec![asking(DOCS, &[])],
+        )
+        .await;
         f.placement.say_attached(attached);
         assert_opaque(&r, &agent_preamble()).await;
         assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);

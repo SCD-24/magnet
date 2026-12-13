@@ -135,7 +135,12 @@ async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
     let client = "bearer client-supplied";
     let cases = [
         (preamble(AGENT), "bearer fake-user.a", A, "agent_default"),
-        (preamble(OTHER_AGENT), "bearer fake-user.b", B, "agent_default"),
+        (
+            preamble(OTHER_AGENT),
+            "bearer fake-user.b",
+            B,
+            "agent_default",
+        ),
         (preamble("system"), client, "", "none"),
     ];
     for (pre, auth, cred, matched) in cases {

@@ -176,12 +176,16 @@ async fn host_index_lookup_table() {
     let (store, log) = store().await;
     let found = store.host_routes("u1", "git.test").await.unwrap();
     // A legacy `{handle}` entry lists no agent: nobody may use it (#45 W8).
-    let handles: Vec<_> = found.iter().map(|r| (r.handle.as_str(), r.agents.len())).collect();
+    let handles: Vec<_> = found
+        .iter()
+        .map(|r| (r.handle.as_str(), r.agents.len()))
+        .collect();
     assert_eq!(handles, [("user.gh", 0)]);
     let first = log.lock().unwrap()[0].to_ascii_lowercase();
     assert!(first.starts_with("get /v1/secret/data/users/u1/hosts/git.test "));
     assert!(first.contains("x-vault-token: vt-secret"));
-    assert!(store.host_routes("u1", "none.test").await.unwrap().is_empty());
+    let none = store.host_routes("u1", "none.test").await.unwrap();
+    assert_eq!(none.len(), 0);
     for host in ["boom.test", "foreign.test"] {
         let err = store.host_routes("u1", host).await.unwrap_err();
         assert_eq!(err, CredError::Unavailable, "{host}");
@@ -192,7 +196,7 @@ async fn host_index_lookup_table() {
 async fn host_index_never_sends_unsafe_segments_to_vault() {
     let (store, log) = store().await;
     for (uid, host) in [("u1", "../x"), ("u/1", "git.test"), ("u1", "[::1]")] {
-        assert!(store.host_routes(uid, host).await.unwrap().is_empty());
+        assert_eq!(store.host_routes(uid, host).await.unwrap().len(), 0);
     }
     assert!(log.lock().unwrap().is_empty());
 }
@@ -422,7 +426,13 @@ impl CredentialStore for FakeStore {
         let Some(routes) = found else {
             let routes = Legacy(self).host_routes(uid, host).await?;
             let agents = &self.index_agents;
-            return Ok(routes.into_iter().map(|r| Route { agents: agents.clone(), ..r }).collect());
+            return Ok(routes
+                .into_iter()
+                .map(|r| Route {
+                    agents: agents.clone(),
+                    ..r
+                })
+                .collect());
         };
         self.index_reads.fetch_add(1, Ordering::SeqCst);
         Ok(routes)

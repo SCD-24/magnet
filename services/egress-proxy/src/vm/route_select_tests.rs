@@ -2,9 +2,7 @@
 
 use serde::Deserialize;
 
-use super::route_select::{
-    needs_windows, path_within_prefixes, select, select_open, window_grants, Route, Tier,
-};
+use super::route_select::{needs_windows, path_within_prefixes, select, select_open, Route, Tier};
 
 const VECTORS: &str =
     include_str!("../../../../packages/api-contract/src/secret-routing.vectors.json");

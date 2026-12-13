@@ -255,7 +255,7 @@ fn select_by_prefix<'a>(
     let top = scored.iter().map(|(_, n)| *n).max()?;
     let (route, _) = scored.iter().find(|(_, n)| *n == top)?;
     Some(Selection {
-        route: *route,
+        route,
         tier: Tier::Prefix,
     })
 }

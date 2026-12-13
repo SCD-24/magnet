@@ -134,7 +134,7 @@ async fn a_legacy_handle_entry_lists_no_agent_so_nobody_may_use_it() {
     let (store, _log) = store().await;
     let legacy = store.host_routes("u1", "legacy.rt").await.unwrap();
     assert_eq!(legacy.len(), 1);
-    assert!(legacy[0].agents.is_empty());
+    assert_eq!(legacy[0].agents.len(), 0);
     for agent in [Some("a1"), None] {
         assert!(!eligible(&legacy[0], agent, false));
         assert!(select(&legacy, agent, false, "legacy.rt", "/").is_none());
@@ -181,7 +181,7 @@ async fn index_cache_reuses_answers_for_its_ttl_and_never_errors() {
             .lookup_routes(&index, "u1", "none.test")
             .await
             .unwrap();
-        assert!(none.is_empty());
+        assert_eq!(none.len(), 0);
     }
     assert_eq!(reads(), 2);
     let _ = cache.lookup_routes(&index, "u2", "hit.test").await.unwrap();

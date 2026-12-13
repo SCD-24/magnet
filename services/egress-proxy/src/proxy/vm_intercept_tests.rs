@@ -23,7 +23,8 @@ pub(super) const UP: &str = "up.test";
 const V1: &str = "MAGNET-VM 1 VM01\r\n";
 pub(super) const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
 /// A connection of the owner's VM that names the agent the fake store's default route lists.
-pub(super) const V2_AGENT: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
+pub(super) const V2_AGENT: &str =
+    "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 pub(super) const HANDLE: &str = "user.gh";
 /// Obvious fake credential value.
 pub(super) const FAKE_SECRET: &str = "Bearer fake-secret-value";

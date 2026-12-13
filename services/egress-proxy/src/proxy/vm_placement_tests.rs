@@ -10,8 +10,8 @@ use guard_proto::guard::v1::DevEgressMode;
 use tonic::Code;
 
 use crate::proxy::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, intercepted, rig_with,
-    seen, store_pinned_to, through, Rig, UP, V2,
+    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig_with, seen,
+    store_pinned_to, through, Rig, UP, V2,
 };
 use crate::test_util::raw;
 use crate::vm::dev_gate_tests::FakeDev;
