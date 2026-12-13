@@ -33,8 +33,6 @@ pub const REASON_NOT_SUPPORTED: &str = "with_secret_not_supported";
 pub const REASON_SUB_AGENT: &str = "with_secret_sub_agent";
 /// The task runs for, or descends from, a routine: a routine's grant covers commands, not secrets.
 pub const REASON_ROUTINE: &str = "with_secret_routine";
-/// The secret is "ask me each time" and nothing yet asks the user for it (W5 replaces this block).
-pub const REASON_NEEDS_APPROVAL: &str = "secret_needs_approval";
 /// The agent has no computer row to run the command on.
 pub const REASON_NO_COMPUTER: &str = "no_computer";
 /// Another command of the agent already has a window of this secret on this VM.
@@ -134,11 +132,15 @@ pub enum Need {
     Window,
     /// The secret is open to every agent and does not ask: the proxy needs no window for it.
     Nothing,
+    /// The secret is "ask me each time" (listing this agent or every agent): the user approves this
+    /// very command first (an ASK, [`super::secrets_send::ask_each_time`]), and only then is a
+    /// window opened for it. Never a window without an approval.
+    Approval,
 }
 
 /// The checks against the stored secret, in the order `secrets@1:send` reports them: a secret that
 /// does not exist, is revoked or is not set is reported as such; another agent's secret says only
-/// that it is not attached to the caller. A secret that asks each time is refused until W5.
+/// that it is not attached to the caller. A secret that asks each time is [`Need::Approval`].
 ///
 /// # Errors
 /// The BLOCK for the first check that fails.
@@ -158,7 +160,7 @@ pub fn check_secret(agent_id: &str, secret: Option<&UserSecret>) -> Result<Need,
         return Err(block(REASON_NOT_ATTACHED));
     }
     if secret.ask_each_time {
-        return Err(block(REASON_NEEDS_APPROVAL));
+        return Ok(Need::Approval);
     }
     Ok(if secret.agent_ids.is_empty() {
         Need::Nothing

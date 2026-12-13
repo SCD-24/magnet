@@ -145,14 +145,22 @@ fn a_ticked_secret_needs_a_window_and_an_all_agents_secret_needs_none() {
 }
 
 #[test]
-fn an_ask_each_time_secret_is_blocked_until_the_approval_exists() {
-    for agents in [&[AGENT][..], &[][..]] {
+fn an_ask_each_time_secret_needs_an_approval_whoever_it_lists() {
+    for agents in [&[AGENT][..], &[][..], &[OTHER, AGENT][..]] {
         let asking = secret("set", agents, true);
         assert_eq!(
-            reason(check_secret(AGENT, Some(&asking)).unwrap_err()),
-            REASON_NEEDS_APPROVAL,
+            check_secret(AGENT, Some(&asking)),
+            Ok(Need::Approval),
             "{agents:?}"
         );
+    }
+}
+
+#[test]
+fn an_ask_each_time_secret_still_fails_the_plain_checks_first() {
+    for (status, why) in [("revoked", REASON_REVOKED), ("pending", REASON_NOT_SET)] {
+        let asking = secret(status, &[AGENT], true);
+        assert_eq!(reason(check_secret(AGENT, Some(&asking)).unwrap_err()), why);
     }
 }
 

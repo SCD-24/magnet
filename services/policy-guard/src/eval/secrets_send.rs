@@ -61,8 +61,14 @@ pub const REASON_HOST_MISMATCH: &str = "secret_host_mismatch";
 /// The URL's path is outside the secret's path prefixes.
 pub const REASON_PREFIX_MISMATCH: &str = "secret_prefix_mismatch";
 
-/// The secret is "ask me each time" and no secret window of this agent's task is open for it.
+/// The wire string the egress proxy refuses a request with when an "ask me each time" secret has no
+/// open window (`secret_needs_window`). The Guard no longer blocks with it: it asks the user
+/// ([`REASON_ASK_EACH_TIME`]). Kept so the proxy's string and the Guard's tests stay one code.
 pub const REASON_NEEDS_WINDOW: &str = "secret_needs_window";
+/// The ASK of a use of an "ask me each time" secret: one approval card per call (#45 W5).
+pub const REASON_ASK_EACH_TIME: &str = "secret_ask_each_time";
+/// The BLOCK of the same use in a run nobody attends: no one is there to approve.
+pub const REASON_UNATTENDED_SECRET_ASK: &str = "unattended_secret_ask";
 
 /// Whether `tool_ref` is the send action.
 #[must_use]
@@ -256,12 +262,17 @@ pub fn check_call(call: &Call<'_>, args: Option<SendArgs>) -> Result<SendArgs, D
     }
 }
 
-/// The BLOCK of a send of an "ask me each time" secret while no window of the caller's task is open
-/// for it. Asked only after [`check_secret`] passed, so it tells the agent nothing it could not
-/// already read from `secrets__list`.
+/// What a use of an "ask me each time" secret that is not yet approved gets: an ASK (the approval
+/// card of this very call), or in an unattended run a BLOCK, because nobody could answer. Asked only
+/// after [`check_secret`] passed, so it tells the agent nothing it could not already read from
+/// `secrets__list`. The ASK is never convertible to a standing rule (`api/convertible.rs`).
 #[must_use]
-pub fn needs_window() -> Decision {
-    block(REASON_NEEDS_WINDOW)
+pub fn ask_each_time(unattended: bool) -> Decision {
+    if unattended {
+        block(REASON_UNATTENDED_SECRET_ASK)
+    } else {
+        Decision::ask(STAGE_HARD, REASON_ASK_EACH_TIME)
+    }
 }
 
 /// The checks against the stored secret. `None` when the secret may be used for this call.

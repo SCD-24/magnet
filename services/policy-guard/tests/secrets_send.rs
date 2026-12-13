@@ -6,12 +6,13 @@
 mod common;
 
 use common::{connect, Harness, Seed};
-use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
+use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::eval::secrets_send::{
-    REASON_CREDENTIAL_MISMATCH, REASON_DESTINATION_MISMATCH, REASON_HOST_MISMATCH,
-    REASON_HTTPS_ONLY, REASON_INVALID, REASON_NEEDS_WINDOW, REASON_NOT_ATTACHED, REASON_NOT_FOUND,
-    REASON_NOT_SET, REASON_PREFIX_MISMATCH, REASON_REVOKED, SECRETS_SEND_REF,
+    REASON_ASK_EACH_TIME, REASON_CREDENTIAL_MISMATCH, REASON_DESTINATION_MISMATCH,
+    REASON_HOST_MISMATCH, REASON_HTTPS_ONLY, REASON_INVALID, REASON_NOT_ATTACHED, REASON_NOT_FOUND,
+    REASON_NOT_SET, REASON_PREFIX_MISMATCH, REASON_REVOKED, REASON_UNATTENDED_SECRET_ASK,
+    SECRETS_SEND_REF,
 };
 use policy_guard::store::{NewWindow, Opened, Store};
 use serde_json::json;
@@ -130,7 +131,7 @@ async fn recorded(seed: &Seed, decision_id: &str) -> (String, String) {
 async fn expect(h: &Harness, seed: &Seed, req: ActionRequest, outcome: Outcome, reason: &str) {
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), outcome, "{reason}: {}", out.reason);
-    if outcome == Outcome::Block {
+    if outcome != Outcome::Allow {
         assert_eq!(out.reason, reason);
     }
     let (rec_outcome, rec_reason) = recorded(seed, &out.decision_id).await;
@@ -346,9 +347,13 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
     seed.cleanup().await;
 }
 
-async fn expect_needs_window(h: &Harness, seed: &Seed) {
-    let req = send(seed, NAME, URL);
-    expect(h, seed, req, Outcome::Block, REASON_NEEDS_WINDOW).await;
+/// A send of an "ask me each time" secret asks the user: one card per call, nothing dispatched.
+async fn expect_ask(h: &Harness, seed: &Seed, req: ActionRequest) -> ActionOutcome {
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask, "{}", out.reason);
+    assert_eq!(out.reason, REASON_ASK_EACH_TIME);
+    assert_ne!(out.approval_id, "", "an ASK carries its approval");
+    out
 }
 
 const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -375,29 +380,132 @@ async fn migrator(seed: &Seed, sql: &'static str) {
 }
 
 #[tokio::test]
-async fn ask_each_time_blocks_a_send_until_a_window_of_this_task_is_open() {
+async fn ask_each_time_asks_for_every_send_and_dispatches_only_after_the_approval() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     add_secret(&seed, &Row::asking(&[&seed.agent])).await;
     let h = harness(pool);
-    assert_eq!(REASON_NEEDS_WINDOW, "secret_needs_window");
-    expect_needs_window(&h, &seed).await;
-    assert_eq!(h.dispatches(), 0, "nothing was dispatched without a window");
+    assert_eq!(REASON_ASK_EACH_TIME, "secret_ask_each_time");
+    let req = send(&seed, NAME, URL);
+    let asked = expect_ask(&h, &seed, req.clone()).await;
+    assert_eq!(
+        h.dispatches(),
+        0,
+        "nothing was dispatched before the approval"
+    );
+    // The same request again is the same pending card, still nothing sent.
+    let again = expect_ask(&h, &seed, req.clone()).await;
+    assert_eq!(again.approval_id, asked.approval_id);
+    assert_eq!(h.dispatches(), 0);
 
-    assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
-    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
-    assert_eq!(h.dispatches(), 1, "an open window lets the send through");
+    seed.set_approval_status(&req.request_id, "approved").await;
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(h.dispatches(), 1, "the approved call is dispatched once");
+    let sent = h.exec.last.lock().unwrap().clone().unwrap();
+    assert_eq!(sent.credential_handle, format!("user.{NAME}"));
 
-    // The exec ends: the window closes, and the next send is blocked again.
-    let closed = h
-        .deps
-        .store
-        .close_secret_windows(&seed.user, &seed.agent, &seed.task, "e1")
-        .await
-        .unwrap();
-    assert_eq!(closed, 1);
-    expect_needs_window(&h, &seed).await;
+    // The approval is for that call only: the next send is a new request and asks again.
+    expect_ask(&h, &seed, send(&seed, NAME, URL)).await;
     assert_eq!(h.dispatches(), 1);
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_denied_or_expired_ask_each_time_send_dispatches_nothing() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[])).await;
+    let h = harness(pool);
+    for (status, expired) in [("denied", false), ("approved", true)] {
+        let req = send(&seed, NAME, URL);
+        expect_ask(&h, &seed, req.clone()).await;
+        seed.set_approval_status(&req.request_id, status).await;
+        if expired {
+            seed.expire_approval(&req.request_id).await;
+        }
+        let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+        assert_ne!(out.outcome(), Outcome::Allow, "{status}: {}", out.reason);
+        assert_eq!(h.dispatches(), 0, "{status}");
+    }
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_approval_of_one_send_does_not_cover_another_url_or_a_tampered_card() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
+    let h = harness(pool);
+    let req = send(&seed, NAME, URL);
+    expect_ask(&h, &seed, req.clone()).await;
+    seed.set_approval_status(&req.request_id, "approved").await;
+    // The same request id with another URL is a conflict, not a use of the approval.
+    let other = send(&seed, NAME, "https://api.example.com/v1/other");
+    let other = ActionRequest {
+        request_id: req.request_id.clone(),
+        ..other
+    };
+    let err = propose_action(&h.deps, &seed.agent, other)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    // A new request for another URL asks afresh.
+    expect_ask(
+        &h,
+        &seed,
+        send(&seed, NAME, "https://api.example.com/v1/other"),
+    )
+    .await;
+    assert_eq!(h.dispatches(), 0);
+    // A card whose stored hash is not this call's is refused, approved or not.
+    seed.exec(
+        "UPDATE policy.approval SET action_hash = '\\x00'::bytea WHERE request_id = $1::text",
+        &req.request_id,
+    )
+    .await;
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "approval_hash_mismatch");
+    assert_eq!(h.dispatches(), 0);
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_unattended_send_of_an_ask_each_time_secret_is_refused_even_when_approved() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[&seed.agent])).await;
+    let h = harness(pool);
+    let mut req = send(&seed, NAME, URL);
+    req.unattended = true;
+    expect(&h, &seed, req, Outcome::Block, REASON_UNATTENDED_SECRET_ASK).await;
+    // An approval raised while attended is no way in for the same call made unattended.
+    let attended = send(&seed, NAME, URL);
+    expect_ask(&h, &seed, attended.clone()).await;
+    seed.set_approval_status(&attended.request_id, "approved")
+        .await;
+    let mut resumed = attended;
+    resumed.unattended = true;
+    let out = propose_action(&h.deps, &seed.agent, resumed).await.unwrap();
+    assert_ne!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(h.dispatches(), 0);
+    drop_windows_and_secrets(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_open_window_of_this_task_does_not_stand_in_for_the_approval() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    add_secret(&seed, &Row::asking(&[])).await;
+    let h = harness(pool);
+    assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
+    expect_ask(&h, &seed, send(&seed, NAME, URL)).await;
+    assert_eq!(h.dispatches(), 0);
     drop_windows_and_secrets(&seed).await;
     seed.cleanup().await;
 }
@@ -409,44 +517,6 @@ async fn drop_windows_and_secrets(seed: &Seed) {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_window_of_another_task_or_agent_or_secret_does_not_open_the_send() {
-    let Some(pool) = connect().await else { return };
-    let seed = Seed::new(pool.clone()).await;
-    add_secret(&seed, &Row::asking(&[])).await;
-    let other_secret = Row {
-        name: "other-key",
-        host: "other.example.com",
-        ..Row::asking(&[])
-    };
-    add_secret(&seed, &other_secret).await;
-    let h = harness(pool.clone());
-    // A window for another secret of the same task and agent.
-    assert_eq!(open_window(&h, &seed, "other-key", "e1").await, Opened::Yes);
-    let blocked = |req| expect(&h, &seed, req, Outcome::Block, REASON_NEEDS_WINDOW);
-    blocked(send(&seed, NAME, URL)).await;
-    // A window of the same agent in another task.
-    let sibling = seed.sibling().await;
-    let w = NewWindow {
-        user_id: &seed.user,
-        agent_id: &seed.agent,
-        secret: NAME,
-        vm_id: VM,
-        task_id: &sibling.task,
-        exec_id: "e2",
-        ttl_secs: 60,
-    };
-    assert_eq!(
-        h.deps.store.open_secret_window(&w).await.unwrap(),
-        Opened::Yes
-    );
-    blocked(send(&seed, NAME, URL)).await;
-    assert_eq!(h.dispatches(), 0);
-    drop_windows_and_secrets(&seed).await;
-    seed.cleanup().await;
-    sibling.cleanup().await;
 }
 
 #[tokio::test]
@@ -472,8 +542,8 @@ async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_com
         &h,
         &seed,
         send(&seed, NAME, URL),
-        Outcome::Block,
-        REASON_NEEDS_WINDOW,
+        Outcome::Ask,
+        REASON_ASK_EACH_TIME,
     )
     .await;
     drop_windows_and_secrets(&seed).await;
@@ -481,14 +551,13 @@ async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_com
 }
 
 #[tokio::test]
-async fn a_detached_secrets_window_does_not_come_back_when_it_is_attached_again() {
+async fn a_detached_secrets_window_stays_closed_and_a_reattached_send_asks() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     add_secret(&seed, &Row::asking(&[&seed.agent])).await;
     let h = harness(pool);
     assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
-    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
-    // Detach: the send is blocked at once, and that ends the window for good.
+    // Detach: the send is blocked at once, and that ends the window for good (L1).
     migrator(
         &seed,
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
@@ -502,7 +571,7 @@ async fn a_detached_secrets_window_does_not_come_back_when_it_is_attached_again(
         REASON_NOT_ATTACHED,
     )
     .await;
-    // Attach again: the window the user did not re-open is not back.
+    // Attach again: the closed window is not back, and the send asks the user.
     let again = format!(
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['{}']",
         seed.agent
@@ -513,22 +582,9 @@ async fn a_detached_secrets_window_does_not_come_back_when_it_is_attached_again(
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    expect(
-        &h,
-        &seed,
-        send(&seed, NAME, URL),
-        Outcome::Block,
-        REASON_NEEDS_WINDOW,
-    )
-    .await;
-    assert_eq!(
-        h.dispatches(),
-        1,
-        "only the send made while the window was open"
-    );
-    // A window opened afresh works again.
+    expect_ask(&h, &seed, send(&seed, NAME, URL)).await;
+    assert_eq!(h.dispatches(), 0);
     assert_eq!(open_window(&h, &seed, NAME, "e2").await, Opened::Yes);
-    expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
     drop_windows_and_secrets(&seed).await;
     seed.cleanup().await;
 }
