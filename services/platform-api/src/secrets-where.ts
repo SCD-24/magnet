@@ -36,34 +36,30 @@ export interface WhereComputer {
 /** The answer for one secret. */
 export interface SecretWhereAnswer {
   id: string;
-  secretState: 'ok';
+  /** `no_agents_ticked`: a set secret that lists no agent, which no agent can use (#45 W8). */
+  secretState: 'ok' | 'no_agents_ticked';
   computers: WhereComputer[];
 }
 
 /**
  * The state of a secret on the shared computer, by the egress proxy's rule (#45): a secret ticked for
  * agents is never attached directly there, whether or not root is on (`secret_needs_window`), and an
- * ask-each-time secret needs a window too. An all-agents secret is attached. Root (`rootNow`,
- * `rootBefore`) only decides the warning the page shows, so it is sent with the line and never
- * changes the state. `withheld_shared_computer` is no longer produced (the web app keeps it in its
+ * ask-each-time secret needs a window too. A secret that lists no agent is nobody's (#45 W8) and has
+ * no line. Root (`rootNow`, `rootBefore`) only decides the warning the page shows, so it is sent
+ * with the line and never changes the state. `withheld_shared_computer` is no longer produced (the web app keeps it in its
  * list for an older server).
  */
-function sharedState(row: UserSecretRow): WhereState {
-  const ticked = row.agent_ids.length > 0;
-  return ticked || row.ask_each_time ? 'needs_window' : 'attached';
+function sharedState(): WhereState {
+  return 'needs_window';
 }
 
 /** The shared computer's line for the agents of a secret that run there. */
-function sharedComputer(
-  row: UserSecretRow,
-  placement: SecretsPlacement,
-  agentIds: string[],
-): WhereComputer {
+function sharedComputer(placement: SecretsPlacement, agentIds: string[]): WhereComputer {
   return {
     kind: 'shared',
     id: placement.sharedVm ?? '',
     agentIds,
-    state: sharedState(row),
+    state: sharedState(),
     rootNow: placement.rootNow,
     rootBefore: placement.rootBefore,
   };
@@ -97,15 +93,15 @@ export function whereOfSecret(
   placement: SecretsPlacement,
   active: ReadonlySet<string>,
 ): SecretWhereAnswer {
+  // No agent ticked: nobody may use it (#45 W8), so there is no computer to say.
+  if (row.agent_ids.length === 0)
+    return { id: row.id, secretState: 'no_agents_ticked', computers: [] };
   const isolated = new Set(placement.isolatedAgents);
-  const ticked = row.agent_ids.length > 0;
-  const reach = ticked ? row.agent_ids.filter((a) => active.has(a)) : [...active];
+  const reach = row.agent_ids.filter((a) => active.has(a));
   const computers: WhereComputer[] = [];
   const onShared = reach.filter((a) => !isolated.has(a));
-  if (onShared.length > 0) computers.push(sharedComputer(row, placement, onShared));
-  // An all-agents secret names no agent, so it has no own-computer line; only ticked agents do.
-  if (ticked)
-    computers.push(...reach.filter((a) => isolated.has(a)).map((a) => ownComputer(row, a)));
+  if (onShared.length > 0) computers.push(sharedComputer(placement, onShared));
+  computers.push(...reach.filter((a) => isolated.has(a)).map((a) => ownComputer(row, a)));
   return { id: row.id, secretState: 'ok', computers };
 }
 

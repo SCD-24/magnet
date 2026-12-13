@@ -295,8 +295,8 @@ pub fn check_secret(
     if secret.status != STATUS_SET {
         return Some(block(REASON_NOT_SET));
     }
-    // An empty list means every agent, until P10 changes that.
-    if !secret.agent_ids.is_empty() && !secret.agent_ids.iter().any(|a| a == call.agent_id) {
+    // An empty list means no agent (#45 W8): the secret is nobody's.
+    if !secret.agent_ids.iter().any(|a| a == call.agent_id) {
         return Some(block(REASON_NOT_ATTACHED));
     }
     let Some(dest) = super::parse_destination(&args.url, args.method) else {

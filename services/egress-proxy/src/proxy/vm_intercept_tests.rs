@@ -22,6 +22,9 @@ use crate::vm::policy::HostList;
 pub(super) const UP: &str = "up.test";
 const V1: &str = "MAGNET-VM 1 VM01\r\n";
 pub(super) const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
+/// A connection of the owner's VM that names the agent the fake store's default route lists.
+pub(super) const V2_AGENT: &str =
+    "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 pub(super) const HANDLE: &str = "user.gh";
 /// Obvious fake credential value.
 pub(super) const FAKE_SECRET: &str = "Bearer fake-secret-value";
@@ -114,7 +117,7 @@ pub(super) async fn through(vm: SocketAddr, preamble: &str, root: &str, request:
 
 /// [`through`] for an intercepted connection.
 pub(super) async fn intercepted<S>(r: &Rig<S>, request: &str) -> String {
-    through(r.vm, V2, &r.proxy_root, request).await
+    through(r.vm, V2_AGENT, &r.proxy_root, request).await
 }
 
 fn post(framing: &str, body: &str) -> String {
@@ -194,9 +197,9 @@ async fn client_authorization_is_stripped_when_the_record_injects_another_header
 #[tokio::test]
 async fn guest_pinned_to_another_ca_refuses_the_leaf_and_alpn_is_http1() {
     let r = rig().await;
-    let (s, _) = connect(r.vm, V2).await;
+    let (s, _) = connect(r.vm, V2_AGENT).await;
     assert!(tls_to(s, &r.upstream_root).await.is_err());
-    let (s, _) = connect(r.vm, V2).await;
+    let (s, _) = connect(r.vm, V2_AGENT).await;
     let tls = tls_to(s, &r.proxy_root).await.unwrap();
     assert_eq!(tls.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
     assert_eq!(seen_count(&r.log), 0);
@@ -255,7 +258,7 @@ async fn vault_error_on_index_refuses_and_is_not_cached() {
     let good = index()
         .insert(UP.into(), Err(CredError::Unavailable))
         .unwrap();
-    let (_s, head) = connect(r.vm, V2).await;
+    let (_s, head) = connect(r.vm, V2_AGENT).await;
     assert_status(&head, 502);
     assert_eq!(seen_count(&r.log), 0);
     index().insert(UP.into(), good);
@@ -265,7 +268,7 @@ async fn vault_error_on_index_refuses_and_is_not_cached() {
 #[tokio::test]
 async fn refused_connect_never_reads_the_index() {
     let r = rig_cfg(|c| c.vm.denylist = HostList::parse(UP).unwrap()).await;
-    let (_s, head) = connect(r.vm, V2).await;
+    let (_s, head) = connect(r.vm, V2_AGENT).await;
     assert_status(&head, 403);
     assert_eq!(index_reads(&r), 0);
 }
@@ -358,7 +361,7 @@ async fn intercepted_bytes_spend_the_per_vm_budget() {
     let store = store_pinned_to(Some(UP));
     let down = rig_with(reply, store, |c| c.vm.daily_bytes_per_vm = 10).await;
     assert_status(&intercepted(&down, SPOOFY_GET).await, 200);
-    let (_s, head) = connect(down.vm, V2).await;
+    let (_s, head) = connect(down.vm, V2_AGENT).await;
     assert_status(&head, 429);
 
     let up = rig_cfg(|c| c.vm.daily_bytes_per_vm = 3).await;
@@ -402,7 +405,7 @@ async fn stalled_upload_times_out_after_idle() {
         c.vm.tunnel_idle = Duration::from_mins(1);
     })
     .await;
-    let (s, _) = connect(r.vm, V2).await;
+    let (s, _) = connect(r.vm, V2_AGENT).await;
     let mut tls = tls_to(s, &r.proxy_root).await.unwrap();
     let started = tokio::time::Instant::now();
     let text = exchange(&mut tls, &post("Content-Length: 10\r\n", "12345")).await;

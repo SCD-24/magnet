@@ -11,6 +11,7 @@ import {
 const AGENTS: Agent[] = [
   { id: 'A1', handle: 'atlas', status: 'active' },
   { id: 'A2', handle: 'borealis', status: 'active' },
+  { id: 'A3', handle: 'old', status: 'archived' },
 ];
 const HOST = 'api.example.com';
 
@@ -67,16 +68,14 @@ describe('SecretRoutingFields prefixes', () => {
 });
 
 describe('SecretRoutingFields agents', () => {
-  it('says an empty selection means all agents, and warns about root', () => {
+  it('says an empty selection means no agent, and warns about root', () => {
     render(<Harness />);
     expect(
-      screen.getByText(/Leave all unchecked and every agent can use this secret/),
-    ).toBeVisible();
-    expect(
       screen.getByText(
-        /a checked agent gets it only during a command that asks for it\. Another agent with root on that computer can also use it while the command runs/,
+        'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command that asks for it. An agent with its own computer has it all the time.',
       ),
     ).toBeVisible();
+    expect(screen.queryByText(/every agent can use this secret/)).toBeNull();
     expect(
       screen.getByText(
         'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.',
@@ -91,6 +90,20 @@ describe('SecretRoutingFields agents', () => {
     expect(out().agentIds).toEqual(['A1']);
     fireEvent.click(screen.getByRole('checkbox', { name: '@atlas' }));
     expect(out().agentIds).toEqual([]);
+  });
+
+  it('checks every non-archived agent with one button, then unchecks them all', () => {
+    render(<Harness start={{ ...NO_ROUTING, agentIds: ['A2'] }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check all agents' }));
+    expect(out().agentIds).toEqual(['A2', 'A1']);
+    expect(screen.getByRole('checkbox', { name: '@atlas' })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: '@old' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Uncheck all agents' }));
+    expect(out().agentIds).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Check all agents' })).toHaveAttribute(
+      'type',
+      'button',
+    );
   });
 });
 

@@ -58,9 +58,13 @@ async fn add_secret(seed: &Seed, name: &str, status: &str, agents: &[&str]) {
 }
 
 /// Runs one tenant-scoped statement as the migrator.
-async fn migrator(seed: &Seed, sql: &'static str) {
+async fn migrator(seed: &Seed, sql: &str) {
     let mut tx = seed.tx().await;
-    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    let owned = sql.to_owned();
+    sqlx::query(sqlx::AssertSqlSafe(owned))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -152,12 +156,19 @@ async fn a_secret_that_is_unknown_pending_revoked_or_not_attached_opens_nothing(
 }
 
 #[tokio::test]
-async fn a_secret_attached_to_no_agent_still_means_all_agents() {
+async fn a_secret_attached_to_no_agent_is_nobodys_and_opens_nothing() {
     let Some((h, seed)) = setup().await else {
         return;
     };
     add_secret(&seed, NAME, "set", &[]).await;
-    assert_eq!(open(&h, &window(&seed, NAME, "e1")).await, Opened::Yes);
+    assert_eq!(
+        open(&h, &window(&seed, NAME, "e1")).await,
+        Opened::NoSuchSecret
+    );
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -207,7 +218,11 @@ async fn revoking_or_detaching_the_secret_ends_the_window_for_good() {
     );
     // L1: attaching the secret again does not bring the window back; it was closed, and a close
     // is final. Nothing short of a new open makes the secret usable again.
-    migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
+    let again = format!(
+        "UPDATE runtime.user_secret SET agent_ids = ARRAY['{}']",
+        seed.agent
+    );
+    migrator(&seed, &again).await;
     assert_eq!(
         listed(&h, &seed.user, &seed.agent, VM).await,
         Vec::<String>::new(),
@@ -262,8 +277,8 @@ async fn an_exec_that_ended_opens_nothing_more() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
-    add_secret(&seed, "second-key", "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    add_secret(&seed, "second-key", "set", &[&seed.agent]).await;
     assert_eq!(open(&h, &window(&seed, NAME, "e1")).await, Opened::Yes);
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 1);
     // I1: the close has run, so a late open for the same exec is refused and nothing stays open.
@@ -287,7 +302,7 @@ async fn a_close_before_the_first_open_still_ends_the_exec() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     // G2: the exec has no window when it ends, so there is no closed row to remember it by.
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
     assert_eq!(
@@ -320,12 +335,12 @@ async fn the_end_of_one_exec_does_not_end_another_exec_or_task() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     assert_eq!(close(&h, &seed.agent, &seed.task, "e1").await.unwrap(), 0);
     assert_eq!(open(&h, &window(&seed, NAME, "e2")).await, Opened::Yes);
     // The same exec id in another user's task is another exec.
     let other = Seed::new(seed.pool.clone()).await;
-    add_secret(&other, NAME, "set", &[]).await;
+    add_secret(&other, NAME, "set", &[&other.agent]).await;
     assert_eq!(open(&h, &window(&other, NAME, "e1")).await, Opened::Yes);
 }
 
@@ -334,7 +349,7 @@ async fn a_refused_close_leaves_no_marker() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     // The caller does not own the task: NOT_FOUND, and it must not end the owner's exec.
     let stranger = Seed::new(seed.pool.clone()).await;
     let err = close(&h, &stranger.agent, &seed.task, "e1")
@@ -349,8 +364,8 @@ async fn an_open_racing_the_close_of_its_exec_never_leaves_a_window_open() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
-    add_secret(&seed, "second-key", "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    add_secret(&seed, "second-key", "set", &[&seed.agent]).await;
     let store = h.deps.store.clone();
     for round in 0..20 {
         let exec = format!("race-{round}");
@@ -399,7 +414,7 @@ async fn the_ttl_is_clamped_to_the_ten_minute_limit() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     let mut w = window(&seed, NAME, "e1");
     w.ttl_secs = u32::MAX;
     assert_eq!(open(&h, &w).await, Opened::Yes);
@@ -421,8 +436,8 @@ async fn close_ends_only_the_callers_exec_and_is_idempotent() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
-    add_secret(&seed, "second-key", "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    add_secret(&seed, "second-key", "set", &[&seed.agent]).await;
     open(&h, &window(&seed, NAME, "e1")).await;
     open(&h, &window(&seed, "second-key", "e1")).await;
     let other = seed.sibling().await;
@@ -449,7 +464,7 @@ async fn a_closed_window_is_final_and_cannot_be_reopened_or_closed_in_the_future
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     open(&h, &window(&seed, NAME, "e1")).await;
     // As the Guard's own login: the database refuses anything but a close at or before now().
     let (hr, ur) = (&h, &seed.user);
@@ -482,7 +497,7 @@ async fn another_users_windows_are_invisible_and_cannot_be_closed() {
     let Some((h, seed)) = setup().await else {
         return;
     };
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     open(&h, &window(&seed, NAME, "e1")).await;
     let stranger = Seed::new(seed.pool.clone()).await;
     assert_eq!(
@@ -818,17 +833,17 @@ async fn w3_2_an_unticked_agent_is_blocked_and_nothing_opens() {
 }
 
 #[tokio::test]
-async fn w3_3_a_secret_that_lists_no_agent_needs_no_window() {
+async fn w3_3_a_secret_that_lists_no_agent_is_nobodys_and_opens_no_window() {
     let Some((h, seed)) = exec_setup().await else {
         return;
     };
+    // #45 W8: an empty agent list used to mean every agent (no window needed); it now means nobody.
     add_secret(&seed, NAME, "set", &[]).await;
     add_vm(&seed, None).await;
-    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
-    assert!(
-        window_rows(&seed).await.is_empty(),
-        "the proxy needs no window for it"
-    );
+    let out = run(&h, &seed, exec_req(&seed, NAME)).await;
+    blocked(&out, REASON_NOT_ATTACHED);
+    let rows = window_rows(&seed).await;
+    assert_eq!(rows.len(), 0, "{rows:?}");
 }
 
 #[tokio::test]
@@ -979,7 +994,7 @@ async fn w3_8_an_isolated_agent_gets_its_own_vm_and_a_shared_one_the_shared_vm()
         return;
     };
     let mate = seed.sibling().await;
-    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
     add_secret(&seed, "second-key", "set", &[&seed.agent, &mate.agent]).await;
     let shared = add_vm(&seed, None).await;
     let own = add_vm(&seed, Some(&seed.agent)).await;
@@ -1165,10 +1180,15 @@ async fn w5_an_ask_each_time_exec_asks_and_opens_its_window_only_after_the_appro
         return;
     };
     let vm = add_vm(&seed, None).await;
-    // A ticked secret and one open to every agent: both ask.
+    // Two ticked secrets that ask: both ask. A secret that lists no agent is nobody's and does not.
     add_asking_secret(&seed, "asking-key", &[&seed.agent]).await;
-    add_asking_secret(&seed, "asking-all", &[]).await;
-    for name in ["asking-key", "asking-all"] {
+    add_asking_secret(&seed, "asking-also", &[&seed.agent]).await;
+    add_asking_secret(&seed, "asking-none", &[]).await;
+    blocked(
+        &run(&h, &seed, exec_req(&seed, "asking-none")).await,
+        REASON_NOT_ATTACHED,
+    );
+    for name in ["asking-key", "asking-also"] {
         let req = exec_req(&seed, name);
         let asked = expect_exec_ask(&h, &seed, req.clone()).await;
         // Asking again is the same pending card; still nothing is open.

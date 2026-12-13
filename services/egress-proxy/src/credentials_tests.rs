@@ -20,6 +20,10 @@ use crate::test_util::{
 };
 use crate::vm::route_select::Route;
 
+/// The agent of the guest connections and the one the tests' routes are attached to.
+/// The service-path token's agent (`sub`) is also listed.
+pub(crate) const TEST_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+
 const SECRET_JSON: &str = r#"{"data":{"data":{"header":"Authorization","value":"Bearer s3"}}}"#;
 const PINNED_JSON: &str =
     r#"{"data":{"data":{"header":"Authorization","value":"Bearer s3","host":"Pinned.test"}}}"#;
@@ -76,7 +80,11 @@ pub(crate) async fn header_store(header: Option<&str>, host: &str) -> VaultStore
         let uid = req.split('/').nth(5).unwrap_or_default();
         let name = header.as_deref().unwrap_or(uid);
         let data = if req.contains("/hosts/") {
-            serde_json::json!({ "handle": "user.gh" })
+            let route = serde_json::json!({
+                "handle": "user.gh", "prefixes": [], "agents": [TEST_AGENT, "agent"],
+                "unscoped_default": false, "respect_existing_auth": false
+            });
+            serde_json::json!({ "routes": [route] })
         } else {
             serde_json::json!({ "header": name, "value": SECRET, "host": host })
         };
@@ -166,14 +174,20 @@ async fn record_carries_its_pinned_host() {
 #[tokio::test]
 async fn host_index_lookup_table() {
     let (store, log) = store().await;
-    let found = store.host_handle("u1", "git.test").await.unwrap();
-    assert_eq!(found.as_deref(), Some("user.gh"));
+    let found = store.host_routes("u1", "git.test").await.unwrap();
+    // A legacy `{handle}` entry lists no agent: nobody may use it (#45 W8).
+    let handles: Vec<_> = found
+        .iter()
+        .map(|r| (r.handle.as_str(), r.agents.len()))
+        .collect();
+    assert_eq!(handles, [("user.gh", 0)]);
     let first = log.lock().unwrap()[0].to_ascii_lowercase();
     assert!(first.starts_with("get /v1/secret/data/users/u1/hosts/git.test "));
     assert!(first.contains("x-vault-token: vt-secret"));
-    assert_eq!(store.host_handle("u1", "none.test").await.unwrap(), None);
+    let none = store.host_routes("u1", "none.test").await.unwrap();
+    assert_eq!(none.len(), 0);
     for host in ["boom.test", "foreign.test"] {
-        let err = store.host_handle("u1", host).await.unwrap_err();
+        let err = store.host_routes("u1", host).await.unwrap_err();
         assert_eq!(err, CredError::Unavailable, "{host}");
     }
 }
@@ -182,7 +196,7 @@ async fn host_index_lookup_table() {
 async fn host_index_never_sends_unsafe_segments_to_vault() {
     let (store, log) = store().await;
     for (uid, host) in [("u1", "../x"), ("u/1", "git.test"), ("u1", "[::1]")] {
-        assert_eq!(store.host_handle(uid, host).await.unwrap(), None);
+        assert_eq!(store.host_routes(uid, host).await.unwrap().len(), 0);
     }
     assert!(log.lock().unwrap().is_empty());
 }
@@ -209,11 +223,11 @@ fn debug_output_hides_secrets() {
 /// A running service listener whose store holds `user.gh` pinned to `host`.
 async fn service_harness(host: Option<&str>) -> Harness {
     let store = FakeStore::new("unused.test", "user.gh", SECRET, host);
-    // The secret is routed on the host the token names, for all agents.
+    // The secret is routed on the host the token names, attached to the token's agent.
     let route = Route {
         handle: "user.gh".into(),
         prefixes: vec![],
-        agents: vec![],
+        agents: vec!["agent".into()],
         unscoped_default: false,
         respect_existing_auth: false,
         ask_each_time: false,
@@ -330,6 +344,9 @@ pub(crate) struct FakeStore {
     pub(crate) handle: &'static str,
     pub(crate) record_host: Option<String>,
     pub(crate) record_header: &'static str,
+    /// Agents of the default route the legacy index entry stands for here; empty is what a real
+    /// legacy entry means (nobody, #45 W8).
+    pub(crate) index_agents: Vec<String>,
     pub(crate) value: &'static str,
     pub(crate) index_reads: AtomicUsize,
     pub(crate) record_reads: AtomicUsize,
@@ -351,6 +368,7 @@ impl FakeStore {
             handle,
             record_host: host.map(str::to_owned),
             record_header: "Authorization",
+            index_agents: vec![TEST_AGENT.to_owned(), "agent".to_owned()],
             value,
             index_reads: AtomicUsize::new(0),
             record_reads: AtomicUsize::new(0),
@@ -406,14 +424,22 @@ impl CredentialStore for FakeStore {
     async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
         let found = self.routes.lock().unwrap().get(host).cloned();
         let Some(routes) = found else {
-            return Legacy(self).host_routes(uid, host).await;
+            let routes = Legacy(self).host_routes(uid, host).await?;
+            let agents = &self.index_agents;
+            return Ok(routes
+                .into_iter()
+                .map(|r| Route {
+                    agents: agents.clone(),
+                    ..r
+                })
+                .collect());
         };
         self.index_reads.fetch_add(1, Ordering::SeqCst);
         Ok(routes)
     }
 }
 
-/// A route of `handle` on the test host, attached to `agents` (empty: all agents).
+/// A route of `handle` on the test host, attached to `agents` (empty: no agent).
 fn host_route(handle: &str, agents: &[&str]) -> Route {
     Route {
         handle: handle.into(),
@@ -457,10 +483,16 @@ async fn a_user_secret_goes_only_to_an_agent_it_is_attached_to() {
         "{text}"
     );
     assert!(!text.contains("sekret"), "{text}");
-    // Empty list: all agents, until P10.
-    let all = vec![host_route("user.gh", &[])];
-    let (status, text, sent) = attached_get(all, "agent-b", "user.gh").await;
-    assert_eq!((status, sent), (200, 1), "{text}");
+    // Empty list: no agent (#45 W8), whoever asks.
+    let none = || vec![host_route("user.gh", &[])];
+    for agent in ["agent-a", "agent-b"] {
+        let (status, text, sent) = attached_get(none(), agent, "user.gh").await;
+        assert_eq!((status, sent), (403, 0), "{agent}: {text}");
+        assert!(
+            text.contains(r#"{"reason":"secret_not_attached_to_you"}"#),
+            "{text}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -477,11 +509,11 @@ async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
     assert_eq!((status, sent), (403, 0), "{text}");
 }
 
-/// A route of `user.gh` on the test host with path prefixes `prefixes`, for all agents.
+/// A route of `user.gh` on the test host with path prefixes `prefixes`, for the token's agent.
 fn prefixed_route(prefixes: &[&str]) -> Route {
     Route {
         prefixes: prefixes.iter().map(ToString::to_string).collect(),
-        ..host_route("user.gh", &[])
+        ..host_route("user.gh", &["agent"])
     }
 }
 

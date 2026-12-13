@@ -46,7 +46,7 @@ export function normalizePrefix(raw: string, host: string): PrefixResult {
   return { ok: true, prefix: isFoldedHost(host) ? asciiLower(body) : body };
 }
 
-/** The routing fields of a secret. An empty `agentIds` means all agents. */
+/** The routing fields of a secret. An empty `agentIds` means no agent may use it (#45 W8). */
 export type RoutingFields = {
   pathPrefixes: readonly string[];
   agentIds: readonly string[];
@@ -66,11 +66,10 @@ function routingKeys(r: RoutingFields): Set<string> {
 export function routingConflict(a: RoutingFields, b: RoutingFields): boolean {
   const keys = routingKeys(b);
   if (![...routingKeys(a)].some((key) => keys.has(key))) return false;
-  if (a.agentIds.length === 0 && b.agentIds.length === 0) return true;
   return a.agentIds.some((id) => b.agentIds.includes(id));
 }
 
-/** One secret as the selector sees it. `agents` empty means all agents. */
+/** One secret as the selector sees it. `agents` empty means no agent may use it (#45 W8). */
 export type RouteCandidate = {
   handle: string;
   prefixes: readonly string[];
@@ -78,8 +77,8 @@ export type RouteCandidate = {
   unscopedDefault: boolean;
 };
 
-/** Which rule picked the secret. */
-export type RouteTier = 'prefix' | 'agent_default' | 'host_default' | 'none';
+/** Which rule picked the secret. There is no all-agents tier since #45 W8: a route is always ticked. */
+export type RouteTier = 'prefix' | 'agent_default' | 'none';
 
 /** The selector result. `handle` is null exactly when `tier` is `none`. */
 export type RouteChoice = { handle: string | null; tier: RouteTier };
@@ -119,11 +118,6 @@ function longestMatch(r: RouteCandidate, segments: readonly string[]): number {
   return best;
 }
 
-/** Of the candidates, the agent-attached one if any, else the first. */
-function preferAttached<T extends { r: RouteCandidate }>(items: T[]): T | undefined {
-  return items.find((i) => i.r.agents.length > 0) ?? items[0];
-}
-
 const NONE: RouteChoice = { handle: null, tier: 'none' };
 
 /** The longest-prefix winner among the eligible routes, or null. */
@@ -133,28 +127,26 @@ function selectByPrefix(
 ): RouteChoice | null {
   const scored = eligible.map((r) => ({ r, len: longestMatch(r, segments) }));
   const top = Math.max(-1, ...scored.map((s) => s.len));
-  const winner = top < 0 ? undefined : preferAttached(scored.filter((s) => s.len === top));
+  // Every eligible route lists the agent, and two such routes cannot share a key (the routing
+  // conflict check), so a tie cannot happen; the first is taken only to stay total.
+  const winner = top < 0 ? undefined : scored.find((s) => s.len === top);
   return winner ? { handle: winner.r.handle, tier: 'prefix' } : null;
 }
 
 /** The default route among the eligible routes, or none. */
 function selectDefault(eligible: readonly RouteCandidate[]): RouteChoice {
-  const defaults = eligible
-    .filter((r) => r.prefixes.length === 0 || r.unscopedDefault)
-    .map((r) => ({ r }));
-  const fallback = preferAttached(defaults);
-  if (!fallback) return NONE;
-  const tier = fallback.r.agents.length > 0 ? 'agent_default' : 'host_default';
-  return { handle: fallback.r.handle, tier };
+  const fallback = eligible.find((r) => r.prefixes.length === 0 || r.unscopedDefault);
+  return fallback ? { handle: fallback.handle, tier: 'agent_default' } : NONE;
 }
 
 /**
- * The agent gate of route selection: an all-agents route (`agents` empty) or one attached to
- * `agent`. A null agent (system or unknown caller) only passes all-agents routes. Mirrors
- * `eligible` in `services/egress-proxy/src/vm/route_select.rs`; the secret list uses it too.
+ * The agent gate of route selection (#45 W8): only a route that lists `agent` is eligible. An empty
+ * list means no agent, so a secret nobody ticked is used by no one. A null agent (system or unknown
+ * caller) passes nothing. Mirrors `eligible` in `services/egress-proxy/src/vm/route_select.rs`; the
+ * secret list uses it too.
  */
 export function routeEligible(agents: readonly string[], agent: string | null): boolean {
-  return agents.length === 0 || (agent !== null && agents.includes(agent));
+  return agent !== null && agents.includes(agent);
 }
 
 /** Pick the secret for one request. See `secret-routing.vectors.json` for the rules by example. */

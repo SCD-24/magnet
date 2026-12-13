@@ -33,6 +33,7 @@ import { createStream } from './stream.js';
 import type { Stream } from './stream.js';
 import { createUserCache, invalidatingAgentAdmin } from './user-cache.js';
 import { startLicensing } from './lease-loop.js';
+import { startSecretsResync } from './secrets-resync.js';
 import { startUsageReportLoop } from './usage-report-loop.js';
 
 const SERVICE_NAME = 'platform-api';
@@ -43,17 +44,15 @@ function assertProduction(config: Config): void {
   for (const key of REQUIRED_IN_PRODUCTION) {
     if (!config[key]?.trim()) throw new Error(`${key} is required when NODE_ENV is production`);
   }
-  const gw = config.MODEL_GATEWAY_URL;
-  if (gw !== undefined && !gw.startsWith('https://')) {
-    throw new Error('MODEL_GATEWAY_URL must be https:// (mTLS) when NODE_ENV is production');
-  }
-  const memory = config.MEMORY_ENGINE_URL;
-  if (memory !== undefined && !memory.startsWith('https://')) {
-    throw new Error('MEMORY_ENGINE_URL must be https:// (mTLS) when NODE_ENV is production');
-  }
-  const tools = config.TOOL_REGISTRY_URL;
-  if (tools !== undefined && !tools.startsWith('https://')) {
-    throw new Error('TOOL_REGISTRY_URL must be https:// (mTLS) when NODE_ENV is production');
+  const peers = [
+    ['MODEL_GATEWAY_URL', config.MODEL_GATEWAY_URL],
+    ['MEMORY_ENGINE_URL', config.MEMORY_ENGINE_URL],
+    ['TOOL_REGISTRY_URL', config.TOOL_REGISTRY_URL],
+  ] as const;
+  for (const [key, url] of peers) {
+    if (url !== undefined && !url.startsWith('https://')) {
+      throw new Error(`${key} must be https:// (mTLS) when NODE_ENV is production`);
+    }
   }
 }
 
@@ -129,8 +128,9 @@ function buildFull(logger: Logger, deps: FullDeps) {
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
   const usageReport = usageReportOf(pool, deps, logger);
+  const resync = startSecretsResync({ pool, userSecrets: clients.userSecrets, logger });
   const closePools = async (): Promise<void> => {
-    await Promise.all([usageReport.stop(), licensing.stop()]);
+    await Promise.all([usageReport.stop(), licensing.stop(), resync.stop()]);
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
   return { closePools, handler, stream, pool };

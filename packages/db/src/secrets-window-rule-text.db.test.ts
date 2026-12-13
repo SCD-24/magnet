@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-const MIGRATION = '0336_secrets_window_rule_text.sql';
+/** 0336 sets the rule text; 0337 then moves one string of the request schema (only_this_agent). The row ends equal to the contract. */
+const MIGRATIONS = ['0336_secrets_window_rule_text.sql', '0337_secrets_no_ticks_no_agents.sql'];
 const SYSTEM_USER = '00000000000000000000000000';
 const ROW = `SELECT description, schema, risk_classes FROM tools.tool_version
   WHERE tool_id = 'secrets' AND version = 1 AND user_id IS NULL`;
@@ -33,7 +34,11 @@ describe.skipIf(!dbUrl)('secrets window rule text migration 0336 (integration, R
     ];
   };
 
-  const reapply = async () => c.query(readFileSync(resolve(migrationsDir, MIGRATION), 'utf8'));
+  const reapply = async () => {
+    for (const file of MIGRATIONS) {
+      await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
+    }
+  };
 
   it('leaves the secrets row equal to the contract, with the shared-computer rule text', async () => {
     const rows = (await c.query(ROW)).rows;

@@ -10,8 +10,8 @@ use guard_proto::guard::v1::DevEgressMode;
 use tonic::Code;
 
 use crate::proxy::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, intercepted, rig_with,
-    seen, store_pinned_to, through, Rig, UP, V2,
+    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig_with, seen,
+    store_pinned_to, through, Rig, UP, V2,
 };
 use crate::test_util::raw;
 use crate::vm::dev_gate_tests::FakeDev;
@@ -105,18 +105,6 @@ async fn with_the_development_rules_an_unplaced_agent_is_refused_and_gets_no_sec
 }
 
 #[tokio::test]
-async fn root_on_the_shared_vm_withholds_only_this_agent_secrets_but_not_all_agents_ones() {
-    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
-    let (r, fake) = rig_placed(Ok(true), routes).await;
-    fake.say_attached(false);
-    let text = through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get()).await;
-    assert_status(&text, 200);
-    let up = &seen(&r.log)[0];
-    assert_has(up, "authorization: bearer fake-user.all");
-    assert_lacks(up, &["fake-user.docs"]);
-}
-
-#[tokio::test]
 async fn root_on_the_shared_vm_leaves_an_attached_only_host_as_an_opaque_tunnel() {
     let (r, fake) = rig_placed(Ok(true), vec![route(DOCS, &[AGENT])]).await;
     fake.say_attached(false);
@@ -134,10 +122,10 @@ async fn an_unreadable_placement_drops_the_claim_too() {
 
 #[tokio::test]
 async fn a_line_without_an_agent_and_system_traffic_make_no_placement_call() {
-    let (r, fake) = rig_placed(Ok(false), vec![route(ALL, &[])]).await;
-    assert_status(&intercepted(&r, &get()).await, 200);
+    let (r, fake) = rig_placed(Ok(false), vec![route(ALL, &[AGENT])]).await;
+    assert_opaque(&r, V2).await;
     let system = format!("{V2}MAGNET-AGENT system\r\n");
-    let _ = through(r.vm, &system, &r.proxy_root, &get()).await;
+    assert_opaque(&r, &system).await;
     assert!(fake.asked.lock().unwrap().is_empty());
 }
 
@@ -320,7 +308,7 @@ mod per_request {
     async fn an_open_connection_loses_attached_secrets_when_the_guard_turns_them_off() {
         let fake = FakePlacement::new(Ok(true));
         let gate = fake.gate();
-        let routes = [route("user.docs", &[AGENT]), route("user.all", &[])];
+        let routes = [route("user.docs", &[AGENT])];
         let ask = || attached_for_request(Some(&gate), true, ("u1", "VM01"), Some(AGENT));
         assert!(ask().await);
         assert_eq!(picked(&routes, true).as_deref(), Some("user.docs"));
@@ -331,8 +319,7 @@ mod per_request {
             !now,
             "the next request asks again once the short TTL has passed"
         );
-        assert_eq!(picked(&routes, now).as_deref(), Some("user.all"));
-        assert_eq!(picked(&routes[..1], now), None, "attached-only: no route");
+        assert_eq!(picked(&routes, now), None, "attached-only: no route");
     }
 
     #[tokio::test(start_paused = true)]
@@ -371,13 +358,13 @@ mod per_request {
 async fn root_turned_on_while_a_connection_is_open_withholds_the_secret_from_its_next_request() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
+    let routes = vec![route(DOCS, &[AGENT])];
     let (r, fake) = rig_placed(Ok(true), routes).await;
     let (s, head) = crate::proxy::vm_intercept_tests::connect(r.vm, &agent_preamble(AGENT)).await;
     assert_status(&head, 200);
     let mut tls = crate::proxy::vm_intercept_tests::tls_over(s, &r.proxy_root).await;
     let keep_alive = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
-    for want in ["fake-user.docs", "fake-user.all"] {
+    for want in ["fake-user.docs", "client-less"] {
         tls.write_all(keep_alive.as_bytes()).await.unwrap();
         let mut got = Vec::new();
         while !got.ends_with(b"\r\n\r\nok") {
@@ -387,9 +374,10 @@ async fn root_turned_on_while_a_connection_is_open_withholds_the_secret_from_its
             got.extend_from_slice(&buf[..n]);
         }
         let up = seen(&r.log).last().unwrap().clone();
-        assert_has(&up, format!("authorization: bearer {want}"));
-        if want == "fake-user.all" {
-            assert_lacks(&up, &["fake-user.docs"]);
+        if want == "client-less" {
+            assert_lacks(&up, &["fake-user", "authorization"]);
+        } else {
+            assert_has(&up, format!("authorization: bearer {want}"));
         }
         if want == "fake-user.docs" {
             fake.say_attached(false);

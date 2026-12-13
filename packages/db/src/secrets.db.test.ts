@@ -135,9 +135,11 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
 
   it('keeps one secret per name and one live secret per host', async () => {
     await asRole('platform_api_secrets', A, async () => {
-      const first = await insertSecretRequest(c, { userId: A, ...REQUEST });
-      const sql =
-        'INSERT INTO runtime.user_secret (user_id, name, host, scheme) VALUES ($1, $2, $3, $4)';
+      // W8 (#45): a secret that lists no agent is nobody's and clashes with nothing, so the
+      // host clash needs a common ticked agent.
+      const first = await insertSecretRequest(c, { userId: A, ...REQUEST, agentIds: [A] });
+      const sql = `INSERT INTO runtime.user_secret (user_id, name, host, scheme, agent_ids)
+        VALUES ($1, $2, $3, $4, ARRAY[$1])`;
       await expectDenied(c, sql, [A, 'github', 'new.example.com', 'bearer'], PG_UNIQUE_VIOLATION);
       await expectDenied(c, sql, [A, 'second', HOST, 'bearer'], PG_UNIQUE_VIOLATION);
       await markSecretRevoked(c, A, first.id);

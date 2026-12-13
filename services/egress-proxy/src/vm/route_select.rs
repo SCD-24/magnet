@@ -13,14 +13,14 @@ const DOT_SEGMENTS: [&str; 2] = [".", ".."];
 /// The path ends at the first of these; the caller should already have cut the query.
 const PATH_END: [char; 2] = ['?', '#'];
 
-/// One secret routed on a host. Empty `agents` means all agents.
+/// One secret routed on a host. An empty `agents` means no agent may use it (#45 W8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
     /// Secret handle.
     pub handle: String,
     /// Canonical path prefixes: leading `/`, no trailing `/`, valid segments.
     pub prefixes: Vec<String>,
-    /// Agents this secret is attached to; empty means all agents.
+    /// Agents this secret is attached to; empty means no agent: the route is never selected.
     pub agents: Vec<String>,
     /// Also the default for this host although it has prefixes.
     pub unscoped_default: bool,
@@ -33,8 +33,8 @@ pub struct Route {
 }
 
 impl Route {
-    fn attached(&self) -> bool {
-        !self.agents.is_empty()
+    fn lists(&self, agent: &str) -> bool {
+        self.agents.iter().any(|a| a == agent)
     }
 
     fn is_default(&self) -> bool {
@@ -49,8 +49,6 @@ pub enum Tier {
     Prefix,
     /// The default of a route attached to the calling agent.
     AgentDefault,
-    /// The default of an all-agents route.
-    HostDefault,
 }
 
 impl Tier {
@@ -60,7 +58,6 @@ impl Tier {
         match self {
             Self::Prefix => "prefix",
             Self::AgentDefault => "agent_default",
-            Self::HostDefault => "host_default",
         }
     }
 }
@@ -76,11 +73,11 @@ pub struct Selection<'a> {
 
 /// Picks the route for one request, or `None` when no route applies.
 ///
-/// Only routes for all agents, or attached to `agent`, are eligible; with `system` or no
-/// agent only all-agents routes are. A route that is `ask_each_time` is never eligible here: it
+/// Only routes attached to `agent` are eligible; with `system` or no agent none is, and a route
+/// with no agents never is (#45 W8). A route that is `ask_each_time` is never eligible here: it
 /// needs an open window ([`select_open`]). Among eligible routes the longest whole-segment prefix
-/// match wins (attached beats all-agents on a tie); otherwise the default route (attached
-/// beats all-agents). `path` is the path as sent; anything from `?` or `#` is ignored.
+/// match wins (the first listed on a tie); otherwise the first default route. `path` is the path
+/// as sent; anything from `?` or `#` is ignored.
 #[must_use]
 pub fn select<'a>(
     routes: &'a [Route],
@@ -95,8 +92,8 @@ pub fn select<'a>(
 /// [`select`] with open secret windows: a route is also eligible when [`window_grants`] it.
 /// `attached` says whether routes attached only to `agent` may be used without a window
 /// (`routing::attached_now`); a window grants a route attached to `agent` even when it is false.
-/// A route that is `ask_each_time` is eligible only when a window grants it: `attached` and the
-/// route being for all agents change nothing for it (G1).
+/// A route that is `ask_each_time` is eligible only when a window grants it: `attached` changes
+/// nothing for it (G1).
 #[must_use]
 pub fn select_open<'a>(
     routes: &'a [Route],
@@ -114,9 +111,8 @@ pub fn select_open<'a>(
 }
 
 /// Whether an open window lets `agent` use `route`: never for `system` or no agent, and only when
-/// the route's handle is among the `open` handles. A route attached to agents needs `agent` on its
-/// own list (the Guard's list never widens it). A route for all agents needs no window, so a window
-/// grants it only when it is `ask_each_time`.
+/// the route's handle is among the `open` handles. The route needs `agent` on its own list (the
+/// Guard's list never widens it); a route with no agents is granted to nobody.
 #[must_use]
 pub(crate) fn window_grants(
     route: &Route,
@@ -127,23 +123,16 @@ pub(crate) fn window_grants(
     let Some(agent) = agent.filter(|_| !system) else {
         return false;
     };
-    let listed = if route.attached() {
-        route.agents.iter().any(|a| a == agent)
-    } else {
-        route.ask_each_time
-    };
-    listed && open.contains(&route.handle)
+    route.lists(agent) && open.contains(&route.handle)
 }
 
-/// Whether the Guard must be asked about windows for `agent`: a route of the host is
-/// `ask_each_time` and could apply to the agent (for all agents, or listing it), or attached secrets
-/// are withheld (`attached` false) and a route lists the agent.
+/// Whether the Guard must be asked about windows for `agent`: a route lists the agent and is
+/// `ask_each_time`, or attached secrets are withheld (`attached` false).
 #[must_use]
 pub(crate) fn needs_windows(routes: &[Route], agent: &str, attached: bool) -> bool {
-    let lists = |r: &Route| r.agents.iter().any(|a| a == agent);
     routes
         .iter()
-        .any(|r| (r.ask_each_time && (!r.attached() || lists(r))) || (!attached && lists(r)))
+        .any(|r| r.lists(agent) && (r.ask_each_time || !attached))
 }
 
 /// The selection among the routes `pred` keeps; see [`select`].
@@ -166,12 +155,12 @@ pub(crate) fn usable_plain(route: &Route, agent: Option<&str>, system: bool) -> 
     !route.ask_each_time && eligible(route, agent, system)
 }
 
-/// The agent gate of [`select`]: an all-agents route, or one attached to `agent`
-/// when the caller is not `system`.
+/// The agent gate of [`select`]: a route attached to `agent` when the caller is not `system`. A
+/// route with no agents is eligible for nobody.
 #[must_use]
 pub(crate) fn eligible(route: &Route, agent: Option<&str>, system: bool) -> bool {
     let caller = if system { None } else { agent };
-    !route.attached() || caller.is_some_and(|a| route.agents.iter().any(|x| x == a))
+    caller.is_some_and(|a| route.lists(a))
 }
 
 /// Whether `path` lies under one of the route's prefixes on whole segments, with the same case
@@ -254,14 +243,6 @@ fn longest_match(route: &Route, segments: &[String], fold: bool) -> Option<usize
         .max()
 }
 
-/// The first attached route among `items`, else the first.
-fn prefer_attached<'a>(mut items: impl Iterator<Item = &'a Route> + Clone) -> Option<&'a Route> {
-    items
-        .clone()
-        .find(|r| r.attached())
-        .or_else(|| items.next())
-}
-
 fn select_by_prefix<'a>(
     eligible: &[&'a Route],
     segments: &[String],
@@ -272,19 +253,17 @@ fn select_by_prefix<'a>(
         .filter_map(|r| longest_match(r, segments, fold).map(|n| (*r, n)))
         .collect();
     let top = scored.iter().map(|(_, n)| *n).max()?;
-    let winners = scored.iter().filter(|(_, n)| *n == top).map(|(r, _)| *r);
-    prefer_attached(winners).map(|route| Selection {
+    let (route, _) = scored.iter().find(|(_, n)| *n == top)?;
+    Some(Selection {
         route,
         tier: Tier::Prefix,
     })
 }
 
 fn select_default<'a>(eligible: &[&'a Route]) -> Option<Selection<'a>> {
-    let route = prefer_attached(eligible.iter().copied().filter(|r| r.is_default()))?;
-    let tier = if route.attached() {
-        Tier::AgentDefault
-    } else {
-        Tier::HostDefault
-    };
-    Some(Selection { route, tier })
+    let route = eligible.iter().copied().find(|r| r.is_default())?;
+    Some(Selection {
+        route,
+        tier: Tier::AgentDefault,
+    })
 }

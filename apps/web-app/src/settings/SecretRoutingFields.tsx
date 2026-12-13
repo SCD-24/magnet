@@ -12,7 +12,7 @@ export type RoutingValue = Pick<
   'pathPrefixes' | 'agentIds' | 'unscopedDefault' | 'respectExistingAuth'
 >;
 
-/** No prefixes, all agents, no extras. */
+/** No prefixes, no agents ticked (no agent can use it yet), no extras. */
 export const NO_ROUTING: RoutingValue = {
   pathPrefixes: [],
   agentIds: [],
@@ -23,21 +23,11 @@ export const NO_ROUTING: RoutingValue = {
 const ROOT_WARNING =
   'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.';
 /**
- * What ticking agents does, by the highest phase the API reports (spec 5.1). Phase A is today's
- * rule. The later phases ship with the proxy change that makes them true: P8 changes
- * `AGENTS_HELP_PHASE` to 'window' (done by #45 W6b) and W8 to 'no-ticks-off'.
+ * What ticking agents does (spec 5.1, #45 W8 "no ticks = no agents"): an empty list leaves the
+ * secret inert, and a ticked agent on the shared computer gets it only during a command.
  */
-const AGENTS_HELP = {
-  current:
-    'Leave all unchecked and every agent can use this secret, including an agent with root on the shared computer. Check agents to limit it to them. On the shared computer, a checked agent loses the secret while any agent there has root. An agent with its own computer keeps it.',
-  window:
-    'Leave all unchecked and every agent can use this secret, including an agent with root on the shared computer. Check agents to limit it. On the shared computer, a checked agent gets it only during a command that asks for it. Another agent with root on that computer can also use it while the command runs. An agent with its own computer has it all the time.',
-  'no-ticks-off':
-    'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command. An agent with its own computer has it all the time.',
-} as const;
-/** Which help text is true today: a ticked agent on the shared computer needs a window (#45 W6a); no ticks still means every agent. */
-const AGENTS_HELP_PHASE: keyof typeof AGENTS_HELP = 'window';
-const ALL_AGENTS_HELP = AGENTS_HELP[AGENTS_HELP_PHASE];
+const AGENTS_HELP =
+  'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command that asks for it. An agent with its own computer has it all the time.';
 const DEFAULT_NEEDS_PREFIX =
   'Add a path prefix to use this. Without one, the secret already serves every path on the host.';
 const DEFAULT_HELP = 'Also use this secret for paths no other secret on this host covers.';
@@ -178,14 +168,39 @@ function AgentOption(props: { agent: Agent; agents: Agent[]; on: boolean; onTogg
   );
 }
 
+/** The ids of the agents that are not archived: what "Check all agents" ticks. */
+export function activeAgentIds(agents: Agent[]): string[] {
+  return agents.filter((a) => a.status !== 'archived').map((a) => a.id);
+}
+
+/** Ticks every non-archived agent, or unticks every agent when those are all ticked already. */
+function CheckAll({ agents, value, onChange }: Omit<FieldsProps, 'id' | 'host'>) {
+  const active = activeAgentIds(agents);
+  const all = active.length > 0 && active.every((id) => value.agentIds.includes(id));
+  const next = all
+    ? []
+    : [...value.agentIds, ...active.filter((id) => !value.agentIds.includes(id))];
+  return (
+    <button
+      type="button"
+      className="button button-sm"
+      disabled={active.length === 0}
+      onClick={() => onChange({ ...value, agentIds: next })}
+    >
+      {all ? 'Uncheck all agents' : 'Check all agents'}
+    </button>
+  );
+}
+
 function AgentPicker({ id, agents, value, onChange }: FieldsProps) {
   const shown = agents.filter((a) => a.status !== 'archived' || value.agentIds.includes(a.id));
   return (
     <fieldset className="settings-fieldset" aria-describedby={`${id}-agents-help`}>
       <legend>Agents</legend>
       <p id={`${id}-agents-help`} className="settings-help">
-        {ALL_AGENTS_HELP}
+        {AGENTS_HELP}
       </p>
+      <CheckAll {...{ agents, value, onChange }} />
       {shown.map((agent) => (
         <AgentOption
           key={agent.id}

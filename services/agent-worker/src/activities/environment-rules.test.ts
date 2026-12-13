@@ -94,9 +94,9 @@ describe('SECRET_RULES shared-computer window rule (#45 W7)', () => {
 });
 
 describe('SECRET_RULES path prefix guidance', () => {
-  it('explains per-repo prefixes, agent scoping and never printing values', () => {
+  it('explains per-repo prefixes, agent scoping (a requested secret is yours only) and never printing values', () => {
     expect(SECRET_RULES).toContain('path_prefixes ["/repos/<owner>/<repo>"]');
-    expect(SECRET_RULES).toContain('only_this_agent');
+    expect(SECRET_RULES).toContain('A secret you request is attached to you only');
     expect(SECRET_RULES).toContain('Never ask for or print a value.');
   });
 

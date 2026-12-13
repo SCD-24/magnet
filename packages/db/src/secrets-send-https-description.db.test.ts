@@ -6,11 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-/** 0325 follows 0323 (the https-only url text); 0336 then moves the texts to the window rule. The row ends equal to the contract. */
+/** 0325 follows 0323 (the https-only url text); 0336 then moves the texts to the window rule and 0337 the only_this_agent text. The row ends equal to the contract. */
 const MIGRATION_FILES = [
   '0323_secrets_send_action.sql',
   '0325_secrets_send_https_description.sql',
   '0336_secrets_window_rule_text.sql',
+  '0337_secrets_no_ticks_no_agents.sql',
 ];
 const SYSTEM_USER = '00000000000000000000000000';
 const OLD_TEXT = "Absolute http or https URL on the secret's host.";

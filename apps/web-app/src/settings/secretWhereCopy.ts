@@ -35,8 +35,8 @@ export interface LineView extends StateView {
   agentIds: string[];
   /** Whether "Give this agent its own computer" belongs on the line. */
   canGiveOwn: boolean;
-  /** Whether "Open to all agents" belongs on the line: the shared computer withholds the secret. */
-  canOpenToAll: boolean;
+  /** Whether "Check all agents" belongs on the line: the shared computer withholds the secret. */
+  canCheckAll: boolean;
 }
 
 /** "Can't tell": any state this client does not know, and any state it could not read. */
@@ -49,13 +49,13 @@ export const CANT_TELL: StateView = {
 
 const NOT_USED: StateView = { ...CANT_TELL, chip: 'Not used here', icon: 'dash' };
 
-/** State F: only the server sets it (from P10). */
+/** State F: a set secret with no agents ticked; no agent can use it (#45 W8). */
 export const NO_AGENTS_VIEW: StateView = {
-  chip: 'Off, no agents ticked',
+  chip: 'No agents',
   icon: 'slash',
   tone: 'muted',
   short: 'No agent can use this secret.',
-  details: 'Choose agents in "Edit routing" to turn it on.',
+  details: 'No agent can use this secret until you check agents. Check them in "Edit routing".',
 };
 
 /**
@@ -99,29 +99,6 @@ function ownView(row: SecretSummary, line: WhereComputer, agents: Agent[]): Stat
   };
 }
 
-/** All agents unchecked: the widest exposure the page shows, so it never looks like a scoped one. */
-const OPEN_TO_ALL: StateView = {
-  chip: 'Open to all agents',
-  icon: 'warning',
-  tone: 'warning',
-  short: 'Open to every agent here.',
-  shortWarns: true,
-  details:
-    'You left all agents unchecked, so every agent on this computer can use it, including one with root. Check agents to limit it.',
-};
-
-function sharedAttached(row: SecretSummary): StateView {
-  if (row.agentIds.length === 0) return OPEN_TO_ALL;
-  return {
-    chip: 'Attached',
-    icon: 'check',
-    tone: 'positive',
-    short: `Used on requests to ${row.host} from this computer.`,
-    details:
-      'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
-  };
-}
-
 /** True when the server left out a root fact and the other one does not already show root. */
 function rootUnknown(line: WhereComputer): boolean {
   return line.rootNow === 'unknown' || line.rootBefore === 'unknown';
@@ -138,6 +115,22 @@ function cappedNames(agents: Agent[], ids: string[]): string {
 }
 
 /** The sentence about turning root off, per cause; none when neither root flag says anything. */
+/**
+ * An attached shared line. No all-agents secret is left (#45 W8): the server sends needs_window for
+ * a ticked secret there, so "attached" with nothing ticked is a state this client cannot explain.
+ */
+function sharedAttached(row: SecretSummary): StateView {
+  if (row.agentIds.length === 0) return CANT_TELL;
+  return {
+    chip: 'Attached',
+    icon: 'check',
+    tone: 'positive',
+    short: `Used on requests to ${row.host} from this computer.`,
+    details:
+      'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
+  };
+}
+
 function withheldLast(line: WhereComputer): string | undefined {
   // Root used before wins: turning root off then does not bring the secret back.
   if (line.rootBefore === true) return 'Turning root off does not bring it back.';
@@ -254,7 +247,7 @@ export function lineView(row: SecretSummary, line: WhereComputer, agents: Agent[
     title: titleOf(line, agents),
     agentIds: line.agentIds,
     canGiveOwn: offered && line.agentIds.length > 0 && view !== CANT_TELL,
-    canOpenToAll: line.kind === 'shared' && line.state === 'withheld_shared_computer',
+    canCheckAll: line.kind === 'shared' && line.state === 'withheld_shared_computer',
   };
 }
 

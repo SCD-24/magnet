@@ -341,13 +341,21 @@ async fn a_flagged_attached_secret_is_not_injected_on_an_unshared_vm_without_a_w
     assert_eq!(f.windows.calls(), 1, "a flagged candidate asks the Guard");
 }
 
+/// A flagged route that lists no agent belongs to nobody (#45 W8): no window releases it and the
+/// Guard is not asked about windows for it.
 #[tokio::test]
-async fn a_flagged_all_agents_secret_is_not_injected_without_a_window_on_either_kind_of_vm() {
+async fn a_flagged_secret_with_no_agents_is_never_injected_and_asks_no_window() {
     for attached in [true, false] {
-        let (r, f) = rig_windows(GateMode::Shadow, Ok(handles(&[])), vec![asking(DOCS, &[])]).await;
+        let (r, f) = rig_windows(
+            GateMode::Shadow,
+            Ok(handles(&[DOCS])),
+            vec![asking(DOCS, &[])],
+        )
+        .await;
         f.placement.say_attached(attached);
         assert_opaque(&r, &agent_preamble()).await;
-        assert_eq!(f.windows.calls(), 1, "attached={attached}");
+        assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
+        assert_eq!(f.windows.calls(), 0, "attached={attached}");
     }
 }
 
@@ -363,22 +371,6 @@ async fn a_flagged_attached_secret_is_injected_while_its_window_is_open_on_an_un
     let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
     assert_status(&text, 200);
     assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
-}
-
-#[tokio::test]
-async fn a_flagged_all_agents_secret_is_injected_while_its_window_is_open() {
-    for attached in [true, false] {
-        let (r, f) = rig_windows(
-            GateMode::Shadow,
-            Ok(handles(&[DOCS])),
-            vec![asking(DOCS, &[])],
-        )
-        .await;
-        f.placement.say_attached(attached);
-        let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
-        assert_status(&text, 200);
-        assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
-    }
 }
 
 /// The window closes while the connection is open: the very next request carries no secret, also
@@ -427,10 +419,10 @@ async fn a_window_for_another_secret_does_not_release_a_flagged_one() {
 }
 
 /// An unflagged secret keeps its behaviour: no windows call on a VM that allows attached secrets, and
-/// an all-agents unflagged route needs no window anywhere.
+/// an unflagged route needs no window.
 #[tokio::test]
 async fn unflagged_secrets_never_ask_about_windows_when_attached_secrets_are_allowed() {
-    for agents in [&[AGENT][..], &[][..]] {
+    for agents in [&[AGENT][..]] {
         let (r, f) = rig_windows(
             GateMode::Shadow,
             Ok(handles(&[])),

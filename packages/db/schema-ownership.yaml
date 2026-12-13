@@ -586,6 +586,10 @@ schemas:
         tables:
           user_secret: [DELETE, INSERT, UPDATE]
           user_secret_host_generation: [INSERT, UPDATE]
+          user_secret_host_resync: [DELETE]
+        columns:
+          user_secret_host_resync:
+            queued_at: [UPDATE]
       platform_api_setups:
         reason: "Platform API writes the user's saved setups (0176)."
         tables:
@@ -712,10 +716,14 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
         reason: "The task reconciler (#1476) must find unfinished tasks older than a grace period across tenants before any tenant is known; returns id, user_id and workflow_id only, oldest first, a page at a time, and writes nothing. Its read of runtime.task is admitted by task_principal_lookup (0010), which holds only inside a runtime_owner definer function; the caller then reads and closes each task in that tenant's own context (0317)."
+      'runtime.user_secret_resync_pending(integer)':
+        owner: runtime_owner
+        execute: [platform_api_secrets, runtime_owner]
+        reason: "The platform API's host-index resync loop (#45 W8) must find the hosts migration 0337 queued across tenants before any tenant is known; returns user id and host only, oldest first, at most 100, and writes nothing. Its read of runtime.user_secret_host_resync is admitted by the policy resync_read, which holds only while current_user is runtime_owner (inside this function); the loop then rewrites each host in that tenant's own context and deletes its row (0337)."
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows, exec end markers and secret host generation counters, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330, 0331)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows, exec end markers, secret host generation counters and secret host resync rows, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330, 0331, 0337)."
       'runtime.work_item_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]

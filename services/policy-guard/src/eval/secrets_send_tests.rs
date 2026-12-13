@@ -141,16 +141,20 @@ fn a_missing_revoked_or_unset_secret_is_blocked_with_its_own_reason() {
         ("pending", REASON_NOT_SET),
         ("", REASON_NOT_SET),
     ] {
-        let mut s = secret("api.example.com", &[], &[]);
+        let mut s = secret("api.example.com", &[], &[AGENT]);
         s.status = status.into();
         assert_eq!(reason(check_secret(&c, &a, Some(&s))), want, "{status}");
     }
 }
 
 #[test]
-fn only_an_attached_agent_or_all_agents_may_send() {
+fn only_an_attached_agent_may_send_and_a_secret_with_no_agents_is_nobodys() {
     let (a, c) = (args(URL), call(URL, ""));
-    assert!(check_secret(&c, &a, Some(&secret("api.example.com", &[], &[]))).is_none());
+    let nobody = secret("api.example.com", &[], &[]);
+    assert_eq!(
+        reason(check_secret(&c, &a, Some(&nobody))),
+        REASON_NOT_ATTACHED
+    );
     assert!(check_secret(
         &c,
         &a,
@@ -175,7 +179,7 @@ fn another_agents_secret_never_says_anything_about_its_host() {
 
 #[test]
 fn the_url_must_be_on_the_secrets_host() {
-    let s = secret("api.example.com", &[], &[]);
+    let s = secret("api.example.com", &[], &[AGENT]);
     for url in [
         "https://evil.example.org/v1",
         "https://api.example.com.evil.org/v1",
@@ -198,7 +202,7 @@ fn the_url_must_be_on_the_secrets_host() {
 
 #[test]
 fn the_path_must_sit_under_a_prefix_on_whole_segments() {
-    let s = secret("api.example.com", &["/repos/acme/app", "/user"], &[]);
+    let s = secret("api.example.com", &["/repos/acme/app", "/user"], &[AGENT]);
     let allowed = [
         "https://api.example.com/repos/acme/app",
         "https://api.example.com/repos/acme/app/",
@@ -238,7 +242,7 @@ fn the_path_must_sit_under_a_prefix_on_whole_segments() {
 
 #[test]
 fn a_secret_without_prefixes_covers_the_whole_host() {
-    let s = secret("api.example.com", &[], &[]);
+    let s = secret("api.example.com", &[], &[AGENT]);
     for url in [
         "https://api.example.com",
         "https://api.example.com/",
@@ -251,10 +255,10 @@ fn a_secret_without_prefixes_covers_the_whole_host() {
 
 #[test]
 fn github_paths_are_case_insensitive_and_other_hosts_are_not() {
-    let gh = secret("api.github.com", &["/repos/acme/app"], &[]);
+    let gh = secret("api.github.com", &["/repos/acme/app"], &[AGENT]);
     let url = "https://api.github.com/repos/ACME/App/pulls";
     assert!(check_secret(&call(url, ""), &args(url), Some(&gh)).is_none());
-    let other = secret("api.example.com", &["/repos/acme/app"], &[]);
+    let other = secret("api.example.com", &["/repos/acme/app"], &[AGENT]);
     let url = "https://api.example.com/repos/ACME/App/pulls";
     let got = check_secret(&call(url, ""), &args(url), Some(&other));
     assert_eq!(reason(got), REASON_PREFIX_MISMATCH);

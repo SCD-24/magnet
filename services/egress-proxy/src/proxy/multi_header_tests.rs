@@ -152,7 +152,7 @@ fn respecting(records: &FakeStore) {
     let route = Route {
         handle: HANDLE.into(),
         prefixes: Vec::new(),
-        agents: Vec::new(),
+        agents: vec![crate::credentials_tests::TEST_AGENT.into(), "agent".into()],
         unscoped_default: false,
         respect_existing_auth: true,
         ask_each_time: false,

@@ -129,21 +129,23 @@ pub trait CredentialStore: Send + Sync {
         Ok(CredentialRecord::single(cred, None))
     }
 
-    /// The handle `uid` stored for `host`, `None` if there is none. Stores
-    /// without a host index fail closed.
+    /// The handle of the legacy `{handle}` index entry `uid` stored for `host`, `None` if there is
+    /// none. A legacy entry lists no agent, so no agent may use it (#45 W8): this exists only for
+    /// stores that know no routes. Stores without a host index fail closed.
     async fn host_handle(&self, _uid: &str, _host: &str) -> Result<Option<String>, CredError> {
         Err(CredError::Unavailable)
     }
 
     /// The routes `uid` stored for `host`, empty if there are none. Stores
-    /// that only know [`Self::host_handle`] yield one all-agents default route.
+    /// that only know [`Self::host_handle`] yield one route with no agents, which no caller may use.
     async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
         let handle = self.host_handle(uid, host).await?;
         Ok(handle.map(default_route).into_iter().collect())
     }
 }
 
-/// The route a legacy `{handle}` index entry stands for: every agent, no prefixes.
+/// The route a legacy `{handle}` index entry stands for: no agents and no prefixes. With no agent
+/// listed it is never selected and never eligible (#45 W8): the entry fails closed.
 fn default_route(handle: String) -> Route {
     Route {
         handle,
@@ -153,12 +155,6 @@ fn default_route(handle: String) -> Route {
         respect_existing_auth: false,
         ask_each_time: false,
     }
-}
-
-/// The handle of the all-agents default route, the one legacy callers can use.
-fn default_handle(routes: &[Route]) -> Option<String> {
-    let all_agents = |r: &&Route| r.prefixes.is_empty() && r.agents.is_empty();
-    routes.iter().find(all_agents).map(|r| r.handle.clone())
 }
 
 /// Store used when Vault is not configured: every lookup fails closed.
@@ -338,10 +334,6 @@ impl CredentialStore for VaultStore {
         let path = format!("users/{uid}/creds/{handle}");
         let secret: Option<Secret> = self.read_kv(&path).await?;
         secret.ok_or(CredError::NotOwned)?.into_record()
-    }
-
-    async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {
-        Ok(default_handle(&self.host_routes(uid, host).await?))
     }
 
     async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {

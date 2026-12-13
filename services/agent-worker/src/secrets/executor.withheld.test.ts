@@ -60,11 +60,10 @@ describe('secrets list on the shared computer: a ticked secret needs a window (#
     expect(mocks.attachable).toHaveBeenCalledWith(expect.anything(), 'a1');
   });
 
-  it('keeps an all-agents secret usable: the proxy still attaches it there', async () => {
-    mocks.attachable.mockResolvedValue(false);
+  it('says a secret with no agent ticked is not attached to you, whatever the computer says (#45 W8)', async () => {
+    mocks.attachable.mockResolvedValue(true);
     const [got] = await listed([{ agent_ids: [] }]);
-    expect(got).toMatchObject({ usable_by_you: true });
-    expect(got).not.toHaveProperty('reason');
+    expect(got).toMatchObject({ usable_by_you: false, reason: 'secret_not_attached_to_you' });
   });
 
   it('keeps the more basic reasons first', async () => {
@@ -106,8 +105,8 @@ describe('secrets list on the shared computer: a ticked secret needs a window (#
   describe('a secret that asks the user each time (#45)', () => {
     const ASK = { ask_each_time: true };
 
-    it('is needs_window for an all-agents secret, with a hint', async () => {
-      const [got] = await listed([{ ...ASK, agent_ids: [] }]);
+    it('is needs_window for a ticked secret that asks each time, with a hint', async () => {
+      const [got] = await listed([{ ...ASK }]);
       expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
       const hint = String(got?.['hint']);
       expect(hint).toContain('asks the user each time');
@@ -143,14 +142,15 @@ describe('secrets list on the shared computer: a ticked secret needs a window (#
       ]);
     });
 
-    it('leaves a secret that does not ask each time usable', async () => {
-      const [got] = await listed([{ ask_each_time: false, agent_ids: [] }]);
+    it('leaves a ticked secret that does not ask each time usable', async () => {
+      mocks.attachable.mockResolvedValue(true);
+      const [got] = await listed([{ ask_each_time: false }]);
       expect(got).toMatchObject({ usable_by_you: true });
       expect(got).not.toHaveProperty('hint');
     });
 
     it('gives a short hint with no value, no reset and no other agent', async () => {
-      const text = JSON.stringify(await listed([{ ...ASK, agent_ids: [] }]));
+      const text = JSON.stringify(await listed([{ ...ASK }]));
       const hint = String((JSON.parse(text) as Record<string, unknown>[])[0]?.['hint']);
       expect(hint.length).toBeLessThan(120);
       expect(hint.toLowerCase()).not.toContain('reset');

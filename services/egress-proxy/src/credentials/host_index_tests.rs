@@ -6,7 +6,7 @@ use crate::credentials::{
     CredError, Credential, CredentialStore, HostDoc, HostIndexCache, INDEX_CACHE_MAX, INDEX_TTL,
 };
 use crate::credentials_tests::store;
-use crate::vm::route_select::Route;
+use crate::vm::route_select::{eligible, select, Route};
 
 const FIXTURE: &str = include_str!("../../../../packages/api-contract/src/host-index.fixture.json");
 
@@ -71,7 +71,7 @@ fn fixture_routes(key: &str) -> Result<Vec<Route>, CredError> {
 #[test]
 fn fixture_shapes_parse_to_routes() {
     let legacy = fixture_routes("legacy").unwrap();
-    let all_agents_default = Route {
+    let no_agents_default = Route {
         handle: "user.github-pat".into(),
         prefixes: vec![],
         agents: vec![],
@@ -79,7 +79,7 @@ fn fixture_shapes_parse_to_routes() {
         respect_existing_auth: false,
         ask_each_time: false,
     };
-    assert_eq!(legacy, vec![all_agents_default]);
+    assert_eq!(legacy, vec![no_agents_default]);
     let routed = fixture_routes("routed").unwrap();
     let handles: Vec<_> = routed.iter().map(|r| r.handle.as_str()).collect();
     assert_eq!(
@@ -130,11 +130,15 @@ async fn vault_parses_both_shapes_and_fails_closed_on_malformed() {
 }
 
 #[tokio::test]
-async fn host_handle_is_the_all_agents_default_route() {
+async fn a_legacy_handle_entry_lists_no_agent_so_nobody_may_use_it() {
     let (store, _log) = store().await;
-    let legacy = store.host_handle("u1", "legacy.rt").await.unwrap();
-    assert_eq!(legacy.as_deref(), Some("user.gh"));
-    assert_eq!(store.host_handle("u1", "routed.rt").await.unwrap(), None);
+    let legacy = store.host_routes("u1", "legacy.rt").await.unwrap();
+    assert_eq!(legacy.len(), 1);
+    assert_eq!(legacy[0].agents.len(), 0);
+    for agent in [Some("a1"), None] {
+        assert!(!eligible(&legacy[0], agent, false));
+        assert!(select(&legacy, agent, false, "legacy.rt", "/").is_none());
+    }
 }
 
 #[tokio::test]
@@ -156,12 +160,12 @@ impl CredentialStore for CountingIndex {
         Err(CredError::NotOwned)
     }
 
-    async fn host_handle(&self, _uid: &str, host: &str) -> Result<Option<String>, CredError> {
+    async fn host_routes(&self, _uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         match host {
-            "hit.test" => Ok(Some("user.gh".into())),
+            "hit.test" => Ok(vec![super::default_route("user.gh".into())]),
             "boom.test" => Err(CredError::Unavailable),
-            _ => Ok(None),
+            _ => Ok(vec![]),
         }
     }
 }
@@ -171,20 +175,27 @@ async fn index_cache_reuses_answers_for_its_ttl_and_never_errors() {
     let (index, cache) = (CountingIndex::default(), HostIndexCache::default());
     let reads = || index.0.load(Ordering::SeqCst);
     for _ in 0..2 {
-        let hit = cache.lookup(&index, "u1", "hit.test").await.unwrap();
-        assert_eq!(hit.as_deref(), Some("user.gh"));
-        assert_eq!(cache.lookup(&index, "u1", "none.test").await.unwrap(), None);
+        let hit = cache.lookup_routes(&index, "u1", "hit.test").await.unwrap();
+        assert_eq!(hit[0].handle, "user.gh");
+        let none = cache
+            .lookup_routes(&index, "u1", "none.test")
+            .await
+            .unwrap();
+        assert_eq!(none.len(), 0);
     }
     assert_eq!(reads(), 2);
-    let _ = cache.lookup(&index, "u2", "hit.test").await.unwrap();
+    let _ = cache.lookup_routes(&index, "u2", "hit.test").await.unwrap();
     assert_eq!(reads(), 3, "keyed per user");
     for _ in 0..2 {
-        let err = cache.lookup(&index, "u1", "boom.test").await.unwrap_err();
+        let err = cache
+            .lookup_routes(&index, "u1", "boom.test")
+            .await
+            .unwrap_err();
         assert_eq!(err, CredError::Unavailable);
     }
     assert_eq!(reads(), 5, "errors are not cached");
     tokio::time::advance(INDEX_TTL).await;
-    let _ = cache.lookup(&index, "u1", "hit.test").await.unwrap();
+    let _ = cache.lookup_routes(&index, "u1", "hit.test").await.unwrap();
     assert_eq!(reads(), 6, "expired");
 }
 
@@ -217,8 +228,6 @@ async fn index_cache_stores_route_lists_for_its_ttl() {
         .await
         .unwrap();
     assert_eq!(index.0.load(Ordering::SeqCst), 2, "expired");
-    let handle = cache.lookup(&index, "u1", "routes.test").await.unwrap();
-    assert_eq!(handle.as_deref(), Some("user.github-default"));
 }
 
 #[tokio::test]
@@ -236,7 +245,9 @@ async fn route_cache_is_bounded() {
 async fn index_cache_is_bounded() {
     let (index, cache) = (CountingIndex::default(), HostIndexCache::default());
     for i in 0..=INDEX_CACHE_MAX {
-        let _ = cache.lookup(&index, "u1", &format!("h{i}.test")).await;
+        let _ = cache
+            .lookup_routes(&index, "u1", &format!("h{i}.test"))
+            .await;
     }
     assert!(cache.len() <= INDEX_CACHE_MAX && !cache.is_empty());
 }

@@ -136,7 +136,7 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
           only_this_agent: {
             type: 'boolean',
             description:
-              'Attach the secret to only you. Default false: every agent of the user may use it. On the shared computer a secret limited to you works only for a command run with exec with_secret, or with send.',
+              'No effect, kept for older calls: a secret you request is always attached to you only, and the user can add other agents. On the shared computer it works only for a command run with exec with_secret, or with send.',
           },
           reason: {
             type: 'string',

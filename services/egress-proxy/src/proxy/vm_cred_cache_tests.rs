@@ -4,7 +4,7 @@
 use super::vm_cred_cache::{CredCache, RECORD_CACHE_MAX, RECORD_TTL};
 use super::vm_intercept_tests::{
     assert_has, assert_status, connect, intercepted, rig, rig_cfg, seen, through, Rig,
-    FAKE_SECRET_LOWER, HANDLE, MISMATCH, SPOOFY_GET, UP, V2,
+    FAKE_SECRET_LOWER, HANDLE, MISMATCH, SPOOFY_GET, UP, V2_AGENT,
 };
 use super::ProxyConfig;
 use crate::credentials::{CredError, Credential, CredentialStore};
@@ -110,7 +110,7 @@ async fn repeated_intercepted_requests_read_the_record_once() {
 async fn another_user_on_the_same_host_reads_its_own_record() {
     let r = rig().await;
     assert_status(&intercepted(&r, SPOOFY_GET).await, 200);
-    let other = "MAGNET-VM 2 VM01 u2\r\n";
+    let other = "MAGNET-VM 2 VM01 u2\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
     let text = through(r.vm, other, &r.proxy_root, SPOOFY_GET).await;
     assert_status(&text, 403);
     assert_eq!(record_reads(&r), 2);
@@ -130,7 +130,7 @@ async fn requests_refused_before_the_read_neither_read_nor_fill_the_cache() {
     }
     assert_eq!(record_reads(&r), 0);
     let r = rig_cfg(|c| c.vm.denylist = HostList::parse(UP).unwrap()).await;
-    let (_s, head) = connect(r.vm, V2).await;
+    let (_s, head) = connect(r.vm, V2_AGENT).await;
     assert_status(&head, 403);
     assert_eq!(record_reads(&r), 0);
 }

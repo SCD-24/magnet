@@ -121,7 +121,7 @@ describe('SecretsSection', () => {
     expect(cells[3]).toHaveTextContent('@atlas');
     const plain = within(rowOf('stripe-key')).getAllByRole('cell');
     expect(plain[2]).toHaveTextContent('Any path');
-    expect(plain[3]).toHaveTextContent('All agents');
+    expect(plain[3]).toHaveTextContent('No agents');
   });
 
   it('offers Edit routing on set and pending secrets but not revoked ones', async () => {

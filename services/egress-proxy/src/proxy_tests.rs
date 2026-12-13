@@ -409,7 +409,8 @@ fn config_defaults_overrides_and_errors() {
 const TLS_HOST: &str = "up.test";
 const PRIVATE_TLS_HOST: &str = "internal.test";
 const VM_V1: &str = "MAGNET-VM 1 VM01\r\n";
-const VM_V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
+/// Names the agent the fake store's default route lists: a route with no agent is never used.
+const VM_V2: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 const FAKE_BEARER: &str = "Bearer fake-secret-value";
 
 /// Runs `from_vars` with `EGRESS_EXTRA_CA_CERTS` set to a file holding

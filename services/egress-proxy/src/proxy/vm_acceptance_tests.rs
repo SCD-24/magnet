@@ -2,8 +2,8 @@
 //! upstream, the logged `cred`/`cred_match`, and what never leaks.
 
 use crate::proxy::vm_intercept_tests::{
-    assert_has, assert_lacks, assert_status, rig, rig_with, seen, store_pinned_to, through, Rig,
-    FAKE_SECRET_LOWER, HANDLE, MISMATCH, UP, V2,
+    assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig, rig_with, seen,
+    store_pinned_to, through, Rig, FAKE_SECRET_LOWER, HANDLE, MISMATCH, UP, V2,
 };
 use crate::proxy::vm_tests::{capture_logs, captured};
 use crate::test_util::http_response;
@@ -90,8 +90,8 @@ fn run_checks(r: &Rig, expect: &[(&str, &str, &str)]) {
 async fn prefix_route_beats_the_default_only_on_whole_literal_segments() {
     capture_logs();
     let r = rig_routes(vec![
-        route(A, &[MAGNET], &[], false),
-        route(B, &[], &[], false),
+        route(A, &[MAGNET], &[AGENT], false),
+        route(B, &[], &[AGENT], false),
     ])
     .await;
     let paths = [
@@ -112,7 +112,7 @@ async fn prefix_route_beats_the_default_only_on_whole_literal_segments() {
     let text = through(r.vm, &preamble(AGENT), &r.proxy_root, &all).await;
     assert_status(&text, 200);
     let (a, b) = ("bearer fake-user.a", "bearer fake-user.b");
-    let host = "host_default";
+    let host = "agent_default";
     let expect = [
         (a, A, "prefix"),
         (b, B, host),
@@ -126,18 +126,20 @@ async fn prefix_route_beats_the_default_only_on_whole_literal_segments() {
 }
 
 #[tokio::test]
-async fn an_agent_default_beats_the_all_agents_default_and_system_gets_only_the_latter() {
+async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
     capture_logs();
-    let routes = vec![route(A, &[], &[AGENT], false), route(B, &[], &[], false)];
+    let routes = vec![
+        route(A, &[], &[AGENT], false),
+        route(B, &[], &[OTHER_AGENT], false),
+    ];
     let cases = [
         (preamble(AGENT), "bearer fake-user.a", A, "agent_default"),
         (
             preamble(OTHER_AGENT),
             "bearer fake-user.b",
             B,
-            "host_default",
+            "agent_default",
         ),
-        (preamble("system"), "bearer fake-user.b", B, "host_default"),
     ];
     for (pre, auth, cred, matched) in cases {
         let r = rig_routes(routes.clone()).await;
@@ -152,14 +154,20 @@ async fn an_agent_default_beats_the_all_agents_default_and_system_gets_only_the_
         run_checks(&r, &[(auth, cred, matched)]);
         assert_lacks(&text, &["fake-"]);
     }
+    // No route lists `system` (#45 W8), so nothing is intercepted: the guest sees the upstream's
+    // own certificate through an opaque tunnel and its own credentials go upstream untouched.
+    let store = store_pinned_to(Some(UP));
+    store.routes.lock().unwrap().insert(UP.into(), routes);
+    let r = rig_with(default_reply(), store, |_| {}).await;
+    assert_opaque(&r, &preamble("system")).await;
 }
 
 #[tokio::test]
 async fn respect_existing_auth_keeps_the_client_credential_per_route() {
     capture_logs();
     let r = rig_routes(vec![
-        route(A, &["/keep"], &[], true),
-        route(B, &[], &[], false),
+        route(A, &["/keep"], &[AGENT], true),
+        route(B, &[], &[AGENT], false),
     ])
     .await;
     let all = [
@@ -176,7 +184,7 @@ async fn respect_existing_auth_keeps_the_client_credential_per_route() {
     let expect = [
         ("bearer client-supplied", A, "client_auth"),
         ("bearer fake-user.a", A, "prefix"),
-        ("bearer fake-user.b", B, "host_default"),
+        ("bearer fake-user.b", B, "agent_default"),
     ];
     let logs = captured();
     assert_lacks(&logs, &["fake-", "client-supplied"]);
@@ -193,7 +201,7 @@ async fn respect_existing_auth_keeps_the_client_credential_per_route() {
 #[tokio::test]
 async fn no_route_for_the_path_forwards_the_client_headers_but_never_proxy_credentials() {
     capture_logs();
-    let r = rig_routes(vec![route(A, &["/only"], &[], false)]).await;
+    let r = rig_routes(vec![route(A, &["/only"], &[AGENT], false)]).await;
     let text = through(
         r.vm,
         &preamble(AGENT),
@@ -219,8 +227,8 @@ async fn a_legacy_secret_is_injected_for_every_path_and_nothing_proxy_side_leaks
         200,
     );
     let expect = [
-        (FAKE_SECRET_LOWER, HANDLE, "host_default"),
-        (FAKE_SECRET_LOWER, HANDLE, "host_default"),
+        (FAKE_SECRET_LOWER, HANDLE, "agent_default"),
+        (FAKE_SECRET_LOWER, HANDLE, "agent_default"),
     ];
     run_checks(&r, &expect);
 }
@@ -233,7 +241,7 @@ async fn a_refusal_body_and_the_logs_hold_no_secret_value() {
         .routes
         .lock()
         .unwrap()
-        .insert(UP.into(), vec![route(A, &[], &[], false)]);
+        .insert(UP.into(), vec![route(A, &[], &[AGENT], false)]);
     let r = rig_with(http_response("200 OK", "", "ok"), store, |_| {}).await;
     let text = through(
         r.vm,

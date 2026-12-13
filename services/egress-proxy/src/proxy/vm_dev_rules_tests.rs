@@ -335,16 +335,13 @@ async fn gate_error_refuses_connect_and_plain_with_its_reason() {
 }
 
 #[tokio::test]
-async fn system_caller_gets_no_credential_with_a_guard_client_only() {
+async fn system_caller_gets_no_credential_with_or_without_a_guard_client() {
     let (r, _) = dev_rig(DevMode::None).await;
     assert_opaque(&r, OWNER_SYSTEM).await;
     assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
+    // No route lists `system` (#45 W8), so without a Guard client it is tunnelled as well.
     let (r, _) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
-    assert_status(
-        &through(r.vm, OWNER_SYSTEM, &r.proxy_root, SPOOFY_GET).await,
-        200,
-    );
-    assert_injected(&r);
+    assert_opaque(&r, OWNER_SYSTEM).await;
 }
 
 #[tokio::test]
@@ -425,11 +422,10 @@ async fn with_a_guard_client_a_connection_without_an_agent_is_refused_and_gets_n
 }
 
 #[tokio::test]
-async fn without_a_guard_client_a_connection_without_an_agent_is_served() {
+async fn without_a_guard_client_a_connection_without_an_agent_is_served_without_a_secret() {
     let (r, gate) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
-    let text = through(r.vm, NO_AGENT, &r.proxy_root, SPOOFY_GET).await;
-    assert_status(&text, 200);
-    assert_injected(&r);
+    // Served (tunnelled, not refused), but no route lists no agent (#45 W8): no secret.
+    assert_opaque(&r, NO_AGENT).await;
     assert_eq!(gate.modes(), 0);
 }
 

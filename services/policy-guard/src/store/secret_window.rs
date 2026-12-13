@@ -22,7 +22,7 @@ const CLOSE_EXPIRED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at = 
        AND w.closed_at IS NULL AND w.expires_at <= now() AND w.opened_at <= now()";
 
 /// Opens one window for the secret `$4` of the user. The secret must exist, be `set`, and list the
-/// agent or list none (all agents, until P10): the same rule `secrets@1:send` applies. The secret's
+/// agent (a secret that lists no agent is nobody's, #45 W8): the same rule `secrets@1:send` applies. The secret's
 /// id comes from a subselect on `user_secret`, so the caller never names it. One row on success,
 /// none when the secret does not qualify or an unexpired window is already open.
 const OPEN_SQL: &str = "INSERT INTO runtime.secret_window \
@@ -31,7 +31,7 @@ const OPEN_SQL: &str = "INSERT INTO runtime.secret_window \
             ($5::text)::public.ulid, $6, now() + make_interval(secs => $7::double precision) \
        FROM runtime.user_secret s \
       WHERE s.user_id = $1::text AND s.name = $4 AND s.status = 'set' \
-        AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)) \
+        AND $2::text = ANY (s.agent_ids) \
      ON CONFLICT DO NOTHING";
 
 /// The names of the secrets with an open window for the agent on the VM. A window counts only
@@ -44,7 +44,7 @@ const LIST_OPEN_SQL: &str = "SELECT DISTINCT s.name \
        AND w.vm_id = ($3::text)::public.ulid \
        AND w.closed_at IS NULL AND w.expires_at > now() \
        AND s.status = 'set' \
-       AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)) \
+       AND $2::text = ANY (s.agent_ids) \
      ORDER BY s.name";
 
 /// Closes the open windows an agent's exec opened. Idempotent: a closed window is not touched. A
@@ -66,7 +66,7 @@ const CLOSE_DETACHED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at =
        AND s.user_id = w.user_id AND s.id = w.secret_id \
        AND w.closed_at IS NULL AND w.opened_at <= now() \
        AND (s.status <> 'set' \
-            OR NOT (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
+            OR NOT ($2::text = ANY (s.agent_ids)))";
 
 /// Whether the exec has ended: its end was recorded (`MARK_ENDED_SQL`, G2), or it already has a
 /// closed window (it ended, or its window ran out or was detached). An exec that ended opens nothing
@@ -91,7 +91,7 @@ const TASK_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
        AND w.task_id = ($3::text)::public.ulid AND s.name = $4 \
        AND w.closed_at IS NULL AND w.expires_at > now() \
        AND s.status = 'set' \
-       AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))";
+       AND $2::text = ANY (s.agent_ids))";
 
 /// Whether the exec `$4` of the agent in task `$3` has an open window for the secret `$5`.
 const EXEC_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
@@ -190,7 +190,7 @@ impl Store {
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS (SELECT 1 FROM runtime.user_secret s \
                   WHERE s.user_id = $1::text AND s.name = $3 AND s.status = 'set' \
-                    AND (cardinality(s.agent_ids) = 0 OR $2::text = ANY (s.agent_ids)))",
+                    AND $2::text = ANY (s.agent_ids))",
             )
             .bind(w.user_id)
             .bind(w.agent_id)

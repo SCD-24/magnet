@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use super::{default_handle, default_route, safe_handle, CredError, CredentialStore};
+use super::{default_route, safe_handle, CredError, CredentialStore};
 use crate::vm::route_select::Route;
 
 /// How long a host index answer (present or missing) is reused.
@@ -124,19 +124,6 @@ impl HostIndexCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    /// The handle of the all-agents default route for `host`, from the cache or `creds`.
-    ///
-    /// # Errors
-    /// The store failed.
-    pub async fn lookup(
-        &self,
-        creds: &dyn CredentialStore,
-        uid: &str,
-        host: &str,
-    ) -> Result<Option<String>, CredError> {
-        Ok(default_handle(&self.lookup_routes(creds, uid, host).await?))
     }
 
     /// The routes `uid` stored for `host`, from the cache or `creds`.

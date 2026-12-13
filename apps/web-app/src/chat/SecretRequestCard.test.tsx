@@ -101,11 +101,12 @@ describe('SecretRequests', () => {
     expect(screen.getAllByRole('region')).toHaveLength(1);
   });
 
-  it('shows the routing before a value is typed: any path and all agents by default', async () => {
+  it('shows the routing before a value is typed: any path, and No agents for an empty list', async () => {
     setup();
     const card = await screen.findByRole('region', { name: /github-token/ });
     expect(card).toHaveTextContent('Any path');
-    expect(card).toHaveTextContent('All agents');
+    expect(card).toHaveTextContent('No agents');
+    expect(card).not.toHaveTextContent('All agents');
     expect(card).not.toHaveTextContent('Only this agent');
     expect(screen.getByLabelText(/^Value for/)).toHaveValue('');
   });

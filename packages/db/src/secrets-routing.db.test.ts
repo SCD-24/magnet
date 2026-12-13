@@ -28,7 +28,7 @@ const AGENT_Y = fixture('Y1');
 const AGENT_Z = fixture('Z1');
 const MAX_PREFIXES = 8;
 
-/** One routed secret of `user` on HOST; `agents` empty means all agents. */
+/** One routed secret of `user` on HOST; `agents` empty means no agent (#45 W8): it clashes with nothing. */
 function route(user: string, name: string, prefixes: string[], agents: string[] = [], def = false) {
   return [user, name, HOST, prefixes, agents, def];
 }
@@ -160,7 +160,7 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
     });
   });
 
-  it('gives a row written the old way the routing defaults and keeps its host conflict', async () => {
+  it('gives a row written the old way the routing defaults; two secrets that list no agent do not clash', async () => {
     await asRole('platform_api_secrets', A, async () => {
       const row = await insertSecretRequest(c, { userId: A, ...REQUEST });
       const cols = await c.query(
@@ -174,15 +174,18 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
         unscoped_default: false,
         respect_existing_auth: false,
       });
-      const err = await failure(c, ROUTE_SQL, route(A, 'second', []));
-      expect(err).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'github' });
+      expect(await failure(c, ROUTE_SQL, route(A, 'second', []))).toBeUndefined();
+      const ticked = await failure(c, ROUTE_SQL, route(A, 'third', [], [AGENT_X]));
+      expect(ticked).toBeUndefined();
+      const clash = await failure(c, ROUTE_SQL, route(A, 'fourth', [], [AGENT_X]));
+      expect(clash).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'third' });
     });
   });
 
-  it('refuses a second all-agents default and names the holder in DETAIL', async () => {
+  it('refuses a second default for one agent and names the holder in DETAIL', async () => {
     await asRole('platform_api_secrets', A, async () => {
-      await c.query(ROUTE_SQL, route(A, 'first', []));
-      const err = await failure(c, ROUTE_SQL, route(A, 'second', ['/repos'], [], true));
+      await c.query(ROUTE_SQL, route(A, 'first', [], [AGENT_X]));
+      const err = await failure(c, ROUTE_SQL, route(A, 'second', ['/repos'], [AGENT_X], true));
       expect(err).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'first' });
       expect(await failure(c, ROUTE_SQL, route(A, 'third', ['/repos']))).toBeUndefined();
     });
@@ -190,14 +193,14 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
 
   it('allows a prefix beside a default and refuses the same prefix twice', async () => {
     await asRole('platform_api_secrets', A, async () => {
-      await c.query(ROUTE_SQL, route(A, 'scoped', ['/repos', '/user']));
-      expect(await failure(c, ROUTE_SQL, route(A, 'fallback', []))).toBeUndefined();
-      const err = await failure(c, ROUTE_SQL, route(A, 'again', ['/gists', '/user']));
+      await c.query(ROUTE_SQL, route(A, 'scoped', ['/repos', '/user'], [AGENT_X]));
+      expect(await failure(c, ROUTE_SQL, route(A, 'fallback', [], [AGENT_X]))).toBeUndefined();
+      const err = await failure(c, ROUTE_SQL, route(A, 'again', ['/gists', '/user'], [AGENT_X]));
       expect(err).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'scoped' });
     });
   });
 
-  it('refuses overlapping agent lists on one prefix and allows disjoint or all-agents', async () => {
+  it('refuses overlapping agent lists on one prefix and allows disjoint or no-agent lists', async () => {
     await asRole('platform_api_secrets', A, async () => {
       await c.query(ROUTE_SQL, route(A, 'xy', ['/repos'], [AGENT_X, AGENT_Y]));
       const err = await failure(c, ROUTE_SQL, route(A, 'y', ['/repos'], [AGENT_Y]));
@@ -209,11 +212,11 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
 
   it('frees a revoked secret’s keys', async () => {
     await asRole('platform_api_secrets', A, async () => {
-      await c.query(ROUTE_SQL, route(A, 'old', ['/repos']));
-      const err = await failure(c, ROUTE_SQL, route(A, 'new', ['/repos']));
+      await c.query(ROUTE_SQL, route(A, 'old', ['/repos'], [AGENT_X]));
+      const err = await failure(c, ROUTE_SQL, route(A, 'new', ['/repos'], [AGENT_X]));
       expect(err).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'old' });
       await c.query("UPDATE runtime.user_secret SET status = 'revoked' WHERE name = 'old'");
-      expect(await failure(c, ROUTE_SQL, route(A, 'new', ['/repos']))).toBeUndefined();
+      expect(await failure(c, ROUTE_SQL, route(A, 'new', ['/repos'], [AGENT_X]))).toBeUndefined();
       const back = "UPDATE runtime.user_secret SET status = 'set' WHERE name = 'old'";
       expect(await failure(c, back, [])).toEqual({ code: PG_UNIQUE_VIOLATION, detail: 'new' });
     });
@@ -263,8 +266,8 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
     };
     try {
       await Promise.all([begin(one), begin(two)]);
-      await one.query(ROUTE_SQL, route(user, 'first', ['/repos']));
-      const second = two.query(ROUTE_SQL, route(user, 'second', ['/repos'])).then(
+      await one.query(ROUTE_SQL, route(user, 'first', ['/repos'], [AGENT_X]));
+      const second = two.query(ROUTE_SQL, route(user, 'second', ['/repos'], [AGENT_X])).then(
         () => undefined,
         (error: unknown) => error,
       );

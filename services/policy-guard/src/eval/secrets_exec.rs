@@ -128,11 +128,9 @@ pub fn window_ttl(arguments: &Value) -> Option<u32> {
 /// What the stored secret asks of this exec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
-    /// The secret lists agents: a window must be open for the exec.
+    /// The secret lists this agent: a window must be open for the exec.
     Window,
-    /// The secret is open to every agent and does not ask: the proxy needs no window for it.
-    Nothing,
-    /// The secret is "ask me each time" (listing this agent or every agent): the user approves this
+    /// The secret is "ask me each time" (and lists this agent): the user approves this
     /// very command first (an ASK, [`super::secrets_send::ask_each_time`]), and only then is a
     /// window opened for it. Never a window without an approval.
     Approval,
@@ -154,16 +152,12 @@ pub fn check_secret(agent_id: &str, secret: Option<&UserSecret>) -> Result<Need,
     if secret.status != "set" {
         return Err(block(REASON_NOT_SET));
     }
-    // An empty list means every agent, until W8 changes that.
-    let listed = secret.agent_ids.iter().any(|a| a == agent_id);
-    if !secret.agent_ids.is_empty() && !listed {
+    // An empty list means no agent (#45 W8): the secret is nobody's.
+    if !secret.agent_ids.iter().any(|a| a == agent_id) {
         return Err(block(REASON_NOT_ATTACHED));
     }
-    if secret.ask_each_time {
-        return Ok(Need::Approval);
-    }
-    Ok(if secret.agent_ids.is_empty() {
-        Need::Nothing
+    Ok(if secret.ask_each_time {
+        Need::Approval
     } else {
         Need::Window
     })

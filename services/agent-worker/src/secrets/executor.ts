@@ -104,8 +104,8 @@ function view(r: UserSecretRow) {
  *   `withheld_shared_computer` (the old reason for a ticked secret under root) is no longer emitted. The
  *   settings page keeps it in its list for older servers.
  *
- * TODO(#45 P10, reserved, NOT emitted yet): `no_agents_ticked` (needs the P10 explicit "no agents"
- * encoding).
+ * A secret with no agent ticked is nobody's (#45 W8): `routeEligible` says `secret_not_attached_to_you`.
+ * (`no_agents_ticked` is only a row state of the settings page, never a reason here.)
  */
 export type SecretUnusableReason =
   'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you' | typeof NEEDS_WINDOW_REASON;
@@ -118,7 +118,7 @@ const SHARED_WINDOW_HINT =
 const NEEDS_WINDOW_HINT =
   'This secret asks the user each time: each use is a card the user approves. Unattended runs are refused.';
 
-/** Whether `r` is set and passes the agent gate by being ticked for `agentId` (not by being open to all). */
+/** Whether `r` is set and ticked for `agentId`. */
 function tickedFor(r: UserSecretRow, agentId: string): boolean {
   return r.status === 'set' && r.agent_ids.includes(agentId);
 }
@@ -126,8 +126,7 @@ function tickedFor(r: UserSecretRow, agentId: string): boolean {
 /**
  * The reason `r` is not usable by `agentId`, or undefined when the secret rows alone know of none.
  * `attachable` is whether the proxy attaches ticked secrets on the agent's computer without a window:
- * true only for an agent with its own computer. It only matters for a secret ticked for the agent,
- * because an all-agents secret is attached anywhere.
+ * true only for an agent with its own computer. It only matters for a secret ticked for the agent.
  */
 function unusableReason(
   r: UserSecretRow,
@@ -288,7 +287,9 @@ async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutc
   const existing = rows.find((r) => r.name === call.input['name']);
   if (existing)
     return { ok: true, result: { ...view(existing), message: standing(existing, false) } };
-  const agentIds = call.input['only_this_agent'] === true ? [call.agentId] : [];
+  // #45 W8 (Q4): no ticks means no agents, so the request ticks the requesting agent. The user adds
+  // others in Settings. `only_this_agent` is still accepted (older calls) and changes nothing.
+  const agentIds = [call.agentId];
   const route = { pathPrefixes: parsed.prefixes, agentIds };
   const refused = await routeConflict(c, call, { ...route, unscopedDefault: false });
   if (refused !== undefined) return { ok: false, text: refused };

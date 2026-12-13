@@ -33,7 +33,12 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const FAKE_VALUE = 'fake-value-do-not-store-5d2e81';
-const CREATE = { name: 'github', host: 'api.github.com', scheme: 'bearer', value: FAKE_VALUE };
+const AGENT = '01HZX3K9Q2M8R5T7V0W4Y6B1CD';
+// A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick one agent.
+const CREATE = {
+  ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', value: FAKE_VALUE },
+  agentIds: [AGENT],
+};
 
 describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE_URL)', () => {
   const userA = ulid();
@@ -73,7 +78,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
       handler: createRoutes({
         verifier: stubVerifier,
         userDirectory: stubDirectory({ a: userA, b: userB }, userA),
-        agents: {} as never,
+        agents: { getAgent: vi.fn().mockResolvedValue({}) } as never,
         pool: api,
         userSecrets,
         webOrigin: 'https://app.example',

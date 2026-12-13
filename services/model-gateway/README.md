@@ -212,7 +212,7 @@ Callable by platform-api only (SPIFFE peer check); other peers are rejected.
 
 ### platform.v1.UserSecrets
 
-Callable by platform-api only (SPIFFE peer check, before validation or any Vault access). Vault holds each secret at `users/<uid>/creds/user.<name>` (`{header, value, host}`, or `{injections: [{in, name, value, secret}], host}` for scheme `headers`) and one host index per host at `users/<uid>/hosts/<host>`: `{routes, handle?}`. `routes` is a list of `{handle, prefixes, agents, unscoped_default, respect_existing_auth}` (empty `agents` means all agents; empty `prefixes` means the host default); `handle` is the all-agents, no-prefix route's handle, kept for older readers. An empty route list removes the index. Postgres is the authority on which secrets exist; the gateway does not check whether a host already has a secret.
+Callable by platform-api only (SPIFFE peer check, before validation or any Vault access). Vault holds each secret at `users/<uid>/creds/user.<name>` (`{header, value, host}`, or `{injections: [{in, name, value, secret}], host}` for scheme `headers`) and one host index per host at `users/<uid>/hosts/<host>`: `{routes, handle?}`. `routes` is a list of `{handle, prefixes, agents, unscoped_default, respect_existing_auth}` (empty `agents` means no agent: the egress proxy never selects the route, #45 W8; empty `prefixes` means the host default); `handle` is the handle of the route that lists no agent and no prefix, kept for older readers; the egress proxy reads an index with only a `handle` as one route that lists no agent, so it serves nobody. An empty route list removes the index. Postgres is the authority on which secrets exist; the gateway does not check whether a host already has a secret.
 
 - `PutSecret`: validates, writes the record, then writes the host index from `routes` (the host's routes after this write).
 - `DeleteSecret(user_id, name, routes)`: removes the record and rewrites the host index from `routes` (the host's remaining routes).
@@ -228,7 +228,7 @@ The three writes also carry `generation` (#45, #118) and end their Vault calls w
 
 `PutSecret` schemes are `bearer`, `basic`, `header` and `headers`. `headers` takes `injections` (`header` and `value` are ignored, `username` must be empty): 2-4 entries, each with `location` `header`, a header name of at most 128 characters that is not blocked, and a non-empty value of at most 8192 characters without control characters; names are distinct ignoring case, at least one entry is `secret`, and a `secret` value has at least 8 characters. Other schemes take no `injections`.
 
-Validation (`InvalidArgument`, nothing written): route handles are `user.<name>`; prefixes are canonical (`normalizePrefix` from `@magnet/api-contract` would not change or refuse them); agent ids are ULIDs; at most 8 prefixes per route; no two routes share a key (a prefix, or the default) while serving overlapping agents or both serving all agents (`routingConflict`). Logs carry ids, the handle, host and scheme only, never prefixes, agents or values.
+Validation (`InvalidArgument`, nothing written): route handles are `user.<name>`; prefixes are canonical (`normalizePrefix` from `@magnet/api-contract` would not change or refuse them); agent ids are ULIDs; at most 8 prefixes per route; no two routes share a key (a prefix, or the default) while listing a common agent (`routingConflict`; routes that list no agent never clash). Logs carry ids, the handle, host and scheme only, never prefixes, agents or values.
 
 ### Error codes
 
