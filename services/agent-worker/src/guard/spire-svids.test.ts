@@ -245,6 +245,7 @@ describe('createSpireAgentGuardClients', () => {
       made.push(o);
       return {
         proposeAction: () => Promise.resolve({} as never),
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('enforce'),
       };
     };

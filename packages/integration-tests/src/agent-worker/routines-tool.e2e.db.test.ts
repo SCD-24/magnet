@@ -141,6 +141,7 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
       model: { generate: () => Promise.resolve(replies.shift() ?? done) },
       routinesClient: h.routinesClient,
       guardClientFor: () => ({
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('off'),
         proposeAction: async (proposal) =>
           ({

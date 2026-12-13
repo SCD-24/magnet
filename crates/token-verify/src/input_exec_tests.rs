@@ -1,4 +1,4 @@
-//! Unit tests for the `exec` options `cwd`, `safe` and `net`.
+//! Unit tests for the `exec` options `cwd`, `safe`, `net` and `with_secret`.
 
 use serde_json::{json, Value};
 
@@ -124,5 +124,76 @@ fn exec_root_takes_no_option() {
             kind: "exec_root",
             args: vec!["id".into(), "30".into()]
         })
+    );
+}
+
+// By value, like `exec`, so each case reads as one literal.
+#[allow(clippy::needless_pass_by_value)]
+fn with_secret(name: Value, extra: Value) -> Option<Vec<String>> {
+    let mut a = json!({"command": "git clone x", "timeout_s": 60, "with_secret": name});
+    a.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    exec(a)
+}
+
+#[test]
+fn with_secret_is_accepted_and_leaves_the_args_unchanged() {
+    assert_eq!(
+        with_secret(json!("gh-token"), json!({})),
+        Some(strs(&["git clone x", "60"]))
+    );
+    assert_eq!(
+        with_secret(json!("a"), json!({"cwd": "~/proj"})),
+        Some(strs(&["git clone x", "60", "proj", "", ""]))
+    );
+    assert_eq!(
+        with_secret(json!("a0-9"), json!({"cwd": "~/proj", "safe": true})),
+        Some(strs(&["git clone x", "60", "proj", "true", ""]))
+    );
+    assert_eq!(
+        with_secret(
+            json!("k".repeat(40)),
+            json!({"cwd": "~/p", "net": "registries"})
+        ),
+        Some(strs(&["git clone x", "60", "p", "", "registries"]))
+    );
+}
+
+#[test]
+fn a_bad_with_secret_maps_to_nothing() {
+    for name in [
+        json!(""),
+        json!("Upper"),
+        json!("has_underscore"),
+        json!("has space"),
+        json!("dot.name"),
+        json!("k".repeat(41)),
+        json!("é"),
+        json!(5),
+        json!(true),
+        json!(null),
+        json!(["a"]),
+    ] {
+        assert_eq!(with_secret(name.clone(), json!({})), None, "{name}");
+    }
+}
+
+#[test]
+fn with_secret_keeps_the_option_rules_and_exec_root_refuses_it() {
+    assert_eq!(with_secret(json!("a"), json!({"safe": true})), None);
+    assert_eq!(
+        with_secret(
+            json!("a"),
+            json!({"cwd": "~/p", "safe": true, "net": "registries"})
+        ),
+        None
+    );
+    assert_eq!(
+        input_of(
+            "computer@1:exec_root",
+            &json!({"command": "id", "timeout_s": 30, "with_secret": "a"})
+        ),
+        None
     );
 }

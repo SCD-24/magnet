@@ -104,4 +104,32 @@ describe('computer first-party tool', () => {
       cancel_wake: 'write-reversible',
     });
   });
+
+  it('lets exec name one secret by an optional with_secret, a secret name', () => {
+    type Prop = { type: string; pattern?: string; description: string };
+    type Exec = {
+      input_schema: {
+        properties: Record<string, Prop>;
+        required: string[];
+        additionalProperties: boolean;
+      };
+    };
+    const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'computer');
+    const exec = (seed?.schema as { actions: Record<string, Exec> }).actions.exec as Exec;
+    const prop = exec.input_schema.properties.with_secret;
+    expect(prop).toMatchObject({ type: 'string', pattern: '^[a-z0-9-]{1,40}$' });
+    expect(prop?.description).toContain('at most 10 minutes');
+    expect(exec.input_schema.required).toEqual(['command', 'timeout_s']);
+    expect(exec.input_schema.additionalProperties).toBe(false);
+    const re = new RegExp(prop?.pattern ?? '');
+    for (const ok of ['a', 'gh-token', 'k0-9', 'x'.repeat(40)]) expect(re.test(ok)).toBe(true);
+    for (const bad of ['', 'Upper', 'a_b', 'a b', 'a.b', 'x'.repeat(41)]) {
+      expect(re.test(bad)).toBe(false);
+    }
+    // No other action takes it: the Guard refuses with_secret on them.
+    const others = Object.entries((seed?.schema as { actions: Record<string, Exec> }).actions)
+      .filter(([name]) => name !== 'exec')
+      .filter(([, a]) => 'with_secret' in a.input_schema.properties);
+    expect(others).toEqual([]);
+  });
 });

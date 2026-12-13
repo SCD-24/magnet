@@ -46,6 +46,7 @@ import {
 import { computerResult, taintFiles, viewResult } from './untrusted-output.js';
 import { executeInput, settleRuntime, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
 import { pdfToolResult } from './pdf-text.js';
+import { closeExecWindows } from './secret-window.js';
 import type { ComputerAllow } from './computer-allow.js';
 import type { CancelSource } from './cancellation.js';
 
@@ -219,7 +220,8 @@ async function repropose(
   );
   if (out === GUARD_UNAVAILABLE) return guardUnavailable(ctx, { ...a, requestId });
   if (out.outcome !== Outcome.ALLOW) return settleDecided(ctx, { ...a, requestId }, out, a.resumed);
-  return executeComputer(ctx, { ...a, requestId, out, retried: true });
+  // Not executeComputer: the caller's call closes the window once, whatever this run ends in.
+  return runComputer(ctx, { ...a, requestId, out, retried: true });
 }
 
 /**
@@ -239,9 +241,19 @@ function settleView(
 
 /**
  * Carry out an ALLOWed computer or files action. Never reached for ASK/BLOCK or tools the
- * runtime does not execute.
+ * runtime does not execute. An `exec` with `with_secret` has a secret window the Guard opened
+ * with its ALLOW; it is closed here when the command ends, however it ends (a result, a thrown
+ * error, a timeout, or the control lock taken before it ran).
  */
 async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  try {
+    return await runComputer(ctx, a);
+  } finally {
+    await closeExecWindows(ctx, a);
+  }
+}
+
+async function runComputer(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   const files = isFilesTool(a.tool.toolRef);
   if (ctx.computer === undefined) {
     // Nothing ran; the model learns the runtime is unavailable instead of the task failing.

@@ -105,7 +105,10 @@ describe('computer actions against the routine grant (#860 F3)', () => {
     // here until the grant contract has decided how to cover it, then the list is updated.
     const argNames = (name: string) =>
       Object.keys(actions[name]?.input_schema.properties ?? {}).sort();
-    expect(argNames('exec')).toEqual(['command', 'cwd', 'net', 'safe', 'timeout_s']);
+    // `with_secret` (#45) is deliberately outside the grant: `known_keys` in policy-guard
+    // `eval/routine_grant.rs` refuses an exec that names an argument it does not list, so a routine
+    // run can never use a grant to attach a secret to a command.
+    expect(argNames('exec')).toEqual(['command', 'cwd', 'net', 'safe', 'timeout_s', 'with_secret']);
     expect(argNames('run_job')).toEqual(['command', 'cwd', 'minutes', 'name', 'net']);
     expect(argNames('start_program')).toEqual([
       'command',
