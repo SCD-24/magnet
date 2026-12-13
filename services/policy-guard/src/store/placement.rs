@@ -6,14 +6,23 @@ use super::Store;
 /// Whether `vm_id` is the VM of `agent_id` of the user: its own isolated VM, or the user's shared VM
 /// while the agent's settings are not isolated (no row means not isolated, as the Computer Runtime
 /// resolves a placement). `tenant_isolation` limits both tables to the user of the transaction.
-/// One row when placed, none when not. `attached_secrets` is false on the shared VM while any agent of
-/// the user that is not isolated has root (`root_enabled`), and while the VM is `root_tainted` (a root
-/// command ran on it since its system disk was last replaced): root can run as a sibling there, and
-/// leave things behind, so the agent line is no proof of who is calling (#900, #804 item D). An
-/// isolated VM has no sibling and ignores both.
-const PLACED_SQL: &str = "SELECT (v.kind = 'isolated' OR (NOT v.root_tainted AND NOT EXISTS ( \
-         SELECT 1 FROM computer.agent_settings r \
-          WHERE r.user_id = v.user_id AND NOT r.isolated AND r.root_enabled))) AS attached_secrets \
+/// One row when placed, none when not. Two facts, both read here so the rule lives in one place:
+/// - `attached_secrets` is true on an isolated VM only (#45, #24). On the shared VM an agent's
+///   secret is never attached directly, whether or not root is on: another agent's processes run
+///   there, so the agent line proves nothing, and a secret ticked for the agent works only while a
+///   window is open (`exec` with `with_secret`). An isolated VM has no sibling.
+/// - `shared_root` is true on the shared VM while any agent of the user that is not isolated has
+///   root (`root_enabled`), or the VM is `root_tainted` (a root command ran on it since its system
+///   disk was last replaced): root can run as a sibling there and leave things behind. It decides
+///   only whether the "another agent with root can use this while it is open" warning is shown and
+///   logged; it never changes whether a secret is attached. False on an isolated VM.
+///
+/// `computer.agent_secrets_attachable` (migration 0335) repeats the first rule for one agent; the
+/// shared cases in `testdata/attached-secrets-vectors.json` pin both.
+const PLACED_SQL: &str = "SELECT (v.kind = 'isolated') AS attached_secrets, \
+         (v.kind = 'shared' AND (v.root_tainted OR EXISTS ( \
+            SELECT 1 FROM computer.agent_settings r \
+             WHERE r.user_id = v.user_id AND NOT r.isolated AND r.root_enabled))) AS shared_root \
      FROM computer.vm v \
      WHERE v.id = ($1::text)::public.ulid AND v.user_id = ($2::text)::public.ulid \
        AND ( (v.kind = 'isolated' AND v.agent_id = ($3::text)::public.ulid) \
@@ -38,8 +47,12 @@ const AGENT_VM_SQL: &str = "SELECT v.id::text FROM computer.vm v \
 /// What the Guard knows about an agent that is placed on a VM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placed {
-    /// Whether secrets attached only to the agent may be injected on this VM.
+    /// Whether secrets attached only to the agent may be injected on this VM without a window:
+    /// true on the agent's own isolated VM, never on the shared one.
     pub attached_secrets: bool,
+    /// Whether root can act as a sibling on this shared VM (see [`PLACED_SQL`]). For the warning
+    /// only; it never turns `attached_secrets` on or off.
+    pub shared_root: bool,
 }
 
 impl Store {
@@ -54,14 +67,17 @@ impl Store {
         vm_id: &str,
     ) -> Result<Option<Placed>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
-        let attached: Option<bool> = sqlx::query_scalar(PLACED_SQL)
+        let facts: Option<(bool, bool)> = sqlx::query_as(PLACED_SQL)
             .bind(vm_id)
             .bind(user_id)
             .bind(agent_id)
             .fetch_optional(&mut *tx)
             .await?;
         tx.rollback().await?;
-        Ok(attached.map(|attached_secrets| Placed { attached_secrets }))
+        Ok(facts.map(|(attached_secrets, shared_root)| Placed {
+            attached_secrets,
+            shared_root,
+        }))
     }
 
     /// The id of the VM `agent_id` of `user_id` runs its commands on, from the Computer Runtime's own

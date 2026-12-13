@@ -13,6 +13,8 @@ const REQUEST = {
   scheme: 'bearer',
   reason: 'read repos',
 } as const;
+const ISOLATED_SQL = `INSERT INTO computer.agent_settings (user_id, agent_id, isolated)
+  VALUES ($1, $2, $3) ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = $3`;
 const ROOT_SQL = `INSERT INTO computer.agent_settings (user_id, agent_id, root_enabled)
   VALUES ($1, $2, $3) ON CONFLICT (user_id, agent_id) DO UPDATE SET root_enabled = $3`;
 const STORED_SQL =
@@ -109,12 +111,14 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     });
   });
 
-  it('stores only_this_agent as the caller, and lists usable_by_you', async () => {
+  it('stores only_this_agent as the caller, and lists it as needing a window on the shared computer', async () => {
     const s = await seed();
     await s.run('request', { ...REQUEST, only_this_agent: true });
     await s.markSet();
     const mine = await s.run('list');
-    expect(mine).toMatchObject({ result: { secrets: [{ usable_by_you: true }] } });
+    expect(mine).toMatchObject({
+      result: { secrets: [{ usable_by_you: false, reason: 'needs_window' }] },
+    });
     const other = await executeSecrets({
       ...{ pool: worker, userId: s.userId, agentId: ulid(), taskId: 'task-1', action: 'list' },
       input: {},
@@ -124,7 +128,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     });
   });
 
-  it('lists a ticked secret as withheld while an agent on the shared computer has root (#24)', async () => {
+  it('lists a ticked secret as needing a window on the shared computer, root or not (#24, #45)', async () => {
     const s = await seed();
     const sibling = ulid();
     await withUserContext(admin, s.userId, (c) => c.query(AGENT_SQL, [sibling, s.userId]));
@@ -135,10 +139,22 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
         await c.query('SET LOCAL ROLE computer_service');
         await c.query(ROOT_SQL, [s.userId, sibling, root]);
       });
+    const needsWindow = { usable_by_you: false, reason: 'needs_window' };
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [needsWindow] } });
     await setRoot(true);
-    const withheld = { usable_by_you: false, reason: 'withheld_shared_computer' };
-    expect(await s.run('list')).toMatchObject({ result: { secrets: [withheld] } });
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [needsWindow] } });
     await setRoot(false);
+    expect(await s.run('list')).toMatchObject({ result: { secrets: [needsWindow] } });
+  });
+
+  it('lists a ticked secret as usable for an agent with its own computer', async () => {
+    const s = await seed();
+    await s.run('request', { ...REQUEST, only_this_agent: true });
+    await s.markSet();
+    await withUserContext(admin, s.userId, async (c) => {
+      await c.query('SET LOCAL ROLE computer_service');
+      await c.query(ISOLATED_SQL, [s.userId, s.agentId, true]);
+    });
     expect(await s.run('list')).toMatchObject({ result: { secrets: [{ usable_by_you: true }] } });
   });
 

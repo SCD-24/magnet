@@ -224,6 +224,7 @@ async fn check(
         agent: session.agent.as_deref(),
         system: session.system,
         attached_secrets: attached,
+        shared_root: session.shared_root,
         placement_failure: None,
     };
     let updates: Vec<ProtoRefUpdate> = updates

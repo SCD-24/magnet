@@ -186,6 +186,7 @@ fn only_an_agent_caller_with_a_guard_client_gets_the_gate() {
         agent: Some(AGENT),
         system: false,
         attached_secrets: true,
+        shared_root: false,
         placement_failure: None,
     };
     assert!(added_host_gate(&config, &agent).is_none(), "mode off");

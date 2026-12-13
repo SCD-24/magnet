@@ -123,6 +123,9 @@ pub struct Who<'a> {
     /// Whether routes attached only to `agent` may be used. False where root can act as a sibling
     /// (#900 part 2): `agent` still counts for approvals, but only all-agents routes apply.
     pub attached_secrets: bool,
+    /// Whether root can act as a sibling on the shared VM (log field only; see
+    /// [`VmHead::shared_root`](super::preamble::VmHead::shared_root)).
+    pub shared_root: bool,
     /// Set when an agent was named but the Guard could not answer whether it is placed on the VM:
     /// why, as a Guard failure is logged. `agent` is then `None`. The gate answers
     /// `gate_unavailable` (and logs this reason) and the development rules `dev_gate_unavailable`

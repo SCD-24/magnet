@@ -91,6 +91,7 @@ async fn logged(session: &Registry, req: Request<Incoming>) -> Response<ProxyBod
         session.agent.as_deref(),
         false,
         (CredMatch::NoRoute, None),
+        false,
     );
     resp
 }

@@ -36,11 +36,21 @@ fn agent_preamble(agent: &str) -> String {
     format!("{V2}MAGNET-AGENT {agent}\r\n")
 }
 
-/// A rig whose Guard answers `placement` (`attached`: may attached secrets be injected), with
-/// `routes` stored for the host.
+/// A rig whose Guard answers `placement` (`attached`: may attached secrets be injected; false is the
+/// shared VM, root or not), with `routes` stored for the host.
 async fn rig_placed(placement: Result<bool, Code>, attached: bool, routes: Vec<Route>) -> Rig {
+    rig_rooted(placement, (attached, false), routes).await
+}
+
+/// [`rig_placed`] where the Guard also says whether root can act as a sibling on the shared VM.
+async fn rig_rooted(
+    placement: Result<bool, Code>,
+    (attached, root): (bool, bool),
+    routes: Vec<Route>,
+) -> Rig {
     let fake: Arc<FakePlacement> = FakePlacement::new(placement);
     fake.say_attached(attached);
+    fake.say_shared_root(root);
     let gate = fake.gate();
     let store = store_pinned_to(Some(UP));
     store.routes.lock().unwrap().insert(UP.into(), routes);
@@ -80,11 +90,42 @@ async fn an_agent_missing_from_every_list_is_logged_as_secret_not_attached_to_yo
 }
 
 #[tokio::test]
-async fn root_on_the_shared_vm_is_logged_root_shared_vm() {
+async fn a_ticked_secret_on_a_calm_shared_vm_needs_a_window_and_says_no_root() {
     capture_logs();
-    let r = rig_placed(Ok(true), false, vec![route(DOCS, &[AGENT])]).await;
+    let r = rig_rooted(Ok(true), (false, false), vec![route(DOCS, &[AGENT])]).await;
     let logs = tunnel_logs(&r, &agent_preamble(AGENT)).await;
-    assert_has(connect_line(&logs), "secret_withheld=\"root_shared_vm\"");
+    let line = connect_line(&logs);
+    assert_has(line, "secret_withheld=\"secret_needs_window\"");
+    assert_has(line, "root_shared_vm=false");
+}
+
+#[tokio::test]
+async fn root_on_the_shared_vm_adds_the_root_field_and_changes_no_reason() {
+    capture_logs();
+    let r = rig_rooted(Ok(true), (false, true), vec![route(DOCS, &[AGENT])]).await;
+    let logs = tunnel_logs(&r, &agent_preamble(AGENT)).await;
+    let line = connect_line(&logs);
+    assert_has(line, "secret_withheld=\"secret_needs_window\"");
+    assert_has(line, "root_shared_vm=true");
+    assert_lacks(line, &["secret_withheld=\"root_shared_vm\""]);
+}
+
+#[tokio::test]
+async fn the_withheld_label_root_shared_vm_is_gone() {
+    use crate::decision::SecretWithheld::{
+        AttachedRecheckDenied, NeedsWindow, NoAgentIdentity, NotAttachedToAgent,
+        PlacementUnavailable, SystemCaller,
+    };
+    for reason in [
+        SystemCaller,
+        PlacementUnavailable,
+        NoAgentIdentity,
+        NotAttachedToAgent,
+        NeedsWindow,
+        AttachedRecheckDenied,
+    ] {
+        assert_ne!(reason.as_str(), "root_shared_vm");
+    }
 }
 
 #[tokio::test]
@@ -165,13 +206,12 @@ async fn an_all_agents_secret_is_injected_and_logs_no_reason() {
 async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
     use crate::decision::SecretWithheld::{
         AttachedRecheckDenied, NeedsWindow, NoAgentIdentity, NotAttachedToAgent,
-        PlacementUnavailable, RootSharedVm, SystemCaller,
+        PlacementUnavailable, SystemCaller,
     };
     let labels = [
         (SystemCaller, "system_caller"),
         (PlacementUnavailable, "placement_unavailable"),
         (NoAgentIdentity, "no_agent_identity"),
-        (RootSharedVm, "root_shared_vm"),
         (NotAttachedToAgent, "secret_not_attached_to_you"),
         (NeedsWindow, "secret_needs_window"),
         (AttachedRecheckDenied, "attached_recheck_denied"),
@@ -202,10 +242,10 @@ async fn keep_alive_get(tls: &mut tokio_rustls::client::TlsStream<tokio::net::Tc
 }
 
 #[tokio::test]
-async fn the_request_served_by_an_all_agents_secret_says_the_attached_one_is_withheld_by_root() {
+async fn the_request_served_by_an_all_agents_secret_says_the_attached_one_needs_a_window() {
     capture_logs();
     let routes = vec![route(DOCS, &[AGENT]), route(ALL, &[])];
-    let r = rig_placed(Ok(true), false, routes).await;
+    let r = rig_rooted(Ok(true), (false, true), routes).await;
     let get = format!("GET / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n");
     let text = through(r.vm, &agent_preamble(AGENT), &r.proxy_root, &get).await;
     assert_status(&text, 200);
@@ -216,7 +256,8 @@ async fn the_request_served_by_an_all_agents_secret_says_the_attached_one_is_wit
     assert_lacks(&logs, &SECRET_PARTS);
     let lines = request_lines(&logs);
     assert_eq!(lines.len(), 1, "{logs}");
-    assert_has(lines[0], "secret_withheld=\"root_shared_vm\"");
+    assert_has(lines[0], "secret_withheld=\"secret_needs_window\"");
+    assert_has(lines[0], "root_shared_vm=true");
     assert_has(lines[0], "cred=\"user.all\"");
     assert_has(lines[0], format!("agent_id=\"{AGENT}\""));
     assert_lacks(lines[0], &[DOCS]);

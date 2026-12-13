@@ -46,8 +46,7 @@ const VALUE_PLACEHOLDER = 'x'.repeat(SECRET_MIN_SECRET_VALUE_LENGTH);
 const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 /** Longest reason, as the tool schema and the table accept it. */
 const REASON_MAX_LENGTH = 500;
-/** `list` reason for a secret ticked for the agent that its shared computer withholds (#24). */
-const WITHHELD_REASON = 'withheld_shared_computer';
+/** `list` reason for a secret that works only through a secret window (#45). */
 const NEEDS_WINDOW_REASON = 'needs_window';
 
 /** One secrets tool call, with its scope from trusted step state. */
@@ -95,33 +94,25 @@ function view(r: UserSecretRow) {
  * - `secret_revoked`: the secret is revoked; the proxy never injects it.
  * - `secret_not_set`: the user has not entered the value yet.
  * - `secret_not_attached_to_you` (the Guard's `REASON_NOT_ATTACHED`, one code for the condition everywhere): the secret is attached to other agents and this agent is not ticked.
- * - `withheld_shared_computer` (#24, #45): the agent is ticked, but its computer is the
- *   shared one and an agent there has root, or root was used there. The proxy then attaches no
- *   agent-scoped secret to requests from that computer (`root_shared_vm` in its decision log).
- *   `secrets` `send` runs outside the computer and may still carry it, except for a sub-agent and
- *   for an `ask_each_time` secret the user has not approved for that call, so the hint says "may". The code is the one
- *   the settings page gives the same state (`withheld_shared_computer`, `secretWhere.ts`).
- *
- * - `needs_window` (#45): the secret is set and the agent may use it, but the user chose "ask me each
- *   time" (`ask_each_time`). The proxy attaches no such secret without an open window; the Guard
- *   opens one only for a command (`exec` with `with_secret`) the user has just approved, and a
- *   `send` of it is dispatched only once approved too (W5). A run nobody attends is refused. The
- *   code stays `needs_window`, so the user's answer is still needed before each use. It comes after `withheld_shared_computer`,
- *   the order of `sharedState` (`secrets-where.ts`) and of the proxy's `withheld_reason`.
+ * - `needs_window` (#45): the secret is set and the agent may use it, but not directly. Two cases:
+ *   - the secret is ticked for the agent and its computer is the shared one (#24). An agent-ticked secret is
+ *     never attached directly there, whether or not root is on: another agent's processes run there. It
+ *     works only for a command run with `with_secret`, or through `secrets` `send`. Root decides only the
+ *     user's warning on the settings page, so it is not a reason here.
+ *   - the user chose "ask me each time" (`ask_each_time`): each use is a card the user approves; an
+ *     unattended run is refused. This wording wins when both hold, as it is the stricter one.
+ *   `withheld_shared_computer` (the old reason for a ticked secret under root) is no longer emitted. The
+ *   settings page keeps it in its list for older servers.
  *
  * TODO(#45 P10, reserved, NOT emitted yet): `no_agents_ticked` (needs the P10 explicit "no agents"
  * encoding).
  */
 export type SecretUnusableReason =
-  | 'secret_revoked'
-  | 'secret_not_set'
-  | 'secret_not_attached_to_you'
-  | typeof WITHHELD_REASON
-  | typeof NEEDS_WINDOW_REASON;
+  'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you' | typeof NEEDS_WINDOW_REASON;
 
-/** What the agent is told next when a ticked secret is withheld on its computer. */
-const WITHHELD_HINT =
-  'Requests from your computer do not carry this secret while root is on, or was used, on the shared computer. Ask the user to give you your own computer: then it works again and stays limited to you. The secrets send action may still call its host with it, because that request is made outside your computer, but it is refused for a sub-agent, and a secret that asks each time needs the user to approve each call.';
+/** What the agent is told next when a ticked secret needs a window on the shared computer. */
+const SHARED_WINDOW_HINT =
+  'On the shared computer this secret works only for a command run with `with_secret`, or through `send`. The window ends with the command, at 10 minutes at most.';
 
 /** What the agent is told next when a secret asks the user each time. */
 const NEEDS_WINDOW_HINT =
@@ -134,8 +125,9 @@ function tickedFor(r: UserSecretRow, agentId: string): boolean {
 
 /**
  * The reason `r` is not usable by `agentId`, or undefined when the secret rows alone know of none.
- * `attachable` is whether the proxy attaches ticked secrets on the agent's computer: it only
- * matters for a secret ticked for the agent, because an all-agents secret is attached anywhere.
+ * `attachable` is whether the proxy attaches ticked secrets on the agent's computer without a window:
+ * true only for an agent with its own computer. It only matters for a secret ticked for the agent,
+ * because an all-agents secret is attached anywhere.
  */
 function unusableReason(
   r: UserSecretRow,
@@ -146,14 +138,14 @@ function unusableReason(
   if (r.status !== 'set') return 'secret_not_set';
   // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
   if (!routeEligible(r.agent_ids, agentId)) return 'secret_not_attached_to_you';
-  if (tickedFor(r, agentId) && !attachable) return WITHHELD_REASON;
-  return r.ask_each_time ? NEEDS_WINDOW_REASON : undefined;
+  if (r.ask_each_time || (tickedFor(r, agentId) && !attachable)) return NEEDS_WINDOW_REASON;
+  return undefined;
 }
 
-/** The hint that goes with `reason`, if it has one. */
-function hintFor(reason: SecretUnusableReason): { hint?: string } {
-  if (reason === WITHHELD_REASON) return { hint: WITHHELD_HINT };
-  return reason === NEEDS_WINDOW_REASON ? { hint: NEEDS_WINDOW_HINT } : {};
+/** The hint that goes with `reason`: the ask-each-time wording wins over the shared-computer one. */
+function hintFor(reason: SecretUnusableReason, r: UserSecretRow): { hint?: string } {
+  if (reason !== NEEDS_WINDOW_REASON) return {};
+  return { hint: r.ask_each_time ? NEEDS_WINDOW_HINT : SHARED_WINDOW_HINT };
 }
 
 /**
@@ -164,7 +156,7 @@ function listView(r: UserSecretRow, agentId: string, attachable: boolean) {
   const reason = unusableReason(r, agentId, attachable);
   const base = { ...view(r), path_prefixes: r.path_prefixes };
   if (reason === undefined) return { ...base, usable_by_you: true };
-  const hint = hintFor(reason);
+  const hint = hintFor(reason, r);
   return { ...base, usable_by_you: false, reason, ...hint };
 }
 

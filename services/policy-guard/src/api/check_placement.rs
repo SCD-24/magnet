@@ -8,10 +8,13 @@
 //! placed for its own agent only; the shared VM for each agent of the user whose settings are not
 //! isolated. A fact that cannot be read answers `UNAVAILABLE`, never placed.
 //!
-//! `attached_secrets` bounds what a placed claim is worth. On the shared VM, root in the guest can
-//! run as any non-isolated sibling (#804 item D), so while any agent placed there has root the agent
-//! line proves nothing and the answer is false: the proxy then adds no secret attached to an agent.
-//! An isolated VM has no sibling, so its own agent keeps them.
+//! `attached_secrets` bounds what a placed claim is worth. On the shared VM every agent of the user
+//! runs as a sibling, and root in the guest can run as any of them (#804 item D), so the agent line
+//! proves nothing there and the answer is false whether or not root is on (#45): the proxy adds a
+//! secret attached to an agent only while a secret window of that agent is open. An isolated VM has
+//! no sibling, so its own agent keeps them. `shared_root` says only whether root can act as a
+//! sibling on the shared VM now or since its disk was replaced; the proxy logs it, and it never
+//! changes `attached_secrets`.
 
 use guard_proto::guard::v1::{
     CheckAgentPlacementRequest, CheckAgentPlacementResponse, GetAgentPrincipalRequest,
@@ -62,5 +65,6 @@ pub async fn handle(
     Ok(CheckAgentPlacementResponse {
         placed,
         attached_secrets: placement.is_some_and(|p| p.attached_secrets),
+        shared_root: placement.is_some_and(|p| p.shared_root),
     })
 }

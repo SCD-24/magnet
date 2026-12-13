@@ -181,6 +181,7 @@ mod confirm {
             system,
             nocred: false,
             attached_secrets: true,
+            shared_root: false,
             placement_failure: None,
         }
     }

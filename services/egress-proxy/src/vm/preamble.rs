@@ -154,6 +154,7 @@ struct AgentLine {
 
 /// Everything the connection head says: the preamble and the agent line.
 #[derive(Debug, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // independent facts of one head, read by name
 pub struct VmHead {
     /// Guest VM id.
     pub vm_id: String,
@@ -169,6 +170,9 @@ pub struct VmHead {
     /// Whether secrets attached only to `agent_id` may be injected. The line says nothing about it,
     /// so a head is read as true; the placement check clears it where root can act as a sibling.
     pub attached_secrets: bool,
+    /// Whether root can act as a sibling on the shared VM, as the Guard said (log field only; it
+    /// never changes `attached_secrets`). A head is read as false.
+    pub shared_root: bool,
     /// Set when the line named an agent but the Guard could not answer whether it is placed on
     /// this VM: why, as the gate logs a Guard failure. `agent_id` is then `None`, and wherever the
     /// gate or the development rules would ask the Guard about the agent the connection is refused
@@ -177,11 +181,13 @@ pub struct VmHead {
 }
 
 impl VmHead {
-    /// This head with secrets attached only to its agent withheld; all-agents secrets still apply.
+    /// This head with secrets attached only to its agent withheld (such a secret then needs an open
+    /// window); all-agents secrets still apply. `shared_root` is the Guard's fact for the log.
     #[must_use]
-    pub fn without_attached_secrets(self) -> Self {
+    pub fn without_attached_secrets(self, shared_root: bool) -> Self {
         Self {
             attached_secrets: false,
+            shared_root,
             ..self
         }
     }
@@ -359,6 +365,7 @@ where
         system,
         nocred,
         attached_secrets: true,
+        shared_root: false,
         placement_failure: None,
     };
     Ok((head_of, Replay::new(head, stream, waited)))

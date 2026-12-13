@@ -23,6 +23,7 @@ const WHO: Who<'static> = Who {
     agent: Some(AGENT),
     system: false,
     attached_secrets: true,
+    shared_root: false,
     placement_failure: None,
 };
 
@@ -226,6 +227,7 @@ const SYSTEM: Who<'static> = Who {
     agent: None,
     system: true,
     attached_secrets: false,
+    shared_root: false,
     placement_failure: None,
 };
 
