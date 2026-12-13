@@ -587,6 +587,9 @@ schemas:
           user_secret: [DELETE, INSERT, UPDATE]
           user_secret_host_generation: [INSERT, UPDATE]
           user_secret_host_resync: [DELETE]
+        columns:
+          user_secret_host_resync:
+            queued_at: [UPDATE]
       platform_api_setups:
         reason: "Platform API writes the user's saved setups (0176)."
         tables:

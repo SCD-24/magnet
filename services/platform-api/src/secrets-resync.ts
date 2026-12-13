@@ -6,7 +6,9 @@
  * written, the egress proxy reads the old index, whose routes list no agent: it serves nobody, so a
  * late write is never a window of too much access.
  *
- * A failed host stays queued and is tried again at the next tick; a failure is logged with the
+ * A failed host stays queued, but goes to the back of the queue (its `queued_at` is set to now), so a
+ * host that keeps failing cannot hold the front of a batch and starve the hosts behind it: the queue
+ * is read oldest first, so every host gets its turn within a few ticks. A failure is logged with the
  * Postgres code or the gateway refusal only, never a message, a value or a route. Nothing here runs
  * on the request path.
  */
@@ -26,6 +28,8 @@ const BATCH = 50;
 
 const PENDING_SQL = 'SELECT user_id, host FROM runtime.user_secret_resync_pending($1)';
 const DONE_SQL = 'DELETE FROM runtime.user_secret_host_resync WHERE user_id = $1 AND host = $2';
+const DEFER_SQL =
+  'UPDATE runtime.user_secret_host_resync SET queued_at = now() WHERE user_id = $1 AND host = $2';
 
 /** One queued host. */
 export interface QueuedHost {
@@ -75,6 +79,17 @@ export function resyncHost(
   });
 }
 
+/**
+ * Move a failed host to the back of the queue, so the hosts queued after it are read before it
+ * is tried again. A separate transaction: the host's own one rolled back.
+ */
+export function deferHost(pool: pg.Pool, queued: QueuedHost): Promise<void> {
+  return withUserContext(pool, queued.user_id, async (client) => {
+    await client.query('SET LOCAL ROLE platform_api_secrets');
+    await client.query(DEFER_SQL, [queued.user_id, queued.host]);
+  });
+}
+
 /** What a failure may say in a log: the refusal of the gateway or the Postgres code. */
 function reasonOf(err: unknown): { reason?: string; pgCode?: string } {
   if (err instanceof GatewayFailure) return { reason: err.refusal };
@@ -83,21 +98,30 @@ function reasonOf(err: unknown): { reason?: string; pgCode?: string } {
 }
 
 /**
- * One pass over the queue.
+ * One pass over the queue: the oldest `limit` hosts, each written or, when it fails, moved to the
+ * back of the queue.
+ * @param limit - hosts read in this pass; tests lower it.
  * @returns the number of hosts written.
  */
 export async function resyncTick(
   pool: pg.Pool,
   grpc: Client<typeof UserSecrets>,
   logger: Logger,
+  limit = BATCH,
 ): Promise<number> {
   let written = 0;
-  for (const queued of await queuedHosts(pool)) {
+  for (const queued of await queuedHosts(pool, limit)) {
     try {
       await resyncHost(pool, grpc, queued);
       written += 1;
     } catch (err) {
       logger.warn({ event: 'secrets_resync.failed', ...reasonOf(err) }, 'host index not rewritten');
+      await deferHost(pool, queued).catch((e: unknown) => {
+        logger.warn(
+          { event: 'secrets_resync.defer_failed', ...reasonOf(e) },
+          'host not moved back',
+        );
+      });
     }
   }
   return written;
@@ -114,23 +138,34 @@ export function startSecretsResync(o: {
 }): SecretsResync {
   const { pool, userSecrets: grpc, logger } = o;
   if (grpc === undefined) return { stop: () => Promise.resolve() };
+  return runEvery(TICK_MS, () => safeTick(pool, grpc, logger));
+}
+
+/** One tick that never throws: a failed pass is logged and the next tick tries again. */
+async function safeTick(
+  pool: pg.Pool,
+  grpc: Client<typeof UserSecrets>,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const n = await resyncTick(pool, grpc, logger);
+    if (n > 0) logger.info({ event: 'secrets_resync.done', hosts: n }, 'host indexes rewritten');
+  } catch (err) {
+    logger.warn({ event: 'secrets_resync.tick_failed', ...reasonOf(err) }, 'resync tick failed');
+  }
+}
+
+/** Run `tick` now and then `every` ms after each one ends; `stop` waits for the pass in flight. */
+function runEvery(every: number, tick: () => Promise<void>): SecretsResync {
   const state: { stopped: boolean; timer?: NodeJS.Timeout; inFlight: Promise<void> } = {
     stopped: false,
     inFlight: Promise.resolve(),
-  };
-  const tick = async (): Promise<void> => {
-    try {
-      const n = await resyncTick(pool, grpc, logger);
-      if (n > 0) logger.info({ event: 'secrets_resync.done', hosts: n }, 'host indexes rewritten');
-    } catch (err) {
-      logger.warn({ event: 'secrets_resync.tick_failed', ...reasonOf(err) }, 'resync tick failed');
-    }
   };
   const schedule = (): void => {
     if (state.stopped) return;
     state.timer = setTimeout(() => {
       state.inFlight = tick().finally(schedule);
-    }, TICK_MS);
+    }, every);
     state.timer.unref();
   };
   state.inFlight = tick().finally(schedule);

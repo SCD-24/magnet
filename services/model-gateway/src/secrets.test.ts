@@ -188,7 +188,7 @@ describe('UserSecrets.DeleteSecret', () => {
   it('refuses conflicting remaining routes and keeps the record', async () => {
     const { kv, impl } = setup();
     await impl.putSecret(put(), platform);
-    const routes = [route(), route({ handle: 'user.other' })];
+    const routes = [route({ agents: [AGENT] }), route({ handle: 'user.other', agents: [AGENT] })];
     expect(await codeOf(impl.deleteSecret(del('github', routes), platform))).toBe(
       Code.InvalidArgument,
     );

@@ -27,8 +27,9 @@
 --    The queue holds a user id, a host name and a time: no value, no credential. Row-level security:
 --    ENABLE and FORCE, tenant_isolation on user_id = app.user_id for USING and WITH CHECK, as for
 --    user_secret_host_generation (0331). Grants (explicit; nothing to PUBLIC): platform_api_secrets
---    gets SELECT and DELETE (the rows are inserted only here). runtime.user_secret_resync_pending
---    lists waiting rows across tenants for the loop, as runtime.task_reconcile_candidates (0317) does:
+--    gets SELECT, DELETE and UPDATE of queued_at alone (the rows are inserted only here; a host that
+--    fails is moved to the back of the queue so it cannot starve the hosts behind it).
+--    runtime.user_secret_resync_pending lists waiting rows across tenants for the loop, as runtime.task_reconcile_candidates (0317) does:
 --    SECURITY DEFINER, owner runtime_owner, EXECUTE for platform_api_secrets only; its read is admitted
 --    by the policy resync_read, which holds only while current_user is runtime_owner. A user delete
 --    removes the user's queue rows (runtime.purge_user_dev_settings, below).
@@ -88,6 +89,8 @@ CREATE POLICY resync_read ON runtime.user_secret_host_resync FOR SELECT TO runti
   USING (current_user = 'runtime_owner');
 REVOKE ALL ON runtime.user_secret_host_resync FROM PUBLIC;
 GRANT SELECT, DELETE ON runtime.user_secret_host_resync TO platform_api_secrets;
+-- The loop moves a host that failed to the back of the queue (queued_at = now()); no other column.
+GRANT UPDATE (queued_at) ON runtime.user_secret_host_resync TO platform_api_secrets;
 
 -- 2 and 3b. Q1 option A and the queue of the hosts it changed, in one statement: only a row that was
 -- changed is queued.
@@ -178,39 +181,11 @@ $$;
 ALTER FUNCTION runtime.purge_user_dev_settings() OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.purge_user_dev_settings() FROM PUBLIC;
 
--- 4. The seeded `secrets` tool row: the request's only_this_agent text. A secret an agent requests is
--- now attached to that agent only (Q4), so the flag no longer changes anything. Only this one string
--- of the schema moves; the row then equals FIRST_PARTY_TOOL_SEEDS again (as 0323, 0325, 0336). Same
--- steps as 0336: FORCE lifted with the system user id set, the immutability trigger only for the
--- update, both restored. A second run finds the text in place and changes nothing.
-ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
-SELECT set_config('app.user_id', '00000000000000000000000000', true);
-
-DO $$
-DECLARE
-  new_text constant text := 'No effect, kept for older calls: a secret you request is always attached to you only, and the user can add other agents. On the shared computer it works only for a command run with exec with_secret, or with send.';
-  p constant text[] := ARRAY['actions','request','input_schema','properties','only_this_agent','description'];
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM tools.tool_version v
-    WHERE v.tool_id = 'secrets' AND v.version = 1 AND v.user_id IS NULL
-      AND v.schema #>> p IS DISTINCT FROM new_text
-  ) THEN
-    ALTER TABLE tools.tool_version DISABLE TRIGGER tool_version_immutable;
-    UPDATE tools.tool_version v
-    SET schema = jsonb_set(v.schema, p, to_jsonb(new_text))
-    WHERE v.tool_id = 'secrets' AND v.version = 1 AND v.user_id IS NULL
-      AND v.schema #>> p IS DISTINCT FROM new_text;
-    ALTER TABLE tools.tool_version ENABLE TRIGGER tool_version_immutable;
-  END IF;
-END
-$$;
-
-ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
-SELECT set_config('app.user_id', '', true);
-
 -- 4. The secrets tool text (Refs #45 W8, Q4): a requested secret is ticked to the requesting agent only;
--- only_this_agent has no effect. Same in-place update of the one seeded row as 0336, so the row equals the
+-- only_this_agent has no effect (its description is the `only_this_agent` string of the schema below).
+-- Same in-place update of the one seeded row as 0336 (FORCE lifted with the system user id set, the
+-- immutability trigger off only for the update, both restored; a second run finds the row in place and
+-- changes nothing), so the row equals the
 -- `secrets` entry of FIRST_PARTY_TOOL_SEEDS (packages/api-contract/src/first-party-tools-secrets.ts).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);

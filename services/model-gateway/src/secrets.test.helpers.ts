@@ -235,7 +235,15 @@ export const ROUTE_REFUSALS: [string, object][] = [
     'more prefixes than the limit',
     { routes: [route({ prefixes: Array.from({ length: MAX_PREFIXES + 1 }, (_, i) => `/p${i}`) })] },
   ],
-  ['two all-agents default routes', { routes: [route(), route({ handle: 'user.other' })] }],
+  [
+    'two default routes for the same agent',
+    {
+      routes: [
+        route({ agents: [AGENT] }),
+        route({ handle: 'user.other', agents: [AGENT, AGENT_2] }),
+      ],
+    },
+  ],
   [
     'two routes sharing a prefix for the same agent',
     {
@@ -248,7 +256,10 @@ export const ROUTE_REFUSALS: [string, object][] = [
   [
     'two routes sharing the default key (unscoped_default and no prefix)',
     {
-      routes: [route({ prefixes: ['/a'], unscopedDefault: true }), route({ handle: 'user.other' })],
+      routes: [
+        route({ prefixes: ['/a'], unscopedDefault: true, agents: [AGENT] }),
+        route({ handle: 'user.other', agents: [AGENT] }),
+      ],
     },
   ],
 ];

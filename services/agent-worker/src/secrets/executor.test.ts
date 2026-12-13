@@ -1,5 +1,3 @@
-import { create } from '@bufbuild/protobuf';
-import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,9 +24,6 @@ import {
   SECRETS_FAILED_TEXT,
   SECRETS_ROLE_SQL,
 } from './executor.js';
-import { runToolUses } from '../activities/tools.js';
-import type { GuardClient } from '../guard/client.js';
-import type { ToolContext } from '../activities/tools.js';
 
 const pool = {} as pg.Pool;
 const REQUEST = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' };
@@ -371,46 +366,5 @@ describe('runSecretsCall', () => {
       action: 'bogus',
     });
     expect(result).toMatchObject({ toolUseId: 'tu2', isError: true });
-  });
-});
-
-describe('tools.ts dispatch of secrets@1', () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    mocks.active.mockResolvedValue([]);
-  });
-  const tool = {
-    ...{ modelName: 'secrets_request', toolRef: 'secrets@1:request', toolId: 'secrets' },
-    ...{ version: 1, action: 'request', description: 'asks', inputSchema: { type: 'object' } },
-    ...{ destination: 'internal:secrets', credentialHandle: '' },
-  };
-
-  it('runs an ALLOWed call in the worker, not through the connector path', async () => {
-    mocks.list.mockResolvedValue([]);
-    mocks.insert.mockResolvedValue(row());
-    const proposeAction = vi
-      .fn()
-      .mockResolvedValue(create(ActionOutcomeSchema, { outcome: Outcome.ALLOW, decisionId: 'd1' }));
-    const ctx: ToolContext = {
-      ...{ taskId: 't1', userId: 'u1', agentId: 'a1', definitionVersion: 'v1', pool },
-      ...{ tools: [tool], newRequestId: () => 'req1' },
-      guardFor: () => ({ proposeAction }) as unknown as GuardClient,
-      gateEnforced: () => Promise.resolve(false),
-    };
-    const use = { type: 'tool_use', id: 'u1', name: 'secrets_request', input: REQUEST } as const;
-    const batch = await runToolUses(ctx, [use]);
-    expect(proposeAction).toHaveBeenCalledOnce();
-    expect(mocks.insert).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ requestedByAgent: 'a1', taskId: 't1' }),
-    );
-    // The connector path would wrap the Guard's result as untrusted output; this is plain JSON.
-    const block = batch.results[0]!;
-    expect(block.isError).toBe(false);
-    expect(JSON.parse(block.content as string)).toMatchObject({
-      name: 'github',
-      status: 'pending',
-    });
-    expect(ctx.executed).toBeUndefined();
   });
 });

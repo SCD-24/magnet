@@ -48,7 +48,14 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
     });
   const create = async (name: string, extra: object = {}): Promise<string> => {
     // A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick one agent.
-    const body = { name, host: HOST, scheme: 'bearer', value: FAKE_VALUE, agentIds: [AGENT], ...extra };
+    const body = {
+      name,
+      host: HOST,
+      scheme: 'bearer',
+      value: FAKE_VALUE,
+      agentIds: [AGENT],
+      ...extra,
+    };
     const res = await call('POST', '/v1/secrets', body);
     expect(res.status).toBe(HTTP_CREATED);
     return ((await res.json()) as { id: string }).id;

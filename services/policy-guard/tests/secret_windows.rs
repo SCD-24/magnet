@@ -61,7 +61,10 @@ async fn add_secret(seed: &Seed, name: &str, status: &str, agents: &[&str]) {
 async fn migrator(seed: &Seed, sql: &str) {
     let mut tx = seed.tx().await;
     let owned = sql.to_owned();
-    sqlx::query(sqlx::AssertSqlSafe(owned)).execute(&mut *tx).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(owned))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -162,7 +165,10 @@ async fn a_secret_attached_to_no_agent_is_nobodys_and_opens_nothing() {
         open(&h, &window(&seed, NAME, "e1")).await,
         Opened::NoSuchSecret
     );
-    assert!(listed(&h, &seed.user, &seed.agent, VM).await.is_empty());
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, VM).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -836,7 +842,8 @@ async fn w3_3_a_secret_that_lists_no_agent_is_nobodys_and_opens_no_window() {
     add_vm(&seed, None).await;
     let out = run(&h, &seed, exec_req(&seed, NAME)).await;
     blocked(&out, REASON_NOT_ATTACHED);
-    assert!(window_rows(&seed).await.is_empty());
+    let rows = window_rows(&seed).await;
+    assert_eq!(rows.len(), 0, "{rows:?}");
 }
 
 #[tokio::test]

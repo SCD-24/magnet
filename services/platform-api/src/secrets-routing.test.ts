@@ -93,7 +93,11 @@ describe('POST /v1/secrets routing', () => {
     ['an overlapping agent', { agentIds: [AGENT_A] }, { agent_ids: [AGENT_A, AGENT_B] }, 'default'],
   ])('answers 409 naming the secret it conflicts with: %s', async (_, body, over, where) => {
     // A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick AGENT_A on both.
-    const taken = { name: 'taken', host: 'api.github.com', status: 'set', agent_ids: [AGENT_A] };
+    const taken = {
+      ...{ name: 'taken', host: 'api.github.com' },
+      status: 'set' as const,
+      agent_ids: [AGENT_A],
+    };
     seed(USER, { ...taken, ...over });
     const res = await call('POST', '/v1/secrets', { agentIds: [AGENT_A], ...CREATE, ...body });
     expect(res.status).toBe(HTTP_CONFLICT);

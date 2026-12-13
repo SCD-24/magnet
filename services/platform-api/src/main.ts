@@ -44,17 +44,15 @@ function assertProduction(config: Config): void {
   for (const key of REQUIRED_IN_PRODUCTION) {
     if (!config[key]?.trim()) throw new Error(`${key} is required when NODE_ENV is production`);
   }
-  const gw = config.MODEL_GATEWAY_URL;
-  if (gw !== undefined && !gw.startsWith('https://')) {
-    throw new Error('MODEL_GATEWAY_URL must be https:// (mTLS) when NODE_ENV is production');
-  }
-  const memory = config.MEMORY_ENGINE_URL;
-  if (memory !== undefined && !memory.startsWith('https://')) {
-    throw new Error('MEMORY_ENGINE_URL must be https:// (mTLS) when NODE_ENV is production');
-  }
-  const tools = config.TOOL_REGISTRY_URL;
-  if (tools !== undefined && !tools.startsWith('https://')) {
-    throw new Error('TOOL_REGISTRY_URL must be https:// (mTLS) when NODE_ENV is production');
+  const peers = [
+    ['MODEL_GATEWAY_URL', config.MODEL_GATEWAY_URL],
+    ['MEMORY_ENGINE_URL', config.MEMORY_ENGINE_URL],
+    ['TOOL_REGISTRY_URL', config.TOOL_REGISTRY_URL],
+  ] as const;
+  for (const [key, url] of peers) {
+    if (url !== undefined && !url.startsWith('https://')) {
+      throw new Error(`${key} must be https:// (mTLS) when NODE_ENV is production`);
+    }
   }
 }
 
@@ -130,7 +128,6 @@ function buildFull(logger: Logger, deps: FullDeps) {
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
   const usageReport = usageReportOf(pool, deps, logger);
-  // #45 W8 (migration 0337): writes again the Vault host indexes of the hosts the migration changed.
   const resync = startSecretsResync({ pool, userSecrets: clients.userSecrets, logger });
   const closePools = async (): Promise<void> => {
     await Promise.all([usageReport.stop(), licensing.stop(), resync.stop()]);
