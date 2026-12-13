@@ -261,7 +261,7 @@ export const CreateSecretRequest = z
     values: SecretValues.optional(),
     /** Path prefixes the secret is limited to (stored canonical; empty = the whole host). */
     pathPrefixes: PathPrefixes.default([]),
-    /** Agents the secret is attached to; empty = all agents. */
+    /** Agents the secret is attached to; empty = no agent may use it (#45 W8). */
     agentIds: AgentIds.default([]),
     /** Also serves requests no prefix matches, when it has prefixes. */
     unscopedDefault: z.boolean().default(false),
@@ -344,7 +344,7 @@ export const SecretSummary = z.object({
   setAt: z.string().nullable(),
   /** Canonical path prefixes; empty = the whole host. */
   pathPrefixes: z.array(z.string()),
-  /** Attached agent ids; empty = all agents. */
+  /** Attached agent ids; empty = no agent may use it (#45 W8). */
   agentIds: z.array(z.string()),
   unscopedDefault: z.boolean(),
   respectExistingAuth: z.boolean(),
