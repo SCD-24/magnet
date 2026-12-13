@@ -43,6 +43,7 @@ mod resignal;
 mod resume;
 mod route;
 mod routine_grant_gate;
+mod secret_exec;
 mod secret_send;
 mod secret_windows;
 mod set_switches;

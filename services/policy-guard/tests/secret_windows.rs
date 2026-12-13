@@ -1,13 +1,31 @@
 //! Secret windows (#45, P6): the Guard's store and the `ListOpenSecretWindows` and
 //! `CloseSecretWindows` handlers, against the real `runtime.secret_window` (migration 0324) as the
 //! Guard's own login. DB-gated on `DATABASE_URL`, except the input and caller checks.
+//!
+//! The second half drives `computer@1:exec` with `with_secret` through `propose_action` (#45 path 2,
+//! W3): the window opens only on an ALLOW, on the VM the Guard finds itself, and every other
+//! outcome opens nothing.
 #![allow(clippy::result_large_err)]
 mod common;
 
+use common::sub_agent::{tool_entry, tool_list, SubAgent};
 use common::{connect, lazy_store, new_id, Harness, Seed};
-use guard_proto::guard::v1::{CloseSecretWindowsRequest, ListOpenSecretWindowsRequest};
-use policy_guard::api::{check_egress_proxy, close_secret_windows, list_open_secret_windows};
+use guard_proto::guard::v1::{
+    ActionOutcome, ActionRequest, CloseSecretWindowsRequest, GrantMode,
+    ListOpenSecretWindowsRequest, Outcome,
+};
+use policy_guard::api::{
+    check_egress_proxy, close_secret_windows, list_open_secret_windows, propose_action,
+};
+use policy_guard::eval::secrets_exec::{
+    REASON_BUSY, REASON_EXEC_ENDED, REASON_INVALID, REASON_NEEDS_APPROVAL, REASON_NOT_SUPPORTED,
+    REASON_NO_COMPUTER, REASON_ROUTINE, REASON_SUB_AGENT,
+};
+use policy_guard::eval::secrets_send::{
+    REASON_NOT_ATTACHED, REASON_NOT_FOUND, REASON_NOT_SET, REASON_REVOKED,
+};
 use policy_guard::store::{NewWindow, Opened, Store, MAX_WINDOW_SECS};
+use serde_json::{json, Value};
 use service_kit::mtls::SpiffeId;
 use tonic::{Code, Status};
 
@@ -543,5 +561,707 @@ fn only_the_egress_proxy_may_list() {
     assert_eq!(
         (err.code(), err.message()),
         (Code::PermissionDenied, "caller_not_allowed")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// `computer@1:exec` with `with_secret` on the proposal path (#45 path 2, W3).
+// ---------------------------------------------------------------------------------------------
+
+const COMPUTER: &str = "internal:computer";
+
+/// A harness whose agents hold the `computer` grant, on the database.
+fn exec_harness(pool: sqlx::PgPool) -> Harness {
+    let h = Harness::new(Store::from_pool(pool));
+    let grant = ("computer".to_string(), GrantMode::Allow);
+    h.principals.extra_grants.lock().unwrap().push(grant);
+    h.risk
+        .computer_internal
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    h
+}
+
+async fn exec_setup() -> Option<(Harness, Seed)> {
+    let pool = connect().await?;
+    let seed = Seed::new(pool.clone()).await;
+    Some((exec_harness(pool), seed))
+}
+
+/// An `exec` of `seed`'s task; `extra` is merged into the arguments.
+fn exec_with(seed: &Seed, action: &str, extra: &Value) -> ActionRequest {
+    let mut args = json!({"command": "curl https://api.example.com/v1", "timeout_s": 60});
+    for (k, v) in extra.as_object().unwrap() {
+        args[k] = v.clone();
+    }
+    if action != "exec" {
+        args = json!({"name": "j", "command": "x"});
+        for (k, v) in extra.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+    }
+    let mut req = seed.request();
+    req.tool_ref = format!("computer@1:{action}");
+    req.destination = COMPUTER.into();
+    req.credential_handle = String::new();
+    req.arguments = serde_json::to_vec(&args).unwrap();
+    req
+}
+
+fn exec_req(seed: &Seed, secret: &str) -> ActionRequest {
+    exec_with(seed, "exec", &json!({"with_secret": secret}))
+}
+
+async fn run(h: &Harness, seed: &Seed, req: ActionRequest) -> ActionOutcome {
+    propose_action(&h.deps, &seed.agent, req).await.unwrap()
+}
+
+fn blocked(out: &ActionOutcome, reason: &str) {
+    assert_eq!(out.outcome(), Outcome::Block, "{}", out.reason);
+    assert_eq!(out.reason, reason);
+}
+
+fn allowed(out: &ActionOutcome) {
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+}
+
+/// `(vm_id, exec_id, task_id, seconds the window lasts, closed)` of every window of the user.
+async fn window_rows(seed: &Seed) -> Vec<(String, String, String, f64, bool)> {
+    let mut tx = seed.tx().await;
+    let rows = sqlx::query_as(
+        "SELECT vm_id::text, exec_id, task_id::text, \
+                extract(epoch FROM expires_at - opened_at)::float8, closed_at IS NOT NULL \
+           FROM runtime.secret_window ORDER BY opened_at, exec_id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    rows
+}
+
+async fn open_rows(seed: &Seed) -> usize {
+    window_rows(seed).await.iter().filter(|r| !r.4).count()
+}
+
+/// The registry rows a VM of an isolated agent needs (its policy reads `registry.agent`).
+async fn registry_agent(seed: &Seed, agent: &str) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&seed.user)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO registry.agent (id, owner_id) VALUES ($2::public.ulid, $1::public.ulid) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&seed.user)
+    .bind(agent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Inserts the user's shared VM (`isolated_for` None) or the isolated VM of that agent.
+async fn add_vm(seed: &Seed, isolated_for: Option<&str>) -> String {
+    if let Some(agent) = isolated_for {
+        registry_agent(seed, agent).await;
+    }
+    let id = new_id();
+    let kind = if isolated_for.is_some() {
+        "isolated"
+    } else {
+        "shared"
+    };
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO computer.vm (id, user_id, kind, agent_id, state, image_version) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3, $4::public.ulid, 'running', 'test')",
+    )
+    .bind(&id)
+    .bind(&seed.user)
+    .bind(kind)
+    .bind(isolated_for)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn set_isolated(seed: &Seed, agent: &str, isolated: bool) {
+    registry_agent(seed, agent).await;
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO computer.agent_settings (user_id, agent_id, isolated) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3) \
+         ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = $3",
+    )
+    .bind(&seed.user)
+    .bind(agent)
+    .bind(isolated)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A secret that asks each time, as the migrator.
+async fn add_asking_secret(seed: &Seed, name: &str, agents: &[&str]) {
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO runtime.user_secret \
+         (user_id, name, host, scheme, status, agent_ids, ask_each_time) \
+         VALUES ($1::text, $2, $2 || '.example.com', 'bearer', 'set', $3, true)",
+    )
+    .bind(&seed.user)
+    .bind(name)
+    .bind(agents.iter().map(|a| (*a).to_string()).collect::<Vec<_>>())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A user with a shared VM, one ticked secret and the harness.
+async fn ticked() -> Option<(Harness, Seed, String)> {
+    let (h, seed) = exec_setup().await?;
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    let vm = add_vm(&seed, None).await;
+    Some((h, seed, vm))
+}
+
+async fn decision_hash(seed: &Seed, decision_id: &str) -> Vec<u8> {
+    let mut tx = seed.tx().await;
+    let (hash,): (Vec<u8>,) =
+        sqlx::query_as("SELECT action_hash FROM policy.policy_decision WHERE id = $1::text")
+            .bind(decision_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    hash
+}
+
+#[tokio::test]
+async fn w3_1_a_ticked_agent_gets_a_window_for_its_exec_on_its_vm() {
+    let Some((h, seed, vm)) = ticked().await else {
+        return;
+    };
+    let req = exec_req(&seed, NAME);
+    let out = run(&h, &seed, req.clone()).await;
+    allowed(&out);
+    assert_eq!(
+        h.dispatches(),
+        0,
+        "an exec is run by the runtime, not dispatched"
+    );
+    let rows = window_rows(&seed).await;
+    assert_eq!(rows.len(), 1);
+    let (row_vm, exec, task, secs, closed) = rows[0].clone();
+    assert_eq!(
+        (row_vm, exec, task),
+        (vm.clone(), req.request_id.clone(), seed.task.clone())
+    );
+    assert!(
+        (secs - 90.0).abs() < 0.01,
+        "timeout 60 + 30 grace, got {secs}"
+    );
+    assert!(!closed);
+    assert_eq!(
+        listed(&h, &seed.user, &seed.agent, &vm).await,
+        [format!("user.{NAME}")]
+    );
+    // The same request again is a replay of the recorded ALLOW: nothing more opens.
+    let again = run(&h, &seed, req).await;
+    allowed(&again);
+    assert_eq!(again.decision_id, out.decision_id);
+    assert_eq!(window_rows(&seed).await.len(), 1);
+}
+
+#[tokio::test]
+async fn w3_1_the_window_never_outlasts_ten_minutes() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    for (timeout, want) in [(1, 31.0), (570, 600.0), (600, 600.0)] {
+        let req = exec_with(
+            &seed,
+            "exec",
+            &json!({"with_secret": NAME, "timeout_s": timeout}),
+        );
+        allowed(&run(&h, &seed, req.clone()).await);
+        let rows = window_rows(&seed).await;
+        let row = rows.iter().find(|r| r.1 == req.request_id).unwrap();
+        assert!((row.3 - want).abs() < 0.01, "timeout {timeout}: {}", row.3);
+        assert!(row.3 <= f64::from(MAX_WINDOW_SECS) + 0.001);
+        close(&h, &seed.agent, &seed.task, &req.request_id)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn w3_2_an_unticked_agent_is_blocked_and_nothing_opens() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let other = seed.sibling().await;
+    let out = run(&h, &other, exec_req(&other, NAME)).await;
+    blocked(&out, REASON_NOT_ATTACHED);
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_3_a_secret_that_lists_no_agent_needs_no_window() {
+    let Some((h, seed)) = exec_setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[]).await;
+    add_vm(&seed, None).await;
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    assert!(
+        window_rows(&seed).await.is_empty(),
+        "the proxy needs no window for it"
+    );
+}
+
+#[tokio::test]
+async fn w3_4_unknown_pending_and_revoked_secrets_are_blocked_with_their_reasons() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    add_secret(&seed, "pending-key", "pending", &[&seed.agent]).await;
+    add_secret(&seed, "revoked-key", "revoked", &[&seed.agent]).await;
+    for (name, reason) in [
+        ("missing-key", REASON_NOT_FOUND),
+        ("pending-key", REASON_NOT_SET),
+        ("revoked-key", REASON_REVOKED),
+    ] {
+        blocked(&run(&h, &seed, exec_req(&seed, name)).await, reason);
+    }
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_4_a_secret_revoked_after_its_window_opened_ends_the_window_for_good() {
+    let Some((h, seed, vm)) = ticked().await else {
+        return;
+    };
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    assert_eq!(open_rows(&seed).await, 1);
+    migrator(&seed, "UPDATE runtime.user_secret SET status = 'revoked'").await;
+    // The next exec naming it is blocked, and that very call closes the old window.
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_REVOKED);
+    assert_eq!(open_rows(&seed).await, 0);
+    assert_eq!(listed(&h, &seed.user, &seed.agent, &vm).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_5_a_second_exec_is_busy_until_the_first_ends() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let first = exec_req(&seed, NAME);
+    allowed(&run(&h, &seed, first.clone()).await);
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_BUSY);
+    assert_eq!(
+        window_rows(&seed).await.len(),
+        1,
+        "the busy one opened nothing"
+    );
+    close(&h, &seed.agent, &seed.task, &first.request_id)
+        .await
+        .unwrap();
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    assert_eq!(open_rows(&seed).await, 1);
+}
+
+#[tokio::test]
+async fn w3_5_two_proposals_of_one_request_race_to_one_window_and_both_are_allowed() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let req = exec_req(&seed, NAME);
+    let (a, b) = tokio::join!(
+        propose_action(&h.deps, &seed.agent, req.clone()),
+        propose_action(&h.deps, &seed.agent, req.clone())
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    allowed(&a);
+    allowed(&b);
+    assert_eq!(a.decision_id, b.decision_id, "one decision won the race");
+    assert_eq!(window_rows(&seed).await.len(), 1);
+}
+
+#[tokio::test]
+async fn w3_5_a_window_this_exec_already_opened_stands_but_another_execs_does_not() {
+    let Some((h, seed, vm)) = ticked().await else {
+        return;
+    };
+    let req = exec_req(&seed, NAME);
+    // The other half of a race opened this exec's window before this proposal got to it.
+    assert_eq!(
+        open(
+            &h,
+            &NewWindow {
+                vm_id: &vm,
+                ..window(&seed, NAME, &req.request_id)
+            }
+        )
+        .await,
+        Opened::Yes
+    );
+    allowed(&run(&h, &seed, req).await);
+    assert_eq!(window_rows(&seed).await.len(), 1);
+    // A different exec of the same task holding the secret is still busy.
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_BUSY);
+}
+
+#[tokio::test]
+async fn w3_6_a_superseded_allow_of_an_ended_exec_opens_nothing_again() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let req = exec_req(&seed, NAME);
+    allowed(&run(&h, &seed, req.clone()).await);
+    close(&h, &seed.agent, &seed.task, &req.request_id)
+        .await
+        .unwrap();
+    // The ALLOW outlives its lifetime unexecuted, so the retry gets a fresh decision.
+    seed.exec(
+        "UPDATE policy.policy_decision SET decided_at = decided_at - interval '120 seconds' \
+         WHERE request_id = $1::text",
+        &req.request_id,
+    )
+    .await;
+    blocked(&run(&h, &seed, req).await, REASON_EXEC_ENDED);
+    assert_eq!(open_rows(&seed).await, 0);
+}
+
+#[tokio::test]
+async fn w3_7_another_users_secret_of_the_same_name_is_not_found() {
+    let Some((h, owner, _)) = ticked().await else {
+        return;
+    };
+    let stranger = Seed::new(owner.pool.clone()).await;
+    add_vm(&stranger, None).await;
+    blocked(
+        &run(&h, &stranger, exec_req(&stranger, NAME)).await,
+        REASON_NOT_FOUND,
+    );
+    assert_eq!(window_rows(&owner).await.len(), 0);
+    assert_eq!(window_rows(&stranger).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_8_the_vm_comes_from_placement_and_a_vm_id_argument_is_ignored() {
+    let Some((h, seed, shared)) = ticked().await else {
+        return;
+    };
+    let decoy = new_id();
+    let req = exec_with(&seed, "exec", &json!({"with_secret": NAME, "vm_id": decoy}));
+    allowed(&run(&h, &seed, req).await);
+    let rows = window_rows(&seed).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, shared);
+    assert_ne!(rows[0].0, decoy);
+}
+
+#[tokio::test]
+async fn w3_8_an_isolated_agent_gets_its_own_vm_and_a_shared_one_the_shared_vm() {
+    let Some((h, seed)) = exec_setup().await else {
+        return;
+    };
+    let mate = seed.sibling().await;
+    add_secret(&seed, NAME, "set", &[]).await;
+    add_secret(&seed, "second-key", "set", &[&seed.agent, &mate.agent]).await;
+    let shared = add_vm(&seed, None).await;
+    let own = add_vm(&seed, Some(&seed.agent)).await;
+    set_isolated(&seed, &seed.agent, true).await;
+    allowed(&run(&h, &seed, exec_req(&seed, "second-key")).await);
+    allowed(&run(&h, &mate, exec_req(&mate, "second-key")).await);
+    let mut vms: Vec<String> = window_rows(&seed).await.into_iter().map(|r| r.0).collect();
+    vms.sort();
+    let mut want = vec![own.clone(), shared.clone()];
+    want.sort();
+    assert_eq!(vms, want, "one window on each VM");
+    assert_eq!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &seed.agent)
+            .await
+            .unwrap(),
+        Some(own.clone())
+    );
+    assert_eq!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &mate.agent)
+            .await
+            .unwrap(),
+        Some(shared.clone())
+    );
+    // An agent's settings say isolated again later: its next exec follows the setting, not the past.
+    set_isolated(&seed, &seed.agent, false).await;
+    assert_eq!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &seed.agent)
+            .await
+            .unwrap(),
+        Some(shared)
+    );
+    set_isolated(&seed, &seed.agent, true).await;
+    assert_eq!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &seed.agent)
+            .await
+            .unwrap(),
+        Some(own)
+    );
+}
+
+#[tokio::test]
+async fn w3_8_an_agent_with_no_vm_yet_is_blocked_never_placed_elsewhere() {
+    let Some((h, seed)) = exec_setup().await else {
+        return;
+    };
+    add_secret(&seed, NAME, "set", &[&seed.agent]).await;
+    // No VM at all.
+    blocked(
+        &run(&h, &seed, exec_req(&seed, NAME)).await,
+        REASON_NO_COMPUTER,
+    );
+    // A shared VM exists, but this agent is isolated and its own VM was not created: not the shared one.
+    add_vm(&seed, None).await;
+    set_isolated(&seed, &seed.agent, true).await;
+    assert_eq!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &seed.agent)
+            .await
+            .unwrap(),
+        None
+    );
+    blocked(
+        &run(&h, &seed, exec_req(&seed, NAME)).await,
+        REASON_NO_COMPUTER,
+    );
+    // Another user's VM is invisible.
+    let stranger = Seed::new(seed.pool.clone()).await;
+    let theirs = add_vm(&stranger, None).await;
+    assert_ne!(
+        h.deps
+            .store
+            .agent_vm(&stranger.user, &stranger.agent)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_ne!(
+        h.deps
+            .store
+            .agent_vm(&seed.user, &seed.agent)
+            .await
+            .unwrap(),
+        Some(theirs)
+    );
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_9_a_sub_agent_never_runs_a_command_with_a_secret() {
+    let Some((h, top, _)) = ticked().await else {
+        return;
+    };
+    let ceiling = tool_list(&[tool_entry("computer", &["exec"])]);
+    let sub = SubAgent::spawned(&top, None, &ceiling).await;
+    let out = run(&h, &sub.task, exec_req(&sub.task, NAME)).await;
+    blocked(&out, REASON_SUB_AGENT);
+    assert_eq!(window_rows(&top).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_an_exec_without_with_secret_is_decided_and_opens_as_before() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let plain = exec_with(&seed, "exec", &json!({}));
+    allowed(&run(&h, &seed, plain).await);
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_other_command_actions_refuse_with_secret() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    for action in ["run_job", "start_program", "exec_root"] {
+        let req = exec_with(&seed, action, &json!({"with_secret": NAME}));
+        blocked(&run(&h, &seed, req).await, REASON_NOT_SUPPORTED);
+    }
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_a_with_secret_that_is_not_a_secret_name_is_blocked() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    for bad in [
+        json!(["example-key"]),
+        json!("Example-Key"),
+        json!(""),
+        json!(7),
+        json!(null),
+        json!({"n": 1}),
+    ] {
+        let req = exec_with(&seed, "exec", &json!({"with_secret": bad}));
+        blocked(&run(&h, &seed, req).await, REASON_INVALID);
+    }
+    let no_timeout = json!({"command": "ls", "with_secret": NAME});
+    let mut req = exec_req(&seed, NAME);
+    req.arguments = serde_json::to_vec(&no_timeout).unwrap();
+    blocked(&run(&h, &seed, req).await, REASON_INVALID);
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_a_call_the_grant_refuses_learns_nothing_about_the_secret() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.principals.extra_grants.lock().unwrap().clear();
+    let out = run(&h, &seed, exec_req(&seed, "missing-key")).await;
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert!(
+        out.reason == "no_grant" || out.reason == "action_not_granted",
+        "{}",
+        out.reason
+    );
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_an_ask_each_time_secret_is_blocked_until_the_approval_exists() {
+    let Some((h, seed)) = exec_setup().await else {
+        return;
+    };
+    add_vm(&seed, None).await;
+    add_asking_secret(&seed, "asking-key", &[&seed.agent]).await;
+    add_asking_secret(&seed, "asking-all", &[]).await;
+    for name in ["asking-key", "asking-all"] {
+        blocked(
+            &run(&h, &seed, exec_req(&seed, name)).await,
+            REASON_NEEDS_APPROVAL,
+        );
+    }
+    // Another agent's asking secret still says only that it is not attached.
+    let other = seed.sibling().await;
+    add_asking_secret(&seed, "theirs", &[&other.agent]).await;
+    blocked(
+        &run(&h, &seed, exec_req(&seed, "theirs")).await,
+        REASON_NOT_ATTACHED,
+    );
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_a_block_or_an_ask_by_a_later_stage_opens_no_window() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    // ASK: a user rule asks about every action.
+    seed.add_rule("ask", false).await;
+    let out = run(&h, &seed, exec_req(&seed, NAME)).await;
+    assert_eq!(out.outcome(), Outcome::Ask, "{}", out.reason);
+    assert_eq!(window_rows(&seed).await.len(), 0, "an ASK opens nothing");
+    // BLOCK: a deny rule outranks the ask.
+    seed.add_deny_rule().await;
+    let out = run(&h, &seed, exec_req(&seed, NAME)).await;
+    assert_eq!(out.outcome(), Outcome::Block, "{}", out.reason);
+    assert_eq!(window_rows(&seed).await.len(), 0, "a BLOCK opens nothing");
+}
+
+#[tokio::test]
+async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let routine = new_id();
+    registry_agent(&seed, &seed.agent).await;
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt) \
+         VALUES ($1::text, $2::text, $3::text, 'r', 'schedule', '0 * * * *', 'p')",
+    )
+    .bind(&routine)
+    .bind(&seed.user)
+    .bind(&seed.agent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // A child task that descends from the routine, and one that is not under it at all.
+    let child = new_id();
+    for (id, origin) in [(&child, Some(&routine))] {
+        sqlx::query(
+            "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
+             definition_version, parent_task_id, origin_routine_id, unattended) \
+             VALUES ($1::text, $2::text, $3::text, 'normal', 1, $4, $5::text, $6::text, true)",
+        )
+        .bind(id)
+        .bind(&seed.agent)
+        .bind(&seed.user)
+        .bind(common::DEF_VERSION)
+        .bind(&seed.task)
+        .bind(origin)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE runtime.task SET routine_id = $2::text WHERE id = $1::text")
+        .bind(&seed.task)
+        .bind(&routine)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The routine's own task, with the routine-grant stage off.
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_ROUTINE);
+    // A task that descends from the routine.
+    let mut req = exec_req(&seed, NAME);
+    req.task_id = child;
+    blocked(&run(&h, &seed, req).await, REASON_ROUTINE);
+    // The same routine's exec without a secret is not this gate's business.
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn w3_x_the_decision_event_names_the_secret_and_the_action_hash_covers_it() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let with = run(&h, &seed, exec_req(&seed, NAME)).await;
+    allowed(&with);
+    let plain = run(&h, &seed, exec_with(&seed, "exec", &json!({}))).await;
+    allowed(&plain);
+    let events = seed.task_events("policy.decision").await;
+    let named: Vec<&Value> = events.iter().filter(|e| e["with_secret"] == NAME).collect();
+    assert_eq!(named.len(), 1, "{events:?}");
+    assert_eq!(named[0]["decision_id"], with.decision_id.as_str());
+    assert!(events
+        .iter()
+        .filter(|e| e["decision_id"] == plain.decision_id.as_str())
+        .all(|e| e.get("with_secret").is_none()));
+    assert_ne!(
+        decision_hash(&seed, &with.decision_id).await,
+        decision_hash(&seed, &plain.decision_id).await,
+        "an approval for the plain exec cannot cover the one with a secret"
     );
 }

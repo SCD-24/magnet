@@ -44,6 +44,7 @@ mod routines_tests;
 mod rules;
 mod sandbox;
 mod secrets;
+pub mod secrets_exec;
 pub mod secrets_send;
 #[cfg(test)]
 mod secrets_tests;

@@ -16,6 +16,7 @@ use super::pr_probe::dev_info;
 use super::pr_stage::PrMark;
 use super::propose::Call;
 use super::route::{route, Route};
+use super::secret_exec::ExecSecret;
 use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TOOL_REF};
 use crate::eval::pr::DevInfo;
@@ -234,7 +235,22 @@ impl Call<'_> {
                         judge_reason: None,
                     });
                 }
-                self.run(facts, approved).await
+                // `exec` with `with_secret`: the hard checks come before the judge, the window
+                // opens only once every stage has allowed the command.
+                let plan = self.exec_secret_gate(&facts).await?;
+                let risk = facts.risk;
+                if let ExecSecret::Block(decision) = &plan {
+                    return Ok(Evaluated {
+                        decision: decision.clone(),
+                        risk: Some(risk),
+                        redirects: None,
+                        mcp_tool: None,
+                        pr: None,
+                        judge_reason: None,
+                    });
+                }
+                let ev = self.run(facts, approved).await?;
+                self.open_exec_window(ev, plan).await
             }
             Err(early) => Self::settle(Err(early)),
         }

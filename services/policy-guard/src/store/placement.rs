@@ -21,6 +21,20 @@ const PLACED_SQL: &str = "SELECT (v.kind = 'isolated' OR (NOT v.root_tainted AND
                 (SELECT s.isolated FROM computer.agent_settings s \
                   WHERE s.user_id = v.user_id AND s.agent_id = ($3::text)::public.ulid), false)) )";
 
+/// The VM `agent_id` of the user runs its commands on, as the Computer Runtime places it
+/// (`Placement::resolve`): its own isolated VM while its settings say isolated, else the user's one
+/// shared VM (no settings row means not isolated). `tenant_isolation` limits both tables to the
+/// user of the transaction. At most one row (`vm_one_shared_per_user`, `vm_one_isolated_per_agent`);
+/// none when that VM has not been created yet.
+const AGENT_VM_SQL: &str = "SELECT v.id::text FROM computer.vm v \
+     WHERE v.user_id = ($1::text)::public.ulid \
+       AND ( (v.kind = 'isolated' AND v.agent_id = ($2::text)::public.ulid AND COALESCE( \
+                (SELECT s.isolated FROM computer.agent_settings s \
+                  WHERE s.user_id = v.user_id AND s.agent_id = ($2::text)::public.ulid), false)) \
+          OR (v.kind = 'shared' AND NOT COALESCE( \
+                (SELECT s.isolated FROM computer.agent_settings s \
+                  WHERE s.user_id = v.user_id AND s.agent_id = ($2::text)::public.ulid), false)) )";
+
 /// What the Guard knows about an agent that is placed on a VM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placed {
@@ -48,5 +62,23 @@ impl Store {
             .await?;
         tx.rollback().await?;
         Ok(attached.map(|attached_secrets| Placed { attached_secrets }))
+    }
+
+    /// The id of the VM `agent_id` of `user_id` runs its commands on, from the Computer Runtime's own
+    /// rows and never from a request: `None` when that VM does not exist (yet). The ids must be
+    /// ULIDs (the caller checks); a read that fails is an error, never "no VM" and never a guess.
+    pub async fn agent_vm(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let vm: Option<String> = sqlx::query_scalar(AGENT_VM_SQL)
+            .bind(user_id)
+            .bind(agent_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        tx.rollback().await?;
+        Ok(vm)
     }
 }

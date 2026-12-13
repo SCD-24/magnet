@@ -88,7 +88,7 @@ impl Call<'_> {
     }
 
     /// The routine this unattended task belongs to: its own, else the one it descends from.
-    async fn routine_of_task(&self) -> Result<Origin, sqlx::Error> {
+    pub(super) async fn routine_of_task(&self) -> Result<Origin, sqlx::Error> {
         if let Some(routine_id) = self.tp.routine_id.as_ref() {
             return Ok(Origin::Routine(routine_id.clone()));
         }
@@ -121,7 +121,7 @@ impl Call<'_> {
 }
 
 /// Where an unattended task's routine came from.
-enum Origin {
+pub(super) enum Origin {
     Routine(String),
     NoRoutine,
     Unresolved,
