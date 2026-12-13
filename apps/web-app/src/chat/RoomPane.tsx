@@ -26,7 +26,7 @@ import { askingAgentIds, waitingQuestionTaskIds } from './questions';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
 import { PickLeadPrompt } from './PickLeadPrompt';
-import { needsLead } from './roomMembersModel';
+import { memberWorkingIds, needsLead } from './roomMembersModel';
 import { useRoomMembership, type RoomMembership } from './useRoomMembership';
 import { useRoomMembers } from './useRooms';
 import { taskFacts } from './statusSnapshot';
@@ -212,7 +212,7 @@ function MembersControl(props: WithMembership) {
   return (
     <RoomMembersControl
       {...{ room, detail, agents, membership, mobile }}
-      workingIds={workingAgentIds(chat.state)}
+      workingIds={memberWorkingIds(workingAgentIds(chat.state), props.delegates?.workingFor)}
       unreadIds={props.unreadIds ?? NO_UNREAD}
       onOpenAgent={(id) => props.onOpenAgent?.(id)}
       onNewAgent={props.onNewAgent}

@@ -65,6 +65,20 @@ export function memberViews(input: MemberViewInput): MemberView[] {
 }
 
 /**
+ * The ids the member list shows as working: agents with a pending task in this room's chat, plus
+ * agents the rail shows as working for another agent (delegated work, which is no task of this room).
+ * @param roomWorkingIds - agents with a pending task in this room.
+ * @param workingFor - the rail's active work by agent id, when the rail's trackers are available.
+ * @returns the union, without duplicates, room ids first.
+ */
+export function memberWorkingIds(
+  roomWorkingIds: readonly string[],
+  workingFor: Readonly<Record<string, unknown>> = {},
+): string[] {
+  return [...new Set([...roomWorkingIds, ...Object.keys(workingFor)])];
+}
+
+/**
  * The lead item of a member's row menu. The lead of a room with 2+ members cannot be cleared.
  * @param view - the member row.
  * @param memberCount - members in the room.
