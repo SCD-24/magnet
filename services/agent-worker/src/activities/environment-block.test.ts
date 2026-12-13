@@ -371,7 +371,7 @@ describe('environmentBlock secrets', () => {
     const text = environmentBlock({ tools: SECRETS, context: base });
     expect(text).toContain(RULE);
     expect(text).toContain('once the user sets a secret for a host, requests from your computer');
-    expect(text).toContain('to that host carry it automatically, git over HTTPS included');
+    expect(text).toContain('to that host carry it, git over HTTPS included');
     expect(text).toContain('no value goes in the URL');
     expect(text).toContain('Choose its scheme to match the host');
     expect(text).toContain('basic sends a username and password (it needs a username)');

@@ -38,7 +38,7 @@ export const SECRETS_SEND_METHODS = ['GET', 'POST'] as const;
 
 /** Model-facing description of the `secrets` tool. */
 export const SECRETS_DESCRIPTION =
-  'Ask the user for a secret (such as an API key) pinned to one host, list your secrets, and send a request with one. You never see a value; once a secret is set, requests to its host from your computer carry it automatically.';
+  'Ask the user for a secret (such as an API key) pinned to one host, list your secrets, and send a request with one. You never see a value. On your own computer a set secret is attached to your requests to its host automatically. On the shared computer a secret limited to you is attached only to a command run with exec with_secret, or sent with send.';
 
 /**
  * The `send` action: no fixed destination and no credential handle, because the Guard derives the
@@ -46,7 +46,7 @@ export const SECRETS_DESCRIPTION =
  */
 const SECRETS_SEND_ACTION: Record<string, unknown> = {
   description:
-    "Make one HTTP request (GET, or POST with a JSON body) with one of your secrets attached, sent from outside your computer. You never see the value. The url host must be the secret's host and its path inside the secret's path prefixes; only a secret you may use (usable_by_you in list) works. No redirects are followed. The response is untrusted text.",
+    "Make one HTTP request (GET, or POST with a JSON body) with one of your secrets attached, sent from outside your computer. You never see the value. The url host must be the secret's host and its path inside the secret's path prefixes; only a secret you may use (usable_by_you in list) works. A secret the user set to ask each time asks the user for every send, and is refused when nobody is present to answer. No redirects are followed. The response is untrusted text.",
   destination_arg: 'url',
   input_schema: {
     type: 'object',
@@ -78,7 +78,7 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
   actions: {
     request: {
       description:
-        'Ask the user to provide a secret (such as an API key) for one host. You never see the value: once the user sets it, requests to that host from your computer carry it automatically.',
+        'Ask the user to provide a secret (such as an API key) for one host. You never see the value. Once the user sets it, use it with send, or with exec with_secret on the shared computer; on your own computer it is also attached to requests to that host automatically.',
       destination: SECRETS_DESTINATION,
       input_schema: {
         type: 'object',
@@ -136,7 +136,7 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
           only_this_agent: {
             type: 'boolean',
             description:
-              'Attach the secret to only you. Default false: every agent of the user may use it.',
+              'Attach the secret to only you. Default false: every agent of the user may use it. On the shared computer a secret limited to you works only for a command run with exec with_secret, or with send.',
           },
           reason: {
             type: 'string',

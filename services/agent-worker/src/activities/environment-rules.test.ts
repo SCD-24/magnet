@@ -49,6 +49,36 @@ describe('computerRuleLines', () => {
   });
 });
 
+describe('SECRET_RULES shared-computer window rule (#45 W7)', () => {
+  it('says a secret limited to you works on the shared computer only with with_secret or send', () => {
+    expect(SECRET_RULES).toContain(
+      'On the shared computer a secret limited to you is attached only to a command you run with exec with_secret',
+    );
+    expect(SECRET_RULES).toContain('or when you send with secrets__send');
+  });
+
+  it('says the window ends with the command, after 10 minutes at most', () => {
+    expect(SECRET_RULES).toContain(
+      'The access ends when that command ends, and after 10 minutes at most.',
+    );
+  });
+
+  it('says ask-each-time secrets ask the user and fail in unattended runs', () => {
+    expect(SECRET_RULES).toContain(
+      '"ask me each time" asks the user for every such command or send',
+    );
+    expect(SECRET_RULES).toContain('does not work in an unattended run');
+  });
+
+  it('says never to reset to fix it', () => {
+    expect(SECRET_RULES).toContain('never reset the computer to fix it.');
+  });
+
+  it('no longer promises that every request carries the secret automatically', () => {
+    expect(SECRET_RULES).not.toContain('carry it automatically');
+  });
+});
+
 describe('SECRET_RULES path prefix guidance', () => {
   it('explains per-repo prefixes, agent scoping and never printing values', () => {
     expect(SECRET_RULES).toContain('path_prefixes ["/repos/<owner>/<repo>"]');

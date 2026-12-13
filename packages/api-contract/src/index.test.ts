@@ -123,7 +123,7 @@ describe('secrets first-party tool', () => {
       send: 'write-irreversible',
     });
     const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
-    expect(grant).toEqual({ tool_id: 'secrets', version: 1, actions: ['request', 'list'] });
+    expect(grant).toEqual({ tool_id: 'secrets', version: 1, actions: ['request', 'list', 'send'] });
     expect(TOOL_DISPLAY_NAMES.secrets).toBe('Secrets');
   });
 

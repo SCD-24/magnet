@@ -60,8 +60,8 @@ describe('secrets send action (#45)', () => {
     expect(send.description).toMatch(/No redirects/);
   });
 
-  it('is not in the default allowlist: an agent gets it only when a definition lists it', () => {
+  it('is in the default allowlist, so path 1 works without a definition edit (#45 Q7)', () => {
     const grant = DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
-    expect(grant?.actions).not.toContain('send');
+    expect(grant?.actions).toContain('send');
   });
 });
