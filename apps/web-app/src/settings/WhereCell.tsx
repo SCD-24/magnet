@@ -5,7 +5,7 @@ import { secretAgentName } from '../chat/secretRequests';
 import type { SecretWhere, SecretWhereMap, WhereComputer } from '../secretWhere';
 import { SkeletonRows } from '../states/Skeleton';
 import { GiveOwnComputer } from './GiveOwnComputer';
-import { WithheldFix, type OpenToAll } from './WhereFix';
+import { WithheldFix, type CheckAll } from './WhereFix';
 import { WhereChip, WhereIcon } from './WhereChip';
 import {
   CANT_TELL,
@@ -34,8 +34,8 @@ export interface WhereCellProps {
   where: SecretWhere | undefined;
   /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: (agentId: string) => void;
-  /** Opens the secret to all agents; absent when the page cannot. */
-  onOpenToAll?: OpenToAll;
+  /** Ticks every current agent for the secret; absent when the page cannot. */
+  onCheckAll?: CheckAll;
 }
 
 function Warning({ text, className }: { text: string; className?: string }) {
@@ -131,9 +131,9 @@ function ViewBody(props: {
 
 /** The buttons under a line: the two fixes when the secret is off here, else give-own alone. */
 function LineFix(props: WhereCellProps & { line: WhereComputer; view: LineView }) {
-  const { row, agents, view, onGiveOwn, onOpenToAll } = props;
-  if (view.canOpenToAll) {
-    return <WithheldFix {...{ row, agents, onGiveOwn, onOpenToAll }} agentIds={view.agentIds} />;
+  const { row, agents, view, onGiveOwn, onCheckAll } = props;
+  if (view.canCheckAll) {
+    return <WithheldFix {...{ row, agents, onGiveOwn, onCheckAll }} agentIds={view.agentIds} />;
   }
   if (!view.canGiveOwn || !onGiveOwn) return null;
   return (
@@ -155,8 +155,8 @@ function Line(props: WhereCellProps & { line: WhereComputer }) {
     <li className="where-line">
       <span className="where-title">{view.title}</span>{' '}
       <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
-      <ViewBody view={view} agents={agents} ids={view.agentIds} fix={view.canOpenToAll && fix} />
-      {!view.canOpenToAll && fix}
+      <ViewBody view={view} agents={agents} ids={view.agentIds} fix={view.canCheckAll && fix} />
+      {!view.canCheckAll && fix}
     </li>
   );
 }

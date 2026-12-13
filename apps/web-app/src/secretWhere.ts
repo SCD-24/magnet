@@ -18,7 +18,7 @@ export type WhereState = (typeof WHERE_STATE_CODES)[number] | 'unknown';
 /** Whether a computer is the shared one, an agent's own, or a kind this client does not know. */
 export type WhereKind = 'shared' | 'own' | 'other';
 
-/** Row-level state: `no_agents_ticked` is reported only from P10 on. */
+/** Row-level state: `no_agents_ticked` is a set secret with no agents ticked, so no agent can use it. */
 export type WhereSecretState = 'ok' | 'no_agents_ticked' | 'unknown';
 
 /**

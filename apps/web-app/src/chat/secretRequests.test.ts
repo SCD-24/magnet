@@ -7,6 +7,7 @@ import {
   SECRET_POLL_MS,
   SECRET_THROTTLE_MS,
   secretAgentName,
+  secretAgentsText,
   secretsOfThread,
   useSecretRequests,
 } from './secretRequests';
@@ -84,6 +85,15 @@ describe('secretAgentName', () => {
     expect(secretAgentName(agents, 'A1')).toBe('@atlas');
     expect(secretAgentName(agents, 'gone')).toBe('An agent');
     expect(secretAgentName(agents, null)).toBe('An agent');
+  });
+});
+
+describe('secretAgentsText', () => {
+  const agents = [{ id: 'A1', handle: 'atlas', status: 'active' }];
+
+  it('says No agents for an empty list, since then no agent can use the secret', () => {
+    expect(secretAgentsText({ ...ROW, agentIds: [] }, agents)).toBe('No agents');
+    expect(secretAgentsText({ ...ROW, agentIds: ['A1'] }, agents)).toBe('@atlas');
   });
 });
 

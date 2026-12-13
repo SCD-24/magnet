@@ -14,7 +14,7 @@ import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
-import { RoutingCells } from './SecretRoutingFields';
+import { RoutingCells, activeAgentIds } from './SecretRoutingFields';
 import { OffOnSharedBanner, StatusCellContent, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
@@ -213,10 +213,11 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
-/** Leaves all agents unchecked; the runner reads the list and the state again and says it. */
-function openToAll({ row, secrets, control }: RowProps): Promise<string | null> {
-  const call = () => secrets.updateRouting(row.id, { agentIds: [] });
-  return control.run(call, `${row.name} is now open to all agents.`);
+/** Ticks every non-archived agent; the runner reads the list and the state again and says it. */
+function checkAll({ row, secrets, control }: RowProps): Promise<string | null> {
+  const agentIds = activeAgentIds(control.agents);
+  const call = () => secrets.updateRouting(row.id, { agentIds });
+  return control.run(call, `Every current agent can now use ${row.name}.`);
 }
 
 /** The "Where it works" cell; none while the server does not report it. */
@@ -224,11 +225,11 @@ function WhereCell(props: RowProps) {
   const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
   if (where.phase === 'absent') return null;
-  const onOpenToAll = () => openToAll(props);
+  const onCheckAll = () => checkAll(props);
   return (
     <td>
       <WhereCellContent
-        {...{ row, agents, onGiveOwn, onOpenToAll }}
+        {...{ row, agents, onGiveOwn, onCheckAll }}
         phase={where.phase}
         where={where.map[row.id]}
       />

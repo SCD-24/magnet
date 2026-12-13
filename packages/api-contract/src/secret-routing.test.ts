@@ -55,8 +55,8 @@ describe('routingConflict', () => {
     ...r,
   });
 
-  it('conflicts on a shared default key between all-agent secrets', () => {
-    expect(routingConflict(route({}), route({}))).toBe(true);
+  it('does not conflict between no-agent secrets (nobody can use them, #45 W8)', () => {
+    expect(routingConflict(route({}), route({}))).toBe(false);
   });
 
   it('does not conflict when prefixes differ', () => {
@@ -64,9 +64,9 @@ describe('routingConflict', () => {
     expect(routingConflict(a, route({ pathPrefixes: ['/b'] }))).toBe(false);
   });
 
-  it('conflicts when a prefixed secret also claims the default', () => {
-    const a = route({ pathPrefixes: ['/a'], unscopedDefault: true });
-    expect(routingConflict(a, route({}))).toBe(true);
+  it('conflicts when a prefixed secret also claims the default for the same agent', () => {
+    const a = route({ pathPrefixes: ['/a'], unscopedDefault: true, agentIds: ['x'] });
+    expect(routingConflict(a, route({ agentIds: ['x'] }))).toBe(true);
   });
 
   it('does not conflict across disjoint agent lists', () => {
@@ -120,9 +120,9 @@ describe('host-index.fixture.json', () => {
 });
 
 describe('routeEligible', () => {
-  it('passes an all-agents route for any caller, including none', () => {
-    expect(routeEligible([], 'a1')).toBe(true);
-    expect(routeEligible([], null)).toBe(true);
+  it('passes nobody for a route with no agents ticked (#45 W8)', () => {
+    expect(routeEligible([], 'a1')).toBe(false);
+    expect(routeEligible([], null)).toBe(false);
   });
 
   it('passes an attached route only for a listed agent', () => {

@@ -65,13 +65,13 @@ export function secretPrefixesText(row: SecretSummary): string {
 }
 
 /**
- * The agents a secret is attached to, for display. An empty list means every agent.
+ * The agents a secret is attached to, for display. An empty list means no agent can use it.
  * @param row - the secret.
  * @param agents - the agents this client knows.
- * @returns the @handles, comma separated, or 'All agents'.
+ * @returns the @handles, comma separated, or 'No agents'.
  */
 export function secretAgentsText(row: SecretSummary, agents: Agent[]): string {
-  if (row.agentIds.length === 0) return 'All agents';
+  if (row.agentIds.length === 0) return 'No agents';
   return row.agentIds.map((id) => secretAgentName(agents, id)).join(', ');
 }
 

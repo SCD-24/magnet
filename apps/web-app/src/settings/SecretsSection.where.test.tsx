@@ -55,25 +55,18 @@ describe('Where it works: one test per state', () => {
     ).toBeVisible();
   });
 
-  it('B for an all-agents secret is a warning chip, not the green Attached of a scoped secret', async () => {
+  it('B with no agents ticked is never Attached: an empty list no longer means every agent', async () => {
     await setup(answer([shared({ agentIds: ['A1', 'A2'] })]), { rows: [{ ...SET, agentIds: [] }] });
-    const chip = within(cell()).getByText('Open to all agents');
     expect(within(cell()).queryByText('Attached')).toBeNull();
-    expect(chip.closest('.where-chip')).toHaveClass('where-tone-warning');
-    expect(chip.closest('.where-chip')).not.toHaveClass('where-tone-positive');
-    expect(within(cell()).getByText('Open to every agent here.')).toBeInTheDocument();
-    expect(within(cell()).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
-    await details(cell());
-    expect(
-      within(cell()).getByText(/You left all agents unchecked, so every agent on this computer/),
-    ).toBeVisible();
+    expect(within(cell()).queryByText(/all agents/i)).toBeNull();
+    expect(within(cell()).getByText("Can't tell")).toBeInTheDocument();
   });
 
   it('B for a scoped secret keeps the positive Attached chip', async () => {
     await setup(answer([shared()]));
     const chip = within(cell()).getByText('Attached');
     expect(chip.closest('.where-chip')).toHaveClass('where-tone-positive');
-    expect(within(cell()).queryByText('Open to all agents')).toBeNull();
+    expect(within(cell()).queryByText(/all agents/i)).toBeNull();
   });
 
   it('C: withheld, root on now and never used before', async () => {
@@ -204,12 +197,15 @@ describe('Where it works: one test per state', () => {
 
   it('F: no agents ticked replaces the computer lines', async () => {
     await setup(answer([shared()], 'no_agents_ticked'));
-    expect(within(cell()).getByText('Off, no agents ticked')).toBeInTheDocument();
+    expect(within(cell()).getByText('No agents')).toBeInTheDocument();
     expect(within(cell()).getByText('No agent can use this secret.')).toBeInTheDocument();
     expect(within(cell()).queryByText('Shared computer')).toBeNull();
+    expect(within(cell()).queryByRole('button', { name: /Check all agents/ })).toBeNull();
     await details(cell());
     expect(
-      within(cell()).getByText('Choose agents in "Edit routing" to turn it on.'),
+      within(cell()).getByText(
+        'No agent can use this secret until you check agents. Check them in "Edit routing".',
+      ),
     ).toBeVisible();
   });
 
