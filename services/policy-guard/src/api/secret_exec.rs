@@ -16,6 +16,7 @@ use super::convert::store_err;
 use super::decide::{Evaluated, Facts};
 use super::propose::Call;
 use super::routine_grant_gate::Origin;
+use super::secret_send::ask_instead;
 use crate::eval::secrets_exec::{self as exec, Need, WithSecret};
 use crate::eval::secrets_send;
 use crate::eval::{Decision, Outcome};
@@ -39,6 +40,10 @@ pub(super) enum ExecSecret {
     NoWindow,
     /// Open this window if, and only if, the decision is ALLOW.
     Window(PendingWindow),
+    /// The secret asks each time and this command is not approved yet: its ALLOW (or any other ASK)
+    /// becomes the one ASK of [`ask_instead`], and nothing is opened. Once the user approves, the
+    /// resume decides again with the approval and plans a [`ExecSecret::Window`].
+    AskWindow,
 }
 
 impl Call<'_> {
@@ -58,7 +63,11 @@ impl Call<'_> {
     ///
     /// # Errors
     /// A store read failed.
-    pub(super) async fn exec_secret_gate(&self, facts: &Facts) -> Result<ExecSecret, Status> {
+    pub(super) async fn exec_secret_gate(
+        &self,
+        facts: &Facts,
+        approved: bool,
+    ) -> Result<ExecSecret, Status> {
         let is_command = self.req.kind == ActionKind::ToolCall as i32
             && (exec::is_exec(&self.req.tool_ref)
                 || exec::is_unsupported_command(&self.req.tool_ref));
@@ -107,6 +116,16 @@ impl Call<'_> {
         let Some(vm_id) = vm.map_err(|e| store_err(&e))? else {
             return Ok(ExecSecret::Block(exec::no_computer()));
         };
+        if need == Need::Approval {
+            // "Ask me each time": the user approves this very command, and no run nobody attends
+            // can ask (approved or not: nobody could have answered).
+            if self.req.unattended || self.tp.unattended() {
+                return Ok(ExecSecret::Block(secrets_send::ask_each_time(true)));
+            }
+            if !approved {
+                return Ok(ExecSecret::AskWindow);
+            }
+        }
         Ok(ExecSecret::Window(PendingWindow {
             secret,
             vm_id,
@@ -137,6 +156,9 @@ impl Call<'_> {
         ev: Evaluated,
         plan: ExecSecret,
     ) -> Result<Evaluated, Status> {
+        if matches!(plan, ExecSecret::AskWindow) {
+            return Ok(ask_instead(ev));
+        }
         if ev.decision.outcome != Outcome::Allow {
             return Ok(ev);
         }
@@ -150,6 +172,8 @@ impl Call<'_> {
                 })
             }
             ExecSecret::Window(pending) => pending,
+            // Handled above; an ALLOW never leaves with this plan.
+            ExecSecret::AskWindow => return Ok(ask_instead(ev)),
         };
         let window = NewWindow {
             user_id: &self.tp.user_id,

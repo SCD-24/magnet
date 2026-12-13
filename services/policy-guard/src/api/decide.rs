@@ -17,6 +17,7 @@ use super::pr_stage::PrMark;
 use super::propose::Call;
 use super::route::{route, Route};
 use super::secret_exec::ExecSecret;
+use super::secret_send::{ask_instead, SendGate};
 use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TOOL_REF};
 use crate::eval::pr::DevInfo;
@@ -225,19 +226,23 @@ impl Call<'_> {
                         judge_reason: None,
                     });
                 }
-                if let Some(decision) = self.secrets_send_gate(&facts).await? {
-                    return Ok(Evaluated {
-                        decision,
-                        risk: Some(facts.risk),
-                        redirects: None,
-                        mcp_tool: None,
-                        pr: None,
-                        judge_reason: None,
-                    });
-                }
+                let asks_each_time = match self.secrets_send_gate(&facts, approved).await? {
+                    SendGate::Pass => false,
+                    SendGate::AskEach => true,
+                    SendGate::Stop(decision) => {
+                        return Ok(Evaluated {
+                            decision,
+                            risk: Some(facts.risk),
+                            redirects: None,
+                            mcp_tool: None,
+                            pr: None,
+                            judge_reason: None,
+                        });
+                    }
+                };
                 // `exec` with `with_secret`: the hard checks come before the judge, the window
                 // opens only once every stage has allowed the command.
-                let plan = self.exec_secret_gate(&facts).await?;
+                let plan = self.exec_secret_gate(&facts, approved).await?;
                 let risk = facts.risk;
                 if let ExecSecret::Block(decision) = &plan {
                     return Ok(Evaluated {
@@ -250,6 +255,8 @@ impl Call<'_> {
                     });
                 }
                 let ev = self.run(facts, approved).await?;
+                // A send of an "ask me each time" secret asks the user for this very call.
+                let ev = if asks_each_time { ask_instead(ev) } else { ev };
                 self.open_exec_window(ev, plan).await
             }
             Err(early) => Self::settle(Err(early)),

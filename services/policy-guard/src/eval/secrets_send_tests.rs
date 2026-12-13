@@ -288,3 +288,18 @@ fn the_send_checks_run_only_for_a_grant_that_covers_the_action() {
     assert!(!grant_allows(Some(&grant(GrantMode::Allow, None)), r));
     assert!(!grant_allows(None, r));
 }
+
+#[test]
+fn an_ask_each_time_use_asks_the_user_and_an_unattended_one_is_refused() {
+    let asked = ask_each_time(false);
+    assert_eq!(
+        (asked.outcome, asked.stage.as_str(), asked.reason.as_str()),
+        (Outcome::Ask, STAGE_HARD, "secret_ask_each_time")
+    );
+    let refused = ask_each_time(true);
+    assert_eq!(
+        (refused.outcome, refused.reason.as_str()),
+        (Outcome::Block, "unattended_secret_ask")
+    );
+    assert_eq!(refused.stage, STAGE_HARD);
+}

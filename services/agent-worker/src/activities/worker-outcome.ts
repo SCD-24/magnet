@@ -27,6 +27,8 @@ const TIMEOUT_TEXT =
 const GUARD_REFUSAL_HINTS: Record<string, string> = {
   unattended_high_risk:
     'no user is present, so this action cannot run in this task; do not retry, report it instead; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
+  unattended_secret_ask:
+    'this secret asks the user each time and no user is present to approve, so it cannot be used in this task; do not retry or look for another way to use it: report what needed the secret, so the user can run it themselves or change the secret',
   unattended_ask_user:
     'no user is present to answer, so you cannot ask a question in this task; do not retry: make the safest choice yourself and say which one in your reply, or report what is blocked',
   unattended_destination_not_allowed:

@@ -99,12 +99,14 @@ function view(r: UserSecretRow) {
  *   shared one and an agent there has root, or root was used there. The proxy then attaches no
  *   agent-scoped secret to requests from that computer (`root_shared_vm` in its decision log).
  *   `secrets` `send` runs outside the computer and may still carry it, except for a sub-agent and
- *   for an `ask_each_time` secret with no open window, so the hint says "may". The code is the one
+ *   for an `ask_each_time` secret the user has not approved for that call, so the hint says "may". The code is the one
  *   the settings page gives the same state (`withheld_shared_computer`, `secretWhere.ts`).
  *
  * - `needs_window` (#45): the secret is set and the agent may use it, but the user chose "ask me each
- *   time" (`ask_each_time`). The proxy attaches no such secret without an open window, and no
- *   approval path exists yet, so it cannot be used for now. It comes after `withheld_shared_computer`,
+ *   time" (`ask_each_time`). The proxy attaches no such secret without an open window; the Guard
+ *   opens one only for a command (`exec` with `with_secret`) the user has just approved, and a
+ *   `send` of it is dispatched only once approved too (W5). A run nobody attends is refused. The
+ *   code stays `needs_window`, so the user's answer is still needed before each use. It comes after `withheld_shared_computer`,
  *   the order of `sharedState` (`secrets-where.ts`) and of the proxy's `withheld_reason`.
  *
  * TODO(#45 P10, reserved, NOT emitted yet): `no_agents_ticked` (needs the P10 explicit "no agents"
@@ -119,11 +121,11 @@ export type SecretUnusableReason =
 
 /** What the agent is told next when a ticked secret is withheld on its computer. */
 const WITHHELD_HINT =
-  'Requests from your computer do not carry this secret while root is on, or was used, on the shared computer. Ask the user to give you your own computer: then it works again and stays limited to you. The secrets send action may still call its host with it, because that request is made outside your computer, but it is refused for a sub-agent and for a secret that asks each time while no window is open.';
+  'Requests from your computer do not carry this secret while root is on, or was used, on the shared computer. Ask the user to give you your own computer: then it works again and stays limited to you. The secrets send action may still call its host with it, because that request is made outside your computer, but it is refused for a sub-agent, and a secret that asks each time needs the user to approve each call.';
 
 /** What the agent is told next when a secret asks the user each time. */
 const NEEDS_WINDOW_HINT =
-  'This secret asks the user each time. Until that approval exists, it cannot be used.';
+  'This secret asks the user each time: each use is a card the user approves. Unattended runs are refused.';
 
 /** Whether `r` is set and passes the agent gate by being ticked for `agentId` (not by being open to all). */
 function tickedFor(r: UserSecretRow, agentId: string): boolean {
@@ -235,13 +237,21 @@ function prefixesOf(input: Record<string, unknown>): { prefixes: string[] } | { 
   return { prefixes: [...out] };
 }
 
+/** What a set secret means for the agent: usable at once, or only on the user's approval each time. */
+function setStanding(row: UserSecretRow): string {
+  if (row.ask_each_time) {
+    return `The secret is already set, but the user chose to be asked each time, so it is not ready to use on its own. Each use (secrets send, or exec with with_secret) raises a card the user approves for that one call; in unattended runs (routines) it is refused. You never handle the value or a handle.`;
+  }
+  return `The secret is already set, so you can use it now. Requests to ${row.host} from your computer carry it automatically. You never handle the value or a handle.`;
+}
+
 /** The text that tells the agent where its request for `row` stands. */
 function standing(row: UserSecretRow, isNew: boolean): string {
   if (row.status === 'revoked') {
     return `The name ${row.name} is taken by a revoked secret and cannot be reused; request another name.`;
   }
   if (row.status === 'set') {
-    return `The secret is already set, so you can use it now. Requests to ${row.host} from your computer carry it automatically. You never handle the value or a handle.`;
+    return setStanding(row);
   }
   const lead = isNew ? 'The user will be asked in chat.' : 'The user has already been asked.';
   return `${lead} You will never be shown the value. Requests to ${row.host} from your computer will carry the secret automatically once it is set. You never handle the value or a handle. Do not wait for it.`;

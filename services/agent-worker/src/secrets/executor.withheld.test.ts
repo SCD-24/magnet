@@ -117,7 +117,10 @@ describe('secrets list on a computer that withholds agent-scoped secrets (#24, #
     it('is needs_window for an all-agents secret, with a hint', async () => {
       const [got] = await listed([{ ...ASK, agent_ids: [] }]);
       expect(got).toMatchObject({ usable_by_you: false, reason: NEEDS_WINDOW });
-      expect(String(got?.['hint'])).toContain('asks the user each time');
+      const hint = String(got?.['hint']);
+      expect(hint).toContain('asks the user each time');
+      expect(hint).toContain('Unattended');
+      expect(hint).not.toContain('Until that approval exists');
     });
 
     it('is needs_window for a ticked secret on a computer that attaches it', async () => {
@@ -160,5 +163,14 @@ describe('secrets list on a computer that withholds agent-scoped secrets (#24, #
       expect(hint.toLowerCase()).not.toContain('reset');
       expect(text).not.toContain('secret-reason');
     });
+  });
+
+  it('does not tell a repeat request for an ask-each-time secret that it can use it now (#45 W5)', async () => {
+    mocks.list.mockResolvedValue([row({ ask_each_time: true, agent_ids: [] })]);
+    const input = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'r' };
+    const out = await executeSecrets({ ...call(), action: 'request', input });
+    const text = JSON.stringify(out);
+    expect(text).toContain('asked each time');
+    expect(text).not.toMatch(/you can use it now|carry it automatically|user\.github/);
   });
 });
