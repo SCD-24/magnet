@@ -67,7 +67,21 @@ describe('SECRET_RULES shared-computer window rule (#45 W7)', () => {
     expect(SECRET_RULES).toContain(
       '"ask me each time" asks the user for every such command or send',
     );
-    expect(SECRET_RULES).toContain('does not work in an unattended run');
+  });
+
+  it('says every send and every with_secret exec is refused unattended, whatever the setting', () => {
+    expect(SECRET_RULES).toContain('every secrets send is refused in any unattended run');
+    expect(SECRET_RULES).toContain(
+      'every exec with with_secret is refused under a routine, whatever the setting of the secret',
+    );
+    expect(SECRET_RULES).not.toContain('does not work in an unattended run');
+  });
+
+  it('says an ask-each-time secret is not attached on your own computer without a window', () => {
+    expect(SECRET_RULES).toContain(
+      'attached to those requests automatically, except a secret the user set to "ask me each time"',
+    );
+    expect(SECRET_RULES).toContain('unless the user has opened a window for it');
   });
 
   it('says never to reset to fix it', () => {
