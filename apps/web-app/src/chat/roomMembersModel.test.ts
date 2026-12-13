@@ -1,6 +1,12 @@
 import type { RoomMember } from '@magnet/api-contract';
 import type { RoomDetail } from '../roomsApi';
-import { leadMenuLabel, needsLead, type MemberView } from './roomMembersModel';
+import {
+  leadMenuLabel,
+  memberViews,
+  memberWorkingIds,
+  needsLead,
+  type MemberView,
+} from './roomMembersModel';
 
 const JOINED = '2026-03-01T09:00:00.000Z';
 const member = (agentId: string): RoomMember => ({
@@ -51,5 +57,33 @@ describe('needsLead', () => {
   it('is false for a room with fewer than 2 members or an archived room', () => {
     expect(needsLead({ ...ROOM, members: [member('a')] })).toBe(false);
     expect(needsLead({ ...ROOM, archived_at: JOINED })).toBe(false);
+  });
+});
+
+describe('member working state', () => {
+  const agents = [
+    { id: 'a', handle: 'a-bot', status: 'active' as const },
+    { id: 'b', handle: 'b-bot', status: 'active' as const },
+  ];
+  const input = (workingIds: readonly string[]) => ({
+    detail: ROOM,
+    agents,
+    workingIds,
+    unreadIds: new Set<string>(),
+  });
+  const workingFor = { b: { senderAgentId: 'a', messageId: 'm1', threadId: 't1', taskId: 'k1' } };
+
+  it('shows an agent that is only working for another agent as working, like the rail', () => {
+    const ids = memberWorkingIds([], workingFor);
+    expect(memberViews(input(ids)).map((v) => v.working)).toEqual([false, true]);
+  });
+
+  it('keeps agents with a pending task in the room and lists each agent once', () => {
+    expect(memberWorkingIds(['a', 'b'], workingFor)).toEqual(['a', 'b']);
+    expect(memberWorkingIds(['a'], workingFor)).toEqual(['a', 'b']);
+  });
+
+  it('is the room list alone when the rail has no trackers', () => {
+    expect(memberWorkingIds(['a'])).toEqual(['a']);
   });
 });
