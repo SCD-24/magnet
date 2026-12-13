@@ -49,6 +49,50 @@ describe('computerRuleLines', () => {
   });
 });
 
+describe('SECRET_RULES shared-computer window rule (#45 W7)', () => {
+  it('says a secret limited to you works on the shared computer only with with_secret or send', () => {
+    expect(SECRET_RULES).toContain(
+      'On the shared computer a secret limited to you is attached only to a command you run with exec with_secret',
+    );
+    expect(SECRET_RULES).toContain('or when you send with secrets__send');
+  });
+
+  it('says the window ends with the command, after 10 minutes at most', () => {
+    expect(SECRET_RULES).toContain(
+      'The access ends when that command ends, and after 10 minutes at most.',
+    );
+  });
+
+  it('says ask-each-time secrets ask the user and fail in unattended runs', () => {
+    expect(SECRET_RULES).toContain(
+      '"ask me each time" asks the user for every such command or send',
+    );
+  });
+
+  it('says every send and every with_secret exec is refused unattended, whatever the setting', () => {
+    expect(SECRET_RULES).toContain('every secrets send is refused in any unattended run');
+    expect(SECRET_RULES).toContain(
+      'every exec with with_secret is refused under a routine, whatever the setting of the secret',
+    );
+    expect(SECRET_RULES).not.toContain('does not work in an unattended run');
+  });
+
+  it('says an ask-each-time secret is not attached on your own computer without a window', () => {
+    expect(SECRET_RULES).toContain(
+      'attached to those requests automatically, except a secret the user set to "ask me each time"',
+    );
+    expect(SECRET_RULES).toContain('unless the user has opened a window for it');
+  });
+
+  it('says never to reset to fix it', () => {
+    expect(SECRET_RULES).toContain('never reset the computer to fix it.');
+  });
+
+  it('no longer promises that every request carries the secret automatically', () => {
+    expect(SECRET_RULES).not.toContain('carry it automatically');
+  });
+});
+
 describe('SECRET_RULES path prefix guidance', () => {
   it('explains per-repo prefixes, agent scoping and never printing values', () => {
     expect(SECRET_RULES).toContain('path_prefixes ["/repos/<owner>/<repo>"]');

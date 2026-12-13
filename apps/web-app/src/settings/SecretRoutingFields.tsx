@@ -25,18 +25,18 @@ const ROOT_WARNING =
 /**
  * What ticking agents does, by the highest phase the API reports (spec 5.1). Phase A is today's
  * rule. The later phases ship with the proxy change that makes them true: P8 changes
- * `AGENTS_HELP_PHASE` to 'window' and P10 to 'no-ticks-off'.
+ * `AGENTS_HELP_PHASE` to 'window' (done by #45 W6b) and W8 to 'no-ticks-off'.
  */
 const AGENTS_HELP = {
   current:
     'Leave all unchecked and every agent can use this secret, including an agent with root on the shared computer. Check agents to limit it to them. On the shared computer, a checked agent loses the secret while any agent there has root. An agent with its own computer keeps it.',
   window:
-    'Leave all unchecked and every agent can use this secret. Check agents to limit it. On the shared computer, a checked agent gets it only during a command. An agent with its own computer has it all the time.',
+    'Leave all unchecked and every agent can use this secret, including an agent with root on the shared computer. Check agents to limit it. On the shared computer, a checked agent gets it only during a command that asks for it. Another agent with root on that computer can also use it while the command runs. An agent with its own computer has it all the time.',
   'no-ticks-off':
     'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command. An agent with its own computer has it all the time.',
 } as const;
-/** Which help text is true today. Nothing emits `needs_window` or `no_agents_ticked` yet. */
-const AGENTS_HELP_PHASE: keyof typeof AGENTS_HELP = 'current';
+/** Which help text is true today: a ticked agent on the shared computer needs a window (#45 W6a); no ticks still means every agent. */
+const AGENTS_HELP_PHASE: keyof typeof AGENTS_HELP = 'window';
 const ALL_AGENTS_HELP = AGENTS_HELP[AGENTS_HELP_PHASE];
 const DEFAULT_NEEDS_PREFIX =
   'Add a path prefix to use this. Without one, the secret already serves every path on the host.';

@@ -60,8 +60,15 @@ describe('secrets send action (#45)', () => {
     expect(send.description).toMatch(/No redirects/);
   });
 
-  it('is not in the default allowlist: an agent gets it only when a definition lists it', () => {
+  it('says every send is refused unattended and an ask-each-time secret is not auto-attached (#45)', () => {
+    expect(send.description).toContain('Every send is refused in an unattended run');
+    const request = schema.actions['request'] as Action;
+    expect(request.description).toContain('except a secret the user sets to "ask me each time"');
+    expect(seed?.description).toContain('except one the user set to "ask me each time"');
+  });
+
+  it('is in the default allowlist, so path 1 works without a definition edit (#45 Q7)', () => {
     const grant = DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'secrets');
-    expect(grant?.actions).not.toContain('send');
+    expect(grant?.actions).toContain('send');
   });
 });

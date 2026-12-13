@@ -56,6 +56,20 @@ describe('Where it works: give an agent its own computer', () => {
     ).toHaveLength(3);
   });
 
+  it('needs_window with root: the root warning and the give-own button show together (#45 W6b)', async () => {
+    const give = jest.fn();
+    await setup(answer([shared({ state: 'needs_window', rootNow: true })]), { give });
+    expect(within(cell()).getByText('Only during a command')).toBeInTheDocument();
+    expect(within(cell()).getByText('Only during a command that asks for it.')).toBeVisible();
+    expect(
+      within(cell()).getByText(
+        'Another agent with root on this computer can also use it while the command runs.',
+      ),
+    ).toBeVisible();
+    fireEvent.click(within(cell()).getByRole('button', { name: /^Give @atlas its own computer/ }));
+    expect(give).toHaveBeenCalledWith('A1');
+  });
+
   it('is not offered when the app cannot open the Computer tab, or for E, G and own computers', async () => {
     await setup(
       answer([

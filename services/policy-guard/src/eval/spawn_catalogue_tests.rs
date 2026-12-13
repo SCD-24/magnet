@@ -46,6 +46,7 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("skills", "propose", false),
     ("secrets", "request", false),
     ("secrets", "list", false),
+    ("secrets", "send", false),
     ("rooms", "list", true),
     ("rooms", "read", true),
     ("rooms", "post", false),
