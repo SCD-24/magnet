@@ -43,6 +43,10 @@ const PERIOD_STARTS = `SELECT
   (date_trunc('month', now() AT TIME ZONE $1) AT TIME ZONE $1) AS month_start`;
 
 const BERLIN = 'Europe/Berlin';
+const allowDone = create(ActionOutcomeSchema, {
+  outcome: Outcome.ALLOW,
+  result: new TextEncoder().encode('done'),
+});
 const ONE_DOLLAR = 1_000_000;
 const MINUTE_MS = 60_000;
 
@@ -76,13 +80,8 @@ describe.skipIf(databaseUrl === undefined)(
         },
         pool: worker,
         guardClientFor: () => ({
-          proposeAction: () =>
-            Promise.resolve(
-              create(ActionOutcomeSchema, {
-                outcome: Outcome.ALLOW,
-                result: new TextEncoder().encode('done'),
-              }),
-            ),
+          proposeAction: () => Promise.resolve(allowDone),
+          closeSecretWindows: () => Promise.resolve(0),
           getGateMode: () => Promise.resolve('off'),
         }),
       });

@@ -10,7 +10,7 @@ import { TASK_ALIVE_INTERVAL_MS } from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
 import type { CancelSource } from './cancellation.js';
 import type { ComputerClient } from '../computer/client.js';
-import type { ProposeInput } from '../guard/client.js';
+import type { CloseSecretWindowsInput, ProposeInput } from '../guard/client.js';
 
 export const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 export const tool: AgentTool = {
@@ -69,18 +69,29 @@ export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
 /** A harness response: a model reply, or an error the gateway call fails with. */
 export type Response = GenerateResult | Error;
 
-/** Deps to override, plus what the fake Guard answers GetGateMode with (default `off`). */
-export type HarnessExtra = Partial<ActivityDeps> & { gateMode?: () => Promise<string> };
+/**
+ * Deps to override, plus what the fake Guard answers GetGateMode with (default `off`) and what its
+ * CloseSecretWindows does (default: closes 0 windows).
+ */
+export type HarnessExtra = Partial<ActivityDeps> & {
+  gateMode?: () => Promise<string>;
+  closeSecretWindows?: (input: CloseSecretWindowsInput) => Promise<number>;
+};
 
 export function harness(
   responses: Response[],
   outcomes: (OutcomeInit | Error)[],
   computer?: ComputerClient,
-  { gateMode = () => Promise.resolve('off'), ...extra }: HarnessExtra = {},
+  {
+    gateMode = () => Promise.resolve('off'),
+    closeSecretWindows = () => Promise.resolve(0),
+    ...extra
+  }: HarnessExtra = {},
 ) {
   const { pool, queries } = fakePool();
   const requests: GenerateRequest[] = [];
   const proposed: ProposeInput[] = [];
+  const closed: CloseSecretWindowsInput[] = [];
   let m = 0;
   let g = 0;
   let r = 0;
@@ -102,12 +113,16 @@ export function harness(
         if (o instanceof Error) return Promise.reject(o);
         return Promise.resolve(create(ActionOutcomeSchema, o));
       },
+      closeSecretWindows: (i) => {
+        closed.push(i);
+        return closeSecretWindows(i);
+      },
       getGateMode: gateMode,
     }),
     // Last, so a test can replace (or unset) the default Guard client.
     ...extra,
   });
-  return { acts, queries, requests, proposed };
+  return { acts, queries, requests, proposed, closed };
 }
 
 export const allow = (text: string): OutcomeInit => ({
@@ -178,6 +193,7 @@ export const liveness = {
   slowGuard: (ms: number): HarnessExtra => ({
     guardClientFor: () => ({
       proposeAction: () => later(ms, create(ActionOutcomeSchema, allow('ok'))),
+      closeSecretWindows: () => Promise.resolve(0),
       getGateMode: () => Promise.resolve('off'),
     }),
   }),

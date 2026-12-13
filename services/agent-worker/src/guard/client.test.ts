@@ -3,7 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { ActionKind, ActionOutcomeSchema, Outcome, PolicyGuard } from '@magnet/guard-proto';
-import type { ActionRequest } from '@magnet/guard-proto';
+import type { ActionRequest, CloseSecretWindowsRequest } from '@magnet/guard-proto';
 import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { canonicalize } from './jcs.js';
 
 let server: GrpcServer | undefined;
 let seen: ActionRequest | undefined;
+let seenClose: CloseSecretWindowsRequest | undefined;
 const tmpDirs: string[] = [];
 
 beforeEach(() => {
@@ -28,6 +29,7 @@ afterEach(async () => {
   await server?.close();
   server = undefined;
   seen = undefined;
+  seenClose = undefined;
 });
 
 async function clientFor(fail = false) {
@@ -42,6 +44,11 @@ async function clientFor(fail = false) {
           seen = req;
           if (fail) throw new ConnectError('boom', Code.Unavailable);
           return create(ActionOutcomeSchema, { outcome: Outcome.ALLOW, stage: 'rules' });
+        },
+        closeSecretWindows: (req) => {
+          seenClose = req;
+          if (fail) throw new ConnectError('boom', Code.Unavailable);
+          return { closed: 2 };
         },
         getGateMode: () => {
           if (fail) throw new ConnectError('boom', Code.Unavailable);
@@ -68,6 +75,7 @@ const input: ProposeInput = {
 
 const unusedGuard: GuardClient = {
   proposeAction: () => Promise.reject(new Error('unused')),
+  closeSecretWindows: () => Promise.reject(new Error('unused')),
   getGateMode: () => Promise.reject(new Error('unused')),
 };
 
@@ -140,6 +148,17 @@ describe('createGuardClient', () => {
     expect(await (await clientFor()).getGateMode()).toBe('shadow');
     await server?.close();
     await expect((await clientFor(true)).getGateMode()).rejects.toThrow(/boom/);
+  });
+
+  it('closes the windows of one exec by task and exec id, and answers how many closed', async () => {
+    const client = await clientFor();
+    expect(await client.closeSecretWindows({ taskId: 'task', execId: 'exec1' })).toBe(2);
+    expect(seenClose?.taskId).toBe('task');
+    expect(seenClose?.execId).toBe('exec1');
+    await server?.close();
+    await expect(
+      (await clientFor(true)).closeSecretWindows({ taskId: 'task', execId: 'exec1' }),
+    ).rejects.toThrow(/boom/);
   });
 
   it('sends the origin as optional JSON text, absent when none', async () => {

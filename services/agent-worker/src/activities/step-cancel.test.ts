@@ -29,7 +29,11 @@ function cancellingGuard(cancel: () => void) {
     cancel();
     return Promise.resolve(create(ActionOutcomeSchema, allow('ok')));
   });
-  const guardClientFor = () => ({ proposeAction, getGateMode: () => Promise.resolve('off') });
+  const guardClientFor = () => ({
+    proposeAction,
+    closeSecretWindows: () => Promise.resolve(0),
+    getGateMode: () => Promise.resolve('off'),
+  });
   return { proposeAction, guardClientFor };
 }
 

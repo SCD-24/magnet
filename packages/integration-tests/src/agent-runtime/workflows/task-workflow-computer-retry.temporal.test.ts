@@ -118,6 +118,7 @@ async function startRig(): Promise<Rig> {
       },
     },
     guardClientFor: () => ({
+      closeSecretWindows: () => Promise.resolve(0),
       getGateMode: () => Promise.resolve('off'),
       proposeAction: (i) => {
         guardCalls.push(i);

@@ -95,6 +95,7 @@ describe.skipIf(databaseUrl === undefined)('step call log (requires DATABASE_URL
               result: new TextEncoder().encode('done'),
             }),
           ),
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('off'),
       }),
     });

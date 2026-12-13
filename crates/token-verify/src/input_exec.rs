@@ -1,5 +1,5 @@
 //! Mapping of `exec` and its options: a working directory under `~/` (`cwd`), a sandboxed run
-//! (`safe`) and network access to the package registries (`net`).
+//! (`safe`), network access to the package registries (`net`) and a secret window (`with_secret`).
 
 use serde_json::{Map, Value};
 
@@ -10,13 +10,19 @@ use crate::input_home::home_path;
 pub const EXEC_NET_REGISTRIES: &str = "registries";
 
 /// Every key an `exec` call may carry.
-const EXEC_KEYS: [&str; 5] = ["command", "timeout_s", "cwd", "safe", "net"];
+const EXEC_KEYS: [&str; 6] = ["command", "timeout_s", "cwd", "safe", "net", "with_secret"];
+
+/// Longest `with_secret` name, the length of a secret name.
+const SECRET_NAME_MAX: usize = 40;
 
 /// `exec` is `[command, timeout_s]` when no option is set, so a plain call stays as before;
 /// otherwise `[command, timeout_s, cwd, safe, net]`, with `cwd` the part after `~/`, `safe`
 /// `"true"` or empty and `net` [`EXEC_NET_REGISTRIES`] or empty. `command` is a non-empty string
 /// and `timeout_s` an integer in [`EXEC_TIMEOUT_MIN_S`] to [`EXEC_TIMEOUT_MAX_S`]. `safe: true`
 /// and `net` each need `cwd`, and never go together; `safe: false` is the same as no `safe`.
+/// `with_secret` names one of the caller's secrets (`^[a-z0-9-]{1,40}$`). It is checked here but
+/// never reaches the daemon's `args`: the window lives at the Guard and the egress proxy, and the
+/// daemon runs the same command, so the args of a call with it equal those of the call without.
 pub(crate) fn exec_args(arguments: &Value) -> Option<Vec<String>> {
     let obj = arguments.as_object()?;
     if !obj.keys().all(|k| EXEC_KEYS.contains(&k.as_str())) {
@@ -27,6 +33,9 @@ pub(crate) fn exec_args(arguments: &Value) -> Option<Vec<String>> {
         .get("timeout_s")?
         .as_i64()
         .filter(|t| (EXEC_TIMEOUT_MIN_S..=EXEC_TIMEOUT_MAX_S).contains(t))?;
+    if !obj.get("with_secret").is_none_or(is_secret_name) {
+        return None;
+    }
     let mut args = vec![command.to_owned(), timeout.to_string()];
     let (cwd, safe, net) = exec_options(obj)?;
     if let Some(cwd) = cwd {
@@ -34,6 +43,15 @@ pub(crate) fn exec_args(arguments: &Value) -> Option<Vec<String>> {
         args.extend([cwd.to_owned(), safe.to_owned(), net.to_owned()]);
     }
     Some(args)
+}
+
+/// Whether `v` is a secret name: a string of 1 to [`SECRET_NAME_MAX`] of `a-z`, `0-9` and `-`.
+fn is_secret_name(v: &Value) -> bool {
+    v.as_str().is_some_and(|n| {
+        (1..=SECRET_NAME_MAX).contains(&n.len())
+            && n.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    })
 }
 
 /// The `cwd` (after `~/`), `safe` and `net` (empty when absent) options of `exec`; `None` when

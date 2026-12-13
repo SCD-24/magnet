@@ -208,6 +208,7 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
       pool: worker,
       model: { generate: () => Promise.resolve(replies.shift() ?? done) },
       guardClientFor: () => ({
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('off'),
         proposeAction: (p) => propose(t, p),
       }),

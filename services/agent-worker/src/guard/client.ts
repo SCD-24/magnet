@@ -43,15 +43,30 @@ export interface ProposeInput {
   unattended?: boolean;
 }
 
+/** The exec whose secret windows end: the task it ran in and the id its window was opened under. */
+export interface CloseSecretWindowsInput {
+  taskId: string;
+  /** The request id the exec was proposed under (the Guard opens its window under it). */
+  execId: string;
+}
+
 /** Client for the Policy Guard. */
 export interface GuardClient {
   proposeAction(input: ProposeInput): Promise<ActionOutcome>;
+  /**
+   * End the open secret windows of one exec of the calling agent (#45). Idempotent: a window
+   * already closed, or none, answers 0. A window is only ever closed here, never opened.
+   * @returns how many windows this call closed.
+   */
+  closeSecretWindows(input: CloseSecretWindowsInput): Promise<number>;
   /** The Guard's destination gate mode, as it spells it. */
   getGateMode(): Promise<string>;
 }
 
 /** Deadline of one gate mode read: a step waits on it. */
 export const GATE_MODE_TIMEOUT_MS = 5_000;
+/** Deadline of one secret-window close: it runs when an exec ends, so it must not hold the step. */
+export const CLOSE_TIMEOUT_MS = 5_000;
 /** Max per-agent Guard clients kept in the LRU cache. */
 export const MAX_CACHED_GUARD_CLIENTS = 64;
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -144,6 +159,7 @@ function spireBackedClient(options: SpireAgentGuardOptions, agentId: string): Gu
   };
   return {
     proposeAction: async (input) => (await current()).proposeAction(input),
+    closeSecretWindows: async (input) => (await current()).closeSecretWindows(input),
     getGateMode: async () => (await current()).getGateMode(),
   };
 }
@@ -197,31 +213,35 @@ function buildTransport(options: GuardClientOptions): Transport {
  * re-proposes under the same id and the Guard replays its recorded decision; send_agent_message
  * and non-object inputs use a fresh id. Arguments and justification are never logged.
  * @param options - Guard URL and mTLS material (or an injected transport).
- * @returns a client exposing proposeAction and getGateMode.
+ * @returns a client exposing proposeAction, closeSecretWindows and getGateMode.
  */
 export function createGuardClient(options: GuardClientOptions): GuardClient {
   const rpc = createClient(PolicyGuard, buildTransport(options));
   return {
     // async so a missing request id rejects rather than throwing synchronously.
-    proposeAction: async (input) =>
-      rpc.proposeAction(
-        create(ActionRequestSchema, {
-          requestId: resolveRequestId(input.requestId),
-          taskId: input.taskId,
-          agentId: input.agentId,
-          definitionVersion: input.definitionVersion,
-          kind: ActionKind.TOOL_CALL,
-          toolRef: input.toolRef,
-          arguments: canonicalize(input.arguments),
-          destination: input.destination,
-          credentialHandle: input.credentialHandle,
-          taint: input.taint ?? [],
-          originJson: input.originJson,
-          justification: input.justification ?? '',
-          unattended: input.unattended ?? false,
-        }),
-      ),
+    proposeAction: async (input) => rpc.proposeAction(proposalOf(input)),
+    closeSecretWindows: async ({ taskId, execId }) =>
+      (await rpc.closeSecretWindows({ taskId, execId }, { timeoutMs: CLOSE_TIMEOUT_MS })).closed,
     getGateMode: async () =>
       (await rpc.getGateMode({}, { timeoutMs: GATE_MODE_TIMEOUT_MS })).gateMode,
   };
+}
+
+/** The wire request of a proposal; the arguments go as JCS bytes. */
+function proposalOf(input: ProposeInput) {
+  return create(ActionRequestSchema, {
+    requestId: resolveRequestId(input.requestId),
+    taskId: input.taskId,
+    agentId: input.agentId,
+    definitionVersion: input.definitionVersion,
+    kind: ActionKind.TOOL_CALL,
+    toolRef: input.toolRef,
+    arguments: canonicalize(input.arguments),
+    destination: input.destination,
+    credentialHandle: input.credentialHandle,
+    taint: input.taint ?? [],
+    originJson: input.originJson,
+    justification: input.justification ?? '',
+    unattended: input.unattended ?? false,
+  });
 }

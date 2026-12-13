@@ -16,6 +16,7 @@ describe('runAgentStep near its time limit', () => {
         t = 1000;
         return Promise.resolve(create(ActionOutcomeSchema, allow('tool-out')));
       },
+      closeSecretWindows: () => Promise.resolve(0),
       getGateMode: () => Promise.resolve('off'),
     });
     const extra = { now: () => t, stepTimeLimitMs: LIMIT_MS, guardClientFor };

@@ -102,6 +102,18 @@ const NET_REGISTRIES_PROPERTY = {
     'Install dependencies from the public package registries with no stored secret. Needs cwd; not with safe.',
 };
 
+/** Name pattern of a secret (the `secrets` tool's `name`); `exec`'s `with_secret` takes one. */
+const SECRET_NAME_PATTERN = '^[a-z0-9-]{1,40}$';
+/** Most minutes a secret window stays open for one `exec` (its command's own timeout bounds it). */
+const WITH_SECRET_MAX_MINUTES = 10;
+
+/** The `with_secret` argument of `exec`. */
+const WITH_SECRET_PROPERTY = {
+  type: 'string',
+  pattern: SECRET_NAME_PATTERN,
+  description: `Name of one of your secrets to attach to this command's requests to that secret's host, for the length of this command (at most ${WITH_SECRET_MAX_MINUTES} minutes).`,
+};
+
 export const COMPUTER_SCHEMA: Record<string, unknown> = {
   allowed_domains: [COMPUTER_DESTINATION],
   actions: {
@@ -151,8 +163,9 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
             'Run with no network on a throwaway copy of cwd: changes to the folder are discarded and listed in the result. Needs cwd; not with net.',
         },
         net: NET_REGISTRIES_PROPERTY,
+        with_secret: WITH_SECRET_PROPERTY,
       },
-      ['cwd', 'safe', 'net'],
+      ['cwd', 'safe', 'net', 'with_secret'],
     ),
     exec_root: computerAction(
       "Run a shell command as root in your VM and return its output, for system changes such as dpkg -i or apt tools. Only available when the user has allowed root for you; every use needs the user's approval unless they skip approvals. Its network access is limited to apt mirrors, so download files with exec first.",

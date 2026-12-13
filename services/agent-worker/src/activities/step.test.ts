@@ -311,6 +311,7 @@ describe('runAgentStep failure after execution', () => {
       },
       guardClientFor: () => ({
         proposeAction: () => Promise.resolve(create(ActionOutcomeSchema, allow('ok'))),
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('off'),
       }),
     });
@@ -353,6 +354,7 @@ describe('runAgentStep failure after execution', () => {
       model: { generate: () => Promise.resolve(responses[m++] as GenerateResult) },
       guardClientFor: () => ({
         proposeAction: () => Promise.resolve(create(ActionOutcomeSchema, allow('ok'))),
+        closeSecretWindows: () => Promise.resolve(0),
         getGateMode: () => Promise.resolve('off'),
       }),
     });
