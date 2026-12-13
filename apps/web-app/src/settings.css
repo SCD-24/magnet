@@ -320,6 +320,27 @@
   font-weight: var(--weight-regular);
 }
 
+/* The secrets table: eight columns, so cells start at the top and every column keeps a readable
+   minimum (the name never breaks inside a word unless one word is wider than its column). Below
+   the widths that need, the table scrolls sideways in its scroll box. */
+.secrets-table td {
+  vertical-align: top;
+}
+
+.secrets-table td:first-child {
+  min-width: 8rem;
+  overflow-wrap: break-word;
+}
+
+.secrets-table td:last-child {
+  min-width: 10rem;
+}
+
+/* The Where cell needs less than its 300px default here: its lines wrap inside the cell. */
+.secrets-table .where-lines {
+  min-width: 12rem;
+}
+
 .settings-table thead th {
   color: var(--color-text-2);
   font-weight: var(--weight-medium);

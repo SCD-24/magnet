@@ -154,6 +154,8 @@ describe('SecretsSection', () => {
   it('wraps the table in a horizontally scrollable region', async () => {
     await setup();
     expect(screen.getByRole('table').parentElement).toHaveClass('settings-table-scroll');
+    expect(screen.getByRole('table')).toHaveClass('secrets-table');
+    expect(screen.getByRole('region', { name: 'Secrets' })).toHaveClass('settings-wide-block');
   });
 
   it('offers only Delete on a revoked secret, and Replace and Revoke on a set one', async () => {

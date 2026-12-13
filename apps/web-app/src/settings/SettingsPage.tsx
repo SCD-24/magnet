@@ -13,10 +13,12 @@ export interface SettingsPageProps {
   /** The page's primary action, top right of the header. */
   actions?: ReactNode;
   /**
-   * Ignored: every settings page shares one column so the title never moves between pages.
-   * @deprecated Kept until the pages stop passing it.
+   * The column's maximum width. Every page is left-aligned in the same place, so the title never
+   * moves between pages. `wide` is for table and data-heavy pages: the column grows to the
+   * available width (up to 1400px). `form` and `list` keep the readable 720px column; they are
+   * accepted so existing pages need no change. Without it the column is 720px.
    */
-  width?: 'form' | 'list';
+  width?: 'form' | 'list' | 'wide';
   /** Leaves the page; shown as a back button when given. */
   onBack?: () => void;
   children?: ReactNode;
@@ -78,16 +80,20 @@ function PageHeader({
 }
 
 /**
- * The shared frame of a settings page: the scrolling view, one left-aligned column shared by
- * every page, the header (back button, focused title, description, Learn more, actions), then
- * the content.
+ * The shared frame of a settings page: the scrolling view, one left-aligned column (720px, or up
+ * to 1400px for `width="wide"`) shared by every page, the header (back button, focused title,
+ * description, Learn more, actions), then the content.
  * @param props - the title, texts, actions slot, back handler and content.
  * @returns the page.
  */
 export function SettingsPage(props: SettingsPageProps) {
+  const className =
+    props.width === 'wide'
+      ? 'system-column settings-view settings-view-wide'
+      : 'system-column settings-view';
   return (
     <div className="files-view system-view">
-      <div className="system-column settings-view">
+      <div className={className}>
         <PageHeader {...props} />
         {props.children}
       </div>

@@ -73,6 +73,19 @@ describe('settings pages', () => {
     expect(h1()).toHaveTextContent('About');
   });
 
+  it('gives the Account page the wide column, and Appearance and About the readable one', async () => {
+    const column = () => h1().closest('.settings-view');
+    const account = render(<AccountSettings {...props()} />);
+    expect(column()).toHaveClass('settings-view-wide');
+    await act(async () => undefined);
+    account.unmount();
+    const appearance = render(<AppearanceSettings />);
+    expect(column()).not.toHaveClass('settings-view-wide');
+    appearance.unmount();
+    render(<AboutSettings />);
+    expect(column()).not.toHaveClass('settings-view-wide');
+  });
+
   it('highlights the web-search row on the Account page', async () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;

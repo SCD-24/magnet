@@ -286,7 +286,7 @@ function SecretTable({
   if (rows.length === 0) return <p className="settings-empty">{EMPTY_TEXT}</p>;
   return (
     <div className="settings-table-scroll">
-      <table className="settings-table">
+      <table className="settings-table secrets-table">
         <caption className="visually-hidden">Secrets</caption>
         <thead>
           <ColumnHeads withWhere={control.where.phase !== 'absent'} />
@@ -337,6 +337,9 @@ function RouteAbsent({ rows, where }: { rows: SecretSummary[]; where: Control['w
   return <p className="settings-help">{ROUTE_ABSENT_TEXT}</p>;
 }
 
+/** A wide block: the page gives it the full column, not the readable text width. */
+const SECTION_CLASS = 'settings-section settings-wide-block';
+
 function SecretsBody({
   secrets,
   api,
@@ -347,7 +350,7 @@ function SecretsBody({
   const control = useControl(api, secrets, onUnauthorized, onOpenAgentComputer, stepUp);
   const { rows, loadFailed, status } = control;
   return (
-    <section id="secrets" className="settings-section" aria-labelledby="secrets-heading">
+    <section id="secrets" className={SECTION_CLASS} aria-labelledby="secrets-heading">
       <h3 id="secrets-heading">Secrets</h3>
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
