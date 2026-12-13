@@ -83,9 +83,12 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str]) -> Route {
     }
 }
 
-/// A prefixed route `A` for `/repos/x/magnet` and an all-agents default `B`.
+/// A prefixed route `A` for `/repos/x/magnet` and a default `B`, both ticked for `agent-1`.
 fn magnet_and_default() -> Vec<Route> {
-    vec![route("A", &["/repos/x/magnet"], &[]), route("B", &[], &[])]
+    vec![
+        route("A", &["/repos/x/magnet"], &["agent-1"]),
+        route("B", &[], &["agent-1"]),
+    ]
 }
 
 const GH: &str = "github.com";
@@ -101,7 +104,7 @@ fn prefix_a() -> (Option<String>, &'static str) {
 }
 
 fn default_b() -> (Option<String>, &'static str) {
-    (Some("B".to_owned()), "host_default")
+    (Some("B".to_owned()), "agent_default")
 }
 
 #[test]
@@ -123,7 +126,7 @@ fn dot_segments_disable_prefix_routes() {
     assert_eq!(on(OTHER, "/repos/x/magnet/%2e%2e/y"), default_b());
     assert_eq!(on(OTHER, "/repos/x/magnet/%2E/y"), default_b());
     assert_eq!(on(OTHER, "/repos/x/magnet/../y"), default_b());
-    let only = [route("A", &["/repos/x/magnet"], &[])];
+    let only = [route("A", &["/repos/x/magnet"], &["agent-1"])];
     assert_eq!(
         pick(&only, AGENT, false, OTHER, "/repos/x/magnet/%2e%2e"),
         (None, "none")
@@ -183,6 +186,34 @@ fn unattached_agent_is_never_selected() {
 }
 
 #[test]
+fn a_route_with_no_agents_is_never_selected() {
+    let routes = [route("A", &["/repos/x"], &[]), route("B", &[], &[])];
+    for (agent, system) in [
+        (AGENT, false),
+        (Some("agent-2"), false),
+        (None, false),
+        (AGENT, true),
+    ] {
+        for path in ["/repos/x", "/y"] {
+            assert_eq!(
+                pick(&routes, agent, system, OTHER, path),
+                (None, "none"),
+                "{agent:?} {system} {path}"
+            );
+        }
+    }
+    let mixed = [
+        route("A", &["/repos/x"], &[]),
+        route("C", &["/repos"], &["agent-1"]),
+    ];
+    assert_eq!(
+        pick(&mixed, AGENT, false, OTHER, "/repos/x"),
+        (Some("C".to_owned()), "prefix"),
+        "a longer prefix with no agents is skipped"
+    );
+}
+
+#[test]
 fn malformed_percent_encoding_disables_prefix_routes() {
     for path in [
         "/repos/x/magnet/%zz",
@@ -198,14 +229,13 @@ fn malformed_percent_encoding_disables_prefix_routes() {
 fn tier_labels() {
     assert_eq!(Tier::Prefix.as_str(), "prefix");
     assert_eq!(Tier::AgentDefault.as_str(), "agent_default");
-    assert_eq!(Tier::HostDefault.as_str(), "host_default");
 }
 
 fn prefixed(prefixes: &[&str]) -> Route {
     Route {
         handle: "user.gh".into(),
         prefixes: prefixes.iter().map(ToString::to_string).collect(),
-        agents: vec![],
+        agents: vec!["agent-1".into()],
         unscoped_default: false,
         respect_existing_auth: false,
         ask_each_time: false,
@@ -317,14 +347,15 @@ mod windows {
     }
 
     #[test]
-    fn an_all_agents_route_is_never_granted_by_a_window() {
-        let all = route("user.all", &[]);
-        assert!(!window_grants(
-            &all,
-            Some(AGENT),
-            false,
-            &open(&["user.all"])
-        ));
+    fn a_route_with_no_agents_is_never_granted_by_a_window() {
+        let none = route("user.none", &[]);
+        let handles = open(&["user.none"]);
+        assert!(!window_grants(&none, Some(AGENT), false, &handles));
+        let flagged = Route {
+            ask_each_time: true,
+            ..none
+        };
+        assert!(!window_grants(&flagged, Some(AGENT), false, &handles));
     }
 
     #[test]
@@ -335,7 +366,10 @@ mod windows {
         assert_eq!(got.map(|s| s.route.handle.as_str()), Some("user.docs"));
         assert_eq!(got.map(|s| s.tier), Some(Tier::AgentDefault));
         let none = select_open(&routes, Some(AGENT), false, false, HOST, "/", &[]);
-        assert_eq!(none.map(|s| s.route.handle.as_str()), Some("user.all"));
+        assert!(
+            none.is_none(),
+            "no window: the ticked route is withheld, the empty one is nobody's"
+        );
     }
 
     #[test]
@@ -395,7 +429,7 @@ fn chosen(
 #[test]
 fn a_flagged_route_is_never_picked_without_a_window_whatever_attached_says() {
     for routes in [
-        vec![asking(ASKED, &[], &[])],
+        vec![asking(ASKED, &[], &["agent-1", "agent-2"])],
         vec![asking(ASKED, &[], &["agent-1"])],
     ] {
         assert!(select(&routes, AGENT, false, "api.example.com", "/").is_none());
@@ -412,7 +446,7 @@ fn a_flagged_route_is_never_picked_without_a_window_whatever_attached_says() {
 #[test]
 fn a_flagged_route_is_picked_while_its_window_is_open_whatever_attached_says() {
     for routes in [
-        vec![asking(ASKED, &[], &[])],
+        vec![asking(ASKED, &[], &["agent-1", "agent-2"])],
         vec![asking(ASKED, &[], &["agent-1"])],
     ] {
         for attached in [true, false] {
@@ -431,39 +465,40 @@ fn a_window_never_widens_a_flagged_route_past_its_agent_list_nor_to_system_or_no
         chosen(&attached_to_other, AGENT, (false, true), &[ASKED]),
         None
     );
-    let all_agents = vec![asking(ASKED, &[], &[])];
+    let mine = vec![asking(ASKED, &[], &["agent-1"])];
+    assert_eq!(chosen(&mine, AGENT, (true, true), &[ASKED]), None, "system");
     assert_eq!(
-        chosen(&all_agents, AGENT, (true, true), &[ASKED]),
-        None,
-        "system"
-    );
-    assert_eq!(
-        chosen(&all_agents, None, (false, true), &[ASKED]),
+        chosen(&mine, None, (false, true), &[ASKED]),
         None,
         "no agent"
     );
+    let nobody = vec![asking(ASKED, &[], &[])];
+    for attached in [true, false] {
+        assert_eq!(
+            chosen(&nobody, AGENT, (false, attached), &[ASKED]),
+            None,
+            "no agents ticked: a window does not make it everyone's"
+        );
+    }
 }
 
 #[test]
-fn a_window_does_not_make_an_unflagged_all_agents_route_depend_on_it() {
-    let routes = vec![route("user.plain", &[], &[])];
+fn a_window_does_not_make_an_unflagged_ticked_route_depend_on_it() {
+    let routes = vec![route("user.plain", &[], &["agent-1"])];
     assert_eq!(
         chosen(&routes, AGENT, (false, true), &[]).as_deref(),
         Some("user.plain")
     );
-    assert!(!window_grants(
-        &routes[0],
-        AGENT,
-        false,
-        &open(&["user.plain"])
-    ));
+    let nobody = vec![route("user.plain", &[], &[])];
+    assert_eq!(chosen(&nobody, AGENT, (false, true), &[]), None);
+    assert_eq!(chosen(&nobody, AGENT, (false, true), &["user.plain"]), None);
 }
 
 #[test]
 fn a_flagged_route_without_a_window_leaves_the_rest_of_the_host_to_the_others() {
     let routes = vec![
-        asking(ASKED, &["/repos/x/magnet"], &[]),
-        route("user.plain", &[], &[]),
+        asking(ASKED, &["/repos/x/magnet"], &["agent-1"]),
+        route("user.plain", &[], &["agent-1"]),
     ];
     let path = "/repos/x/magnet/pulls";
     let pick = |open_handles: &[&str]| {
@@ -477,23 +512,26 @@ fn a_flagged_route_without_a_window_leaves_the_rest_of_the_host_to_the_others() 
 
 #[test]
 fn windows_are_asked_about_only_when_a_route_could_need_one() {
-    let plain_all = vec![route("user.plain", &[], &[])];
+    let plain_none = vec![route("user.plain", &[], &[])];
     let plain_attached = vec![route("user.plain", &[], &["agent-1"])];
-    let ask_all = vec![asking(ASKED, &[], &[])];
+    let ask_none = vec![asking(ASKED, &[], &[])];
     let ask_attached = vec![asking(ASKED, &[], &["agent-1"])];
     let ask_other = vec![asking(ASKED, &[], &["agent-2"])];
     let agent = "agent-1";
-    assert!(!needs_windows(&plain_all, agent, true));
+    assert!(!needs_windows(&plain_none, agent, true));
     assert!(
-        !needs_windows(&plain_all, agent, false),
-        "all-agents routes need no window"
+        !needs_windows(&plain_none, agent, false),
+        "a route with no agents is nobody's, so it needs no window"
     );
     assert!(!needs_windows(&plain_attached, agent, true));
     assert!(
         needs_windows(&plain_attached, agent, false),
         "attached secrets withheld"
     );
-    assert!(needs_windows(&ask_all, agent, true));
+    assert!(
+        !needs_windows(&ask_none, agent, true),
+        "no agents ticked: nobody's route"
+    );
     assert!(needs_windows(&ask_attached, agent, true));
     assert!(
         !needs_windows(&ask_other, agent, true),

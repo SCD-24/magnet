@@ -36,8 +36,6 @@ pub(super) enum ExecSecret {
     Skip,
     /// A BLOCK; nothing is opened.
     Block(Decision),
-    /// The secret is open to every agent and does not ask: the proxy needs no window for it.
-    NoWindow,
     /// Open this window if, and only if, the decision is ALLOW.
     Window(PendingWindow),
     /// The secret asks each time and this command is not approved yet: its ALLOW (or any other ASK)
@@ -108,9 +106,6 @@ impl Call<'_> {
             Ok(need) => need,
             Err(blocked) => return Ok(ExecSecret::Block(blocked)),
         };
-        if need == Need::Nothing {
-            return Ok(ExecSecret::NoWindow);
-        }
         // The VM is the Guard's own lookup, never an argument of the call.
         let vm = self.d.store.agent_vm(user, agent).await;
         let Some(vm_id) = vm.map_err(|e| store_err(&e))? else {
@@ -163,7 +158,6 @@ impl Call<'_> {
             return Ok(ev);
         }
         let pending = match plan {
-            ExecSecret::NoWindow => return Ok(ev),
             ExecSecret::Skip => return Ok(self.unplanned_allow(ev)),
             ExecSecret::Block(blocked) => {
                 return Ok(Evaluated {

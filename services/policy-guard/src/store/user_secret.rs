@@ -20,7 +20,7 @@ pub struct UserSecret {
     pub status: String,
     /// Canonical path prefixes; empty means the whole host.
     pub path_prefixes: Vec<String>,
-    /// Agents the secret is attached to; empty means all agents (until P10).
+    /// Agents the secret is attached to; empty means no agent may use it (#45 W8).
     pub agent_ids: Vec<String>,
     /// The user wants to be asked each time: the secret may be used only inside an open secret
     /// window (`secret_needs_window` otherwise).

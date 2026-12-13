@@ -129,7 +129,7 @@ fn another_agents_secret_says_only_that_it_is_not_attached() {
 }
 
 #[test]
-fn a_ticked_secret_needs_a_window_and_an_all_agents_secret_needs_none() {
+fn a_ticked_secret_needs_a_window_and_a_secret_with_no_agents_is_nobodys() {
     assert_eq!(
         check_secret(AGENT, Some(&secret("set", &[AGENT], false))),
         Ok(Need::Window)
@@ -139,14 +139,15 @@ fn a_ticked_secret_needs_a_window_and_an_all_agents_secret_needs_none() {
         Ok(Need::Window)
     );
     assert_eq!(
-        check_secret(AGENT, Some(&secret("set", &[], false))),
-        Ok(Need::Nothing)
+        check_secret(AGENT, Some(&secret("set", &[], false))).map_err(reason),
+        Err(REASON_NOT_ATTACHED.to_owned()),
+        "no agents ticked is no agent, not every agent"
     );
 }
 
 #[test]
 fn an_ask_each_time_secret_needs_an_approval_whoever_it_lists() {
-    for agents in [&[AGENT][..], &[][..], &[OTHER, AGENT][..]] {
+    for agents in [&[AGENT][..], &[OTHER, AGENT][..]] {
         let asking = secret("set", agents, true);
         assert_eq!(
             check_secret(AGENT, Some(&asking)),
@@ -154,6 +155,11 @@ fn an_ask_each_time_secret_needs_an_approval_whoever_it_lists() {
             "{agents:?}"
         );
     }
+    let nobody = secret("set", &[], true);
+    assert_eq!(
+        check_secret(AGENT, Some(&nobody)).map_err(reason),
+        Err(REASON_NOT_ATTACHED.to_owned())
+    );
 }
 
 #[test]
