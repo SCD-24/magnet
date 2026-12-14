@@ -298,4 +298,39 @@ describe('chatgpt adapter', () => {
     await expect(adapter.generate(auth, req())).rejects.toThrow('chatgpt response failed');
     await expect(adapter.generate({ kind: 'api_key', apiKey: 'k' }, req())).rejects.toThrow();
   });
+
+  it('aborts a stalled SSE stream after idleTimeoutMs and rejects oversize streams with 502', async () => {
+    const stalled = new Response(
+      new ReadableStream({
+        start() {
+          /* never enqueues */
+        },
+      }),
+      { status: 200 },
+    );
+    const slow = createChatgptAdapter({
+      baseUrl: 'https://chatgpt.test',
+      fetch: () => Promise.resolve(stalled),
+      logger: { warn: vi.fn() },
+      idleTimeoutMs: 25,
+    });
+    await expect(slow.generate(auth, req())).rejects.toThrow(/stalled|idle/i);
+
+    const huge = new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new Uint8Array(256));
+          c.close();
+        },
+      }),
+      { status: 200 },
+    );
+    const capped = createChatgptAdapter({
+      baseUrl: 'https://chatgpt.test',
+      fetch: () => Promise.resolve(huge),
+      logger: { warn: vi.fn() },
+      maxResponseBytes: 64,
+    });
+    await expect(capped.generate(auth, req())).rejects.toMatchObject({ status: 502 });
+  });
 });

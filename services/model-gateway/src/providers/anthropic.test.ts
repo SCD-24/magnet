@@ -371,9 +371,10 @@ describe('anthropicClientOptions', () => {
     });
   });
 
-  it('sends the api key as X-Api-Key, never as a bearer token', () => {
+  it('sends the api key as X-Api-Key, never as a bearer token, with maxRetries 0', () => {
     expect(anthropicClientOptions(auth)).toEqual({
       apiKey: 'k',
+      maxRetries: 0,
       fetch: expect.any(Function),
       defaultHeaders: { 'X-Api-Key': 'k', Authorization: null, 'anthropic-version': '2023-06-01' },
     });

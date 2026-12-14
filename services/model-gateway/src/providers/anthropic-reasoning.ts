@@ -74,14 +74,19 @@ function toolTurnWithoutThinking(messages: NeutralMessage[]): boolean {
   return !thinks && blocks.some((b) => b.type === 'tool_use');
 }
 
+/** Anthropic's minimum accepted extended-thinking budget_tokens. */
+const MIN_THINKING_BUDGET = 1024;
+
 /**
  * Effort params for a model: `output_config.effort` where supported, else an extended-thinking
- * budget with max_tokens raised above it; only max_tokens when effort is unset or unsupported, or
- * when the budget would meet a tool turn sent without its thinking block.
+ * budget with max_tokens raised above it (capped at `modelMax` so Anthropic never returns 400);
+ * only max_tokens when effort is unset or unsupported, or when the budget would meet a tool turn
+ * sent without its thinking block.
  * @param model - Anthropic model id.
  * @param maxTokens - the request's max_tokens.
  * @param effort - the requested effort, if any.
  * @param messages - the request's messages.
+ * @param modelMax - optional model output token ceiling.
  * @returns params to merge into the request.
  */
 export function anthropicEffortParams(
@@ -89,12 +94,16 @@ export function anthropicEffortParams(
   maxTokens: number,
   effort: Effort | undefined,
   messages: NeutralMessage[] = [],
+  modelMax?: number,
 ): AnthropicEffortParams {
   const mode = effort === undefined ? undefined : anthropicEffortMode(model);
   if (effort === undefined || mode === undefined) return { max_tokens: maxTokens };
   if (mode === 'effort') return { max_tokens: maxTokens, output_config: { effort } };
   if (toolTurnWithoutThinking(messages)) return { max_tokens: maxTokens };
   const budget = ANTHROPIC_THINKING_BUDGET[effort];
-  const max_tokens = maxTokens > budget ? maxTokens : budget + maxTokens;
-  return { max_tokens, thinking: { type: 'enabled', budget_tokens: budget } };
+  const rawMax = maxTokens > budget ? maxTokens : budget + maxTokens;
+  const max_tokens = modelMax === undefined ? rawMax : Math.min(rawMax, modelMax);
+  const cappedBudget = Math.min(budget, max_tokens - 1);
+  if (cappedBudget < MIN_THINKING_BUDGET) return { max_tokens };
+  return { max_tokens, thinking: { type: 'enabled', budget_tokens: cappedBudget } };
 }

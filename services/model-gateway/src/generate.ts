@@ -183,21 +183,18 @@ function modelMaxOf(deps: GenerateDeps, connected: Connected, ref: ModelRef): nu
 function buildRequest(
   req: GenerateRequest,
   ref: ModelRef,
-  maxTokens: number,
+  limits: { maxTokens: number; modelMax: number | undefined },
   signal: AbortSignal | undefined,
   effort: Effort | undefined,
 ): ProviderRequest {
   if (!isUlid(req.agentId)) throw invalidArgument('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalidArgument('messages must not be empty');
-  const messages = req.messages.map((m) => toMessage(m, ref.provider));
   const tools = canonicalTools(toTools(req));
   return {
-    model: ref.model,
-    system: req.system,
-    context: req.context ?? '',
-    messages,
-    tools,
-    maxTokens,
+    ...{ model: ref.model, system: req.system, context: req.context ?? '' },
+    ...{ messages: req.messages.map((m) => toMessage(m, ref.provider)), tools },
+    maxTokens: limits.maxTokens,
+    ...(limits.modelMax === undefined ? {} : { modelMax: limits.modelMax }),
     prefixHash: prefixHash(ref.provider, ref.model, req.system, tools),
     taskId: req.taskId,
     supportsImages: supportsImageInput(ref.provider, ref.model),
@@ -280,15 +277,16 @@ export function createGenerate(deps: GenerateDeps) {
     const effort = parseEffort(req.effort);
     const connected = await loadConnections(deps, req.userId, providersFor(req), CACHED_MISS);
     const candidates = await resolveCandidates(req, connected, deps);
-    const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
-      buildRequest(
+    const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) => {
+      const modelMax = modelMaxOf(deps, connected, ref);
+      return buildRequest(
         req,
         ref,
-        resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref)),
+        { maxTokens: resolveMaxTokens(req.maxTokens, modelMax), modelMax },
         signal,
         effortFor(deps, connected, ref, effort),
-      ),
-    );
+      );
+    });
     return toResponse(deps, req, attempt);
   };
 }

@@ -146,6 +146,7 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
   return {
     fetch: byteObservingFetch,
     apiKey: auth.apiKey,
+    maxRetries: 0,
     defaultHeaders: {
       'X-Api-Key': auth.apiKey,
       Authorization: null,
@@ -258,7 +259,7 @@ export function buildAnthropicParams(
   const tiers = cacheTiers(ttl);
   const params: AnthropicParams = {
     model: req.model,
-    ...anthropicEffortParams(req.model, req.maxTokens, req.effort, req.messages),
+    ...anthropicEffortParams(req.model, req.maxTokens, req.effort, req.messages, req.modelMax),
     messages: withMessageCache(req.messages, tiers.conversation, req.supportsImages === true),
   };
   const system = systemBlocks(req, tiers.stable, authKind);

@@ -119,6 +119,8 @@ export interface ProviderRequest {
   messages: NeutralMessage[];
   tools: NeutralTool[];
   maxTokens: number;
+  /** Model's known output token ceiling, if any; prevents budget-mode thinking from exceeding it. */
+  modelMax?: number;
   /** Hash of the stable prefix (provider, model, system, tools). */
   prefixHash: string;
   taskId: string;
