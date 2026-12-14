@@ -43,6 +43,13 @@ const saveButton = (name = 'Save key'): HTMLElement =>
 const removeButton = (): HTMLElement =>
   within(section()).getByRole('button', { name: 'Remove web search key' });
 const keyInput = (label = 'Brave Search API key'): HTMLElement => screen.getByLabelText(label);
+const opener = (name: 'Add key' | 'Replace key'): HTMLElement =>
+  within(section()).getByRole('button', { name: new RegExp('^' + name) });
+/** Opens the entry (Add key when Off, Replace key when On) and returns its input. */
+async function openEntry(label = 'Brave Search API key'): Promise<HTMLElement> {
+  fireEvent.click(await within(section()).findByRole('button', { name: /^(Add|Replace) key/ }));
+  return screen.findByLabelText(label);
+}
 const webStatus = (): HTMLElement => within(section()).getByRole('status');
 
 describe('web search row', () => {
@@ -58,14 +65,17 @@ describe('web search row', () => {
     expect(screen.queryByLabelText('Brave Search API key')).not.toBeInTheDocument();
   });
 
-  it('shows Off with the help copy, a masked key field and a link to get a key', async () => {
+  it('shows Off with the help copy, an Add key button and a link to get a key', async () => {
     setup(OFF);
-    const input = await screen.findByLabelText('Brave Search API key');
-    expect(input).toHaveAttribute('type', 'password');
-    expect(within(section()).getByText('Off.')).toBeInTheDocument();
+    expect(
+      await within(await screen.findByRole('region', { name: 'Web search' })).findByText('Off'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Brave Search API key')).not.toBeInTheDocument();
+    expect(opener('Add key')).toHaveAttribute('aria-expanded', 'false');
     const help = within(section()).getByText('Add a key to let agents search the web.');
     expect(help).toHaveClass('settings-help');
-    expect(help.parentElement).toHaveTextContent('Off. Add a key to let agents search the web.');
+    expect(await openEntry()).toHaveAttribute('type', 'password');
+    expect(opener('Add key')).toHaveAttribute('aria-expanded', 'true');
     expect(within(section()).queryByText('Status:')).not.toBeInTheDocument();
     const link = screen.getByRole('link', { name: /Get a key/ });
     expect(link).toHaveAttribute('href', 'https://brave.com/search/api/');
@@ -74,9 +84,10 @@ describe('web search row', () => {
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
   });
 
-  it('saves the key under web-search, clears the input and shows On', async () => {
+  it('saves the key under web-search, closes the entry and shows On', async () => {
     const { api, onChanged } = setup(OFF);
-    const input = await screen.findByLabelText('Brave Search API key');
+    await screen.findByRole('region', { name: 'Web search' });
+    const input = await openEntry();
     expect(saveButton()).toBeDisabled();
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
     fireEvent.change(input, { target: { value: 'BSA-secret' } });
@@ -86,15 +97,14 @@ describe('web search row', () => {
     );
     expect(await screen.findByText('On')).toBeInTheDocument();
     expect(screen.getByText('…wxyz')).toBeInTheDocument();
-    await waitFor(() => expect(keyInput('New Brave Search API key')).toHaveValue(''));
+    await waitFor(() => expect(input).not.toBeInTheDocument());
     expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('announces saved and removed in its own status, not the model providers one', async () => {
     const { api } = setup(OFF);
-    fireEvent.change(await screen.findByLabelText('Brave Search API key'), {
-      target: { value: 'k' },
-    });
+    await screen.findByRole('region', { name: 'Web search' });
+    fireEvent.change(await openEntry(), { target: { value: 'k' } });
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
     fireEvent.click(saveButton());
     await waitFor(() => expect(webStatus()).toHaveTextContent('Web search key saved.'));
@@ -111,9 +121,8 @@ describe('web search row', () => {
 
   it('clears the saved message once Remove opens the confirmation', async () => {
     const { api } = setup(OFF);
-    fireEvent.change(await screen.findByLabelText('Brave Search API key'), {
-      target: { value: 'k' },
-    });
+    await screen.findByRole('region', { name: 'Web search' });
+    fireEvent.change(await openEntry(), { target: { value: 'k' } });
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
     fireEvent.click(saveButton());
     await waitFor(() => expect(webStatus()).toHaveTextContent('Web search key saved.'));
@@ -121,24 +130,25 @@ describe('web search row', () => {
     expect(webStatus()).not.toHaveTextContent('Web search key saved.');
   });
 
-  it('moves focus to the key field after a save', async () => {
+  it('moves focus to the Brave Search heading after a save', async () => {
     const { api } = setup(OFF);
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
-    fireEvent.change(await screen.findByLabelText('Brave Search API key'), {
-      target: { value: 'k' },
-    });
+    await screen.findByRole('region', { name: 'Web search' });
+    fireEvent.change(await openEntry(), { target: { value: 'k' } });
     saveButton().focus();
     fireEvent.click(saveButton());
-    await waitFor(() => expect(keyInput('New Brave Search API key')).toHaveFocus());
+    await waitFor(() =>
+      expect(within(section()).getByRole('heading', { name: 'Brave Search' })).toHaveFocus(),
+    );
+    expect(screen.queryByLabelText(/Brave Search API key/)).not.toBeInTheDocument();
   });
 
   it('keeps the typed key and does not disable the focused Save while saving', async () => {
     const { api } = setup(OFF);
     let finish: (value: unknown) => void = () => undefined;
     api.putProviderApiKey.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-    fireEvent.change(await screen.findByLabelText('Brave Search API key'), {
-      target: { value: 'BSA-secret' },
-    });
+    await screen.findByRole('region', { name: 'Web search' });
+    fireEvent.change(await openEntry(), { target: { value: 'BSA-secret' } });
     saveButton().focus();
     fireEvent.click(saveButton());
     await waitFor(() => expect(saveButton()).toHaveAttribute('aria-disabled', 'true'));
@@ -149,18 +159,18 @@ describe('web search row', () => {
     expect(api.putProviderApiKey).toHaveBeenCalledTimes(1);
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: ON });
     finish({});
-    await waitFor(() => expect(keyInput('New Brave Search API key')).toHaveValue(''));
+    await waitFor(() => expect(screen.queryByLabelText('Brave Search API key')).toBeNull());
   });
 
   it('shows Replace key and a New key label when On, with Remove in the same actions row', async () => {
     setup(ON);
     expect(await screen.findByText('On')).toBeInTheDocument();
     expect(screen.queryByText('Add a key to let agents search the web.')).toBeNull();
-    expect(keyInput('New Brave Search API key')).toBeInTheDocument();
-    expect(saveButton('Replace key')).toBeDisabled();
-    expect(within(section()).queryByRole('button', { name: 'Save key' })).toBeNull();
-    expect(saveButton('Replace key').parentElement).toBe(removeButton().parentElement);
-    expect(saveButton('Replace key').parentElement).toHaveClass('settings-actions');
+    expect(screen.queryByLabelText(/Brave Search API key/)).toBeNull();
+    expect(opener('Replace key').parentElement).toBe(removeButton().parentElement);
+    expect(opener('Replace key').parentElement).toHaveClass('account-row-actions');
+    expect(await openEntry('New Brave Search API key')).toBeInTheDocument();
+    expect(saveButton('Save key')).toBeDisabled();
   });
 
   it('asks before removing, with focus on Cancel', async () => {
@@ -183,16 +193,18 @@ describe('web search row', () => {
     expect(api.disconnectProvider).not.toHaveBeenCalled();
   });
 
-  it('removes the key once confirmed and focuses the key field', async () => {
+  it('removes the key once confirmed and focuses the Brave Search heading', async () => {
     const { api } = setup(ON);
     expect(await screen.findByText('On')).toBeInTheDocument();
     api.listModelProviders.mockResolvedValue({ providers: PROVIDERS, webSearch: OFF });
     fireEvent.click(removeButton());
     fireEvent.click(within(section()).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(api.disconnectProvider).toHaveBeenCalledWith('web-search'));
-    expect(await screen.findByText('Off.')).toBeInTheDocument();
+    expect(await within(section()).findByText('Off')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
-    expect(keyInput()).toHaveFocus();
+    await waitFor(() =>
+      expect(within(section()).getByRole('heading', { name: 'Brave Search' })).toHaveFocus(),
+    );
   });
 
   it('closes the question and refocuses Remove when removing fails', async () => {
@@ -208,7 +220,8 @@ describe('web search row', () => {
   it('links a rejected key to the field, keeps it and returns focus to the field', async () => {
     const { api } = setup(OFF);
     api.putProviderApiKey.mockRejectedValueOnce(new ApiError(400, 'unknown', 'invalid_api_key'));
-    const input = await screen.findByLabelText('Brave Search API key');
+    await screen.findByRole('region', { name: 'Web search' });
+    const input = await openEntry();
     fireEvent.change(input, { target: { value: 'bad' } });
     saveButton().focus();
     fireEvent.click(saveButton());
