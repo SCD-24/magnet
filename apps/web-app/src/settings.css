@@ -226,32 +226,183 @@
   list-style: none;
 }
 
-.provider-row {
-  margin-bottom: var(--space-3);
-  padding: var(--space-3);
-  border-left: 3px solid var(--color-border-strong);
+/* Account page groups. One column by default; two from 1440px. */
+.account-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.account-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.account-group .settings-section {
+  margin: 0;
+  min-width: 0;
+}
+
+/* One column: forms and prose keep a readable line; wide blocks (tables) use the full column. */
+.account-group .settings-section:not(.settings-wide-block) {
+  max-width: 720px;
+}
+
+@media (min-width: 1440px) {
+  .account-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .account-group > .settings-wide-block {
+    grid-column: 1 / -1;
+  }
+
+  .account-group .settings-section:not(.settings-wide-block) {
+    max-width: none;
+  }
+}
+
+/* Key rows: providers, Brave Search, TypeSafe. One line closed; the key field opens in place. */
+.account-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.account-rows > .account-row:first-child,
+.account-row-solo {
+  border-top: 0;
+}
+
+.account-row-main {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-row-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-medium);
+}
+
+/* Brand dot: decoration; the heading text names the provider. */
+.account-row-name::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--dot, var(--color-border-strong));
+}
+
+/* Focused by script after a save, like the page's h1, h2 and h3. */
+.account-row-name:focus {
+  outline: none;
+}
+
+.account-row-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.account-row-status .where-icon {
+  vertical-align: -2px;
+  margin-right: var(--space-1);
+}
+
+.account-row-status .provider-hint {
+  overflow-wrap: anywhere;
+}
+
+.account-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.account-row-detail {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.account-row-detail .field-error,
+.account-row-detail .settings-help {
+  margin: 0;
+}
+
+.account-key-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.account-key-form .field {
+  flex: 1 1 16rem;
+  max-width: 28rem;
+  margin: 0;
 }
 
 .provider-anthropic {
-  border-left-color: var(--model-claude);
+  --dot: var(--model-claude);
 }
 
 .provider-openai {
-  border-left-color: var(--model-gpt);
+  --dot: var(--model-gpt);
 }
 
 .provider-openrouter {
-  border-left-color: var(--model-local);
+  --dot: var(--model-local);
 }
 
 .provider-gemini {
-  border-left-color: var(--model-gemini);
+  --dot: var(--model-gemini);
 }
 
-.provider-row h4 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-md);
-  font-weight: var(--weight-medium);
+/* An empty live region keeps its place in the DOM; only its margin goes. Never display:none it. */
+.account-group .settings-status:empty {
+  margin: 0;
+}
+
+@media (max-width: 639px) {
+  .account-row-actions {
+    justify-content: flex-start;
+  }
+
+  .account-key-form .field {
+    flex-basis: 100%;
+    max-width: none;
+  }
 }
 
 .provider-connected {
