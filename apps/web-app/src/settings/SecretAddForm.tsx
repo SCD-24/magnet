@@ -178,7 +178,7 @@ export function SecretAddForm({ secrets, control }: Omit<RowProps, 'row'>) {
   const entry = useSecretValueEntry(send, () => setFields(NO_SECRET_FIELDS));
   const set: SetFields = (change) => setFields((held) => ({ ...held, ...change }));
   return (
-    <form onSubmit={(event) => void entry.submit(event)}>
+    <form className="secret-add-form" onSubmit={(event) => void entry.submit(event)}>
       <h4>Add a secret</h4>
       <AddFields fields={fields} set={set} agents={control.agents} entry={entry} />
       <AddSubmit fields={fields} entry={entry} />

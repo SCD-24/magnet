@@ -59,7 +59,7 @@ function Actions({ mp, connected, entry, onRemoveOpen }: ActionProps) {
     <>
       <KeyOpener
         entry={entry}
-        {...{ label, detailId: DETAIL_ID, primary: !connected }}
+        {...{ label, detailId: DETAIL_ID }}
         subject="Brave Search"
       />
       <GetKeyLink />

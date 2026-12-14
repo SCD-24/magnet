@@ -144,7 +144,6 @@ export interface KeyOpenerProps {
   subject: string;
   /** Id of the row's detail area. */
   detailId: string;
-  primary?: boolean;
 }
 
 /**
@@ -152,12 +151,12 @@ export interface KeyOpenerProps {
  * @param props - the entry state, wording and the detail id it controls.
  * @returns the button.
  */
-export function KeyOpener({ entry, label, subject, detailId, primary }: KeyOpenerProps) {
+export function KeyOpener({ entry, label, subject, detailId }: KeyOpenerProps) {
   return (
     <button
       ref={entry.opener}
       type="button"
-      className={primary ? 'button button-primary' : 'button'}
+      className="button"
       aria-expanded={entry.open}
       aria-controls={entry.open ? detailId : undefined}
       onClick={entry.show}

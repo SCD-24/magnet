@@ -48,7 +48,7 @@ function TypeSafeActions({ d, on, entry }: { d: Decisions; on: boolean; entry: K
     <>
       <KeyOpener
         entry={entry}
-        {...{ label, detailId: DETAIL_ID, primary: !on }}
+        {...{ label, detailId: DETAIL_ID }}
         subject="TypeSafe"
       />
       {on && <RemoveKey d={d} entry={entry} />}

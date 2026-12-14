@@ -124,7 +124,7 @@ function ReconnectButton({ row, mp }: RowProps) {
   return (
     <button
       type="button"
-      className="button button-primary"
+      className="button"
       disabled={mp.busy}
       aria-describedby={startDescribedBy(row, mp)}
       onClick={() => void mp.startSubscription(row.provider)}
@@ -179,7 +179,6 @@ function RowActions(props: RowProps & { entry: KeyEntryState; parts: Parts; deta
           label="Add key"
           subject={name}
           detailId={detailId}
-          primary={!row.connected}
         />
       )}
       {parts.start && label && <StartButton row={row} mp={mp} label={label} />}
