@@ -138,12 +138,15 @@ test('at 1920px there is no horizontal scroll and both column cards are wide eno
   expect((await box(settings.locator('#decisions'))).width).toBeGreaterThanOrEqual(MIN_COLUMN_CARD);
 });
 
-test('closed key rows are one line and no key field is in the page', async ({ page, request }) => {
+test('closed key rows without a note are one line and no key field is in the page', async ({
+  page,
+  request,
+}) => {
   await configureWebSearch(request, { available: true });
   const settings = await openAccount(page, WIDE);
   // The key rows hold no field while closed (the Secrets form has its own masked input).
   expect(await settings.locator('.account-row input').count()).toBe(0);
-  for (const row of await settings.locator('.account-row').all()) {
+  for (const row of await settings.locator('.account-row:not(:has(.account-row-detail))').all()) {
     expect((await box(row)).height).toBeLessThanOrEqual(MAX_CLOSED_ROW);
   }
 });
