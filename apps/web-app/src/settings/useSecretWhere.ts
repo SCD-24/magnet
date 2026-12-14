@@ -75,15 +75,24 @@ export function useSecretWhere(secrets: SecretsApi, onUnauthorized: () => void):
   const [held, setHeld] = useState<Held>({ phase: secrets.where ? 'loading' : 'absent', map: {} });
   const [retrying, setRetrying] = useState(false);
   const ticket = useRef(0);
+  const absent = useRef(!secrets.where);
+  const apply = useCallback((next: Held) => {
+    if (next.phase === 'absent') absent.current = true;
+    setHeld(next);
+  }, []);
   const reload = useCallback(async (): Promise<SecretWhereMap | null> => {
     // A 404 means this server does not report the state; do not ask again.
-    if (!secrets.where || held.phase === 'absent') return null;
+    if (!secrets.where || absent.current) return null;
     setRetrying(true);
-    const map = await readWhere(secrets, ticket, setHeld, onUnauthorized);
+    const map = await readWhere(secrets, ticket, apply, onUnauthorized);
     setRetrying(false);
     return map;
-  }, [secrets, onUnauthorized, held.phase]);
-  useEffect(() => void reload(), [reload]);
+  }, [secrets, onUnauthorized, apply]);
+  useEffect(() => {
+    absent.current = !secrets.where;
+    void reload();
+    return () => void (ticket.current += 1);
+  }, [secrets, reload]);
   useReloadOnVisible(reload);
   return { ...held, retrying, reload };
 }

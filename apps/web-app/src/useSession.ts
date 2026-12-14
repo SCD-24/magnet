@@ -70,7 +70,8 @@ const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: '
 const NOT_PROVISIONED = 'Your account is not set up yet.';
 const LOAD_FAILED = 'Could not load your agents.';
 
-async function fetchAllAgents(api: Api): Promise<Agent[]> {
+/** Loads every page of the user's agents, including archived ones. */
+export async function fetchAllAgents(api: Api): Promise<Agent[]> {
   const agents: Agent[] = [];
   let pageToken: string | undefined;
   do {

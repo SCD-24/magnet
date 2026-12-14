@@ -360,4 +360,9 @@ describe('Where it works: page states', () => {
     );
     expect(screen.getByRole('status')).toHaveTextContent(/^Routing saved\.$/);
   });
+
+  it('reads where exactly once on mount without double-fetching when phase changes', async () => {
+    const view = await setup(answer([shared()]));
+    expect(view.secrets.where).toHaveBeenCalledTimes(1);
+  });
 });
