@@ -46,11 +46,7 @@ function TypeSafeActions({ d, on, entry }: { d: Decisions; on: boolean; entry: K
   const label = on ? 'Replace key' : 'Add key';
   return (
     <>
-      <KeyOpener
-        entry={entry}
-        {...{ label, detailId: DETAIL_ID }}
-        subject="TypeSafe"
-      />
+      <KeyOpener entry={entry} {...{ label, detailId: DETAIL_ID }} subject="TypeSafe" />
       {on && <RemoveKey d={d} entry={entry} />}
     </>
   );

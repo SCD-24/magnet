@@ -57,11 +57,7 @@ function Actions({ mp, connected, entry, onRemoveOpen }: ActionProps) {
   const label = connected ? 'Replace key' : 'Add key';
   return (
     <>
-      <KeyOpener
-        entry={entry}
-        {...{ label, detailId: DETAIL_ID }}
-        subject="Brave Search"
-      />
+      <KeyOpener entry={entry} {...{ label, detailId: DETAIL_ID }} subject="Brave Search" />
       <GetKeyLink />
       {connected && <RemoveKey mp={mp} entry={entry} onOpen={onRemoveOpen} />}
     </>

@@ -174,12 +174,7 @@ function RowActions(props: RowProps & { entry: KeyEntryState; parts: Parts; deta
   return (
     <>
       {parts.addKey && (
-        <KeyOpener
-          entry={entry}
-          label="Add key"
-          subject={name}
-          detailId={detailId}
-        />
+        <KeyOpener entry={entry} label="Add key" subject={name} detailId={detailId} />
       )}
       {parts.start && label && <StartButton row={row} mp={mp} label={label} />}
       {parts.reauth && COPY[row.provider].subscriptionButton && (
