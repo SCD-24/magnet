@@ -4,6 +4,7 @@ import type { NotifyRequest } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { resolveDigestItems } from './digest-resolve.js';
 import { isThreadArchived } from './thread-archived.js';
+import { quietDelayMs } from './workflows/quiet-hours.js';
 import type {
   ApprovalPrompt,
   DeliveryActivities,
@@ -159,6 +160,9 @@ function clientActivities(deps: DeliveryDeps): ClientActivities {
         return { timezone: DEFAULT_TIMEZONE, batchWindowSecs: DEFAULT_BATCH_SECS };
       }
       return toRoute(await deps.channelLinks.getNotificationRoute(req));
+    },
+    computeQuietDelay({ nowMs, window }) {
+      return Promise.resolve(quietDelayMs(nowMs, window));
     },
     async enqueueDigest(input) {
       if (deps.signalDigest === undefined) return { delivered: false };

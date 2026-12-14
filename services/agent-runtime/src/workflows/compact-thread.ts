@@ -12,6 +12,8 @@ const IDLE_CHECK_SECONDS = 5;
 const IDLE_WAIT_CAP_MINUTES = 15;
 /** Longest one summarise call may run: one model call over the thread's older turns. */
 const SUMMARISE_MAX_MINUTES = 10;
+/** Heartbeat interval budget matching agent-worker's keepAlive pings. */
+const HEARTBEAT_TIMEOUT_SECONDS = 30;
 /** Pause between two checks while a task of the thread is running. */
 export const IDLE_CHECK_INTERVAL_MS = IDLE_CHECK_SECONDS * MS_PER_SECOND;
 /** Longest the compaction waits for the thread's running tasks; after it, it summarises anyway. */
@@ -39,6 +41,7 @@ const worker = proxyActivities<SummariseActivities>({
   taskQueue: AGENT_WORKER_QUEUE,
   scheduleToStartTimeout: WORKER_SCHEDULE_TO_START_SECONDS * MS_PER_SECOND,
   startToCloseTimeout: SUMMARISE_MAX_MINUTES * SECONDS_PER_MINUTE * MS_PER_SECOND,
+  heartbeatTimeout: HEARTBEAT_TIMEOUT_SECONDS * MS_PER_SECOND,
   retry: { maximumAttempts: SUMMARISE_MAX_ATTEMPTS },
 });
 
