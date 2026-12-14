@@ -99,8 +99,9 @@ function reasonOf(err: unknown): { reason?: string; pgCode?: string } {
 
 /**
  * One pass over the queue: the oldest `limit` hosts, each written or, when it fails, moved to the
- * back of the queue.
+ * back of the queue. Stops between hosts once `shouldStop()` becomes true so shutdown stays bounded.
  * @param limit - hosts read in this pass; tests lower it.
+ * @param shouldStop - checked before each host; stops the pass early on shutdown.
  * @returns the number of hosts written.
  */
 export async function resyncTick(
@@ -108,9 +109,11 @@ export async function resyncTick(
   grpc: Client<typeof UserSecrets>,
   logger: Logger,
   limit = BATCH,
+  shouldStop: () => boolean = () => false,
 ): Promise<number> {
   let written = 0;
   for (const queued of await queuedHosts(pool, limit)) {
+    if (shouldStop()) break;
     try {
       await resyncHost(pool, grpc, queued);
       written += 1;
@@ -138,7 +141,7 @@ export function startSecretsResync(o: {
 }): SecretsResync {
   const { pool, userSecrets: grpc, logger } = o;
   if (grpc === undefined) return { stop: () => Promise.resolve() };
-  return runEvery(TICK_MS, () => safeTick(pool, grpc, logger));
+  return runEvery(TICK_MS, (shouldStop) => safeTick(pool, grpc, logger, shouldStop));
 }
 
 /** One tick that never throws: a failed pass is logged and the next tick tries again. */
@@ -146,9 +149,10 @@ async function safeTick(
   pool: pg.Pool,
   grpc: Client<typeof UserSecrets>,
   logger: Logger,
+  shouldStop: () => boolean,
 ): Promise<void> {
   try {
-    const n = await resyncTick(pool, grpc, logger);
+    const n = await resyncTick(pool, grpc, logger, BATCH, shouldStop);
     if (n > 0) logger.info({ event: 'secrets_resync.done', hosts: n }, 'host indexes rewritten');
   } catch (err) {
     logger.warn({ event: 'secrets_resync.tick_failed', ...reasonOf(err) }, 'resync tick failed');
@@ -156,19 +160,23 @@ async function safeTick(
 }
 
 /** Run `tick` now and then `every` ms after each one ends; `stop` waits for the pass in flight. */
-function runEvery(every: number, tick: () => Promise<void>): SecretsResync {
+function runEvery(
+  every: number,
+  tick: (shouldStop: () => boolean) => Promise<void>,
+): SecretsResync {
   const state: { stopped: boolean; timer?: NodeJS.Timeout; inFlight: Promise<void> } = {
     stopped: false,
     inFlight: Promise.resolve(),
   };
+  const shouldStop = (): boolean => state.stopped;
   const schedule = (): void => {
     if (state.stopped) return;
     state.timer = setTimeout(() => {
-      state.inFlight = tick().finally(schedule);
+      state.inFlight = tick(shouldStop).finally(schedule);
     }, every);
     state.timer.unref();
   };
-  state.inFlight = tick().finally(schedule);
+  state.inFlight = tick(shouldStop).finally(schedule);
   return {
     stop: async () => {
       state.stopped = true;

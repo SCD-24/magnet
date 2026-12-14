@@ -144,10 +144,15 @@ export async function cancelEnd(
   return outcome.kind === 'silent' ? { kind: 'finish' } : { kind: 'cancelled' };
 }
 
+/** Whether a cancel reason should still stop post-commit completion (unknown or deleted agent). */
+function stopsCompletion(reason: TaskCancelReason | undefined): boolean {
+  return reason === undefined || reason === 'agent_deleted';
+}
+
 /**
  * Complete a task whose step committed its end. A user cancel landing now is a no-op (the reply
- * won), so `fn` is shielded from it; any other cancel (a deleted agent) still stops it as before.
- * Workflows from before TASK_USER_CANCEL_V2_PATCH run it unshielded.
+ * won), so `fn` is shielded from it; any other cancel (a deleted agent or untold cancel) still
+ * stops it as before. Workflows from before TASK_USER_CANCEL_V2_PATCH run it unshielded.
  * @param holder - the received cancel reason.
  * @param fn - the completion.
  * @returns what `fn` returned.
@@ -157,12 +162,12 @@ export function shieldFromUserCancel<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const outer = CancellationScope.current();
-  if (outer.consideredCancelled && holder.reason() === undefined) return fn();
+  if (outer.consideredCancelled && stopsCompletion(holder.reason())) return fn();
   if (!patched(TASK_USER_CANCEL_V2_PATCH)) return fn();
   return CancellationScope.nonCancellable(() => {
     const inner = new CancellationScope();
     void outer.cancelRequested.catch(() => {
-      if (holder.reason() === undefined) inner.cancel();
+      if (stopsCompletion(holder.reason())) inner.cancel();
     });
     return inner.run(fn);
   });

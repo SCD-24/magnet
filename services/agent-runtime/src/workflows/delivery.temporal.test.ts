@@ -5,6 +5,7 @@ import {
   temporalEnabled,
   timeSkippingOptions,
 } from '../__fixtures__/temporal.js';
+import { quietDelayMs } from './quiet-hours.js';
 
 /* Needs the Temporal test server; runs only when TEMPORAL_TEST_SERVER is set (CI sets it). */
 const MS_PER_MIN = 60_000;
@@ -73,6 +74,8 @@ async function startHarness() {
       return Promise.resolve(r.items.map((i) => ({ kind: i.kind, text: `db:${i.kind}` })));
     },
     getNotificationRoute: () => Promise.resolve({ destination: CHANNEL, ...s.route }),
+    computeQuietDelay: (r: { nowMs: number; window: Parameters<typeof quietDelayMs>[1] }) =>
+      Promise.resolve(quietDelayMs(r.nowMs, r.window)),
     enqueueDigest: () => {
       s.digests += 1;
       return Promise.resolve({ delivered: true });

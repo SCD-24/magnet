@@ -130,9 +130,19 @@ test('a proto change hits both guard-proto packages and their dependents', () =>
   assert.equal(result.full, false);
 });
 
-test('deploy flag follows deploy/ and docker-compose.yml', () => {
-  assert.equal(computeAffected({ changed: ['deploy/x.yaml'], ...GRAPHS }).deploy, true);
-  assert.equal(computeAffected({ changed: ['docker-compose.yml'], ...GRAPHS }).deploy, true);
+test('deploy flag follows deploy/ and docker-compose.yml, and seeds @magnet/infra', () => {
+  const deployFile = computeAffected({ changed: ['deploy/x.yaml'], ...GRAPHS });
+  assert.equal(deployFile.deploy, true);
+  assert.deepEqual(deployFile.pnpm, ['@magnet/infra']);
+  const compose = computeAffected({ changed: ['docker-compose.yml'], ...GRAPHS });
+  assert.equal(compose.deploy, true);
+  assert.deepEqual(compose.pnpm, ['@magnet/infra']);
+  const workflow = computeAffected({ changed: ['.github/workflows/infra.yml'], ...GRAPHS });
+  assert.equal(workflow.full, false);
+  assert.deepEqual(workflow.pnpm, ['@magnet/infra']);
+  const envExample = computeAffected({ changed: ['.env.example'], ...GRAPHS });
+  assert.equal(envExample.full, false);
+  assert.deepEqual(envExample.pnpm, ['@magnet/infra']);
   assert.equal(computeAffected({ changed: ['apps/web/a.ts'], ...GRAPHS }).deploy, false);
 });
 

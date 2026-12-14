@@ -42,6 +42,7 @@ import './license/license.css';
 import './chat/commands/commandNotice.css';
 import './chat/threadExtras.css';
 import { App } from './App';
+import { ErrorBoundary } from './states/ErrorBoundary';
 import {
   CALLBACK_PATH,
   createAuth,
@@ -101,34 +102,36 @@ async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
 function computerAccess(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const { getToken } = auth;
+  const renew = () => auth.renew();
+  const base = { apiUrl, ingestionUrl, getToken, renew };
   return {
-    api: computerApi({ apiUrl, ingestionUrl, getToken }),
-    shared: sharedComputerApi({ apiUrl, ingestionUrl, getToken }),
+    api: computerApi(base),
+    shared: sharedComputerApi(base),
     streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
     getToken,
-    renew: () => auth.renew(),
+    renew,
   };
 }
 
 /** Builds the HTTP clients the app talks to, plus the Computer tab's stream address. */
 function services(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
-  const { getToken } = auth;
+  const base = { apiUrl, ingestionUrl, getToken: auth.getToken, renew: () => auth.renew() };
   return {
-    api: createApi({ apiUrl, ingestionUrl, getToken }),
-    sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
-    system: systemApi({ apiUrl, ingestionUrl, getToken }),
-    admin: adminApi({ apiUrl, ingestionUrl, getToken }),
-    agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
-    skills: skillsApi({ apiUrl, ingestionUrl, getToken }),
-    brain: brainApi({ apiUrl, ingestionUrl, getToken }),
-    tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
-    connections: connectionsApi({ apiUrl, ingestionUrl, getToken }),
-    review: reviewApi({ apiUrl, ingestionUrl, getToken }),
-    preferences: preferencesApi({ apiUrl, ingestionUrl, getToken }),
-    development: developmentApi({ apiUrl, ingestionUrl, getToken }),
+    api: createApi(base),
+    sharedFiles: sharedFilesApi(base),
+    system: systemApi(base),
+    admin: adminApi(base),
+    agentTemplates: agentTemplatesApi(base),
+    skills: skillsApi(base),
+    brain: brainApi(base),
+    tools: toolsApi(base),
+    connections: connectionsApi(base),
+    review: reviewApi(base),
+    preferences: preferencesApi(base),
+    development: developmentApi(base),
     computer: computerAccess(env, auth),
-    accountErasure: accountErasureApi({ apiUrl, ingestionUrl, getToken }),
+    accountErasure: accountErasureApi(base),
   };
 }
 
@@ -142,18 +145,15 @@ async function bootstrap(container: HTMLElement): Promise<void> {
   });
   const { signInError, resume } = await handleCallback(auth);
   const { computer, ...clients } = services(env, auth);
+  const appProps = {
+    ...{ auth, ...clients, computer, signInError, resume },
+    ...{ toolRequestUrl: env.toolRequestUrl, stream: streamFor(env, auth), newId: ulid },
+  };
   createRoot(container).render(
     <StrictMode>
-      <App
-        auth={auth}
-        {...clients}
-        toolRequestUrl={env.toolRequestUrl}
-        computer={computer}
-        stream={streamFor(env, auth)}
-        newId={ulid}
-        signInError={signInError}
-        resume={resume}
-      />
+      <ErrorBoundary>
+        <App {...appProps} />
+      </ErrorBoundary>
     </StrictMode>,
   );
 }

@@ -171,6 +171,27 @@ pub(in crate::proxy) async fn attached_for_request(
     now.placed && now.attached_secrets
 }
 
+/// Current routes for the session's host, refreshed through [`HostIndexCache`] so changes to
+/// `ask_each_time`, attached agents or path prefixes take effect on open keep-alive connections
+/// once [`INDEX_TTL`](crate::credentials::INDEX_TTL) elapses. System callers without a user or
+/// under development rules never read the host index.
+///
+/// # Errors
+/// The host index could not be read; the caller refuses the request rather than sending it with
+/// stale routes or without credentials.
+pub(super) async fn routes_now(session: &Session) -> Result<Vec<Route>, CredError> {
+    if session.uid.is_empty() || (session.system && session.state.vm.config.dev_rules) {
+        return Ok(Vec::new());
+    }
+    let Some(interceptor) = &session.state.vm.intercept else {
+        return Ok(Vec::new());
+    };
+    interceptor
+        .index
+        .lookup_routes(session.state.creds.as_ref(), &session.uid, &session.host)
+        .await
+}
+
 /// The handles of the open secret windows of the connection's agent for this request. Asked of
 /// the Guard on every request (never cached) but only when the caller is an agent and not `system`
 /// and [`needs_windows`]: attached secrets are not allowed ([`attached_now`] said no) and a route
@@ -180,13 +201,17 @@ pub(in crate::proxy) async fn attached_for_request(
 /// # Errors
 /// [`CredError::WindowUnavailable`]: the Guard could not say which windows are open. The caller
 /// refuses the request; it neither sends it without the secret nor with it.
-pub(super) async fn open_now(session: &Session, attached: bool) -> Result<Vec<String>, CredError> {
+pub(super) async fn open_now(
+    session: &Session,
+    routes: &[Route],
+    attached: bool,
+) -> Result<Vec<String>, CredError> {
     let windows = session.state.vm.config.windows.as_deref();
     let agent = session.agent.as_deref().filter(|_| !session.system);
     let (Some(agent), Some(windows)) = (agent, windows) else {
         return Ok(Vec::new());
     };
-    if !needs_windows(&session.routes, agent, attached) {
+    if !needs_windows(routes, agent, attached) {
         return Ok(Vec::new());
     }
     windows
@@ -198,13 +223,21 @@ pub(super) async fn open_now(session: &Session, attached: bool) -> Result<Vec<St
 /// The route the request for `path` selects on this connection, if any; `attached` is
 /// [`attached_now`] and `open` is [`open_now`] for this request.
 pub(super) fn choose<'a>(
-    session: &'a Session,
+    session: &Session,
+    routes: &'a [Route],
     (attached, open): (bool, &[String]),
     path: &str,
 ) -> Option<Selection<'a>> {
     let agent = session.agent.as_deref();
-    let (routes, system, host) = (&session.routes, session.system, &session.host);
-    select_open(routes, agent, system, attached, host, path, open)
+    select_open(
+        routes,
+        agent,
+        session.system,
+        attached,
+        &session.host,
+        path,
+        open,
+    )
 }
 
 /// Why a secret attached to the connection's agent was left out of the request for `path`, when it
@@ -214,6 +247,7 @@ pub(super) fn choose<'a>(
 /// label is fixed: never a handle, a value or a path.
 pub(super) fn withheld_now(
     session: &Session,
+    routes: &[Route],
     (attached, open): (bool, &[String]),
     path: &str,
     selection: Option<Selection<'_>>,
@@ -222,8 +256,7 @@ pub(super) fn withheld_now(
         .agent
         .as_deref()
         .filter(|_| !attached && !session.system)?;
-    let (routes, host) = (&session.routes, &session.host);
-    let would = select_open(routes, Some(agent), false, true, host, path, open)?;
+    let would = select_open(routes, Some(agent), false, true, &session.host, path, open)?;
     if selection.is_some_and(|s| s.route.handle == would.route.handle) {
         return None;
     }

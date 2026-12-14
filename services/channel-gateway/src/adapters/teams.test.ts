@@ -80,7 +80,7 @@ describe('teams', () => {
     const value = { action: 'approve', approvalId: 'A1', code: 'c1' };
     const parsed = adapter.parse(
       { headers: {} },
-      Buffer.from(JSON.stringify({ ...activity, text: '', value })),
+      Buffer.from(JSON.stringify({ ...activity, id: 'a-submit', text: '', value })),
     );
     expect(parsed).toMatchObject({ type: 'approval', approve: true, code: 'c1', approvalId: 'A1' });
   });
@@ -109,5 +109,20 @@ describe('teams', () => {
     expect(fetchFn.mock.calls[1]?.[0]).toBe(
       'https://smba.trafficmanager.net/v3/conversations/c1/activities',
     );
+  });
+
+  it('drops replayed activity.id webhooks', () => {
+    const raw = Buffer.from(
+      JSON.stringify({
+        type: 'message',
+        id: 'act-replay-1',
+        text: 'hello',
+        serviceUrl: SERVICE_URL,
+        from: { id: 'u1', name: 'Ann' },
+        conversation: { id: 'c1', tenantId: 't1' },
+      }),
+    );
+    expect(adapter.parse({ headers: {} }, raw)).toMatchObject({ type: 'message', text: 'hello' });
+    expect(adapter.parse({ headers: {} }, raw)).toBeNull();
   });
 });

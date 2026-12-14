@@ -73,9 +73,18 @@ function request(method: string, url: string, body: unknown) {
 }
 
 /** Sends one request through dispatchPlanGate. */
-async function call(d: PlanGateDeps, method: string, url: string, body?: unknown, acr?: string) {
+async function call(
+  d: PlanGateDeps,
+  method: string,
+  url: string,
+  body?: unknown,
+  acr?: string,
+  authTime?: number,
+) {
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
-  const caller: GateCaller = { userId: USER, acr };
+  const resolvedAuthTime =
+    authTime ?? (acr === STEP_UP_ACR ? Math.floor(Date.now() / 1000) : undefined);
+  const caller: GateCaller = { userId: USER, acr, authTime: resolvedAuthTime };
   const out = dispatchPlanGate(
     d,
     caller,
@@ -244,6 +253,14 @@ describe('gate routes', () => {
     const up = await call(d, 'PUT', GATE_URL, { require_gate: false }, STEP_UP_ACR);
     expect([up.status, up.body?.['require_gate']]).toEqual([200, false]);
     expect(writes(p).map((c) => c.params)).toEqual([[AGENT, false, null]]);
+  });
+
+  it('rejects turning require_gate off with a stale step-up auth_time', async () => {
+    const p = pool({ require_gate: true });
+    const stale = Math.floor(Date.now() / 1000) - 600;
+    const sent = await call(deps(p), 'PUT', GATE_URL, { require_gate: false }, STEP_UP_ACR, stale);
+    expect([sent.status, sent.body?.code]).toEqual([403, 'step_up_required']);
+    expect(writes(p)).toHaveLength(0);
   });
 
   it.each([

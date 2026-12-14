@@ -3,6 +3,7 @@ import {
   continueAsNew,
   defineSignal,
   log,
+  patched,
   proxyActivities,
   setHandler,
 } from '@temporalio/workflow';
@@ -10,6 +11,9 @@ import { AGENT_RUNTIME_QUEUE, MAX_NOTIFY_ITEMS } from '@magnet/runtime-contracts
 import { DIGEST_SIGNAL, isDigestRef } from '../delivery-types.js';
 import type { DeliveryActivities, DigestRef, NotificationRoute } from '../delivery-types.js';
 import { quietDelayMs } from './quiet-hours.js';
+
+/** Gate: compute quiet-hours delay in an activity so ICU/tzdata changes stay replay-safe. */
+export const DIGEST_QUIET_ACTIVITY_PATCH = 'digest-quiet-activity-v1';
 
 const MAX_SIGNALS = 100;
 const MAX_BUFFER = 500;
@@ -61,7 +65,10 @@ async function holdUntilDue(
 ): Promise<boolean> {
   const windowWait = firstAt + route.batchWindowSecs * MS_PER_SEC - Date.now();
   if (windowWait > 0 && (await condition(full, windowWait))) return true;
-  const quietWait = quietDelayMs(Date.now(), route);
+  const nowMs = Date.now();
+  const quietWait = patched(DIGEST_QUIET_ACTIVITY_PATCH)
+    ? await acts.computeQuietDelay({ nowMs, window: route })
+    : quietDelayMs(nowMs, route);
   if (quietWait > 0 && (await condition(full, quietWait))) return true;
   return full();
 }

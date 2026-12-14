@@ -19,7 +19,7 @@ import type { Verifier } from './routes.js';
 import { ALIVE_CHANNEL, parseAlive, parseNotice } from './stream-alive.js';
 import { ensureUserRequest, parseAuthFrame } from './stream-auth.js';
 import type { TokenIdentity } from './stream-auth.js';
-import { sendFrame } from './stream-frame.js';
+import { STREAM_MAX_PAYLOAD_BYTES, sendFrame } from './stream-frame.js';
 
 export { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES, sendFrame } from './stream-frame.js';
 export type { FrameSink } from './stream-frame.js';
@@ -86,7 +86,10 @@ class StreamHub implements Stream {
   private readonly outaged = new WeakSet<WebSocket>();
   /** Ids replayed to each socket (bounded by {@link STREAM_REPLAY_MAX}); live duplicates are dropped. */
   private readonly replayed = new WeakMap<WebSocket, Set<string>>();
-  private readonly wss = new WebSocketServer({ noServer: true });
+  private readonly wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: STREAM_MAX_PAYLOAD_BYTES,
+  });
   private readonly pinger: NodeJS.Timeout;
   /** Closes the open sockets of accounts that stopped being approved. */
   private readonly watch: AccountWatch;

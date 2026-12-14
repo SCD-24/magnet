@@ -132,7 +132,14 @@ describe.skipIf(databaseUrl === undefined)('gate routes (requires DATABASE_URL)'
     const deps: PlanGateDeps = { pool, agents, nativeDevelopment: true };
     const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
     const req = request(method, url, body);
-    await dispatchPlanGate(deps, { userId: user, acr }, req, url, res as unknown as ServerResponse);
+    const authTime = acr === STEP_UP_ACR ? Math.floor(Date.now() / 1000) : undefined;
+    await dispatchPlanGate(
+      deps,
+      { userId: user, acr, authTime },
+      req,
+      url,
+      res as unknown as ServerResponse,
+    );
     return {
       status: res.writeHead.mock.calls[0]?.[0] as number,
       body: JSON.parse(String(res.end.mock.calls[0]?.[0])) as Record<string, unknown>,

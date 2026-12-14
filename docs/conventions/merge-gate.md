@@ -28,7 +28,7 @@ The gate's `db:migrate` step runs against whatever `DATABASE_URL` points at, usu
 
 ## Scope
 
-`scripts/affected.mjs` diffs `HEAD` against `git merge-base origin/main HEAD`, maps each changed path to the pnpm workspace package and cargo crate that owns it, adds everything that depends on them, and prints one JSON line: `{full, pnpm, cargo, integration, deploy, reason}`. A `proto/` change seeds `@magnet/guard-proto` and the `guard-proto` crate. Markdown, `docs/`, `.forestree/`, `deploy/`, `docker-compose.yml` and other `.github/` files are known not to matter; any other path no package owns forces a full run.
+`scripts/affected.mjs` diffs `HEAD` against `git merge-base origin/main HEAD`, maps each changed path to the pnpm workspace package and cargo crate that owns it, adds everything that depends on them, and prints one JSON line: `{full, pnpm, cargo, integration, deploy, reason}`. A `proto/` change seeds `@magnet/guard-proto` and the `guard-proto` crate; changes under `deploy/`, `.github/workflows/`, `docker-compose.yml` or `.env.example` seed `@magnet/infra` so its Compose, Helm, deploy-drift and workflow-hardening suites run on PRs. Markdown, `docs/`, `.forestree/` and other `.github/` files are known not to matter; any other path no package owns forces a full run.
 
 - `integration` is set when a path the integration suites depend on changed (`db/`, `packages/`, `services/`, `crates/`, `proto/`, `scripts/`, the postgres and minio infra, the CI workflow and actions, the root manifests and lockfiles).
 - `deploy` is set when `deploy/`, `docker-compose.yml` or `scripts/gen-deploy.mjs` changed.

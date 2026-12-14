@@ -87,7 +87,13 @@ pub async fn running(
     let unread =
         |what: &str| DesktopError::Policy(format!("cannot read the running desktops: {what}"));
     let pattern = format!("{UNIT_PREFIX}*{UNIT_SUFFIX}");
-    let list = ["list-units", "--all", "--plain", "--no-legend", &pattern];
+    let list = [
+        "list-units",
+        "--state=active,activating,reloading",
+        "--plain",
+        "--no-legend",
+        &pattern,
+    ];
     let out = host.run(&Cmd::new("systemctl", list)).await?;
     if !out.ok() {
         return Err(unread("list-units failed"));
@@ -156,5 +162,41 @@ mod tests {
         assert_eq!((d.of("a"), d.owner(3)), (Some(3), Some("a".into())));
         d.forget("a");
         assert_eq!((d.of("a"), d.owner(3)), (None, None));
+    }
+
+    #[tokio::test]
+    async fn running_filters_to_active_units_only() {
+        use crate::host::{HostError, Limited, Limits, Output};
+        use std::sync::Mutex;
+
+        struct CaptureHost(Mutex<Vec<Vec<String>>>);
+        #[async_trait::async_trait]
+        impl Host for CaptureHost {
+            async fn run(&self, cmd: &Cmd) -> Result<Output, HostError> {
+                self.0.lock().unwrap().push(cmd.args.clone());
+                Ok(Output {
+                    status: 0,
+                    stdout: String::new(),
+                })
+            }
+            async fn run_limited(
+                &self,
+                _cmd: &Cmd,
+                _limits: &Limits,
+            ) -> Result<Limited, HostError> {
+                unreachable!()
+            }
+            fn exists(&self, _path: &str) -> bool {
+                false
+            }
+        }
+
+        let host = CaptureHost(Mutex::default());
+        assert_eq!(running(&host, BIN).await.unwrap(), vec![]);
+        let args = &host.0.lock().unwrap()[0];
+        assert!(args
+            .iter()
+            .any(|a| a == "--state=active,activating,reloading"));
+        assert!(!args.iter().any(|a| a == "--all"));
     }
 }

@@ -149,4 +149,9 @@ describe('Check all agents', () => {
       within(cell()).getByRole('button', { name: /^Give an agent its own computer/ }),
     ).toBeInTheDocument();
   });
+
+  it('omits Check all agents when no active agents are loaded so W8 never wipes agent ticks', async () => {
+    await setup(answer([withheld()]), { give: jest.fn(), agents: [] });
+    expect(within(cell()).queryByRole('button', { name: /Check all agents/ })).toBeNull();
+  });
 });

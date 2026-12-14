@@ -84,6 +84,7 @@ function request(method: string, url: string, body: unknown) {
 
 interface CallOpts {
   acr?: string;
+  authTime?: number;
   catalogue?: DevSettingsCatalogue;
 }
 
@@ -96,7 +97,9 @@ async function call(
   o: CallOpts = {},
 ) {
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
-  const caller = { userId: USER, acr: o.acr };
+  const authTime =
+    o.authTime ?? (o.acr === STEP_UP_ACR ? Math.floor(Date.now() / 1000) : undefined);
+  const caller = { userId: USER, acr: o.acr, authTime };
   const req = request(method, url, body);
   const out = dispatchDevelopment(
     d,
@@ -330,6 +333,19 @@ describe('development settings routes', () => {
     const sent = await call(deps(p), 'PUT', ME_URL, { clear: ['require_gate'] });
     expect([sent.status, sent.body?.code]).toEqual([403, 'step_up_required']);
   });
+
+  it('rejects a stale step-up auth_time when loosening a safeguard', async () => {
+    const p = store({ require_gate: true });
+    const stale = Math.floor(Date.now() / 1000) - 600;
+    const sent = await call(
+      deps(p),
+      'PUT',
+      ME_URL,
+      { clear: ['require_gate'] },
+      { acr: STEP_UP_ACR, authTime: stale },
+    );
+    expect([sent.status, sent.body?.code]).toEqual([403, 'step_up_required']);
+  });
 });
 
 describe('development settings through the routes', () => {
@@ -337,7 +353,8 @@ describe('development settings through the routes', () => {
   const verifier: Verifier = {
     async verify(input) {
       const id = await stubVerifier.verify(input);
-      return (input ?? '').includes('good-up') ? { ...id, acr: 'stepup' } : id;
+      const nowSec = Math.floor(Date.now() / 1000);
+      return (input ?? '').includes('good-up') ? { ...id, acr: 'stepup', authTime: nowSec } : id;
     },
   };
   let server: HttpServer;

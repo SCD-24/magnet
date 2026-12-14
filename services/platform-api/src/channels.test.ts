@@ -26,7 +26,11 @@ const channels = fns as unknown as Client<typeof ChannelLinks>;
 const verifier: Verifier = {
   async verify(input) {
     const id = await stubVerifier.verify(input);
-    return (input ?? '').includes('good-up') ? { ...id, acr: 'stepup' } : id;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if ((input ?? '').includes('good-stale')) {
+      return { ...id, acr: 'stepup', authTime: nowSec - 600 };
+    }
+    return (input ?? '').includes('good-up') ? { ...id, acr: 'stepup', authTime: nowSec } : id;
   },
 };
 let server: HttpServer;
@@ -47,7 +51,7 @@ function start(withChannels: boolean): Promise<HttpServer> {
     logger: createLogger('test', 'silent'),
     handler: createRoutes({
       verifier,
-      userDirectory: stubDirectory({ a: USER, up: USER }),
+      userDirectory: stubDirectory({ a: USER, up: USER, stale: USER }),
       agents: stubAgents(() => ({})),
       pool: {} as pg.Pool,
       webOrigin: 'https://app.example',
@@ -71,6 +75,13 @@ const reject = (code: Code, msg = 'x'): Promise<never> =>
 describe('channel links', () => {
   it('rejects confirm without step-up', async () => {
     const res = await call('POST', '/v1/channel-links/confirm', { code: 'ABCD2345' });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ code: 'step_up_required', message: expect.any(String) });
+    expect(fns.confirmLinkCode).not.toHaveBeenCalled();
+  });
+
+  it('rejects confirm with a stale step-up auth_time', async () => {
+    const res = await call('POST', '/v1/channel-links/confirm', { code: 'ABCD2345' }, 'stale');
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ code: 'step_up_required', message: expect.any(String) });
     expect(fns.confirmLinkCode).not.toHaveBeenCalled();

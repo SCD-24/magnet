@@ -15,7 +15,7 @@ import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type { z } from 'zod';
 import { ownedAgent } from './agent-setup.js';
 import type { SetupDeps } from './setup-skill-rows.js';
-import { hasStepUp } from './channels.js';
+import { hasFreshStepUp } from './channels.js';
 import { lockDevSettings } from './development-store.js';
 import { ULID } from './paging.js';
 import { loadDevGate } from './plan-gate-store.js';
@@ -33,6 +33,8 @@ export interface GateCaller {
   userId: string;
   /** The `acr` claim; the step-up value proves a recent step-up. */
   acr?: string | undefined;
+  /** The `auth_time` claim (epoch seconds); checked for step-up freshness. */
+  authTime?: number | undefined;
 }
 
 const HTTP_OK = 200;
@@ -41,6 +43,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
+const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 1024;
 /** SQLSTATE of RAISE EXCEPTION, the refusal of a gate function. */
 const REFUSAL_STATE = 'P0001';
@@ -149,7 +152,8 @@ async function changeSwitches(
     await lockDevSettings(c, 'agent', agentId);
     const before = await loadDevGate(c, agentId);
     const off = body.require_gate === false && before.require_gate;
-    if (off && !hasStepUp(caller.acr)) return undefined;
+    const nowSec = Math.floor(Date.now() / MS_PER_SEC);
+    if (off && !hasFreshStepUp(caller, nowSec)) return undefined;
     await c.query(ROLE_SQL);
     await c.query(SET_SQL, [agentId, body.require_gate ?? null, body.force_with_lease ?? null]);
     return loadDevGate(c, agentId);

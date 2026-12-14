@@ -118,7 +118,8 @@ describe.skipIf(databaseUrl === undefined)('development reads (requires DATABASE
   function routes(pool: pg.Pool, acr?: string) {
     const agents = { getAgent: () => Promise.resolve({}) } as unknown as Client<typeof Agents>;
     const deps = { pool, agents, nativeDevelopment: true };
-    const caller = { userId: user, acr };
+    const authTime = acr === STEP_UP_ACR ? Math.floor(Date.now() / 1000) : undefined;
+    const caller = { userId: user, acr, authTime };
     return {
       development: (...a: [string, string, unknown?]) =>
         send((req, path, res) => dispatchDevelopment(deps, caller, req, path, res), ...a),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SecretStatus, SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent, Api } from '../api';
+import { fetchAllAgents } from '../useSession';
 import { SecretEntryFields } from '../chat/SecretRequestCard';
 import {
   enteredFor,
@@ -58,14 +59,19 @@ interface Control {
   stepUp?: ((state: StepUpState) => Promise<void>) | undefined;
 }
 
-/** The agents, only to name who asked; without them a row falls back to a generic name. */
+/** The user's agents (all pages); starts empty while loading or if loading fails. */
 function useAgents(api: Api): Agent[] {
   const [agents, setAgents] = useState<Agent[]>([]);
   useEffect(() => {
-    api
-      .listAgents({ includeArchived: true })
-      .then((page) => setAgents(page.agents))
+    let active = true;
+    fetchAllAgents(api)
+      .then((all) => {
+        if (active) setAgents(all);
+      })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [api]);
   return agents;
 }
@@ -213,9 +219,10 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
-/** Ticks every non-archived agent; the runner reads the list and the state again and says it. */
+/** Ticks every non-archived agent; refuses when no active agents are loaded so W8 never wipes ticks. */
 function checkAll({ row, secrets, control }: RowProps): Promise<string | null> {
   const agentIds = activeAgentIds(control.agents);
+  if (agentIds.length === 0) return Promise.resolve('No active agents loaded to check.');
   const call = () => secrets.updateRouting(row.id, { agentIds });
   return control.run(call, `Every current agent can now use ${row.name}.`);
 }
@@ -225,7 +232,7 @@ function WhereCell(props: RowProps) {
   const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
   if (where.phase === 'absent') return null;
-  const onCheckAll = () => checkAll(props);
+  const onCheckAll = activeAgentIds(agents).length > 0 ? () => checkAll(props) : undefined;
   return (
     <td>
       <WhereCellContent

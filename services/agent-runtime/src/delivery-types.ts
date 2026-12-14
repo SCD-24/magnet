@@ -101,6 +101,14 @@ export interface DeliveryActivities {
     items: DigestRef[];
   }): Promise<NotifyItem[]>;
   getNotificationRoute(input: { userId: string; agentId: string }): Promise<NotificationRoute>;
+  /**
+   * Compute quiet-hours delay outside the workflow isolate so ICU/tzdata updates cannot cause
+   * Temporal replay non-determinism.
+   */
+  computeQuietDelay(input: {
+    nowMs: number;
+    window: Pick<NotificationRoute, 'quietStartMin' | 'quietEndMin' | 'timezone'>;
+  }): Promise<number>;
   enqueueDigest(input: {
     userId: string;
     agentId: string;

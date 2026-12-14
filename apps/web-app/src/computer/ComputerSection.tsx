@@ -230,6 +230,7 @@ function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
         handle={handle}
         {...(owner ? { owner } : {})}
         interactive={control.driving}
+        connecting={live.phase === 'connecting'}
       />
     </>
   );

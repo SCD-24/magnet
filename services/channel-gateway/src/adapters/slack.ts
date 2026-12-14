@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { z } from 'zod';
 import type { ChannelOrigin } from '@magnet/runtime-contracts';
 import { ProviderError, WebhookRejected } from './types.js';
@@ -22,6 +22,7 @@ const MS_PER_MINUTE = 60_000;
 const DEDUPE_TTL_MINUTES = 60;
 const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
 const DEDUPE_MAX_EVENTS = 10_000;
+const FETCH_TIMEOUT_MS = 10_000;
 /** User-authored subtypes that still carry plain text. */
 const TEXT_SUBTYPES: readonly string[] = ['file_share', 'thread_broadcast'];
 const POST_MESSAGE_URL = 'https://slack.com/api/chat.postMessage';
@@ -56,6 +57,7 @@ const eventBodySchema = z.object({
 
 const interactionSchema = z.object({
   type: z.literal('block_actions'),
+  trigger_id: z.string().optional(),
   user: z.object({ id: z.string() }),
   team: z.object({ id: z.string() }).optional(),
   channel: z.object({ id: z.string() }),
@@ -162,22 +164,37 @@ function verifySignature(secret: string, nowMs: number, req: WebhookRequest, raw
   return safeEqual(`v0=${hmac.digest('hex')}`, sig);
 }
 
+/** Dedupe a parsed webhook by key: seen keys are acked (null); a full set fails closed with 503. */
+function claimDedupe(key: string, seen: TtlSet): boolean {
+  const state = seen.status(key);
+  if (state === 'seen') return false;
+  if (state === 'full') throw new WebhookRejected(HTTP_UNAVAILABLE);
+  seen.add(key);
+  return true;
+}
+
+function acceptInteraction(text: string, seen: TtlSet): ApprovalAction | null {
+  const parsed = parseInteraction(text);
+  if (parsed === null) return null;
+  const payload = new URLSearchParams(text).get('payload') ?? text;
+  const data = interactionSchema.safeParse(JSON.parse(payload));
+  const id = data.success && data.data.trigger_id ? data.data.trigger_id : undefined;
+  const key = `ix:${id ?? createHash('sha256').update(payload).digest('hex')}`;
+  return claimDedupe(key, seen) ? parsed : null;
+}
+
 /** Dedupe by event id only: seen ids are acked (null); a full set fails closed with 503. */
 function acceptEvent(body: z.infer<typeof eventBodySchema>, seen: TtlSet): InboundMessage | null {
   const parsed = parseEvent(body);
   const id = body.event_id;
   if (parsed === null || id === undefined) return parsed;
-  const state = seen.status(id);
-  if (state === 'seen') return null;
-  if (state === 'full') throw new WebhookRejected(HTTP_UNAVAILABLE);
-  seen.add(id);
-  return parsed;
+  return claimDedupe(id, seen) ? parsed : null;
 }
 
 function parseWebhook(req: WebhookRequest, raw: Buffer, seen: TtlSet): ParsedWebhook {
   const text = raw.toString('utf8');
   if (header(req, 'content-type')?.includes('application/x-www-form-urlencoded') === true) {
-    return parseInteraction(text);
+    return acceptInteraction(text, seen);
   }
   const body = eventBodySchema.parse(JSON.parse(text));
   if (body.type === 'url_verification') {
@@ -198,6 +215,7 @@ async function postMessage(
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ ...(rendered as object), channel, thread_ts: threadTs }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new ProviderError(res.status);
   const answer = (await res.json()) as { ok?: boolean };

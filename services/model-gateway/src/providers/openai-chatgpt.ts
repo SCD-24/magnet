@@ -1,5 +1,6 @@
 import { reasoningItems, toReasoningReply } from './responses-reasoning.js';
 import type { ReasoningItem } from './responses-reasoning.js';
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError } from './stream-idle.js';
 import type {
   NeutralMessage,
   ParamBlock,
@@ -13,6 +14,9 @@ import { resultText, usableResultParts } from './types.js';
 
 const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
+const HTTP_BAD_GATEWAY = 502;
+const VERIFY_TIMEOUT_MS = 15_000;
+const MAX_RESPONSE_BYTES = 16_777_216;
 const SSE_EVENT_SEPARATOR = /\r?\n\r?\n/;
 
 /** Options for {@link createChatgptAdapter}. */
@@ -21,6 +25,10 @@ export interface ChatgptOptions {
   baseUrl: string;
   fetch?: typeof fetch;
   logger: { warn(obj: object, msg: string): void };
+  /** Idle limit between SSE chunks; defaults to 2 minutes. */
+  idleTimeoutMs?: number;
+  /** Maximum SSE response bytes read before aborting; defaults to 16 MiB. */
+  maxResponseBytes?: number;
 }
 
 /** Responses API input item. */
@@ -271,7 +279,69 @@ function mapUsage(usage: RawUsage): ProviderReply['usage'] {
 
 /** Models probe options: the bearer and account id must never follow a redirect. */
 function modelsInit(auth: ProviderAuth): RequestInit {
-  return { headers: headersFor(auth), redirect: 'error' };
+  return {
+    headers: headersFor(auth),
+    redirect: 'error',
+    signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+  };
+}
+
+/** Read one chunk from a stream reader, failing with StreamStalledError if silent past `idleMs`. */
+function readChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleMs: number,
+): ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']> {
+  const stalled = () =>
+    new StreamStalledError({
+      reason: 'no_bytes',
+      ...{ msSinceLastByte: idleMs, msSinceLastContent: idleMs, elapsedMs: idleMs },
+    });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      void reader.cancel().catch(() => undefined);
+      reject(stalled());
+    }, idleMs);
+    timer.unref();
+    reader.read().then(
+      (chunk) => (clearTimeout(timer), resolve(chunk)),
+      (err: unknown) => (clearTimeout(timer), reject(err)),
+    );
+  });
+}
+
+/** Read an SSE response body with per-chunk idle timeout and total byte cap. */
+async function readBoundedSse(res: Response, idleMs: number, maxBytes: number): Promise<string> {
+  if (res.body === null) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await readChunk(reader, idleMs);
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw Object.assign(new Error('response exceeded max size'), { status: HTTP_BAD_GATEWAY });
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+/** RequestInit for POST /codex/responses (never follows a redirect). */
+function generateInit(auth: ProviderAuth, req: ProviderRequest): RequestInit {
+  return {
+    method: 'POST',
+    ...(req.signal === undefined ? {} : { signal: req.signal }),
+    headers: {
+      ...headersFor(auth),
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(buildResponsesBody(req)),
+    redirect: 'error',
+  };
 }
 
 /**
@@ -282,24 +352,15 @@ function modelsInit(auth: ProviderAuth): RequestInit {
 export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
   const doFetch = opts.fetch ?? fetch;
   const base = opts.baseUrl.replace(/\/+$/, '');
+  const idleMs = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const maxBytes = opts.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   return {
     async generate(auth, req) {
       // A cancelled request makes no request; a later cancel aborts the fetch and its body.
       req.signal?.throwIfAborted();
-      const res = await doFetch(`${base}/codex/responses`, {
-        method: 'POST',
-        ...(req.signal === undefined ? {} : { signal: req.signal }),
-        headers: {
-          ...headersFor(auth),
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-        },
-        body: JSON.stringify(buildResponsesBody(req)),
-        // The request carries the bearer token and account id: never follow a redirect.
-        redirect: 'error',
-      });
+      const res = await doFetch(`${base}/codex/responses`, generateInit(auth, req));
       await ensureOk(res);
-      return replyFromStream(await res.text(), opts.logger);
+      return replyFromStream(await readBoundedSse(res, idleMs, maxBytes), opts.logger);
     },
     async verify(auth) {
       await ensureOk(await doFetch(`${base}/codex/models`, modelsInit(auth)));

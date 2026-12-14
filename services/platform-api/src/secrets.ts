@@ -178,10 +178,15 @@ async function listSecrets(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, await listedSummaries(c.deps.pool, c.userId, rows, filters));
 }
 
+/** Longest an agent-ownership lookup may wait on agent-registry before refusing upstream. */
+const AGENT_LOOKUP_TIMEOUT_MS = 4_000;
+
 /** Whether every agent id is the caller's; answers 400 naming `agentIds` or 502 when not. */
 async function ownsAgents(c: Ctx, agentIds: string[]): Promise<boolean> {
   try {
-    for (const agentId of agentIds) await c.deps.agents.getAgent({ userId: c.userId, agentId });
+    const opts = { timeoutMs: AGENT_LOOKUP_TIMEOUT_MS };
+    for (const agentId of agentIds)
+      await c.deps.agents.getAgent({ userId: c.userId, agentId }, opts);
     return true;
   } catch (err) {
     if (!(err instanceof ConnectError) || err.code !== Code.NotFound) refuse(c.res, 'upstream');

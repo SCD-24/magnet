@@ -258,7 +258,12 @@ export function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVer
 function Actions({ approval, ui, handle, onDecide, onVerify, titleId, summaryId }: ActionsProps) {
   if (ui.phase === 'resolved') return null;
   if (ui.phase === 'step_up_required') {
-    return <VerifyButton summaryId={summaryId} onVerify={onVerify} />;
+    return (
+      <div className="approval-actions" role="group" aria-labelledby={titleId}>
+        <VerifyButton summaryId={summaryId} onVerify={onVerify} />
+        <DenyButton busy={false} summaryId={summaryId} onClick={() => onDecide(false, false)} />
+      </div>
+    );
   }
   return (
     <DecideControls

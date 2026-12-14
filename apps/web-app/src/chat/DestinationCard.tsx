@@ -216,15 +216,25 @@ interface CardExtras {
 }
 
 function Actions(props: DecisionsProps & Pick<CardExtras, 'onVerify'>) {
-  const { rows, onVerify } = props;
+  const { rows, titleId, onDecide, onVerify } = props;
   if (!rows.some(isOpen)) return null;
   const stepUp = rows.find((row) => row.ui.phase === 'step_up_required');
   if (!stepUp) return <Decisions {...props} />;
+  const split = splitRows(rows);
   return (
-    <VerifyButton
-      summaryId={summaryDomId(stepUp.approval.id)}
-      onVerify={() => onVerify(stepUp.approval)}
-    />
+    <div className="approval-actions" role="group" aria-labelledby={titleId}>
+      <VerifyButton
+        summaryId={summaryDomId(stepUp.approval.id)}
+        onVerify={() => onVerify(stepUp.approval)}
+      />
+      <Choice
+        split={split}
+        className="button button-deny"
+        onClick={() => onDecide(split.decidable, false, 'once')}
+      >
+        Deny
+      </Choice>
+    </div>
   );
 }
 

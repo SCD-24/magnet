@@ -28,6 +28,9 @@ const EXIT_FALSE = 1;
 const PROTO_DIR = 'proto/';
 const PROTO_CARGO_CRATE = 'guard-proto';
 const PROTO_PNPM_PACKAGE = '@magnet/guard-proto';
+const INFRA_PNPM_PACKAGE = '@magnet/infra';
+const INFRA_PREFIXES = ['deploy/', '.github/workflows/'];
+const INFRA_FILES = ['docker-compose.yml', '.env.example'];
 
 /** Root files whose change forces a full run. */
 export const TRIGGER_FILES = [
@@ -48,8 +51,8 @@ export const TRIGGER_PREFIXES = ['scripts/', 'db/', '.github/actions/'];
 const LINT_CONFIG_PATTERN =
   /^(eslint\.config\.[cm]?[jt]s|\.eslintrc(\..*)?|\.prettierrc(\..*)?|prettier\.config\.[cm]?[jt]s|\.prettierignore|\.eslintignore)$/;
 /** Paths owned by no package that never affect builds/tests (infra is a pnpm package, so absent). */
-export const IGNORABLE_PREFIXES = ['docs/', '.forestree/', '.github/', 'deploy/', PROTO_DIR];
-export const IGNORABLE_FILES = ['docker-compose.yml'];
+export const IGNORABLE_PREFIXES = ['docs/', '.forestree/', '.github/', PROTO_DIR];
+export const IGNORABLE_FILES = [];
 const MARKDOWN_SUFFIX = '.md';
 /** Mirror of the CI integration path filter. */
 export const INTEGRATION_PATTERN =
@@ -153,6 +156,35 @@ export function fullResult({ pnpmGraph, cargoGraph }, reason) {
 }
 
 /**
+ * Whether a root/deploy/workflow path is validated by `@magnet/infra` Vitest suites.
+ * @param {string} file - repo-relative path.
+ * @returns {boolean} true when `@magnet/infra` should be seeded.
+ */
+export function isInfraSeed(file) {
+  return INFRA_FILES.includes(file) || INFRA_PREFIXES.some((p) => file.startsWith(p));
+}
+
+/**
+ * Seed special cross-directory mappings (proto and infra-tested root/deploy/workflow files).
+ * @param {string} file - repo-relative path.
+ * @param {Set<string>} pnpm - affected pnpm seed set.
+ * @param {Set<string>} cargo - affected cargo seed set.
+ * @returns {boolean} true when `file` matched a special seed.
+ */
+function seedSpecial(file, pnpm, cargo) {
+  if (file.startsWith(PROTO_DIR)) {
+    pnpm.add(PROTO_PNPM_PACKAGE);
+    cargo.add(PROTO_CARGO_CRATE);
+    return true;
+  }
+  if (isInfraSeed(file)) {
+    pnpm.add(INFRA_PNPM_PACKAGE);
+    return true;
+  }
+  return false;
+}
+
+/**
  * Collect the directly affected names, or the path forcing a full run.
  * @param {{ changed: string[], pnpmGraph: WorkspacePackage[], cargoGraph: WorkspacePackage[] }} input - inputs.
  * @returns {{ pnpm: Set<string>, cargo: Set<string>, fullReason?: string }} seeds.
@@ -162,15 +194,12 @@ function collectSeeds({ changed, pnpmGraph, cargoGraph }) {
   const cargo = new Set();
   for (const file of changed) {
     if (isTrigger(file)) return { pnpm, cargo, fullReason: `trigger path changed: ${file}` };
-    if (file.startsWith(PROTO_DIR)) {
-      pnpm.add(PROTO_PNPM_PACKAGE);
-      cargo.add(PROTO_CARGO_CRATE);
-    }
+    const seeded = seedSpecial(file, pnpm, cargo);
     const pnpmOwner = ownerOf(pnpmGraph, file);
     const cargoOwner = ownerOf(cargoGraph, file);
     if (pnpmOwner) pnpm.add(pnpmOwner);
     if (cargoOwner) cargo.add(cargoOwner);
-    if (!pnpmOwner && !cargoOwner && !isIgnorable(file)) {
+    if (!seeded && !pnpmOwner && !cargoOwner && !isIgnorable(file)) {
       return { pnpm, cargo, fullReason: `unknown path changed: ${file}` };
     }
   }

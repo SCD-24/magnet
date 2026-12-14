@@ -79,6 +79,20 @@ describe('buildAnthropicParams effort', () => {
       buildAnthropicParams(older, '5m'),
     );
   });
+
+  it('caps budget-mode max_tokens and budget_tokens at modelMax so Anthropic never 400s', () => {
+    const p = buildAnthropicParams(
+      req({
+        model: 'claude-sonnet-4-5-20250929',
+        maxTokens: 16_384,
+        modelMax: 16_384,
+        effort: 'high',
+      }),
+      '5m',
+    );
+    expect(p.max_tokens).toBe(16_384);
+    expect(p.thinking).toEqual({ type: 'enabled', budget_tokens: 16_383 });
+  });
 });
 
 describe('buildAnthropicParams reasoning round-trip', () => {

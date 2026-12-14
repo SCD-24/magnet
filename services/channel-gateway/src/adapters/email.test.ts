@@ -146,6 +146,19 @@ describe('email', () => {
     });
   });
 
+  it('rejects multi-DKIM mail when any DKIM-Signature domain does not align with From', () => {
+    const spoofed = {
+      ...mail,
+      'X-Mailgun-Spf': 'Fail',
+      'X-Mailgun-Dkim-Check-Result': 'Pass',
+      'message-headers': JSON.stringify([
+        ['DKIM-Signature', 'v=1; a=rsa-sha256; d=attacker.evil; s=s1'],
+        ['DKIM-Signature', 'v=1; a=rsa-sha256; d=x.io; s=s2'],
+      ]),
+    };
+    expect(adapter.parse(req, form(spoofed))).toBeNull();
+  });
+
   it('renders prompts and sends threaded replies', async () => {
     const approval = { approvalId: 'A', riskClass: 'r', summary: 's', expiresAt: 'x', code: 'C1' };
     expect(adapter.render([{ kind: 'approval', text: 't', approval }])).toContain('APPROVE C1');

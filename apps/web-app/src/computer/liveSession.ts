@@ -12,6 +12,8 @@ import { loadRfb, type RfbClient } from './rfbLoader';
 export const HIDDEN_DISCONNECT_MS = 60_000;
 /** How long a wake may take before the live view gives up. */
 export const WAKE_TIMEOUT_MS = 120_000;
+/** How long the WebSocket/RFB handshake may take before the live view times out (longer than hidden disconnect). */
+export const CONNECT_TIMEOUT_MS = 90_000;
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
@@ -237,6 +239,7 @@ export class LiveSession {
   private async connect(s: Session, issued?: ComputerViewTicket): Promise<void> {
     const { access, agentId } = this.options();
     this.show({ phase: 'connecting' });
+    s.timer = setTimeout(() => this.finish(s, 'timeout'), CONNECT_TIMEOUT_MS);
     try {
       const [Rfb, ticket] = await Promise.all([
         loadRfb(),
@@ -284,6 +287,7 @@ export class LiveSession {
     s.rfb = rfb;
     rfb.addEventListener('connect', () => {
       if (this.session !== s) return;
+      clearTimeout(s.timer);
       s.retried = false;
       this.show({ phase: 'live' });
     });

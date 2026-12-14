@@ -87,6 +87,8 @@ export default defineConfig({
       workbox: {
         // Self-hosted faces must be precached or the offline shell falls back to system fonts.
         globPatterns: ['**/*.{js,css,html,woff,woff2}'],
+        // Runtime container entrypoint rewrites /config.js (and healthz) with Cache-Control: no-store.
+        globIgnores: ['config.js', 'healthz.json'],
       },
       manifest: {
         name: 'Magnet Agent Console',

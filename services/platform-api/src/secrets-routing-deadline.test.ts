@@ -167,6 +167,7 @@ describe('secret writes: cleanup after a PutSecret that timed out (#121)', () =>
   it.each([
     ['invalid', Code.InvalidArgument],
     ['conflict', Code.AlreadyExists],
+    ['stale (Aborted)', Code.Aborted],
   ])(
     'does not clean up after a %s failure of the create: Vault refused the write',
     async (_label, code) => {

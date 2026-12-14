@@ -27,7 +27,7 @@ use super::vm_tunnel::Tunnel;
 use super::{cred_failure, ProxyState};
 use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, HostIndexCache};
-use crate::decision::{self, CallerKind, Decision, ReasonCode, SecretWithheld, Verdict};
+use crate::decision::{self, CallerKind, CredMatch, Decision, ReasonCode, SecretWithheld, Verdict};
 use crate::forward::{
     inject_record, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress,
     ProxyBody,
@@ -37,7 +37,6 @@ use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
-use crate::vm::route_select::{self, Selection};
 #[cfg(test)]
 pub(in crate::proxy) use routing::attached_for_request;
 use routing::Auth;
@@ -74,7 +73,6 @@ struct Session {
     state: Arc<ProxyState>,
     vm_id: String,
     uid: String,
-    routes: Vec<route_select::Route>,
     agent: Option<String>,
     /// Whether routes attached only to `agent` may be used ([`Who::attached_secrets`]), as the
     /// Guard said when the connection opened. Once false it stays false; when true each request
@@ -97,7 +95,6 @@ pub(super) fn begin(
     req: Request<Incoming>,
     tunnel: Tunnel,
     (vm_id, who): (&str, Who<'_>),
-    routes: Vec<route_select::Route>,
     mode: DevMode,
 ) -> Response<ProxyBody> {
     // A system caller without a user (a version 1 VM) has no routes, so its user is never read.
@@ -113,7 +110,6 @@ pub(super) fn begin(
         state: state.clone(),
         vm_id: vm_id.to_owned(),
         uid: uid.to_owned(),
-        routes,
         agent: who.agent.map(str::to_owned),
         attached_secrets: who.attached_secrets,
         shared_root: who.shared_root,
@@ -190,7 +186,7 @@ where
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
     let attached = routing::attached_now(session).await;
-    let (resp, selection) = respond(session, req, attached).await;
+    let (resp, cred, matched) = respond(session, req, attached).await;
     let withheld = resp.extensions().get::<SecretWithheld>().copied();
     let reason = resp.extensions().get::<ReasonCode>().copied();
     let d = Decision {
@@ -202,9 +198,8 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
         status: resp.status().as_u16(),
         caller: CallerKind::Vm,
         vm_id: Some(session.vm_id.clone()),
-        cred: selection.map(|s| s.route.handle.clone()),
+        cred,
     };
-    let matched = routing::cred_match(selection, &resp);
     decision::emit_intercepted(
         &d,
         session.agent.as_deref(),
@@ -215,37 +210,47 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
     resp
 }
 
-/// The response for one request and the route it was sent with, if any. The windows are asked
-/// only after the request's budget, size and development-rule checks, so a request refused by one
-/// of them costs the Guard no windows call (infosec F2); a windows question that fails refuses the
-/// request (`secret_window_unavailable`), as no answer is neither "open" nor "closed" (infosec F4).
+/// The response for one request, its selected handle, and its `cred_match`. Routes and windows
+/// are checked only after the request's budget, size and development-rule checks, so a request
+/// refused by one of them costs no refresh or Guard call (infosec F2); a windows or index
+/// question that fails refuses the request, as no answer is neither "open" nor "closed" (F4).
 async fn respond(
     session: &Session,
     req: Request<Incoming>,
     attached: bool,
-) -> (Response<ProxyBody>, Option<Selection<'_>>) {
+) -> (Response<ProxyBody>, Option<String>, CredMatch) {
     if !session.slot.charge(0) {
-        return (over_budget(), None);
+        return (over_budget(), None, CredMatch::NoRoute);
     }
     let cap = session.state.vm.config.max_request_bytes;
     if declared_length(req.headers()).is_some_and(|len| len > cap) {
-        return (too_large(), None);
+        return (too_large(), None, CredMatch::NoRoute);
     }
     let url = match target_url(&session.host, req.method(), req.uri()) {
         Ok(url) => url,
-        Err(refusal) => return (*refusal, None),
+        Err(refusal) => return (*refusal, None, CredMatch::NoRoute),
     };
     // Windows never change the development rules: the screen uses the plain `attached`.
     let req = match dev_rules::screen(session, attached, req).await {
         Ok(req) => req,
-        Err(reason) => return (dev_rules::refusal(reason), None),
+        Err(reason) => return (dev_rules::refusal(reason), None, CredMatch::NoRoute),
     };
-    let open = match routing::open_now(session, attached).await {
+    let routes = match routing::routes_now(session).await {
+        Ok(routes) => routes,
+        Err(e) => return (cred_failure(e), None, CredMatch::NoRoute),
+    };
+    let open = match routing::open_now(session, &routes, attached).await {
         Ok(open) => open,
-        Err(e) => return (cred_failure(e), None),
+        Err(e) => return (cred_failure(e), None, CredMatch::NoRoute),
     };
-    let selection = routing::choose(session, (attached, &open), req.uri().path());
-    let withheld = routing::withheld_now(session, (attached, &open), req.uri().path(), selection);
+    let selection = routing::choose(session, &routes, (attached, &open), req.uri().path());
+    let withheld = routing::withheld_now(
+        session,
+        &routes,
+        (attached, &open),
+        req.uri().path(),
+        selection,
+    );
     let mut resp = match selection {
         Some(selection) => routing::with_route(session, url, req, selection).await,
         None => send(session, url, req, &Auth::Passthrough).await,
@@ -253,7 +258,9 @@ async fn respond(
     if let Some(withheld) = withheld {
         resp.extensions_mut().insert(withheld);
     }
-    (resp, selection)
+    let cred = selection.map(|s| s.route.handle.clone());
+    let matched = routing::cred_match(selection, &resp);
+    (resp, cred, matched)
 }
 
 /// `https://<CONNECT host><path>`; the request's own authority is ignored.
