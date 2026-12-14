@@ -61,7 +61,7 @@ describe('POST /v1/secrets routing', () => {
     };
     expect(SecretSummary.parse(await res.json())).toMatchObject(want);
     expect(db.rows[0]).toMatchObject({ path_prefixes: ['/repos/acme'], agent_ids: [AGENT_A] });
-    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT_A });
+    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT_A }, { timeoutMs: 4_000 });
     const route = { handle: 'user.github', prefixes: ['/repos/acme'], agents: [AGENT_A] };
     expect(putSecret.mock.calls[0]?.[0].routes).toEqual([
       { ...route, unscopedDefault: true, respectExistingAuth: true, askEachTime: false },
@@ -191,7 +191,7 @@ describe('PATCH /v1/secrets/:id/routing', () => {
     });
     expect(text).not.toContain(FAKE_VALUE);
     expect(db.rows.find((r) => r.id === mine.id)).toMatchObject({ path_prefixes: ['/repos/acme'] });
-    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT_A });
+    expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT_A }, { timeoutMs: 4_000 });
     const req = putHostRoutes.mock.calls[0]?.[0];
     expect(req).toMatchObject({ userId: USER, host: HOST });
     const handles = (req?.routes as { handle: string }[]).map((r) => r.handle).sort();

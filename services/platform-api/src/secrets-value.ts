@@ -34,12 +34,13 @@ async function cleanUp(
 }
 
 /**
- * Whether a failed PutSecret may still have written the credential: every gateway failure except
- * the two that say Vault refused the write (`invalid`, `conflict`). A per-call timeout, a reset
- * after the request was sent and a bad gateway answer all leave the outcome unknown.
+ * Whether a failed PutSecret may still have written the credential: every gateway failure whose
+ * outcome is not definitely known (timeouts, unavailable, or transport/internal errors). Failures
+ * where the gateway rejected the write before mutating Vault (`invalid`, `conflict`, or a stale
+ * `Aborted` generation) never trigger cleanup so a stale write cannot delete a newer credential.
  */
 function outcomeUnknown(err: unknown): boolean {
-  return err instanceof GatewayFailure && err.refusal !== 'invalid' && err.refusal !== 'conflict';
+  return err instanceof GatewayFailure && !err.outcomeKnown;
 }
 
 /**

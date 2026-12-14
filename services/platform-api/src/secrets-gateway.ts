@@ -56,7 +56,11 @@ export type Refusal = keyof typeof REFUSALS;
 
 /** A gateway call that failed, reduced to the fixed answer for it: the error text is dropped. */
 export class GatewayFailure extends Error {
-  constructor(readonly refusal: Refusal) {
+  constructor(
+    readonly refusal: Refusal,
+    /** True when the gateway definitely rejected the write without mutating Vault. */
+    readonly outcomeKnown = false,
+  ) {
     super(refusal);
   }
 }
@@ -71,9 +75,18 @@ export function refuse(res: ServerResponse, why: Refusal): void {
   sendError(res, status, code, message);
 }
 
+/** The gRPC error code carried by `err`, when it is a ConnectError. */
+function connectCode(err: unknown): Code | undefined {
+  return err instanceof ConnectError ? err.code : undefined;
+}
+
+/** True when the gateway refused the write before mutating Vault (`AlreadyExists`, `InvalidArgument`, `Aborted`). */
+function isKnownOutcome(code: Code | undefined): boolean {
+  return code === Code.AlreadyExists || code === Code.InvalidArgument || code === Code.Aborted;
+}
+
 /** The fixed answer for a failed gateway call. */
-function gatewayRefusal(err: unknown): Refusal {
-  const code = err instanceof ConnectError ? err.code : undefined;
+function gatewayRefusal(code: Code | undefined): Refusal {
   if (code === Code.AlreadyExists) return 'conflict';
   if (code === Code.InvalidArgument) return 'invalid';
   if (code === Code.DeadlineExceeded) return 'timeout';
@@ -89,7 +102,8 @@ export async function viaGateway(call: () => Promise<unknown>): Promise<void> {
   try {
     await call();
   } catch (err) {
-    throw new GatewayFailure(gatewayRefusal(err));
+    const code = connectCode(err);
+    throw new GatewayFailure(gatewayRefusal(code), isKnownOutcome(code));
   }
 }
 
@@ -195,6 +209,7 @@ export async function publicValues(
     return found.values.map(({ name, value }) => ({ name, value }));
   } catch (err) {
     if (err instanceof ConnectError && err.code === Code.NotFound) return 'unknown';
-    throw new GatewayFailure(gatewayRefusal(err));
+    const code = connectCode(err);
+    throw new GatewayFailure(gatewayRefusal(code), isKnownOutcome(code));
   }
 }
