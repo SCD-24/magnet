@@ -304,10 +304,7 @@ async fn connect(
     let withheld = found.withheld;
     let mut resp = match (found.routes, mode) {
         (None, DevMode::None) => open_tunnel(vm, req, tunnel, checked).await,
-        (routes, mode) => {
-            let routes = routes.unwrap_or_default();
-            vm_intercept::begin(state, req, tunnel, (vm_id, who), routes, mode)
-        }
+        (_, mode) => vm_intercept::begin(state, req, tunnel, (vm_id, who), mode),
     };
     if let Some(withheld) = withheld {
         resp.extensions_mut().insert(withheld);

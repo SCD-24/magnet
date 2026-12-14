@@ -174,3 +174,62 @@ async fn respect_existing_auth_never_keeps_a_proxy_control_header() {
         assert_has(up, injected);
     }
 }
+
+/// Enabling `ask_each_time`, detaching the agent, or losing Vault access takes effect on an
+/// already-open keep-alive connection once `INDEX_TTL` expires.
+#[tokio::test(start_paused = true)]
+async fn keep_alive_connection_refreshes_routes_after_index_ttl_and_fails_closed() {
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use crate::credentials::{CredError, INDEX_TTL};
+    use crate::proxy::vm_intercept_tests::{connect, tls_over};
+
+    async fn read_one(tls: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>) -> String {
+        let mut got = Vec::new();
+        while !got.ends_with(b"\r\n\r\nok") && !got.ends_with(b"}") {
+            let mut buf = [0u8; 512];
+            let n = tls.read(&mut buf).await.unwrap();
+            assert!(
+                n > 0,
+                "connection closed early: {}",
+                String::from_utf8_lossy(&got)
+            );
+            got.extend_from_slice(&buf[..n]);
+        }
+        String::from_utf8(got).unwrap()
+    }
+
+    let r = rig_routed(vec![route(DOCS, &[], &[AGENT], false)]).await;
+    let (s, head) = connect(r.vm, &agent_preamble(AGENT)).await;
+    assert_status(&head, 200);
+    let mut tls = tls_over(s, &r.proxy_root).await;
+    let keep_alive = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
+
+    // 1. Initial request injects the attached secret.
+    tls.write_all(keep_alive.as_bytes()).await.unwrap();
+    assert_status(&read_one(&mut tls).await, 200);
+    assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
+
+    // 2. Flip ask_each_time on and expire the host-index TTL: next request sends no secret.
+    let mut ask = route(DOCS, &[], &[AGENT], false);
+    ask.ask_each_time = true;
+    r.store.routes.lock().unwrap().insert(UP.into(), vec![ask]);
+    tokio::time::advance(INDEX_TTL + Duration::from_millis(1)).await;
+    tls.write_all(keep_alive.as_bytes()).await.unwrap();
+    assert_status(&read_one(&mut tls).await, 200);
+    assert_lacks(&seen(&r.log)[1], &["fake-user.docs", "authorization"]);
+
+    // 3. Vault index failure after TTL expires fails closed with 502 instead of using stale routes.
+    r.store.routes.lock().unwrap().remove(UP);
+    r.store
+        .index
+        .lock()
+        .unwrap()
+        .insert(UP.into(), Err(CredError::Unavailable));
+    tokio::time::advance(INDEX_TTL + Duration::from_millis(1)).await;
+    tls.write_all(keep_alive.as_bytes()).await.unwrap();
+    let resp = read_one(&mut tls).await;
+    assert_status(&resp, 502);
+    assert_has(&resp, "credential_unavailable");
+}
