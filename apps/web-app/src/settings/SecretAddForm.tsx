@@ -143,12 +143,36 @@ function enteredOf(fields: SecretFields, value: string, values: string[]): Secre
   return fields.scheme === 'headers' ? alignedValues(fields.headers, values) : value;
 }
 
+const ADD_HINT_ID = 'secret-add-hint';
+const ADD_HINT = 'Fill in every field to add the secret.';
+
+/** The submit button; while it waits for input, a text hint beside it says so. */
+function AddButton({ blocked, incomplete }: { blocked: boolean; incomplete: boolean }) {
+  return (
+    <div className="settings-actions">
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={blocked}
+        aria-describedby={incomplete ? ADD_HINT_ID : undefined}
+      >
+        Add secret
+      </button>
+      {incomplete && (
+        <p id={ADD_HINT_ID} className="settings-help">
+          {ADD_HINT}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The value input (header rows hold their own), its error and the submit button. */
 function AddSubmit({ fields, entry }: { fields: SecretFields; entry: Entry }) {
   const several = fields.scheme === 'headers';
   const entered = enteredOf(fields, entry.value, entry.values);
-  const blocked =
-    entry.busy || !canAddSecret(fields, entered) || routingInvalid(fields, fields.host);
+  const incomplete = !entry.busy && !canAddSecret(fields, entered);
+  const blocked = entry.busy || incomplete || routingInvalid(fields, fields.host);
   return (
     <>
       {several ? (
@@ -156,9 +180,7 @@ function AddSubmit({ fields, entry }: { fields: SecretFields; entry: Entry }) {
       ) : (
         <SecretValueInput id="secret-add-value" label="Value" entry={entry} />
       )}
-      <button type="submit" className="button button-primary" disabled={blocked}>
-        Add secret
-      </button>
+      <AddButton blocked={blocked} incomplete={incomplete} />
     </>
   );
 }

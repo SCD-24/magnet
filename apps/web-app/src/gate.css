@@ -113,6 +113,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }
@@ -158,6 +159,19 @@
 
 .origin-tip-row {
   display: block;
+}
+
+/* A number field under its switch: its own labelled line, a short input (up to two digits). */
+.gate-days {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.gate-days input {
+  width: 64px;
 }
 
 /* The choice groups sit inside a card: no second, browser-default border. */

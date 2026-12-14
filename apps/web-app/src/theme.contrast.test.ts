@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8');
+const settingsCss = readFileSync(join(__dirname, 'settings.css'), 'utf8');
 
 /** Custom properties in a declaration block, comments removed. */
 function customProps(block: string): Record<string, string> {
@@ -49,6 +50,8 @@ describe('theme text contrast (WCAG AA)', () => {
       ['--color-text-2', '--color-surface-2'],
       ['--color-text', '--color-accent-soft'],
       ['--color-text-2', '--color-accent-soft'],
+      // Account page: helper text on a card, and the label of a blocked submit button.
+      ['--color-text-2', '--color-border-subtle'],
       ['--color-text', '--color-approval-bg'],
       ['--color-text-2', '--color-approval-bg'],
       ['--color-warning', '--color-surface'],
@@ -79,5 +82,34 @@ describe('theme text contrast (WCAG AA)', () => {
     expect(dark['--color-surface-2']).toBe('#29274a');
     expect(dark['--color-border-subtle']).toBe('#34315a');
     expect(dark['--color-bubble-agent']).toBe(dark['--color-surface']);
+  });
+});
+
+/** The `{ ... }` body of the rule in `source` whose selector list is exactly `selector`. */
+function ruleBody(source: string, selector: string): string {
+  const start = source.indexOf('\n' + selector + ' {');
+  if (start < 0) return '';
+  return source.slice(source.indexOf('{', start) + 1, source.indexOf('}', start));
+}
+
+describe('Account page text (settings.css)', () => {
+  it('sets helper text at 13px in --color-text-2, at least 4.5:1 on white', () => {
+    expect(light['--font-size-sm']).toBe('13px');
+    const help = ruleBody(settingsCss, '.settings-help,\n.settings-status');
+    expect(help).toContain('color: var(--color-text-2)');
+    expect(help).toContain('font-size: var(--font-size-sm)');
+    expect(contrast(light['--color-text-2'] as string, '#ffffff')).toBeGreaterThanOrEqual(AA);
+  });
+
+  it('hard-codes no text colour', () => {
+    expect(settingsCss).not.toMatch(/(^|[\s;{])color:\s*#/);
+  });
+
+  it('keeps a blocked submit legible: flat fill, 4.5:1 label, not-allowed cursor', () => {
+    const blocked = ruleBody(settingsCss, '.account-group .button-primary:disabled');
+    expect(blocked).toContain('background: var(--color-border-subtle)');
+    expect(blocked).toContain('color: var(--color-text-2)');
+    expect(blocked).toContain('opacity: 1');
+    expect(blocked).toContain('cursor: not-allowed');
   });
 });

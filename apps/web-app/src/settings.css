@@ -283,6 +283,21 @@
   }
 }
 
+/* A blocked submit on the Account page: a flat, legible button (not a faded one) with a hint beside
+   it that says what unblocks it. Tokens: --color-border-subtle is #e2dff0 and --color-text-2 is
+   #55526b in the light theme (5.7:1 together); the dark pair is 5.0:1. */
+.account-group .button-primary:disabled {
+  border-color: var(--color-border-subtle);
+  background: var(--color-border-subtle);
+  color: var(--color-text-2);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.settings-actions > .settings-help {
+  margin: 0;
+}
+
 /* Key rows: providers, Brave Search, TypeSafe. One line closed; the key field opens in place. */
 .account-rows {
   margin: 0;
@@ -320,9 +335,8 @@
   font-weight: var(--weight-medium);
 }
 
-/* Brand dot: decoration; the heading text names the provider. */
-.account-row-name::before {
-  content: '';
+/* Brand dot: decoration only (aria-hidden in KeyRow); the heading text names the provider. */
+.account-row-dot {
   flex: none;
   width: 10px;
   height: 10px;

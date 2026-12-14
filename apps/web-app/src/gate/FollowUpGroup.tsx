@@ -66,7 +66,7 @@ export function useFollowUpDraft(saved: DevUserSettings | null): FollowUpDraft {
 
 function DaysInput({ id, draft }: { id: string; draft: FollowUpDraft }) {
   return (
-    <div className="gate-check">
+    <div className="gate-days">
       <label htmlFor={`${id}-days`}>{DAYS_LABEL}</label>
       <input
         type="number"
