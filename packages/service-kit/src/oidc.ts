@@ -59,14 +59,18 @@ const JWT_PARTS = 3;
 const ACCEPTED_ALGORITHMS = ['RS256', 'ES256', 'ES384', 'RS384'];
 /** Allowed clock skew when checking `exp`, seconds (the Guard's CLOCK_LEEWAY_SECS). */
 const CLOCK_TOLERANCE_SECONDS = 5;
+/** Maximum wait for OIDC discovery or JWKS fetch before failing closed. */
+const DISCOVERY_TIMEOUT_MS = 10_000;
 
 async function discover(issuer: string): Promise<Jwks> {
   try {
-    const res = await fetch(`${issuer}/.well-known/openid-configuration`);
+    const res = await fetch(`${issuer}/.well-known/openid-configuration`, {
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const doc = (await res.json()) as { jwks_uri?: string };
     if (!doc.jwks_uri) throw new Error('no jwks_uri');
-    return createRemoteJWKSet(new URL(doc.jwks_uri));
+    return createRemoteJWKSet(new URL(doc.jwks_uri), { timeoutDuration: DISCOVERY_TIMEOUT_MS });
   } catch (err) {
     throw new AuthError('discovery', `OIDC discovery failed: ${(err as Error).message}`);
   }

@@ -80,7 +80,8 @@ async function call(
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
   const agents = { getAgent: () => Promise.resolve({}) } as unknown as Client<typeof Agents>;
   const deps = { pool, agents, nativeDevelopment: true };
-  const caller = { userId: user, acr };
+  const authTime = acr === STEP_UP_ACR ? Math.floor(Date.now() / 1000) : undefined;
+  const caller = { userId: user, acr, authTime };
   await dispatchDevelopment(deps, caller, req, url, res as unknown as ServerResponse);
   return {
     status: res.writeHead.mock.calls[0]?.[0] as number,

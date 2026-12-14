@@ -22,7 +22,7 @@ import {
 import { withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { ownedAgent } from './agent-setup.js';
-import { hasStepUp } from './channels.js';
+import { hasFreshStepUp } from './channels.js';
 import {
   loadDevSettings,
   lockDevSettings,
@@ -47,6 +47,8 @@ export interface DevelopmentCaller {
   userId: string;
   /** The `acr` claim; the step-up value proves a recent step-up. */
   acr?: string | undefined;
+  /** The `auth_time` claim (epoch seconds); checked for step-up freshness. */
+  authTime?: number | undefined;
 }
 
 /** Whose settings a request is about: the user level, or one agent. */
@@ -61,6 +63,7 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
+const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 16_384;
 /** SQLSTATE of RAISE EXCEPTION, the refusal of a settings function. */
 const REFUSAL_STATE = 'P0001';
@@ -179,7 +182,10 @@ function change(
     const before = await readDevSettings(c, target.agentId, null, catalogue);
     const agent = target.agentId !== null;
     const fallback = agent ? await readDevSettings(c, null, null, catalogue) : NO_VIEW;
-    if (loosens(body, target, before, fallback) && !hasStepUp(caller.acr)) return undefined;
+    const nowSec = Math.floor(Date.now() / MS_PER_SEC);
+    if (loosens(body, target, before, fallback) && !hasFreshStepUp(caller, nowSec)) {
+      return undefined;
+    }
     const set = body.set ?? {};
     const clear = body.clear ?? [];
     await putDevSettings(c, { scope: target.scope, scopeId: target.agentId ?? '', set, clear });

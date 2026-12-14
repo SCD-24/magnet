@@ -55,6 +55,7 @@ export interface ChannelsDeps {
 export interface ChannelCaller {
   userId: string;
   acr?: string | undefined;
+  authTime?: number | undefined;
 }
 
 interface Ctx {
@@ -220,7 +221,7 @@ async function previewLink(ctx: Ctx): Promise<void> {
 }
 
 async function confirmLink(ctx: Ctx): Promise<void> {
-  if (!hasStepUp(ctx.caller.acr)) {
+  if (!hasFreshStepUp(ctx.caller, Math.floor(Date.now() / MS_PER_SEC))) {
     return sendError(ctx.res, HTTP_UNAUTHORIZED, 'step_up_required', 'step-up required');
   }
   const raw = await body(ctx);
