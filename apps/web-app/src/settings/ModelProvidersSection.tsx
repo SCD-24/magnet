@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react';
 import type { ModelProvider, ModelProviderStatus } from '../api';
 import { AuthModeSwitch } from './AuthModeSwitch';
 import { ConfirmRemove } from './ConfirmRemove';
+import { KeyEntry, KeyOpener, KeyRow, RowStatus, useKeyEntry, type KeyEntryState } from './KeyRow';
 import { useModelProviders, type ModelProviders } from './useModelProviders';
 import { WebSearchRow } from './WebSearchRow';
+import { WhereIcon } from './WhereChip';
 
 interface Copy {
   name: string;
@@ -59,51 +61,6 @@ function DisconnectCell({ row, mp }: RowProps) {
   );
 }
 
-interface KeyInputProps {
-  id: string;
-  value: string;
-  error?: string;
-  onChange: (value: string) => void;
-}
-
-function KeyInput({ id, value, error, onChange }: KeyInputProps) {
-  return (
-    <label className="field" htmlFor={id}>
-      API key
-      <input
-        id={id}
-        type="password"
-        value={value}
-        autoComplete="off"
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  );
-}
-
-function KeyForm({ row, mp }: RowProps) {
-  const [key, setKey] = useState('');
-  const id = `${row.provider}-key`;
-  const error = mp.errors[row.provider];
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
-    const value = key;
-    setKey('');
-    void mp.saveKey(row.provider, value);
-  };
-  return (
-    <form onSubmit={submit}>
-      <KeyInput id={id} value={key} error={error} onChange={setKey} />
-      <ErrorText id={`${id}-error`} text={error} />
-      <button type="submit" className="button button-primary" disabled={mp.busy || key === ''}>
-        Save key
-      </button>
-    </form>
-  );
-}
-
 function CodeInput(props: RowProps & { value: string; onChange: (v: string) => void }) {
   const { row, mp, value, onChange } = props;
   const id = `${row.provider}-code`;
@@ -140,94 +97,172 @@ function CodeForm({ row, mp }: RowProps) {
   );
 }
 
-function SubscriptionStart({ row, mp, label }: RowProps & { label: string }) {
+function startDescribedBy(row: ModelProviderStatus, mp: ModelProviders): string | undefined {
+  return mp.subErrors[row.provider] ? subErrorId(row) : undefined;
+}
+
+/** The label of the sign-in button, when this provider offers a subscription and it is available. */
+function subscriptionLabel(row: ModelProviderStatus): string | undefined {
+  return row.subscriptionAvailable ? COPY[row.provider].subscriptionButton : undefined;
+}
+
+function StartButton({ row, mp, label }: RowProps & { label: string }) {
   return (
-    <div className="settings-actions">
-      <button
-        type="button"
-        className="button"
-        disabled={mp.busy}
-        aria-describedby={mp.subErrors[row.provider] ? subErrorId(row) : undefined}
-        onClick={() => void mp.startSubscription(row.provider)}
-      >
-        {label}
-      </button>
-      <span className="settings-help">{SUBSCRIPTION_NOTE}</span>
-    </div>
+    <button
+      type="button"
+      className="button"
+      disabled={mp.busy}
+      aria-describedby={startDescribedBy(row, mp)}
+      onClick={() => void mp.startSubscription(row.provider)}
+    >
+      {label}
+    </button>
   );
 }
 
-function Subscription({ row, mp }: RowProps) {
-  const label = COPY[row.provider].subscriptionButton;
-  if (!label || !row.subscriptionAvailable) return null;
-  if (mp.awaiting === row.provider) return <CodeForm row={row} mp={mp} />;
-  return <SubscriptionStart row={row} mp={mp} label={label} />;
+function ReconnectButton({ row, mp }: RowProps) {
+  return (
+    <button
+      type="button"
+      className="button"
+      disabled={mp.busy}
+      aria-describedby={startDescribedBy(row, mp)}
+      onClick={() => void mp.startSubscription(row.provider)}
+    >
+      Reconnect
+    </button>
+  );
 }
 
-function Reauth({ row, mp }: RowProps) {
-  const label = COPY[row.provider].subscriptionButton;
-  if (mp.awaiting === row.provider) return <CodeForm row={row} mp={mp} />;
+function RowStatusLine({ row }: { row: ModelProviderStatus }) {
+  if (!row.connected) return <RowStatus tone="muted" icon="dash" text="Not connected" />;
+  const parts = row.authKind ? [AUTH_LABEL[row.authKind]] : [];
   return (
-    <div className="settings-actions">
-      <span className="provider-warning">{REAUTH_TEXT}</span>
-      {label && (
-        <button
-          type="button"
-          className="button button-primary"
-          disabled={mp.busy}
-          aria-describedby={mp.subErrors[row.provider] ? subErrorId(row) : undefined}
-          onClick={() => void mp.startSubscription(row.provider)}
-        >
-          Reconnect
-        </button>
+    <RowStatus tone="positive" icon="check" text="Connected" parts={parts} hint={row.keyHint} />
+  );
+}
+
+interface Parts {
+  /** Whether the Add key opener belongs in this row. */
+  addKey: boolean;
+  /** Whether the start-subscription button (and its note) belongs in this row. */
+  start: boolean;
+  reauth: boolean;
+  switchMode: boolean;
+}
+
+/** Which controls the row shows, from its credentials. */
+function partsOf(row: ModelProviderStatus, mp: ModelProviders): Parts {
+  const label = subscriptionLabel(row);
+  const awaiting = mp.awaiting === row.provider;
+  const reauth = row.connected && row.status === 'needs_reauth' && !awaiting;
+  if (!row.connected)
+    return { addKey: true, start: Boolean(label) && !awaiting, reauth, switchMode: false };
+  const both = row.hasApiKey && row.hasSubscription;
+  return {
+    addKey: Boolean(label) && row.hasSubscription && !row.hasApiKey,
+    start: Boolean(label) && row.hasApiKey && !row.hasSubscription && !awaiting,
+    reauth,
+    switchMode: Boolean(label) && both,
+  };
+}
+
+function RowActions(props: RowProps & { entry: KeyEntryState; parts: Parts; detailId: string }) {
+  const { row, mp, entry, parts, detailId } = props;
+  const label = subscriptionLabel(row);
+  const name = COPY[row.provider].name;
+  return (
+    <>
+      {parts.addKey && (
+        <KeyOpener entry={entry} label="Add key" subject={name} detailId={detailId} />
       )}
-    </div>
+      {parts.start && label && <StartButton row={row} mp={mp} label={label} />}
+      {parts.reauth && COPY[row.provider].subscriptionButton && (
+        <ReconnectButton row={row} mp={mp} />
+      )}
+      {row.connected && <DisconnectCell row={row} mp={mp} />}
+    </>
   );
 }
 
-function Connected({ row, mp }: RowProps) {
-  const reauth = row.status === 'needs_reauth';
+interface DetailProps extends RowProps {
+  entry: KeyEntryState;
+  parts: Parts;
+}
+
+function ReauthNote() {
   return (
-    <div className="settings-actions">
-      <span className="provider-connected">Connected</span>
-      {row.authKind && <span>{AUTH_LABEL[row.authKind]}</span>}
-      {row.keyHint && <span className="provider-hint">{row.keyHint}</span>}
-      <DisconnectCell row={row} mp={mp} />
-      {reauth && <Reauth row={row} mp={mp} />}
-    </div>
+    <p className="provider-warning">
+      <WhereIcon icon="warning" tone="warning" />
+      {REAUTH_TEXT}
+    </p>
   );
 }
 
-function OtherCredential({ row, mp }: RowProps) {
-  const label = COPY[row.provider].subscriptionButton;
-  if (!label || !row.subscriptionAvailable) return null;
-  if (row.hasApiKey && row.hasSubscription)
-    return <AuthModeSwitch row={row} mp={mp} label={label} />;
-  if (row.hasApiKey) return <Subscription row={row} mp={mp} />;
-  if (row.hasSubscription) return <KeyForm row={row} mp={mp} />;
-  return null;
+/** The subscription controls of the detail area: code form, sign-in note, switch. */
+function SubscriptionDetail({ row, mp, parts }: RowProps & { parts: Parts }) {
+  const label = subscriptionLabel(row);
+  return (
+    <>
+      {mp.awaiting === row.provider && label && <CodeForm row={row} mp={mp} />}
+      {parts.reauth && <ReauthNote />}
+      {parts.switchMode && label && <AuthModeSwitch row={row} mp={mp} label={label} />}
+      {parts.start && <span className="settings-help">{SUBSCRIPTION_NOTE}</span>}
+    </>
+  );
+}
+
+/** The key entry, or the last key error when the entry is closed (a Disconnect error). */
+function KeyDetail({ row, mp, entry }: RowProps & { entry: KeyEntryState }) {
+  const error = mp.errors[row.provider];
+  if (!entry.open) return <ErrorText id={`${row.provider}-error`} text={error} />;
+  return (
+    <KeyEntry
+      id={`${row.provider}-key`}
+      label="API key"
+      error={error}
+      busy={mp.busy}
+      onSave={(value) => mp.saveKey(row.provider, value)}
+      onDone={entry.done}
+      onCancel={entry.cancel}
+    />
+  );
+}
+
+function RowDetail(props: DetailProps) {
+  return (
+    <>
+      <SubscriptionDetail {...props} />
+      <KeyDetail {...props} />
+      <ErrorText id={subErrorId(props.row)} text={props.mp.subErrors[props.row.provider]} />
+    </>
+  );
+}
+
+function hasDetail({ row, mp, entry, parts }: DetailProps): boolean {
+  const subscription = mp.awaiting === row.provider && Boolean(subscriptionLabel(row));
+  const errors = mp.errors[row.provider] || mp.subErrors[row.provider];
+  return (
+    entry.open || Boolean(errors) || subscription || parts.reauth || parts.switchMode || parts.start
+  );
 }
 
 function ProviderRow({ row, mp }: RowProps) {
-  const { name } = COPY[row.provider];
-  const error = mp.errors[row.provider];
+  const entry = useKeyEntry();
+  const parts = partsOf(row, mp);
+  const detailId = `${row.provider}-detail`;
+  const detail = { row, mp, entry, parts };
   return (
-    <li className={`provider-row key-controls provider-${row.provider}`}>
-      <h4>{name}</h4>
-      {row.connected ? (
-        <>
-          <Connected row={row} mp={mp} />
-          <OtherCredential row={row} mp={mp} />
-        </>
-      ) : (
-        <>
-          <KeyForm row={row} mp={mp} />
-          <Subscription row={row} mp={mp} />
-        </>
-      )}
-      {row.connected && <ErrorText id={`${row.provider}-error`} text={error} />}
-      <ErrorText id={subErrorId(row)} text={mp.subErrors[row.provider]} />
-    </li>
+    <KeyRow
+      as="li"
+      className={`provider-${row.provider}`}
+      name={COPY[row.provider].name}
+      headingRef={entry.heading}
+      status={<RowStatusLine row={row} />}
+      actions={<RowActions {...detail} detailId={detailId} />}
+      detail={hasDetail(detail) ? <RowDetail {...detail} /> : undefined}
+      detailId={detailId}
+    />
   );
 }
 
@@ -281,7 +316,7 @@ function ProvidersSection({ mp }: { mp: ModelProviders }) {
       ) : (
         <>
           {mp.loadFailed && <LoadError mp={mp} />}
-          <ul className="provider-list">
+          <ul className="account-rows">
             {mp.rows.map((row) => (
               <ProviderRow key={row.provider} row={row} mp={mp} />
             ))}

@@ -1,13 +1,13 @@
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { DecisionSource } from '@magnet/api-contract';
 import type { Api } from '../api';
 import { ConfirmRemove } from './ConfirmRemove';
+import { KeyEntry, KeyOpener, KeyRow, RowStatus, useKeyEntry, type KeyEntryState } from './KeyRow';
 import { RoutingForm } from './DecisionPickers';
 import { useDecisions, type Decisions, type DecisionsData } from './useDecisions';
 import { useModels } from './useModelPicker';
+import { WhereIcon } from './WhereChip';
 
 const KEY_ID = 'typesafe-key';
-const KEY_ERROR_ID = 'typesafe-key-error';
 
 function connected(data: DecisionsData, source: DecisionSource): boolean {
   return data.providers.some((p) => p.source === source && p.connected);
@@ -17,90 +17,69 @@ function connected(data: DecisionsData, source: DecisionSource): boolean {
 function KeyStatus({ name, on }: { name: string; on: boolean }) {
   return (
     <p className={on ? 'provider-connected' : 'provider-warning'}>
+      <WhereIcon icon={on ? 'check' : 'dash'} tone={on ? 'positive' : 'warning'} />
       {`${name} key: ${on ? 'connected' : 'not connected'}`}
     </p>
   );
 }
 
-function KeyField(props: { label: string; value: string; error: string; inputRef: KeyRef }) {
-  const { label, value, error, inputRef } = props;
+const DETAIL_ID = 'typesafe-detail';
+
+function RemoveKey({ d, entry }: { d: Decisions; entry: KeyEntryState }) {
+  const remove = async (): Promise<boolean> => {
+    const ok = await d.removeKey();
+    if (ok) entry.focusHeading();
+    return ok;
+  };
   return (
-    <label className="field" htmlFor={KEY_ID}>
-      {label}
-      <input
-        ref={inputRef.ref}
-        id={KEY_ID}
-        type="password"
-        value={value}
-        autoComplete="off"
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? KEY_ERROR_ID : undefined}
-        onChange={(event) => inputRef.set(event.target.value)}
-      />
-    </label>
+    <ConfirmRemove
+      action="Remove"
+      subject="TypeSafe key"
+      question="Remove TypeSafe key?"
+      groupLabel="Confirm removing the TypeSafe key"
+      onConfirm={remove}
+    />
   );
 }
 
-interface KeyRef {
-  ref: RefObject<HTMLInputElement | null>;
-  set: (value: string) => void;
+function TypeSafeActions({ d, on, entry }: { d: Decisions; on: boolean; entry: KeyEntryState }) {
+  const label = on ? 'Replace key' : 'Add key';
+  return (
+    <>
+      <KeyOpener entry={entry} {...{ label, detailId: DETAIL_ID }} subject="TypeSafe" />
+      {on && <RemoveKey d={d} entry={entry} />}
+    </>
+  );
 }
 
-/** The typed key stays only in the input until the server accepts it; it is never shown. */
-function useKeyForm(d: Decisions) {
-  const [key, setKey] = useState('');
-  const ref = useRef<HTMLInputElement>(null);
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (d.keyBusy || key === '') return;
-    if (await d.saveKey(key)) setKey('');
-    ref.current?.focus();
-  };
-  return { key, input: { ref, set: setKey }, submit };
+function TypeSafeEntry({ d, on, entry }: { d: Decisions; on: boolean; entry: KeyEntryState }) {
+  return (
+    <KeyEntry
+      id={KEY_ID}
+      label={on ? 'New TypeSafe API key' : 'TypeSafe API key'}
+      error={d.keyError}
+      busy={d.keyBusy}
+      onSave={d.saveKey}
+      onDone={entry.done}
+      onCancel={entry.cancel}
+    />
+  );
 }
 
 function TypeSafeKey({ d, on }: { d: Decisions; on: boolean }) {
-  const form = useKeyForm(d);
+  const entry = useKeyEntry();
+  const text = on ? 'Connected' : 'Not connected';
   return (
-    <form className="key-controls" onSubmit={(event) => void form.submit(event)}>
-      <KeyStatus name="TypeSafe" on={on} />
-      <KeyField
-        label={on ? 'New TypeSafe API key' : 'TypeSafe API key'}
-        value={form.key}
-        error={d.keyError}
-        inputRef={form.input}
-      />
-      {d.keyError && (
-        <p id={KEY_ERROR_ID} className="field-error" role="alert">
-          {d.keyError}
-        </p>
-      )}
-      <KeyActions d={d} on={on} canSave={form.key !== ''} />
-    </form>
-  );
-}
-
-function KeyActions({ d, on, canSave }: { d: Decisions; on: boolean; canSave: boolean }) {
-  return (
-    <div className="settings-actions">
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={!canSave}
-        aria-disabled={d.keyBusy || undefined}
-      >
-        {on ? 'Replace key' : 'Save key'}
-      </button>
-      {on && (
-        <ConfirmRemove
-          action="Remove"
-          subject="TypeSafe key"
-          question="Remove TypeSafe key?"
-          groupLabel="Confirm removing the TypeSafe key"
-          onConfirm={d.removeKey}
-        />
-      )}
-    </div>
+    <KeyRow
+      name="TypeSafe"
+      headingRef={entry.heading}
+      status={
+        <RowStatus tone={on ? 'positive' : 'muted'} icon={on ? 'check' : 'dash'} text={text} />
+      }
+      actions={<TypeSafeActions {...{ d, on, entry }} />}
+      detailId={DETAIL_ID}
+      detail={entry.open ? <TypeSafeEntry {...{ d, on, entry }} /> : undefined}
+    />
   );
 }
 
@@ -109,8 +88,8 @@ function DeciderNote({ openrouter }: { openrouter: boolean }) {
     <>
       <p className="settings-help">
         The decider can be a chat model from any provider connected in Model providers (Anthropic,
-        OpenAI, OpenRouter or Google Gemini), TypeSafe with its own key below, or Jev through
-        OpenRouter, which uses your OpenRouter key and needs no key here.
+        OpenAI, OpenRouter or Google Gemini), TypeSafe with its own key, or Jev through OpenRouter,
+        which uses your OpenRouter key and needs no key here.
       </p>
       <KeyStatus name="OpenRouter (only needed for Jev)" on={openrouter} />
     </>

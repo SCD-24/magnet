@@ -43,6 +43,13 @@ function setup(list = rows()) {
   return { api, onChanged, onUnauthorized };
 }
 
+/** Opens the Nth "Add key" entry and returns its input. */
+async function openKey(index = 0): Promise<HTMLElement> {
+  const buttons = await screen.findAllByRole('button', { name: /^Add key/ });
+  fireEvent.click(buttons[index]);
+  return screen.findByLabelText('API key');
+}
+
 const CONNECTED = {
   connected: true,
   authKind: 'api_key' as const,
@@ -66,6 +73,8 @@ describe('ModelProvidersSection', () => {
     const item = heading.closest('li') as HTMLElement;
     expect(item).toHaveClass('provider-gemini');
     expect(within(item).queryByRole('button', { name: /subscription/i })).toBeNull();
+    expect(within(item).queryByLabelText('API key')).toBeNull();
+    fireEvent.click(within(item).getByRole('button', { name: /^Add key/ }));
     const input = within(item).getByLabelText('API key');
     expect(input).toHaveAttribute('type', 'password');
     fireEvent.change(input, { target: { value: 'AIza-secret' } });
@@ -74,19 +83,19 @@ describe('ModelProvidersSection', () => {
       expect(api.putProviderApiKey).toHaveBeenCalledWith('gemini', 'AIza-secret'),
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(input).toHaveValue('');
+    await waitFor(() => expect(input).not.toBeInTheDocument());
   });
 
-  it('saves a key, clears the input and refreshes', async () => {
+  it('saves a key, closes the entry and refreshes', async () => {
     const { api, onChanged } = setup();
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     fireEvent.change(input, { target: { value: 'sk-secret' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     await waitFor(() =>
       expect(api.putProviderApiKey).toHaveBeenCalledWith('anthropic', 'sk-secret'),
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(input).toHaveValue('');
+    await waitFor(() => expect(input).not.toBeInTheDocument());
     expect(await screen.findByText('Key saved.')).toBeInTheDocument();
   });
 
@@ -133,11 +142,12 @@ describe('ModelProvidersSection', () => {
   ])('shows %s next to the field', async (reason, text) => {
     const { api } = setup();
     api.putProviderApiKey.mockRejectedValueOnce(new ApiError(400, 'validation', reason));
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     fireEvent.change(input, { target: { value: 'bad' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
     expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveValue('bad');
   });
 
   it('shows link_expired when the sign-in link expired', async () => {
@@ -218,7 +228,8 @@ describe('ModelProvidersSection', () => {
     await screen.findByRole('alert');
     expect(code).toHaveAttribute('aria-invalid', 'true');
     expect(code).toHaveAttribute('aria-describedby', 'anthropic-sub-error');
-    expect(screen.getAllByLabelText('API key')[0]).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add key/ })[0]);
+    expect(await screen.findByLabelText('API key')).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('offers Try again when the first load fails', async () => {
@@ -239,32 +250,32 @@ describe('ModelProvidersSection', () => {
   it('reports readiness from the rows after a change', async () => {
     const { api, onChanged } = setup();
     api.listModelProviders.mockResolvedValue({ providers: rows(CONNECTED) });
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     fireEvent.change(input, { target: { value: 'k' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
   });
 
   it('keeps stale rows and offers Try again when a later reload fails', async () => {
     const { api } = setup();
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     api.listModelProviders.mockRejectedValueOnce(new ApiError(500, 'unknown'));
     fireEvent.change(input, { target: { value: 'k' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('applies only the latest of overlapping reloads', async () => {
     const { api, onChanged } = setup();
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     const pending: Array<(v: unknown) => void> = [];
     api.listModelProviders.mockImplementation(
       () => new Promise((resolve) => pending.push(resolve)),
     );
     for (const key of ['a', 'b']) {
       fireEvent.change(input, { target: { value: key } });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+      fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
       await waitFor(() => expect(pending).toHaveLength(key === 'a' ? 1 : 2));
     }
     pending[1]({ providers: rows(CONNECTED) });
@@ -284,9 +295,9 @@ describe('ModelProvidersSection', () => {
   it('signs out when the session expired', async () => {
     const { api, onUnauthorized } = setup();
     api.putProviderApiKey.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
-    const [input] = await screen.findAllByLabelText('API key');
+    const input = await openKey();
     fireEvent.change(input, { target: { value: 'k' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
   });
 });

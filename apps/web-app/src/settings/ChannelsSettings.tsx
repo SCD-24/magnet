@@ -13,8 +13,8 @@ import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
 import { SecretsSection } from './SecretsSection';
-import { SettingsPage } from './SettingsPage';
-import { useIdentities } from './useIdentities';
+import { SettingsPage, SettingsSection } from './SettingsPage';
+import { useIdentities, type Identities } from './useIdentities';
 import { useRowHighlight } from './useRowHighlight';
 
 const noop = (): void => undefined;
@@ -60,31 +60,85 @@ function useProvidersRev(notify?: (ready?: boolean) => void) {
   return [rev, onChanged] as const;
 }
 
+type GroupProps = AccountSettingsProps & { providersRev: number; identities: Identities };
+
+function ModelsGroup({
+  api,
+  onUnauthorized,
+  providersRev,
+  onChanged,
+}: GroupProps & { onChanged: () => void }) {
+  return (
+    <SettingsSection
+      headingId="account-models"
+      title="Models and search"
+      description="The providers and keys your agents use."
+    >
+      <div className="account-group">
+        <div className="account-col">
+          <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
+        </div>
+        <div className="account-col">
+          <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
+          <RetrievalSection {...{ api, onUnauthorized }} />
+        </div>
+      </div>
+    </SettingsSection>
+  );
+}
+
+function SecretsGroup(props: AccountSettingsProps) {
+  const { api, stepUp, onUnauthorized, resumeSkipAll, resumeDestinations } = props;
+  return (
+    <SettingsSection
+      headingId="account-secrets"
+      title="Secrets and access"
+      description="What agents may use, and where they may go."
+    >
+      <div className="account-group">
+        <SecretsSection
+          {...{ api, stepUp, onUnauthorized, onOpenAgentComputer: props.onOpenAgentComputer }}
+        />
+        <GateSettings {...{ api, stepUp, onUnauthorized, resumeSkipAll, resumeDestinations }} />
+      </div>
+    </SettingsSection>
+  );
+}
+
+function DefaultsGroup({ api, stepUp, onUnauthorized, linkCode, identities }: GroupProps) {
+  return (
+    <SettingsSection
+      headingId="account-defaults"
+      title="Defaults and channels"
+      description="Starting budget for new agents, and where you get notified."
+    >
+      <div className="account-group">
+        <AgentBudgetDefaultSettings {...{ api, onUnauthorized }} />
+        <LinkSection
+          {...{ api, stepUp, onUnauthorized, initialCode: linkCode }}
+          onLinked={identities.reload}
+        />
+        <IdentitiesSection identities={identities} />
+      </div>
+    </SettingsSection>
+  );
+}
+
 /**
- * The Account page: model providers, decisions, secrets, channel linking, identities and the gate.
+ * The Account page, in three groups: models and search, secrets and access, defaults and channels.
  * @param props - backend, step-up trigger, unauthorized handler, resume state and optional row.
  * @returns the page.
  */
 export function AccountSettings(props: AccountSettingsProps) {
-  const { api, stepUp, onUnauthorized, linkCode, resumeSkipAll, resumeDestinations } = props;
-  const identities = useIdentities(api, onUnauthorized);
+  const identities = useIdentities(props.api, props.onUnauthorized);
   const [providersRev, onChanged] = useProvidersRev(props.onProvidersChanged);
   useRowHighlight(props.row);
+  const group = { ...props, providersRev, identities };
   return (
     <SettingsPage width="wide" title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
-      <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
-      <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
-      <RetrievalSection {...{ api, onUnauthorized }} />
-      <SecretsSection
-        {...{ api, stepUp, onUnauthorized, onOpenAgentComputer: props.onOpenAgentComputer }}
-      />
-      <AgentBudgetDefaultSettings {...{ api, onUnauthorized }} />
-      <LinkSection
-        {...{ api, stepUp, onUnauthorized, initialCode: linkCode }}
-        onLinked={identities.reload}
-      />
-      <IdentitiesSection identities={identities} />
-      <GateSettings {...{ api, stepUp, onUnauthorized, resumeSkipAll, resumeDestinations }} />
+      <ModelsGroup {...group} onChanged={onChanged} />
+      <SecretsGroup {...props} />
+      <DefaultsGroup {...group} />
     </SettingsPage>
   );
 }

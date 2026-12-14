@@ -54,7 +54,7 @@ describe('subscription unavailable', () => {
     expect(screen.queryByRole('button', { name: SUB })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByText(/subscription/i)).toBeNull();
-    expect(screen.queryAllByLabelText('API key')).toHaveLength(2);
+    expect(screen.queryAllByRole('button', { name: /^Add key/ })).toHaveLength(2);
   });
 });
 
@@ -70,7 +70,7 @@ describe('connected with one credential', () => {
       rows({ ...CONNECTED, authKind: 'subscription', hasApiKey: false, hasSubscription: true }),
     );
     await screen.findByText('Connected');
-    expect(screen.getAllByLabelText('API key').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /^Add key/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('switch')).toBeNull();
   });
 

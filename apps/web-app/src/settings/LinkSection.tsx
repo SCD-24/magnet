@@ -46,11 +46,11 @@ function CodeField({ flow }: { flow: LinkFlow }) {
 }
 
 function LinkActions({ flow }: { flow: LinkFlow }) {
-  const previewClass = flow.preview ? 'button' : 'button button-primary';
+  const checkClass = flow.preview ? 'button' : 'button button-primary';
   return (
     <div className="settings-actions">
-      <button type="submit" className={previewClass} disabled={flow.busy}>
-        Preview
+      <button type="submit" className={checkClass} disabled={flow.busy}>
+        Link channel
       </button>
       {flow.preview && (
         <button

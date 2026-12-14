@@ -66,7 +66,7 @@ function enterCode(value: string): void {
 
 async function previewCode(value = 'abcd-2345'): Promise<void> {
   enterCode(value);
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
   await screen.findByRole('button', { name: 'Confirm link' });
 }
 
@@ -118,10 +118,10 @@ describe('ChannelsSettings link flow', () => {
 
   it('shows inline errors for an empty or malformed code', async () => {
     const { api } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter the code');
     enterCode('nope');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('8 letters and numbers');
     expect(screen.getByLabelText('Link code')).toHaveAttribute('aria-invalid', 'true');
     expect(api.previewChannelLink).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe('ChannelsSettings link flow', () => {
     api.previewChannelLink.mockRejectedValueOnce(new ApiError(409, 'conflict', 'code_expired'));
     setup(api);
     enterCode('ABCD2345');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('expired');
   });
 });
@@ -143,7 +143,7 @@ describe('link confirm', () => {
   it('clears the preview when the code is edited', async () => {
     setup();
     enterCode('ABCD2345');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     await screen.findByRole('button', { name: 'Confirm link' });
     enterCode('ABCD234');
     expect(screen.queryByRole('button', { name: 'Confirm link' })).not.toBeInTheDocument();
@@ -155,10 +155,10 @@ describe('link confirm', () => {
     api.previewChannelLink.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
     setup(api);
     enterCode('ABCD2345');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     enterCode('ABCD2346');
     finish(PREVIEW);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Link channel' })).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Confirm link' })).not.toBeInTheDocument();
     expect(api.confirmChannelLink).not.toHaveBeenCalled();
   });
@@ -169,10 +169,10 @@ describe('link confirm', () => {
     api.previewChannelLink.mockReturnValueOnce(new Promise((_r, reject) => (fail = reject)));
     setup(api);
     enterCode('ABCD2345');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link channel' }));
     enterCode('ABCD2346');
     fail(new Error('expired'));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Link channel' })).toBeEnabled());
     expect(screen.queryByText(/Could not check that code/)).not.toBeInTheDocument();
   });
 });

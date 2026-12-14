@@ -1,70 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmRemove } from './ConfirmRemove';
+import { KeyEntry, KeyOpener, KeyRow, RowStatus, useKeyEntry, type KeyEntryState } from './KeyRow';
 import type { ModelProviders } from './useModelProviders';
 
 /** Where a user gets a Brave Search API key. */
 export const BRAVE_KEY_URL = 'https://brave.com/search/api/';
 
 const KEY_ID = 'web-search-key';
-const ERROR_ID = 'web-search-key-error';
-
-interface KeyFieldProps {
-  value: string;
-  label: string;
-  error: string | undefined;
-  inputRef: RefObject<HTMLInputElement | null>;
-  onChange: (value: string) => void;
-}
-
-function KeyField({ value, label, error, inputRef, onChange }: KeyFieldProps) {
-  return (
-    <>
-      <label className="field" htmlFor={KEY_ID}>
-        {label}
-        <input
-          ref={inputRef}
-          id={KEY_ID}
-          type="password"
-          value={value}
-          autoComplete="off"
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? ERROR_ID : undefined}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-      {error && (
-        <p id={ERROR_ID} className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-
-interface FormProps {
-  mp: ModelProviders;
-  connected: boolean;
-  onRemoveOpen: () => void;
-}
-
-/** Key form state: the typed key stays until the server accepts it; focus returns to the field. */
-function useKeyForm(mp: ModelProviders) {
-  const [key, setKey] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const submit = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (mp.busy || key === '') return;
-    const ok = await mp.saveWebSearchKey(key);
-    if (ok) setKey('');
-    input.current?.focus();
-  };
-  const remove = async (): Promise<boolean> => {
-    const ok = await mp.removeWebSearchKey();
-    if (ok) input.current?.focus();
-    return ok;
-  };
-  return { key, setKey, input, submit, remove };
-}
 
 function GetKeyLink() {
   return (
@@ -74,75 +16,96 @@ function GetKeyLink() {
   );
 }
 
-interface ActionsProps {
+interface RowProps {
+  mp: ModelProviders;
   connected: boolean;
-  canSave: boolean;
-  busy: boolean;
-  onRemove: () => Promise<boolean>;
+  hint: string | null;
   onRemoveOpen: () => void;
 }
 
-/** Save (never natively disabled while busy, so focus stays), Get a key, and Remove when On. */
-function Actions({ connected, canSave, busy, onRemove, onRemoveOpen }: ActionsProps) {
+const DETAIL_ID = 'web-search-detail';
+
+type ActionProps = Omit<RowProps, 'hint'> & { entry: KeyEntryState };
+
+function RemoveKey({
+  mp,
+  entry,
+  onOpen,
+}: {
+  mp: ModelProviders;
+  entry: KeyEntryState;
+  onOpen: () => void;
+}) {
+  const remove = async (): Promise<boolean> => {
+    const ok = await mp.removeWebSearchKey();
+    if (ok) entry.focusHeading();
+    return ok;
+  };
   return (
-    <div className="settings-actions">
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={!canSave}
-        aria-disabled={busy || undefined}
-      >
-        {connected ? 'Replace key' : 'Save key'}
-      </button>
+    <ConfirmRemove
+      action="Remove"
+      subject="web search key"
+      question="Remove web search key?"
+      groupLabel="Confirm removing the web search key"
+      onConfirm={remove}
+      onOpen={onOpen}
+    />
+  );
+}
+
+function Actions({ mp, connected, entry, onRemoveOpen }: ActionProps) {
+  const label = connected ? 'Replace key' : 'Add key';
+  return (
+    <>
+      <KeyOpener entry={entry} {...{ label, detailId: DETAIL_ID }} subject="Brave Search" />
       <GetKeyLink />
-      {connected && (
-        <ConfirmRemove
-          action="Remove"
-          subject="web search key"
-          question="Remove web search key?"
-          groupLabel="Confirm removing the web search key"
-          onConfirm={onRemove}
-          onOpen={onRemoveOpen}
-        />
-      )}
-    </div>
+      {connected && <RemoveKey mp={mp} entry={entry} onOpen={onRemoveOpen} />}
+    </>
   );
 }
 
-function KeyForm({ mp, connected, onRemoveOpen }: FormProps) {
-  const form = useKeyForm(mp);
+function Entry({ mp, connected, entry }: Omit<ActionProps, 'onRemoveOpen'>) {
   return (
-    <form onSubmit={(event) => void form.submit(event)}>
-      <KeyField
-        value={form.key}
-        label={connected ? 'New Brave Search API key' : 'Brave Search API key'}
-        error={mp.errors['web-search']}
-        inputRef={form.input}
-        onChange={form.setKey}
-      />
-      <Actions
-        connected={connected}
-        canSave={form.key !== ''}
-        busy={mp.busy}
-        onRemove={form.remove}
-        onRemoveOpen={onRemoveOpen}
-      />
-    </form>
+    <KeyEntry
+      id={KEY_ID}
+      label={connected ? 'New Brave Search API key' : 'Brave Search API key'}
+      error={mp.errors['web-search']}
+      busy={mp.busy}
+      onSave={mp.saveWebSearchKey}
+      onDone={entry.done}
+      onCancel={entry.cancel}
+    />
   );
 }
 
-function Status({ on, hint }: { on: boolean; hint: string | null }) {
+function Detail(props: Omit<ActionProps, 'onRemoveOpen'>) {
   return (
-    <div className="settings-row">
-      <span className={on ? 'provider-connected' : 'provider-warning'}>{on ? 'On' : 'Off.'}</span>
-      {on && hint && <span className="provider-hint">{hint}</span>}
-      {!on && (
-        <>
-          {' '}
-          <span className="settings-help">Add a key to let agents search the web.</span>
-        </>
+    <>
+      {!props.connected && (
+        <span className="settings-help">Add a key to let agents search the web.</span>
       )}
-    </div>
+      {props.entry.open && <Entry {...props} />}
+    </>
+  );
+}
+
+function BraveRow(props: RowProps) {
+  const { mp, connected, hint } = props;
+  const entry = useKeyEntry();
+  const status = connected ? (
+    <RowStatus tone="positive" icon="check" text="On" hint={hint} />
+  ) : (
+    <RowStatus tone="muted" icon="dash" text="Off" />
+  );
+  return (
+    <KeyRow
+      name="Brave Search"
+      headingRef={entry.heading}
+      status={status}
+      actions={<Actions {...{ mp, connected, entry, onRemoveOpen: props.onRemoveOpen }} />}
+      detail={connected && !entry.open ? undefined : <Detail {...{ mp, connected, entry }} />}
+      detailId={DETAIL_ID}
+    />
   );
 }
 
@@ -176,8 +139,7 @@ export function WebSearchRow({ mp }: { mp: ModelProviders }) {
       <p className="settings-help">
         Lets your agents search the web with Brave Search, using your own key.
       </p>
-      <Status on={web.connected} hint={web.keyHint} />
-      <KeyForm mp={mp} connected={web.connected} onRemoveOpen={status.hide} />
+      <BraveRow mp={mp} connected={web.connected} hint={web.keyHint} onRemoveOpen={status.hide} />
       <p role="status" aria-live="polite" className="settings-status">
         {status.text}
       </p>

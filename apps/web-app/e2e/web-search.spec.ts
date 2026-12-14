@@ -27,10 +27,21 @@ async function openRow(page: Page): Promise<Locator> {
   return row;
 }
 
-async function saveKey(row: Locator, key: string): Promise<void> {
-  await row.getByLabel(/Brave Search API key/).fill(key);
-  await row.getByRole('button', { name: /^(Save|Replace) key$/ }).click();
+/** Opens the in-place entry (Add key when Off, Replace key when On) unless it is already open. */
+async function openEntry(row: Locator): Promise<Locator> {
+  const field = row.getByLabel(/Brave Search API key/);
+  if ((await field.count()) === 0) {
+    await row.getByRole('button', { name: /^(Add|Replace) key/ }).click();
+  }
+  return field;
 }
+
+async function saveKey(row: Locator, key: string): Promise<void> {
+  await (await openEntry(row)).fill(key);
+  await row.getByRole('button', { name: 'Save key', exact: true }).click();
+}
+
+const heading = (row: Locator): Locator => row.getByRole('heading', { name: 'Brave Search' });
 
 test('the Web search row is hidden when the deployment has no search provider', async ({
   page,
@@ -42,7 +53,7 @@ test('the Web search row is hidden when the deployment has no search provider', 
   expect(errors).toEqual([]);
 });
 
-test('Off shows the help copy, a masked field and where to get a key', async ({
+test('Off shows the help copy, an Add key button and where to get a key', async ({
   page,
   request,
 }) => {
@@ -57,11 +68,18 @@ test('Off shows the help copy, a masked field and where to get a key', async ({
     'href',
     'https://brave.com/search/api/',
   );
+  await expect(row.getByLabel('Brave Search API key')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /^Add key/ })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Add key/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await openEntry(row);
   await expect(row.getByLabel('Brave Search API key')).toHaveAttribute('type', 'password');
   await expect(row.getByRole('button', { name: 'Save key' })).toBeDisabled();
 });
 
-test('saving a key turns it On with a hint, announces it in the row and focuses the field', async ({
+test('saving a key turns it On with a hint, announces it in the row and focuses the heading', async ({
   page,
   request,
 }) => {
@@ -72,13 +90,12 @@ test('saving a key turns it On with a hint, announces it in the row and focuses 
   await expect(row).toContainText('On');
   await expect(row).toContainText(KEY_HINT);
   await expect(row).not.toContainText(KEY);
-  const field = row.getByLabel('New Brave Search API key');
-  await expect(field).toHaveValue('');
-  await expect(field).toBeFocused();
+  await expect(row.getByLabel(/Brave Search API key/)).toHaveCount(0);
+  await expect(heading(row)).toBeFocused();
   await expect(row.getByRole('status')).toHaveText('Web search key saved.');
   const providers = page.locator(SETTINGS_PAGE).getByRole('region', { name: 'Model providers' });
   await expect(providers.getByRole('status')).toHaveText('');
-  await expect(row.getByRole('button', { name: 'Replace key' })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Replace key/ })).toBeVisible();
   expect((await receivedWebSearch(request)).saved).toEqual([KEY]);
   expect(errors).toEqual([]);
 });
@@ -96,7 +113,7 @@ test('Remove asks first: Cancel keeps the key and refocuses Remove', async ({ pa
   expect((await receivedWebSearch(request)).removals).toBe(0);
 });
 
-test('confirming Remove turns it Off and focuses the key field', async ({ page, request }) => {
+test('confirming Remove turns it Off and focuses the heading', async ({ page, request }) => {
   const errors = collectPageErrors(page);
   await configureWebSearch(request, { available: true, connected: true });
   const row = await openRow(page);
@@ -104,7 +121,7 @@ test('confirming Remove turns it Off and focuses the key field', async ({ page, 
   await row.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(row).toContainText('Off');
   await expect(row.getByRole('button', { name: /Remove/ })).toHaveCount(0);
-  await expect(row.getByLabel('Brave Search API key')).toBeFocused();
+  await expect(heading(row)).toBeFocused();
   await expect(row.getByRole('status')).toHaveText('Web search key removed.');
   expect((await receivedWebSearch(request)).removals).toBe(1);
   expect(errors).toEqual([]);
@@ -172,9 +189,10 @@ test.describe('on a phone', () => {
   test('the key field and its buttons are at least 44px tall', async ({ page, request }) => {
     await configureWebSearch(request, { available: true, connected: true });
     const row = await openRow(page);
+    await row.getByRole('button', { name: /^Replace key/ }).click();
     const targets = [
-      row.getByLabel('New Brave Search API key'),
-      row.getByRole('button', { name: 'Replace key' }),
+      await openEntry(row),
+      row.getByRole('button', { name: /^Replace key/ }),
       row.getByRole('link', { name: /Get a key/ }),
       row.getByRole('button', { name: 'Remove web search key' }),
     ];

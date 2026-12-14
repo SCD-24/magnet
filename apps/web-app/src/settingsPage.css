@@ -19,8 +19,14 @@
 
 /* Inside a wide page, text and form sections keep a readable line length; only the blocks that
    hold a table or a list of rows (.settings-wide-block) take the full column. */
-.settings-view-wide > :not(.settings-view-header, .settings-wide-block) {
+.settings-view-wide > :not(.settings-view-header, .settings-wide-block, .settings-view-section) {
   max-width: 720px;
+}
+
+/* A group of the Account page with nothing in its grid (no secrets client, no gate) shows no
+   heading either. Scoped to wide pages: other pages use SettingsSection without .account-group. */
+.settings-view-wide .settings-view-section:not(:has(.account-group > *)) {
+  display: none;
 }
 
 .settings-view-header {
