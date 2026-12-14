@@ -232,6 +232,17 @@ describe('DecisionsSection with only Google Gemini connected', () => {
 });
 
 describe('DecisionsSection save', () => {
+  it('says in text why Save decisions is blocked, and drops the hint once something changes', async () => {
+    await setup();
+    const save = screen.getByRole('button', { name: 'Save decisions' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Change a setting to save.');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow stronger sub-agents' }));
+    expect(save).toBeEnabled();
+    expect(save).not.toHaveAccessibleDescription();
+    expect(screen.queryByText('Change a setting to save.')).toBeNull();
+  });
+
   it('sends the edited routing with expected_version from the load', async () => {
     const api = await setup();
     fireEvent.change(screen.getByLabelText('Balanced tier'), {

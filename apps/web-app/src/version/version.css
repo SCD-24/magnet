@@ -38,6 +38,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
 }

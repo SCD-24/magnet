@@ -55,6 +55,13 @@ const type = (value: string): void => {
 };
 
 describe('KeyRow', () => {
+  it('hides the brand dot from assistive technology; the heading text names the row', () => {
+    const { container } = render(<Harness />);
+    const dot = container.querySelector('.account-row-dot');
+    expect(dot).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('heading', { name: 'Demo' })).toBeInTheDocument();
+  });
+
   it('opens the entry on Add key and focuses the masked input', () => {
     render(<Harness />);
     expect(screen.queryByLabelText('Demo API key')).toBeNull();

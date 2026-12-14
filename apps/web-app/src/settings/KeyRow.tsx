@@ -44,6 +44,7 @@ export function KeyRow(props: KeyRowProps) {
     <Tag className={`account-row key-controls${solo} ${props.className ?? ''}`.trimEnd()}>
       <div className="account-row-main">
         <h4 ref={props.headingRef} className="account-row-name" tabIndex={-1}>
+          <span className="account-row-dot" aria-hidden="true" />
           {props.name}
         </h4>
         <p className="account-row-status">{props.status}</p>

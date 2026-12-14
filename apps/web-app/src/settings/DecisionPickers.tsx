@@ -197,6 +197,30 @@ function AllowStronger({ d }: { d: Decisions }) {
   );
 }
 
+const SAVE_HINT_ID = 'decisions-save-hint';
+const SAVE_HINT = 'Change a setting to save.';
+
+/** The submit button; while nothing has changed, a text hint beside it says why it is blocked. */
+function SaveButton({ unchanged, saving }: { unchanged: boolean; saving: boolean }) {
+  return (
+    <div className="settings-actions">
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={unchanged || saving}
+        aria-describedby={unchanged ? SAVE_HINT_ID : undefined}
+      >
+        Save decisions
+      </button>
+      {unchanged && (
+        <p id={SAVE_HINT_ID} className="settings-help">
+          {SAVE_HINT}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * The decider, the three tier models and allow_stronger, saved together.
  * @param props - the decisions state, its loaded data and the model catalogue.
@@ -218,9 +242,7 @@ export function RoutingForm({ d, data, catalog }: RoutingFormProps) {
           {d.error}
         </p>
       )}
-      <button type="submit" className="button button-primary" disabled={unchanged || d.saving}>
-        Save decisions
-      </button>
+      <SaveButton unchanged={unchanged} saving={d.saving} />
     </form>
   );
 }
