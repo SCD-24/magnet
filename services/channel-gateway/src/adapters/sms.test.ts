@@ -87,4 +87,13 @@ describe('sms', () => {
     const approval = { approvalId: 'A', riskClass: 'r', summary: 's', expiresAt: 'x', code: 'C1' };
     expect(adapter.render([{ kind: 'approval', text: 't', approval }])).toContain('YES C1');
   });
+
+  it('drops replayed MessageSid webhooks', () => {
+    const raw = Buffer.from(
+      new URLSearchParams({ From: '+15551234567', Body: 'YES C1', MessageSid: 'SM123' }).toString(),
+    );
+    const req = { headers: { 'content-type': 'application/x-www-form-urlencoded' } };
+    expect(adapter.parse(req, raw)).toMatchObject({ type: 'approval', approve: true, code: 'C1' });
+    expect(adapter.parse(req, raw)).toBeNull();
+  });
 });

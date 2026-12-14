@@ -177,4 +177,18 @@ describe('slack render/send', () => {
     fetchFn.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ ok: false }) });
     await expect(adapter.send(dest, {})).rejects.toBeInstanceOf(ProviderError);
   });
+
+  it('drops replayed interactive block_actions webhooks', () => {
+    const payload = JSON.stringify({
+      type: 'block_actions',
+      trigger_id: 'trig-1',
+      user: { id: 'U1' },
+      channel: { id: 'C1' },
+      actions: [{ action_id: 'approve', value: JSON.stringify({ approvalId: 'A1', code: 'c1' }) }],
+    });
+    const raw = Buffer.from(new URLSearchParams({ payload }).toString());
+    const req = { headers: { 'content-type': 'application/x-www-form-urlencoded' } };
+    expect(adapter.parse(req, raw)).toMatchObject({ type: 'approval', approve: true, code: 'c1' });
+    expect(adapter.parse(req, raw)).toBeNull();
+  });
 });

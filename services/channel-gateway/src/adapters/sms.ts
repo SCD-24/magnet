@@ -1,13 +1,20 @@
 import { createHmac } from 'node:crypto';
 import type { ChannelOrigin } from '@magnet/runtime-contracts';
-import { ProviderError } from './types.js';
+import { ProviderError, WebhookRejected } from './types.js';
 import type { ChannelAdapter, ParsedWebhook, RenderItem, WebhookRequest } from './types.js';
+import { TtlSet } from './ttl-set.js';
 import { header, parseForm, safeEqual } from './util.js';
 import type { FetchFn } from './util.js';
 
 const MAX_SMS_CHARS = 1600;
 const E164 = /^\+[1-9]\d{6,14}$/;
 const COMMAND = /^(yes|no)\s+(\S+)/i;
+const HTTP_UNAVAILABLE = 503;
+const MS_PER_MINUTE = 60_000;
+const DEDUPE_TTL_MINUTES = 60;
+const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
+const DEDUPE_MAX_EVENTS = 10_000;
+const FETCH_TIMEOUT_MS = 10_000;
 
 /** Options of the SMS adapter. */
 export interface SmsOptions {
@@ -16,6 +23,7 @@ export interface SmsOptions {
   from: string;
   publicBaseUrl: string;
   fetchFn?: FetchFn;
+  now?: () => number;
 }
 
 /**
@@ -63,9 +71,19 @@ function verifySms(opts: SmsOptions, req: WebhookRequest, raw: Buffer): boolean 
   return sig !== undefined && safeEqual(signatureFor(opts, req.url ?? '', form(req, raw)), sig);
 }
 
-function parseSms(f: Record<string, string>): ParsedWebhook {
+function acceptSid(sid: string | undefined, seen: TtlSet): boolean {
+  if (sid === undefined || sid === '') return true;
+  const state = seen.status(sid);
+  if (state === 'seen') return false;
+  if (state === 'full') throw new WebhookRejected(HTTP_UNAVAILABLE);
+  seen.add(sid);
+  return true;
+}
+
+function parseSms(f: Record<string, string>, seen: TtlSet): ParsedWebhook {
   const from = f.From ?? '';
   if (!E164.test(from)) return null;
+  if (!acceptSid(f.MessageSid, seen)) return null;
   const text = (f.Body ?? '').trim();
   const base = {
     kind: 'sms' as const,
@@ -86,10 +104,11 @@ function parseSms(f: Record<string, string>): ParsedWebhook {
  */
 export function createSmsAdapter(opts: SmsOptions): ChannelAdapter {
   const doFetch = opts.fetchFn ?? fetch;
+  const seen = new TtlSet(DEDUPE_TTL_MS, DEDUPE_MAX_EVENTS, opts.now ?? Date.now);
   return {
     kind: 'sms',
     verify: (req, raw) => verifySms(opts, req, raw),
-    parse: (req, raw) => parseSms(form(req, raw)),
+    parse: (req, raw) => parseSms(form(req, raw), seen),
     render: (items: readonly RenderItem[]) => items.map(renderItem).join('\n\n'),
     async send(destination: ChannelOrigin, rendered: unknown): Promise<void> {
       for (const chunk of splitSms(String(rendered))) {
@@ -111,6 +130,7 @@ async function sendOne(
     method: 'POST',
     headers: { authorization: `Basic ${basic}` },
     body: new URLSearchParams({ To: to, From: opts.from, Body: body }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) throw new ProviderError(res.status);
 }

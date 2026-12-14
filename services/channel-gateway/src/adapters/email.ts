@@ -110,9 +110,14 @@ function isAuthenticated(f: Record<string, string>, address: string): boolean {
   const from = domainOf(address);
   if (from === '') return false;
   const pass = (v: string | undefined): boolean => v?.toLowerCase() === 'pass';
+  // Mailgun's X-Mailgun-Dkim-Check-Result reports only whether any signature passed, not which
+  // one; require every present DKIM-Signature domain to align with From so a valid attacker
+  // signature cannot be paired with a forged victim DKIM-Signature header.
+  const domains = dkimDomains(f);
   const dkimOk =
     pass(f['x-mailgun-dkim-check-result']) &&
-    dkimDomains(f).some((d) => from === d || from.endsWith(`.${d}`));
+    domains.length > 0 &&
+    domains.every((d) => from === d || from.endsWith(`.${d}`));
   const sender = domainOf(fromAddress(f.sender ?? ''));
   const aligned = from === sender || from.endsWith(`.${sender}`) || sender.endsWith(`.${from}`);
   return dkimOk || (pass(f['x-mailgun-spf']) && sender !== '' && aligned);

@@ -3,7 +3,7 @@ import type { JWTVerifyGetKey } from 'jose';
 import { createRemoteJWKSet } from 'jose';
 import { z } from 'zod';
 import type { ChannelOrigin } from '@magnet/runtime-contracts';
-import { ProviderError } from './types.js';
+import { ProviderError, WebhookRejected } from './types.js';
 import type {
   ChannelAdapter,
   ParsedWebhook,
@@ -12,6 +12,7 @@ import type {
   WebhookRequest,
 } from './types.js';
 import { DEFAULT_SERVICE_URL_HOSTS, isAllowedServiceUrl, sameServiceUrl } from './teams-url.js';
+import { TtlSet } from './ttl-set.js';
 import { MS_PER_SECOND } from './util.js';
 import type { FetchFn } from './util.js';
 
@@ -23,6 +24,12 @@ const CARD_TYPE = 'application/vnd.microsoft.card.adaptive';
 const TOKEN_SKEW_SECONDS = 60;
 const BEARER = /^Bearer\s+(.+)$/i;
 const HTTP_FORBIDDEN = 403;
+const HTTP_UNAVAILABLE = 503;
+const MS_PER_MINUTE = 60_000;
+const DEDUPE_TTL_MINUTES = 60;
+const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
+const DEDUPE_MAX_EVENTS = 10_000;
+const FETCH_TIMEOUT_MS = 10_000;
 
 /** Options of the Teams adapter. */
 export interface TeamsOptions {
@@ -120,19 +127,26 @@ export class TeamsAdapter implements ChannelAdapter {
   private readonly doFetch: FetchFn;
   private readonly now: () => number;
   private readonly hosts: readonly string[];
+  private readonly seen: TtlSet;
 
   constructor(private readonly opts: TeamsOptions) {
     this.hosts = opts.serviceUrlHosts ?? DEFAULT_SERVICE_URL_HOSTS;
     this.keys = opts.keys;
     this.doFetch = opts.fetchFn ?? fetch;
     this.now = opts.now ?? Date.now;
+    this.seen = new TtlSet(DEDUPE_TTL_MS, DEDUPE_MAX_EVENTS, this.now);
   }
 
   private async resolveKeys(): Promise<JWTVerifyGetKey> {
     if (this.keys !== undefined) return this.keys;
-    const res = await this.doFetch(OPENID_CONFIG_URL);
+    const res = await this.doFetch(OPENID_CONFIG_URL, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new ProviderError(res.status);
     const config = (await res.json()) as { jwks_uri: string };
-    this.keys = createRemoteJWKSet(new URL(config.jwks_uri));
+    this.keys = createRemoteJWKSet(new URL(config.jwks_uri), {
+      timeoutDuration: FETCH_TIMEOUT_MS,
+    });
     return this.keys;
   }
 
@@ -153,9 +167,19 @@ export class TeamsAdapter implements ChannelAdapter {
     return this.serviceUrlOk(raw, payload.serviceurl);
   }
 
+  private acceptActivity(id: string | undefined): boolean {
+    if (id === undefined || id === '') return true;
+    const state = this.seen.status(id);
+    if (state === 'seen') return false;
+    if (state === 'full') throw new WebhookRejected(HTTP_UNAVAILABLE);
+    this.seen.add(id);
+    return true;
+  }
+
   parse(_req: WebhookRequest, raw: Buffer): ParsedWebhook {
     const activity = activitySchema.parse(JSON.parse(raw.toString('utf8')));
     if (activity.type !== 'message') return null;
+    if (!this.acceptActivity(activity.id)) return null;
     const base = baseOf(activity);
     const submit = submitSchema.safeParse(activity.value);
     if (submit.success) return approvalOf(base, submit.data);
@@ -191,6 +215,7 @@ export class TeamsAdapter implements ChannelAdapter {
         client_secret: this.opts.appPassword,
         scope: TOKEN_SCOPE,
       }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new ProviderError(res.status);
     const data = (await res.json()) as { access_token: string; expires_in: number };
@@ -212,6 +237,7 @@ export class TeamsAdapter implements ChannelAdapter {
         authorization: `Bearer ${await this.accessToken()}`,
       },
       body: JSON.stringify({ ...(rendered as object), replyToId: ref.replyToId }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new ProviderError(res.status);
   }
