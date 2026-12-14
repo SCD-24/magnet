@@ -43,13 +43,6 @@ export const TASK_USER_CANCEL_V2_PATCH = 'task-user-cancel-v2';
  */
 export const TASK_CANCEL_UNTOLD_PATCH = 'task-cancel-untold-v1';
 
-/**
- * Gate: a top-level task workflow cancelled without a reason (e.g. a user cancel whose reason
- * signal failed transiently) still records its task as cancelled instead of falling into the
- * cancelled failure scope and leaving the task 'running'.
- */
-export const TASK_CANCEL_UNTOLD_TOP_PATCH = 'task-cancel-untold-top-v1';
-
 /** Argument of TASK_CANCEL_SIGNAL. */
 export interface TaskCancelSignal {
   reason: TaskCancelReason;
@@ -113,17 +106,15 @@ export type CancelEnd =
   { kind: 'failure' } | { kind: 'cancelled' } | { kind: 'finish'; replyEventId?: string };
 
 /**
- * The reason to record for a cancellation nobody told the task about. A child task (delegate,
- * sub-agent) was cancelled with its parent or at the delegation wait limit (`parent_cancelled`,
- * TASK_CANCEL_UNTOLD_PATCH). A top-level task cancelled without a signal (e.g. a transient signal
- * failure before `handle.cancel()`) records `user` (TASK_CANCEL_UNTOLD_TOP_PATCH) so its row is
- * never left stuck in `running`. Workflows started before each patch replay unchanged.
+ * The reason to record for a cancellation nobody told the task about. Only a task a parent
+ * started (a delegate, a sub-agent) has one: it was cancelled with its parent or at the
+ * delegation wait limit, so `parent_cancelled`. A top-level task cancelled without a reason (a
+ * deleted agent) keeps its row to its canceller. Undefined for workflows from before
+ * TASK_CANCEL_UNTOLD_PATCH.
  */
 function untoldReason(): TaskCancelReason | undefined {
-  if (workflowInfo().parent !== undefined) {
-    return patched(TASK_CANCEL_UNTOLD_PATCH) ? 'parent_cancelled' : undefined;
-  }
-  return patched(TASK_CANCEL_UNTOLD_TOP_PATCH) ? 'user' : undefined;
+  if (workflowInfo().parent === undefined || !patched(TASK_CANCEL_UNTOLD_PATCH)) return undefined;
+  return 'parent_cancelled';
 }
 
 /**

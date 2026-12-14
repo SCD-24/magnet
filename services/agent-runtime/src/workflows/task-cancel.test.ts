@@ -20,13 +20,8 @@ vi.mock('@temporalio/workflow', async (importOriginal) => ({
   CancellationScope: { nonCancellable: <T>(fn: () => Promise<T>) => fn() },
 }));
 
-const {
-  TASK_CANCEL_UNTOLD_PATCH,
-  TASK_CANCEL_UNTOLD_TOP_PATCH,
-  TASK_USER_CANCEL_PATCH,
-  TASK_USER_CANCEL_V2_PATCH,
-  cancelEnd,
-} = await import('./task-cancel.js');
+const { TASK_CANCEL_UNTOLD_PATCH, TASK_USER_CANCEL_PATCH, TASK_USER_CANCEL_V2_PATCH, cancelEnd } =
+  await import('./task-cancel.js');
 
 const input = {
   ...{ taskId: 'T', userId: 'U', ownerAgentId: 'A', threadId: 'TH' },
@@ -80,21 +75,10 @@ describe('cancelEnd', () => {
     });
   });
 
-  it('leaves a top-level task cancelled without a reason to its canceller before the top patch (replay)', async () => {
+  it('leaves a top-level task cancelled without a reason to its canceller (a deleted agent)', async () => {
     sdk.patches.add(TASK_CANCEL_UNTOLD_PATCH);
     expect(await cancelEnd(input, told(), cancellation)).toEqual({ kind: 'failure' });
     expect(sdk.record).not.toHaveBeenCalled();
-  });
-
-  it('records a top-level task cancelled without a signal as user once TASK_CANCEL_UNTOLD_TOP_PATCH is active', async () => {
-    sdk.patches.add(TASK_CANCEL_UNTOLD_PATCH);
-    sdk.patches.add(TASK_CANCEL_UNTOLD_TOP_PATCH);
-    expect(await cancelEnd(input, told(), cancellation)).toEqual({ kind: 'cancelled' });
-    expect(sdk.record).toHaveBeenCalledWith({
-      userId: 'U',
-      taskId: 'T',
-      payload: { taskId: 'T', agentId: 'A', threadId: 'TH', reason: 'user' },
-    });
   });
 
   it('keeps the old end for a workflow that started before the patch (replay)', async () => {
