@@ -6,6 +6,8 @@ import type {
 } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isGateCode, isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
+import { authedFetch } from './apiFetch';
+import type { RenewResult } from './auth';
 import { OVER_LIMIT_TEXT } from './chat/messageLimit';
 import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
@@ -195,11 +197,12 @@ export interface Api
   brain?: Pick<BrainSettingsApi, 'getAgentMode' | 'setAgentMode'>;
 }
 
-/** Where to reach the backends and how to get the bearer token. */
+/** Where to reach the backends and how to get (and silently renew) the bearer token. */
 export interface ApiConfig {
   apiUrl: string;
   ingestionUrl: string;
   getToken: () => string | null;
+  renew?: (() => Promise<RenewResult>) | undefined;
 }
 
 function codeFor(status: number, serverCode: unknown): ApiCode {
@@ -263,15 +266,12 @@ export async function send<T>(
   body?: unknown,
   method: Method = body === undefined ? 'GET' : 'POST',
 ): Promise<T> {
-  const token = config.getToken();
-  if (!token) throw new ApiError(HTTP_UNAUTHORIZED, 'unauthorized');
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-  const init: RequestInit = { headers, method };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(body);
-  }
-  const res = await fetch(url, init);
+  const init: RequestInit =
+    body === undefined
+      ? { method }
+      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await authedFetch(config, url, init);
+  if (!res) throw new ApiError(HTTP_UNAUTHORIZED, 'unauthorized');
   if (!res.ok) throw await toError(res);
   if (res.status === HTTP_NO_CONTENT) return undefined as T;
   return (await res.json()) as T;
