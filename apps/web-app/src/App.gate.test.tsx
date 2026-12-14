@@ -92,9 +92,9 @@ describe('App model provider gate', () => {
     const composer = await findComposer();
     expect(composer).toBeDisabled();
     fireEvent.click(await screen.findByRole('button', { name: CONNECT }));
-    const [key] = await screen.findAllByLabelText('API key');
-    fireEvent.change(key, { target: { value: 'sk-secret' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save key' })[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Add key/ }))[0]);
+    fireEvent.change(await screen.findByLabelText('API key'), { target: { value: 'sk-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(put).toHaveBeenCalled());
     await waitFor(() => expect(composer).toBeEnabled());
     expect(screen.getByLabelText('Message')).toBe(composer);
