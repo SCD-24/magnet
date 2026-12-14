@@ -73,6 +73,18 @@ describe('settings pages', () => {
     expect(h1()).toHaveTextContent('About');
   });
 
+  it('groups the Account page under three h2 headings, in order, below the one h1', async () => {
+    render(<AccountSettings {...props()} />);
+    await act(async () => undefined);
+    const headings = screen.getAllByRole('heading', { level: 2, hidden: true });
+    expect(headings.map((h) => h.textContent)).toEqual([
+      'Models and search',
+      'Secrets and access',
+      'Defaults and channels',
+    ]);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('gives the Account page the wide column, and Appearance and About the readable one', async () => {
     const column = () => h1().closest('.settings-view');
     const account = render(<AccountSettings {...props()} />);
