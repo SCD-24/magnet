@@ -110,13 +110,15 @@ describe('DecisionsSection keys', () => {
     const api = makeApi();
     api.listDecisionProviders.mockResolvedValue(providers(false));
     await setup(api);
+    expect(screen.queryByLabelText('TypeSafe API key')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Add key/ }));
     const input = screen.getByLabelText('TypeSafe API key');
     expect(input).toHaveAttribute('type', 'password');
     fireEvent.change(input, { target: { value: 'ts-secret-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     await waitFor(() => expect(api.putTypeSafeKey).toHaveBeenCalledWith('ts-secret-123'));
     expect(await screen.findByText('TypeSafe key saved.')).toBeInTheDocument();
-    expect(input).toHaveValue('');
+    await waitFor(() => expect(input).not.toBeInTheDocument());
     expect(document.body.textContent).not.toContain('ts-secret-123');
   });
 
@@ -125,8 +127,9 @@ describe('DecisionsSection keys', () => {
     const rejected = new ApiError(400, 'validation', 'invalid_api_key');
     api.putTypeSafeKey.mockRejectedValue(rejected);
     await setup(api);
+    fireEvent.click(screen.getByRole('button', { name: /^Replace key/ }));
     fireEvent.change(screen.getByLabelText('New TypeSafe API key'), { target: { value: 'bad-k' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Replace key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('TypeSafe rejected that key');
     expect(screen.getByRole('alert')).not.toHaveTextContent('bad-k');
   });
@@ -143,7 +146,7 @@ describe('DecisionsSection keys', () => {
       expect(offered('Decider')).toEqual(['None (use rule)', 'Jev · OpenRouter']),
     );
     expect(api.deleteTypeSafeKey).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('TypeSafe key: not connected')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
   });
 
   it('says the decider is not tied to OpenRouter and whether the key Jev needs is present', async () => {
