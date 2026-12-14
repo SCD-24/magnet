@@ -44,7 +44,8 @@ printf 'add %s . %s\n' "$DISPLAY" "$cookie" | xauth -q -f "$xauthority" source -
 unset cookie
 
 Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp -auth "$xauthority" &
-pids="$!"
+xvfb_pid=$!
+pids="$xvfb_pid"
 
 tries=0
 while [ ! -S "/tmp/.X11-unix/X$display" ]; do
@@ -117,4 +118,13 @@ rm -f "$socket"
 x11vnc -display "$DISPLAY" -unixsock "$socket" -rfbport 0 -rfbportv6 0 -forever -shared -nopw -quiet &
 x11vnc_pid=$!
 pids="$pids $x11vnc_pid"
+# If Xvfb crashes, x11vnc would otherwise stay alive serving a permanent black screen; stop it so
+# systemd marks the unit failed and the next ensure_desktop restarts a healthy display.
+(
+  while kill -0 "$xvfb_pid" 2>/dev/null; do
+    sleep 1
+  done
+  kill "$x11vnc_pid" 2>/dev/null || true
+) &
+pids="$pids $!"
 wait "$x11vnc_pid"

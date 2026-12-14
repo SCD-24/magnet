@@ -93,7 +93,22 @@ impl Lifecycle {
             Ok(handle) => {
                 // A restarted daemon forgot who holds the lock.
                 self.control.resync(&vm.user_id, agent_id).await;
-                Ok((desktop, handle))
+                let reconciled = if handle.display == desktop.display {
+                    desktop
+                } else {
+                    tracing::warn!(
+                        vm_id = %vm.id,
+                        agent_id = %agent_id,
+                        stored_display = desktop.display,
+                        live_display = handle.display,
+                        "reconciling stored desktop display with live daemon display"
+                    );
+                    DesktopRow {
+                        display: handle.display,
+                        ..desktop
+                    }
+                };
+                Ok((reconciled, handle))
             }
             Err(e) => {
                 self.close_desktop_best_effort(&vm, agent_id).await;

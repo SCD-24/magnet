@@ -12,6 +12,8 @@ export interface LiveViewProps {
   owner?: string;
   /** True while this window drives the computer: the frame takes keyboard input. */
   interactive?: boolean;
+  /** True while the VNC/RFB handshake is still in progress (before the first live frame). */
+  connecting?: boolean;
 }
 
 /** Mounts the shared host element into the frame, taking turns with the other view. */
@@ -37,8 +39,24 @@ function frameLabel({ label, handle, interactive }: LiveViewProps): string {
   return `${name} (view only)`;
 }
 
-/** The chip's words: LIVE, the agent's handle when known (it alone truncates), and who holds the keyboard. */
-function ChipText({ owner, interactive }: { owner: string | undefined; interactive: boolean }) {
+interface ChipProps {
+  owner: string | undefined;
+  interactive: boolean;
+  connecting: boolean;
+}
+
+/** The chip's words: LIVE (or Connecting…), the agent's handle when known, and who holds the keyboard. */
+function ChipText({ owner, interactive, connecting }: ChipProps) {
+  if (connecting) {
+    return owner ? (
+      <>
+        <span>Connecting ·</span>
+        <span className="computer-chip-name">{owner}</span>
+      </>
+    ) : (
+      <>Connecting…</>
+    );
+  }
   const state = interactive ? "You're in control" : 'View only';
   if (!owner) return <>{'LIVE · ' + state}</>;
   return (
@@ -59,6 +77,7 @@ function ChipText({ owner, interactive }: { owner: string | undefined; interacti
  */
 export function LiveView(props: LiveViewProps) {
   const interactive = props.interactive ?? false;
+  const connecting = props.connecting ?? false;
   const mount = useAdopt(props.host);
   return (
     <div
@@ -71,7 +90,7 @@ export function LiveView(props: LiveViewProps) {
       <div className="computer-frame-mount" ref={mount} />
       <span className="computer-chip" aria-hidden="true">
         <span className="computer-chip-dot" />
-        <ChipText owner={props.owner} interactive={interactive} />
+        <ChipText owner={props.owner} interactive={interactive} connecting={connecting} />
       </span>
     </div>
   );
