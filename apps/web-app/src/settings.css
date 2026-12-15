@@ -242,15 +242,8 @@
   list-style: none;
 }
 
-/* Account page groups. One column by default; two from 1440px. */
+/* Account page groups. One column by default; two from 1440px; three from 2200px. */
 .account-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.account-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -271,7 +264,7 @@
   .account-group {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    align-items: stretch;
   }
 
   .account-group > .settings-wide-block {
@@ -281,17 +274,91 @@
   .account-group .settings-section:not(.settings-wide-block) {
     max-width: none;
   }
+
+  .account-group-models {
+    grid-template-areas:
+      'providers decisions'
+      'search decisions';
+  }
 }
 
-/* A blocked submit on the Account page: a flat, legible button (not a faded one) with a hint beside
-   it that says what unblocks it. Tokens: --color-border-subtle is #e2dff0 and --color-text-2 is
-   #55526b in the light theme (5.7:1 together); the dark pair is 5.0:1. */
+@media (min-width: 2200px) {
+  .account-group {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .account-group-models {
+    grid-template-areas: 'providers decisions search';
+  }
+}
+
+/* The Models group places its cards by id, so the three share a row on wide screens. */
+.account-group-models > #model-providers {
+  grid-area: providers;
+}
+
+.account-group-models > #decisions {
+  grid-area: decisions;
+}
+
+.account-group-models > #search-memory {
+  grid-area: search;
+}
+
+/* A blocked submit on the Account page: an empty outline (a shape change, not only a colour one)
+   with a hint beside it that says what unblocks it. A disabled control is exempt from contrast
+   rules, so the hint carries the meaning. */
 .account-group .button-primary:disabled {
-  border-color: var(--color-border-subtle);
-  background: var(--color-border-subtle);
+  border: 1px solid var(--color-border-strong);
+  background: transparent;
   color: var(--color-text-2);
   opacity: 1;
   cursor: not-allowed;
+}
+
+/* Helper text on the Account page: 14px with a bounded line length, so it reads on wide screens. */
+.account-group .settings-help,
+.account-group .settings-status {
+  max-width: 68ch;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height);
+}
+
+/* A radio that cannot be chosen: only the control looks disabled, the label stays readable. */
+.account-group .settings-radio {
+  min-height: 32px;
+}
+
+.account-group .settings-radio:has(input:disabled) {
+  color: var(--color-text-2);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .account-group .settings-radio {
+    min-height: var(--control-height-touch);
+  }
+}
+
+.settings-radio-hint {
+  margin-top: 0;
+}
+
+/* Wide screens stretch the Add form's inputs to the whole block; cap it. */
+.account-group .secret-add-form {
+  max-width: 40rem;
+}
+
+/* A checklist of many agents scrolls inside its own box instead of making the card tall. */
+.agent-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+}
+
+@media (min-width: 640px) {
+  .agent-options {
+    max-height: 16rem;
+    overflow-y: auto;
+  }
 }
 
 .settings-actions > .settings-help {

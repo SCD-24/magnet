@@ -74,6 +74,15 @@ describe('RetrievalSection', () => {
     setup({ ...STATUS, deploymentModel: null });
     await screen.findByRole('heading', { name: 'Search and memory' });
     expect(radio(/none set/)).toBeDisabled();
+    expect(radio(/none set/)).toHaveAccessibleDescription(
+      'This deployment has no embedding model. Choose "My own model" to turn on search by meaning.',
+    );
+  });
+
+  it('gives no hint on the deployment choice when a model is set', async () => {
+    setup();
+    await screen.findByRole('heading', { name: 'Search and memory' });
+    expect(screen.queryByText(/has no embedding model/)).toBeNull();
   });
 
   it('saves the deployment choice with the loaded version', async () => {
@@ -88,12 +97,14 @@ describe('RetrievalSection', () => {
     const api = setup();
     fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
     expect(save()).toBeDisabled();
+    expect(save()).toHaveAccessibleDescription('Enter a provider and a model to save.');
     const provider = await screen.findByRole('combobox', { name: 'Provider' });
     expect(screen.queryByRole('option', { name: 'anthropic' })).toBeNull();
     fireEvent.change(provider, { target: { value: 'openai' } });
     expect(save()).toBeDisabled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), { target: { value: ' e1 ' } });
     expect(save()).toBeEnabled();
+    expect(screen.queryByText('Enter a provider and a model to save.')).toBeNull();
     fireEvent.click(save());
     await screen.findByText('Saved.');
     expect(api.putRetrieval).toHaveBeenCalledWith(

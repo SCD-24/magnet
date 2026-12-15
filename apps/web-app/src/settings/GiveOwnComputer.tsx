@@ -5,7 +5,7 @@ import { secretAgentName } from '../chat/secretRequests';
 /** Props of GiveOwnComputer. */
 export interface GiveOwnComputerProps {
   secretName: string;
-  /** The ticked agents on the shared computer line; at least one. */
+  /** The checked agents on the shared computer line; at least one. */
   agentIds: string[];
   agents: Agent[];
   /** Opens that agent's Computer tab. It saves nothing. */
@@ -104,7 +104,7 @@ function SeveralAgents(props: GiveOwnComputerProps) {
 /**
  * "Give this agent its own computer" on a shared-computer line: one button for one agent, a
  * disclosure list for several. It only opens the agent's Computer tab; nothing is saved here.
- * @param props - the secret's name, the ticked agents on the line and the opener.
+ * @param props - the secret's name, the checked agents on the line and the opener.
  * @returns the control.
  */
 export function GiveOwnComputer(props: GiveOwnComputerProps) {

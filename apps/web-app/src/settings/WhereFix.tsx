@@ -12,7 +12,7 @@ export type CheckAll = () => Promise<string | null>;
 export interface WithheldFixProps {
   row: SecretSummary;
   agents: Agent[];
-  /** The ticked agents on the withheld shared computer line. */
+  /** The checked agents on the withheld shared computer line. */
   agentIds: string[];
   /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: ((agentId: string) => void) | undefined;

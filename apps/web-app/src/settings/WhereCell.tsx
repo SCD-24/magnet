@@ -161,7 +161,7 @@ function Line(props: WhereCellProps & { line: WhereComputer }) {
   );
 }
 
-/** A line made of one view and no computer: Can't tell, no agents ticked, no computers. */
+/** A line made of one view and no computer: Can't tell, no agents checked, no computers. */
 function WholeLine({ view, agents }: { view: StateView; agents: Agent[] }) {
   return (
     <li className="where-line">

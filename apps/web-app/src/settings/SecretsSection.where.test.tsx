@@ -40,7 +40,7 @@ describe('Where it works: one test per state', () => {
     ).toBeInTheDocument();
   });
 
-  it('B: a shared computer, ticked agents', async () => {
+  it('B: a shared computer, checked agents', async () => {
     await setup(answer([shared()]));
     expect(within(cell()).getByText('Shared computer')).toBeInTheDocument();
     expect(within(cell()).getByText('Attached')).toBeInTheDocument();
@@ -50,12 +50,12 @@ describe('Where it works: one test per state', () => {
     await details(cell());
     expect(
       within(cell()).getByText(
-        'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
+        'Every checked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
       ),
     ).toBeVisible();
   });
 
-  it('B with no agents ticked is never Attached: an empty list no longer means every agent', async () => {
+  it('B with no agents checked is never Attached: an empty list no longer means every agent', async () => {
     await setup(answer([shared({ agentIds: ['A1', 'A2'] })]), { rows: [{ ...SET, agentIds: [] }] });
     expect(within(cell()).queryByText('Attached')).toBeNull();
     expect(within(cell()).queryByText(/all agents/i)).toBeNull();
@@ -188,14 +188,16 @@ describe('Where it works: one test per state', () => {
     await setup(answer([shared({ state: 'secret_not_attached_to_you', agentIds: [] })]), {
       rows: [{ ...SET, agentIds: ['A2'] }],
     });
-    expect(within(cell()).getByText('Not used here')).toBeInTheDocument();
-    expect(within(cell()).getByText('No ticked agent works on this computer.')).toBeInTheDocument();
+    expect(within(cell()).getByText('Not in use')).toBeInTheDocument();
+    expect(
+      within(cell()).getByText('No checked agent works on this computer.'),
+    ).toBeInTheDocument();
     await details(cell());
     expect(within(cell()).getByText(/@borealis work on other computers\./)).toBeVisible();
     expect(within(cell()).queryByRole('button', { name: /own computer/ })).toBeNull();
   });
 
-  it('F: no agents ticked replaces the computer lines', async () => {
+  it('F: no agents checked replaces the computer lines', async () => {
     await setup(answer([shared()], 'no_agents_ticked'));
     expect(within(cell()).getByText('No agents')).toBeInTheDocument();
     expect(within(cell()).getByText('No agent can use this secret.')).toBeInTheDocument();
@@ -253,12 +255,20 @@ describe('Where it works: one test per state', () => {
 
   it('I: a set secret with no computers', async () => {
     await setup(answer([]));
-    expect(within(cell()).getByText('No agent has a computer yet.')).toBeInTheDocument();
+    expect(
+      within(cell()).getByText(
+        'The agents you checked have no computer yet, so nothing uses this secret.',
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('J: every ticked agent is archived', async () => {
+  it('J: every checked agent is archived', async () => {
     await setup(answer([]), { rows: [{ ...SET, agentIds: ['A3'] }] });
-    expect(within(cell()).getByText('The ticked agents are archived.')).toBeInTheDocument();
+    expect(
+      within(cell()).getByText(
+        'Only archived agents are checked. Check an active agent in Edit routing to use this secret.',
+      ),
+    ).toBeInTheDocument();
   });
 });
 

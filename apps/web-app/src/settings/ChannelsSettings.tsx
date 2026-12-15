@@ -74,14 +74,10 @@ function ModelsGroup({
       title="Models and search"
       description="The providers and keys your agents use."
     >
-      <div className="account-group">
-        <div className="account-col">
-          <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
-        </div>
-        <div className="account-col">
-          <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
-          <RetrievalSection {...{ api, onUnauthorized }} />
-        </div>
+      <div className="account-group account-group-models">
+        <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
+        <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
+        <RetrievalSection {...{ api, onUnauthorized }} />
       </div>
     </SettingsSection>
   );

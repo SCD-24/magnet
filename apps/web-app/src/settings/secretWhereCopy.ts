@@ -47,9 +47,9 @@ export const CANT_TELL: StateView = {
   short: "Magnet couldn't check this just now.",
 };
 
-const NOT_USED: StateView = { ...CANT_TELL, chip: 'Not used here', icon: 'dash' };
+const NOT_USED: StateView = { ...CANT_TELL, chip: 'Not in use', icon: 'dash' };
 
-/** State F: a set secret with no agents ticked; no agent can use it (#45 W8). */
+/** State F: a set secret with no agents checked; no agent can use it (#45 W8). */
 export const NO_AGENTS_VIEW: StateView = {
   chip: 'No agents',
   icon: 'slash',
@@ -117,7 +117,7 @@ function cappedNames(agents: Agent[], ids: string[]): string {
 /** The sentence about turning root off, per cause; none when neither root flag says anything. */
 /**
  * An attached shared line. No all-agents secret is left (#45 W8): the server sends needs_window for
- * a ticked secret there, so "attached" with nothing ticked is a state this client cannot explain.
+ * a checked secret there, so "attached" with nothing checked is a state this client cannot explain.
  */
 function sharedAttached(row: SecretSummary): StateView {
   if (row.agentIds.length === 0) return CANT_TELL;
@@ -127,7 +127,7 @@ function sharedAttached(row: SecretSummary): StateView {
     tone: 'positive',
     short: `Used on requests to ${row.host} from this computer.`,
     details:
-      'Every ticked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
+      'Every checked agent here gets it automatically. This stops if any agent on this computer gets root. An agent with its own computer keeps it.',
   };
 }
 
@@ -159,7 +159,7 @@ function withheldView(row: SecretSummary, line: WhereComputer, agents: Agent[]):
     body: `${who} can't use ${row.name} here. Magnet doesn't send a secret limited to certain agents from a computer shared with root, because root can pretend to be another agent.`,
     last: withheldLast(line),
     details:
-      "Off means Magnet keeps this secret off every request from this computer, so the ticked agents' requests go out without it. It can take up to 30 seconds to take effect.",
+      "Off means Magnet keeps this secret off every request from this computer, so the checked agents' requests go out without it. It can take up to 30 seconds to take effect.",
   };
 }
 
@@ -195,7 +195,7 @@ function notUsedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): 
   return {
     ...NOT_USED,
     tone: 'muted',
-    short: 'No ticked agent works on this computer.',
+    short: 'No checked agent works on this computer.',
     details: `Agents on this computer don't get this secret.${where}`,
   };
 }
@@ -255,14 +255,16 @@ export function lineView(row: SecretSummary, line: WhereComputer, agents: Agent[
  * The view of a secret when the server sent no computer lines for it.
  * @param row - the secret.
  * @param agents - the agents this client knows, archived ones included.
- * @returns state J when every ticked agent is archived, else state I.
+ * @returns state J when every checked agent is archived, else state I.
  */
 export function noComputersView(row: SecretSummary, agents: Agent[]): StateView {
   const archived = (id: string): boolean => agents.find((a) => a.id === id)?.status === 'archived';
   const allArchived = row.agentIds.length > 0 && row.agentIds.every(archived);
   return {
     ...NOT_USED,
-    short: allArchived ? 'The ticked agents are archived.' : 'No agent has a computer yet.',
+    short: allArchived
+      ? 'Only archived agents are checked. Check an active agent in Edit routing to use this secret.'
+      : 'The agents you checked have no computer yet, so nothing uses this secret.',
   };
 }
 
@@ -324,11 +326,11 @@ export function offBannerText(names: string[]): string {
   const [first, second] = names;
   if (first === undefined) return '';
   if (second === undefined) {
-    return `${first} is off on your shared computer. Its ticked agents can't use it there. Each affected secret is marked below with ways to fix it.`;
+    return `${first} is off on your shared computer. Its checked agents can't use it there. Each affected secret is marked below with ways to fix it.`;
   }
   const rest = names.length - BANNER_NAMES;
   const list = rest > 0 ? `${first}, ${second} and ${String(rest)} more` : `${first} and ${second}`;
-  return `${String(names.length)} secrets are off on your shared computer: ${list}. Their ticked agents can't use them there. Each is marked below with ways to fix it.`;
+  return `${String(names.length)} secrets are off on your shared computer: ${list}. Their checked agents can't use them there. Each is marked below with ways to fix it.`;
 }
 
 /** Said under the table when the server does not report where secrets work. */
