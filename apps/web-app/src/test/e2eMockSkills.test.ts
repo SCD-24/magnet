@@ -41,7 +41,7 @@ beforeEach(() => {
 describe('e2e mock skill list with NATIVE_DEVELOPMENT off', () => {
   it('lists exactly the general built-in skills, in order', () => {
     const general = BUILTIN_SKILL_KEYS.filter((key) => !hidden.includes(key));
-    expect(general).toHaveLength(6);
+    expect(general).toHaveLength(7);
     expect(listedKeys()).toEqual(general);
   });
 

@@ -16,7 +16,7 @@ import {
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 import { SkillProposalAccept } from './skill-proposals.js';
 
-const BUILTIN_COUNT = 40;
+const BUILTIN_COUNT = 41;
 const GENERAL_COUNT = 6;
 const ENGINEERING_COUNT = 22;
 
@@ -50,6 +50,13 @@ describe('BUILTIN_SKILLS', () => {
     }
   });
 
+  it('puts computer-use-safety after the first six, on by default, asking for the computer tools it names', () => {
+    const skill = BUILTIN_SKILLS[GENERAL_COUNT];
+    expect(skill?.key).toBe('computer-use-safety');
+    expect(skill?.optIn).toBe(false);
+    expect(skill?.requires).toEqual(['computer:ui_tree', 'computer:click', 'computer:screenshot']);
+  });
+
   it('makes every development-workflow built-in opt-in with requirements', () => {
     const devKeys: readonly string[] = DEV_SKILL_KEYS;
     const dev = BUILTIN_SKILLS.filter((s) => devKeys.includes(s.key));
@@ -71,7 +78,7 @@ describe('BUILTIN_SKILLS', () => {
 });
 
 describe('RESERVED_SKILL_KEYS', () => {
-  it('equals the forty reserved keys, in order', () => {
+  it('equals the forty-one reserved keys, in order', () => {
     expect([...RESERVED_SKILL_KEYS]).toEqual([
       'install-non-debian-app',
       'share-screenshot-or-file',
@@ -79,6 +86,7 @@ describe('RESERVED_SKILL_KEYS', () => {
       'report-from-files',
       'check-before-done',
       'web-reach',
+      'computer-use-safety',
       'dev-workflow',
       'dev-after-pr',
       'dev-setup',
