@@ -1,0 +1,103 @@
+{
+  "low": {
+    "model": "openrouter-reasoning/model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning": {
+      "effort": "low"
+    },
+    "max_tokens": 4096,
+    "session_id": "t",
+    "stream": true
+  },
+  "medium": {
+    "model": "openrouter-reasoning/model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning": {
+      "effort": "medium"
+    },
+    "max_tokens": 4096,
+    "session_id": "t",
+    "stream": true
+  },
+  "high": {
+    "model": "openrouter-reasoning/model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning": {
+      "effort": "high"
+    },
+    "max_tokens": 4096,
+    "session_id": "t",
+    "stream": true
+  },
+  "unset": {
+    "model": "openrouter-reasoning/model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "max_tokens": 4096,
+    "session_id": "t",
+    "stream": true
+  }
+}

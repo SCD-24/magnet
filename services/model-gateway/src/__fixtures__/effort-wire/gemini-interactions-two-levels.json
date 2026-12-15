@@ -1,0 +1,85 @@
+{
+  "low": {
+    "model": "gemini-3-pro-preview",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "generation_config": {
+      "max_output_tokens": 4096,
+      "thinking_level": "low"
+    },
+    "system_instruction": "sys\n\nctx"
+  },
+  "medium": {
+    "model": "gemini-3-pro-preview",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "generation_config": {
+      "max_output_tokens": 4096,
+      "thinking_level": "high"
+    },
+    "system_instruction": "sys\n\nctx"
+  },
+  "high": {
+    "model": "gemini-3-pro-preview",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "generation_config": {
+      "max_output_tokens": 4096,
+      "thinking_level": "high"
+    },
+    "system_instruction": "sys\n\nctx"
+  },
+  "unset": {
+    "model": "gemini-3-pro-preview",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "generation_config": {
+      "max_output_tokens": 4096
+    },
+    "system_instruction": "sys\n\nctx"
+  }
+}

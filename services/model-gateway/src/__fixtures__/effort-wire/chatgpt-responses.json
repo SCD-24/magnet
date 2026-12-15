@@ -1,0 +1,90 @@
+{
+  "low": {
+    "model": "gpt-5",
+    "instructions": "sys\n\nctx",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "prompt_cache_key": "h",
+    "reasoning": {
+      "effort": "low"
+    },
+    "include": ["reasoning.encrypted_content"]
+  },
+  "medium": {
+    "model": "gpt-5",
+    "instructions": "sys\n\nctx",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "prompt_cache_key": "h",
+    "reasoning": {
+      "effort": "medium"
+    },
+    "include": ["reasoning.encrypted_content"]
+  },
+  "high": {
+    "model": "gpt-5",
+    "instructions": "sys\n\nctx",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "prompt_cache_key": "h",
+    "reasoning": {
+      "effort": "high"
+    },
+    "include": ["reasoning.encrypted_content"]
+  },
+  "unset": {
+    "model": "gpt-5",
+    "instructions": "sys\n\nctx",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "stream": true,
+    "store": false,
+    "prompt_cache_key": "h"
+  }
+}

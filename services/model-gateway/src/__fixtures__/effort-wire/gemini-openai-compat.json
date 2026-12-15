@@ -1,0 +1,93 @@
+{
+  "low": {
+    "model": "gemini-2.5-pro",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning_effort": "low",
+    "max_tokens": 4096,
+    "stream": true
+  },
+  "medium": {
+    "model": "gemini-2.5-pro",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning_effort": "medium",
+    "max_tokens": 4096,
+    "stream": true
+  },
+  "high": {
+    "model": "gemini-2.5-pro",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "reasoning_effort": "high",
+    "max_tokens": 4096,
+    "stream": true
+  },
+  "unset": {
+    "model": "gemini-2.5-pro",
+    "messages": [
+      {
+        "role": "system",
+        "content": "sys"
+      },
+      {
+        "role": "system",
+        "content": "ctx"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "stream_options": {
+      "include_usage": true
+    },
+    "max_tokens": 4096,
+    "stream": true
+  }
+}
