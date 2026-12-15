@@ -11,6 +11,7 @@ const GENERAL_KEYS = [
   'report-from-files',
   'check-before-done',
   'web-reach',
+  'computer-use-safety',
 ];
 
 /** Tool ids and action names that are not names the model sees. */
@@ -79,6 +80,19 @@ describe('general built-in skills', () => {
     expect(text).toMatch(/cheapest direct check/);
     expect(text).toMatch(/cause unknown/);
     expect(text).toMatch(/said when you read it|say\s+when you read it/);
+  });
+
+  it('lists in requires of computer-use-safety exactly the actions its text names', () => {
+    const skill = general('computer-use-safety');
+    expect(namedActions(textOf('computer-use-safety'))).toEqual([...skill.requires].sort());
+  });
+
+  it('keeps computer-use-safety to advice and makes no xdotool step mandatory', () => {
+    const text = textOf('computer-use-safety');
+    expect(text).not.toMatch(/xdotool(?! names)/);
+    expect(text).toMatch(/Never answer "no change" by repeating a submit/);
+    expect(text).toMatch(/Do not repeat the same input more than once without new evidence/);
+    expect(text).toMatch(/not Enter/);
   });
 
   it('asks report-from-files for the commit SHA and read time of a repository file', () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { COMPUTER_USE_SAFETY } from './builtin-skills/computer-use-safety.js';
 import { DEV_BUILTIN_SKILLS } from './builtin-skills/index.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 import { ENGINEERING_SKILL_KEYS } from './builtin-skills/engineering-skill.js';
@@ -32,6 +33,7 @@ const GENERAL_SKILL_KEYS = [
   'report-from-files',
   'check-before-done',
   'web-reach',
+  'computer-use-safety',
 ] as const;
 
 /** Keys of the built-in skills, in list order. */
@@ -62,7 +64,7 @@ export const DEV_SKILL_KEYS = [
 
 /**
  * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK, last
- * replaced by migration 0257. A custom skill can never take one of them.
+ * replaced by migration 0338. A custom skill can never take one of them.
  */
 export const RESERVED_SKILL_KEYS = [
   ...GENERAL_SKILL_KEYS,
@@ -270,6 +272,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     optIn: false,
     requires: [],
   },
+  COMPUTER_USE_SAFETY,
   ...DEV_BUILTIN_SKILLS,
   ...ENGINEERING_BUILTIN_SKILLS,
 ];
