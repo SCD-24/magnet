@@ -18,16 +18,16 @@ const bodyFor = (rows: Array<{ id: string }>, states: Array<Record<string, unkno
 const banner = () => screen.queryByText(/off on your shared computer|are off on your shared/);
 
 describe('Section banner: secrets off on the shared computer', () => {
-  it('names the one secret, between the heading and the table', async () => {
+  it('names the one secret, between the heading and the list', async () => {
     await setup(answer([withheld()]));
     const text = screen.getByText(
-      "github-token is off on your shared computer. Its ticked agents can't use it there. Each affected secret is marked below with ways to fix it.",
+      "github-token is off on your shared computer. Its checked agents can't use it there. Each affected secret is marked below with ways to fix it.",
     );
     expect(text.closest('p')).toHaveClass('where-warning');
     expect(within(text).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
     expect(text.closest('[role="alert"], [aria-live]')).toBeNull();
-    const table = screen.getByRole('table');
-    expect(text.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Secrets' });
+    expect(text.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getByRole('heading', { name: 'Secrets' }).compareDocumentPosition(text) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -39,7 +39,7 @@ describe('Section banner: secrets off on the shared computer', () => {
     await setup(bodyFor(rows, [withheld(), withheld()]), { rows });
     expect(
       screen.getByText(
-        "2 secrets are off on your shared computer: token-1 and token-2. Their ticked agents can't use them there. Each is marked below with ways to fix it.",
+        "2 secrets are off on your shared computer: token-1 and token-2. Their checked agents can't use them there. Each is marked below with ways to fix it.",
       ),
     ).toBeInTheDocument();
   });
@@ -49,7 +49,7 @@ describe('Section banner: secrets off on the shared computer', () => {
     await setup(bodyFor(rows, [withheld(), withheld(), withheld(), withheld()]), { rows });
     expect(
       screen.getByText(
-        "4 secrets are off on your shared computer: token-1, token-2 and 2 more. Their ticked agents can't use them there. Each is marked below with ways to fix it.",
+        "4 secrets are off on your shared computer: token-1, token-2 and 2 more. Their checked agents can't use them there. Each is marked below with ways to fix it.",
       ),
     ).toBeInTheDocument();
   });

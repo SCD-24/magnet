@@ -12,7 +12,7 @@ export type RoutingValue = Pick<
   'pathPrefixes' | 'agentIds' | 'unscopedDefault' | 'respectExistingAuth'
 >;
 
-/** No prefixes, no agents ticked (no agent can use it yet), no extras. */
+/** No prefixes, no agents checked (no agent can use it yet), no extras. */
 export const NO_ROUTING: RoutingValue = {
   pathPrefixes: [],
   agentIds: [],
@@ -24,7 +24,7 @@ const ROOT_WARNING =
   'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.';
 /**
  * What ticking agents does (spec 5.1, #45 W8 "no ticks = no agents"): an empty list leaves the
- * secret inert, and a ticked agent on the shared computer gets it only during a command.
+ * secret inert, and a checked agent on the shared computer gets it only during a command.
  */
 const AGENTS_HELP =
   'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command that asks for it. An agent with its own computer has it all the time.';
@@ -173,7 +173,7 @@ export function activeAgentIds(agents: Agent[]): string[] {
   return agents.filter((a) => a.status !== 'archived').map((a) => a.id);
 }
 
-/** Ticks every non-archived agent, or unticks every agent when those are all ticked already. */
+/** Checks every non-archived agent, or unchecks every agent when those are all checked already. */
 function CheckAll({ agents, value, onChange }: Omit<FieldsProps, 'id' | 'host'>) {
   const active = activeAgentIds(agents);
   const all = active.length > 0 && active.every((id) => value.agentIds.includes(id));
@@ -201,14 +201,16 @@ function AgentPicker({ id, agents, value, onChange }: FieldsProps) {
         {AGENTS_HELP}
       </p>
       <CheckAll {...{ agents, value, onChange }} />
-      {shown.map((agent) => (
-        <AgentOption
-          key={agent.id}
-          {...{ agent, agents }}
-          on={value.agentIds.includes(agent.id)}
-          onToggle={() => onChange({ ...value, agentIds: toggled(value.agentIds, agent.id) })}
-        />
-      ))}
+      <div className="agent-options">
+        {shown.map((agent) => (
+          <AgentOption
+            key={agent.id}
+            {...{ agent, agents }}
+            on={value.agentIds.includes(agent.id)}
+            onToggle={() => onChange({ ...value, agentIds: toggled(value.agentIds, agent.id) })}
+          />
+        ))}
+      </div>
       <p className="settings-help">{ROOT_WARNING}</p>
     </fieldset>
   );
@@ -305,15 +307,17 @@ export function routingBody(value: RoutingValue): RoutingValue {
 }
 
 /**
- * The Prefixes and Agents cells of a secret's table row.
+ * The Paths and Agents facts of a secret's card.
  * @param props - the secret and the agents this client knows.
- * @returns two table cells.
+ * @returns two term and description pairs for a description list.
  */
-export function RoutingCells({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
+export function RoutingFacts({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
   return (
     <>
-      <td>{secretPrefixesText(row)}</td>
-      <td>{secretAgentsText(row, agents)}</td>
+      <dt>Paths</dt>
+      <dd>{secretPrefixesText(row)}</dd>
+      <dt>Agents</dt>
+      <dd>{secretAgentsText(row, agents)}</dd>
     </>
   );
 }

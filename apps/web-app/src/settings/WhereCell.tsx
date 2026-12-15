@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import type { SecretSummary } from '@magnet/api-contract/secrets';
+import type { SecretStatus, SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
 import { secretAgentName } from '../chat/secretRequests';
 import type { SecretWhere, SecretWhereMap, WhereComputer } from '../secretWhere';
@@ -17,6 +17,8 @@ import {
   offOnShared,
   orderedLines,
   statusText,
+  type ChipIcon,
+  type ChipTone,
   type StateView,
 } from './secretWhereCopy';
 import type { WherePhase } from './useSecretWhere';
@@ -38,15 +40,16 @@ export interface WhereCellProps {
   onCheckAll?: CheckAll;
 }
 
-function Warning({ text, className }: { text: string; className?: string }) {
+function Warning(props: { text: string; className?: string; as?: 'p' | 'div' }) {
+  const { text, className, as: Tag = 'p' } = props;
   return (
-    <p className={className === undefined ? 'where-warning' : `where-warning ${className}`}>
+    <Tag className={className === undefined ? 'where-warning' : `where-warning ${className}`}>
       <WhereIcon icon="warning" tone="warning" />
       <span>
         <span className="visually-hidden">Warning: </span>
         {text}
       </span>
-    </p>
+    </Tag>
   );
 }
 
@@ -161,7 +164,7 @@ function Line(props: WhereCellProps & { line: WhereComputer }) {
   );
 }
 
-/** A line made of one view and no computer: Can't tell, no agents ticked, no computers. */
+/** A line made of one view and no computer: Can't tell, no agents checked, no computers. */
 function WholeLine({ view, agents }: { view: StateView; agents: Agent[] }) {
   return (
     <li className="where-line">
@@ -239,27 +242,35 @@ export function WhereCellContent(props: WhereCellProps) {
   return <ComputerLines {...props} where={where} />;
 }
 
-/** What the Status cell adds under the status word for a set secret that is off on the shared computer. */
+/** What the card adds under its header for a set secret that is off on the shared computer. */
 const OFF_ON_SHARED = 'Off on shared computer';
 
+/** The chip of each secret status: icon plus words, so the state never rests on colour. */
+const STATUS_CHIPS: Record<SecretStatus, { icon: ChipIcon; tone: ChipTone }> = {
+  set: { icon: 'check', tone: 'positive' },
+  pending: { icon: 'clock', tone: 'accent' },
+  revoked: { icon: 'slash', tone: 'muted' },
+};
+
 /**
- * The Status cell: the status word, and for a set secret withheld on the shared computer a second
- * line with a warning icon, so the eye that lands on "Set" also sees it is off. Static text.
- * @param props - the secret, its status word, and the server's answer for it (none while loading or failed).
- * @returns the cell's content.
+ * The status chip of a secret's card.
+ * @param props - the status and its words.
+ * @returns the chip.
  */
-export function StatusCellContent(props: {
-  row: SecretSummary;
-  label: string;
-  where: SecretWhere | undefined;
-}) {
-  const { row, label, where } = props;
-  return (
-    <>
-      {label}
-      {offOnShared(row, where) && <Warning text={OFF_ON_SHARED} className="settings-help" />}
-    </>
-  );
+export function StatusChip({ status, label }: { status: SecretStatus; label: string }) {
+  const { icon, tone } = STATUS_CHIPS[status];
+  return <WhereChip text={label} icon={icon} tone={tone} />;
+}
+
+/**
+ * The line under the card header for a set secret that is withheld on the shared computer, with a
+ * warning icon, so the eye that lands on "Set" also sees it is off. Static text.
+ * @param props - the secret, and the server's answer for it (none while loading or failed).
+ * @returns the line, or nothing.
+ */
+export function OffOnSharedLine(props: { row: SecretSummary; where: SecretWhere | undefined }) {
+  if (!offOnShared(props.row, props.where)) return null;
+  return <Warning text={OFF_ON_SHARED} className="settings-help" as="div" />;
 }
 
 /**

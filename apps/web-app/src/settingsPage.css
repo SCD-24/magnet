@@ -11,10 +11,10 @@
   margin-inline: 0;
 }
 
-/* Table and data-heavy pages (SettingsPage width="wide") use the available width, to 1400px. The
+/* Table and data-heavy pages (SettingsPage width="wide") use the available width, to 1880px. The
    column stays left-aligned, so the h1 does not move. Three classes beat the rule above. */
 .system-column.settings-view.settings-view-wide {
-  --settings-view-width: 1400px;
+  --settings-view-width: 1880px;
 }
 
 /* Inside a wide page, text and form sections keep a readable line length; only the blocks that

@@ -105,9 +105,10 @@ describe('Account page text (settings.css)', () => {
     expect(settingsCss).not.toMatch(/(^|[\s;{])color:\s*#/);
   });
 
-  it('keeps a blocked submit legible: flat fill, 4.5:1 label, not-allowed cursor', () => {
+  it('keeps a blocked submit legible: outlined, 4.5:1 label, not-allowed cursor', () => {
     const blocked = ruleBody(settingsCss, '.account-group .button-primary:disabled');
-    expect(blocked).toContain('background: var(--color-border-subtle)');
+    expect(blocked).toContain('border: 1px solid var(--color-border-strong)');
+    expect(blocked).toContain('background: transparent');
     expect(blocked).toContain('color: var(--color-text-2)');
     expect(blocked).toContain('opacity: 1');
     expect(blocked).toContain('cursor: not-allowed');

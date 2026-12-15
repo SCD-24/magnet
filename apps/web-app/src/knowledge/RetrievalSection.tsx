@@ -42,23 +42,37 @@ interface ModeRadioProps {
   patch: PatchDraft;
   label: string;
   disabled?: boolean;
+  /** Why the radio is disabled and what to do instead; shown under it. */
+  hint?: string;
 }
 
-function ModeRadio({ mode, draft, patch, label, disabled }: ModeRadioProps) {
+function ModeRadio({ mode, draft, patch, label, disabled, hint }: ModeRadioProps) {
+  const hintId = `search-memory-${mode}-hint`;
   return (
-    <label className="settings-radio">
-      <input
-        type="radio"
-        name="search-memory-mode"
-        value={mode}
-        checked={draft.mode === mode}
-        disabled={disabled}
-        onChange={() => patch({ mode })}
-      />
-      {label}
-    </label>
+    <>
+      <label className="settings-radio">
+        <input
+          type="radio"
+          name="search-memory-mode"
+          value={mode}
+          checked={draft.mode === mode}
+          disabled={disabled}
+          aria-describedby={hint === undefined ? undefined : hintId}
+          onChange={() => patch({ mode })}
+        />
+        {label}
+      </label>
+      {hint !== undefined && (
+        <p id={hintId} className="settings-help settings-radio-hint">
+          {hint}
+        </p>
+      )}
+    </>
   );
 }
+
+const NO_DEPLOYMENT_HINT =
+  'This deployment has no embedding model. Choose "My own model" to turn on search by meaning.';
 
 interface FormProps extends ApiProps {
   status: RetrievalStatus;
@@ -114,18 +128,35 @@ function ModeGroup({ draft, patch, deployment }: DraftProps & { deployment: stri
         mode="default"
         label={`Use this deployment's model (${deployment ?? 'none set'})`}
         disabled={deployment === null}
+        hint={deployment === null ? NO_DEPLOYMENT_HINT : undefined}
       />
       <ModeRadio {...shared} mode="custom" label="My own model" />
     </fieldset>
   );
 }
 
-function SaveButton({ disabled }: { disabled: boolean }) {
+interface SaveButtonProps {
+  disabled: boolean;
+  /** True while the draft lacks a provider or a model, so the button says what is missing. */
+  incomplete: boolean;
+}
+
+function SaveButton({ disabled, incomplete }: SaveButtonProps) {
   return (
     <div className="settings-actions">
-      <button type="submit" className="button button-primary" disabled={disabled}>
+      <button
+        type="submit"
+        className="button button-primary"
+        disabled={disabled}
+        aria-describedby={incomplete ? 'search-memory-save-hint' : undefined}
+      >
         Save
       </button>
+      {incomplete && (
+        <p id="search-memory-save-hint" className="settings-help">
+          Enter a provider and a model to save.
+        </p>
+      )}
     </div>
   );
 }
@@ -145,7 +176,7 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
           <ModelField {...{ draft, patch }} />
         </>
       )}
-      <SaveButton disabled={retrieval.saving || !complete(draft)} />
+      <SaveButton disabled={retrieval.saving || !complete(draft)} incomplete={!complete(draft)} />
     </form>
   );
 }
