@@ -15,6 +15,8 @@ the local gate (see [merge gate](conventions/merge-gate.md)).
 
 To add a service, see [Adding a service](development.md#adding-a-service). Commit the regenerated files.
 
+Moving an existing cluster from ingress-nginx to Traefik: see [the migration note](infrastructure-ingress-migration.md).
+
 ## Output contract
 
 Every provider and env exposes `pg_dsn_secret_ref`, `kubeconfig` (sensitive), `ingress_hostname` and

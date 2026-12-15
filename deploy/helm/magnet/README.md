@@ -418,8 +418,11 @@ web-app. Reach the admin console with `kubectl -n <ns> port-forward svc/keycloak
 `http://localhost:8080/auth/admin`. The allow-list needs the controller to match a Prefix path by whole segments and
 to refuse `%2F` in a path. On Traefik that is not the default: set `providers.kubernetesIngress.strictPrefixMatching=true`
 and `ports.websecure.http.encodedCharacters.allowEncodedSlash=false` (and `allowEncodedBackSlash=false`); the tofu
-cluster module does. ingress-nginx decodes and normalises the path before matching, but still forwards the original
-URI to Keycloak. `ingress.keycloak.exposeAdmin=true` restores the old route for the whole
+cluster module does. Traefik also sanitises the path by default (`entryPoints.<name>.http.sanitizePath`, default
+`true`: it resolves `.` and `..` segments and collapses `//`) and, per the Traefik docs, passes the sanitised path on;
+that was read in the docs, not tested against a cluster here. The retired ingress-nginx behaved differently (it decoded
+and normalised the path before matching but forwarded the original URI to Keycloak), so do not carry its assumptions
+over. `ingress.keycloak.exposeAdmin=true` restores the old route for the whole
 `/auth` prefix (not recommended). `infra/helm-ingress-keycloak.test.ts` renders the SaaS values and checks both
 lists. Not covered: this is an ingress route filter, not a Keycloak setting. Unless `keycloak.hostnameAdmin` is set
 (next section; even then Keycloak still answers `/auth/admin` on the public URL), the admin console is served on
