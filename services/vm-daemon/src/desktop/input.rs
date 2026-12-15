@@ -318,7 +318,7 @@ impl DesktopManager {
     ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
         let (id, display) = target;
         let out = match action {
-            Action::Xdotool(xdo_args) => self.xdotool(target, xdo_args).await,
+            Action::Xdotool(xdo_args) => self.xdotool_or_click(target, xdo_args).await,
             Action::Exec {
                 command,
                 timeout_s,

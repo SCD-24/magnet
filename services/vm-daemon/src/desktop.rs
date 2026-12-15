@@ -9,6 +9,7 @@
 //! abstract sockets, so each Xvfb also requires the agent's own cookie ([`XAUTHORITY_FILE`]).
 
 mod capture;
+mod click_guard;
 mod exec;
 mod exec_net;
 mod exec_opts;
@@ -40,6 +41,8 @@ mod xdotool;
 
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod click_guard_tests;
 #[cfg(test)]
 mod exec_root_tests;
 #[cfg(test)]

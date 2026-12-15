@@ -146,6 +146,9 @@ pub struct DesktopManager {
     pub(super) registries: super::exec_net::Registries,
     /// State of the verify runs.
     pub(super) verify: super::verify::VerifyRuns,
+    /// The window stack of each agent's last `ui_tree` (lowercase id), which a later `click` is
+    /// checked against ([`super::click_guard`]); dropped on stop.
+    pub(super) ui_stacks: StdMutex<HashMap<String, Vec<super::click_guard::Window>>>,
 }
 
 impl DesktopManager {
@@ -179,6 +182,7 @@ impl DesktopManager {
             program_starts: Mutex::new(()),
             registries: super::exec_net::Registries::default(),
             verify: super::verify::VerifyRuns::default(),
+            ui_stacks: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -378,6 +382,7 @@ impl DesktopManager {
             });
         }
         self.displays.forget(id);
+        self.ui_stacks.lock().unwrap().remove(id);
         self.start_tokens.lock().unwrap().remove(id);
         run_ok(
             self.host.as_ref(),

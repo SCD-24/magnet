@@ -53,7 +53,7 @@ pub(super) const FIELD_MAX_CHARS: usize = 200;
 /// records of the visible, on-screen AT-SPI nodes of the active frame (else the first one),
 /// document subtree first, shrunk to fit the byte budget. Prints one JSON object that
 /// [`crate::ui_tree::render`] turns into the text result.
-/// Run with a mode first (`find`, `hash`, `observe` or `set_value`), it prints that mode's JSON.
+/// Run with a mode first (`find`, `hash`, `observe`, `set_value` or `guarded_click`), it prints that mode's JSON.
 pub(super) const UI_TREE_SCRIPT: &str = include_str!("helper.py");
 
 impl DesktopManager {
@@ -189,6 +189,7 @@ impl DesktopManager {
         let out = self
             .run_tool("ui_tree", &cmd, UI_TREE_TIMEOUT, UI_TREE_MAX_BYTES)
             .await?;
+        self.remember_stack(id, &out);
         let Ok(text) = crate::ui_tree::render(&out) else {
             return Err(DesktopError::Host(HostError(
                 "ui_tree printed no JSON".into(),

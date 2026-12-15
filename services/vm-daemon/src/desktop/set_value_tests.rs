@@ -228,3 +228,15 @@ fn the_helper_reports_the_focused_element_without_secret_values() {
     assert_eq!(out[1], pin);
     assert_eq!(out[2], Value::Null, "no focus anywhere");
 }
+
+#[test]
+fn password_fields_are_recognised_by_role_or_by_a_password_name_on_a_plain_entry() {
+    let out = run_helper_defs(
+        r#"
+print(json.dumps([is_secret("password text", ""), is_secret("entry", "Password"),
+                  is_secret("text", "Enter your passcode"), is_secret("entry", "User"),
+                  is_secret("label", "Password"), is_secret("entry", None)]))
+"#,
+    );
+    assert_eq!(out, json!([true, true, true, false, false, false]));
+}
