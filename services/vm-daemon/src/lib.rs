@@ -39,6 +39,7 @@ pub mod transparent;
 pub mod transparent_start;
 pub mod transport;
 pub mod trust;
+mod ui_redact;
 mod ui_tree;
 pub mod vsock;
 

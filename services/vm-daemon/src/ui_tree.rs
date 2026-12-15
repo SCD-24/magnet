@@ -2,11 +2,14 @@
 //! one JSON object holding flat records of the visible accessibility nodes. This module orders
 //! them (page content before browser chrome), formats one line per element, adds the visible
 //! static text and fits everything into [`OUTPUT_MAX_CHARS`], so the worker's text cap never
-//! cuts the output mid-structure. The output is untrusted page content.
+//! cuts the output mid-structure. The output is untrusted page content, and secrets in it are
+//! redacted: password-field values are never shown and token-like strings are replaced.
 
 use std::fmt::Write as _;
 
 use serde_json::Value;
+
+use crate::ui_redact::{is_secret_role, redact, REDACTED};
 
 /// Largest rendered output, in bytes. Below the worker's 24000-character cap on computer text.
 pub const OUTPUT_MAX_CHARS: usize = 5_800;
@@ -105,12 +108,17 @@ fn name_and_value(v: &Value, text: bool) -> (String, Option<String>) {
 fn record_of(v: &Value) -> Option<Record> {
     let bounds = bounds_of(v)?;
     let text = v["text"].as_bool().unwrap_or(false);
-    let (name, value) = name_and_value(v, text);
+    let role = clean(v["role"].as_str()?, NAME_MAX_CHARS);
+    let (name, mut value) = name_and_value(v, text);
+    if is_secret_role(&role) {
+        // Whatever the helper sent, a password is never shown; only that the field is filled.
+        value = value.map(|_| REDACTED.to_string());
+    }
     if text && name.is_empty() {
         return None;
     }
     Some(Record {
-        role: clean(v["role"].as_str()?, NAME_MAX_CHARS),
+        role,
         name,
         value,
         states: states_of(&v["states"]),
@@ -130,7 +138,8 @@ fn states_of(v: &Value) -> Vec<String> {
 
 /// One line of text: control characters (newlines included) become spaces, so page text cannot
 /// break a line, and quotes become apostrophes, so it cannot close a quoted name; over-long text
-/// is cut to `max` chars.
+/// is cut to `max` chars. Token-like strings are redacted before the cut, so a cut cannot leave
+/// half of one.
 fn clean(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
@@ -140,7 +149,8 @@ fn clean(s: &str, max: usize) -> String {
             c => c,
         })
         .collect();
-    let flat = flat.trim();
+    let flat = redact(flat.trim());
+    let flat = flat.as_str();
     if flat.chars().count() <= max {
         return flat.to_string();
     }
@@ -349,6 +359,56 @@ mod tests {
             out.lines().last().unwrap(),
             format!("(truncated: {} more elements)", 40 - shown)
         );
+    }
+
+    #[test]
+    fn a_password_value_is_never_shown_whatever_the_helper_sends() {
+        let rec = json!({
+            "role": "password text", "name": "Password", "value": "hunter2-TESTSECRET",
+            "bounds": [1, 2, 3, 4], "states": ["focused"],
+        });
+        let out = render_json(&tree(&[rec]));
+        assert!(!out.contains("hunter2"), "{out}");
+        assert_eq!(
+            out.lines().nth(1).unwrap(),
+            "[1] password text \"Password\" = [redacted] {focused} @1,2,3,4"
+        );
+        let empty = json!({"role": "password text", "name": "PIN", "bounds": [0, 0, 1, 1]});
+        let out = render_json(&tree(&[empty]));
+        assert!(
+            !out.contains("redacted"),
+            "an empty field shows no value: {out}"
+        );
+    }
+
+    #[test]
+    fn token_like_strings_are_redacted_in_names_values_text_and_titles() {
+        let gh = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+        let sk = "sk-abcdefghijklmnopqrstuvwxyz123456";
+        let entry = json!({
+            "role": "entry", "name": format!("key {sk}"), "value": gh, "bounds": [0, 0, 1, 1],
+        });
+        let text = json!({
+            "role": "paragraph", "name": "Authorization: Bearer abc123DEF456ghi", "text": true,
+            "bounds": [0, 0, 1, 1],
+        });
+        let mut t = tree(&[entry, text]);
+        t["windows"] = json!([{"id": 7, "name": format!("Settings {gh}")}]);
+        t["focused_window"] = json!(7);
+        let out = render_json(&t);
+        for secret in [gh, sk, "abc123DEF456ghi"] {
+            assert!(!out.contains(secret), "{secret} leaked: {out}");
+        }
+        assert_eq!(out.matches("[redacted]").count(), 4, "{out}");
+        assert!(out.contains("Authorization: [redacted]"));
+    }
+
+    #[test]
+    fn a_token_longer_than_the_cap_is_redacted_before_it_is_cut() {
+        let long = format!("sk-{}", "a1B2".repeat(60));
+        let rec = json!({"role": "entry", "name": "n", "value": long, "bounds": [0, 0, 1, 1]});
+        let out = render_json(&tree(&[rec]));
+        assert!(!out.contains("a1B2"), "{out}");
     }
 
     #[test]

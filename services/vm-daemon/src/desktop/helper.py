@@ -1,9 +1,13 @@
 
 import json, sys
-# Modes other than ui_tree: `find <text>`, `hash`, `observe` and `set_value <x> <y> <value>`
-# each print one JSON object. ui_tree (`<max-nodes> <max-bytes>`) follows below, unchanged.
+# Modes other than ui_tree: `find <text>`, `hash`, `observe`, `set_value <x> <y> <value>` and
+# `guarded_click <snapshot> <x> <y> <button>` each print one JSON object. ui_tree (`<max-nodes> <max-bytes>`) follows below, unchanged.
 MODE_CHARS, MODE_VISITS, MODE_DEPTH, MODE_PARENTS, MODE_ANCESTORS = 400, 4000, 64, 16, 4
 SECRET_ROLES = {"password text"}
+SECRET_NAME_HINTS = ("password", "passcode", "passphrase")
+def is_secret(role, name):
+    n = (name or "").lower()
+    return role in SECRET_ROLES or (role in ("entry", "text") and any(h in n for h in SECRET_NAME_HINTS))
 def x_display():
     from Xlib import display as xdisplay
     return xdisplay.Display()
@@ -115,7 +119,7 @@ def focus_record(title):
         return {"window_title": title, "role": "", "name": ""} if title else None
     rec = {"window_title": title, "role": acc.getRoleName(), "name": acc.name or ""}
     v = acc_text(acc)
-    if v is not None and rec["role"] not in SECRET_ROLES:
+    if v is not None and not is_secret(rec["role"], rec["name"]):
         rec["value"] = v
     return rec
 def attempt(f, *args):
@@ -184,7 +188,7 @@ def apply_value(acc, value):
             errors.append(r)
     return errors[0] if errors else None
 def current_value(acc):
-    if acc.getRoleName() in SECRET_ROLES:
+    if is_secret(acc.getRoleName(), acc.name):
         return None
     v = acc_text(acc)
     if v is not None:
@@ -222,7 +226,67 @@ def mode_set_value(args):
         return set_value_at(int(args[0]), int(args[1]), args[2])
     except Exception:
         return {"ok": False, "error": "accessibility"}
-MODES = {"find": mode_find, "hash": mode_hash, "observe": mode_observe, "set_value": mode_set_value}
+STACK_MAX = 64
+def stack_of(d):
+    from Xlib import X
+    out = []
+    for w, g in viewable_windows(d):
+        try:
+            if w.get_attributes().win_class == X.InputOnly:
+                continue
+        except Exception:
+            continue
+        out.append([w.id, g.x, g.y, g.width, g.height])
+    return out[-STACK_MAX:]
+def topmost_at(stack, x, y):
+    for w in reversed(stack):
+        if w[1] <= x < w[1] + w[3] and w[2] <= y < w[2] + w[4]:
+            return w[0]
+    return None
+def covering_window(snap, stack, x, y):
+    # Only a point the last ui_tree described (a window was there) can be covered; a point it
+    # saw no window at is not guarded. Returns (True, new top window id or None) when it changed.
+    was = topmost_at(snap, x, y)
+    if was is None:
+        return None
+    now = topmost_at(stack, x, y)
+    return None if now == was else (True, now)
+def window_title(d, wid):
+    try:
+        return wm_title(d.create_resource_object("window", wid))
+    except Exception:
+        return ""
+def check_cover(snap, x, y):
+    d = x_display()
+    hit = covering_window(snap, stack_of(d), x, y)
+    if hit is None:
+        return None
+    now = hit[1]
+    return {"id": now, "name": window_title(d, now)[:MODE_CHARS] if now else ""}
+def pointer_position(d):
+    p = d.screen().root.query_pointer()
+    return p.root_x, p.root_y
+def mode_guarded_click(args):
+    import subprocess
+    try:
+        button = args[1]
+        at = [int(a) for a in args[2:4]]
+        guard_error, hit = None, None
+        try:
+            snap = json.loads(args[0])
+            x, y = at if at else pointer_position(x_display())
+            hit = check_cover(snap, x, y)
+        except Exception as e:
+            guard_error = type(e).__name__
+        if hit is not None:
+            return {"clicked": False, "covering": hit}
+        argv = ["xdotool"] + (["mousemove", str(at[0]), str(at[1])] if at else []) + ["click", button]
+        subprocess.run(argv, check=True, timeout=10)
+        return {"clicked": True, "guard_error": guard_error}
+    except Exception as e:
+        return {"clicked": False, "error": type(e).__name__}
+MODES = {"find": mode_find, "hash": mode_hash, "observe": mode_observe, "set_value": mode_set_value,
+         "guarded_click": mode_guarded_click}
 if sys.argv[1] in MODES:
     print(json.dumps(MODES[sys.argv[1]](sys.argv[2:])))
     sys.exit(0)
@@ -250,6 +314,7 @@ for w in root.query_tree().children:
     except Exception:
         continue
     windows.append({"id": w.id, "name": title(w), "x": g.x, "y": g.y, "width": g.width, "height": g.height})
+stack = attempt(stack_of, d)
 focused = getattr(d.get_input_focus().focus, "id", None)
 DOCS = {"document web", "document frame"}
 INTERACTIVE = {"push button", "toggle button", "link", "check box", "radio button", "entry",
@@ -292,7 +357,7 @@ def collect():
             rec["text"] = True
             rec["name"] = rec["name"] or (value(acc) or "")[:TEXT_CHARS]
             return rec
-        v = value(acc)
+        v = None if is_secret(role, acc.name) else value(acc)
         if v and v != rec["name"]:
             rec["value"] = v[:TEXT_CHARS]
         rec["states"] = states(st)
@@ -328,6 +393,8 @@ except Exception as e:
 limit = max_nodes
 while True:
     result = {"windows": windows, "focused_window": focused, "records": records[:limit], "dropped": max(len(records) - limit, 0)}
+    if stack is not None:
+        result["stack"] = stack
     if error:
         result["accessibility_error"] = error
     out = json.dumps(result)
