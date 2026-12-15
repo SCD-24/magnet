@@ -65,7 +65,9 @@ const change = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string | RegExp, root: HTMLElement = document.body) =>
   act(async () => void fireEvent.click(within(root).getByRole('button', { name })));
-const rowOf = (name: string) => screen.getByRole('cell', { name }).closest('tr') as HTMLElement;
+const rowOf = (name: string) =>
+  screen.getByRole('heading', { level: 4, name }).closest('li') as HTMLElement;
+const factsOf = (name: string) => rowOf(name).querySelector('.secret-card-facts') as HTMLElement;
 
 function fillAdd(scheme = 'bearer'): void {
   change('Name', 'new-token');
@@ -97,31 +99,24 @@ describe('SecretsSection', () => {
     expect(set).toHaveTextContent('@atlas');
     expect(rowOf('stripe-key')).toHaveTextContent('Waiting for a value');
     expect(rowOf('stripe-key')).toHaveTextContent('An agent');
-    expect(within(rowOf('old-token')).getAllByRole('cell')[5]).toHaveTextContent('—');
+    expect(factsOf('old-token')).toHaveTextContent('Requested by—');
   });
 
-  it('has the columns in order and shows prefixes and agents, with their fallbacks', async () => {
+  it('labels each fact and shows paths and agents, with their fallbacks', async () => {
     const routed: SecretSummary = {
       ...SET,
       pathPrefixes: ['/repos/a', '/repos/b'],
       agentIds: ['A1'],
     };
     await setup(client([routed, PENDING]));
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Name',
-      'Host',
-      'Prefixes',
-      'Agents',
-      'Status',
-      'Requested by',
-      'Actions',
-    ]);
-    const cells = within(rowOf('github-token')).getAllByRole('cell');
-    expect(cells[2]).toHaveTextContent('/repos/a, /repos/b');
-    expect(cells[3]).toHaveTextContent('@atlas');
-    const plain = within(rowOf('stripe-key')).getAllByRole('cell');
-    expect(plain[2]).toHaveTextContent('Any path');
-    expect(plain[3]).toHaveTextContent('No agents');
+    const labels = Array.from(factsOf('github-token').querySelectorAll('dt')).map(
+      (dt) => dt.textContent,
+    );
+    expect(labels).toEqual(['Paths', 'Agents', 'Requested by']);
+    expect(factsOf('github-token')).toHaveTextContent('Paths/repos/a, /repos/b');
+    expect(factsOf('github-token')).toHaveTextContent('Agents@atlas');
+    expect(factsOf('stripe-key')).toHaveTextContent('PathsAny path');
+    expect(factsOf('stripe-key')).toHaveTextContent('AgentsNo agents');
   });
 
   it('offers Edit routing on set and pending secrets but not revoked ones', async () => {
@@ -151,10 +146,14 @@ describe('SecretsSection', () => {
     expect(secrets.list).toHaveBeenCalledTimes(2);
   });
 
-  it('wraps the table in a horizontally scrollable region', async () => {
+  it('lists the secrets as one card each, in a wide block', async () => {
     await setup();
-    expect(screen.getByRole('table').parentElement).toHaveClass('settings-table-scroll');
-    expect(screen.getByRole('table')).toHaveClass('secrets-table');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Secrets' })).toHaveClass('secret-cards');
+    expect(screen.getAllByRole('listitem').filter((li) => li.matches('.secret-card'))).toHaveLength(
+      3,
+    );
+    expect(rowOf('old-token')).toHaveAttribute('data-status', 'revoked');
     expect(screen.getByRole('region', { name: 'Secrets' })).toHaveClass('settings-wide-block');
   });
 
@@ -386,7 +385,7 @@ describe('SecretsSection delete', () => {
     await click('Delete', rowOf('old-token'));
     expect(secrets.deleteRecord).toHaveBeenCalledWith(REVOKED.id);
     await waitFor(() => expect(screen.getByText('Secret deleted.')).toBeInTheDocument());
-    expect(screen.queryByRole('cell', { name: 'old-token' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 4, name: 'old-token' })).toBeNull();
   });
 
   it('shows a fixed message when deleting fails', async () => {

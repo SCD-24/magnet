@@ -570,25 +570,94 @@
   font-weight: var(--weight-regular);
 }
 
-/* The secrets table: eight columns, so cells start at the top and every column keeps a readable
-   minimum (the name never breaks inside a word unless one word is wider than its column). Below
-   the widths that need, the table scrolls sideways in its scroll box. */
-.secrets-table td {
-  vertical-align: top;
+/* One card per secret: the header, facts, where it works, the Ask switch and the buttons stack, and
+   an open editor takes its own line under the buttons at card width. */
+.secret-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.secrets-table td:first-child {
-  min-width: 8rem;
-  overflow-wrap: break-word;
+.secret-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
 }
 
-.secrets-table td:last-child {
-  min-width: 10rem;
+/* Shape, not only colour: a revoked secret has a dashed edge and no fill. */
+.secret-card[data-status='revoked'] {
+  border-style: dashed;
+  background: transparent;
 }
 
-/* The Where cell needs less than its 300px default here: its lines wrap inside the cell. */
-.secrets-table .where-lines {
-  min-width: 12rem;
+.secret-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.secret-card-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.secret-card-host {
+  margin: 0;
+  color: var(--color-text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.secret-card-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--font-size-label);
+}
+
+.secret-card-facts dt {
+  color: var(--color-text-2);
+}
+
+.secret-card-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The 300px minimum of .where-lines was for a table cell. */
+.secret-card .where-lines {
+  min-width: 0;
+}
+
+.secret-card-actions > form {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 639px) {
+  .secret-card-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .secret-card-facts dd {
+    margin-bottom: var(--space-2);
+  }
 }
 
 .settings-table thead th {
@@ -769,7 +838,7 @@
   background: var(--color-surface);
 }
 
-/* "Where it works" column of the secrets table (#45 P3). */
+/* "Where it works" lines of a secret (#45 P3). */
 .where-lines {
   display: flex;
   flex-direction: column;

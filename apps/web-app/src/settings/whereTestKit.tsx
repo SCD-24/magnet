@@ -106,14 +106,11 @@ export async function setup(
 }
 
 /** Test fixture or helper for the Where-it-works specs. */
-const WHERE_COLUMN = 4;
-/** The Where cell of a secret's row. */
-export const cell = (name = 'github-token'): HTMLElement => {
-  const row = screen
-    .getByRole('cell', { name: new RegExp(`^${name}`) })
-    .closest('tr') as HTMLElement;
-  return within(row).getAllByRole('cell')[WHERE_COLUMN] as HTMLElement;
-};
+export const cardOf = (name: string): HTMLElement =>
+  screen.getByRole('heading', { level: 4, name }).closest('li') as HTMLElement;
+/** The Where block of a secret's card. */
+export const cell = (name = 'github-token'): HTMLElement =>
+  within(cardOf(name)).getByRole('group', { name: 'Where it works' });
 /** Test fixture or helper for the Where-it-works specs. */
 export const details = async (root: HTMLElement) => {
   await act(

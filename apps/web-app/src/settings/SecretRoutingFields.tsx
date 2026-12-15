@@ -307,15 +307,17 @@ export function routingBody(value: RoutingValue): RoutingValue {
 }
 
 /**
- * The Prefixes and Agents cells of a secret's table row.
+ * The Paths and Agents facts of a secret's card.
  * @param props - the secret and the agents this client knows.
- * @returns two table cells.
+ * @returns two term and description pairs for a description list.
  */
-export function RoutingCells({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
+export function RoutingFacts({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
   return (
     <>
-      <td>{secretPrefixesText(row)}</td>
-      <td>{secretAgentsText(row, agents)}</td>
+      <dt>Paths</dt>
+      <dd>{secretPrefixesText(row)}</dd>
+      <dt>Agents</dt>
+      <dd>{secretAgentsText(row, agents)}</dd>
     </>
   );
 }

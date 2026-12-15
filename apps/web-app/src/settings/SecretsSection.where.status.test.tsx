@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, within } from '@testing-library/react';
 import type { Api } from '../api';
 import { SecretsSection } from './SecretsSection';
 import {
@@ -7,32 +7,29 @@ import {
   REVOKED,
   SET,
   answer,
+  cardOf,
   client,
   setup,
   shared,
   withWhere,
 } from './whereTestKit';
 
-const STATUS_COLUMN = 5;
-const statusCell = (name = 'github-token'): HTMLElement => {
-  const row = screen
-    .getByRole('cell', { name: new RegExp(`^${name}`) })
-    .closest('tr') as HTMLElement;
-  return within(row).getAllByRole('cell')[STATUS_COLUMN] as HTMLElement;
-};
+const statusCell = (name = 'github-token'): HTMLElement => cardOf(name);
 
 const withheld = (over: Record<string, unknown> = {}) =>
   shared({ state: 'withheld_shared_computer', rootNow: true, ...over });
 
-describe('Status cell cue: Off on shared computer', () => {
+describe('Status cue on the card: Off on shared computer', () => {
   it('adds a second line with a hidden Warning prefix to a set secret that is withheld', async () => {
     await setup(answer([withheld()]));
     const cell = statusCell();
-    expect(within(cell).getByText('Set', { exact: false })).toBeInTheDocument();
+    expect(within(cell).getByText('Set')).toBeInTheDocument();
     const cue = within(cell).getByText('Off on shared computer');
-    expect(cue.closest('p')).toHaveClass('where-warning', 'settings-help');
-    expect(cue.closest('p')?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(within(cell).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
+    expect(cue.closest('div')).toHaveClass('where-warning', 'settings-help');
+    expect(cue.closest('div')?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(
+      within(cue.closest('div') as HTMLElement).getByText('Warning:', { exact: false }),
+    ).toHaveClass('visually-hidden');
     expect(cell.querySelector('[role="alert"], [aria-live]')).toBeNull();
   });
 

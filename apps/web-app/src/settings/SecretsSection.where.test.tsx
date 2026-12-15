@@ -7,6 +7,7 @@ import {
   REVOKED,
   SET,
   answer,
+  cardOf,
   cell,
   client,
   details,
@@ -303,26 +304,21 @@ describe('Where it works: page states', () => {
     expect(within(cell()).getByText('Attached')).toBeInTheDocument();
   });
 
-  it('a server that does not report the state (404) keeps the page as it was, with no column', async () => {
+  it('a server that does not report the state (404) keeps the page as it was, with no Where block', async () => {
     await setup(new ApiError(404, 'not_found'));
-    expect(screen.queryByRole('columnheader', { name: 'Where it works' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Where it works' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText("Can't tell")).toBeNull();
   });
 
-  it('has the column header after Agents when the state is reported', async () => {
+  it('has the Where block after the facts and before the buttons when the state is reported', async () => {
     await setup(answer([shared()]));
-    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual([
-      'Name',
-      'Host',
-      'Prefixes',
-      'Agents',
-      'Where it works',
-      'Status',
-      'Requested by',
-      'Actions',
-    ]);
+    const card = cardOf('github-token');
+    const block = within(card).getByRole('group', { name: 'Where it works' });
+    const facts = card.querySelector('.secret-card-facts') as HTMLElement;
+    const buttons = card.querySelector('.secret-card-actions') as HTMLElement;
+    expect(facts.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.compareDocumentPosition(buttons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('reads the state again when the page becomes visible', async () => {

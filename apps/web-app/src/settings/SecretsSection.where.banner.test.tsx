@@ -18,7 +18,7 @@ const bodyFor = (rows: Array<{ id: string }>, states: Array<Record<string, unkno
 const banner = () => screen.queryByText(/off on your shared computer|are off on your shared/);
 
 describe('Section banner: secrets off on the shared computer', () => {
-  it('names the one secret, between the heading and the table', async () => {
+  it('names the one secret, between the heading and the list', async () => {
     await setup(answer([withheld()]));
     const text = screen.getByText(
       "github-token is off on your shared computer. Its checked agents can't use it there. Each affected secret is marked below with ways to fix it.",
@@ -26,8 +26,8 @@ describe('Section banner: secrets off on the shared computer', () => {
     expect(text.closest('p')).toHaveClass('where-warning');
     expect(within(text).getByText('Warning:', { exact: false })).toHaveClass('visually-hidden');
     expect(text.closest('[role="alert"], [aria-live]')).toBeNull();
-    const table = screen.getByRole('table');
-    expect(text.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Secrets' });
+    expect(text.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       screen.getByRole('heading', { name: 'Secrets' }).compareDocumentPosition(text) &
         Node.DOCUMENT_POSITION_FOLLOWING,

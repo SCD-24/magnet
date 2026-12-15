@@ -50,7 +50,7 @@ const change = (input: HTMLElement, value: string) =>
 const click = (name: string | RegExp) =>
   act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 const group = (name: string) => within(screen.getByRole('group', { name }));
-const row = () => screen.getByRole('table').querySelector('tbody tr') as HTMLElement;
+const row = () => document.querySelector('.secret-card') as HTMLElement;
 const addButton = () => screen.getByRole('button', { name: 'Add secret' });
 
 function chooseHeaders(): void {

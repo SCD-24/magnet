@@ -15,8 +15,8 @@ import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
-import { RoutingCells, activeAgentIds } from './SecretRoutingFields';
-import { OffOnSharedBanner, StatusCellContent, WhereCellContent } from './WhereCell';
+import { RoutingFacts, activeAgentIds } from './SecretRoutingFields';
+import { OffOnSharedBanner, OffOnSharedLine, StatusChip, WhereCellContent } from './WhereCell';
 import { useSecretWhere, type WhereControl } from './useSecretWhere';
 import type { StepUpState } from '../auth';
 import { ROUTE_ABSENT_TEXT } from './secretWhereCopy';
@@ -28,8 +28,6 @@ const STATUS_LABELS: Record<SecretStatus, string> = {
   set: 'Set',
   revoked: 'Revoked',
 };
-const COLUMNS = ['Name', 'Host', 'Prefixes', 'Agents', 'Status', 'Requested by', 'Actions'];
-const WHERE_COLUMN = 'Where it works';
 const EMPTY_TEXT =
   'No secrets yet. An agent asks for one when it needs it, or you can add one below.';
 const WHERE_ERROR = "Couldn't check where your secrets work.";
@@ -203,15 +201,14 @@ function RowActions(props: RowProps) {
   const form = useValueForm();
   if (form.open) return <ValueForm {...props} onClose={form.close} />;
   return (
-    <div className="settings-actions">
+    <>
       <button ref={form.button} type="button" className="button" onClick={form.show}>
         {row.status === 'set' ? 'Replace value' : 'Set value'}
         <span className="visually-hidden"> {row.name}</span>
       </button>
       <SecretRoutingEdit {...props} />
-      <SecretAskEachTime {...props} />
       <RevokeButton {...props} />
-    </div>
+    </>
   );
 }
 
@@ -227,85 +224,71 @@ function checkAll({ row, secrets, control }: RowProps): Promise<string | null> {
   return control.run(call, `Every current agent can now use ${row.name}.`);
 }
 
-/** The "Where it works" cell; none while the server does not report it. */
-function WhereCell(props: RowProps) {
+/** The "Where it works" block; none while the server does not report it. */
+function WhereBlock(props: RowProps) {
   const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
   if (where.phase === 'absent') return null;
   const onCheckAll = activeAgentIds(agents).length > 0 ? () => checkAll(props) : undefined;
   return (
-    <td>
+    <div className="secret-card-where" role="group" aria-label="Where it works">
       <WhereCellContent
         {...{ row, agents, onGiveOwn, onCheckAll }}
         phase={where.phase}
         where={where.map[row.id]}
       />
-    </td>
+    </div>
   );
 }
 
-function SecretRow(props: RowProps) {
+/** Paths, agents and who asked: each value keeps its label. */
+function SecretFacts({ row, control }: Pick<RowProps, 'row' | 'control'>) {
+  return (
+    <dl className="secret-card-facts">
+      <RoutingFacts row={row} agents={control.agents} />
+      <dt>Requested by</dt>
+      <dd>{requestedBy(control.agents, row.requestedByAgent)}</dd>
+    </dl>
+  );
+}
+
+function SecretCard(props: RowProps) {
   const { row, control } = props;
+  const revoked = row.status === 'revoked';
   return (
-    <tr>
-      <td>
-        {row.name}
-        {row.scheme === 'headers' && row.status !== 'revoked' && <SecretHeaderValues {...props} />}
-      </td>
-      <td>{row.host}</td>
-      <RoutingCells row={row} agents={control.agents} />
-      <WhereCell {...props} />
-      <td>
-        <StatusCellContent
-          row={row}
-          label={STATUS_LABELS[row.status]}
-          where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
-        />
-      </td>
-      <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
-      <td>
-        {row.status === 'revoked' ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
-      </td>
-    </tr>
+    <li className="secret-card" data-status={row.status}>
+      <div className="secret-card-head">
+        <h4 className="secret-card-name">{row.name}</h4>
+        <StatusChip status={row.status} label={STATUS_LABELS[row.status]} />
+      </div>
+      <OffOnSharedLine
+        row={row}
+        where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
+      />
+      <p className="secret-card-host">{row.host}</p>
+      {row.scheme === 'headers' && !revoked && <SecretHeaderValues {...props} />}
+      <SecretFacts row={row} control={control} />
+      <WhereBlock {...props} />
+      <SecretAskEachTime {...props} />
+      <div className="settings-actions secret-card-actions">
+        {revoked ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
+      </div>
+    </li>
   );
 }
 
-function ColumnHeads({ withWhere }: { withWhere: boolean }) {
-  const agentsAt = COLUMNS.indexOf('Agents') + 1;
-  const titles = withWhere
-    ? [...COLUMNS.slice(0, agentsAt), WHERE_COLUMN, ...COLUMNS.slice(agentsAt)]
-    : COLUMNS;
-  return (
-    <tr>
-      {titles.map((title) => (
-        <th key={title} scope="col">
-          {title}
-        </th>
-      ))}
-    </tr>
-  );
-}
-
-function SecretTable({
+function SecretCards({
   rows,
   secrets,
   control,
 }: Omit<RowProps, 'row'> & { rows: SecretSummary[] }) {
   if (rows.length === 0) return <p className="settings-empty">{EMPTY_TEXT}</p>;
   return (
-    <div className="settings-table-scroll">
-      <table className="settings-table secrets-table">
-        <caption className="visually-hidden">Secrets</caption>
-        <thead>
-          <ColumnHeads withWhere={control.where.phase !== 'absent'} />
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <SecretRow key={row.id} {...{ row, secrets, control }} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className="secret-cards" aria-label="Secrets">
+      {rows.map((row) => (
+        <SecretCard key={row.id} {...{ row, secrets, control }} />
+      ))}
+    </ul>
   );
 }
 
@@ -364,7 +347,7 @@ function SecretsBody({
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
       {rows !== null && <WhereError where={control.where} />}
       {rows !== null && <OffBanner rows={rows} where={control.where} />}
-      {rows !== null && <SecretTable rows={rows} secrets={secrets} control={control} />}
+      {rows !== null && <SecretCards rows={rows} secrets={secrets} control={control} />}
       {rows !== null && <RouteAbsent rows={rows} where={control.where} />}
       <SecretAddForm secrets={secrets} control={control} />
       <p role="status" aria-live="polite" className="settings-status">
