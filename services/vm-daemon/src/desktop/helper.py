@@ -119,7 +119,7 @@ def focus_record(title):
         return {"window_title": title, "role": "", "name": ""} if title else None
     rec = {"window_title": title, "role": acc.getRoleName(), "name": acc.name or ""}
     v = acc_text(acc)
-    if v is not None and rec["role"] not in SECRET_ROLES:
+    if v is not None and not is_secret(rec["role"], rec["name"]):
         rec["value"] = v
     return rec
 def attempt(f, *args):
@@ -188,7 +188,7 @@ def apply_value(acc, value):
             errors.append(r)
     return errors[0] if errors else None
 def current_value(acc):
-    if acc.getRoleName() in SECRET_ROLES:
+    if is_secret(acc.getRoleName(), acc.name):
         return None
     v = acc_text(acc)
     if v is not None:

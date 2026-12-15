@@ -4,6 +4,10 @@
 //! to read `ui_tree` again. Conservative by design: no earlier `ui_tree`, a point that tree saw
 //! no window at, a scroll, or a check that itself fails all let the click through (a failure is
 //! logged), so only a window that appeared or moved over the point since the agent looked blocks.
+//!
+//! The recorded stack is refreshed by `ui_tree` only. It is deliberately not refreshed after a
+//! guarded click or a `screenshot`: after a click, a popup the agent has not read yet would
+//! otherwise become "known" and the next click on it would pass; a refusal costs one `ui_tree`.
 
 use serde_json::{json, Map, Value};
 
@@ -19,6 +23,9 @@ const STACK_MAX: usize = 64;
 /// Wall-clock limit of one `guarded_click` run: its own check plus the helper's 10 s `xdotool`.
 const CLICK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const _: () = assert!(MODE_MAX_BYTES > 1024 && OBSERVE_TIMEOUT.as_secs() < CLICK_TIMEOUT.as_secs());
+/// Exit statuses of `runuser`/`env` when the helper command could not be executed at all
+/// (126: not executable, 127: not found). Only these prove that no click was made.
+const NOT_STARTED_STATUSES: [i32; 2] = [126, 127];
 /// What a refused click tells the agent.
 const REFUSAL: &str = "The window at that point is not the one the last ui_tree described \
     (another window now covers it). Nothing was clicked: call ui_tree again, then retry.";
@@ -133,8 +140,11 @@ impl DesktopManager {
                 cmd: "xdotool click".into(),
                 status: 1,
             }),
-            // The helper did not run at all (the interpreter failed): fail open, plain click.
-            Err(DesktopError::CommandFailed { .. }) => {
+            // The helper never started (the interpreter could not be executed): fail open, plain
+            // click. Any other failure may follow a click that landed: return it, never repeat.
+            Err(DesktopError::CommandFailed { status, .. })
+                if NOT_STARTED_STATUSES.contains(&status) =>
+            {
                 tracing::warn!("click guard helper failed to run; clicking unguarded");
                 self.xdotool(target, xdo_args).await
             }

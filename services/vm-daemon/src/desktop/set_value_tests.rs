@@ -240,3 +240,24 @@ print(json.dumps([is_secret("password text", ""), is_secret("entry", "Password")
     );
     assert_eq!(out, json!([true, true, true, false, false, false]));
 }
+
+#[test]
+fn an_entry_named_password_is_not_echoed_as_the_focused_value_or_the_value_after_a_set() {
+    let out = run_helper_defs(
+        r#"
+FRAMES[0].kids[2].name = "Password"
+FRAMES[0].kids[2].states = (SHOWING, FOCUSED)
+focused = focus_record("Shop")
+FRAMES[0] = desktop()
+FRAMES[0].kids[2].name = "Enter your passcode"
+after = set_value_at(45, 5, "hunter2hunter2")
+print(json.dumps([focused, after]))
+"#,
+    );
+    assert_eq!(
+        out[0],
+        json!({"window_title": "Shop", "role": "entry", "name": "Password"})
+    );
+    assert_eq!(out[1]["ok"], json!(true));
+    assert_eq!(out[1]["value_after"], Value::Null);
+}

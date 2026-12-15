@@ -144,7 +144,7 @@ async fn a_guard_helper_that_cannot_run_fails_open_to_a_plain_click() {
     let (m, _) = running(&host).await;
     read_tree(&host, &m, &json!([[10, 0, 0, 100, 100]])).await;
     let broken = LimitedReply {
-        status: 1,
+        status: 127,
         ..LimitedReply::default()
     };
     host.reply_limited(&mode_line(&m, "guarded_click"), broken);
@@ -159,6 +159,44 @@ async fn a_guard_helper_that_cannot_run_fails_open_to_a_plain_click() {
     assert!(xdotool_runs(&host)
         .iter()
         .any(|l| l.ends_with("xdotool mousemove 5 6 click 1")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guard_helper_that_started_and_failed_is_an_error_not_a_second_click() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    read_tree(&host, &m, &json!([[10, 0, 0, 100, 100]])).await;
+    let crashed = LimitedReply {
+        status: 1,
+        ..LimitedReply::default()
+    };
+    host.reply_limited(&mode_line(&m, "guarded_click"), crashed);
+    let err = m
+        .agent_input(AGENT, 3, "click", &strings(&["1", "5", "6"]))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, DesktopError::CommandFailed { status: 1, .. }),
+        "{err}"
+    );
+    assert_eq!(xdotool_runs(&host).len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_covering_window_name_with_a_token_is_redacted_in_the_refusal() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    read_tree(&host, &m, &json!([[10, 0, 0, 100, 100]])).await;
+    let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let covered = json!({"clicked": false, "covering": {"id": 99, "name": format!("Ads {token}")}});
+    reply_mode(&host, &m, "guarded_click", &covered);
+    let out = m
+        .agent_input(AGENT, 3, "click", &strings(&["1"]))
+        .await
+        .unwrap();
+    let text = String::from_utf8(out.result).unwrap();
+    assert!(!text.contains(token), "{text}");
+    assert!(text.contains("[redacted]"), "{text}");
 }
 
 #[tokio::test(start_paused = true)]

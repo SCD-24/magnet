@@ -339,6 +339,29 @@ async fn an_input_reports_whether_the_screen_changed_and_what_has_focus_after_se
 }
 
 #[tokio::test(start_paused = true)]
+async fn tokens_in_the_observed_focus_are_redacted_before_the_cap() {
+    let host = healthy_host();
+    let (m, _) = running(&host).await;
+    reply_mode(&host, &m, "hash", &json!({"hash": "aa"}));
+    let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let focused = json!({"window_title": format!("Page {token}"), "role": "entry",
+        "name": "API_TOKEN=abc123def456", "value": format!("{}{token}", "x ".repeat(95))});
+    reply_mode(
+        &host,
+        &m,
+        "observe",
+        &json!({"hash": "bb", "focused": focused}),
+    );
+    let out = set_slider(&host, &m).await;
+    let text = out["focused"].to_string();
+    assert!(
+        !text.contains("ghp_") && !text.contains("abc123def456"),
+        "{text}"
+    );
+    assert_eq!(out["focused"]["name"], json!("[redacted]"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_observation_that_cannot_be_made_says_so_and_the_input_still_succeeds() {
     let host = healthy_host();
     let (m, _) = running(&host).await;
