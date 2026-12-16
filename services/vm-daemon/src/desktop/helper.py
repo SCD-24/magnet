@@ -116,8 +116,8 @@ def focus_record(title):
     except Exception:
         acc = None
     if acc is None:
-        return {"window_title": title, "role": "", "name": ""} if title else None
-    rec = {"window_title": title, "role": acc.getRoleName(), "name": acc.name or ""}
+        return {"window_title": title[:MODE_CHARS], "role": "", "name": ""} if title else None
+    rec = {"window_title": title[:MODE_CHARS], "role": acc.getRoleName(), "name": (acc.name or "")[:MODE_CHARS]}
     v = acc_text(acc)
     if v is not None and not is_secret(rec["role"], rec["name"]):
         rec["value"] = v
@@ -214,7 +214,7 @@ def set_value_at(x, y, value):
         r = apply_value(acc, value)
         if r is None:
             continue
-        rec = {"ok": r == "ok", "role": acc.getRoleName(), "name": acc.name or ""}
+        rec = {"ok": r == "ok", "role": acc.getRoleName(), "name": (acc.name or "")[:MODE_CHARS]}
         if r == "ok":
             rec["value_after"] = current_value(acc)
         else:
@@ -303,8 +303,8 @@ def title(w):
     except Exception:
         return ""
     if isinstance(n, bytes):
-        return n.decode("utf-8", "replace")
-    return n or ""
+        return n.decode("utf-8", "replace")[:TEXT_CHARS]
+    return (n or "")[:TEXT_CHARS]
 windows = []
 for w in root.query_tree().children:
     try:
