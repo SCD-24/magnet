@@ -14,11 +14,15 @@ describe('runAgentStep teammates block', () => {
     return req && { system: req.system, stable: req.context, context: task };
   };
 
-  it('renders the roster after the facts and puts identity first in system', async () => {
+  it('renders the roster after the facts and puts identity first in the profile', async () => {
     const memoryItems = [{ kind: 'fact', content: 'likes tea', scope: 'user' }];
     const req = await run({ self, teammates: [mate], memoryItems, messaging: true });
-    expect(req?.system).toBe(`You are @coord (Coordinator).\n\n${base.instructions}`);
-    expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
+    expect(req?.stable.startsWith(`You are @coord (Coordinator).\n\n${base.instructions}`)).toBe(
+      true,
+    );
+    expect(req?.system).not.toContain('You are @coord');
+    expect(req?.system).not.toContain(base.instructions);
+    expect(req?.stable.split('\n')[0]).toBe('You are @coord (Coordinator).');
     expect(req?.context).toBe(
       [
         'Known facts:\n- likes tea',
@@ -42,7 +46,7 @@ describe('runAgentStep teammates block', () => {
       expect(req?.context).not.toContain('send_agent_message');
       expect(req?.context).toContain("Messaging teammates isn't available right now");
       expect(req?.context).toContain('- @research — Researcher — Finds sources');
-      expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
+      expect(req?.stable.split('\n')[0]).toBe('You are @coord (Coordinator).');
     }
   });
 
@@ -66,7 +70,7 @@ describe('runAgentStep teammates block', () => {
     const req = await run({ self, teammates: [] });
     expect(req?.context).toContain('<teammates>\nYou have no other agents.');
     expect(req?.context).not.toContain('You are');
-    expect(req?.system.startsWith('You are @coord (Coordinator).')).toBe(true);
+    expect(req?.stable.startsWith('You are @coord (Coordinator).')).toBe(true);
   });
 
   it('does not double the @ for registry handles stored with one', async () => {
@@ -74,7 +78,7 @@ describe('runAgentStep teammates block', () => {
       self: { handle: '@coord', title: 'Coordinator' },
       teammates: [{ ...mate, handle: '@research' }],
     });
-    expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
+    expect(req?.stable.split('\n')[0]).toBe('You are @coord (Coordinator).');
     expect(req?.context).toContain('- @research — Researcher');
     expect(`${req?.system}${req?.context}`).not.toContain('@@');
   });
@@ -82,13 +86,15 @@ describe('runAgentStep teammates block', () => {
   it('escapes the identity line and tells same-title agents apart by handle', async () => {
     const a = await run({ self: { handle: 'one', title: 'Helper <b>' } });
     const b = await run({ self: { handle: 'two', title: 'Helper <b>' } });
-    expect(a?.system.split('\n')[0]).toBe('You are @one (Helper &lt;b&gt;).');
-    expect(b?.system.split('\n')[0]).toBe('You are @two (Helper &lt;b&gt;).');
+    expect(a?.stable.split('\n')[0]).toBe('You are @one (Helper &lt;b&gt;).');
+    expect(b?.stable.split('\n')[0]).toBe('You are @two (Helper &lt;b&gt;).');
     expect(a?.context).toBe('');
   });
 
-  it('leaves system untouched without an identity', async () => {
-    expect((await run({ teammates: [] }))?.system).toBe(base.instructions);
+  it('starts the profile with the instructions when there is no identity', async () => {
+    const req = await run({ teammates: [] });
+    expect(req?.stable).toBe(base.instructions);
+    expect(req?.system).not.toContain(base.instructions);
   });
 
   it('adds no block when self and teammates are both unset', async () => {

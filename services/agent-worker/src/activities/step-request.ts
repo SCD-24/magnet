@@ -3,8 +3,8 @@ import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import type { ModelMessage, RunAgentStepInput } from '@magnet/runtime-contracts';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import type { RoutinesSnapshot } from './environment-block.js';
-import { selfIdentityLine } from './prompt-context.js';
-import { requestContext, taskMessages } from './prompt-parts.js';
+import { sharedBaseBlock } from './prompt-base.js';
+import { profileBlock, requestContext, taskMessages } from './prompt-parts.js';
 import { reasoningIn } from './reasoning.js';
 import type { ResponseBlock } from './tools.js';
 
@@ -69,8 +69,13 @@ function toolsOf(input: RunAgentStepInput): GenerateRequest['tools'] {
 }
 
 /**
- * Build the model request for a step. `context` holds only what stays the same for the agent
- * across tasks; the task's own context is in its user message (see prompt-parts.ts).
+ * Build the model request for a step. `system` is the shared base: platform text that depends on
+ * the offered tools alone (prompt-base.ts), the same for every agent with those tools. `context`
+ * starts with the agent's profile (its identity line, then its instructions) and goes on with what
+ * stays the same for the agent across tasks; the task's own context is in its user message (see
+ * prompt-parts.ts). The provider order is tools, system, context, messages, so the base is cached
+ * once for all agents that share it and the profile only after it.
+ * A legacy resume puts the profile first, then the task's own context, then the stable context.
  * @param input - the step input.
  * @param messages - conversation so far; defaults to the resume state or the fresh context.
  * @param routines - this agent's routines read at step start; used only by a legacy resume.
@@ -83,16 +88,17 @@ export function buildGenerateRequest(
   routines?: RoutinesSnapshot,
   toolRoundCap?: number,
 ): GenerateRequest {
-  const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,
     agentId: input.agentId,
     taskId: input.taskId,
     taskClass: input.modelClass === 'triage' ? TaskClass.TRIAGE : TaskClass.COORDINATOR,
-    system: identity === '' ? input.instructions : `${identity}\n\n${input.instructions}`,
+    system: sharedBaseBlock(input.tools),
     provider: input.model?.provider ?? '',
     model: input.model?.id ?? '',
-    context: requestContext(input, routines, toolRoundCap),
+    context: [profileBlock(input), requestContext(input, routines, toolRoundCap)]
+      .filter((part) => part !== '')
+      .join('\n\n'),
     messages: messages.map(toChatMessage),
     maxTokens: MAX_TOKENS,
     tools: toolsOf(input),

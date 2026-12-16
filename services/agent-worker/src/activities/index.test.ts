@@ -13,8 +13,9 @@ describe('buildGenerateRequest', () => {
       MessageRole.ASSISTANT,
       MessageRole.USER,
     ]);
-    expect(req.system).toBe('be nice');
-    expect(req.context).toMatch(/^<your_environment>\nYou have no tools\./);
+    expect(req.system).toMatch(/^<your_environment>\nYou have no tools\./);
+    expect(req.system).not.toContain('be nice');
+    expect(req.context).toBe('be nice');
     expect(req.context).not.toContain('Known facts');
     expect(req.messages[2]?.text).toMatch(/Known facts:\n- likes tea\n<\/task_context>\n\nhi$/);
     expect(req.provider).toBe('');
@@ -30,8 +31,8 @@ describe('buildGenerateRequest', () => {
       modelClass: 'triage',
       context: { turns: [], memoryItems: [] },
     });
-    expect(req.system).toBe('be nice');
-    expect(req.context).toMatch(/^<your_environment>\n[^]*<\/your_environment>$/);
+    expect(req.system).toMatch(/^<your_environment>\n[^]*<\/your_environment>$/);
+    expect(req.context).toBe('be nice');
     expect(req.taskClass).toBe(TaskClass.TRIAGE);
   });
 

@@ -1,0 +1,22 @@
+{
+  "system": "You are @coord (Coordinator).\n\nBe brief and exact.",
+  "context": "Agent computers (virtual machines with a desktop and browser) aren't available on this deployment yet. You have no computer or VM and no computer tools. Do not claim you have one or promise to use one. If asked, say plainly that agent computers aren't available yet, that it is a platform limitation and not something the user did wrong, and that you can still help with your other tools.\n\n<your_environment>\nTools you have:\n- files: read, write\nYou have no computer.\nNot available: web_fetch, web_search, routines, skills, secrets, rooms, memory, resolve_link, linkedin_jobs, work_item.\nIn the files tool, a path without a leading / is inside your own folder (agents/01ARZ3NDEKTSV4RRFFQ69G5FAV/ of the user's shared files). It can write only there and, if your settings give you shared files, in /rooms/<roomId>/ of rooms you belong to.\n</your_environment>",
+  "messages": [
+    {
+      "role": 1,
+      "text": "<task_context>\nContext for this task, added by the platform. The user's message follows the closing tag.\nKnown facts:\n- likes tea\n\nYou have no web search tool right now because the web search key could not be checked. If asked to search the web, reply with exactly this one line and nothing else: I can't search the web right now. Do not invent search results. You can still fetch a page from a link the user gives you.\n</task_context>\n\nPlease help."
+    }
+  ],
+  "tools": [
+    {
+      "name": "files_read",
+      "description": "",
+      "inputSchemaJson": "{}"
+    },
+    {
+      "name": "files_write",
+      "description": "",
+      "inputSchemaJson": "{}"
+    }
+  ]
+}

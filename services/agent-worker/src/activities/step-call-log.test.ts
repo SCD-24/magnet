@@ -139,7 +139,7 @@ describe('runAgentStep call log', () => {
     const first = h.requests[0];
     if (first === undefined) throw new Error('expected a model call');
     expect(payload?.promptSize).toEqual(promptSizeOf(first));
-    expect(payload?.promptSize).toMatchObject({ systemChars: 1, toolCount: 1 });
+    expect(payload?.promptSize).toMatchObject({ systemChars: first.system.length, toolCount: 1 });
     expect(payload?.promptSize).toMatchObject({ stableContextChars: first.context.length });
     expect((payload?.promptSize as { volatileContextChars: number }).volatileContextChars).toBe(
       (first.messages[0]?.text.length ?? 0) - 'hi'.length,

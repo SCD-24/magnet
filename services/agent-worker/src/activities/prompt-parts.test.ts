@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MessageRole } from '@magnet/guard-proto';
 import type { AgentTool, ModelMessage, RunContext } from '@magnet/runtime-contracts';
 import { stableContext, volatileContext } from './prompt-context.js';
-import { promptSizeOf, taskMessages, withTaskContext } from './prompt-parts.js';
+import { profileBlock, promptSizeOf, taskMessages, withTaskContext } from './prompt-parts.js';
 import { buildGenerateRequest, type GenerateRequest } from './step.js';
 import { input } from './step-input-fixture.js';
 import { allow, base, harness, textRes, useRes } from './step-harness.js';
@@ -71,11 +71,15 @@ describe('a resumed step', () => {
     const req = buildGenerateRequest(legacy);
     const volatile = volatileContext(input.context, input);
     expect(volatile).toContain('Known facts:\n- likes tea');
-    expect(req.context).toBe(stable === '' ? volatile : `${volatile}\n\n${stable}`);
+    // Profile first, then the task's own context, then the stable context.
+    const profile = profileBlock(legacy);
+    expect(profile).toBe('be nice');
+    expect(req.context).toBe([profile, volatile, stable].filter((p) => p !== '').join('\n\n'));
     expect(req.messages).toEqual([{ role: MessageRole.USER, text: 'hi' }]);
+    const head = [profile, stable].filter((p) => p !== '').join('\n\n');
     expect(promptSizeOf(req, legacy)).toMatchObject({
-      stableContextChars: stable.length,
-      volatileContextChars: req.context.length - stable.length,
+      stableContextChars: head.length,
+      volatileContextChars: req.context.length - head.length,
       historyChars: 2,
     });
   });

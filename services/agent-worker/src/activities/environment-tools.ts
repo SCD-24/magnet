@@ -81,3 +81,19 @@ export function missingLines(tools: readonly AgentTool[]): string[] {
     missing.length === 0 ? '' : `Not available: ${missing.join(', ')}.`,
   ];
 }
+
+/**
+ * Whether `toolId`'s `action` is offered.
+ * @param tools - the tools offered this turn.
+ * @param toolId - the tool id.
+ * @param action - the action name.
+ * @returns true when that exact action is offered.
+ */
+export function offers(tools: readonly AgentTool[], toolId: string, action: string): boolean {
+  return tools.some((t) => t.toolId === toolId && t.action === action);
+}
+
+/** Whether the computer's install_packages action is offered. */
+export function canInstall(tools: readonly AgentTool[]): boolean {
+  return offers(tools, COMPUTER_TOOL, INSTALL_ACTION);
+}
