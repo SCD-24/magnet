@@ -40,15 +40,16 @@ const URL_CREDENTIALS_PATTERN: &str = r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]*:
 /// double- or single-quoted value, group 4 a bare one. A closing quote counts only when a
 /// delimiter (white space, `,;&)]}`) or the end of the line follows it; that delimiter is part
 /// of the match and the replacement puts it back. Any other shape (an inner quote, an
-/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the word, so
-/// no fragment of the secret is left. Only a value that [`looks_random`] is replaced, so a label
-/// like `Token: expired` stays.
+/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the word up to
+/// white space, `,` or `;`, so no fragment of the secret is left and a bare word-like value cannot
+/// swallow the next key (`{"token": null,password: abc12345}`). Only a value that
+/// [`looks_random`] is replaced, so a label like `Token: expired` stays.
 const KEYWORD_PATTERN: &str = concat!(
     r#"(?im)([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*)"#,
     r#"(?:\\?["'])?\s*[:=]\s*"#,
     r#"(?:\\?"([^"'\s\\]{8,})\\?"(?:[\s,;&)\]}]|$)"#,
     r#"|\\?'([^"'\s\\]{8,})\\?'(?:[\s,;&)\]}]|$)"#,
-    r#"|(\S{8,}))"#,
+    r#"|([^\s,;]{8,}))"#,
 );
 /// Long base64-like runs (a `/` is allowed for AWS secret keys); a match is redacted only if
 /// [`looks_opaque`].
@@ -322,6 +323,44 @@ mod tests {
         ] {
             assert_eq!(redact(text), want, "{text}");
         }
+    }
+
+    #[test]
+    fn a_bare_value_stops_at_a_separator_and_cannot_hide_the_next_key() {
+        // The bare branch replaces the whole `name: value` (and a closing `}` stuck to the
+        // value), as `api_key = s3cr3tvalue` always did; what matters is the secret is gone
+        // and the earlier label is untouched.
+        for (text, want) in [
+            (
+                r#"{"token": null,password: abc12345}"#,
+                format!(r#"{{"token": null,{REDACTED}"#),
+            ),
+            (
+                r#"{"token": nullvalue,password: abc12345}"#,
+                format!(r#"{{"token": nullvalue,{REDACTED}"#),
+            ),
+            (
+                r#"{"token": null,"password": "abc12345"}"#,
+                format!(r#"{{"token": null,"password": "{REDACTED}"}}"#),
+            ),
+            (
+                "token: expired;password=abc12345",
+                format!("token: expired;{REDACTED}"),
+            ),
+            (
+                "token: expired, api_key: abc12345xyz",
+                format!("token: expired, {REDACTED}"),
+            ),
+        ] {
+            let out = redact(text);
+            assert_eq!(out, want, "{text}");
+            assert!(!out.contains("abc12345"), "{text} -> {out}");
+        }
+        // A label and a plain neighbour before the separator are still left alone.
+        assert_eq!(
+            redact(r#"{"token": null,"x": 1}"#),
+            r#"{"token": null,"x": 1}"#
+        );
     }
 
     #[test]
