@@ -1,6 +1,6 @@
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { environmentBlock } from './environment-block.js';
+import { bothBlocks } from './prompt-base-fixture.js';
 import {
   APPROVAL_LINE,
   BROWSER_RULES,
@@ -25,15 +25,15 @@ const runJob = tool('computer', 'run_job');
 
 describe('environmentBlock exec options and run_job', () => {
   it('gives the safe and registries rules with exec, and run_job only when it is offered', () => {
-    const block = environmentBlock({ tools: [exec], context: base });
+    const block = bothBlocks({ tools: [exec], context: base });
     expect(block).toContain(EXEC_SAFE_RULE);
     expect(block).toContain(EXEC_REGISTRIES_RULE);
     expect(block).not.toContain(RUN_JOB_RULE);
-    expect(environmentBlock({ tools: [exec, runJob], context: base })).toContain(RUN_JOB_RULE);
+    expect(bothBlocks({ tools: [exec, runJob], context: base })).toContain(RUN_JOB_RULE);
   });
 
   it('orders the computer rules exec, browser, program, safe, registries, run_job, approval', () => {
-    const block = environmentBlock({ tools: [exec, runJob], context: base });
+    const block = bothBlocks({ tools: [exec, runJob], context: base });
     const order = [
       EXEC_RULES,
       BROWSER_RULES,
@@ -48,7 +48,7 @@ describe('environmentBlock exec options and run_job', () => {
   });
 
   it('says none of them without the computer tool', () => {
-    const block = environmentBlock({ tools: [tool('files', 'read')], context: base });
+    const block = bothBlocks({ tools: [tool('files', 'read')], context: base });
     for (const rule of [EXEC_SAFE_RULE, EXEC_REGISTRIES_RULE, RUN_JOB_RULE]) {
       expect(block).not.toContain(rule);
     }

@@ -90,6 +90,66 @@ function step(over: Partial<RunAgentStepInput>, context: Partial<RunContext>): R
   };
 }
 
+/** More cases for the split: partial grants, each rule group alone, and missing identity. */
+const shared = { computerGuidance: true, computer: { isolated: false, sharedEnabled: true } };
+const isolated = { computerGuidance: true, computer: { isolated: true, sharedEnabled: false } };
+const exec = (...more: string[]) => ['exec', ...more].map((a) => tool('computer', a));
+const MORE_SCENARIOS: GoldenScenario[] = [
+  {
+    name: 'computer-shared-no-install',
+    input: step({ tools: exec('screenshot', 'click') }, shared),
+  },
+  {
+    name: 'computer-isolated-install-wake',
+    input: step({ tools: exec('install_packages', 'wake_when', 'read_page') }, isolated),
+  },
+  {
+    name: 'secrets-only',
+    input: step({ tools: SECRETS, instructions: 'Keep secrets safe.' }, {}),
+  },
+  {
+    name: 'skills-propose-only',
+    input: step({ tools: SKILLS }, { skills: SKILL_LIST, skillsMore: 1 }),
+  },
+  {
+    name: 'spawn-one-to-one',
+    input: step({ tools: [SPAWN, ...exec(), ...FILES] }, { ...shared, skills: SKILL_LIST }),
+  },
+  {
+    name: 'delegate-and-message',
+    input: step(
+      { tools: [DELEGATE, MESSAGE] },
+      { teammates: [MATE], messaging: true, delegation: { handles: ['research'] } },
+    ),
+  },
+  {
+    name: 'routines-unattended',
+    input: step({ tools: [...ROUTINES, ...FILES], unattended: true }, { unattended: true }),
+    routines: { ok: false },
+  },
+  {
+    name: 'empty-instructions-no-self',
+    input: step({ tools: FILES, instructions: '' }, { self: undefined }),
+  },
+  {
+    name: 'computer-unavailable-web-search',
+    input: step(
+      { tools: FILES },
+      { computerUnavailable: true, webSearchUnavailable: true, memoryItems: [fact()] },
+    ),
+  },
+  {
+    name: 'exec-root-shared-install',
+    input: step(
+      { tools: exec('exec_root', 'install_packages') },
+      {
+        computerGuidance: true,
+        computer: { isolated: false, sharedEnabled: true, rootEnabled: true },
+      },
+    ),
+  },
+];
+
 /** The scenarios of the golden test, in the order of their files. */
 export const GOLDEN_SCENARIOS: readonly GoldenScenario[] = [
   { name: 'no-tools', input: step({}, { teammates: [MATE], memoryItems: [fact()] }) },
@@ -190,70 +250,8 @@ export const GOLDEN_SCENARIOS: readonly GoldenScenario[] = [
     ),
     routines: ROUTINE_SNAPSHOT,
   },
-  ...moreScenarios(),
+  ...MORE_SCENARIOS,
 ];
-
-/** More cases for the split: partial grants, each rule group alone, and missing identity. */
-function moreScenarios(): GoldenScenario[] {
-  const shared = { computerGuidance: true, computer: { isolated: false, sharedEnabled: true } };
-  const isolated = { computerGuidance: true, computer: { isolated: true, sharedEnabled: false } };
-  const exec = (...more: string[]) => ['exec', ...more].map((a) => tool('computer', a));
-  return [
-    {
-      name: 'computer-shared-no-install',
-      input: step({ tools: exec('screenshot', 'click') }, shared),
-    },
-    {
-      name: 'computer-isolated-install-wake',
-      input: step({ tools: exec('install_packages', 'wake_when', 'read_page') }, isolated),
-    },
-    {
-      name: 'secrets-only',
-      input: step({ tools: SECRETS, instructions: 'Keep secrets safe.' }, {}),
-    },
-    {
-      name: 'skills-propose-only',
-      input: step({ tools: SKILLS }, { skills: SKILL_LIST, skillsMore: 1 }),
-    },
-    {
-      name: 'spawn-one-to-one',
-      input: step({ tools: [SPAWN, ...exec(), ...FILES] }, { ...shared, skills: SKILL_LIST }),
-    },
-    {
-      name: 'delegate-and-message',
-      input: step(
-        { tools: [DELEGATE, MESSAGE] },
-        { teammates: [MATE], messaging: true, delegation: { handles: ['research'] } },
-      ),
-    },
-    {
-      name: 'routines-unattended',
-      input: step({ tools: [...ROUTINES, ...FILES], unattended: true }, { unattended: true }),
-      routines: { ok: false },
-    },
-    {
-      name: 'empty-instructions-no-self',
-      input: step({ tools: FILES, instructions: '' }, { self: undefined }),
-    },
-    {
-      name: 'computer-unavailable-web-search',
-      input: step(
-        { tools: FILES },
-        { computerUnavailable: true, webSearchUnavailable: true, memoryItems: [fact()] },
-      ),
-    },
-    {
-      name: 'exec-root-shared-install',
-      input: step(
-        { tools: exec('exec_root', 'install_packages') },
-        {
-          computerGuidance: true,
-          computer: { isolated: false, sharedEnabled: true, rootEnabled: true },
-        },
-      ),
-    },
-  ];
-}
 
 function fact(): { kind: string; content: string; scope: string } {
   return { kind: 'fact', content: 'likes tea', scope: 'user' };

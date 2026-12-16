@@ -7,7 +7,7 @@
  */
 import type { ModelMessage, RunAgentStepInput } from '@magnet/runtime-contracts';
 import type { RoutinesSnapshot } from './environment-block.js';
-import { stableContext, volatileContext } from './prompt-context.js';
+import { selfIdentityLine, stableContext, volatileContext } from './prompt-context.js';
 import type { BlockInit } from './block-init.js';
 import type { GenerateRequest } from './step.js';
 
@@ -72,7 +72,17 @@ function isLegacyResume(input: RunAgentStepInput): boolean {
 }
 
 /**
- * The gateway `context` text: the stable context; for a legacy resume (see `isLegacyResume`) the
+ * The agent's profile, the first block of the gateway `context`: its identity line, then its
+ * instructions, each only when not empty.
+ * @param input - the step input.
+ * @returns the profile text; empty when the agent has neither.
+ */
+export function profileBlock(input: RunAgentStepInput): string {
+  return [selfIdentityLine(input.context), input.instructions].filter((s) => s !== '').join('\n\n');
+}
+
+/**
+ * The gateway `context` text without the profile: the stable context; for a legacy resume (see `isLegacyResume`) the
  * task's own context first, then the stable context.
  * @param input - the step input.
  * @param routines - this agent's routines read at step start; set only with a routines tool.
@@ -92,6 +102,7 @@ export function requestContext(
 
 /** Character counts of the parts of a model request; characters, not tokens. */
 export interface PromptSize {
+  /** The shared base (`req.system`): platform text from the offered tools alone. */
   systemChars: number;
   stableContextChars: number;
   volatileContextChars: number;
@@ -127,10 +138,14 @@ function taskContextChars(messages: readonly Message[]): number {
   return 0;
 }
 
-/** Characters of the stable context: for a legacy resume `req.context` also holds the task's own. */
+/**
+ * Characters of the stable context, the agent's profile included (it is the head of `req.context`);
+ * for a legacy resume `req.context` also holds the task's own context, which is left out.
+ */
 function stableChars(req: GenerateRequest, input?: RunAgentStepInput, cap?: number): number {
   if (input === undefined || !isLegacyResume(input)) return req.context.length;
-  return stableContext(input.context, { ...input, toolRoundCap: cap }).length;
+  const stable = stableContext(input.context, { ...input, toolRoundCap: cap });
+  return [profileBlock(input), stable].filter((s) => s !== '').join('\n\n').length;
 }
 
 /**

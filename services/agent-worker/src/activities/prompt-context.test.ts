@@ -33,11 +33,8 @@ describe('stableContext computer notice', () => {
       { ...base, computerUnavailable: true, webSearchNeedsKey: true },
       { tools: [] },
     );
-    const parts = text.split('\n\n');
-    expect(parts[0]).toBe(COMPUTER_UNAVAILABLE_NOTICE);
-    expect(parts[1]).toMatch(/^<your_environment>\n[^]*\n<\/your_environment>$/);
-    expect(parts[1]).toContain('You have no computer.');
-    expect(parts[2]).toBe(WEB_SEARCH_NEEDS_KEY_NOTICE);
+    expect(text.split('\n\n')).toEqual([COMPUTER_UNAVAILABLE_NOTICE, WEB_SEARCH_NEEDS_KEY_NOTICE]);
+    expect(text).not.toContain('<your_environment>');
   });
 
   it('leaves the known facts and teammates to the task context', () => {

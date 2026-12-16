@@ -7,12 +7,8 @@ import {
   SPAWN_SUBAGENT_TOOL_REF,
 } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import {
-  CHOICE_DELEGATE,
-  CHOICE_MESSAGE,
-  CHOICE_SUBAGENT,
-  environmentBlock,
-} from './environment-block.js';
+import { bothBlocks } from './prompt-base-fixture.js';
+import { CHOICE_DELEGATE, CHOICE_MESSAGE, CHOICE_SUBAGENT } from './environment-block.js';
 import { SPAWN_GUIDANCE, SPAWN_ROOM_RULE } from './environment-rules.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
@@ -47,7 +43,7 @@ const SPAWN_SIZE_LIMIT = 1445;
 
 describe('environmentBlock spawn choice', () => {
   it('says the choosing line when spawn_subagent is the only agent tool', () => {
-    const text = environmentBlock({ tools: [SPAWN, EXEC], context: base });
+    const text = bothBlocks({ tools: [SPAWN, EXEC], context: base });
     expect(text).toContain(
       'To choose: use spawn_subagent for a part of this task, done with your own tools.',
     );
@@ -55,7 +51,7 @@ describe('environmentBlock spawn choice', () => {
   });
 
   it('contrasts spawn with delegate, in the order the clauses are said', () => {
-    const text = environmentBlock({ tools: [SPAWN, DELEGATE], context: base });
+    const text = bothBlocks({ tools: [SPAWN, DELEGATE], context: base });
     const line = text.split('\n').find((l) => l.startsWith(CHOOSE)) ?? '';
     const sub = 'spawn_subagent for a part of this task, done with your own tools';
     const delegate =
@@ -66,12 +62,12 @@ describe('environmentBlock spawn choice', () => {
   });
 
   it('says no choosing line for one other agent tool without spawn', () => {
-    const text = environmentBlock({ tools: [DELEGATE], context: base });
+    const text = bothBlocks({ tools: [DELEGATE], context: base });
     expect(text).not.toContain(CHOOSE);
   });
 
   it('still says the choosing line for two other agent tools without spawn', () => {
-    const text = environmentBlock({ tools: [DELEGATE, MESSAGE], context: base });
+    const text = bothBlocks({ tools: [DELEGATE, MESSAGE], context: base });
     expect(text).toContain(`${CHOOSE}${CHOICE_DELEGATE}; ${CHOICE_MESSAGE}.`);
   });
 });
@@ -83,18 +79,16 @@ describe('environmentBlock spawn guidance', () => {
   });
 
   it('adds the room line after SPAWN_GUIDANCE in a room turn only', () => {
-    const inRoom = environmentBlock({ tools: [SPAWN, EXEC], context: room });
+    const inRoom = bothBlocks({ tools: [SPAWN, EXEC], context: room });
     expect(inRoom).toContain(SPAWN_ROOM_RULE);
     expect(inRoom.indexOf(SPAWN_ROOM_RULE)).toBe(
       inRoom.indexOf(SPAWN_GUIDANCE) + SPAWN_GUIDANCE.length + 1,
     );
-    expect(environmentBlock({ tools: [SPAWN, EXEC], context: base })).not.toContain(
-      SPAWN_ROOM_RULE,
-    );
+    expect(bothBlocks({ tools: [SPAWN, EXEC], context: base })).not.toContain(SPAWN_ROOM_RULE);
   });
 
   it('says the default grant after the grant rows, plain without a desktop action', () => {
-    const text = environmentBlock({ tools: [SPAWN, EXEC, READ], context: base });
+    const text = bothBlocks({ tools: [SPAWN, EXEC, READ], context: base });
     expect(text).toContain(GRANT_PLAIN);
     expect(text).not.toContain('mouse and keyboard actions');
     expect(text.indexOf(GRANT_PLAIN)).toBeGreaterThan(text.indexOf('- files: read'));
@@ -102,31 +96,31 @@ describe('environmentBlock spawn guidance', () => {
 
   it('adds the mouse-and-keyboard exception when a desktop input action is granted', () => {
     const click = tool('computer', DESKTOP_INPUT_ACTIONS[0] ?? 'click');
-    const text = environmentBlock({ tools: [SPAWN, EXEC, click], context: base });
+    const text = bothBlocks({ tools: [SPAWN, EXEC, click], context: base });
     expect(text).toContain(GRANT_DESKTOP);
     expect(text).not.toContain(GRANT_PLAIN);
     expect(text.indexOf(GRANT_DESKTOP)).toBeGreaterThan(text.indexOf('- computer:'));
   });
 
   it('says the rooms tool is left out in a room turn only', () => {
-    const inRoom = environmentBlock({ tools: [SPAWN, EXEC, READ], context: room });
+    const inRoom = bothBlocks({ tools: [SPAWN, EXEC, READ], context: room });
     expect(inRoom).toContain(GRANT_ROOM);
-    expect(environmentBlock({ tools: [SPAWN, EXEC, READ], context: base })).not.toContain(
+    expect(bothBlocks({ tools: [SPAWN, EXEC, READ], context: base })).not.toContain(
       'except the rooms tool',
     );
   });
 
   it('names both exceptions in a room turn with a desktop action', () => {
     const click = tool('computer', DESKTOP_INPUT_ACTIONS[0] ?? 'click');
-    const text = environmentBlock({ tools: [SPAWN, EXEC, click], context: room });
+    const text = bothBlocks({ tools: [SPAWN, EXEC, click], context: room });
     expect(text).toContain(
       `give it all of these except the rooms tool and the mouse and keyboard actions; ${SKILLS_NEED}`,
     );
   });
 
   it('keeps the spawn lines within the size limit for the fixed fixture', () => {
-    const withSpawn = environmentBlock({ tools: [SPAWN, EXEC, READ], context: base });
-    const without = environmentBlock({ tools: [EXEC, READ], context: base });
+    const withSpawn = bothBlocks({ tools: [SPAWN, EXEC, READ], context: base });
+    const without = bothBlocks({ tools: [EXEC, READ], context: base });
     expect(withSpawn.length - without.length).toBeLessThanOrEqual(SPAWN_SIZE_LIMIT);
   });
 });

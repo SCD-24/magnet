@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { sharedBaseBlock } from './prompt-base.js';
+import { bothBlocks } from './prompt-base-fixture.js';
 import type {
   AgentTool,
   RunAgentStepInput,
@@ -279,7 +281,7 @@ describe('environmentBlock agent-tool guidance', () => {
   const ctx: RunContext = { turns: [], memoryItems: [] };
   const CHOICES = [CHOICE_SUBAGENT, CHOICE_DELEGATE, CHOICE_MESSAGE];
   const shown = (tools: AgentTool[]) => {
-    const text = environmentBlock({ tools, context: ctx });
+    const text = bothBlocks({ tools, context: ctx });
     return CHOICES.filter((c) => text.includes(c));
   };
 
@@ -302,20 +304,20 @@ describe('environmentBlock agent-tool guidance', () => {
 
   it('says when to propose a skill with propose granted skills or not', () => {
     for (const context of [ctx, { ...ctx, skills }]) {
-      const text = environmentBlock({ tools: [propose], context });
+      const text = bothBlocks({ tools: [propose], context });
       expect(text).toContain(SKILL_PROPOSE_GUIDANCE);
     }
   });
 
   it('says nothing about proposing without propose', () => {
     const read = { ...propose, action: 'read' };
-    const noGrant = environmentBlock({ tools: [read], context: ctx });
+    const noGrant = bothBlocks({ tools: [read], context: ctx });
     expect(noGrant).not.toContain(SKILL_PROPOSE_GUIDANCE);
   });
 
   it('keeps the propose line in an unattended run, so the block is the same across tasks', () => {
     const context = { ...ctx, unattended: true };
-    expect(environmentBlock({ tools: [propose], context })).toContain(SKILL_PROPOSE_GUIDANCE);
+    expect(bothBlocks({ tools: [propose], context })).toContain(SKILL_PROPOSE_GUIDANCE);
   });
 
   const act = (toolId: string, action: string): AgentTool => ({
@@ -325,35 +327,49 @@ describe('environmentBlock agent-tool guidance', () => {
   const COMPUTER = ['exec', 'click', 'screenshot'].map((a) => act('computer', a));
 
   it('documents spawn_subagent and what may be granted, only when offered', () => {
-    const on = environmentBlock({ tools: [spawnTool, ...COMPUTER], context: ctx });
+    const on = bothBlocks({ tools: [spawnTool, ...COMPUTER], context: ctx });
     expect(on).toContain(SPAWN_GUIDANCE);
     expect(on).toContain('- computer: exec, click, screenshot');
-    expect(environmentBlock({ tools: COMPUTER, context: ctx })).not.toContain(SPAWN_GUIDANCE);
+    expect(bothBlocks({ tools: COMPUTER, context: ctx })).not.toContain(SPAWN_GUIDANCE);
   });
 
   it('offers no grant the Guard never lets a sub-agent hold', () => {
     const held =
       'secrets:use routines:list skills:read skills:propose computer:click computer:exec_root files:read';
     const tools = held.split(' ').map((p) => act(...(p.split(':') as [string, string])));
-    const text = environmentBlock({ tools: [spawnTool, ...tools], context: ctx });
+    const text = bothBlocks({ tools: [spawnTool, ...tools], context: ctx });
     const rows = '- skills: read\n- computer: click\n- files: read';
     expect(text).toMatch(new RegExp(`You may grant a sub-agent:\n${rows}(\n[^-]|$)`));
   });
 
   it('shows a sub-agent its ceiling and that it has no memory', () => {
     const subAgent = { depth: 1, maxDepth: 2, tools: [{ tool_id: 'computer', actions: ['exec'] }] };
-    const text = environmentBlock({ tools: COMPUTER, context: { ...ctx, subAgent } });
+    const text = bothBlocks({ tools: COMPUTER, context: { ...ctx, subAgent } });
     expect(text).toContain('- computer: exec');
     expect(text).toContain('You have no memory');
   });
 
-  it('says computer rules, secrets, skills, propose, spawn, choosing, sub-agent, then guidance', () => {
+  it('says in the base computer rules, secrets, propose, choosing; then in the agent block skills, spawn, sub-agent, guidance', () => {
     const tools = [...COMPUTER, act('secrets', 'list'), propose, spawnTool, msgTool];
     const subAgent = { depth: 1, maxDepth: 2, tools: [] };
-    const text = environmentBlock({ tools, context: { ...ctx, skills, subAgent } });
-    const parts = [APPROVAL_LINE, SECRET_RULES, 'Your skills:', SKILL_PROPOSE_GUIDANCE];
-    const later = [SPAWN_GUIDANCE, 'To choose: use', 'You are a sub-agent.', 'Using the computer:'];
-    const at = [...parts, ...later].map((t) => text.indexOf(t));
-    expect(at.every((n, k) => n >= 0 && (k === 0 || n > (at[k - 1] ?? 0)))).toBe(true);
+    const context = { ...ctx, skills, subAgent };
+    const shared = sharedBaseBlock(tools);
+    const own = environmentBlock({ tools, context });
+    const order = (text: string, parts: string[]) => {
+      const at = parts.map((t) => text.indexOf(t));
+      return at.every((n, k) => n >= 0 && (k === 0 || n > (at[k - 1] ?? 0)));
+    };
+    expect(
+      order(shared, [APPROVAL_LINE, SECRET_RULES, SKILL_PROPOSE_GUIDANCE, 'To choose: use']),
+    ).toBe(true);
+    expect(
+      order(own, ['Your skills:', SPAWN_GUIDANCE, 'You are a sub-agent.', 'Using the computer:']),
+    ).toBe(true);
+    for (const t of [SPAWN_GUIDANCE, 'Your skills:', 'You are a sub-agent.']) {
+      expect(shared).not.toContain(t);
+    }
+    for (const t of [APPROVAL_LINE, SECRET_RULES, SKILL_PROPOSE_GUIDANCE, 'To choose: use']) {
+      expect(own).not.toContain(t);
+    }
   });
 });

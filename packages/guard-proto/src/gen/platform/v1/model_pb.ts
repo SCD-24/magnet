@@ -1089,8 +1089,9 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
   model: string;
 
   /**
-   * Volatile per-task system context (e.g. memory facts), rendered after the
-   * cache breakpoint so it never invalidates the cached prefix.
+   * The agent's profile (identity line and instructions) and its stable context, rendered after
+   * `system` with its own cache breakpoint. `system` is the shared base, the same for every agent
+   * with the same tools. Per-task context is not here: it rides in the last user message.
    *
    * @generated from field: string context = 11;
    */

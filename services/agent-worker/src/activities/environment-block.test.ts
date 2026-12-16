@@ -3,6 +3,7 @@ import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
+import { bothBlocks } from './prompt-base-fixture.js';
 import {
   environmentBlock,
   MAX_LISTED_ROUTINES,
@@ -54,7 +55,7 @@ function guidanceDefault(key: string): string {
 
 describe('environmentBlock tools', () => {
   it('says there is no computer and lists missing first-party tools when nothing is granted', () => {
-    const text = environmentBlock({ tools: [], context: base });
+    const text = bothBlocks({ tools: [], context: base });
     expect(text.startsWith('<your_environment>\n')).toBe(true);
     expect(text.endsWith('\n</your_environment>')).toBe(true);
     expect(text).toContain('You have no tools.');
@@ -73,7 +74,7 @@ describe('environmentBlock tools', () => {
   });
 
   it('groups granted actions by tool and marks install_packages as needing approval', () => {
-    const text = environmentBlock({
+    const text = bothBlocks({
       tools: [...COMPUTER, INSTALL, tool('files', 'read'), tool('files', 'write')],
       context: base,
     });
@@ -89,7 +90,7 @@ describe('environmentBlock tools', () => {
 
   it('names built-in agent tools by their model names', () => {
     const msg = { ...tool('magnet', 'send'), modelName: 'send_agent_message' };
-    const text = environmentBlock({ tools: [msg], context: base });
+    const text = bothBlocks({ tools: [msg], context: base });
     expect(text).toContain('- magnet: send_agent_message');
   });
 });
@@ -97,7 +98,7 @@ describe('environmentBlock tools', () => {
 describe('environmentBlock computer', () => {
   it('lists the VM facts, installed commands by name and what is not installed', () => {
     const tools = [...COMPUTER, INSTALL, WAKE];
-    const text = environmentBlock({ tools, context: base });
+    const text = bothBlocks({ tools, context: base });
     for (const fact of VM_FACTS) expect(text).toContain(fact);
     expect(text).toContain(WAKE_WHEN_RULE);
     expect(text).toMatch(/Installed commands: bash, sh, .*chromium, open-browser, import\./);
@@ -106,7 +107,7 @@ describe('environmentBlock computer', () => {
   });
 
   it('tells the agent how to open its browser and does not say to background GUI apps', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
+    const text = bothBlocks({ tools: COMPUTER, context: base });
     expect(text).toContain('Chromium is not running by default.');
     expect(text).toContain(
       `open it with start_program with name "browser", command "open-browser" (or "open-browser 'https://example.com/a?b=1&c=2'") and desktop:true`,
@@ -123,17 +124,17 @@ describe('environmentBlock computer', () => {
   });
 
   it('says the exec, browser, program and approval rules in order after the facts', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
+    const text = bothBlocks({ tools: COMPUTER, context: base });
     const order = [VM_FACTS[0], 'Not installed: ', EXEC_RULES, EXEC_WAIT_RULE, BROWSER_RULES];
     const at = [...order, PROGRAM_RULES, APPROVAL_LINE].map((t) => text.indexOf(t));
     expect(at.every((n, k) => n >= 0 && (k === 0 || n > (at[k - 1] ?? 0)))).toBe(true);
   });
 
   it('says the wake_when rule in the waiting slot when granted, else the start_program one', () => {
-    const wake = environmentBlock({ tools: [...COMPUTER, WAKE], context: base });
+    const wake = bothBlocks({ tools: [...COMPUTER, WAKE], context: base });
     expect(wake).toContain(`${EXEC_RULES}\n${WAKE_WHEN_RULE}\n${BROWSER_RULES}`);
     expect(wake).not.toContain(EXEC_WAIT_RULE);
-    const plain = environmentBlock({ tools: COMPUTER, context: base });
+    const plain = bothBlocks({ tools: COMPUTER, context: base });
     expect(plain).toContain(`${EXEC_RULES}\n${EXEC_WAIT_RULE}\n${BROWSER_RULES}`);
     expect(plain).not.toContain(WAKE_WHEN_RULE);
   });
@@ -158,17 +159,17 @@ describe('environmentBlock computer', () => {
   it('uses the root facts and drops the install-only fact when exec_root is offered', () => {
     const noRoot = VM_FACTS.find((f) => f.startsWith('You have no root')) ?? '';
     const installOnly = VM_FACTS.find((f) => f.startsWith('System packages can only')) ?? '';
-    const root = environmentBlock({ tools: [...COMPUTER, INSTALL, ROOT], context: base });
+    const root = bothBlocks({ tools: [...COMPUTER, INSTALL, ROOT], context: base });
     for (const fact of ROOT_FACTS) expect(root).toContain(fact);
     expect([noRoot, installOnly].filter((f) => f === '' || root.includes(f))).toEqual([]);
-    const plain = environmentBlock({ tools: [...COMPUTER, INSTALL], context: base });
+    const plain = bothBlocks({ tools: [...COMPUTER, INSTALL], context: base });
     expect(plain).toContain(noRoot);
     expect(plain).toContain(installOnly);
     expect(ROOT_FACTS.filter((f) => plain.includes(f))).toEqual([]);
   });
 
   it('drops the install_packages sentence when that action is not granted', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
+    const text = bothBlocks({ tools: COMPUTER, context: base });
     const installFact = VM_FACTS.find((f) => f.includes('install_packages')) ?? '';
     expect(installFact).not.toBe('');
     expect([installFact, 'wake_when'].filter((t) => text.includes(t))).toEqual([]);
@@ -179,7 +180,7 @@ describe('environmentBlock computer', () => {
   });
 
   it('says nothing about lacking install_packages when it is granted', () => {
-    const text = environmentBlock({ tools: [...COMPUTER, INSTALL], context: base });
+    const text = bothBlocks({ tools: [...COMPUTER, INSTALL], context: base });
     expect(text).toContain('Installing software: ');
     expect(text).not.toContain(NO_INSTALL);
   });
@@ -197,7 +198,7 @@ describe('environmentBlock computer', () => {
       '/shared is available',
     ],
   ])('describes placement %j', (computer, placement, shared) => {
-    const text = environmentBlock({ tools: COMPUTER, context: { ...base, computer } });
+    const text = bothBlocks({ tools: COMPUTER, context: { ...base, computer } });
     expect(text).toContain(placement);
     expect(text).toContain(shared);
     expect(text).toContain('Placement changes apply when the computer next wakes.');
@@ -207,7 +208,7 @@ describe('environmentBlock computer', () => {
     'says placement could not be checked for %s',
     (c) => {
       const context = c === undefined ? base : { ...base, computer: c };
-      const text = environmentBlock({ tools: COMPUTER, context });
+      const text = bothBlocks({ tools: COMPUTER, context });
       expect(text).toContain('Where your computer runs could not be checked');
       expect(text).not.toContain('You have your own computer');
     },
@@ -216,7 +217,7 @@ describe('environmentBlock computer', () => {
 
 describe('environmentBlock guidance', () => {
   it('falls back to the defaults for the computer sections when the context has no guidance', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
+    const text = bothBlocks({ tools: COMPUTER, context: base });
     expect(text).toContain(`Using the computer: ${guidanceDefault('computer_use')}`);
     expect(guidanceDefault('computer_use')).toContain('start_program for long-running programs');
     expect(guidanceDefault('computer_use')).toContain('its output is already in this conversation');
@@ -230,7 +231,7 @@ describe('environmentBlock guidance', () => {
   it("keeps the user's text as written, `<name>` included, in defaults and overrides", () => {
     const own = 'Save to /shared/<name>.png.\nThen reply.';
     const guidance = [{ key: 'computer_use', text: own }];
-    const text = environmentBlock({ tools: COMPUTER, context: { ...base, guidance } });
+    const text = bothBlocks({ tools: COMPUTER, context: { ...base, guidance } });
     expect(text).toContain(`Using the computer: ${own}`);
     expect(text).not.toContain(guidanceDefault('computer_use'));
     expect(guidanceDefault('files_and_sharing')).toContain('<folder>/<name>.png');
@@ -249,7 +250,7 @@ describe('environmentBlock guidance', () => {
   });
 
   it('adds only the routines section when only routines are granted', () => {
-    const text = environmentBlock({ tools: ROUTINES, context: base });
+    const text = bothBlocks({ tools: ROUTINES, context: base });
     expect(text).toContain(`Scheduled and recurring work: ${guidanceDefault('routines')}`);
     expect(text).not.toContain('Using the computer');
   });
@@ -300,7 +301,7 @@ describe('routinesBlock', () => {
   });
 
   it('is not part of the environment block, which stays the same for the agent', () => {
-    const text = environmentBlock({ tools: ROUTINES, context: base });
+    const text = bothBlocks({ tools: ROUTINES, context: base });
     expect(text).not.toContain('Your routines could not be loaded.');
     expect(text).not.toContain('<routines>');
   });
@@ -332,9 +333,7 @@ describe('unattendedBlock', () => {
   });
 
   it('is not part of the environment block', () => {
-    expect(environmentBlock({ tools: ALL, context: unattended })).not.toContain(
-      'No user is present',
-    );
+    expect(bothBlocks({ tools: ALL, context: unattended })).not.toContain('No user is present');
   });
 });
 
@@ -347,7 +346,7 @@ describe('environmentBlock skills', () => {
     'When a skill fits the task, load its instructions with the skills tool before you start.';
 
   it('lists each skill as "key: name - description" with the load hint', () => {
-    const text = environmentBlock({ tools: [], context: { ...base, skills: SKILLS } });
+    const text = bothBlocks({ tools: [], context: { ...base, skills: SKILLS } });
     expect(text).toContain('Your skills:');
     expect(text).toContain('- web-research: Web research - Find facts online.');
     expect(text).toContain('- my-skill: Mine - A &lt;custom&gt; skill.');
@@ -356,7 +355,7 @@ describe('environmentBlock skills', () => {
 
   it('has no skills section without skills', () => {
     for (const skills of [undefined, []]) {
-      const text = environmentBlock({ tools: [], context: { ...base, skills } });
+      const text = bothBlocks({ tools: [], context: { ...base, skills } });
       expect(text).not.toContain('Your skills');
       expect(text).not.toContain(HINT);
     }
@@ -368,7 +367,7 @@ describe('environmentBlock secrets', () => {
   const RULE = 'You can use a stored secret without seeing it';
 
   it('says how stored secrets are sent and who revokes them when the secrets tool is granted', () => {
-    const text = environmentBlock({ tools: SECRETS, context: base });
+    const text = bothBlocks({ tools: SECRETS, context: base });
     expect(text).toContain(RULE);
     expect(text).toContain('once the user sets a secret for a host, requests from your computer');
     expect(text).toContain('to that host carry it, git over HTTPS included');
@@ -389,7 +388,7 @@ describe('environmentBlock secrets', () => {
   });
 
   it('says nothing about stored secrets when the secrets tool is not granted', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
+    const text = bothBlocks({ tools: COMPUTER, context: base });
     expect(text).not.toContain(RULE);
     expect(text).not.toContain('do not suggest SSH keys');
     expect(text).not.toContain('x-access-token');
