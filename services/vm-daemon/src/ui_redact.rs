@@ -170,6 +170,37 @@ pub fn redact(text: &str) -> String {
     OPAQUE.replace_all(&out, opaque).into_owned()
 }
 
+/// How many times the longest text a caller shows may be before [`redact_capped`] cuts it. The
+/// keyword search is superlinear on a long run such as `token=x,token=x,...`, so the text is
+/// bounded before it is scanned; this leaves room for redaction to shrink the text.
+const INPUT_FACTOR: usize = 4;
+
+/// [`redact`] for text of which the caller keeps at most `max` chars. Text longer than
+/// `max * INPUT_FACTOR` chars is cut to that before redaction, so the time is bounded.
+///
+/// The cut can fall inside a secret, and the fragment left may be too short to match any
+/// pattern. So when the cut is not at white space, the word it split is replaced whole by
+/// [`REDACTED`] (a URL password or a bare value has no fixed length, so no part of that word is
+/// safe), and the text before it is redacted as usual. Returns the result and whether the input
+/// was cut, so the caller can show that.
+#[must_use]
+pub fn redact_capped(text: &str, max: usize) -> (String, bool) {
+    let Some((end, _)) = text.char_indices().nth(max.saturating_mul(INPUT_FACTOR)) else {
+        return (redact(text), false);
+    };
+    let (head, tail) = text.split_at(end);
+    let clean_cut = head.ends_with(char::is_whitespace) || tail.starts_with(char::is_whitespace);
+    if clean_cut {
+        return (redact(head), true);
+    }
+    let word_start = head.rfind(char::is_whitespace).map_or(0, |i| {
+        i + head[i..].chars().next().map_or(1, char::len_utf8)
+    });
+    let mut out = redact(&head[..word_start]);
+    out.push_str(REDACTED);
+    (out, true)
+}
+
 /// Whether the values of nodes of `role` are never shown.
 #[must_use]
 pub fn is_secret_role(role: &str) -> bool {
@@ -513,6 +544,80 @@ mod tests {
         ] {
             assert_eq!(redact(plain), plain);
         }
+    }
+
+    /// Longest wait a test allows `redact_capped` on hostile input (debug build).
+    const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+    #[test]
+    fn a_long_run_of_assignments_is_cut_before_it_is_scanned() {
+        for repeats in [4_000, 16_000] {
+            let hostile = "token=x,".repeat(repeats);
+            let start = std::time::Instant::now();
+            let (out, cut) = redact_capped(&hostile, 200);
+            assert!(
+                start.elapsed() < TIME_LIMIT,
+                "{repeats}: {:?}",
+                start.elapsed()
+            );
+            assert!(cut);
+            assert!(out.chars().count() <= 800, "{}", out.len());
+        }
+    }
+
+    #[test]
+    fn text_within_the_bound_is_redacted_whole_and_not_marked_cut() {
+        let text = format!("a {} b", "password=hunter2hunter2");
+        assert_eq!(
+            redact_capped(&text, 200),
+            (format!("a {REDACTED} b"), false)
+        );
+        let at_limit = "y".repeat(40);
+        assert_eq!(redact_capped(&at_limit, 10), (at_limit, false));
+    }
+
+    #[test]
+    fn a_cut_inside_a_secret_leaves_no_fragment_of_it() {
+        // max 10 => 40 chars kept; each secret starts 20 chars in, so the cut splits it.
+        let filler = "word ".repeat(4);
+        for (secret, fragments) in [
+            (
+                "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+                &["ghp", "abcd"][..],
+            ),
+            ("postgres://u:hunter2hunter2@h/db", &["hunter", "u:"][..]),
+            ("password: abcdefg1234", &["abcd", "g123"][..]),
+            ("Bearer abcdefgh12345678", &["abcd"][..]),
+            ("sk-abcdefghijklmnopqrstuvwxyz", &["sk-", "abcd"][..]),
+        ] {
+            let (out, cut) = redact_capped(&format!("{filler}{secret} tail"), 10);
+            assert!(cut, "{secret}");
+            for f in fragments {
+                assert!(!out.contains(f), "{secret} -> {out}");
+            }
+            assert!(out.starts_with(&filler), "{out}");
+            assert!(out.ends_with(REDACTED), "{out}");
+            assert!(!out.contains("tail"), "{out}");
+        }
+    }
+
+    #[test]
+    fn a_cut_at_white_space_keeps_the_text_before_it() {
+        let text = format!("{}{}", "word ".repeat(8), "x".repeat(50));
+        assert_eq!(redact_capped(&text, 10), ("word ".repeat(8), true));
+        let text = format!("{} tail", "w".repeat(40));
+        assert_eq!(redact_capped(&text, 10), ("w".repeat(40), true));
+    }
+
+    #[test]
+    fn the_cut_falls_on_a_char_boundary() {
+        assert_eq!(
+            redact_capped(&"é".repeat(100), 10),
+            (REDACTED.to_string(), true)
+        );
+        let (out, cut) = redact_capped(&"é ".repeat(100), 10);
+        assert!(cut);
+        assert_eq!(out, "é ".repeat(20));
     }
 
     #[test]
