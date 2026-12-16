@@ -361,6 +361,26 @@ async fn tokens_in_the_observed_focus_are_redacted_before_the_cap() {
     assert_eq!(out["focused"]["name"], json!("[redacted]"));
 }
 
+#[test]
+fn a_hostile_focus_field_is_cut_before_redaction_and_fast() {
+    let hostile = json!("token=x,".repeat(16_000));
+    let start = std::time::Instant::now();
+    let out = super::capture::capped(&hostile);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    assert!(out.chars().count() <= FIELD_MAX_CHARS, "{}", out.len());
+    // A secret split by the input cut is gone whole.
+    let split = json!(format!(
+        "{}ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        "x ".repeat(FIELD_MAX_CHARS * 2 - 3)
+    ));
+    let shown = super::capture::capped(&split);
+    assert!(!shown.contains("ghp") && !shown.contains("abcd"), "{shown}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_observation_that_cannot_be_made_says_so_and_the_input_still_succeeds() {
     let host = healthy_host();

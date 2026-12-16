@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use crate::ui_redact::{is_secret_role, redact, REDACTED};
+use crate::ui_redact::{is_secret_role, redact_capped, REDACTED};
 
 /// Largest rendered output, in bytes. Below the worker's 24000-character cap on computer text.
 pub const OUTPUT_MAX_CHARS: usize = 5_800;
@@ -139,7 +139,8 @@ fn states_of(v: &Value) -> Vec<String> {
 /// One line of text: control characters (newlines included) become spaces, so page text cannot
 /// break a line, and quotes become apostrophes, so it cannot close a quoted name; over-long text
 /// is cut to `max` chars. Token-like strings are redacted before the cut, so a cut cannot leave
-/// half of one.
+/// half of one. Text far longer than `max` is cut before redaction (see [`redact_capped`]), which
+/// bounds the time redaction takes.
 fn clean(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
@@ -149,10 +150,9 @@ fn clean(s: &str, max: usize) -> String {
             c => c,
         })
         .collect();
-    let flat = redact(flat.trim());
-    let flat = flat.as_str();
-    if flat.chars().count() <= max {
-        return flat.to_string();
+    let (flat, input_cut) = redact_capped(flat.trim(), max);
+    if !input_cut && flat.chars().count() <= max {
+        return flat;
     }
     let kept: String = flat.chars().take(max).collect();
     format!("{kept}{ELLIPSIS}")
@@ -409,6 +409,22 @@ mod tests {
         let rec = json!({"role": "entry", "name": "n", "value": long, "bounds": [0, 0, 1, 1]});
         let out = render_json(&tree(&[rec]));
         assert!(!out.contains("a1B2"), "{out}");
+    }
+
+    #[test]
+    fn a_hostile_run_of_assignments_in_a_name_is_cut_and_fast() {
+        let hostile = "token=x,".repeat(16_000);
+        let rec =
+            json!({"role": "entry", "name": hostile, "value": hostile, "bounds": [0, 0, 1, 1]});
+        let start = std::time::Instant::now();
+        let out = render_json(&tree(&[rec]));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(out.contains(ELLIPSIS), "{out}");
+        assert!(out.chars().count() < 600, "{out}");
     }
 
     #[test]

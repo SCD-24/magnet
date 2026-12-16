@@ -9,7 +9,7 @@ use super::input::{user_name, InputOutput, CONTENT_TYPE_JSON};
 use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
-use crate::ui_redact::redact;
+use crate::ui_redact::redact_capped;
 
 /// Wall-clock limit of one `ui_tree`.
 pub const UI_TREE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -226,9 +226,11 @@ impl DesktopManager {
 }
 
 /// The string `v` with token-like strings redacted, then cut to [`FIELD_MAX_CHARS`] characters
-/// (redacted first, so a cut cannot leave half a token); empty unless `v` is a string.
+/// (redacted first, so a cut cannot leave half a token); empty unless `v` is a string. A string
+/// far longer than the cap is cut before redaction, which bounds the time it takes.
 pub(super) fn capped(v: &Value) -> String {
-    redact(v.as_str().unwrap_or_default())
+    redact_capped(v.as_str().unwrap_or_default(), FIELD_MAX_CHARS)
+        .0
         .chars()
         .take(FIELD_MAX_CHARS)
         .collect()
