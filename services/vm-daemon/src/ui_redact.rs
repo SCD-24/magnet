@@ -118,6 +118,24 @@ fn keyword_replacement(c: &Captures) -> Option<String> {
     })
 }
 
+/// Where a replaced [`KEYWORD`] match ends. A bare value that is replaced may have swallowed the
+/// label of the next assignment (`tokens: 12345678,password: abc12345` is one bare value
+/// `12345678,password:`), which would leave that assignment's own value in the text. When the bare
+/// value ends in `:` or `=`, the word that follows it on the line is that value, so it goes too.
+fn value_end_with_dangling_label(text: &str, c: &Captures) -> usize {
+    let end = c.get(0).expect("group 0 always matches").end();
+    let dangling = c.get(2).is_none()
+        && c.get(3).is_none()
+        && c.get(4).is_some_and(|v| v.as_str().ends_with([':', '=']));
+    if !dangling {
+        return end;
+    }
+    let rest = &text[end..];
+    let word = rest.trim_start_matches([' ', '\t']);
+    let word_len = word.find(char::is_whitespace).unwrap_or(word.len());
+    end + (rest.len() - word.len()) + word_len
+}
+
 /// `text` with the value of every `NAME = value` secret assignment replaced (see
 /// [`KEYWORD_PATTERN`]). A bare value that is left alone (a label such as `null`, `expired`, or a
 /// token count) may have run across `,` or `;` into the next assignment
@@ -133,8 +151,8 @@ fn redact_keywords(text: &str) -> String {
         if let Some(replacement) = keyword_replacement(&c) {
             out.push_str(&text[copied..whole.start()]);
             out.push_str(&replacement);
-            copied = whole.end();
-            from = whole.end();
+            copied = value_end_with_dangling_label(text, &c);
+            from = copied;
             continue;
         }
         // Left alone: resume just after the first `,` or `;` of a bare value, if it has one.
@@ -334,6 +352,28 @@ mod tests {
         ] {
             assert_eq!(redact(text), text);
         }
+    }
+
+    #[test]
+    fn a_count_followed_by_a_label_does_not_leave_the_label_value_visible() {
+        for text in [
+            "tokens: 12345678,password: abc12345",
+            "tokens: 12345678;password=abc12345",
+            r#"tokens: 12345678,"password": "abc12345""#,
+            "max_tokens=1234567890,api_key: abc12345xyz tail",
+        ] {
+            let out = redact(text);
+            assert!(!out.contains("abc12345"), "{text} -> {out}");
+        }
+        assert_eq!(
+            redact("tokens: 12345678,password: abc12345 and more"),
+            format!("{REDACTED} and more")
+        );
+        // A count alone, or a bare value that does not end in a label, is unchanged.
+        assert_eq!(
+            redact("tokens: 12345678 password"),
+            "tokens: 12345678 password"
+        );
     }
 
     #[test]
