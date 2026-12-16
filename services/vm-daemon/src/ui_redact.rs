@@ -32,12 +32,24 @@ const TOKEN_PATTERNS: &[&str] = &[
     r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}",
 ];
 /// `scheme://user:password@host`: group 1 (the scheme) is kept, the credentials are replaced.
-const URL_CREDENTIALS_PATTERN: &str = r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@";
+/// The user may be empty (`redis://:password@host`).
+const URL_CREDENTIALS_PATTERN: &str = r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@";
 /// `NAME = value` or `NAME: value` where NAME holds a secret keyword (so `DB_PASSWORD`,
-/// `AWS_SECRET_ACCESS_KEY`, `client_secret` and `?access_token` count); group 1 is the value.
-/// Only a value that [`looks_random`] is replaced, so a label like `Token: expired` stays.
-const KEYWORD_PATTERN: &str =
-    r"(?i)[A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*\s*[:=]\s*(\S{8,})";
+/// `AWS_SECRET_ACCESS_KEY`, `client_secret` and `?access_token` count). Group 1 is the name. The
+/// name may be quoted (`"api_key": "..."`, `'token': '...'`, JSON-escaped too). Group 2 or 3 is a
+/// double- or single-quoted value, group 4 a bare one. A closing quote counts only when a
+/// delimiter (white space, `,;&)]}`) or the end of the line follows it; that delimiter is part
+/// of the match and the replacement puts it back. Any other shape (an inner quote, an
+/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the word, so
+/// no fragment of the secret is left. Only a value that [`looks_random`] is replaced, so a label
+/// like `Token: expired` stays.
+const KEYWORD_PATTERN: &str = concat!(
+    r#"(?im)([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*)"#,
+    r#"(?:\\?["'])?\s*[:=]\s*"#,
+    r#"(?:\\?"([^"'\s\\]{8,})\\?"(?:[\s,;&)\]}]|$)"#,
+    r#"|\\?'([^"'\s\\]{8,})\\?'(?:[\s,;&)\]}]|$)"#,
+    r#"|(\S{8,}))"#,
+);
 /// Long base64-like runs (a `/` is allowed for AWS secret keys); a match is redacted only if
 /// [`looks_opaque`].
 const OPAQUE_PATTERN: &str = r"[A-Za-z0-9+/_-]{40,}={0,2}";
@@ -73,6 +85,16 @@ fn looks_random(value: &str) -> bool {
     value.chars().any(|c| c.is_ascii_digit())
 }
 
+/// Whether `name` / `value` is a count such as `"prompt_tokens": 12345678,`: the name ends in
+/// `tokens` (plural) and the value, less trailing punctuation, is all digits. A singular
+/// `token` or any other name keeps main's rule, so a digit-only secret is still redacted.
+fn is_token_count(name: &str, value: &str) -> bool {
+    let digits = value.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    name.to_ascii_lowercase().ends_with("tokens")
+        && !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 /// `text` with every token-like string replaced by [`REDACTED`].
 #[must_use]
 pub fn redact(text: &str) -> String {
@@ -84,10 +106,22 @@ pub fn redact(text: &str) -> String {
         }
     }
     let keyword = |c: &Captures| {
-        if looks_random(&c[1]) {
-            REDACTED.to_string()
-        } else {
-            c[0].to_string()
+        let whole = c.get(0).expect("group 0 always matches");
+        let quoted = c.get(2).or_else(|| c.get(3));
+        let value = quoted
+            .or_else(|| c.get(4))
+            .expect("one value group matches");
+        if !looks_random(value.as_str()) || is_token_count(&c[1], value.as_str()) {
+            return whole.as_str().to_string();
+        }
+        match quoted {
+            // Keep the name and the quotes of `"api_key": "..."`; only the value goes.
+            Some(q) => format!(
+                "{}{REDACTED}{}",
+                &whole.as_str()[..q.start() - whole.start()],
+                &whole.as_str()[q.end() - whole.start()..]
+            ),
+            None => REDACTED.to_string(),
         }
     };
     out = KEYWORD.replace_all(&out, keyword).into_owned();
@@ -175,6 +209,157 @@ mod tests {
             redact("https://user:p%40ss@example.com/x"),
             format!("https://{REDACTED}@example.com/x")
         );
+    }
+
+    #[test]
+    fn quoted_keys_and_values_lose_the_value_and_keep_the_quotes() {
+        for (text, want) in [
+            (
+                r#"{"api_key": "abc123def456ghi"}"#,
+                r#"{"api_key": "[redacted]"}"#,
+            ),
+            (
+                r#""password": "hunter2hunter2","#,
+                r#""password": "[redacted]","#,
+            ),
+            ("'token': 'abc123def456'", "'token': '[redacted]'"),
+            (
+                r#"{"client_secret":"abcd1234efgh5678"}"#,
+                r#"{"client_secret":"[redacted]"}"#,
+            ),
+            (
+                r#""DB_PASSWORD" = "hunter2hunter2""#,
+                r#""DB_PASSWORD" = "[redacted]""#,
+            ),
+            (
+                r#"{\"api_key\": \"abc123def456ghi\"}"#,
+                r#"{\"api_key\": \"[redacted]\"}"#,
+            ),
+            // A quoted name with a bare value is still caught (the name goes with it).
+            (r#""token": abc123def456"#, r#""[redacted]"#),
+        ] {
+            assert_eq!(redact(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn unterminated_or_odd_quoted_values_lose_the_whole_secret() {
+        for text in [
+            r#"DB_PASSWORD="hunter2hunter2"#,
+            "API_KEY='abc123def456",
+            r#"password: "ab'c12345xyz""#,
+            r#"api_key: "abc123def456"#,
+        ] {
+            let out = redact(text);
+            assert!(out.contains(REDACTED), "{text} -> {out}");
+            for part in ["hunter2", "abc123", "c12345", "xyz", "def456"] {
+                assert!(!out.contains(part), "{text} -> {out}");
+            }
+        }
+    }
+
+    #[test]
+    fn token_counts_are_left_alone() {
+        for text in [
+            r#""prompt_tokens": 12345678,"#,
+            "max_tokens=1234567890",
+            r#"{"total_tokens": 123456789}"#,
+            r#"{"completion_tokens": 12345678, "x": 1}"#,
+        ] {
+            assert_eq!(redact(text), text);
+        }
+    }
+
+    #[test]
+    fn digit_only_and_symbol_secrets_are_still_replaced() {
+        for (text, want) in [
+            ("password=12345678", REDACTED),
+            ("PIN_PASSWORD: 987654321", REDACTED),
+            ("db_password: 9#4!2&7%1$", REDACTED),
+            ("api_key=1234-5678-9012-3456", REDACTED),
+            ("card_token: 4111-1111-1111-1111", REDACTED),
+            ("password=1234.5678", REDACTED),
+            // A singular `token` key is a secret, not a count.
+            (r#""token": 12345678"#, r#""[redacted]"#),
+            // A `tokens` key holding a non-count value is still redacted.
+            ("max_tokens=12345678ab", REDACTED),
+        ] {
+            assert_eq!(redact(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_closing_quote_followed_by_more_text_leaves_no_fragment() {
+        for text in [
+            r#"secret="abc123def456\"x""#,
+            r#"password="abc12345"xyz789""#,
+            r"password='abc12345'+'tail9999'",
+        ] {
+            let out = redact(text);
+            assert!(out.contains(REDACTED), "{text} -> {out}");
+            for part in ["abc1", "tail", "xyz", "9999", "def456", "x\""] {
+                assert!(!out.contains(part), "{text} -> {out}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_properly_closed_quote_keeps_the_delimiter_and_the_rest() {
+        for (text, want) in [
+            (
+                r#"{"api_key": "abc123def456", "n": 1}"#,
+                r#"{"api_key": "[redacted]", "n": 1}"#,
+            ),
+            ("password='abc12345' next=1", "password='[redacted]' next=1"),
+            (
+                r#"[ "token": "abc123def456" ]"#,
+                r#"[ "token": "[redacted]" ]"#,
+            ),
+            (
+                "api_key=\"abc123def456\"\nnext line",
+                "api_key=\"[redacted]\"\nnext line",
+            ),
+        ] {
+            assert_eq!(redact(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn quoted_labels_and_short_or_wordlike_values_are_left_alone() {
+        for plain in [
+            r#""token": "expired""#,
+            r#"{"password": "required"}"#,
+            "'secret': 'Settings'",
+            r#""token": "[redacted]""#,
+            r#""commit": "a1e345b8579cc14c09973013fa10e6dc4d079e94""#,
+            r#"{"sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}"#,
+        ] {
+            assert_eq!(redact(plain), plain);
+        }
+    }
+
+    #[test]
+    fn a_url_with_an_empty_user_loses_its_password() {
+        assert_eq!(
+            redact("cache redis://:s3cretpw@cache.internal:6379/0 up"),
+            format!("cache redis://{REDACTED}@cache.internal:6379/0 up")
+        );
+        assert_eq!(
+            redact("amqp://:p%40ss@mq.example.com"),
+            format!("amqp://{REDACTED}@mq.example.com")
+        );
+    }
+
+    #[test]
+    fn urls_with_a_port_or_a_later_at_sign_are_not_taken_for_credentials() {
+        for plain in [
+            "redis://cache.internal:6379/0",
+            "http://localhost:8080/a@b",
+            "https://example.com/users/:id/@me",
+            "mailto://:",
+        ] {
+            assert_eq!(redact(plain), plain);
+        }
     }
 
     #[test]
