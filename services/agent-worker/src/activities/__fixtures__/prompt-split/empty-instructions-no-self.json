@@ -1,0 +1,22 @@
+{
+  "system": "",
+  "context": "<your_environment>\nTools you have:\n- files: read, write\nYou have no computer.\nNot available: web_fetch, web_search, routines, skills, secrets, rooms, memory, resolve_link, linkedin_jobs, work_item.\nIn the files tool, a path without a leading / is inside your own folder (agents/01ARZ3NDEKTSV4RRFFQ69G5FAV/ of the user's shared files). It can write only there and, if your settings give you shared files, in /rooms/<roomId>/ of rooms you belong to.\n</your_environment>",
+  "messages": [
+    {
+      "role": 1,
+      "text": "Please help."
+    }
+  ],
+  "tools": [
+    {
+      "name": "files_read",
+      "description": "",
+      "inputSchemaJson": "{}"
+    },
+    {
+      "name": "files_write",
+      "description": "",
+      "inputSchemaJson": "{}"
+    }
+  ]
+}

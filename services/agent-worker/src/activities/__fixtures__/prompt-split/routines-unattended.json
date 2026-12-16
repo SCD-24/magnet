@@ -1,0 +1,32 @@
+{
+  "system": "You are @coord (Coordinator).\n\nBe brief and exact.",
+  "context": "<your_environment>\nTools you have:\n- routines: list, create\n- files: read, write\nYou have no computer.\nNot available: web_fetch, web_search, skills, secrets, rooms, memory, resolve_link, linkedin_jobs, work_item.\nIn the files tool, a path without a leading / is inside your own folder (agents/01ARZ3NDEKTSV4RRFFQ69G5FAV/ of the user's shared files). It can write only there and, if your settings give you shared files, in /rooms/<roomId>/ of rooms you belong to.\nScheduled and recurring work: Use the routines tool for anything scheduled or recurring; never use crontab or the computer for scheduling.\n</your_environment>",
+  "messages": [
+    {
+      "role": 1,
+      "text": "<task_context>\nContext for this task, added by the platform. The user's message follows the closing tag.\nYour routines could not be loaded.\n\nNo user is present in this run and nobody will answer an approval. Refused outright here: requests to hosts the user has not allowed before. Creating a routine waits for a human to approve it; if nobody does, this run fails. Do not create one here unless the user asked for it: say in your reply which routine is needed instead. Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow. If work the user asked for is stalled and you cannot fix it in this run, post in the room (or in chat with the user): name the user, say what is blocked and what to allow. Repeat this on every later run while it stays stalled; quiet hours do not override it.\n</task_context>\n\nPlease help."
+    }
+  ],
+  "tools": [
+    {
+      "name": "routines_list",
+      "description": "",
+      "inputSchemaJson": "{}"
+    },
+    {
+      "name": "routines_create",
+      "description": "",
+      "inputSchemaJson": "{}"
+    },
+    {
+      "name": "files_read",
+      "description": "",
+      "inputSchemaJson": "{}"
+    },
+    {
+      "name": "files_write",
+      "description": "",
+      "inputSchemaJson": "{}"
+    }
+  ]
+}
