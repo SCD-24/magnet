@@ -40,16 +40,17 @@ const URL_CREDENTIALS_PATTERN: &str = r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]*:
 /// double- or single-quoted value, group 4 a bare one. A closing quote counts only when a
 /// delimiter (white space, `,;&)]}`) or the end of the line follows it; that delimiter is part
 /// of the match and the replacement puts it back. Any other shape (an inner quote, an
-/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the word up to
-/// white space, `,` or `;`, so no fragment of the secret is left and a bare word-like value cannot
-/// swallow the next key (`{"token": null,password: abc12345}`). Only a value that
-/// [`looks_random`] is replaced, so a label like `Token: expired` stays.
+/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the
+/// word (white space ends it, `,` and `;` do not, as a password may hold them), so no fragment of
+/// the secret is left. Only a value that [`looks_random`] is replaced, so a label like
+/// `Token: expired` stays; [`redact_keywords`] then looks for a key hidden behind such a label
+/// (`{"token": null,password: abc12345}`).
 const KEYWORD_PATTERN: &str = concat!(
     r#"(?im)([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*)"#,
     r#"(?:\\?["'])?\s*[:=]\s*"#,
     r#"(?:\\?"([^"'\s\\]{8,})\\?"(?:[\s,;&)\]}]|$)"#,
     r#"|\\?'([^"'\s\\]{8,})\\?'(?:[\s,;&)\]}]|$)"#,
-    r#"|([^\s,;]{8,}))"#,
+    r#"|(\S{8,}))"#,
 );
 /// Long base64-like runs (a `/` is allowed for AWS secret keys); a match is redacted only if
 /// [`looks_opaque`].
@@ -96,6 +97,58 @@ fn is_token_count(name: &str, value: &str) -> bool {
         && digits.chars().all(|c| c.is_ascii_digit())
 }
 
+/// What a [`KEYWORD`] match is replaced with, or `None` to leave it as it is.
+fn keyword_replacement(c: &Captures) -> Option<String> {
+    let whole = c.get(0).expect("group 0 always matches");
+    let quoted = c.get(2).or_else(|| c.get(3));
+    let value = quoted
+        .or_else(|| c.get(4))
+        .expect("one value group matches");
+    if !looks_random(value.as_str()) || is_token_count(&c[1], value.as_str()) {
+        return None;
+    }
+    Some(match quoted {
+        // Keep the name and the quotes of `"api_key": "..."`; only the value goes.
+        Some(q) => format!(
+            "{}{REDACTED}{}",
+            &whole.as_str()[..q.start() - whole.start()],
+            &whole.as_str()[q.end() - whole.start()..]
+        ),
+        None => REDACTED.to_string(),
+    })
+}
+
+/// `text` with the value of every `NAME = value` secret assignment replaced (see
+/// [`KEYWORD_PATTERN`]). A bare value that is left alone (a label such as `null`, `expired`, or a
+/// token count) may have run across `,` or `;` into the next assignment
+/// (`{"token": null,password: abc12345}`), so the search resumes just after its first
+/// separator, which finds that next key. A bare value that is replaced is replaced whole, even
+/// when it holds a separator, because a password may contain one (`password: abc,12345`).
+fn redact_keywords(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0; // `text[..copied]` is already in `out`
+    let mut from = 0; // where the next search starts
+    while let Some(c) = KEYWORD.captures_at(text, from) {
+        let whole = c.get(0).expect("group 0 always matches");
+        if let Some(replacement) = keyword_replacement(&c) {
+            out.push_str(&text[copied..whole.start()]);
+            out.push_str(&replacement);
+            copied = whole.end();
+            from = whole.end();
+            continue;
+        }
+        // Left alone: resume just after the first `,` or `;` of a bare value, if it has one.
+        let bare = c
+            .get(4)
+            .filter(|_| c.get(2).is_none() && c.get(3).is_none());
+        from = bare
+            .and_then(|v| v.as_str().find([',', ';']).map(|i| v.start() + i + 1))
+            .unwrap_or(whole.end());
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
 /// `text` with every token-like string replaced by [`REDACTED`].
 #[must_use]
 pub fn redact(text: &str) -> String {
@@ -106,26 +159,7 @@ pub fn redact(text: &str) -> String {
             out = re.replace_all(&out, REDACTED).into_owned();
         }
     }
-    let keyword = |c: &Captures| {
-        let whole = c.get(0).expect("group 0 always matches");
-        let quoted = c.get(2).or_else(|| c.get(3));
-        let value = quoted
-            .or_else(|| c.get(4))
-            .expect("one value group matches");
-        if !looks_random(value.as_str()) || is_token_count(&c[1], value.as_str()) {
-            return whole.as_str().to_string();
-        }
-        match quoted {
-            // Keep the name and the quotes of `"api_key": "..."`; only the value goes.
-            Some(q) => format!(
-                "{}{REDACTED}{}",
-                &whole.as_str()[..q.start() - whole.start()],
-                &whole.as_str()[q.end() - whole.start()..]
-            ),
-            None => REDACTED.to_string(),
-        }
-    };
-    out = KEYWORD.replace_all(&out, keyword).into_owned();
+    out = redact_keywords(&out);
     let opaque = |c: &Captures| {
         if looks_opaque(&c[0]) {
             REDACTED.to_string()
@@ -343,10 +377,9 @@ mod tests {
                 r#"{"token": null,"password": "abc12345"}"#,
                 format!(r#"{{"token": null,"password": "{REDACTED}"}}"#),
             ),
-            (
-                "token: expired;password=abc12345",
-                format!("token: expired;{REDACTED}"),
-            ),
+            // The value `expired;password=abc12345` has a digit, so it goes whole, as on main:
+            // it cannot be told from a password that holds a `;`.
+            ("token: expired;password=abc12345", REDACTED.to_string()),
             (
                 "token: expired, api_key: abc12345xyz",
                 format!("token: expired, {REDACTED}"),
@@ -360,6 +393,34 @@ mod tests {
         assert_eq!(
             redact(r#"{"token": null,"x": 1}"#),
             r#"{"token": null,"x": 1}"#
+        );
+    }
+
+    #[test]
+    fn a_secret_holding_a_comma_or_semicolon_is_redacted_whole() {
+        for (text, leaked) in [
+            ("password: abc,12345", "12345"),
+            ("password: hunter2,more99", "more99"),
+            ("password: abcdefgh;12345678", "12345678"),
+            ("token=p4ss;word1234", "word1234"),
+            ("api_key=a1,b2,c3,d4,e5,f6", "f6"),
+            ("password=Sup3rS3cret;tail99", "tail99"),
+        ] {
+            let out = redact(text);
+            assert_eq!(out, REDACTED, "{text}");
+            assert!(!out.contains(leaked), "{text} -> {out}");
+        }
+    }
+
+    #[test]
+    fn a_secret_with_a_separator_after_a_label_is_redacted_whole() {
+        assert_eq!(
+            redact("token: expired, password: abc,12345"),
+            format!("token: expired, {REDACTED}")
+        );
+        assert_eq!(
+            redact(r#"{"token": null,password: abc,12345}"#),
+            format!(r#"{{"token": null,{REDACTED}"#)
         );
     }
 
