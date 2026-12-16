@@ -163,7 +163,9 @@ fn redact_keywords(text: &str) -> String {
             }
             out.push_str(&replacement);
             copied = copied.max(whole.end());
-            from = copied;
+            // Search from the end of the match, not of the hidden word: a label later in
+            // that word must still hide its value.
+            from = whole.end();
             if let Some((start, end)) = dangling_label_word(text, &c) {
                 gap = (whole.end(), start);
                 copied = copied.max(end);
@@ -418,6 +420,37 @@ mod tests {
             redact("secret=ab12cd34: token: Zz98765432 tail"),
             format!("{REDACTED} {REDACTED} tail")
         );
+    }
+
+    #[test]
+    fn a_quoted_assignment_inside_the_hidden_word_does_not_skip_the_next_label() {
+        for (text, leaked) in [
+            (
+                r#"secret=ab12cd34: "token":"zz12345678",password: Zz98765432 tail"#,
+                "Zz98765432",
+            ),
+            (
+                "secret=ab12cd34: 'token':'zz12345678';api_key= Zz98765432 tail",
+                "Zz98765432",
+            ),
+            (
+                r#"tokens: 12345678,password: "token":"zz12345678",secret: Zz98765432 tail"#,
+                "Zz98765432",
+            ),
+            (
+                r#"DB_PASSWORD::ab12cd34: "password"="Zq01286621X";max_tokens: Zq01286622X"#,
+                "Zq01286622X",
+            ),
+            (
+                r#"password=ab12cd34:  password="Zq01259674X",max_tokens: Zq01259675X"#,
+                "Zq01259675X",
+            ),
+        ] {
+            let out = redact(text);
+            assert!(!out.contains(leaked), "{text} -> {out}");
+        }
+        let out = redact(r#"secret=ab12cd34: "token":"zz12345678",password: Zz98765432 tail"#);
+        assert!(out.ends_with(&format!(",{REDACTED} tail")), "{out}");
     }
 
     #[test]
