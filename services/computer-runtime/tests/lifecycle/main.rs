@@ -14,6 +14,7 @@ mod keep_awake_hold;
 mod keep_awake_renew;
 mod keep_awake_store;
 mod lease;
+mod post_restore;
 mod program_rows;
 mod programs;
 mod ready;

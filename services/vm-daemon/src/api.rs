@@ -3,6 +3,7 @@
 // `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,13 +13,13 @@ use guard_proto::vmdaemon::v1::{
     EnsureDesktopRequest, EnsureDesktopResponse, FinishWorkspaceRequest, FinishWorkspaceResponse,
     GetProgramLogMarksRequest, GetProgramLogMarksResponse, GetVerifyRequest, GetVerifyResponse,
     ListAgentProgramsRequest, ListAgentProgramsResponse, MergeWorkspacesRequest,
-    MergeWorkspacesResponse, PrepareWorkspaceRequest, PrepareWorkspaceResponse, ProgramStartResult,
-    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
-    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
-    StartAgentProgramsRequest, StartAgentProgramsResponse, StartVerifyRequest, StartVerifyResponse,
-    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
-    StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
-    SyncFilesystemsResponse,
+    MergeWorkspacesResponse, PostRestoreRequest, PostRestoreResponse, PrepareWorkspaceRequest,
+    PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
+    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
+    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
+    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use guard_proto::vmdaemon::v1::{
     ClearTaskScratchRequest, ClearTaskScratchResponse, ListInterfacesRequest,
@@ -39,7 +40,9 @@ use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::host::{Host, SystemHost};
 use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
+use crate::post_restore::{self, Targets};
 use crate::reinstall;
+use crate::relay::{self, RelayReset};
 use crate::stream;
 use crate::token::{self, Ledger};
 
@@ -60,6 +63,9 @@ pub struct DesktopService {
     /// The host whose clock `SetClock` sets and whose filesystems `SyncFilesystems` syncs, and the
     /// sync wake `SetClock` sends after a forward step.
     clock: (Arc<dyn Host>, WakeHandle),
+    /// What `PostRestore` resets and checks besides the clock: the egress relay's connections and
+    /// the daemon's own leaf certificate file.
+    restore: (RelayReset, Option<PathBuf>),
 }
 
 impl DesktopService {
@@ -72,7 +78,16 @@ impl DesktopService {
             keys,
             ledger,
             clock: (Arc::new(SystemHost), clock::wake_handle()),
+            restore: (relay::egress_reset(), post_restore::cert_path_from_env()),
         }
+    }
+
+    /// The service resetting `relay` and checking the leaf certificate at `cert` on
+    /// `PostRestore`, instead of the process-wide egress relay and `VM_DAEMON_TLS_CERT`.
+    #[must_use]
+    pub fn with_restore(mut self, relay: RelayReset, cert: Option<PathBuf>) -> Self {
+        self.restore = (relay, cert);
+        self
     }
 
     /// The service setting `host`'s clock on `SetClock` and waking `wakes` after a forward step,
@@ -252,6 +267,20 @@ impl Desktop for DesktopService {
         request: Request<SetClockRequest>,
     ) -> Result<Response<SetClockResponse>, Status> {
         clock::set_clock_rpc(&request, self.clock.0.as_ref(), &self.clock.1)
+    }
+
+    // Takes no Guard token, like SetClock: the runtime sends it once a restored guest answers.
+    async fn post_restore(
+        &self,
+        request: Request<PostRestoreRequest>,
+    ) -> Result<Response<PostRestoreResponse>, Status> {
+        let targets = Targets {
+            host: self.clock.0.as_ref(),
+            wakes: &self.clock.1,
+            relay: &self.restore.0,
+            cert: self.restore.1.as_deref(),
+        };
+        post_restore::post_restore_rpc(&request, targets)
     }
 
     // Takes no Guard token, like SetClock: the runtime asks before every pause and reset.

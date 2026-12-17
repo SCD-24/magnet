@@ -26,6 +26,7 @@ pub mod local_deb;
 pub mod netsetup;
 pub mod peer_uid;
 pub mod pkg_change;
+pub mod post_restore;
 mod registry_net;
 pub mod reinstall;
 pub mod relay;
@@ -65,6 +66,8 @@ mod peer_uid_orig_tests;
 mod peer_uid_tests;
 #[cfg(test)]
 mod pkg_change_tests;
+#[cfg(test)]
+mod post_restore_tests;
 #[cfg(test)]
 mod reinstall_tests;
 #[cfg(test)]
