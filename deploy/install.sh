@@ -784,7 +784,7 @@ local_vm_image_present() {
 # Node and pnpm are not among them: the installer runs the build itself (build_local_vm_image), not `pnpm vm:image`.
 vm_image_missing_tools() {
   local t missing=""
-  for t in curl tar sha256sum md5sum truncate; do
+  for t in curl tar sha256sum truncate; do
     command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
   done
   command -v mkfs.ext4 >/dev/null 2>&1 || [ -x /usr/sbin/mkfs.ext4 ] || [ -x /sbin/mkfs.ext4 ] || missing="$missing mkfs.ext4(e2fsprogs)"

@@ -104,7 +104,6 @@ const TOOLS = [
   'curl',
   'tar',
   'sha256sum',
-  'md5sum',
   'truncate',
 ];
 

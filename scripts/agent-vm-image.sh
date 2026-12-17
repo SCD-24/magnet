@@ -3,7 +3,7 @@
 # container filesystem, overlays deploy/agent-vm/firecracker/rootfs, packs a sparse ext4 rootfs and
 # fetches the pinned Firecracker release and guest kernel. Not run by the unit suite.
 # Rootless apart from the container engine; needs fakeroot (or run as root), mkfs.ext4 (e2fsprogs),
-# curl, tar, sha256sum, md5sum. See deploy/agent-vm/firecracker/README.md.
+# curl, tar, sha256sum. See deploy/agent-vm/firecracker/README.md.
 #
 # Inputs (environment, defaults in brackets):
 #   CONTAINER_ENGINE   engine command, e.g. docker or "podman" [docker]; podman builds use --network=host.
@@ -27,7 +27,7 @@
 #
 # Outputs:
 #   $OUT/$VM_IMAGE_VERSION/rootfs.ext4     root filesystem (/dev/vda); /dev/vdb is mounted at /home (nofail)
-#   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
+#   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (sha256 verified)
 #   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args,
 #                                          and digest: sha256 over the file hashes
 #                                          (computer-runtime cold-boots a VM whose recorded digest differs)
@@ -47,7 +47,8 @@ cd "$root"
 
 FC_VER=v1.17.0
 KERNEL_URL=https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.15/x86_64/vmlinux-6.1.155
-KERNEL_MD5=44d1aea84475e5bed0dd4f27ddfca550
+# SHA-256 of the file at KERNEL_URL, taken 2026-12-17 (44,279,576 bytes; the former MD5 matched it). Do not bump the kernel here (#22).
+KERNEL_SHA256=e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2
 
 read -r -a engine <<<"${CONTAINER_ENGINE:-docker}"
 git_sha=$(git rev-parse HEAD 2>/dev/null || echo unknown)
@@ -80,7 +81,7 @@ if [ -e "$out/$version" ] && [ "${ALLOW_OVERWRITE:-}" != 1 ]; then
   echo "$out/$version already exists; pick a new VM_IMAGE_VERSION, or set ALLOW_OVERWRITE=1 for a local dev rebuild" >&2
   exit 1
 fi
-for tool in curl tar sha256sum md5sum truncate "${engine[0]}"; do
+for tool in curl tar sha256sum truncate "${engine[0]}"; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
 mkfs=$(command -v mkfs.ext4 || echo /usr/sbin/mkfs.ext4)
@@ -127,7 +128,7 @@ install -m 0755 "$work/fc/release-$FC_VER-x86_64/jailer-$FC_VER-x86_64" "$out/bi
 
 log "downloading kernel"
 fetch "$KERNEL_URL" "$dl/vmlinux"
-[ "$(md5sum "$dl/vmlinux" | awk '{print $1}')" = "$KERNEL_MD5" ] \
+echo "$KERNEL_SHA256  $dl/vmlinux" | sha256sum -c --quiet >/dev/null 2>&1 \
   || { echo "kernel checksum mismatch" >&2; exit 1; }
 install -m 0644 "$dl/vmlinux" "$stage/vmlinux"
 
