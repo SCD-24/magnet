@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-use crate::driver::DriverError;
+use crate::driver::{ColdBootReason, DriverError};
 
 /// Largest accepted response head.
 const MAX_HEAD: usize = 16 * 1024;
@@ -53,19 +53,26 @@ impl ApiClient {
         body: Option<&Value>,
     ) -> Result<Response, DriverError> {
         let what = format!("firecracker {method} {path}");
-        let resp = tokio::time::timeout(self.timeout, self.exchange(method, path, body))
-            .await
-            .map_err(|_| DriverError::new(format!("{what}: timed out after {:?}", self.timeout)))?
-            .map_err(|e| DriverError::new(format!("{what}: {e}")))?;
+        let resp = self.send(&what, method, path, body).await?;
         if (200..300).contains(&resp.status) {
             return Ok(resp);
         }
-        let fault = resp
-            .body
-            .get("fault_message")
-            .and_then(Value::as_str)
-            .map_or_else(|| resp.body.to_string(), str::to_string);
-        Err(DriverError::new(format!("{what}: {} {fault}", resp.status)))
+        Err(DriverError::new(status_error(&what, &resp)))
+    }
+
+    /// Sends one request and returns the reply whatever its status; an error only when no reply
+    /// came (a timeout, a socket error, a garbled reply).
+    async fn send(
+        &self,
+        what: &str,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Response, DriverError> {
+        tokio::time::timeout(self.timeout, self.exchange(method, path, body))
+            .await
+            .map_err(|_| DriverError::new(format!("{what}: timed out after {:?}", self.timeout)))?
+            .map_err(|e| DriverError::new(format!("{what}: {e}")))
     }
 
     /// `GET path`, returning the JSON body.
@@ -141,6 +148,12 @@ impl ApiClient {
     }
 
     /// `PUT /snapshot/load` from a memory file, resuming the guest when `resume_vm`.
+    ///
+    /// A 4xx reply means Firecracker looked at the snapshot and refused it (corrupt,
+    /// incompatible version or CPU template): that is a
+    /// [`DriverErrorKind::SnapshotUnusable`](crate::driver::DriverErrorKind) error with reason
+    /// [`ColdBootReason::SnapshotRejected`]. A timeout, a socket error and a 5xx reply say
+    /// nothing about the snapshot and stay plain failures, so the snapshot is kept.
     pub async fn snapshot_load(
         &self,
         vmstate: &Path,
@@ -152,7 +165,18 @@ impl ApiClient {
             "mem_backend": { "backend_type": "File", "backend_path": mem },
             "resume_vm": resume_vm,
         });
-        self.put("/snapshot/load", &body).await
+        let what = "firecracker PUT /snapshot/load";
+        let resp = self
+            .send(what, "PUT", "/snapshot/load", Some(&body))
+            .await?;
+        match resp.status {
+            200..=299 => Ok(()),
+            400..=499 => Err(DriverError::snapshot_unusable(
+                ColdBootReason::SnapshotRejected,
+                status_error(what, &resp),
+            )),
+            _ => Err(DriverError::new(status_error(what, &resp))),
+        }
     }
 
     async fn exchange(
@@ -165,6 +189,16 @@ impl ApiClient {
         stream.write_all(&encode(method, path, body)).await?;
         read_response(&mut stream).await
     }
+}
+
+/// `what: <status> <fault message>` of a non-2xx reply.
+fn status_error(what: &str, resp: &Response) -> String {
+    let fault = resp
+        .body
+        .get("fault_message")
+        .and_then(Value::as_str)
+        .map_or_else(|| resp.body.to_string(), str::to_string);
+    format!("{what}: {} {fault}", resp.status)
 }
 
 fn encode(method: &str, path: &str, body: Option<&Value>) -> Vec<u8> {

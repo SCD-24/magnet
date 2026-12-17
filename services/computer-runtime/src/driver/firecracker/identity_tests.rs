@@ -17,7 +17,7 @@ use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::ImageDriver;
 use super::*;
 use crate::driver::host_tools::LinuxHostTools;
-use crate::driver::VmDriver;
+use crate::driver::{ColdBootReason, Observe, Restored, VmDriver, VmmState};
 use crate::machine::VmKind;
 
 /// Writes a throwaway issuer CA (`issuer-ca.pem`, `issuer-ca.key`) and a trust bundle
@@ -376,10 +376,10 @@ async fn a_restore_keeps_the_config_drive_and_mints_nothing() {
 }
 
 /// A snapshot that does not name the config drive (taken before it existed), or whose drive is
-/// gone, is refused before any VMM is launched and stays in place; a reset then cold-boots the
-/// VM with the drive.
+/// gone, is refused before any VMM is launched; the restore then cold-boots the VM with a fresh
+/// config drive, keeping the workspace volume and dropping the snapshot.
 #[tokio::test]
-async fn a_snapshot_without_its_config_drive_needs_a_reset() {
+async fn a_snapshot_without_its_config_drive_cold_boots() {
     for drive_gone in [false, true] {
         let env = env();
         let l = layout(&env);
@@ -395,14 +395,24 @@ async fn a_snapshot_without_its_config_drive_needs_a_reset() {
         let d = ImageDriver::open(stand_in_cfg(&env, &api, ""))
             .await
             .unwrap();
-        let err = d.restore(&spec(ID)).await.unwrap_err();
-        assert!(err.message().contains("reset the vm"), "{err}");
-        assert!(seen.lock().unwrap().is_empty(), "a vmm was launched");
-        assert!(!l.pidfile().exists());
-        assert!(archive::has_snapshot(&l), "the snapshot is kept");
-        d.reset(&spec(ID)).await.unwrap();
-        assert!(!archive::has_snapshot(&l));
+        let volume = std::fs::read(l.workspace()).unwrap();
+        let restored = d.restore(&spec(ID)).await.unwrap();
+        assert_eq!(
+            restored,
+            Restored::ColdBoot(ColdBootReason::SnapshotRefused),
+            "drive_gone={drive_gone}"
+        );
+        let requests = seen.lock().unwrap().clone();
+        assert!(
+            !requests.iter().any(|r| r.contains("/snapshot/load")),
+            "{requests:?}"
+        );
+        assert!(!archive::has_snapshot(&l), "the snapshot is dropped");
+        assert!(!l.snapshot_consumed().exists());
+        assert_eq!(std::fs::read(l.workspace()).unwrap(), volume);
+        assert_eq!(std::fs::read_to_string(l.volume_id()).unwrap(), "VOL1");
         assert!(debugfs(&l.config_drive(), "cat /tls.crt").contains("BEGIN CERTIFICATE"));
+        assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
         d.stop(&spec(ID)).await.unwrap();
         server.abort();
     }

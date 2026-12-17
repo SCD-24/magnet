@@ -23,7 +23,8 @@ use super::layout::{archive_dir, VmLayout};
 use super::shared_disk::ArchivedDisk;
 use crate::driver::host_tools::HostTools;
 use crate::driver::launcher::OpGuard;
-use crate::driver::DriverError;
+use crate::driver::{ColdBootReason, DriverError};
+use crate::snapshot_pack::PackError;
 
 /// Written last; its presence makes an archive complete.
 pub const MANIFEST: &str = "manifest.json";
@@ -164,6 +165,63 @@ pub fn for_boot(
 #[must_use]
 pub fn has_snapshot(layout: &VmLayout) -> bool {
     layout.snapshot_vmstate().is_file() && layout.snapshot_mem().is_file()
+}
+
+/// What a failed read of an MPK2 snapshot pack means for a restore: `Some(reason)` when the
+/// pack itself is unusable and the VM must cold-boot, `None` when the failure is transient (the
+/// pack may be fine, so the snapshot stays restorable). Exhaustive on purpose: a new
+/// [`PackError`] variant must be classified here before the build passes.
+///
+/// [`ColdBootReason::OwnerMismatch`] is the one reason whose snapshot must not be deleted: the
+/// caller [`quarantine`]s it and logs a `security_event`.
+///
+/// Not called on the restore path yet: the pack reader has no caller until the UFFD restore
+/// (#6) lands, and it must use this function.
+#[must_use]
+pub fn classify_pack_error(e: &PackError) -> Option<ColdBootReason> {
+    match e {
+        PackError::OwnerMismatch => Some(ColdBootReason::OwnerMismatch),
+        PackError::BadMagic
+        | PackError::UnsupportedMajor(_)
+        | PackError::ManifestDigest
+        | PackError::FrameDigest { .. }
+        | PackError::BlobDigest { .. }
+        | PackError::Truncated
+        | PackError::Bounds(_)
+        | PackError::Malformed(_)
+        | PackError::Decompress { .. }
+        | PackError::MissingBlob(_) => Some(ColdBootReason::SnapshotRejected),
+        PackError::Io(_) | PackError::Poisoned => None,
+    }
+}
+
+/// Moves the VM's snapshot aside to `<vm dir>/snapshot.quarantine-<unix secs>` (synced) instead of
+/// deleting it, so it can be examined. Returns the new path. The path is inside
+/// [`VmLayout::vm_dir`], so destroying the VM deletes it. The caller cold-boots afterwards
+/// (the cold boot drops only [`VmLayout::snapshot_dir`]). Not called on the restore path yet; see
+/// [`classify_pack_error`].
+///
+/// # Errors
+/// The rename or the sync failed (the snapshot stays where it was), or a quarantine of the same
+/// second already exists.
+pub async fn quarantine(layout: &VmLayout) -> Result<PathBuf, DriverError> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let target = layout.vm_dir().join(format!("snapshot.quarantine-{secs}"));
+    if target.exists() {
+        return Err(DriverError::new(format!(
+            "quarantine: {} already exists",
+            target.display()
+        )));
+    }
+    files::rename(&layout.snapshot_dir(), &target)?;
+    files::sync(vec![
+        layout.vm_dir().to_path_buf(),
+        layout.root().to_path_buf(),
+    ])
+    .await?;
+    Ok(target)
 }
 
 /// Whether the VM is archived: a complete archive and no local workspace volume.

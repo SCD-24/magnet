@@ -30,7 +30,9 @@ fn failure_of(fault: &Fault) -> Option<SizeFailure> {
         Fault::LeaseLost => None,
         Fault::Timeout => Some(SizeFailure::BootFailed),
         Fault::Driver(e) => match e.kind() {
-            DriverErrorKind::Failed => Some(SizeFailure::BootFailed),
+            DriverErrorKind::Failed | DriverErrorKind::SnapshotUnusable(_) => {
+                Some(SizeFailure::BootFailed)
+            }
             DriverErrorKind::HostMemoryInsufficient => Some(SizeFailure::HostMemoryInsufficient),
             DriverErrorKind::WorkspaceGrowFailed => Some(SizeFailure::WorkspaceGrowFailed),
             DriverErrorKind::NothingArchived | DriverErrorKind::ColdTierUnavailable => None,

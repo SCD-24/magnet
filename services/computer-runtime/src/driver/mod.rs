@@ -32,8 +32,45 @@ pub use fake::{DriverCall, FakeDriver};
 pub enum Restored {
     /// The guest as it was: its snapshot was loaded, or its VMM still answered.
     Guest,
-    /// A new guest booted from the image.
-    ColdBoot,
+    /// A new guest booted from the image, for the given reason. The workspace volume is kept;
+    /// the guest's memory (open windows, running programs) is lost.
+    ColdBoot(ColdBootReason),
+}
+
+/// Why a restore came up by a cold boot instead of loading the snapshot. A closed set, so it is
+/// safe as a metric label and in a log field; it never carries a path or a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ColdBootReason {
+    /// The guest's identity is due for renewal, which only a cold boot does. Routine.
+    IdentityRenewal,
+    /// The VM was archived without a snapshot: nothing to load.
+    NoSnapshot,
+    /// The runtime refused the snapshot before launching a VMM: it predates the config drive, or
+    /// names a shared disk that is gone.
+    SnapshotRefused,
+    /// The hypervisor, or an integrity check of the snapshot, rejected the snapshot.
+    SnapshotRejected,
+    /// The snapshot was loaded and consumed, but the guest could not be resumed: only a cold boot
+    /// is left.
+    AfterConsume,
+    /// The snapshot names another owner than the VM's. It must be quarantined, not deleted.
+    OwnerMismatch,
+}
+
+impl ColdBootReason {
+    /// The stable name used in logs and metrics.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::IdentityRenewal => "identity_renewal",
+            Self::NoSnapshot => "no_snapshot",
+            Self::SnapshotRefused => "snapshot_refused",
+            Self::SnapshotRejected => "snapshot_rejected",
+            Self::AfterConsume => "after_consume",
+            Self::OwnerMismatch => "owner_mismatch",
+        }
+    }
 }
 
 /// What the driver needs to know about a VM.
@@ -82,6 +119,10 @@ pub enum DriverErrorKind {
     HostMemoryInsufficient,
     /// The workspace volume could not be grown to the boot's size; it stays usable.
     WorkspaceGrowFailed,
+    /// A restore found the snapshot unusable, for the reason given: the driver's restore handles
+    /// it with a cold boot and never returns it to the lifecycle. Transient failures (I/O, a
+    /// failed launch, a timeout) are [`DriverErrorKind::Failed`] and keep the snapshot.
+    SnapshotUnusable(ColdBootReason),
 }
 
 /// A driver operation failed.
@@ -134,6 +175,16 @@ impl DriverError {
         Self {
             message: message.into(),
             kind: DriverErrorKind::WorkspaceGrowFailed,
+        }
+    }
+
+    /// A restore found its snapshot unusable ([`DriverErrorKind::SnapshotUnusable`]); `message`
+    /// holds only paths under the state dir and the hypervisor's fault, no secrets.
+    #[must_use]
+    pub fn snapshot_unusable(reason: ColdBootReason, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: DriverErrorKind::SnapshotUnusable(reason),
         }
     }
 

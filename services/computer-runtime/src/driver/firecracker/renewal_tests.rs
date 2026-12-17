@@ -7,7 +7,7 @@ use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::ImageDriver;
 use super::*;
-use crate::driver::{Restored, VmDriver};
+use crate::driver::{ColdBootReason, Restored, VmDriver};
 
 /// Records an identity expiring `secs` seconds from now (in the past when negative).
 pub(crate) fn expires_in(layout: &VmLayout, secs: i64) {
@@ -68,7 +68,10 @@ async fn a_restore_of_an_identity_due_for_renewal_cold_boots_and_keeps_the_works
             .await
             .unwrap();
         assert!(d.renewal_due(&spec(ID)).await.unwrap().is_some());
-        assert_eq!(d.restore(&spec(ID)).await.unwrap(), Restored::ColdBoot);
+        assert_eq!(
+            d.restore(&spec(ID)).await.unwrap(),
+            Restored::ColdBoot(ColdBootReason::IdentityRenewal)
+        );
         assert_eq!(count(&seen, "PUT /snapshot/load"), 0, "{expiry:?}");
         assert_eq!(count(&seen, "PUT /drives/"), 4, "a cold boot");
         assert!(!archive::has_snapshot(&l) && !l.snapshot_consumed().exists());
@@ -98,7 +101,10 @@ async fn an_archived_snapshot_due_for_renewal_is_left_and_the_vm_cold_boots() {
     d.archive(&spec(ID)).await.unwrap();
     assert!(!l.workspace().exists());
     let restored = d.restore_archived(&spec(ID)).await.unwrap();
-    assert_eq!(restored, Restored::ColdBoot);
+    assert_eq!(
+        restored,
+        Restored::ColdBoot(ColdBootReason::IdentityRenewal)
+    );
     assert_eq!(count(&seen, "PUT /snapshot/load"), 0);
     assert_eq!(count(&seen, "PUT /drives/"), 4, "a cold boot");
     assert!(!l.snapshot_vmstate().exists() && !l.snapshot_mem().exists());

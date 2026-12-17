@@ -6,7 +6,7 @@ use super::layout::VmLayout;
 use super::{archive, files, renewal};
 use super::{ImageDriver, TERMINATE_WAIT};
 use crate::driver::launcher::OpGuard;
-use crate::driver::{DriverError, Restored, VmSpec, VmmState};
+use crate::driver::{ColdBootReason, DriverError, DriverErrorKind, Restored, VmSpec, VmmState};
 use crate::metrics::{Outcome, Phase, Series};
 
 impl ImageDriver {
@@ -119,9 +119,13 @@ impl ImageDriver {
         files::rename(&vmstate_tmp, &vmstate)
     }
 
-    /// Restores from the local snapshot unless a registered VMM already answers; cold-boots
+    /// Restores from the local snapshot unless a registered VMM already answers. Cold-boots
     /// instead, as a reset does, when the identity the snapshot's guest serves is due for
-    /// renewal ([`renewal::restore_refused`]).
+    /// renewal ([`renewal::restore_refused`]) or when the snapshot is unusable
+    /// ([`DriverErrorKind::SnapshotUnusable`]: refused before launch, rejected by Firecracker, or
+    /// consumed but not resumable); the workspace volume is kept, the guest's memory is lost. Any
+    /// other failure (I/O, a failed launch, a timeout) is returned and keeps the snapshot
+    /// restorable. A VM without a snapshot is refused, never cold-booted.
     pub(super) async fn restore_locked(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         let layout = self.layout(vm)?;
         if self.answers(&layout).await {
@@ -136,13 +140,53 @@ impl ImageDriver {
         }
         if renewal::restore_refused(&layout)? {
             self.rebuild(vm, &layout).await?;
-            return Ok(Restored::ColdBoot);
+            return Ok(Restored::ColdBoot(ColdBootReason::IdentityRenewal));
         }
         let mut guard = self.guard(&layout);
-        self.load_snapshot(&mut guard, &layout).await?;
+        match self.load_snapshot(&mut guard, &layout).await {
+            Ok(()) => {}
+            Err(e) => {
+                let reason = self.unusable(&mut guard, &layout, e).await?;
+                // The VMM is gone and its resources released: nothing is left for the guard to
+                // undo, and dropped armed it would remove the sockets of the rebuilt VM.
+                guard.disarm();
+                self.rebuild(vm, &layout).await?;
+                self.tidy(&layout, true, false).await;
+                return Ok(Restored::ColdBoot(reason));
+            }
+        }
         self.finish(guard, &layout, VmmState::Running)?;
         self.tidy(&layout, true, false).await;
         Ok(Restored::Guest)
+    }
+
+    /// Handles a failed [`Self::load_snapshot`]: an error that is not
+    /// [`DriverErrorKind::SnapshotUnusable`] is returned as it is, with `guard` armed (it kills
+    /// the VMM when dropped and the snapshot stays restorable). For an unusable snapshot it
+    /// terminates the VMM and waits for it, releases the VM's runtime resources, disarms
+    /// `guard` of its VMM, logs the fallback once and returns the reason; the caller then
+    /// cold-boots, so only one VMM of the VM ever exists. A VMM that cannot be terminated is
+    /// that error.
+    async fn unusable(
+        &self,
+        guard: &mut OpGuard,
+        layout: &VmLayout,
+        e: DriverError,
+    ) -> Result<ColdBootReason, DriverError> {
+        let DriverErrorKind::SnapshotUnusable(reason) = e.kind() else {
+            return Err(e);
+        };
+        tracing::warn!(
+            vm_id = layout.vm_id(),
+            reason = reason.as_str(),
+            error = %e.message(),
+            "restore fell back to a cold boot"
+        );
+        if let Some(vmm) = guard.take_vmm() {
+            vmm.terminate(TERMINATE_WAIT).await?;
+        }
+        self.release(layout).await?;
+        Ok(reason)
     }
 
     /// Kills any VMM, then [`Self::rebuild`]s the VM.
@@ -222,25 +266,22 @@ impl ImageDriver {
         let mut guard = self.guard(&layout);
         let restored = self.bring_back(&mut guard, &layout, vm, &manifest).await?;
         self.finish(guard, &layout, VmmState::Running)?;
-        self.tidy(&layout, restored, true).await;
-        Ok(if restored {
-            Restored::Guest
-        } else {
-            Restored::ColdBoot
-        })
+        self.tidy(&layout, snapshot_consumed(restored), true).await;
+        Ok(restored)
     }
 
     /// Fetches the archive back unless a local volume (never older) exists, then restores the
     /// snapshot if there is one whose identity is not due for renewal
-    /// ([`renewal::restore_refused`]; a refused snapshot is not fetched), else cold-boots.
-    /// Returns whether the snapshot was restored.
+    /// ([`renewal::restore_refused`]; a refused snapshot is not fetched), else cold-boots. A
+    /// snapshot that turns out unusable ([`Self::unusable`]) cold-boots too, from the archive
+    /// already fetched: it is not fetched again. Returns how the VM came up.
     async fn bring_back(
         &self,
         guard: &mut OpGuard,
         layout: &VmLayout,
         vm: &VmSpec,
         manifest: &archive::Manifest,
-    ) -> Result<bool, DriverError> {
+    ) -> Result<Restored, DriverError> {
         let fetch = !layout.workspace().exists();
         let snapshot = if fetch {
             manifest.has_snapshot
@@ -259,11 +300,22 @@ impl ImageDriver {
             fetched?;
         }
         if restore {
-            self.load_snapshot(guard, layout).await?;
-        } else {
-            self.boot(guard, layout, vm, None).await?;
+            match self.load_snapshot(guard, layout).await {
+                Ok(()) => return Ok(Restored::Guest),
+                Err(e) => {
+                    let reason = self.unusable(guard, layout, e).await?;
+                    self.boot(guard, layout, vm, None).await?;
+                    return Ok(Restored::ColdBoot(reason));
+                }
+            }
         }
-        Ok(restore)
+        let reason = if snapshot {
+            ColdBootReason::IdentityRenewal
+        } else {
+            ColdBootReason::NoSnapshot
+        };
+        self.boot(guard, layout, vm, None).await?;
+        Ok(Restored::ColdBoot(reason))
     }
 
     /// Whether a registered VMM answers its control channel.
@@ -323,6 +375,19 @@ impl ImageDriver {
     }
 }
 
+/// Whether a consumed snapshot may be left behind by a restore that ended as `restored`: after a
+/// loaded snapshot, or a fallback that is not about the identity or a missing snapshot, which
+/// never loaded one.
+fn snapshot_consumed(restored: Restored) -> bool {
+    match restored {
+        Restored::Guest => true,
+        Restored::ColdBoot(reason) => !matches!(
+            reason,
+            ColdBootReason::IdentityRenewal | ColdBootReason::NoSnapshot
+        ),
+    }
+}
+
 fn no_vmm_held(layout: &VmLayout) -> DriverError {
     DriverError::new(format!("vm {}: no vmm held", layout.vm_id()))
 }
@@ -334,6 +399,10 @@ fn no_vmm(op: &str, vm: &VmSpec) -> DriverError {
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "restore_fallback_tests.rs"]
+mod restore_fallback_tests;
 
 #[cfg(test)]
 #[path = "hibernate_tests.rs"]

@@ -306,10 +306,13 @@ async fn read(path: &Path) -> Result<String, DriverError> {
 /// drive names [`VmLayout::config_drive`] there.
 pub async fn check_snapshot(layout: &VmLayout) -> Result<(), DriverError> {
     if !layout.config_drive().is_file() {
-        return Err(DriverError::new(format!(
-            "restore: vm {} has no config drive (/dev/vdc); reset the vm",
-            layout.vm_id()
-        )));
+        return Err(DriverError::snapshot_unusable(
+            crate::driver::ColdBootReason::SnapshotRefused,
+            format!(
+                "restore: vm {} has no config drive (/dev/vdc); reset the vm",
+                layout.vm_id()
+            ),
+        ));
     }
     let path = layout.snapshot_vmstate();
     let drive = layout.api_path(&layout.config_drive())?;
@@ -320,10 +323,13 @@ pub async fn check_snapshot(layout: &VmLayout) -> Result<(), DriverError> {
     if state.windows(needle.len()).any(|w| w == needle) {
         return Ok(());
     }
-    Err(DriverError::new(format!(
-        "restore: the snapshot of vm {} predates the config drive (/dev/vdc); reset the vm",
-        layout.vm_id()
-    )))
+    Err(DriverError::snapshot_unusable(
+        crate::driver::ColdBootReason::SnapshotRefused,
+        format!(
+            "restore: the snapshot of vm {} predates the config drive (/dev/vdc); reset the vm",
+            layout.vm_id()
+        ),
+    ))
 }
 
 #[cfg(test)]

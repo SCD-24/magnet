@@ -322,3 +322,92 @@ async fn bad_manifests_and_corrupt_copies_are_refused() {
     std::fs::write(cold(&env).join(MANIFEST), other.to_string()).unwrap();
     assert!(complete(&env.cfg, ID).is_err());
 }
+
+/// Every pack error is classified: integrity failures make the snapshot unusable, an owner
+/// mismatch is its own reason, and only i/o and a poisoned reader are transient. The match is
+/// exhaustive, so a new variant fails the build until it is added here and in
+/// [`classify_pack_error`].
+#[test]
+fn every_pack_error_is_classified() {
+    use crate::snapshot_pack::PackError as P;
+    let rejected = Some(ColdBootReason::SnapshotRejected);
+    let all = [
+        (P::BadMagic, rejected),
+        (P::UnsupportedMajor(3), rejected),
+        (P::ManifestDigest, rejected),
+        (P::OwnerMismatch, Some(ColdBootReason::OwnerMismatch)),
+        (P::FrameDigest { index: 1 }, rejected),
+        (
+            P::BlobDigest {
+                name: "vmstate".into(),
+            },
+            rejected,
+        ),
+        (P::Truncated, rejected),
+        (P::Bounds("frame"), rejected),
+        (P::Malformed("manifest"), rejected),
+        (P::Decompress { index: 2 }, rejected),
+        (P::MissingBlob("vmstate".into()), rejected),
+        (P::Poisoned, None),
+        (P::Io(std::io::Error::other("disk")), None),
+    ];
+    for (error, want) in &all {
+        match error {
+            P::BadMagic
+            | P::UnsupportedMajor(_)
+            | P::ManifestDigest
+            | P::OwnerMismatch
+            | P::FrameDigest { .. }
+            | P::BlobDigest { .. }
+            | P::Truncated
+            | P::Bounds(_)
+            | P::Malformed(_)
+            | P::Decompress { .. }
+            | P::MissingBlob(_)
+            | P::Poisoned
+            | P::Io(_) => (),
+        }
+        assert_eq!(classify_pack_error(error), *want, "{error}");
+    }
+}
+
+/// A quarantine moves the snapshot (and only it) beside the VM's root, keeps its bytes, and
+/// destroying the VM deletes it. A second quarantine in the same second is refused and leaves
+/// the snapshot where it is.
+#[tokio::test]
+async fn a_quarantined_snapshot_is_kept_aside_and_destroy_deletes_it() {
+    let env = env();
+    let l = layout(&env);
+    hibernated(&l, true);
+    let mem = std::fs::read(l.snapshot_mem()).unwrap();
+
+    let moved = quarantine(&l).await.unwrap();
+    assert!(moved.starts_with(l.vm_dir()), "{moved:?}");
+    assert!(moved
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("snapshot.quarantine-"));
+    assert!(!has_snapshot(&l) && !l.snapshot_dir().exists());
+    assert_eq!(std::fs::read(moved.join("mem")).unwrap(), mem);
+    assert!(l.workspace().exists(), "the volume is untouched");
+
+    hibernated(&l, true);
+    let again = quarantine(&l).await;
+    // Same second: refused, the new snapshot stays. A second later: a second directory.
+    match again {
+        Err(e) => {
+            assert!(e.message().contains("already exists"), "{e}");
+            assert!(has_snapshot(&l));
+        }
+        Ok(second) => assert_ne!(second, moved),
+    }
+
+    let d = crate::driver::firecracker::ImageDriver::open(env.cfg.clone())
+        .await
+        .unwrap();
+    crate::driver::VmDriver::destroy(&d, &crate::driver::firecracker::tests::spec(ID))
+        .await
+        .unwrap();
+    assert!(!moved.exists() && !l.vm_dir().exists());
+}

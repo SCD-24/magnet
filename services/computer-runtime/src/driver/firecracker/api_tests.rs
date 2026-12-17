@@ -5,6 +5,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::driver::DriverErrorKind;
 
 /// Serves one connection: captures the request (head + Content-Length body) into the
 /// receiver, answers `reply` (or nothing when `None`) and, like Firecracker, keeps the
@@ -125,6 +126,64 @@ async fn snapshot_load_uses_a_file_memory_backend() {
             "resume_vm": true,
         })
     );
+}
+
+/// Only a 4xx reply to `PUT /snapshot/load` says the snapshot itself is refused; a 5xx reply, a
+/// silent server and a missing socket say nothing about it and stay plain failures.
+#[tokio::test(start_paused = true)]
+async fn only_a_4xx_reply_to_a_snapshot_load_marks_the_snapshot_unusable() {
+    let fault = r#"{"fault_message":"Cannot deserialize"}"#;
+    let reply = |status: &str| {
+        Some(format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{fault}",
+            fault.len()
+        ))
+    };
+    for (reply, kind) in [
+        (
+            reply("400 Bad Request"),
+            DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected),
+        ),
+        (
+            reply("404 Not Found"),
+            DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected),
+        ),
+        (reply("500 Internal Server Error"), DriverErrorKind::Failed),
+        (reply("503 Service Unavailable"), DriverErrorKind::Failed),
+        (None, DriverErrorKind::Failed),
+    ] {
+        let (_dir, listener, client) = setup();
+        let (server, _) = serve_once(listener, reply.clone());
+        let err = client
+            .snapshot_load(Path::new("/s/vmstate"), Path::new("/s/mem"), false)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), kind, "{reply:?}: {err}");
+        assert!(err.message().contains("PUT /snapshot/load"), "{err}");
+        server.abort();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let client = ApiClient::new(dir.path().join("none.sock"), Duration::from_secs(1));
+    let err = client
+        .snapshot_load(Path::new("/s/vmstate"), Path::new("/s/mem"), false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), DriverErrorKind::Failed, "{err}");
+}
+
+/// Other requests keep their error as a plain failure, whatever the status.
+#[tokio::test]
+async fn a_4xx_reply_to_any_other_request_is_a_plain_failure() {
+    let (_dir, listener, client) = setup();
+    let fault = r#"{"fault_message":"Invalid state"}"#;
+    let reply = format!(
+        "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{fault}",
+        fault.len()
+    );
+    let (server, _) = serve_once(listener, Some(reply));
+    let err = client.set_paused(false).await.unwrap_err();
+    assert_eq!(err.kind(), DriverErrorKind::Failed);
+    server.abort();
 }
 
 #[tokio::test(start_paused = true)]
