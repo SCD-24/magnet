@@ -91,17 +91,36 @@ describe.skipIf(databaseUrl === undefined)('turn taint_complete (requires DATABA
     ]);
   });
 
+  // The agent row is the round's flag: true only in enforce. The user row is the waking turn's own
+  // flag, never the round's: a human message inherits no labels, so its empty taint is complete
+  // whatever the Guard's mode (infosec ruling W5-2).
   it.each([
     ['off', false],
     ['shadow', false],
     ['enforce', true],
-  ])('a step under a Guard in %s stores taint_complete %s on both turns', async (mode, want) => {
-    const { userId, agentId, threadId, taskId } = await user();
-    const input = { ...base, userId, agentId, threadId, taskId, taintComplete: true };
-    expect((await step(mode).runAgentStep(input)).kind).toBe('replied');
-    expect(await flags(userId, threadId)).toEqual([
-      { role: 'agent', taint_complete: want },
-      { role: 'user', taint_complete: want },
-    ]);
-  });
+  ])(
+    'a human message under a Guard in %s stores taint_complete %s on the reply and true on the user turn',
+    async (mode, want) => {
+      const { userId, agentId, threadId, taskId } = await user();
+      const input = { ...base, userId, agentId, threadId, taskId, taintComplete: true };
+      expect((await step(mode).runAgentStep(input)).kind).toBe('replied');
+      expect(await flags(userId, threadId)).toEqual([
+        { role: 'agent', taint_complete: want },
+        { role: 'user', taint_complete: true },
+      ]);
+    },
+  );
+
+  it.each(['off', 'shadow', 'enforce'])(
+    'a wake that does not say its labels are complete stores false on both turns, in %s',
+    async (mode) => {
+      const { userId, agentId, threadId, taskId } = await user();
+      const input = { ...base, userId, agentId, threadId, taskId };
+      expect((await step(mode).runAgentStep(input)).kind).toBe('replied');
+      expect(await flags(userId, threadId)).toEqual([
+        { role: 'agent', taint_complete: false },
+        { role: 'user', taint_complete: false },
+      ]);
+    },
+  );
 });
