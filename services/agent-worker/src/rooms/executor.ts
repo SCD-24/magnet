@@ -141,6 +141,8 @@ export interface RoomsStep extends RoomsScope {
   taskId: string;
   /** Guard taint labels of the round; a post carries them. */
   taint?: readonly string[];
+  /** Whether those labels were computed in enforce, so complete; a post's turn stores it. */
+  taintComplete?: boolean;
   /** Set once a post is committed: the step must not re-run the model and post something else. */
   executed?: boolean;
   logger?: { warn(obj: object, msg: string): void } | undefined;
@@ -158,9 +160,10 @@ export interface RoomsUse {
 /** The scope of a post in this step; undefined without a thread, which refuses the post. */
 function postScope(step: RoomsStep, use: RoomsUse): { post?: RoomPostScope } {
   if (step.threadId === undefined) return {};
-  const { taskId, threadId, taint = [], origin = [] } = step;
+  const { taskId, threadId, taint = [], origin = [], taintComplete = false } = step;
   const maxPerTask = step.roomPostMaxPerTask ?? DEFAULT_ROOM_POST_MAX_PER_TASK;
-  return { post: { taskId, threadId, requestId: use.requestId, taint, origin, maxPerTask } };
+  const { requestId } = use;
+  return { post: { taskId, threadId, requestId, taint, taintComplete, origin, maxPerTask } };
 }
 
 /**

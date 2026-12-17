@@ -85,6 +85,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
         requestId: string;
         threadId: string;
         taint: string[];
+        taintComplete: boolean;
         origin: { host: string; firstSeen: string; via: string }[];
       }> = {},
     ) => ({
@@ -109,19 +110,19 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const origin = [
       { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
     ];
-    const res = await s.post(room, { taint: ['web'], origin });
+    const res = await s.post(room, { taint: ['web'], origin, taintComplete: true });
     if (!res.ok) throw new Error(res.text);
     expect((await s.events())[0]?.payload).toMatchObject({ taint: ['web'], origin });
     const stored = await s.inTenant(
       async (c) =>
         (
           await c.query<Row>(
-            'SELECT taint, origin FROM history.interaction_turn WHERE thread_id = $1',
+            'SELECT taint, origin, taint_complete FROM history.interaction_turn WHERE thread_id = $1',
             [room],
           )
         ).rows,
     );
-    expect(stored).toEqual([{ taint: ['web'], origin }]);
+    expect(stored).toEqual([{ taint: ['web'], origin, taint_complete: true }]);
   });
 
   it('writes a normal agent.reply and a turn without a task id, and the room shows the post', async () => {

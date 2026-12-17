@@ -261,11 +261,11 @@ describe('the worker follows the Guard and has no switch of its own', () => {
     expect(gateMode).toHaveBeenCalledTimes(1);
   });
 
-  it('a step with nothing tainted and no connector read never asks the Guard', async () => {
+  it('a step with nothing tainted reads the mode once, through the cache, for taint_complete', async () => {
     const gateMode = vi.fn(() => Promise.resolve('off'));
     const h = harness([useRes('echo'), textRes('done')], [allow('ok')], undefined, { gateMode });
     await h.acts.runAgentStep(input);
-    expect(gateMode).not.toHaveBeenCalled();
+    expect(gateMode).toHaveBeenCalledTimes(1);
   });
 });
 

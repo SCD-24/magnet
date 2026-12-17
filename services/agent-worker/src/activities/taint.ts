@@ -116,6 +116,13 @@ export function mergedTaint(
 export interface Provenance {
   taint: string[];
   origin: OriginEntry[];
+  /**
+   * Whether the labels were computed with the gate in enforce (an unreadable mode counts as
+   * enforce), so every source is in them. Under `off` and `shadow` the labels of read turns, pins,
+   * connector reads and VM output are left out: a row stored with `false` must be treated as
+   * possibly tainted by a reader that needs the full picture. Stored as `taint_complete`.
+   */
+  taintComplete: boolean;
 }
 
 /**
@@ -144,11 +151,12 @@ function resultOrigins(messages: readonly { blocks: readonly ModelBlock[] }[]): 
  * Guard's gate is in enforce only, so a reload cannot launder a message, and under the same check
  * `web` when an untrusted pin of the agent is loaded in the prompt; and the origin of the task
  * input, the read turns and the results, in every mode (origin is display data and adds no hand-off
- * card). The mode is only asked for when a read turn or a pin carries taint.
+ * card). The mode is asked for on every call, because it also decides `taintComplete`: true only
+ * when the gate is in enforce, the one mode in which the labels hold every source.
  * @param messages - the conversation so far.
  * @param ctx - tools offered to the step, and the gate mode.
  * @param input - the step's inherited taint and origin and its context turns.
- * @returns the distinct labels, `web` first, and the merged origin.
+ * @returns the distinct labels, `web` first, the merged origin and whether the labels are complete.
  */
 export async function roundProvenance(
   messages: readonly { blocks: readonly ModelBlock[] }[],
@@ -159,10 +167,12 @@ export async function roundProvenance(
   const turnTaint = turns.flatMap((t) => t.taint ?? []);
   const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
   const readTaint = [...turnTaint, ...pinTaint];
-  const read = readTaint.length > 0 && (await ctx.gateEnforced()) ? readTaint : [];
+  const enforced = await ctx.gateEnforced();
+  const read = readTaint.length > 0 && enforced ? readTaint : [];
   return {
     taint: [...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...read])],
     origin: mergeOrigins(input.origin, ...turns.map((t) => t.origin), ...resultOrigins(messages)),
+    taintComplete: enforced,
   };
 }
 

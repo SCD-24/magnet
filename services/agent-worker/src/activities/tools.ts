@@ -95,6 +95,8 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   taint?: string[];
   /** Origin of the current round, sent to the Guard as display-only data beside the taint. */
   origin?: OriginEntry[];
+  /** Whether `taint` was computed in enforce, so holds every source; see `Provenance`. */
+  taintComplete?: boolean;
   /** Set when the parent's budget is exhausted: every spawn_subagent use is answered with this error. */
   spawnRefusal?: string;
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */

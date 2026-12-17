@@ -17,8 +17,8 @@ import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
 import type { Provenance } from './taint.js';
 
 const INSERT_TURN_SQL = `INSERT INTO history.interaction_turn
-  (id, user_id, thread_id, agent_id, role, content, taint, origin)
-  VALUES ($1, $2, $3, $4, 'agent', $5, $6::text[], $7::jsonb)`;
+  (id, user_id, thread_id, agent_id, role, content, taint, origin, taint_complete)
+  VALUES ($1, $2, $3, $4, 'agent', $5, $6::text[], $7::jsonb, $8)`;
 const INSERT_EVENT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
@@ -48,7 +48,7 @@ export async function writeDeliveredCopy(
   input: RunAgentStepInput,
   reply: RunReply,
   id: string,
-  { taint, origin }: Provenance,
+  { taint, origin, taintComplete }: Provenance,
 ): Promise<void> {
   const delivery = input.context.routineDelivery;
   if (delivery === undefined || isNoDeliveryReply(reply.text)) return;
@@ -62,8 +62,8 @@ export async function writeDeliveredCopy(
     via: AGENT_REPLY_VIA_ROUTINE_DELIVERY,
     routine: { ...routine, runThreadId: input.threadId, replyEventId: reply.replyId },
   };
-  const turn = [id, userId, delivery.threadId, agentId, text, taint, JSON.stringify(origin)];
-  await client.query(INSERT_TURN_SQL, turn);
+  const copy = [id, userId, delivery.threadId, agentId, text, taint, JSON.stringify(origin)];
+  await client.query(INSERT_TURN_SQL, [...copy, taintComplete]);
   const row = [id, agentId, taskId, EVENT_TYPES.agentReply, JSON.stringify(payload), userId];
   await client.query(INSERT_EVENT_SQL, [...row, EVENT_SOURCE, EVENT_TRUST]);
 }

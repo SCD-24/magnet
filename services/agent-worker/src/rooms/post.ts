@@ -30,8 +30,8 @@ const POSTED_SQL = `SELECT id FROM history.interaction_turn
     AND substr(id, ${ULID_TIME_CHARS + 1}) = $4`;
 const COUNT_SQL = 'SELECT event_log.room_post_count($1) AS n';
 const INSERT_TURN_SQL = `INSERT INTO history.interaction_turn
-  (id, user_id, thread_id, agent_id, role, content, taint, origin)
-  VALUES ($1, $2, $3, $4, 'agent', $5, $6::text[], $7::jsonb)`;
+  (id, user_id, thread_id, agent_id, role, content, taint, origin, taint_complete)
+  VALUES ($1, $2, $3, $4, 'agent', $5, $6::text[], $7::jsonb, $8)`;
 const INSERT_EVENT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
@@ -47,6 +47,8 @@ export interface RoomPostScope {
   taint: readonly string[];
   /** Where the round read its content; display only, it rides next to the taint. */
   origin?: readonly OriginEntry[];
+  /** Whether the round's labels were computed in enforce, so complete; false when unknown. */
+  taintComplete?: boolean;
   maxPerTask: number;
 }
 
@@ -89,14 +91,14 @@ async function write(
 ): Promise<void> {
   const { id, roomId, text } = post;
   const { userId, agentId } = call;
-  const { taskId, taint, origin = [] } = scope;
+  const { taskId, taint, origin = [], taintComplete = false } = scope;
   const payload: AgentReplyPayload = {
     ...{ taskId, threadId: roomId, agentId, text, via: AGENT_REPLY_VIA_ROOM_POST },
     ...(taint.length === 0 ? {} : { taint: [...taint] }),
     ...originField(origin),
   };
   await c.query(WRITER_ROLE_SQL);
-  const provenance = [[...taint], JSON.stringify(origin)];
+  const provenance = [[...taint], JSON.stringify(origin), taintComplete];
   await c.query(INSERT_TURN_SQL, [id, userId, roomId, agentId, text, ...provenance]);
   const row = [id, agentId, taskId, EVENT_TYPES.agentReply, JSON.stringify(payload), userId];
   await c.query(INSERT_EVENT_SQL, [...row, EVENT_SOURCE, EVENT_TRUST]);

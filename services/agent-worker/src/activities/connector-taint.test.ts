@@ -147,6 +147,6 @@ describe('roundProvenance origin of error results', () => {
 
   it.each([false, true])('keeps the origin of a result with isError %s (#884)', async (isError) => {
     const out = await roundProvenance([{ blocks: [result(isError)] }], scope, { context });
-    expect(out).toEqual({ taint: ['web'], origin });
+    expect(out).toEqual({ taint: ['web'], origin, taintComplete: false });
   });
 });

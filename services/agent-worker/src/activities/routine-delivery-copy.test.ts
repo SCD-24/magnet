@@ -30,6 +30,7 @@ describe('writeDeliveredCopy', () => {
       await writeDeliveredCopy(client, chat, { text, replyId: 'rep1' }, 'del1', {
         taint: [],
         origin: [],
+        taintComplete: false,
       });
       expect(query).not.toHaveBeenCalled();
     },
@@ -45,6 +46,7 @@ describe('writeDeliveredCopy', () => {
     await writeDeliveredCopy(client, chat, { text, replyId: 'rep1' }, 'del1', {
       taint: [],
       origin: [],
+      taintComplete: false,
     });
     expect(query).toHaveBeenCalledTimes(2);
   });

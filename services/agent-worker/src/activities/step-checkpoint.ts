@@ -375,7 +375,7 @@ async function persistFinal(
   };
   const write = finalWriter(deps, input, dropped);
   if (isSilentReply(input, out.result.text)) {
-    const replied = await write((c) => persistSilent(c, input, out.result, ids));
+    const replied = await write((c) => persistSilent(c, input, out.result, ids, out.taintComplete));
     return replied === undefined ? { kind: 'silent' } : { kind: 'replied', replyEventId: replied };
   }
   const replyEventId = await write((c) => persist(c, input, out.result, ids, out));
