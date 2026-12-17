@@ -9,10 +9,12 @@ use tonic::{Code, Status};
 
 use super::lease::{Fault, Leased};
 use super::size::SizedBoot;
+use super::wake_timing::WakeTiming;
 use super::{vm_not_ready, Lifecycle};
 use crate::desktop::PackageDriver;
 use crate::driver::{DriverErrorKind, Restored, VmSpec};
 use crate::machine::VmState;
+use crate::metrics::Outcome;
 use crate::packages::OfferCheck;
 use crate::store::{Pending, VmKey, VmOp, VmRow};
 
@@ -94,8 +96,10 @@ impl Lifecycle {
     /// ([`Self::forget_programs`]): a holder that stalled past a takeover forgets nothing. Anything
     /// that may cold-boot reads the VM's size right before the call, and a real cold boot records
     /// how it went ([`Self::note_cold_boot`]). A resume or a snapshot restore keeps its old size.
-    /// Whatever was kept about the VM's guest is dropped first ([`Self::forget_guest`]).
+    /// Whatever was kept about the VM's guest is dropped first ([`Self::forget_guest`]). Each
+    /// phase is timed ([`WakeTiming`]): the driver call, the daemon's first answer, the clock set.
     async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
+        let mut timing = WakeTiming::start(how);
         self.forget_guest(&claimed.id);
         let row = claimed.clone();
         let mut spec = boot_spec(&claimed, how);
@@ -106,25 +110,34 @@ impl Lifecycle {
             if !matches!(how, BringUp::Resume) {
                 (spec, sized) = self.sized_spec(&row, spec.clone()).await?;
             }
-            match how {
-                BringUp::Start => self.driver.start(&spec).await?,
-                BringUp::Reset { sync_first } => {
-                    if sync_first {
-                        self.before_running_reset(&row, &spec).await;
-                    }
-                    self.driver.reset(&spec).await?;
-                }
-                BringUp::Resume => self.driver.resume(&spec).await?,
-                BringUp::Restore => restored = self.driver.restore(&spec).await?,
-                BringUp::RestoreArchived => restored = self.driver.restore_archived(&spec).await?,
+            if let BringUp::Reset { sync_first: true } = how {
+                self.before_running_reset(&row, &spec).await;
             }
+            let since = Instant::now();
+            let called = match how {
+                BringUp::Start => self.driver.start(&spec).await,
+                BringUp::Reset { .. } => self.driver.reset(&spec).await,
+                BringUp::Resume => self.driver.resume(&spec).await,
+                BringUp::Restore => self.driver.restore(&spec).await.map(|r| restored = r),
+                BringUp::RestoreArchived => self
+                    .driver
+                    .restore_archived(&spec)
+                    .await
+                    .map(|r| restored = r),
+            };
+            timing.driver(since, &called);
+            called?;
             driven = true;
-            self.desktops.ready(&spec).await?;
-            Ok(())
+            let since = Instant::now();
+            let answered = self.desktops.ready(&spec).await;
+            timing.daemon_ready(since, &answered);
+            answered
         };
         let mut leased = self.leased(claimed, up).await;
         if leased.done.is_ok() {
+            let since = Instant::now();
             self.after_bring_up(&spec, &leased.row, how, restored).await;
+            timing.set_clock(since);
         }
         if restored == Restored::ColdBoot {
             self.forget_programs(&leased.row).await;
@@ -132,6 +145,8 @@ impl Lifecycle {
         let cold =
             matches!(how, BringUp::Start | BringUp::Reset { .. }) || restored == Restored::ColdBoot;
         leased = self.note_cold_boot(leased, cold, sized, &spec).await;
+        let outcome = Outcome::of(&leased.done);
+        timing.finish(&self.metrics, &leased.row.id, outcome, cold);
         if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
             self.offer_packages(&leased.row);
         }

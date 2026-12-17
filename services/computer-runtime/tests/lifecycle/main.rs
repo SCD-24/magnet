@@ -28,6 +28,7 @@ mod shutdown;
 mod size;
 mod vm_program_rows;
 mod wake_actions;
+mod wake_metrics;
 mod wake_sleep;
 mod wake_store;
 mod wake_sweep;

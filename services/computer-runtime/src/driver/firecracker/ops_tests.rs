@@ -13,6 +13,7 @@ use super::super::process::tests::assert_killed;
 use super::super::tests::{layout, running, serve_running, serve_seen, spec, Seen, FAULT, ID};
 use super::super::{config, process, vsock, ImageDriver};
 use crate::driver::{Observe, VmDriver, VmmState};
+use crate::metrics::{global, Outcome, Phase, Series};
 
 /// A config whose `firecracker` is a stand-in script of the same name (so the VM layout is
 /// unchanged): it runs `then`, links the API socket it is given to `api` (served by the test, so
@@ -154,7 +155,12 @@ async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
         let cfg = stand_in_cfg(&env, &api, &format!("chmod 555 '{}'", cold.display()));
         let d = ImageDriver::open(cfg).await.unwrap();
 
+        let fetched = Series::new(Phase::ArchiveFetch).outcome(Outcome::Ok);
+        let count = || global().get(&fetched).map_or(0, |h| h.count);
+        let before = count();
         d.restore_archived(&spec(ID)).await.unwrap();
+        // The registry is process-wide and other tests fetch too: at least this one counted.
+        assert!(count() > before, "the archive fetch was not timed");
         let pid = pid_of(&l);
         assert!(process::alive(pid), "snapshot={snapshot}");
         let seen = d.observe(&spec(ID)).await.unwrap();

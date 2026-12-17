@@ -13,6 +13,7 @@ pub mod keep_awake;
 pub mod lifecycle;
 pub mod machine;
 pub mod memory;
+pub mod metrics;
 pub mod packages;
 pub mod pg;
 pub mod presign;

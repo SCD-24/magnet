@@ -124,7 +124,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let health = tokio::spawn(service_kit::serve(
         SocketAddr::from(([0, 0, 0, 0], port)),
-        service_kit::health_router(SERVICE_NAME),
+        computer_runtime::metrics::with_route(service_kit::health_router(SERVICE_NAME)),
         stop.clone().wait(),
     ));
     let grpc = tonic::transport::Server::builder()

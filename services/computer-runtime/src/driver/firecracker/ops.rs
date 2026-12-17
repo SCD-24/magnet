@@ -7,6 +7,7 @@ use super::{archive, files, renewal};
 use super::{ImageDriver, TERMINATE_WAIT};
 use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, Restored, VmSpec, VmmState};
+use crate::metrics::{Outcome, Phase, Series};
 
 impl ImageDriver {
     /// Boots from the image unless a registered VMM already answers.
@@ -250,7 +251,12 @@ impl ImageDriver {
         if fetch {
             files::remove(&layout.snapshot_dir()).await?;
             files::mkdir(layout.root())?;
-            archive::fetch(&*self.tools, &self.cfg, layout, manifest, restore, guard).await?;
+            let since = tokio::time::Instant::now();
+            let fetched =
+                archive::fetch(&*self.tools, &self.cfg, layout, manifest, restore, guard).await;
+            let series = Series::new(Phase::ArchiveFetch).outcome(Outcome::of(&fetched));
+            crate::metrics::global().observe(series, since.elapsed());
+            fetched?;
         }
         if restore {
             self.load_snapshot(guard, layout).await?;
