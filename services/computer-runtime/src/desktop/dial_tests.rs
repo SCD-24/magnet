@@ -243,6 +243,12 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::PostRestoreResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn reseed_entropy(
+        &self,
+        _: Request<pb::ReseedEntropyRequest>,
+    ) -> Result<Response<pb::ReseedEntropyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
     async fn start_agent_programs(
         &self,
         _: Request<pb::StartAgentProgramsRequest>,
