@@ -166,7 +166,8 @@ impl ImageDriver {
     /// terminates the VMM and waits for it, releases the VM's runtime resources, disarms
     /// `guard` of its VMM, logs the fallback once and returns the reason; the caller then
     /// cold-boots, so only one VMM of the VM ever exists. A VMM that cannot be terminated is
-    /// that error.
+    /// that error. A snapshot Firecracker rejected is moved aside ([`archive::quarantine`]),
+    /// not deleted; when that fails the error is returned and nothing is cold-booted.
     async fn unusable(
         &self,
         guard: &mut OpGuard,
@@ -186,6 +187,11 @@ impl ImageDriver {
             vmm.terminate(TERMINATE_WAIT).await?;
         }
         self.release(layout).await?;
+        if reason == ColdBootReason::SnapshotRejected {
+            // Firecracker's verdict may be wrong: keep the snapshot aside, never delete it.
+            let kept = archive::quarantine(layout).await?;
+            tracing::warn!(vm_id = layout.vm_id(), path = %kept.display(), "snapshot quarantined");
+        }
         Ok(reason)
     }
 

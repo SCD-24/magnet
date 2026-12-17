@@ -371,9 +371,9 @@ fn every_pack_error_is_classified() {
     }
 }
 
-/// A quarantine moves the snapshot (and only it) beside the VM's root, keeps its bytes, and
-/// destroying the VM deletes it. A second quarantine in the same second is refused and leaves
-/// the snapshot where it is.
+/// A quarantine moves the snapshot (and only it) beside the VM's root, keeps its bytes, keeps at
+/// most one per VM (a second one replaces the first, in the same second or later), and
+/// destroying the VM deletes it.
 #[tokio::test]
 async fn a_quarantined_snapshot_is_kept_aside_and_destroy_deletes_it() {
     let env = env();
@@ -392,16 +392,24 @@ async fn a_quarantined_snapshot_is_kept_aside_and_destroy_deletes_it() {
     assert_eq!(std::fs::read(moved.join("mem")).unwrap(), mem);
     assert!(l.workspace().exists(), "the volume is untouched");
 
+    // An older quarantine of another second goes when a new one is made.
+    let older = l.vm_dir().join("snapshot.quarantine-1");
+    std::fs::create_dir(&older).unwrap();
     hibernated(&l, true);
-    let again = quarantine(&l).await;
-    // Same second: refused, the new snapshot stays. A second later: a second directory.
-    match again {
-        Err(e) => {
-            assert!(e.message().contains("already exists"), "{e}");
-            assert!(has_snapshot(&l));
-        }
-        Ok(second) => assert_ne!(second, moved),
-    }
+    let moved = quarantine(&l).await.unwrap();
+    assert!(moved.join("mem").exists());
+    assert!(!has_snapshot(&l));
+    assert!(!older.exists(), "one quarantine per VM");
+    let count = std::fs::read_dir(l.vm_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("snapshot.quarantine-")
+        })
+        .count();
+    assert_eq!(count, 1);
 
     let d = crate::driver::firecracker::ImageDriver::open(env.cfg.clone())
         .await

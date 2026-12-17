@@ -128,28 +128,134 @@ async fn snapshot_load_uses_a_file_memory_backend() {
     );
 }
 
-/// Only a 4xx reply to `PUT /snapshot/load` says the snapshot itself is refused; a 5xx reply, a
-/// silent server and a missing socket say nothing about it and stay plain failures.
+/// The classifier alone (no socket): a 4xx is a verdict on the snapshot only for a vmstate text of
+/// Firecracker v1.17.0; a host fault with the same 400 status, an unknown text and a body without
+/// one are not. Re-check [`REJECTED_SNAPSHOT`] against the new `persist.rs` and `snapshot/mod.rs`
+/// when the pinned Firecracker version changes.
+#[test]
+fn only_a_vmstate_fault_text_is_a_verdict_on_the_snapshot() {
+    let reply = |status: u16, message: &str| Response {
+        status,
+        body: json!({ "fault_message": message }),
+    };
+    let load = "Load snapshot error: Failed to restore from snapshot: ";
+    let state = "Failed to get snapshot state from file: Failed to load snapshot state from file: ";
+    for rejected in [
+        format!("{load}{state}CRC64 validation failed"),
+        format!("{load}{state}Invalid data version: 9.0.0"),
+        format!("{load}{state}Magic value does not match arch: 7"),
+        format!("{load}{state}An error occurred during bitcode serialization: eof"),
+        format!("{load}{state}Snapshot size exceeds limit of 10000000 bytes"),
+        format!("{load}Invalid snapshot state: No memory region defined."),
+    ] {
+        assert!(rejects_snapshot(&reply(400, &rejected)), "{rejected}");
+    }
+    for host_fault in [
+        "Failed to load guest memory: Error creating guest memory from file: Failed to load guest memory: Permission denied (os error 13)",
+        "Failed to build microVM from snapshot: Could not access KVM: Too many open files",
+        "Failed to get snapshot state from file: Failed to load snapshot state from file: IO Error: Input/output error (os error 5)",
+        "Failed to get snapshot state from file: Failed to open snapshot file: Permission denied (os error 13)",
+        "Failed to resume microVM: something",
+        "something new",
+        "",
+    ] {
+        let message = format!("{load}{host_fault}");
+        assert!(!rejects_snapshot(&reply(400, &message)), "{message}");
+    }
+    let crc = format!("{load}{state}CRC64 validation failed");
+    assert!(
+        !rejects_snapshot(&reply(500, &crc)),
+        "a 5xx is never a verdict"
+    );
+    for body in [json!({}), Value::Null, json!({ "fault_message": 7 })] {
+        assert!(!rejects_snapshot(&Response { status: 400, body }));
+    }
+}
+
+/// Firecracker v1.17.0 answers 400 to every failed load. Only a `fault_message` that names a
+/// damaged or incompatible vmstate file marks the snapshot unusable; a host fault, a message
+/// this build does not know, a body without one, a 5xx reply, a silent server and a missing
+/// socket say nothing about the snapshot and stay plain failures.
 #[tokio::test(start_paused = true)]
-async fn only_a_4xx_reply_to_a_snapshot_load_marks_the_snapshot_unusable() {
-    let fault = r#"{"fault_message":"Cannot deserialize"}"#;
-    let reply = |status: &str| {
+async fn only_a_known_snapshot_fault_marks_the_snapshot_unusable() {
+    let rejected = DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected);
+    let load = "Load snapshot error: Failed to restore from snapshot: ";
+    let state = "Failed to get snapshot state from file: Failed to load snapshot state from file: ";
+    let reply = |status: &str, body: String| {
         Some(format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{fault}",
-            fault.len()
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
         ))
     };
+    let fault = |status: &str, message: String| {
+        reply(status, json!({ "fault_message": message }).to_string())
+    };
     for (reply, kind) in [
+        (fault("400 Bad Request", format!("{load}{state}CRC64 validation failed")), rejected),
         (
-            reply("400 Bad Request"),
-            DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected),
+            fault("400 Bad Request", format!("{load}{state}Invalid data version: 9.0.0")),
+            rejected,
         ),
         (
-            reply("404 Not Found"),
-            DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected),
+            fault("400 Bad Request", format!("{load}{state}Magic value does not match arch: 7")),
+            rejected,
         ),
-        (reply("500 Internal Server Error"), DriverErrorKind::Failed),
-        (reply("503 Service Unavailable"), DriverErrorKind::Failed),
+        (
+            fault(
+                "400 Bad Request",
+                format!("{load}{state}An error occurred during bitcode serialization: eof"),
+            ),
+            rejected,
+        ),
+        (
+            fault(
+                "400 Bad Request",
+                format!("{load}{state}Snapshot size exceeds limit of 10485760 bytes"),
+            ),
+            rejected,
+        ),
+        (
+            fault("400 Bad Request", format!("{load}Invalid snapshot state: No memory region defined.")),
+            rejected,
+        ),
+        // Host faults Firecracker also answers with 400.
+        (
+            fault(
+                "400 Bad Request",
+                format!(
+                    "{load}Failed to load guest memory: Error creating guest memory from file: \
+                     Failed to load guest memory: Permission denied (os error 13)"
+                ),
+            ),
+            DriverErrorKind::Failed,
+        ),
+        (
+            fault(
+                "400 Bad Request",
+                format!("{load}Failed to build microVM from snapshot: Could not access KVM: Too many open files"),
+            ),
+            DriverErrorKind::Failed,
+        ),
+        (
+            fault("400 Bad Request", format!("{load}{state}IO Error: Permission denied (os error 13)")),
+            DriverErrorKind::Failed,
+        ),
+        (
+            fault("400 Bad Request", format!("{load}Failed to get snapshot state from file: Failed to open snapshot file: No such file or directory")),
+            DriverErrorKind::Failed,
+        ),
+        (fault("400 Bad Request", "something new".into()), DriverErrorKind::Failed),
+        (reply("400 Bad Request", "{}".into()), DriverErrorKind::Failed),
+        (reply("400 Bad Request", "not json".into()), DriverErrorKind::Failed),
+        (
+            fault("404 Not Found", format!("{load}{state}CRC64 validation failed")),
+            rejected,
+        ),
+        (
+            fault("500 Internal Server Error", format!("{load}{state}CRC64 validation failed")),
+            DriverErrorKind::Failed,
+        ),
+        (fault("503 Service Unavailable", "busy".into()), DriverErrorKind::Failed),
         (None, DriverErrorKind::Failed),
     ] {
         let (_dir, listener, client) = setup();

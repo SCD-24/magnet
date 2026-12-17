@@ -197,31 +197,46 @@ pub fn classify_pack_error(e: &PackError) -> Option<ColdBootReason> {
 
 /// Moves the VM's snapshot aside to `<vm dir>/snapshot.quarantine-<unix secs>` (synced) instead of
 /// deleting it, so it can be examined. Returns the new path. The path is inside
-/// [`VmLayout::vm_dir`], so destroying the VM deletes it. The caller cold-boots afterwards
-/// (the cold boot drops only [`VmLayout::snapshot_dir`]). Not called on the restore path yet; see
-/// [`classify_pack_error`].
+/// [`VmLayout::vm_dir`], so destroying the VM deletes it. At most one quarantine is kept per VM:
+/// once the new one is in place the older ones are deleted (a failure to delete is logged). The
+/// caller cold-boots afterwards (the cold boot drops only [`VmLayout::snapshot_dir`]). Called by
+/// the restore when Firecracker rejects the snapshot; see also [`classify_pack_error`].
 ///
 /// # Errors
-/// The rename or the sync failed (the snapshot stays where it was), or a quarantine of the same
-/// second already exists.
+/// The rename or the sync failed (the snapshot stays where it was).
 pub async fn quarantine(layout: &VmLayout) -> Result<PathBuf, DriverError> {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let target = layout.vm_dir().join(format!("snapshot.quarantine-{secs}"));
-    if target.exists() {
-        return Err(DriverError::new(format!(
-            "quarantine: {} already exists",
-            target.display()
-        )));
-    }
+    let target = layout.vm_dir().join(format!("{QUARANTINE}{secs}"));
+    // Same second as an earlier one: that one is the older quarantine and is replaced.
+    files::remove(&target).await?;
     files::rename(&layout.snapshot_dir(), &target)?;
     files::sync(vec![
         layout.vm_dir().to_path_buf(),
         layout.root().to_path_buf(),
     ])
     .await?;
+    drop_older_quarantines(layout, &target).await;
     Ok(target)
+}
+
+/// Name prefix of a quarantined snapshot in the VM's directory.
+const QUARANTINE: &str = "snapshot.quarantine-";
+
+async fn drop_older_quarantines(layout: &VmLayout, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(layout.vm_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let quarantined = entry.file_name().to_string_lossy().starts_with(QUARANTINE);
+        if quarantined && path != keep {
+            if let Err(e) = files::remove(&path).await {
+                tracing::warn!(vm_id = layout.vm_id(), error = %e, "deleting an older quarantine failed");
+            }
+        }
+    }
 }
 
 /// Whether the VM is archived: a complete archive and no local workspace volume.

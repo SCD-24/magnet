@@ -149,11 +149,12 @@ impl ApiClient {
 
     /// `PUT /snapshot/load` from a memory file, resuming the guest when `resume_vm`.
     ///
-    /// A 4xx reply means Firecracker looked at the snapshot and refused it (corrupt,
-    /// incompatible version or CPU template): that is a
+    /// Firecracker answers 400 to every failed load, host faults (a memory file it cannot open,
+    /// no KVM, out of memory) included, so the status says nothing. Only a `fault_message` that
+    /// names a damaged or incompatible state file ([`rejects_snapshot`]) is a
     /// [`DriverErrorKind::SnapshotUnusable`](crate::driver::DriverErrorKind) error with reason
-    /// [`ColdBootReason::SnapshotRejected`]. A timeout, a socket error and a 5xx reply say
-    /// nothing about the snapshot and stay plain failures, so the snapshot is kept.
+    /// [`ColdBootReason::SnapshotRejected`]. Any other reply, a message this build does not
+    /// know, a timeout and a socket error stay plain failures, so the snapshot is kept.
     pub async fn snapshot_load(
         &self,
         vmstate: &Path,
@@ -171,7 +172,7 @@ impl ApiClient {
             .await?;
         match resp.status {
             200..=299 => Ok(()),
-            400..=499 => Err(DriverError::snapshot_unusable(
+            400..=499 if rejects_snapshot(&resp) => Err(DriverError::snapshot_unusable(
                 ColdBootReason::SnapshotRejected,
                 status_error(what, &resp),
             )),
@@ -189,6 +190,33 @@ impl ApiClient {
         stream.write_all(&encode(method, path, body)).await?;
         read_response(&mut stream).await
     }
+}
+
+/// What Firecracker v1.17.0 (`deploy/agent-vm/firecracker/README.md`) puts in the
+/// `fault_message` of a failed `PUT /snapshot/load` when the vmstate file itself is bad: the
+/// `SnapshotError` cases of `Snapshot::load` (checksum, format version, magic, undecodable or
+/// oversized data) and the sanity check of the decoded state. `Failed to open snapshot file`,
+/// `IO Error`, guest memory, KVM, vCPU, device and seccomp failures are host faults and are not
+/// listed on purpose.
+const REJECTED_SNAPSHOT: [&str; 6] = [
+    "Failed to load snapshot state from file: CRC64 validation failed",
+    "Failed to load snapshot state from file: Invalid data version",
+    "Failed to load snapshot state from file: Magic value does not match arch",
+    "Failed to load snapshot state from file: An error occurred during bitcode serialization",
+    "Failed to load snapshot state from file: Snapshot size exceeds limit",
+    "Failed to restore from snapshot: Invalid snapshot state:",
+];
+
+/// Whether the reply to `PUT /snapshot/load` says the snapshot's state file is damaged or
+/// incompatible: a 4xx whose `fault_message` contains a [`REJECTED_SNAPSHOT`] text. A message
+/// that is missing or unknown is not a verdict on the snapshot.
+fn rejects_snapshot(resp: &Response) -> bool {
+    (400..=499).contains(&resp.status)
+        && resp
+            .body
+            .get("fault_message")
+            .and_then(Value::as_str)
+            .is_some_and(|m| REJECTED_SNAPSHOT.iter().any(|known| m.contains(known)))
 }
 
 /// `what: <status> <fault message>` of a non-2xx reply.

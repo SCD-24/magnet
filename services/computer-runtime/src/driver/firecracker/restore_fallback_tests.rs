@@ -12,6 +12,12 @@ use super::super::tests::{layout, running, serve_seen, spec, Seen, FAULT, ID};
 use super::super::{process, ImageDriver};
 use crate::driver::{ColdBootReason, DriverErrorKind, Observe, Restored, VmDriver, VmmState};
 
+/// What Firecracker v1.17.0 answers (400) to a load of a vmstate file with a bad checksum.
+const CORRUPT: &str = r#"{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to get snapshot state from file: Failed to load snapshot state from file: CRC64 validation failed"}"#;
+
+/// What it answers (also 400) when it cannot open the memory file: a host fault.
+const HOST_FAULT: &str = r#"{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to load guest memory: Error creating guest memory from file: Failed to load guest memory: Permission denied (os error 13)"}"#;
+
 /// A stand-in `then` that appends the stand-in's pid (kept across its `exec`) to `log`.
 fn log_pid(log: &Path) -> String {
     format!("echo $ >> '{}'", log.display())
@@ -86,13 +92,15 @@ async fn wake(c: &Case, archived: bool) -> Result<Restored, crate::driver::Drive
     }
 }
 
-/// Firecracker answering 4xx to `PUT /snapshot/load` rejects the snapshot: the restore, from the
-/// local files and from cold storage, cold-boots with the volume kept. The VMM that rejected it
-/// is dead before the next one launches, so only one ever runs, and the snapshot is gone.
+/// Firecracker answering `PUT /snapshot/load` with a fault that names a bad vmstate file rejects
+/// the snapshot: the restore, from the local files and from cold storage, cold-boots with the
+/// volume kept. The VMM that rejected it is dead before the next one launches, so only one ever
+/// runs, and the snapshot is not deleted but quarantined, bytes intact, in the VM's directory.
 #[tokio::test]
 async fn a_snapshot_firecracker_rejects_cold_boots_and_keeps_the_volume() {
     for archived in [false, true] {
-        let c = case(archived, (400, FAULT), (204, "")).await;
+        let c = case(archived, (400, CORRUPT), (204, "")).await;
+        let mem = std::fs::read(c.l.snapshot_mem()).ok();
         let volume = std::fs::read(c.l.workspace().as_path()).ok();
 
         let restored = wake(&c, archived).await.unwrap();
@@ -110,6 +118,15 @@ async fn a_snapshot_firecracker_rejects_cold_boots_and_keeps_the_volume() {
         assert_eq!(count(&c.seen, "PUT /snapshot/load"), 1, "{at}");
         assert_eq!(count(&c.seen, "PUT /drives/"), 4, "{at}: a cold boot");
         assert!(!archive::has_snapshot(&c.l) && !c.l.snapshot_consumed().exists());
+        let kept = quarantined(&c.l);
+        assert_eq!(
+            kept.len(),
+            1,
+            "{at}: the rejected snapshot is kept: {kept:?}"
+        );
+        if let Some(mem) = mem {
+            assert_eq!(std::fs::read(kept[0].join("mem")).unwrap(), mem, "{at}");
+        }
         assert!(c.l.workspace().exists(), "{at}: the volume is kept");
         assert_eq!(std::fs::read_to_string(c.l.volume_id()).unwrap(), "VOL1");
         if let Some(volume) = volume {
@@ -123,17 +140,38 @@ async fn a_snapshot_firecracker_rejects_cold_boots_and_keeps_the_volume() {
     }
 }
 
-/// A 5xx reply to the load says nothing about the snapshot: the restore fails, the VMM is dead
-/// and the snapshot stays restorable. (A timeout and a socket error are plain failures too:
-/// `api_tests`.)
+/// The quarantined snapshot directories in the VM's directory.
+fn quarantined(l: &VmLayout) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(l.vm_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("snapshot.quarantine-")
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// A load that fails without a verdict on the snapshot (a 5xx reply, a 400 for a host fault such
+/// as an unreadable memory file, a 400 with a message this build does not know) fails the
+/// restore, the VMM is dead and the snapshot stays restorable, in place and not quarantined.
+/// (A timeout and a socket error are plain failures too: `api_tests`.)
 #[tokio::test]
 async fn a_load_that_fails_without_a_verdict_keeps_the_snapshot_restorable() {
-    for archived in [false, true] {
-        let c = case(archived, (500, FAULT), (204, "")).await;
-        let at = format!("archived={archived}");
+    let replies = [
+        (500, FAULT),
+        (400, HOST_FAULT),
+        (400, r#"{"fault_message":"injected"}"#),
+    ];
+    for (archived, load) in replies.into_iter().flat_map(|r| [(false, r), (true, r)]) {
+        let c = case(archived, load, (204, "")).await;
+        let at = format!("archived={archived} {load:?}");
         let err = wake(&c, archived).await.unwrap_err();
         assert_eq!(err.kind(), DriverErrorKind::Failed, "{at}: {err}");
         assert!(err.message().contains("/snapshot/load"), "{err}");
+        assert!(quarantined(&c.l).is_empty(), "{at}");
         let launched = pids(&c.log);
         assert_eq!(launched.len(), 1, "{at}");
         assert_killed(launched[0]).await;
