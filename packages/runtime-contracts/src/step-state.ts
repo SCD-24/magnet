@@ -85,6 +85,11 @@ export interface StepState {
   completed?: ToolResultModelBlock[];
   /** How the workflow's control wait ended; absent means released. */
   controlWait?: ControlWaitResult;
+  /**
+   * True when every label decision of the rounds before the suspension was made with the gate in
+   * enforce and every input was complete. Absent (old state): the resumed step counts as incomplete.
+   */
+  taintComplete?: boolean;
 }
 
 /** A JSON value (what survives JSON.stringify / Temporal's JSON converter unchanged). */
@@ -168,4 +173,5 @@ export const stepStateSchema = z.object({
   ),
   completed: z.array(toolResultBlockSchema).optional(),
   controlWait: z.enum(['released', 'held']).optional(),
+  taintComplete: z.boolean().optional(),
 });

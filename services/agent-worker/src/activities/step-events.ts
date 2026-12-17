@@ -167,22 +167,21 @@ async function persistSideSilent(
 /**
  * Persist a silent step in the caller's transaction: the user turn as always (none for a side
  * question), then the step's spend flagged silent (what a retry looks for). Returns the agent turn
- * of an attempt that replied instead, if one did. `taintComplete` is stored with the user turn; it
- * defaults to false (the labels are not known to be complete).
+ * of an attempt that replied instead, if one did. The user turn's `taint_complete` is the waking
+ * turn's own (`input.taintComplete`, set only for a human message); absent means false.
  */
 export async function persistSilent(
   client: pg.PoolClient,
   input: RunAgentStepInput,
   result: SizedOutcome,
   ids: Ids,
-  taintComplete = false,
 ): Promise<string | undefined> {
   if (input.side === true) return persistSideSilent(client, input, result, ids);
   const { userId, agentId, taskId, threadId } = input;
   const content = withAttachmentMarker(input.userText, input.attachments);
   const user = await client.query(INSERT_USER_TURN, [
     ...[ids.userTurnId, userId, threadId, agentId, content, taskId],
-    ...[input.taint ?? [], JSON.stringify(input.origin ?? []), taintComplete],
+    ...[input.taint ?? [], JSON.stringify(input.origin ?? []), input.taintComplete === true],
   ]);
   // Another attempt already ended the step and recorded its spend: this one adds nothing.
   if (user.rows.length === 0) return findAgentTurn(client, taskId);
@@ -207,7 +206,7 @@ async function insertTurns(
     `INSERT INTO history.interaction_turn
        (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin, taint_complete)
      VALUES ($1, $2, $3, $4, 'user', $5, $6, $9::text[], $10::jsonb, $13),
-            ($7, $2, $3, $4, 'agent', $8, $6, $11::text[], $12::jsonb, $13)
+            ($7, $2, $3, $4, 'agent', $8, $6, $11::text[], $12::jsonb, $14)
      ON CONFLICT DO NOTHING RETURNING role`,
     [
       ...[ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId],
@@ -215,9 +214,9 @@ async function insertTurns(
       // The user turn holds what woke the task; the agent turn what its replying round ran under.
       ...[input.taint ?? [], JSON.stringify(input.origin ?? [])],
       ...[provenance.taint, JSON.stringify(provenance.origin)],
-      // Both turns carry the round's flag. The user turn's own labels are the inherited ones; the
-      // flag does not say whether the waking turn's labels were complete (not carried on a wake).
-      provenance.taintComplete,
+      // The user turn's labels are the inherited ones: complete only when the waking turn says so
+      // (a human message). The agent turn's are the round's: complete only when every input was.
+      ...[input.taintComplete === true, provenance.taintComplete],
     ],
   );
   return turns.rows.some((r) => r.role === 'agent');

@@ -44,10 +44,12 @@ describe('roundProvenance with pins', () => {
   it('leaves a sub-agent context without pins as it was', async () => {
     const ctx = scope(true);
     const context = contextWith({ subAgent: { depth: 1, maxDepth: 2, tools: [] } });
-    expect(await roundProvenance([], ctx, { context, taint: ['vm'] })).toEqual({
-      taint: ['vm'],
-      origin: [],
-      taintComplete: true,
-    });
+    expect(await roundProvenance([], ctx, { context, taint: ['vm'], taintComplete: true })).toEqual(
+      {
+        taint: ['vm'],
+        origin: [],
+        taintComplete: true,
+      },
+    );
   });
 });

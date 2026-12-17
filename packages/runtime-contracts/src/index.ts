@@ -232,6 +232,12 @@ export interface TaskWorkflowInput {
   unattended?: boolean;
   /** Guard taint labels inherited from the waking agent turn, kept for the whole run; absent = []. */
   taint?: string[];
+  /**
+   * True only when `taint` is known to hold every source of the waking turn: set for a human
+   * message (it inherits no labels). Absent on every agent wake, delegation and routine start, and
+   * on old payloads: read as false, so the turn rows of the run are stored as incomplete.
+   */
+  taintComplete?: boolean;
   /** Where the waking agent turn read its content; display only. */
   origin?: OriginEntry[];
   /** Pinned attachment references of the waking message; optional for in-flight replay. */
@@ -337,6 +343,8 @@ export interface RunAgentStepInput {
   model?: { provider: string; id: string };
   unattended?: boolean;
   taint?: string[]; // inherited from the waking agent turn; merged into every proposal's taint
+  /** Whether the inherited `taint` is known complete (TaskWorkflowInput.taintComplete); absent = no. */
+  taintComplete?: boolean;
   /** Inherited from the waking agent turn; display only. */
   origin?: OriginEntry[];
   /** Present when resuming a step suspended on approvals. */

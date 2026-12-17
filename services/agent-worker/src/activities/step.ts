@@ -38,8 +38,8 @@ import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
-import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
-import { assistantMessage, stripReasoning, type ReasoningBlock } from './reasoning.js';
+import { keepRecentImagesInBatches } from './detach-images.js';
+import { assistantMessage, type ReasoningBlock } from './reasoning.js';
 import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
 import { replayableReasoning } from './reasoning-replay.js';
 import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
@@ -53,12 +53,13 @@ import {
   spawnSuspension,
   type ResumeSpawns,
 } from './step-resume.js';
-import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
+import { attemptClock, continueIfOutOfTime, suspendedLoop, suspensionOf } from './step-suspend.js';
 import { capStepRetry, failAttempt, retryingStatus, stepAttempt } from './step-retry.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
+import { markIncomplete, markResumedLabels } from './labels-seen.js';
 import type { ToolContext, ToolUseBlock } from './tools.js';
-import { addStepUsage, emptyUsage, fromStepUsage, spentMicros, toStepUsage } from './usage.js';
+import { addStepUsage, emptyUsage, fromStepUsage, spentMicros } from './usage.js';
 import type { StepOutcome } from './usage.js';
 
 export { MAX_TOKENS, buildGenerateRequest } from './step-request.js';
@@ -143,6 +144,7 @@ async function startMessages(
 ): Promise<ModelMessage[]> {
   if (input.resume === undefined) return taskMessages(input, routines);
   const messages = [...input.resume.messages];
+  markResumedLabels(ctx, input.resume);
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
   const { pending, controlWait, completed = [] } = input.resume;
@@ -209,6 +211,7 @@ async function startState(
   const messages = await startMessages(ctx, input, routines, held);
   const startExecuted = ctx.executed === true;
   const saved = await restoreWithReminders(checkpoint, messages, toolRoundCap(deps));
+  if ((saved?.rounds.length ?? 0) > 0) markIncomplete(ctx); // labelled by an earlier attempt
   const total = fromStepUsage(input.resume?.usage);
   addStepUsage(total, saved?.usage);
   const progress =
@@ -238,7 +241,8 @@ async function loop(
   const stopAlive = startTaskAlive(deps, input, alive);
   const tracked = trackModelCalls(deps, alive);
   try {
-    return parkedLoop(state) ?? (await rounds(ctx, tracked, input, state, { routines, outOfTime }));
+    const run = () => rounds(ctx, tracked, input, state, { routines, outOfTime });
+    return parkedLoop(ctx, state) ?? (await run());
   } catch (caught) {
     // Stopped first, so no keep-alive heartbeat overwrites the retry note failAttempt writes.
     stopKeepAlive?.();
@@ -291,15 +295,6 @@ async function finalLoop(
   return { kind: 'final' as const, result: { ...s.total, text, ...sized }, ...provenance };
 }
 
-/**
- * A suspension as returned to the workflow: with the usage so far, and image bytes and reasoning
- * left in this run (reasoning is carried only within one step run, never in workflow state).
- */
-function suspendedLoop(waiting: Suspended, total: RoundState['total']): Loop {
-  const messages = stripReasoning(detachMessages(waiting.state.messages));
-  return { ...waiting, state: { ...waiting.state, messages, usage: toStepUsage(total) } };
-}
-
 /** Approved calls a resume parked for control; the step suspends on them before any round. */
 type Parked = { parked: PendingToolUse[] };
 
@@ -307,14 +302,14 @@ type Parked = { parked: PendingToolUse[] };
  * The suspension of a resume before any round: 'delegations' when an approved call settled into a
  * spawn, else awaiting_control when approved calls parked; undefined if neither did.
  */
-function parkedLoop(s: RoundState & Parked & ResumeSpawns): Loop | undefined {
+function parkedLoop(ctx: ToolContext, s: RoundState & Parked & ResumeSpawns): Loop | undefined {
   const spawning = spawnSuspension(s);
-  if (spawning !== undefined) return suspendedLoop(spawning, s.total);
+  if (spawning !== undefined) return suspendedLoop(ctx, spawning, s.total);
   const asking = questionResumeSuspension(s);
-  if (asking !== undefined) return suspendedLoop(asking, s.total);
+  if (asking !== undefined) return suspendedLoop(ctx, asking, s.total);
   if (s.parked.length === 0) return undefined;
   const state = { messages: s.messages, pending: s.parked };
-  return suspendedLoop({ kind: 'awaiting_control', state }, s.total);
+  return suspendedLoop(ctx, { kind: 'awaiting_control', state }, s.total);
 }
 
 /** End the step with a handover: one extra model call asked to answer now; only a cap sets `endedAtToolCap`. */
@@ -351,7 +346,7 @@ async function rounds(
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
     const waiting = await toolRound(ctx, messages, turn, state.budget, outOfTime);
-    if (waiting !== undefined) return suspendedLoop(waiting, total);
+    if (waiting !== undefined) return suspendedLoop(ctx, waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));
   }
   return handover(ctx, [deps, input, state], call, { sized, reason: 'cap' });

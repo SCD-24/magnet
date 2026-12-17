@@ -15,6 +15,8 @@ export interface TranscriptTurn {
   authorHandle?: string;
   /** Taint labels of the turn; marks the reader only under GATE_MODE=enforce. */
   taint?: string[];
+  /** The turn row's taint_complete; absent or false: its labels may be missing sources. */
+  taintComplete?: boolean;
   /** Where the turn's content came from; display only. */
   origin?: OriginEntry[];
 }
@@ -25,9 +27,10 @@ export interface TranscriptTurn {
  * @returns the turn, with `taint` and `origin` only when they hold something.
  */
 export function compactTurn(turn: TranscriptTurn): TranscriptTurn {
-  const { taint, origin, ...rest } = turn;
+  const { taint, origin, taintComplete, ...rest } = turn;
   return {
     ...rest,
+    ...(taintComplete === true ? { taintComplete } : {}),
     ...(taint === undefined || taint.length === 0 ? {} : { taint: [...taint] }),
     ...originField(mergeOrigins(origin)),
   };

@@ -22,6 +22,8 @@ export const MEMORY_TOOL_PREFIX = `${MEMORY_TOOL_ID}@`;
 /** Deadline of one search, in milliseconds. */
 export const SEARCH_DEADLINE_MS = 3_000;
 const SEARCH_ACTION = 'search';
+/** The `source` of a hit that is a stored conversation turn. */
+const TURN_SOURCE = 'turn';
 const UNKNOWN_ACTION_TEXT = 'invalid: unknown memory action';
 
 type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
@@ -36,6 +38,8 @@ export interface MemoryStep {
   userId: string;
   taskId: string;
   threadId?: string;
+  /** The step's label ledger: a hit read from a stored turn leaves its labels incomplete. */
+  labels?: { incomplete: boolean } | undefined;
   /** Absent = every search answers SEARCH_UNAVAILABLE_TEXT. */
   retrievalClient?: RetrievalClient | undefined;
   /** Keys of the step's own skill list, sent as `only_refs`; absent = none. */
@@ -130,5 +134,10 @@ export async function runMemoryCall(
   }
   const content = wrapUntrusted(use.modelName, resultJson(res));
   const taint = searchTaint(parsed.data.sources, res.hits);
+  // A stored turn's labels may be incomplete and a hit does not say: its (empty) taint above is
+  // then not proof of clean, so the round's reply is stored as incomplete.
+  if (step.labels !== undefined && res.hits.some((h) => h.source === TURN_SOURCE)) {
+    step.labels.incomplete = true;
+  }
   return { result: { ...block, content, isError: false, ...(taint.length > 0 && { taint }) } };
 }

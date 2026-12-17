@@ -170,3 +170,25 @@ describe('runMemoryCall unavailable', () => {
     expect(search.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 });
+
+describe('runMemoryCall and the step labels', () => {
+  const turnHit = () =>
+    create(SearchHitSchema, {
+      ...{ source: 'turn', title: 't', snippet: 's', ref: 'r', at: '2026-01-01T00:00:00Z' },
+      ...{ taint: [], score: 1 },
+    });
+
+  it('a hit from a stored turn leaves the step labels incomplete, though it carries no taint', async () => {
+    const labels = { incomplete: false };
+    const { client } = fakeClient({ hits: [turnHit()] });
+    await runMemoryCall({ ...step(client), labels }, use(query));
+    expect(labels.incomplete).toBe(true);
+  });
+
+  it('a hit from a memory item does not', async () => {
+    const labels = { incomplete: false };
+    const { client } = fakeClient({ hits: [hit()] });
+    await runMemoryCall({ ...step(client), labels }, use(query));
+    expect(labels.incomplete).toBe(false);
+  });
+});

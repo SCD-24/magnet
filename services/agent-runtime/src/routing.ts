@@ -26,8 +26,7 @@ import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
 import { SELECT_TASK, insertTask, markWorkItem, refused, withParent } from './routing-task-sql.js';
 import type { Refusal } from './routing-task-sql.js';
-import { versionOrSkipped } from './routing-version.js';
-import type { MissingActiveVersionError } from './routing-version.js';
+import { versionOrSkipped, type MissingActiveVersionError } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -362,6 +361,7 @@ function messageInput(payload: MessageReceivedPayload): TaskSeed['input'] {
   return {
     threadId: payload.threadId,
     mode: 'normal',
+    taintComplete: true, // a human message inherits no labels: its empty taint is complete
     userText: userTextOfMessage(payload.text),
     ...attachmentsInput(payload.attachments),
     ...(payload.channel === undefined ? {} : { channel: payload.channel }),

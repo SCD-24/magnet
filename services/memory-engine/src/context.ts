@@ -219,6 +219,7 @@ function toResponse(
       text: t.content,
       createdAt: t.created_at.toISOString(),
       taint: t.taint,
+      taintComplete: t.taint_complete === true,
       origin: storedOrigin.parse(t.origin),
     })),
     memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),

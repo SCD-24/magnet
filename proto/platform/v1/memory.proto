@@ -28,6 +28,10 @@ message ContextTurn {
   repeated string taint = 4;
   // origin says where the turn's content came from. Display only: it decides nothing.
   repeated TurnOrigin origin = 5;
+  // taint_complete is true only when the turn row records that its taint was computed with every
+  // source (history.interaction_turn.taint_complete = true). False for a legacy row (NULL), an
+  // unknown value and an old engine, so a reader that needs the full picture fails safe.
+  bool taint_complete = 6;
 }
 
 // TurnOrigin is one host a turn read content from.

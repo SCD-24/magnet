@@ -5,6 +5,7 @@ import type { PlanStep } from '../plan/executor.js';
 import { guardNotConfigured } from './guard-availability.js';
 import { pasteRefsOf } from './paste-view.js';
 import type { ActivityDeps } from './step.js';
+import { ledgerGate } from './labels-seen.js';
 import type { ToolContext } from './tools.js';
 
 /**
@@ -66,7 +67,7 @@ export function toolContext(
     definitionVersion: input.definitionVersion,
     tools: input.tools,
     guardFor,
-    gateEnforced: () => gate(input.agentId, () => guardFor(input.agentId).getGateMode()),
+    ...ledgerGate(() => gate(input.agentId, () => guardFor(input.agentId).getGateMode())),
     ...optionalDeps(deps),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,

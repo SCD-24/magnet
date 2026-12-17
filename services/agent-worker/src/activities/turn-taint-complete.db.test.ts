@@ -81,13 +81,23 @@ describe.skipIf(databaseUrl === undefined)('turn taint_complete (requires DATABA
     expect(def.rows).toEqual([{ column_default: null }]);
   });
 
+  it('a wake that does not say its labels are complete stores false on both rows, in enforce', async () => {
+    const { userId, agentId, threadId, taskId } = await user();
+    const input = { ...base, userId, agentId, threadId, taskId };
+    expect((await step('enforce').runAgentStep(input)).kind).toBe('replied');
+    expect(await flags(userId, threadId)).toEqual([
+      { role: 'agent', taint_complete: false },
+      { role: 'user', taint_complete: false },
+    ]);
+  });
+
   it.each([
     ['off', false],
     ['shadow', false],
     ['enforce', true],
   ])('a step under a Guard in %s stores taint_complete %s on both turns', async (mode, want) => {
     const { userId, agentId, threadId, taskId } = await user();
-    const input = { ...base, userId, agentId, threadId, taskId };
+    const input = { ...base, userId, agentId, threadId, taskId, taintComplete: true };
     expect((await step(mode).runAgentStep(input)).kind).toBe('replied');
     expect(await flags(userId, threadId)).toEqual([
       { role: 'agent', taint_complete: want },
