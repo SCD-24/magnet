@@ -29,7 +29,7 @@ Output:
 
 ```
 $OUT/<VM_IMAGE_VERSION>/rootfs.ext4     root filesystem, /dev/vda
-$OUT/<VM_IMAGE_VERSION>/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
+$OUT/<VM_IMAGE_VERSION>/vmlinux         Firecracker CI kernel 6.1.155 (sha256 verified)
 $OUT/<VM_IMAGE_VERSION>/manifest.json   version, git sha, keyset root public key, sha256 per file, boot_args, digest
 $OUT/bin/{firecracker,jailer}           Firecracker v1.17.0 (sha256 verified)
 ```
@@ -38,7 +38,7 @@ Point the runtime at it with `FIRECRACKER_IMAGE_DIR=$OUT` and the image version
 `<VM_IMAGE_VERSION>`; the driver reads `<image_dir>/<version>/{rootfs.ext4,vmlinux}`.
 
 Build host needs: a container engine (docker or podman), `fakeroot` unless run as root, `mkfs.ext4`
-(e2fsprogs), `curl`, `tar`, `sha256sum`, `md5sum`, network access, and about 4 GiB of temp space.
+(e2fsprogs), `curl`, `tar`, `sha256sum`, network access, and about 4 GiB of temp space.
 The rootfs is packed with `mkfs.ext4 -d`, so no loop mount or root is needed.
 
 A version is written once. The build stops (exit 1, before any download) when

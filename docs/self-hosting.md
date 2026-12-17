@@ -37,7 +37,7 @@ included) before it writes anything; it does not lowercase it for you.
 `AGENT_VM_IMAGE_DIR`/`VM_IMAGE_VERSION`), the installer builds it after writing `.env` and before starting the stack:
 the same steps as `pnpm vm:image:dev` (it runs `tls-init`, then `scripts/agent-vm-image.sh`), without Node or pnpm.
 It takes several minutes and downloads the pinned Firecracker kernel. The build needs `fakeroot` (unless run as root),
-`mkfs.ext4` (e2fsprogs), `curl`, `tar`, `sha256sum`, `md5sum` and `truncate`; the preflight names the missing ones
+`mkfs.ext4` (e2fsprogs), `curl`, `tar`, `sha256sum` and `truncate`; the preflight names the missing ones
 (Debian or Ubuntu: `sudo apt install fakeroot e2fsprogs curl`; Fedora: `sudo dnf install fakeroot e2fsprogs curl`).
 A later run finds the image and builds nothing; to rebuild it, run `pnpm vm:image:dev` or remove `.agent-vm-image/dev`.
 
