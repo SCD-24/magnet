@@ -23,6 +23,7 @@ pub mod shared;
 pub mod shared_path;
 pub mod shutdown;
 pub mod size;
+pub mod snapshot_pack;
 pub mod store;
 pub mod vm_programs;
 pub mod wake;
