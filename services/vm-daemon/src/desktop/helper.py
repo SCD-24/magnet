@@ -119,7 +119,7 @@ def focus_record(title):
         return {"window_title": title[:MODE_CHARS], "role": "", "name": ""} if title else None
     rec = {"window_title": title[:MODE_CHARS], "role": acc.getRoleName(), "name": (acc.name or "")[:MODE_CHARS]}
     v = acc_text(acc)
-    if v is not None and not is_secret(rec["role"], rec["name"]):
+    if v is not None and not is_secret(rec["role"], acc.name):
         rec["value"] = v
     return rec
 def attempt(f, *args):

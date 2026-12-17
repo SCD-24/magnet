@@ -118,23 +118,59 @@ fn keyword_replacement(c: &Captures) -> Option<String> {
     })
 }
 
+/// The word after a replaced bare value that ends in `:` or `=`, as `(start, end)` byte offsets,
+/// or `None` for any other match. Such a value may have swallowed the label of the next assignment
+/// (`tokens: 12345678,password: abc12345` is one bare value `12345678,password:`), which would
+/// leave that assignment's own value in the text, so the word that follows on the line is hidden.
+fn dangling_label_word(text: &str, c: &Captures) -> Option<(usize, usize)> {
+    let end = c.get(0).expect("group 0 always matches").end();
+    let dangling = c.get(2).is_none()
+        && c.get(3).is_none()
+        && c.get(4).is_some_and(|v| v.as_str().ends_with([':', '=']));
+    if !dangling {
+        return None;
+    }
+    let rest = &text[end..];
+    let word = rest.trim_start_matches([' ', '\t']);
+    let word_len = word.find(char::is_whitespace).unwrap_or(word.len());
+    let start = end + (rest.len() - word.len());
+    Some((start, start + word_len))
+}
+
 /// `text` with the value of every `NAME = value` secret assignment replaced (see
 /// [`KEYWORD_PATTERN`]). A bare value that is left alone (a label such as `null`, `expired`, or a
 /// token count) may have run across `,` or `;` into the next assignment
 /// (`{"token": null,password: abc12345}`), so the search resumes just after its first
 /// separator, which finds that next key. A bare value that is replaced is replaced whole, even
 /// when it holds a separator, because a password may contain one (`password: abc,12345`).
+///
+/// The word hidden after a dangling label (see [`dangling_label_word`]) can itself be the next
+/// label (`secret=ab12cd34: token: abc12345`), so the search restarts at the start of that word;
+/// a match found inside it replaces the part of the word it covers and pushes the end further.
 fn redact_keywords(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut copied = 0; // `text[..copied]` is already in `out`
+    let mut copied = 0; // `text[..copied]` is already in `out`, or hidden
     let mut from = 0; // where the next search starts
+    let mut gap = (0, 0); // the blanks before the hidden word, shown only if a match follows it
     while let Some(c) = KEYWORD.captures_at(text, from) {
         let whole = c.get(0).expect("group 0 always matches");
         if let Some(replacement) = keyword_replacement(&c) {
-            out.push_str(&text[copied..whole.start()]);
+            let blanks = std::mem::take(&mut gap);
+            if whole.start() >= copied {
+                out.push_str(&text[copied..whole.start()]);
+            } else {
+                out.push_str(&text[blanks.0..blanks.1]);
+            }
             out.push_str(&replacement);
-            copied = whole.end();
+            copied = copied.max(whole.end());
+            // Search from the end of the match, not of the hidden word: a label later in
+            // that word must still hide its value.
             from = whole.end();
+            if let Some((start, end)) = dangling_label_word(text, &c) {
+                gap = (whole.end(), start);
+                copied = copied.max(end);
+                from = start;
+            }
             continue;
         }
         // Left alone: resume just after the first `,` or `;` of a bare value, if it has one.
@@ -334,6 +370,87 @@ mod tests {
         ] {
             assert_eq!(redact(text), text);
         }
+    }
+
+    #[test]
+    fn a_count_followed_by_a_label_does_not_leave_the_label_value_visible() {
+        for text in [
+            "tokens: 12345678,password: abc12345",
+            "tokens: 12345678;password=abc12345",
+            r#"tokens: 12345678,"password": "abc12345""#,
+            "max_tokens=1234567890,api_key: abc12345xyz tail",
+        ] {
+            let out = redact(text);
+            assert!(!out.contains("abc12345"), "{text} -> {out}");
+        }
+        assert_eq!(
+            redact("tokens: 12345678,password: abc12345 and more"),
+            format!("{REDACTED} and more")
+        );
+        // A count alone, or a bare value that does not end in a label, is unchanged.
+        assert_eq!(
+            redact("tokens: 12345678 password"),
+            "tokens: 12345678 password"
+        );
+    }
+
+    #[test]
+    fn a_label_inside_the_word_hidden_after_a_dangling_label_still_hides_its_value() {
+        for text in [
+            "tokens: 12345678,password: a,api_key: Zz98765432 tail",
+            "tokens: 12345678,password: null,secret= Zz98765432 tail",
+            "secret=ab12cd34: token: Zz98765432 tail",
+            "token: null,token: null,9token: x,password: Zz98765432",
+            "token: null,token: null,9token: s3cretpwXX",
+            "tokens: 12345678,password: abc12345",
+            "tokens: 12345678,password: a,api_key: Zz98765432",
+            "secret=ab12cd34: token: Zz98765432",
+        ] {
+            let out = redact(text);
+            for leaked in ["Zz98765432", "s3cretpwXX", "abc12345"] {
+                assert!(!out.contains(leaked), "{text} -> {out}");
+            }
+        }
+        assert_eq!(
+            redact("tokens: 12345678,password: a,api_key: Zz98765432 tail"),
+            // The swallowed word `a,api_key:` is hidden whole, and its label hides the value.
+            format!("{REDACTED} {REDACTED} tail")
+        );
+        assert_eq!(
+            redact("secret=ab12cd34: token: Zz98765432 tail"),
+            format!("{REDACTED} {REDACTED} tail")
+        );
+    }
+
+    #[test]
+    fn a_quoted_assignment_inside_the_hidden_word_does_not_skip_the_next_label() {
+        for (text, leaked) in [
+            (
+                r#"secret=ab12cd34: "token":"zz12345678",password: Zz98765432 tail"#,
+                "Zz98765432",
+            ),
+            (
+                "secret=ab12cd34: 'token':'zz12345678';api_key= Zz98765432 tail",
+                "Zz98765432",
+            ),
+            (
+                r#"tokens: 12345678,password: "token":"zz12345678",secret: Zz98765432 tail"#,
+                "Zz98765432",
+            ),
+            (
+                r#"DB_PASSWORD::ab12cd34: "password"="Zq01286621X";max_tokens: Zq01286622X"#,
+                "Zq01286622X",
+            ),
+            (
+                r#"password=ab12cd34:  password="Zq01259674X",max_tokens: Zq01259675X"#,
+                "Zq01259675X",
+            ),
+        ] {
+            let out = redact(text);
+            assert!(!out.contains(leaked), "{text} -> {out}");
+        }
+        let out = redact(r#"secret=ab12cd34: "token":"zz12345678",password: Zz98765432 tail"#);
+        assert!(out.ends_with(&format!(",{REDACTED} tail")), "{out}");
     }
 
     #[test]

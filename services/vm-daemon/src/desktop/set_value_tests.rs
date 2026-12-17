@@ -261,3 +261,17 @@ print(json.dumps([focused, after]))
     assert_eq!(out[1]["ok"], json!(true));
     assert_eq!(out[1]["value_after"], Value::Null);
 }
+
+#[test]
+fn a_password_keyword_after_char_400_of_the_focused_name_is_still_a_secret() {
+    let out = run_helper_defs(
+        r#"
+FRAMES[0].kids[2].name = "x" * 450 + " Password"
+FRAMES[0].kids[2].states = (SHOWING, FOCUSED)
+focused = focus_record("Shop")
+print(json.dumps([focused, len(focused["name"])]))
+"#,
+    );
+    assert_eq!(out[1], json!(400), "the name is still cut for the reply");
+    assert!(out[0].get("value").is_none(), "{}", out[0]);
+}
