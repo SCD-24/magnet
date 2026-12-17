@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use service_kit::pump::{pump, PumpCause};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream, UnixListener};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio::task::{AbortHandle, JoinSet};
 
 use crate::vsock::{BoxIo, Dial};
@@ -239,22 +239,34 @@ impl RelayReset {
         self.lock().conns.len()
     }
 
-    /// Spawns `conn` on `conns`, tracked until its task ends.
-    fn spawn(&self, conns: &mut JoinSet<()>, conn: impl Future<Output = ()> + Send + 'static) {
-        // The lock is held across the spawn, so the task's own removal cannot run before the
-        // entry is in.
-        let mut live = self.lock();
-        let id = live.next;
-        live.next += 1;
+    /// Spawns `conn` on `conns`, tracked until its task ends. The task does not start `conn`
+    /// until its entry is in, so its own removal cannot run before the entry exists (which
+    /// would leave a dead entry behind); the lock is held only for the bookkeeping, never
+    /// across the spawn.
+    pub(crate) fn spawn(
+        &self,
+        conns: &mut JoinSet<()>,
+        conn: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let id = {
+            let mut live = self.lock();
+            let id = live.next;
+            live.next += 1;
+            id
+        };
         let tracked = Tracked {
             reset: self.clone(),
             id,
         };
+        let (registered, entered) = oneshot::channel::<()>();
         let handle = conns.spawn(async move {
             let _tracked = tracked;
+            // Err only when the sender is gone, which `spawn` does after the insert either way.
+            let _ = entered.await;
             conn.await;
         });
-        live.conns.insert(id, handle);
+        self.lock().conns.insert(id, handle);
+        let _ = registered.send(());
     }
 }
 

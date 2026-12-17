@@ -261,6 +261,67 @@ mod agent_input {
     }
 }
 
+mod restore_wiring {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::*;
+    use crate::desktop::DesktopConfig;
+    use crate::host::FakeHost;
+    use crate::relay::{NoHead, RelayTarget};
+    use crate::transport::serve_egress;
+    use crate::vsock::TcpDial;
+
+    /// The production egress relay (`serve_egress`, what `start_egress_relay` runs) and a
+    /// `DesktopService::new` hold the same process-wide handle: what the relay carries is what
+    /// the service's `PostRestore` resets.
+    #[tokio::test]
+    async fn the_egress_relay_and_a_new_service_share_one_reset_handle() {
+        let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = RelayTarget {
+            name: "test-egress",
+            dial: Arc::new(TcpDial(echo.local_addr().unwrap())),
+            head: Arc::new(NoHead),
+        };
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = echo.accept().await {
+                tokio::spawn(async move {
+                    let (mut r, mut w) = sock.split();
+                    let _ = tokio::io::copy(&mut r, &mut w).await;
+                });
+            }
+        });
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = probe.local_addr().unwrap();
+        drop(probe);
+        serve_egress(addr, target, std::future::pending())
+            .await
+            .unwrap();
+        let manager = Arc::new(DesktopManager::new(
+            Arc::new(FakeHost::new()),
+            DesktopConfig::default(),
+        ));
+        let service = DesktopService::new(
+            manager,
+            Arc::new(TrustedKeys::new(None)),
+            Arc::new(Ledger::new()),
+        );
+
+        let mut sock = TcpStream::connect(addr).await.unwrap();
+        sock.write_all(b"x").await.unwrap();
+        let mut back = [0u8; 1];
+        tokio::time::timeout(Duration::from_secs(10), sock.read_exact(&mut back))
+            .await
+            .expect("no echo")
+            .unwrap();
+        // The echo came back, so the relay is carrying the connection: the service sees it.
+        assert!(service.restore.0.live() >= 1);
+        assert!(service.restore.0.reset() >= 1);
+        let read = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut back)).await;
+        assert!(matches!(read.expect("still open"), Ok(0) | Err(_)));
+    }
+}
+
 mod sync_filesystems {
     use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
     use service_kit::test_certs::{TestCa, TEST_DNS_NAME};

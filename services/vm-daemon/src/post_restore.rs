@@ -35,7 +35,7 @@ use crate::relay::RelayReset;
 /// A leaf expiring within this of the guest clock is reported [`IdentityState::Expiring`]. It
 /// mirrors the Computer Runtime's `driver::firecracker::renewal::RENEWAL_MARGIN` (the margin
 /// within which the host refuses to restore a snapshot and cold-boots it instead); the two must
-/// stay equal.
+/// stay equal, which a Computer Runtime test checks (`the_renewal_margins_of_host_and_guest_agree`).
 pub const IDENTITY_RENEWAL_MARGIN: Duration = Duration::from_hours(2 * 24);
 /// Environment variable naming the daemon's leaf certificate PEM file.
 pub const TLS_CERT_ENV: &str = "VM_DAEMON_TLS_CERT";

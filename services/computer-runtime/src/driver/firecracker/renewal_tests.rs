@@ -25,6 +25,16 @@ fn count(seen: &Seen, prefix: &str) -> usize {
     seen.iter().filter(|r| r.starts_with(prefix)).count()
 }
 
+/// The guest reports a leaf as expiring within the margin the host renews at; were they to
+/// differ, the daemon's report and the host's cold boot would disagree about the same leaf.
+#[test]
+fn the_renewal_margins_of_host_and_guest_agree() {
+    assert_eq!(
+        RENEWAL_MARGIN,
+        vm_daemon::post_restore::IDENTITY_RENEWAL_MARGIN
+    );
+}
+
 #[tokio::test]
 async fn the_record_is_due_when_missing_unreadable_expired_or_within_the_margin() {
     let env = env();

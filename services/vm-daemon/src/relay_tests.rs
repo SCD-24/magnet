@@ -13,8 +13,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use async_trait::async_trait;
 
 use crate::relay::{
-    bind_private_unix, serve, serve_with_handshake, Accept, Handshake, NoHead, RelayTarget,
-    TcpEnds, TransparentListener,
+    bind_private_unix, serve, serve_with_handshake, Accept, Handshake, NoHead, RelayReset,
+    RelayTarget, TcpEnds, TransparentListener,
 };
 use crate::sync::{HttpObjectStore, ObjectStore};
 use crate::vsock::{BoxIo, Dial, TcpDial};
@@ -394,4 +394,17 @@ async fn a_failed_handshake_closes_both_sides() {
     assert!(closed(&mut up).await, "the upstream stayed open");
     assert!(closed(&mut client).await, "the client stayed open");
     relay.abort();
+}
+
+/// The entry of a connection that ends at once is removed with it: with the task unable to
+/// start before its entry is in, none is left behind however fast the connection ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connections_that_end_at_once_leave_no_entry_behind() {
+    let reset = RelayReset::default();
+    let mut conns = JoinSet::new();
+    for _ in 0..200 {
+        reset.spawn(&mut conns, async {});
+    }
+    while conns.join_next().await.is_some() {}
+    assert_eq!(reset.live(), 0);
 }

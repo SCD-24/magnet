@@ -259,18 +259,28 @@ pub async fn start_egress_relay(
     addr: SocketAddr,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
+    let target = RelayTarget {
+        name: "egress",
+        dial: Arc::new(VsockDial::new(vsock::EGRESS_PORT)),
+        head: Arc::new(EgressIdentity::new(ProcTables)),
+    };
+    serve_egress(addr, target, shutdown).await
+}
+
+/// Binds `addr` and relays it to `target` until `shutdown` resolves, every connection tracked
+/// by the process-wide [`relay::egress_reset`], which is what `PostRestore` resets: the one
+/// place the egress relay is wired to it.
+pub(crate) async fn serve_egress(
+    addr: SocketAddr,
+    target: RelayTarget,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
     let listener = TcpListener::bind(addr).await.map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("cannot bind the egress relay on {addr}: {e}"),
         )
     })?;
-    let target = RelayTarget {
-        name: "egress",
-        dial: Arc::new(VsockDial::new(vsock::EGRESS_PORT)),
-        head: Arc::new(EgressIdentity::new(ProcTables)),
-    };
-    // `PostRestore` closes what this relay carries through the process-wide reset.
     tokio::spawn(relay::serve_with_reset(
         target,
         listener,
