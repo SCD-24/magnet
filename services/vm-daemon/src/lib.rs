@@ -17,6 +17,7 @@ pub mod control;
 pub mod desktop;
 pub mod desktop_ready;
 pub mod displays;
+pub mod entropy;
 pub mod error;
 pub mod fakedns;
 pub mod host;
@@ -48,6 +49,8 @@ pub mod vsock;
 mod api_stream_tests;
 #[cfg(test)]
 mod clock_tests;
+#[cfg(test)]
+mod entropy_tests;
 #[cfg(test)]
 mod fakedns_tests;
 #[cfg(test)]

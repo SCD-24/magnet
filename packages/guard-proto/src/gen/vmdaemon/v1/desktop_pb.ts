@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiUwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDRIeChZleHBlY3RlZF9zY3JpcHRfc2hhMjU2GAMgASgJInIKC1ZlcmlmeUNoZWNrEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSEQoJdGltZW91dF9zGAMgASgNEh4KFmV4cGVjdGVkX3NjcmlwdF9zaGEyNTYYBCABKAkSEwoLcmVwb3J0X3BhdGgYBSABKAki2wEKElN0YXJ0VmVyaWZ5UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhIKCmNvbW1pdF9zaGEYBCABKAkSKQoFc2V0dXAYBSABKAsyGi52bWRhZW1vbi52MS5WZXJpZnlDb21tYW5kEigKBmNoZWNrcxgGIAMoCzIYLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrEhEKCWNhY2hlX2tleRgHIAEoCRIUCgxyZXNvbHZlX29ubHkYCCABKAgiPgoTU3RhcnRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlIiIKEEdldFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIuoBChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCBITCgtzY3JpcHRfdGV4dBgHIAEoCRIVCg1zY3JpcHRfc2hhMjU2GAggASgJEhYKDnNjcmlwdF9jaGFuZ2VkGAkgASgIEg4KBnJlcG9ydBgKIAEoDBIYChByZXBvcnRfdHJ1bmNhdGVkGAsgASgIIrwBChFHZXRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlEi0KBXNldHVwGAIgASgLMh4udm1kYWVtb24udjEuVmVyaWZ5Q2hlY2tSZXN1bHQSLwoHcmVzdWx0cxgDIAMoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Eg8KB3N0b3BwZWQYBCABKAgSDQoFZXJyb3IYBSABKAkiIwoRU3RvcFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhQKElN0b3BWZXJpZnlSZXNwb25zZSJaChlTdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEisKCHByb2dyYW1zGAIgAygLMhkudm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0IhwKDFByb2dyYW1TdGFydBIMCgRhcmdzGAEgAygJIk4KGlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEjAKB3Jlc3VsdHMYASADKAsyHy52bWRhZW1vbi52MS5Qcm9ncmFtU3RhcnRSZXN1bHQiPQoSUHJvZ3JhbVN0YXJ0UmVzdWx0EgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDQoFZXJyb3IYAyABKAkiLAoYU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhsKGVN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2UiLAoYTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIm8KGUxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USDwoHcnVubmluZxgBIAEoCBIVCg1ydW5uaW5nX25hbWVzGAIgAygJEioKBmV4aXRlZBgDIAMoCzIaLnZtZGFlbW9uLnYxLkV4aXRlZFByb2dyYW0iPAoZR2V0UHJvZ3JhbUxvZ01hcmtzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRINCgVuYW1lcxgCIAMoCSJIChpHZXRQcm9ncmFtTG9nTWFya3NSZXNwb25zZRIqCgVtYXJrcxgBIAMoCzIbLnZtZGFlbW9uLnYxLlByb2dyYW1Mb2dNYXJrIj4KDlByb2dyYW1Mb2dNYXJrEgwKBG5hbWUYASABKAkSDAoEc2l6ZRgCIAEoAxIQCghtdGltZV9ucxgDIAEoAyJCCg1FeGl0ZWRQcm9ncmFtEgwKBG5hbWUYASABKAkSEwoLZXhpdF9zdGF0dXMYAiABKAUSDgoGcmVzdWx0GAMgASgJIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIlEKD0xvY2FsRGViUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGc2hhMjU2GAMgASgJEg8KB3ZlcnNpb24YBCABKAkiRwoZUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBIqCgRkZWJzGAEgAygLMhwudm1kYWVtb24udjEuTG9jYWxEZWJSZXF1ZXN0IjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkibQoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSMQoOaW5zdGFsbGVkX2RlYnMYAyADKAsyGS52bWRhZW1vbi52MS5JbnN0YWxsZWREZWIiTgoMSW5zdGFsbGVkRGViEg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSIlCg9TZXRDbG9ja1JlcXVlc3QSEgoKdW5peF9uYW5vcxgBIAEoAyJAChBTZXRDbG9ja1Jlc3BvbnNlEhsKE3ByZXZpb3VzX3VuaXhfbmFub3MYASABKAMSDwoHYXBwbGllZBgCIAEoCCIYChZTeW5jRmlsZXN5c3RlbXNSZXF1ZXN0IhkKF1N5bmNGaWxlc3lzdGVtc1Jlc3BvbnNlIq4BChBSZXBvRmFjdHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhEKCXJlcG9fcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkSEAoIYmFzZV9yZWYYBSABKAkSFAoMd2FudF9jaGFuZ2VzGAYgASgIEhQKDHdhbnRfc2VjcmV0cxgHIAEoCBIVCg1hbmNlc3Rvcl9zaGFzGAggAygJIo4CChFSZXBvRmFjdHNSZXNwb25zZRIQCghoZWFkX3NoYRgBIAEoCRIYChBiYXNlX2lzX2FuY2VzdG9yGAIgASgIEhcKD3JlbW90ZV9iYXNlX3NoYRgDIAEoCRIbChNiYXNlX29uX3JlbW90ZV9iYXNlGAQgASgIEhgKEGNoYW5nZXNfYmFzZV9zaGEYBSABKAkSFAoMY2hhbmdlc19qc29uGAYgASgJEhQKDGNoYW5nZXNfZXhpdBgHIAEoBRIUCgxzZWNyZXRzX2pzb24YCCABKAkSFAoMc2VjcmV0c19leGl0GAkgASgFEhIKCm9yaWdpbl91cmwYCiABKAkSEQoJYW5jZXN0b3JzGAsgAygIIjwKF0NsZWFyVGFza1NjcmF0Y2hSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkiKwoYQ2xlYXJUYXNrU2NyYXRjaFJlc3BvbnNlEg8KB3JlbW92ZWQYASABKAgiFwoVTGlzdEludGVyZmFjZXNSZXF1ZXN0IjoKFkxpc3RJbnRlcmZhY2VzUmVzcG9uc2USDQoFbmFtZXMYASADKAkSEQoJdHJ1bmNhdGVkGAIgASgIKngKC01lcmdlVGFyZ2V0EhwKGE1FUkdFX1RBUkdFVF9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX1RBUkdFVF9VUERBVEVEEAESGgoWTUVSR0VfVEFSR0VUX1VOQ0hBTkdFRBACEhUKEU1FUkdFX1RBUkdFVF9CVVNZEAMq0gEKDE1lcmdlT3V0Y29tZRIdChlNRVJHRV9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGAoUTUVSR0VfT1VUQ09NRV9NRVJHRUQQARIaChZNRVJHRV9PVVRDT01FX0NPTkZMSUNUEAISHQoZTUVSR0VfT1VUQ09NRV9VTkNPTU1JVFRFRBADEhkKFU1FUkdFX09VVENPTUVfTUlTU0lORxAEEhgKFE1FUkdFX09VVENPTUVfRkFJTEVEEAUSGQoVTUVSR0VfT1VUQ09NRV9TS0lQUEVEEAYqpgEKC1ZlcmlmeVN0YXRlEhwKGFZFUklGWV9TVEFURV9VTlNQRUNJRklFRBAAEhcKE1ZFUklGWV9TVEFURV9RVUVVRUQQARIYChRWRVJJRllfU1RBVEVfUlVOTklORxACEhUKEVZFUklGWV9TVEFURV9ET05FEAMSFQoRVkVSSUZZX1NUQVRFX0xPU1QQBBIYChRWRVJJRllfU1RBVEVfVU5LTk9XThAFMvcQCgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlElYKDUNoZWNrUGFja2FnZXMSIS52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXNwb25zZRJiChFSZWluc3RhbGxQYWNrYWdlcxIlLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USZAoSUmVpbnN0YWxsTG9jYWxEZWJzEiYudm1kYWVtb24udjEuUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USYgoRU3RvcEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlEmIKEUxpc3RBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRJlChJHZXRQcm9ncmFtTG9nTWFya3MSJi52bWRhZW1vbi52MS5HZXRQcm9ncmFtTG9nTWFya3NSZXF1ZXN0Gicudm1kYWVtb24udjEuR2V0UHJvZ3JhbUxvZ01hcmtzUmVzcG9uc2USRwoIU2V0Q2xvY2sSHC52bWRhZW1vbi52MS5TZXRDbG9ja1JlcXVlc3QaHS52bWRhZW1vbi52MS5TZXRDbG9ja1Jlc3BvbnNlElwKD1N5bmNGaWxlc3lzdGVtcxIjLnZtZGFlbW9uLnYxLlN5bmNGaWxlc3lzdGVtc1JlcXVlc3QaJC52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXNwb25zZRJlChJTdGFydEFnZW50UHJvZ3JhbXMSJi52bWRhZW1vbi52MS5TdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0Gicudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVzcG9uc2USXwoQUHJlcGFyZVdvcmtzcGFjZRIkLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0GiUudm1kYWVtb24udjEuUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlElwKD0ZpbmlzaFdvcmtzcGFjZRIjLnZtZGFlbW9uLnYxLkZpbmlzaFdvcmtzcGFjZVJlcXVlc3QaJC52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXNwb25zZRJcCg9NZXJnZVdvcmtzcGFjZXMSIy52bWRhZW1vbi52MS5NZXJnZVdvcmtzcGFjZXNSZXF1ZXN0GiQudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USUAoLU3RhcnRWZXJpZnkSHy52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlcXVlc3QaIC52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlc3BvbnNlEkoKCUdldFZlcmlmeRIdLnZtZGFlbW9uLnYxLkdldFZlcmlmeVJlcXVlc3QaHi52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXNwb25zZRJNCgpTdG9wVmVyaWZ5Eh4udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlcXVlc3QaHy52bWRhZW1vbi52MS5TdG9wVmVyaWZ5UmVzcG9uc2USVwoSU3RhcnRDaGVja2VkVmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglSZXBvRmFjdHMSHS52bWRhZW1vbi52MS5SZXBvRmFjdHNSZXF1ZXN0Gh4udm1kYWVtb24udjEuUmVwb0ZhY3RzUmVzcG9uc2USXwoQQ2xlYXJUYXNrU2NyYXRjaBIkLnZtZGFlbW9uLnYxLkNsZWFyVGFza1NjcmF0Y2hSZXF1ZXN0GiUudm1kYWVtb24udjEuQ2xlYXJUYXNrU2NyYXRjaFJlc3BvbnNlElkKDkxpc3RJbnRlcmZhY2VzEiIudm1kYWVtb24udjEuTGlzdEludGVyZmFjZXNSZXF1ZXN0GiMudm1kYWVtb24udjEuTGlzdEludGVyZmFjZXNSZXNwb25zZWIGcHJvdG8z", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiUwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDRIeChZleHBlY3RlZF9zY3JpcHRfc2hhMjU2GAMgASgJInIKC1ZlcmlmeUNoZWNrEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSEQoJdGltZW91dF9zGAMgASgNEh4KFmV4cGVjdGVkX3NjcmlwdF9zaGEyNTYYBCABKAkSEwoLcmVwb3J0X3BhdGgYBSABKAki2wEKElN0YXJ0VmVyaWZ5UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhIKCmNvbW1pdF9zaGEYBCABKAkSKQoFc2V0dXAYBSABKAsyGi52bWRhZW1vbi52MS5WZXJpZnlDb21tYW5kEigKBmNoZWNrcxgGIAMoCzIYLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrEhEKCWNhY2hlX2tleRgHIAEoCRIUCgxyZXNvbHZlX29ubHkYCCABKAgiPgoTU3RhcnRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlIiIKEEdldFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIuoBChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCBITCgtzY3JpcHRfdGV4dBgHIAEoCRIVCg1zY3JpcHRfc2hhMjU2GAggASgJEhYKDnNjcmlwdF9jaGFuZ2VkGAkgASgIEg4KBnJlcG9ydBgKIAEoDBIYChByZXBvcnRfdHJ1bmNhdGVkGAsgASgIIrwBChFHZXRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlEi0KBXNldHVwGAIgASgLMh4udm1kYWVtb24udjEuVmVyaWZ5Q2hlY2tSZXN1bHQSLwoHcmVzdWx0cxgDIAMoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Eg8KB3N0b3BwZWQYBCABKAgSDQoFZXJyb3IYBSABKAkiIwoRU3RvcFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhQKElN0b3BWZXJpZnlSZXNwb25zZSJaChlTdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEisKCHByb2dyYW1zGAIgAygLMhkudm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0IhwKDFByb2dyYW1TdGFydBIMCgRhcmdzGAEgAygJIk4KGlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEjAKB3Jlc3VsdHMYASADKAsyHy52bWRhZW1vbi52MS5Qcm9ncmFtU3RhcnRSZXN1bHQiPQoSUHJvZ3JhbVN0YXJ0UmVzdWx0EgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDQoFZXJyb3IYAyABKAkiLAoYU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhsKGVN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2UiLAoYTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIm8KGUxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USDwoHcnVubmluZxgBIAEoCBIVCg1ydW5uaW5nX25hbWVzGAIgAygJEioKBmV4aXRlZBgDIAMoCzIaLnZtZGFlbW9uLnYxLkV4aXRlZFByb2dyYW0iPAoZR2V0UHJvZ3JhbUxvZ01hcmtzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRINCgVuYW1lcxgCIAMoCSJIChpHZXRQcm9ncmFtTG9nTWFya3NSZXNwb25zZRIqCgVtYXJrcxgBIAMoCzIbLnZtZGFlbW9uLnYxLlByb2dyYW1Mb2dNYXJrIj4KDlByb2dyYW1Mb2dNYXJrEgwKBG5hbWUYASABKAkSDAoEc2l6ZRgCIAEoAxIQCghtdGltZV9ucxgDIAEoAyJCCg1FeGl0ZWRQcm9ncmFtEgwKBG5hbWUYASABKAkSEwoLZXhpdF9zdGF0dXMYAiABKAUSDgoGcmVzdWx0GAMgASgJIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIlEKD0xvY2FsRGViUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGc2hhMjU2GAMgASgJEg8KB3ZlcnNpb24YBCABKAkiRwoZUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBIqCgRkZWJzGAEgAygLMhwudm1kYWVtb24udjEuTG9jYWxEZWJSZXF1ZXN0IjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkibQoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSMQoOaW5zdGFsbGVkX2RlYnMYAyADKAsyGS52bWRhZW1vbi52MS5JbnN0YWxsZWREZWIiTgoMSW5zdGFsbGVkRGViEg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSIlCg9TZXRDbG9ja1JlcXVlc3QSEgoKdW5peF9uYW5vcxgBIAEoAyJAChBTZXRDbG9ja1Jlc3BvbnNlEhsKE3ByZXZpb3VzX3VuaXhfbmFub3MYASABKAMSDwoHYXBwbGllZBgCIAEoCCIoChJQb3N0UmVzdG9yZVJlcXVlc3QSEgoKdW5peF9uYW5vcxgBIAEoAyLNAQoTUG9zdFJlc3RvcmVSZXNwb25zZRIbChNwcmV2aW91c191bml4X25hbm9zGAEgASgDEhUKDWNsb2NrX2FwcGxpZWQYAiABKAgSLAoIaWRlbnRpdHkYAyABKA4yGi52bWRhZW1vbi52MS5JZGVudGl0eVN0YXRlEh8KF2lkZW50aXR5X25vdF9hZnRlcl91bml4GAQgASgDEh8KF3JlbGF5X2Nvbm5lY3Rpb25zX3Jlc2V0GAUgASgNEhIKCnN5bmNfd29rZW4YBiABKAgiJAoUUmVzZWVkRW50cm9weVJlcXVlc3QSDAoEc2VlZBgBIAEoDCJDChVSZXNlZWRFbnRyb3B5UmVzcG9uc2USEwoLYnl0ZXNfYWRkZWQYASABKA0SFQoNY3JuZ19yZXNlZWRlZBgCIAEoCCIYChZTeW5jRmlsZXN5c3RlbXNSZXF1ZXN0IhkKF1N5bmNGaWxlc3lzdGVtc1Jlc3BvbnNlIq4BChBSZXBvRmFjdHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhEKCXJlcG9fcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkSEAoIYmFzZV9yZWYYBSABKAkSFAoMd2FudF9jaGFuZ2VzGAYgASgIEhQKDHdhbnRfc2VjcmV0cxgHIAEoCBIVCg1hbmNlc3Rvcl9zaGFzGAggAygJIo4CChFSZXBvRmFjdHNSZXNwb25zZRIQCghoZWFkX3NoYRgBIAEoCRIYChBiYXNlX2lzX2FuY2VzdG9yGAIgASgIEhcKD3JlbW90ZV9iYXNlX3NoYRgDIAEoCRIbChNiYXNlX29uX3JlbW90ZV9iYXNlGAQgASgIEhgKEGNoYW5nZXNfYmFzZV9zaGEYBSABKAkSFAoMY2hhbmdlc19qc29uGAYgASgJEhQKDGNoYW5nZXNfZXhpdBgHIAEoBRIUCgxzZWNyZXRzX2pzb24YCCABKAkSFAoMc2VjcmV0c19leGl0GAkgASgFEhIKCm9yaWdpbl91cmwYCiABKAkSEQoJYW5jZXN0b3JzGAsgAygIIjwKF0NsZWFyVGFza1NjcmF0Y2hSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkiKwoYQ2xlYXJUYXNrU2NyYXRjaFJlc3BvbnNlEg8KB3JlbW92ZWQYASABKAgiFwoVTGlzdEludGVyZmFjZXNSZXF1ZXN0IjoKFkxpc3RJbnRlcmZhY2VzUmVzcG9uc2USDQoFbmFtZXMYASADKAkSEQoJdHJ1bmNhdGVkGAIgASgIKngKC01lcmdlVGFyZ2V0EhwKGE1FUkdFX1RBUkdFVF9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX1RBUkdFVF9VUERBVEVEEAESGgoWTUVSR0VfVEFSR0VUX1VOQ0hBTkdFRBACEhUKEU1FUkdFX1RBUkdFVF9CVVNZEAMq0gEKDE1lcmdlT3V0Y29tZRIdChlNRVJHRV9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGAoUTUVSR0VfT1VUQ09NRV9NRVJHRUQQARIaChZNRVJHRV9PVVRDT01FX0NPTkZMSUNUEAISHQoZTUVSR0VfT1VUQ09NRV9VTkNPTU1JVFRFRBADEhkKFU1FUkdFX09VVENPTUVfTUlTU0lORxAEEhgKFE1FUkdFX09VVENPTUVfRkFJTEVEEAUSGQoVTUVSR0VfT1VUQ09NRV9TS0lQUEVEEAYqpgEKC1ZlcmlmeVN0YXRlEhwKGFZFUklGWV9TVEFURV9VTlNQRUNJRklFRBAAEhcKE1ZFUklGWV9TVEFURV9RVUVVRUQQARIYChRWRVJJRllfU1RBVEVfUlVOTklORxACEhUKEVZFUklGWV9TVEFURV9ET05FEAMSFQoRVkVSSUZZX1NUQVRFX0xPU1QQBBIYChRWRVJJRllfU1RBVEVfVU5LTk9XThAFKqEBCg1JZGVudGl0eVN0YXRlEh4KGklERU5USVRZX1NUQVRFX1VOU1BFQ0lGSUVEEAASGAoUSURFTlRJVFlfU1RBVEVfVkFMSUQQARIbChdJREVOVElUWV9TVEFURV9FWFBJUklORxACEhoKFklERU5USVRZX1NUQVRFX0VYUElSRUQQAxIdChlJREVOVElUWV9TVEFURV9VTlJFQURBQkxFEAQyoRIKB0Rlc2t0b3ASVgoNRW5zdXJlRGVza3RvcBIhLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlc3BvbnNlElAKC1N0b3BEZXNrdG9wEh8udm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXNwb25zZRJaCg1TdHJlYW1EZXNrdG9wEiEudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVzcG9uc2UoATABEk0KClNldENvbnRyb2wSHi52bWRhZW1vbi52MS5TZXRDb250cm9sUmVxdWVzdBofLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXNwb25zZRJNCgpBZ2VudElucHV0Eh4udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlcXVlc3QaHy52bWRhZW1vbi52MS5BZ2VudElucHV0UmVzcG9uc2USVgoNQ2hlY2tQYWNrYWdlcxIhLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXF1ZXN0GiIudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1Jlc3BvbnNlEmIKEVJlaW5zdGFsbFBhY2thZ2VzEiUudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJkChJSZWluc3RhbGxMb2NhbERlYnMSJi52bWRhZW1vbi52MS5SZWluc3RhbGxMb2NhbERlYnNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJiChFTdG9wQWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2USYgoRTGlzdEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEmUKEkdldFByb2dyYW1Mb2dNYXJrcxImLnZtZGFlbW9uLnYxLkdldFByb2dyYW1Mb2dNYXJrc1JlcXVlc3QaJy52bWRhZW1vbi52MS5HZXRQcm9ncmFtTG9nTWFya3NSZXNwb25zZRJHCghTZXRDbG9jaxIcLnZtZGFlbW9uLnYxLlNldENsb2NrUmVxdWVzdBodLnZtZGFlbW9uLnYxLlNldENsb2NrUmVzcG9uc2USUAoLUG9zdFJlc3RvcmUSHy52bWRhZW1vbi52MS5Qb3N0UmVzdG9yZVJlcXVlc3QaIC52bWRhZW1vbi52MS5Qb3N0UmVzdG9yZVJlc3BvbnNlElYKDVJlc2VlZEVudHJvcHkSIS52bWRhZW1vbi52MS5SZXNlZWRFbnRyb3B5UmVxdWVzdBoiLnZtZGFlbW9uLnYxLlJlc2VlZEVudHJvcHlSZXNwb25zZRJcCg9TeW5jRmlsZXN5c3RlbXMSIy52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXF1ZXN0GiQudm1kYWVtb24udjEuU3luY0ZpbGVzeXN0ZW1zUmVzcG9uc2USZQoSU3RhcnRBZ2VudFByb2dyYW1zEiYudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBonLnZtZGFlbW9uLnYxLlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEl8KEFByZXBhcmVXb3Jrc3BhY2USJC52bWRhZW1vbi52MS5QcmVwYXJlV29ya3NwYWNlUmVxdWVzdBolLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXNwb25zZRJcCg9GaW5pc2hXb3Jrc3BhY2USIy52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXF1ZXN0GiQudm1kYWVtb24udjEuRmluaXNoV29ya3NwYWNlUmVzcG9uc2USXAoPTWVyZ2VXb3Jrc3BhY2VzEiMudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVxdWVzdBokLnZtZGFlbW9uLnYxLk1lcmdlV29ya3NwYWNlc1Jlc3BvbnNlElAKC1N0YXJ0VmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglHZXRWZXJpZnkSHS52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXF1ZXN0Gh4udm1kYWVtb24udjEuR2V0VmVyaWZ5UmVzcG9uc2USTQoKU3RvcFZlcmlmeRIeLnZtZGFlbW9uLnYxLlN0b3BWZXJpZnlSZXF1ZXN0Gh8udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlc3BvbnNlElcKElN0YXJ0Q2hlY2tlZFZlcmlmeRIfLnZtZGFlbW9uLnYxLlN0YXJ0VmVyaWZ5UmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0YXJ0VmVyaWZ5UmVzcG9uc2USSgoJUmVwb0ZhY3RzEh0udm1kYWVtb24udjEuUmVwb0ZhY3RzUmVxdWVzdBoeLnZtZGFlbW9uLnYxLlJlcG9GYWN0c1Jlc3BvbnNlEl8KEENsZWFyVGFza1NjcmF0Y2gSJC52bWRhZW1vbi52MS5DbGVhclRhc2tTY3JhdGNoUmVxdWVzdBolLnZtZGFlbW9uLnYxLkNsZWFyVGFza1NjcmF0Y2hSZXNwb25zZRJZCg5MaXN0SW50ZXJmYWNlcxIiLnZtZGFlbW9uLnYxLkxpc3RJbnRlcmZhY2VzUmVxdWVzdBojLnZtZGFlbW9uLnYxLkxpc3RJbnRlcmZhY2VzUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.PrepareWorkspaceRequest
@@ -1492,6 +1492,126 @@ export const SetClockResponseSchema: GenMessage<SetClockResponse> = /*@__PURE__*
   messageDesc(file_vmdaemon_v1_desktop, 48);
 
 /**
+ * @generated from message vmdaemon.v1.PostRestoreRequest
+ */
+export type PostRestoreRequest = Message<"vmdaemon.v1.PostRestoreRequest"> & {
+  /**
+   * The host's CLOCK_REALTIME when the request was sent, in nanoseconds since the Unix epoch.
+   *
+   * @generated from field: int64 unix_nanos = 1;
+   */
+  unixNanos: bigint;
+};
+
+/**
+ * Describes the message vmdaemon.v1.PostRestoreRequest.
+ * Use `create(PostRestoreRequestSchema)` to create a new message.
+ */
+export const PostRestoreRequestSchema: GenMessage<PostRestoreRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 49);
+
+/**
+ * @generated from message vmdaemon.v1.PostRestoreResponse
+ */
+export type PostRestoreResponse = Message<"vmdaemon.v1.PostRestoreResponse"> & {
+  /**
+   * The guest's CLOCK_REALTIME before the call, in nanoseconds since the Unix epoch.
+   *
+   * @generated from field: int64 previous_unix_nanos = 1;
+   */
+  previousUnixNanos: bigint;
+
+  /**
+   * Whether the clock was set; false when it was already within 1 s of unix_nanos.
+   *
+   * @generated from field: bool clock_applied = 2;
+   */
+  clockApplied: boolean;
+
+  /**
+   * The daemon's leaf certificate against the clock as set.
+   *
+   * @generated from field: vmdaemon.v1.IdentityState identity = 3;
+   */
+  identity: IdentityState;
+
+  /**
+   * The certificate's notAfter in seconds since the Unix epoch; 0 when UNREADABLE.
+   *
+   * @generated from field: int64 identity_not_after_unix = 4;
+   */
+  identityNotAfterUnix: bigint;
+
+  /**
+   * How many relayed egress connections were closed.
+   *
+   * @generated from field: uint32 relay_connections_reset = 5;
+   */
+  relayConnectionsReset: number;
+
+  /**
+   * Whether the /shared sync was asked to pull (always, once the clock step succeeded).
+   *
+   * @generated from field: bool sync_woken = 6;
+   */
+  syncWoken: boolean;
+};
+
+/**
+ * Describes the message vmdaemon.v1.PostRestoreResponse.
+ * Use `create(PostRestoreResponseSchema)` to create a new message.
+ */
+export const PostRestoreResponseSchema: GenMessage<PostRestoreResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 50);
+
+/**
+ * @generated from message vmdaemon.v1.ReseedEntropyRequest
+ */
+export type ReseedEntropyRequest = Message<"vmdaemon.v1.ReseedEntropyRequest"> & {
+  /**
+   * The seed: exactly 64 bytes from the host's OS CSPRNG. Secret: it is written to the guest's
+   * entropy pool and never logged.
+   *
+   * @generated from field: bytes seed = 1;
+   */
+  seed: Uint8Array;
+};
+
+/**
+ * Describes the message vmdaemon.v1.ReseedEntropyRequest.
+ * Use `create(ReseedEntropyRequestSchema)` to create a new message.
+ */
+export const ReseedEntropyRequestSchema: GenMessage<ReseedEntropyRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 51);
+
+/**
+ * @generated from message vmdaemon.v1.ReseedEntropyResponse
+ */
+export type ReseedEntropyResponse = Message<"vmdaemon.v1.ReseedEntropyResponse"> & {
+  /**
+   * How many bytes of the seed went into the pool (the whole seed, 64).
+   *
+   * @generated from field: uint32 bytes_added = 1;
+   */
+  bytesAdded: number;
+
+  /**
+   * Whether the kernel was also told to reseed its CRNG now. False on a kernel without
+   * RNDRESEEDCRNG (before 4.14): the seed is in the pool and is picked up at the next reseed.
+   *
+   * @generated from field: bool crng_reseeded = 2;
+   */
+  crngReseeded: boolean;
+};
+
+/**
+ * Describes the message vmdaemon.v1.ReseedEntropyResponse.
+ * Use `create(ReseedEntropyResponseSchema)` to create a new message.
+ */
+export const ReseedEntropyResponseSchema: GenMessage<ReseedEntropyResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 52);
+
+/**
  * @generated from message vmdaemon.v1.SyncFilesystemsRequest
  */
 export type SyncFilesystemsRequest = Message<"vmdaemon.v1.SyncFilesystemsRequest"> & {
@@ -1502,7 +1622,7 @@ export type SyncFilesystemsRequest = Message<"vmdaemon.v1.SyncFilesystemsRequest
  * Use `create(SyncFilesystemsRequestSchema)` to create a new message.
  */
 export const SyncFilesystemsRequestSchema: GenMessage<SyncFilesystemsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 49);
+  messageDesc(file_vmdaemon_v1_desktop, 53);
 
 /**
  * @generated from message vmdaemon.v1.SyncFilesystemsResponse
@@ -1515,7 +1635,7 @@ export type SyncFilesystemsResponse = Message<"vmdaemon.v1.SyncFilesystemsRespon
  * Use `create(SyncFilesystemsResponseSchema)` to create a new message.
  */
 export const SyncFilesystemsResponseSchema: GenMessage<SyncFilesystemsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 50);
+  messageDesc(file_vmdaemon_v1_desktop, 54);
 
 /**
  * Which facts RepoFacts reads about a repository, against which commits.
@@ -1583,7 +1703,7 @@ export type RepoFactsRequest = Message<"vmdaemon.v1.RepoFactsRequest"> & {
  * Use `create(RepoFactsRequestSchema)` to create a new message.
  */
 export const RepoFactsRequestSchema: GenMessage<RepoFactsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 51);
+  messageDesc(file_vmdaemon_v1_desktop, 55);
 
 /**
  * The facts RepoFacts read. head_sha, remote_base_sha and origin_url come from the agent's
@@ -1676,7 +1796,7 @@ export type RepoFactsResponse = Message<"vmdaemon.v1.RepoFactsResponse"> & {
  * Use `create(RepoFactsResponseSchema)` to create a new message.
  */
 export const RepoFactsResponseSchema: GenMessage<RepoFactsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 52);
+  messageDesc(file_vmdaemon_v1_desktop, 56);
 
 /**
  * @generated from message vmdaemon.v1.ClearTaskScratchRequest
@@ -1700,7 +1820,7 @@ export type ClearTaskScratchRequest = Message<"vmdaemon.v1.ClearTaskScratchReque
  * Use `create(ClearTaskScratchRequestSchema)` to create a new message.
  */
 export const ClearTaskScratchRequestSchema: GenMessage<ClearTaskScratchRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 53);
+  messageDesc(file_vmdaemon_v1_desktop, 57);
 
 /**
  * @generated from message vmdaemon.v1.ClearTaskScratchResponse
@@ -1719,7 +1839,7 @@ export type ClearTaskScratchResponse = Message<"vmdaemon.v1.ClearTaskScratchResp
  * Use `create(ClearTaskScratchResponseSchema)` to create a new message.
  */
 export const ClearTaskScratchResponseSchema: GenMessage<ClearTaskScratchResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 54);
+  messageDesc(file_vmdaemon_v1_desktop, 58);
 
 /**
  * @generated from message vmdaemon.v1.ListInterfacesRequest
@@ -1732,7 +1852,7 @@ export type ListInterfacesRequest = Message<"vmdaemon.v1.ListInterfacesRequest">
  * Use `create(ListInterfacesRequestSchema)` to create a new message.
  */
 export const ListInterfacesRequestSchema: GenMessage<ListInterfacesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 55);
+  messageDesc(file_vmdaemon_v1_desktop, 59);
 
 /**
  * @generated from message vmdaemon.v1.ListInterfacesResponse
@@ -1759,7 +1879,7 @@ export type ListInterfacesResponse = Message<"vmdaemon.v1.ListInterfacesResponse
  * Use `create(ListInterfacesResponseSchema)` to create a new message.
  */
 export const ListInterfacesResponseSchema: GenMessage<ListInterfacesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 56);
+  messageDesc(file_vmdaemon_v1_desktop, 60);
 
 /**
  * What a MergeWorkspaces call did to the target branch.
@@ -1912,6 +2032,52 @@ export enum VerifyState {
  */
 export const VerifyStateSchema: GenEnum<VerifyState> = /*@__PURE__*/
   enumDesc(file_vmdaemon_v1_desktop, 2);
+
+/**
+ * The state of the daemon's own leaf certificate (its SVID) against the guest clock.
+ *
+ * @generated from enum vmdaemon.v1.IdentityState
+ */
+export enum IdentityState {
+  /**
+   * @generated from enum value: IDENTITY_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Valid for longer than the renewal margin (2 days).
+   *
+   * @generated from enum value: IDENTITY_STATE_VALID = 1;
+   */
+  VALID = 1,
+
+  /**
+   * Valid, but expires within the renewal margin: the guest should be cold-booted soon.
+   *
+   * @generated from enum value: IDENTITY_STATE_EXPIRING = 2;
+   */
+  EXPIRING = 2,
+
+  /**
+   * Expired (or not valid yet): peers refuse the guest's mTLS until it is cold-booted.
+   *
+   * @generated from enum value: IDENTITY_STATE_EXPIRED = 3;
+   */
+  EXPIRED = 3,
+
+  /**
+   * The daemon could not read or parse its certificate.
+   *
+   * @generated from enum value: IDENTITY_STATE_UNREADABLE = 4;
+   */
+  UNREADABLE = 4,
+}
+
+/**
+ * Describes the enum vmdaemon.v1.IdentityState.
+ */
+export const IdentityStateSchema: GenEnum<IdentityState> = /*@__PURE__*/
+  enumDesc(file_vmdaemon_v1_desktop, 3);
 
 /**
  * Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
@@ -2076,6 +2242,44 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof SetClockRequestSchema;
     output: typeof SetClockResponseSchema;
+  },
+  /**
+   * What the Computer Runtime sends, instead of SetClock, once the daemon of a guest restored from
+   * a snapshot answers: the guest may have slept for up to 30 days. It sets the clock as SetClock
+   * does (same threshold, same INVALID_ARGUMENT for unix_nanos 0 or before the sanity floor,
+   * INTERNAL "clock_not_set" when the guest cannot set it, and nothing else is done then); reports
+   * the state of the daemon's own leaf certificate against the clock just set (never fatal: the
+   * guest cannot mint a new one, only a cold boot renews it); closes every connection the egress
+   * relay was carrying, as their vsock peers died with the snapshot, while it keeps listening; and
+   * wakes the /shared sync so it pulls at once over a fresh channel. Like SetClock takes no Guard
+   * token; only the Computer Runtime may call it. Idempotent: a second call finds the clock set and
+   * no connection left to close.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.PostRestore
+   */
+  postRestore: {
+    methodKind: "unary";
+    input: typeof PostRestoreRequestSchema;
+    output: typeof PostRestoreResponseSchema;
+  },
+  /**
+   * Mixes a host-supplied seed into the guest's kernel entropy pool (`RNDADDENTROPY` on
+   * /dev/random, crediting the seed's full length) and asks the kernel to reseed its CRNG at once
+   * (`RNDRESEEDCRNG`), which the Computer Runtime sends after it restores a guest from a snapshot:
+   * every restore of one snapshot resumes with the same random state, so without it two guests
+   * would draw the same "random" bytes. The seed must come from the host's OS CSPRNG, a fresh one
+   * per call. Only the Computer Runtime may call it (PERMISSION_DENIED "caller_not_allowed"); like
+   * SetClock it takes no Guard token. INVALID_ARGUMENT "seed_length_invalid" unless the seed is
+   * exactly 64 bytes and "seed_degenerate" when all of them are zero; INTERNAL "entropy_not_added"
+   * when the guest refuses the write (nothing was credited). The seed is never logged. Not
+   * idempotent in effect, harmless to repeat: each call adds the seed it carries.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.ReseedEntropy
+   */
+  reseedEntropy: {
+    methodKind: "unary";
+    input: typeof ReseedEntropyRequestSchema;
+    output: typeof ReseedEntropyResponseSchema;
   },
   /**
    * Flushes every guest filesystem to its disk (`sync`), which the Computer Runtime asks before it

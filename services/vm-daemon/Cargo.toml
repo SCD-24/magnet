@@ -36,6 +36,7 @@ rcgen.workspace = true
 tempfile.workspace = true
 service-kit = { workspace = true, features = ["test-certs"] }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

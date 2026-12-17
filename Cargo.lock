@@ -3752,6 +3752,7 @@ dependencies = [
  "tonic",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "unicode-normalization",
  "x509-parser",
 ]

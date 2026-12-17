@@ -263,6 +263,13 @@ impl Desktop for StubDaemon {
         Err(Status::unimplemented("stub"))
     }
 
+    async fn reseed_entropy(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::ReseedEntropyRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::ReseedEntropyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
     async fn start_agent_programs(
         &self,
         _: Request<guard_proto::vmdaemon::v1::StartAgentProgramsRequest>,
