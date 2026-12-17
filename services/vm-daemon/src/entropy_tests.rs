@@ -2,8 +2,9 @@
 //! byte is logged, and `ReseedEntropy` behind the real mTLS listener. The ioctl itself needs
 //! `CAP_SYS_ADMIN` in a guest and is not run here (see the last test).
 
+use std::cell::RefCell;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Once};
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::ReseedEntropyRequest;
@@ -127,13 +128,19 @@ fn a_seed_that_is_not_a_whole_number_of_words_is_padded_with_zeros() {
     assert_eq!(body, [1, 2, 3, 4, 5, 0, 0, 0]);
 }
 
-/// Everything `tracing` printed, at every level.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<u8>>>);
+thread_local! {
+    /// What `tracing` printed on this thread, at every level. The test body, the server task it
+    /// spawns and the handler all run on the one thread of a `#[tokio::test]` runtime, so a test
+    /// reads exactly its own lines, whatever the other tests are logging on their threads.
+    static LOGGED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Writes into this thread's [`LOGGED`].
+struct Lines;
 
 impl Write for Lines {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        LOGGED.with(|logged| logged.borrow_mut().extend_from_slice(buf));
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -142,8 +149,30 @@ impl Write for Lines {
 }
 
 impl Lines {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    /// Installs the capturing subscriber for every thread of the process, once. A subscriber set
+    /// for one thread only (`set_default`) races with the other tests: a call site first reached
+    /// on a thread that has none is cached as disabled, and the warning and error lines of this
+    /// test went missing. A global one is seen by every call site from the start.
+    fn install() {
+        static INSTALLED: Once = Once::new();
+        INSTALLED.call_once(|| {
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(|| Lines)
+                .with_ansi(false)
+                .finish();
+            tracing::subscriber::set_global_default(subscriber)
+                .expect("no other test installs a global tracing subscriber");
+        });
+    }
+
+    /// Forgets what this thread logged so far.
+    fn clear() {
+        LOGGED.with(|logged| logged.borrow_mut().clear());
+    }
+
+    fn text() -> String {
+        LOGGED.with(|logged| String::from_utf8_lossy(&logged.borrow()).into_owned())
     }
 }
 
@@ -263,16 +292,8 @@ async fn a_bad_seed_is_invalid_argument_and_a_failing_guest_is_internal() {
 async fn no_seed_byte_is_ever_logged() {
     let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
     let port = serve(&ca, host.clone()).await;
-    let lines = Lines::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer({
-            let lines = lines.clone();
-            move || lines.clone()
-        })
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    Lines::install();
+    Lines::clear();
 
     let mut runtime = client(&ca, port, RUNTIME);
     runtime.reseed_entropy(ask(seed())).await.unwrap();
@@ -285,7 +306,7 @@ async fn no_seed_byte_is_ever_logged() {
         .await
         .unwrap_err();
 
-    let text = lines.text();
+    let text = Lines::text();
     assert!(text.contains("guest entropy reseeded"), "{text}");
     assert!(text.contains("guest entropy not reseeded"), "{text}");
     assert_no_seed_in(&text, &seed(), "log");
