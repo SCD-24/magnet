@@ -48,6 +48,7 @@ pub mod process;
 pub mod renewal;
 pub mod size;
 pub mod transport;
+pub mod uffd;
 pub mod vsock;
 
 mod adopt;
