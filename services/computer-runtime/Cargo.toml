@@ -8,6 +8,8 @@ publish.workspace = true
 action-hash.workspace = true
 async-trait.workspace = true
 base64.workspace = true
+# Snapshot pack (`snapshot_pack`): `Bytes` chunks and independent zstd frames.
+bytes = "1"
 call-shape.workspace = true
 exec-token.workspace = true
 futures-util.workspace = true
@@ -38,8 +40,10 @@ tower.workspace = true
 tracing.workspace = true
 ulid.workspace = true
 unicode-normalization.workspace = true
+zstd = "0.13"
 
 [dev-dependencies]
+proptest = "1"
 policy-guard = { path = "../policy-guard" }
 prost.workspace = true
 tempfile.workspace = true
