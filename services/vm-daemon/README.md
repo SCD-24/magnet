@@ -180,6 +180,15 @@ A guest restored from its snapshot may have slept for up to 30 days. Once its da
 
 Limits: the guest holds no CA key and cannot mint an SVID; the leaf is minted at cold boot only (30 days), and the host already cold-boots instead of restoring a snapshot whose leaf is due. So an identity that is due can only be reported: the runtime logs it (`error_kind=identity_due`) and a cold boot renews it. SPIRE-based rotation is parked with #13. The transparent and registry relays are not reset (only the egress relay is wired). An older daemon answers `UNIMPLEMENTED` and the runtime falls back to `SetClock`.
 
+## Entropy reseed (`ReseedEntropy`)
+
+Every guest restored from one snapshot resumes with the same kernel random state, so two of them would draw the same "random" bytes until the kernel reseeds from new input. After a restore the Computer Runtime sends `Desktop.ReseedEntropy` with 64 bytes from the host's OS CSPRNG (`src/entropy.rs`). Only the Computer Runtime may call it (`PERMISSION_DENIED` `caller_not_allowed`), it takes no Guard token, and a repeat only adds the seed it carries.
+
+- **Checks**: the seed must be exactly 64 bytes (`INVALID_ARGUMENT` `seed_length_invalid`) and not all zero (`seed_degenerate`). Nothing reaches the kernel after a refusal.
+- **Write**: `RNDADDENTROPY` on `/dev/random` credits all 512 bits, then `RNDRESEEDCRNG` makes the kernel reseed its CRNG now (a kernel before 4.14 refuses it: the seed is still in the pool and `crng_reseeded` is false). Both need `CAP_SYS_ADMIN`; the daemon runs as root in the guest. A refused write is `INTERNAL` `entropy_not_added`.
+- **The seed is a secret**: it is never logged, put in an error or echoed; the daemon wipes its own ioctl buffer after the call. Logs say only that the guest was reseeded, with the byte count.
+- **Not proven by the unit tests**: the ioctl runs through the `Host` seam, so the tests cover the checks, the caller, the request layout and the logging, not the kernel. A real guest on a KVM host is the only proof. An older image answers `UNIMPLEMENTED`, which the runtime must tolerate (the runtime caller is a separate change).
+
 ## Container tests
 
 `tests/image*.rs` (shared helpers in `tests/image_common/`) drive the real agent VM image (systemd, Xvfb, x11vnc, Chromium, this daemon) through its mTLS gRPC API and `exec`. Run it with `scripts/agent-vm-test.sh` (`CONTAINER_ENGINE='sudo podman'` for rootful podman); without `AGENT_VM_IMAGE` the tests skip. CI runs it as the `agent-vm-image` job of `.github/workflows/infra.yml`.

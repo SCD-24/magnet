@@ -79,6 +79,17 @@ service Desktop {
   // token; only the Computer Runtime may call it. Idempotent: a second call finds the clock set and
   // no connection left to close.
   rpc PostRestore(PostRestoreRequest) returns (PostRestoreResponse);
+  // Mixes a host-supplied seed into the guest's kernel entropy pool (`RNDADDENTROPY` on
+  // /dev/random, crediting the seed's full length) and asks the kernel to reseed its CRNG at once
+  // (`RNDRESEEDCRNG`), which the Computer Runtime sends after it restores a guest from a snapshot:
+  // every restore of one snapshot resumes with the same random state, so without it two guests
+  // would draw the same "random" bytes. The seed must come from the host's OS CSPRNG, a fresh one
+  // per call. Only the Computer Runtime may call it (PERMISSION_DENIED "caller_not_allowed"); like
+  // SetClock it takes no Guard token. INVALID_ARGUMENT "seed_length_invalid" unless the seed is
+  // exactly 64 bytes and "seed_degenerate" when all of them are zero; INTERNAL "entropy_not_added"
+  // when the guest refuses the write (nothing was credited). The seed is never logged. Not
+  // idempotent in effect, harmless to repeat: each call adds the seed it carries.
+  rpc ReseedEntropy(ReseedEntropyRequest) returns (ReseedEntropyResponse);
   // Flushes every guest filesystem to its disk (`sync`), which the Computer Runtime asks before it
   // pauses or resets the VM: a guest frozen or killed with dirty pages leaves files (git objects)
   // empty on disk. Bounded at 10 s; DEADLINE_EXCEEDED "sync_timed_out" past that, INTERNAL
@@ -621,6 +632,20 @@ message PostRestoreResponse {
   uint32 relay_connections_reset = 5;
   // Whether the /shared sync was asked to pull (always, once the clock step succeeded).
   bool sync_woken = 6;
+}
+
+message ReseedEntropyRequest {
+  // The seed: exactly 64 bytes from the host's OS CSPRNG. Secret: it is written to the guest's
+  // entropy pool and never logged.
+  bytes seed = 1;
+}
+
+message ReseedEntropyResponse {
+  // How many bytes of the seed went into the pool (the whole seed, 64).
+  uint32 bytes_added = 1;
+  // Whether the kernel was also told to reseed its CRNG now. False on a kernel without
+  // RNDRESEEDCRNG (before 4.14): the seed is in the pool and is picked up at the next reseed.
+  bool crng_reseeded = 2;
 }
 
 message SyncFilesystemsRequest {}

@@ -15,6 +15,8 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
+use crate::entropy::EntropyAdded;
+
 /// How long the output of a killed command is still drained before what was read is returned.
 const KILLED_DRAIN_GRACE: Duration = Duration::from_secs(1);
 /// Size of one read from a captured stream.
@@ -132,6 +134,10 @@ pub trait Host: Send + Sync {
     fn set_realtime_nanos(&self, _nanos: i64) -> Result<(), HostError> {
         Err(HostError("this host cannot set the clock".into()))
     }
+    /// Adds `seed` to the VM's kernel entropy pool and asks it to reseed. Only [`SystemHost`] can.
+    fn add_entropy(&self, _seed: &[u8]) -> Result<EntropyAdded, HostError> {
+        Err(HostError("this host cannot add entropy".into()))
+    }
 }
 
 /// The real host: spawns processes. The daemon must run as root for this to be useful.
@@ -219,6 +225,10 @@ impl Host for SystemHost {
     fn set_realtime_nanos(&self, nanos: i64) -> Result<(), HostError> {
         crate::clock::set_system_realtime(nanos)
     }
+
+    fn add_entropy(&self, seed: &[u8]) -> Result<EntropyAdded, HostError> {
+        crate::entropy::add_system_entropy(seed)
+    }
 }
 
 /// Reads `stream` to its end, keeping the first `max` bytes; returns them and whether more came.
@@ -267,6 +277,10 @@ pub struct FakeHost {
     clock: Mutex<Option<i64>>,
     /// Every clock set so far, in nanoseconds since the Unix epoch.
     clock_sets: Mutex<Vec<i64>>,
+    /// Every seed added to the entropy pool so far.
+    seeds: Mutex<Vec<Vec<u8>>>,
+    /// Whether the fake pool refuses seeds.
+    entropy_refused: Mutex<bool>,
 }
 
 impl FakeHost {
@@ -324,6 +338,17 @@ impl FakeHost {
     #[must_use]
     pub fn clock_sets(&self) -> Vec<i64> {
         self.clock_sets.lock().unwrap().clone()
+    }
+
+    /// Every seed [`Host::add_entropy`] took so far, in order.
+    #[must_use]
+    pub fn seeds(&self) -> Vec<Vec<u8>> {
+        self.seeds.lock().unwrap().clone()
+    }
+
+    /// Makes [`Host::add_entropy`] fail (or work again).
+    pub fn refuse_entropy(&self, refuse: bool) {
+        *self.entropy_refused.lock().unwrap() = refuse;
     }
 }
 
@@ -387,6 +412,18 @@ impl Host for FakeHost {
         self.clock_sets.lock().unwrap().push(nanos);
         self.set_clock(nanos);
         Ok(())
+    }
+
+    /// Records the seed, unless the fake pool refuses.
+    fn add_entropy(&self, seed: &[u8]) -> Result<EntropyAdded, HostError> {
+        if *self.entropy_refused.lock().unwrap() {
+            return Err(HostError("fake pool refuses seeds".into()));
+        }
+        self.seeds.lock().unwrap().push(seed.to_vec());
+        Ok(EntropyAdded {
+            bytes: seed.len(),
+            crng_reseeded: true,
+        })
     }
 }
 

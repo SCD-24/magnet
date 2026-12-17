@@ -15,11 +15,12 @@ use guard_proto::vmdaemon::v1::{
     ListAgentProgramsRequest, ListAgentProgramsResponse, MergeWorkspacesRequest,
     MergeWorkspacesResponse, PostRestoreRequest, PostRestoreResponse, PrepareWorkspaceRequest,
     PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
-    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
-    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
-    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, ReseedEntropyRequest,
+    ReseedEntropyResponse, SetClockRequest, SetClockResponse, SetControlRequest,
+    SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse, StartVerifyRequest,
+    StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest,
+    StopDesktopResponse, StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest,
+    SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use guard_proto::vmdaemon::v1::{
     ClearTaskScratchRequest, ClearTaskScratchResponse, ListInterfacesRequest,
@@ -37,6 +38,7 @@ use crate::api_workspace;
 use crate::clock::{self, WakeHandle};
 use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
+use crate::entropy;
 use crate::host::{Host, SystemHost};
 use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
@@ -281,6 +283,14 @@ impl Desktop for DesktopService {
             cert: self.restore.1.as_deref(),
         };
         post_restore::post_restore_rpc(&request, targets)
+    }
+
+    // Takes no Guard token, like SetClock: the runtime sends it once a restored guest answers.
+    async fn reseed_entropy(
+        &self,
+        request: Request<ReseedEntropyRequest>,
+    ) -> Result<Response<ReseedEntropyResponse>, Status> {
+        entropy::reseed_entropy_rpc(&request, self.clock.0.as_ref())
     }
 
     // Takes no Guard token, like SetClock: the runtime asks before every pause and reset.
