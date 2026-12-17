@@ -17,7 +17,8 @@ use crate::driver::DriverError;
 
 /// How long before its leaf expires a VM is cold-booted for a new one: long enough that a VM
 /// used now and then (its next ensure, or its next restore) is renewed before it can serve an
-/// expired certificate.
+/// expired certificate. The VM daemon reports the same margin as its identity `Expiring` state
+/// (`vm_daemon::post_restore::IDENTITY_RENEWAL_MARGIN`); a test keeps the two equal.
 pub const RENEWAL_MARGIN: Duration = Duration::from_hours(2 * 24);
 
 /// Why a VM's identity must be replaced by a cold boot.
