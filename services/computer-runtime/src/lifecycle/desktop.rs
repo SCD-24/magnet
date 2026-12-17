@@ -7,6 +7,7 @@ use tonic::Status;
 use crate::control::{ControlSink, ControlState};
 use crate::desktop::{DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream};
 use crate::machine::{VmKind, VmState};
+use crate::metrics::{Outcome, Phase, Series};
 use crate::store::{shared_access, DesktopRow, DesktopState, VmKey, VmRow, VmStore};
 
 use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
@@ -89,7 +90,10 @@ impl Lifecycle {
             display: desktop.display,
             shared_enabled: shared,
         };
-        match self.desktops.ensure(&vm.spec(), &spec).await {
+        let since = tokio::time::Instant::now();
+        let ensured = self.desktops.ensure(&vm.spec(), &spec).await;
+        self.time_desktop(Phase::EnsureDesktop, since, &ensured);
+        match ensured {
             Ok(handle) => {
                 // A restarted daemon forgot who holds the lock.
                 self.control.resync(&vm.user_id, agent_id).await;
@@ -128,10 +132,16 @@ impl Lifecycle {
         }
         self.ensure_desktop(key, agent_id).await?;
         let vm = self.active_vm(key, agent_id).await?;
-        self.desktops
-            .open_stream(&vm.spec(), agent_id)
-            .await
-            .map_err(|e| driver_status(&e))
+        let since = tokio::time::Instant::now();
+        let opened = self.desktops.open_stream(&vm.spec(), agent_id).await;
+        self.time_desktop(Phase::StreamOpen, since, &opened);
+        opened.map_err(|e| driver_status(&e))
+    }
+
+    /// Records the daemon call of `phase` that began at `since` and ended with `r`.
+    fn time_desktop<T, E>(&self, phase: Phase, since: tokio::time::Instant, r: &Result<T, E>) {
+        let series = Series::new(phase).outcome(Outcome::of(r));
+        self.metrics.observe(series, since.elapsed());
     }
 
     /// Stops `agent_id`'s desktop and records it as `closed`. Idempotent; `NOT_FOUND` when the

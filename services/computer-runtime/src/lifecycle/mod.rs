@@ -70,6 +70,7 @@ use crate::execute::{ActionStore, InFlight};
 use crate::keep_awake::{KeepAwakeStore, MemKeepAwake};
 use crate::machine::VmKind;
 use crate::memory::MemWakes;
+use crate::metrics::Metrics;
 use crate::packages::PackageStore;
 use crate::programs::{MemPrograms, ProgramStore};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
@@ -108,6 +109,7 @@ mod summary;
 mod wake;
 mod wake_hold;
 mod wake_sweep;
+mod wake_timing;
 
 use desktop::DaemonGate;
 
@@ -123,6 +125,7 @@ pub use scratch_clear::ScratchOutcome;
 pub use shared_computer::SharedComputer;
 pub use shutdown::{ShutdownReport, SHUTDOWN_HIBERNATE_CONCURRENCY};
 pub use startup_wake::{REASON_STARTUP_RECORDED_PROGRAMS, STARTUP_WAKE_CONCURRENCY};
+pub use wake_timing::WAKE_FINISHED;
 
 /// How many times a call re-reads after losing a race before giving up.
 const MAX_ATTEMPTS: usize = 5;
@@ -177,6 +180,9 @@ pub struct Lifecycle {
     replays: replay_gate::ReplayGate,
     /// Scratch clears owed to VMs that were not RUNNING ([`scratch_clear`]).
     scratch: scratch_clear::ScratchClears,
+    /// Where bring-up and desktop phase times go; the process registry
+    /// ([`crate::metrics::global`]) until [`Lifecycle::with_metrics`].
+    pub(crate) metrics: Arc<Metrics>,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -238,7 +244,15 @@ impl Lifecycle {
             digests: Arc::default(),
             replays: replay_gate::ReplayGate::default(),
             scratch: scratch_clear::ScratchClears::default(),
+            metrics: crate::metrics::global().clone(),
         }
+    }
+
+    /// Records bring-up and desktop phase times in `metrics` instead of the process registry.
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<Metrics>) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// Sets how long a VM claim lives without renewal.

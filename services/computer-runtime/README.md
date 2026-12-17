@@ -532,6 +532,26 @@ the Agent Worker included), and the agent must be the user's (`PERMISSION_DENIED
   (`verify_timed_out`); any other driver failure is `UNAVAILABLE` (`driver_failed`). No call logs a
   command, a path, a script, an output or a report.
 
+## Metrics (issue #8)
+
+`GET /metrics` on the health port (`PORT`) answers the Prometheus text format (`src/metrics.rs`). Every value is in seconds, in fixed buckets (0.01 to 120 s, then `+Inf`). Labels come from closed sets only; a VM id is never a label (it is in the log line below).
+
+| Family                                                   | Labels                        | What                                                                                                   |
+| -------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `computer_runtime_wake_seconds`                          | `how`, `outcome`, `cold_boot` | One bring-up, from its claim to the cold-boot bookkeeping after the clock set                          |
+| `computer_runtime_phase_seconds{phase="driver"}`         | `how`, `outcome`              | The driver call (`start`, `reset`, `resume`, `restore` = the snapshot restore API, `restore_archived`) |
+| `computer_runtime_phase_seconds{phase="daemon_ready"}`   | `how`, `outcome`              | From the end of the driver call to the daemon's first mTLS answer (the first heartbeat)                |
+| `computer_runtime_phase_seconds{phase="set_clock"}`      | `how`                         | Setting the guest clock (best effort, failures are logged)                                             |
+| `computer_runtime_phase_seconds{phase="ensure_desktop"}` | `outcome`                     | The daemon starting or confirming one agent desktop                                                    |
+| `computer_runtime_phase_seconds{phase="stream_open"}`    | `outcome`                     | Opening one desktop stream (ends before the first frame)                                               |
+| `computer_runtime_phase_seconds{phase="archive_fetch"}`  | `outcome`                     | Firecracker driver: copying an ARCHIVED VM back from cold storage                                      |
+
+`how` is `start`, `reset`, `resume`, `restore` or `restore_archived`; `outcome` is `ok` or `error`. A phase that never ended (not reached, or cut at the lease deadline) is not recorded.
+
+Each finished bring-up logs one info line `wake finished` with `vm_id`, `how`, `outcome`, `cold_boot`, `total_ms`, `driver_ms`, `daemon_ready_ms` and `set_clock_ms` (`-1` for a phase that never ended).
+
+Reserved, not emitted yet (no code exists, so no value is made up): the UFFD page-server phases of the cold-wake design (`handler_ready`, `handler_copy_done`, the guest fault count), the first frame per desktop (needs the first RFB framebuffer update to be parsed), and the Firecracker API-socket metrics and logs.
+
 ## Shutdown
 
 On SIGTERM or SIGINT the service, in this order:
