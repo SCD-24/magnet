@@ -256,6 +256,13 @@ impl Desktop for StubDaemon {
         Err(Status::unimplemented("stub"))
     }
 
+    async fn post_restore(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::PostRestoreRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::PostRestoreResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
     async fn start_agent_programs(
         &self,
         _: Request<guard_proto::vmdaemon::v1::StartAgentProgramsRequest>,

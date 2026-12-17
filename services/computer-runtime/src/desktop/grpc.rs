@@ -21,9 +21,10 @@ use tonic::transport::Channel;
 use super::channel_cache::{publish_keys, ChannelCache};
 use super::{
     deadline, dial, AgentInput, AgentOutput, ClockOutcome, DaemonDialer, DesktopDriver,
-    DesktopHandle, DesktopSpec, DesktopStream, InputError, ToDesktop, UrlDialer,
-    CALLER_NOT_ALLOWED, DESKTOP_FAILED, DISPLAY_MISMATCH, HELD_BY_USER, MAX_DAEMON_RESPONSE_BYTES,
-    SET_CLOCK_DEADLINE, STREAM_BUFFER, SYNC_FILESYSTEMS_DEADLINE, TOKEN_REFUSAL_PREFIX,
+    DesktopHandle, DesktopSpec, DesktopStream, InputError, PostRestoreOutcome, ToDesktop,
+    UrlDialer, CALLER_NOT_ALLOWED, DESKTOP_FAILED, DISPLAY_MISMATCH, HELD_BY_USER,
+    MAX_DAEMON_RESPONSE_BYTES, SET_CLOCK_DEADLINE, STREAM_BUFFER, SYNC_FILESYSTEMS_DEADLINE,
+    TOKEN_REFUSAL_PREFIX,
 };
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::DebEntry;
@@ -31,13 +32,15 @@ use crate::packages::DebEntry;
 /// Talks to the VM daemon of each VM over mTLS. Desktop starts, control locks, key pushes and
 /// inputs share one cached channel per VM (`channel_cache`); every other call dials its own.
 pub struct GrpcDesktopDriver {
-    dialer: Arc<dyn DaemonDialer>,
+    pub(super) dialer: Arc<dyn DaemonDialer>,
     keys: Arc<KeyState>,
     pub(super) ready_wait: dial::ReadyWait,
     pub(super) channels: ChannelCache,
     /// VMs whose daemon answered `SetClock` with UNIMPLEMENTED, so that is logged once per VM
     /// until `forget` drops it (the lifecycle forgets a VM on every bring-up).
     pub(super) clock_unsupported: Mutex<HashSet<String>>,
+    /// VMs whose daemon answered `PostRestore` with UNIMPLEMENTED, logged once per VM likewise.
+    pub(super) post_restore_unsupported: Mutex<HashSet<String>>,
 }
 
 impl GrpcDesktopDriver {
@@ -66,6 +69,7 @@ impl GrpcDesktopDriver {
             ready_wait: dial::ReadyWait::default(),
             channels: ChannelCache::default(),
             clock_unsupported: Mutex::default(),
+            post_restore_unsupported: Mutex::default(),
         }
     }
 
@@ -97,7 +101,7 @@ impl GrpcDesktopDriver {
 }
 
 /// `now` in nanoseconds since the Unix epoch, as `SetClock` takes it.
-fn unix_nanos(now: SystemTime) -> Result<i64, DriverError> {
+pub(super) fn unix_nanos(now: SystemTime) -> Result<i64, DriverError> {
     let since = now
         .duration_since(UNIX_EPOCH)
         .map_err(|_| DriverError::new("host clock before the Unix epoch"))?;
@@ -116,12 +120,12 @@ pub(super) fn daemon_answered_failure(s: &tonic::Status) -> bool {
 }
 
 /// A `Desktop` client on `channel` that decodes responses up to [`MAX_DAEMON_RESPONSE_BYTES`].
-fn desktop_client(channel: Channel) -> DesktopClient<Channel> {
+pub(super) fn desktop_client(channel: Channel) -> DesktopClient<Channel> {
     DesktopClient::new(channel).max_decoding_message_size(MAX_DAEMON_RESPONSE_BYTES)
 }
 
 /// The driver error of a call the daemon answered with `s`, or that failed with it.
-fn daemon_error(s: &tonic::Status) -> DriverError {
+pub(super) fn daemon_error(s: &tonic::Status) -> DriverError {
     DriverError::new(format!("vm-daemon: {}", s.code()))
 }
 
@@ -184,6 +188,18 @@ impl DesktopDriver for GrpcDesktopDriver {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(vm_id);
+        self.post_restore_unsupported
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(vm_id);
+    }
+
+    async fn post_restore(
+        &self,
+        vm: &VmSpec,
+        now: SystemTime,
+    ) -> Result<PostRestoreOutcome, DriverError> {
+        self.call_post_restore(vm, now).await
     }
 
     async fn set_clock(&self, vm: &VmSpec, now: SystemTime) -> Result<ClockOutcome, DriverError> {

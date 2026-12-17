@@ -270,10 +270,12 @@ pub async fn start_egress_relay(
         dial: Arc::new(VsockDial::new(vsock::EGRESS_PORT)),
         head: Arc::new(EgressIdentity::new(ProcTables)),
     };
-    tokio::spawn(relay::serve_with_head(
+    // `PostRestore` closes what this relay carries through the process-wide reset.
+    tokio::spawn(relay::serve_with_reset(
         target,
         listener,
         MAX_CONNECTIONS,
+        relay::egress_reset(),
         shutdown,
     ));
     Ok(())

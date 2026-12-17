@@ -5,13 +5,14 @@
 //! nothing the connecting process sends can come first. A relay given a [`Handshake`] runs it on
 //! the upstream after the head and before it carries any byte of the connection.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -19,7 +20,7 @@ use service_kit::pump::{pump, PumpCause};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 
 use crate::vsock::{BoxIo, Dial};
 
@@ -191,6 +192,79 @@ pub struct RelayTarget {
     pub head: Arc<dyn Head>,
 }
 
+/// Closes, on demand, every connection the relays given it are carrying, while they go on
+/// accepting; cheap to clone. After a restore from a snapshot the host ends of the vsock
+/// connections are gone, so what a relay still carries is dead or half-dead.
+#[derive(Debug, Clone, Default)]
+pub struct RelayReset(Arc<Mutex<LiveConns>>);
+
+/// The relayed connections in flight, by an id unique to the handle.
+#[derive(Debug, Default)]
+struct LiveConns {
+    next: u64,
+    conns: HashMap<u64, AbortHandle>,
+}
+
+/// Drops a connection's entry when its task ends, aborted or not.
+struct Tracked {
+    reset: RelayReset,
+    id: u64,
+}
+
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        self.reset.lock().conns.remove(&self.id);
+    }
+}
+
+impl RelayReset {
+    fn lock(&self) -> std::sync::MutexGuard<'_, LiveConns> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Closes every connection in flight (both sides) and returns how many there were. The
+    /// listeners are left as they are.
+    #[must_use]
+    pub fn reset(&self) -> usize {
+        let drained: Vec<AbortHandle> = self.lock().conns.drain().map(|(_, h)| h).collect();
+        for conn in &drained {
+            conn.abort();
+        }
+        drained.len()
+    }
+
+    /// How many connections are in flight.
+    #[must_use]
+    pub fn live(&self) -> usize {
+        self.lock().conns.len()
+    }
+
+    /// Spawns `conn` on `conns`, tracked until its task ends.
+    fn spawn(&self, conns: &mut JoinSet<()>, conn: impl Future<Output = ()> + Send + 'static) {
+        // The lock is held across the spawn, so the task's own removal cannot run before the
+        // entry is in.
+        let mut live = self.lock();
+        let id = live.next;
+        live.next += 1;
+        let tracked = Tracked {
+            reset: self.clone(),
+            id,
+        };
+        let handle = conns.spawn(async move {
+            let _tracked = tracked;
+            conn.await;
+        });
+        live.conns.insert(id, handle);
+    }
+}
+
+/// The process-wide reset of the egress relay: what `PostRestore` resets unless given another.
+#[must_use]
+pub fn egress_reset() -> RelayReset {
+    static RESET: OnceLock<RelayReset> = OnceLock::new();
+    RESET.get_or_init(RelayReset::default).clone()
+}
+
 /// Binds a unix socket at `path` that only root can reach: its directory is created (or
 /// reset) with mode 0700 and the socket gets mode 0600. A stale socket file is replaced.
 ///
@@ -242,6 +316,18 @@ pub async fn serve_with_head(
     serve_with_handshake(target, Arc::new(NoHandshake), listener, max, shutdown).await;
 }
 
+/// [`serve_with_head`] whose connections in flight `reset` can close ([`RelayReset::reset`]).
+pub async fn serve_with_reset(
+    target: RelayTarget,
+    listener: impl Accept,
+    max: usize,
+    reset: RelayReset,
+    shutdown: impl Future<Output = ()>,
+) {
+    let handshake = Arc::new(NoHandshake);
+    serve_tracked(target, handshake, listener, max, reset, shutdown).await;
+}
+
 /// [`serve_with_head`], and `handshake` runs on each upstream after its head; a connection whose
 /// handshake fails is closed on both sides.
 pub async fn serve_with_handshake(
@@ -249,6 +335,19 @@ pub async fn serve_with_handshake(
     handshake: Arc<dyn Handshake>,
     listener: impl Accept,
     max: usize,
+    shutdown: impl Future<Output = ()>,
+) {
+    let reset = RelayReset::default();
+    serve_tracked(target, handshake, listener, max, reset, shutdown).await;
+}
+
+/// [`serve_with_handshake`], each connection tracked by `reset`.
+async fn serve_tracked(
+    target: RelayTarget,
+    handshake: Arc<dyn Handshake>,
+    listener: impl Accept,
+    max: usize,
+    reset: RelayReset,
     shutdown: impl Future<Output = ()>,
 ) {
     let route = Arc::new(Route { target, handshake });
@@ -260,7 +359,7 @@ pub async fn serve_with_handshake(
             () = &mut shutdown => break,
             Some(_) = conns.join_next(), if !conns.is_empty() => {}
             accepted = listener.accept() => match accepted {
-                Ok(conn) => admit(&route, conn, &permits, max, &mut conns),
+                Ok(conn) => admit(&route, conn, &permits, max, &reset, &mut conns),
                 Err(e) => {
                     tracing::warn!(relay = route.target.name, error = %e, "relay accept failed");
                     tokio::time::sleep(ACCEPT_BACKOFF).await;
@@ -277,10 +376,11 @@ fn admit(
     conn: Accepted,
     permits: &Arc<Semaphore>,
     max: usize,
+    reset: &RelayReset,
     conns: &mut JoinSet<()>,
 ) {
     if let Ok(permit) = permits.clone().try_acquire_owned() {
-        conns.spawn(relay_one(route.clone(), conn, permit));
+        reset.spawn(conns, relay_one(route.clone(), conn, permit));
     } else {
         tracing::warn!(
             relay = route.target.name,

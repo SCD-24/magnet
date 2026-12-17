@@ -11,7 +11,8 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentInput, AgentOutput, ClockOutcome, DesktopDriver, DesktopHandle, DesktopSpec,
-    DesktopStream, InputError, Reinstall, ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
+    DesktopStream, GuestIdentity, InputError, PostRestoreOutcome, Reinstall, ToDesktop,
+    FAKE_RFB_BANNER, STREAM_BUFFER,
 };
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
@@ -51,9 +52,11 @@ pub struct DesktopCall {
     pub held_by_user: bool,
 }
 
-/// One recorded `set_clock` call.
+/// One recorded `set_clock` or `post_restore` call: both set the guest clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClockCall {
+    /// `set_clock` or `post_restore`.
+    pub op: &'static str,
     /// The VM whose clock was set.
     pub vm_id: String,
     /// How many times that VM's daemon had answered `ready` when its clock was set.
@@ -65,6 +68,17 @@ pub struct ClockCall {
 struct FakeClock {
     readies: HashMap<String, usize>,
     calls: Vec<ClockCall>,
+    /// What `post_restore` reports of the guest's leaf; valid when unset.
+    identity: Option<GuestIdentity>,
+}
+
+impl FakeClock {
+    /// Records a clock call of `op` for `vm_id`.
+    fn record(&mut self, op: &'static str, vm_id: &str) {
+        let readies = self.readies.get(vm_id).copied().unwrap_or_default();
+        let vm_id = vm_id.to_string();
+        self.calls.push(ClockCall { op, vm_id, readies });
+    }
 }
 
 /// A desktop driver that records calls and can be told to fail.
@@ -175,12 +189,7 @@ impl DesktopDriver for FakeDesktopDriver {
     /// fails while `fail_on("set_clock")` holds, and answers as a daemon without `SetClock`
     /// while `fail_on("set_clock_unsupported")` holds.
     async fn set_clock(&self, vm: &VmSpec, _now: SystemTime) -> Result<ClockOutcome, DriverError> {
-        {
-            let mut clock = self.clock.lock().unwrap();
-            let readies = clock.readies.get(&vm.id).copied().unwrap_or_default();
-            let vm_id = vm.id.clone();
-            clock.calls.push(ClockCall { vm_id, readies });
-        }
+        self.clock.lock().unwrap().record("set_clock", &vm.id);
         let delay = *self.set_clock_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
         let failing = self.failing.lock().unwrap();
@@ -191,6 +200,36 @@ impl DesktopDriver for FakeDesktopDriver {
             return Ok(ClockOutcome::Unsupported);
         }
         Ok(ClockOutcome::Answered { applied: true })
+    }
+
+    /// Recorded in [`FakeDesktopDriver::clock_calls`] like `set_clock`, and takes the same
+    /// [`FakeDesktopDriver::set_clock_delay`]; fails while `fail_on("post_restore")` holds,
+    /// answers as a daemon without `PostRestore` while `fail_on("post_restore_unsupported")`
+    /// holds, and reports the leaf as [`FakeDesktopDriver::set_guest_identity`] says.
+    async fn post_restore(
+        &self,
+        vm: &VmSpec,
+        _now: SystemTime,
+    ) -> Result<PostRestoreOutcome, DriverError> {
+        let identity = {
+            let mut clock = self.clock.lock().unwrap();
+            clock.record("post_restore", &vm.id);
+            clock.identity.unwrap_or(GuestIdentity::Valid)
+        };
+        let delay = *self.set_clock_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
+        let failing = self.failing.lock().unwrap();
+        if failing.contains("post_restore") {
+            return Err(DriverError::new("post_restore failed"));
+        }
+        if failing.contains("post_restore_unsupported") {
+            return Ok(PostRestoreOutcome::Unsupported);
+        }
+        Ok(PostRestoreOutcome::Answered {
+            clock_applied: true,
+            identity,
+            relay_connections_reset: 0,
+        })
     }
 
     /// Recorded in [`FakeDesktopDriver::calls`] (no agent), then answers after the

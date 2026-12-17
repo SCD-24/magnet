@@ -3594,6 +3594,7 @@ dependencies = [
  "hyper-util",
  "libc",
  "markup5ever_rcdom",
+ "rcgen",
  "regex",
  "reqwest",
  "serde_json",
@@ -3608,6 +3609,7 @@ dependencies = [
  "tower",
  "tracing",
  "unicode-normalization",
+ "x509-parser",
 ]
 
 [[package]]

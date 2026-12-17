@@ -22,7 +22,9 @@ use tonic::transport::Server;
 use tonic::{Code, Request, Response, Status, Streaming};
 
 use super::*;
-use crate::desktop::{AgentInput, ClockOutcome, DesktopDriver, GrpcDesktopDriver};
+use crate::desktop::{
+    AgentInput, ClockOutcome, DesktopDriver, GrpcDesktopDriver, PostRestoreOutcome,
+};
 use crate::driver::firecracker::config::tests::{base_env, parse};
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
@@ -233,6 +235,12 @@ impl Desktop for StubDesktop {
         &self,
         _: Request<pb::SetClockRequest>,
     ) -> Result<Response<pb::SetClockResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn post_restore(
+        &self,
+        _: Request<pb::PostRestoreRequest>,
+    ) -> Result<Response<pb::PostRestoreResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
     async fn start_agent_programs(
@@ -586,6 +594,26 @@ async fn set_clock_against_a_daemon_without_it_is_unsupported() {
         !noted_unsupported(&driver, VM_ID),
         "a new guest is noted afresh"
     );
+    rig.stop().await;
+}
+
+/// A daemon that predates `PostRestore` answers UNIMPLEMENTED: the driver reports it as
+/// unsupported (so the lifecycle falls back to `SetClock`), noted once per VM until forgotten.
+#[tokio::test]
+async fn post_restore_against_a_daemon_without_it_is_unsupported() {
+    let rig = Rig::start().await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+    let noted = |d: &GrpcDesktopDriver| d.post_restore_unsupported.lock().unwrap().contains(VM_ID);
+
+    let outcome = driver
+        .post_restore(&vm(), std::time::SystemTime::now())
+        .await
+        .unwrap();
+
+    assert_eq!(outcome, PostRestoreOutcome::Unsupported);
+    assert!(noted(&driver));
+    driver.forget(VM_ID);
+    assert!(!noted(&driver), "a new guest is noted afresh");
     rig.stop().await;
 }
 

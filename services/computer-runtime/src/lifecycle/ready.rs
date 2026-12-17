@@ -16,6 +16,9 @@ use crate::machine::VmState;
 use crate::packages::OfferCheck;
 use crate::store::{Pending, VmKey, VmOp, VmRow};
 
+#[path = "post_restore.rs"]
+mod post_restore;
+
 /// How long `wait_running` waits between looks at a VM that is not RUNNING yet.
 const READY_POLL: Duration = Duration::from_secs(1);
 /// Longest the exit check before a running reset ([`Lifecycle::forget_exited_programs`]) may take
@@ -121,7 +124,7 @@ impl Lifecycle {
         };
         let mut leased = self.leased(claimed, up).await;
         if leased.done.is_ok() {
-            self.set_guest_clock(&spec, &leased.row).await;
+            self.after_bring_up(&spec, &leased.row, how, restored).await;
         }
         if restored == Restored::ColdBoot {
             self.forget_programs(&leased.row).await;

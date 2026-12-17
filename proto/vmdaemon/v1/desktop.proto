@@ -68,6 +68,17 @@ service Desktop {
   // INVALID_ARGUMENT for unix_nanos 0 or before the daemon's sanity floor. Like ListAgentPrograms
   // takes no Guard token. Idempotent.
   rpc SetClock(SetClockRequest) returns (SetClockResponse);
+  // What the Computer Runtime sends, instead of SetClock, once the daemon of a guest restored from
+  // a snapshot answers: the guest may have slept for up to 30 days. It sets the clock as SetClock
+  // does (same threshold, same INVALID_ARGUMENT for unix_nanos 0 or before the sanity floor,
+  // INTERNAL "clock_not_set" when the guest cannot set it, and nothing else is done then); reports
+  // the state of the daemon's own leaf certificate against the clock just set (never fatal: the
+  // guest cannot mint a new one, only a cold boot renews it); closes every connection the egress
+  // relay was carrying, as their vsock peers died with the snapshot, while it keeps listening; and
+  // wakes the /shared sync so it pulls at once over a fresh channel. Like SetClock takes no Guard
+  // token; only the Computer Runtime may call it. Idempotent: a second call finds the clock set and
+  // no connection left to close.
+  rpc PostRestore(PostRestoreRequest) returns (PostRestoreResponse);
   // Flushes every guest filesystem to its disk (`sync`), which the Computer Runtime asks before it
   // pauses or resets the VM: a guest frozen or killed with dirty pages leaves files (git objects)
   // empty on disk. Bounded at 10 s; DEADLINE_EXCEEDED "sync_timed_out" past that, INTERNAL
@@ -577,6 +588,39 @@ message SetClockResponse {
   int64 previous_unix_nanos = 1;
   // Whether the clock was set; false when it was already within 1 s of unix_nanos.
   bool applied = 2;
+}
+
+message PostRestoreRequest {
+  // The host's CLOCK_REALTIME when the request was sent, in nanoseconds since the Unix epoch.
+  int64 unix_nanos = 1;
+}
+
+// The state of the daemon's own leaf certificate (its SVID) against the guest clock.
+enum IdentityState {
+  IDENTITY_STATE_UNSPECIFIED = 0;
+  // Valid for longer than the renewal margin (2 days).
+  IDENTITY_STATE_VALID = 1;
+  // Valid, but expires within the renewal margin: the guest should be cold-booted soon.
+  IDENTITY_STATE_EXPIRING = 2;
+  // Expired (or not valid yet): peers refuse the guest's mTLS until it is cold-booted.
+  IDENTITY_STATE_EXPIRED = 3;
+  // The daemon could not read or parse its certificate.
+  IDENTITY_STATE_UNREADABLE = 4;
+}
+
+message PostRestoreResponse {
+  // The guest's CLOCK_REALTIME before the call, in nanoseconds since the Unix epoch.
+  int64 previous_unix_nanos = 1;
+  // Whether the clock was set; false when it was already within 1 s of unix_nanos.
+  bool clock_applied = 2;
+  // The daemon's leaf certificate against the clock as set.
+  IdentityState identity = 3;
+  // The certificate's notAfter in seconds since the Unix epoch; 0 when UNREADABLE.
+  int64 identity_not_after_unix = 4;
+  // How many relayed egress connections were closed.
+  uint32 relay_connections_reset = 5;
+  // Whether the /shared sync was asked to pull (always, once the clock step succeeded).
+  bool sync_woken = 6;
 }
 
 message SyncFilesystemsRequest {}

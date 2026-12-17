@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::super::AgentOutput;
+use super::super::{AgentOutput, GuestIdentity};
 use super::{ClockCall, DesktopCall, FakeDesktopDriver, FakeInput};
 use crate::driver::DriverError;
 
@@ -27,10 +27,16 @@ impl FakeDesktopDriver {
         self.calls.lock().unwrap().clone()
     }
 
-    /// Every `set_clock` call so far, in order; these are not in [`FakeDesktopDriver::calls`].
+    /// Every `set_clock` and `post_restore` call so far, in order; these are not in
+    /// [`FakeDesktopDriver::calls`].
     #[must_use]
     pub fn clock_calls(&self) -> Vec<ClockCall> {
         self.clock.lock().unwrap().calls.clone()
+    }
+
+    /// Makes every later `post_restore` report the guest's leaf as `identity`.
+    pub fn set_guest_identity(&self, identity: GuestIdentity) {
+        self.clock.lock().unwrap().identity = Some(identity);
     }
 
     /// Every input the fake desktop carried out, in order.
