@@ -92,6 +92,8 @@ fewer than `N` (`--max-age-days` deletes by age, see below). A `pre-update` line
 scrubbing** (see Uninstall), and every backup holds every secret: expiring the copies you moved off this server is your
 job, `--keep` does not reach them.
 
+**One backup per `--out` at a time (#1108).** `backup.sh` takes a non-blocking `flock` on the `--out` directory before it stops the stack and holds it to the end, rotation included. A second `backup.sh` on the same `--out` (for example a cron job that overlaps a manual run) stops with `another backup.sh is running in DIR` and changes nothing, so rotation cannot delete the `.partial` of the run still writing. The kernel drops the lock when the process dies; no lock file is left in `--out`. Without `flock(1)` (util-linux) the script warns and runs unlocked. `update.sh` keeps its own `.update.lock` and is not affected. Not checked on NFS or other network file systems, where `flock` may not lock across hosts.
+
 **Retention: 30 days (`--max-age-days D`, #178).** The retention rule for backups is **30 days**: run `backup.sh --max-age-days 30 ...`
 (or `update.sh --max-age-days 30 ...`). After the new backup is complete, every backup in `--out` whose file-name timestamp
 (UTC, not the file's mtime) is more than `D` days old is deleted with its `.sha256`. `D` is a whole number of at least 1;
@@ -114,7 +116,14 @@ without the option nothing expires by age. Differences from `--keep N`:
   **deleting is not scrubbing** (see Uninstall). A backup made earlier keeps every account erased since; after a
   restore, re-apply the erasures completed after that backup's date (`docs/architecture/account-erasure.md`).
 
-A daily job (30 days of backups, one a day; run it as the user that owns the checkout and `--out`, outside the checkout, with `age`,
+### Scheduled backup (Compose installs, #181)
+
+Nothing schedules a backup for you: `install.sh` and `update.sh` never create a cron entry or a systemd timer, and `install.sh` only
+prints the one-off first backup. A server with no scheduled job has no backups after that first one, and a backup that is not
+scheduled is not a retention policy. Set one up once, after the first manual backup works. Decision (#181): **a daily backup with
+`--max-age-days 30`**, run by the host's cron or a systemd timer (Compose only; Helm below).
+
+**Cron.** A daily job (30 days of backups, one a day; run it as the user that owns the checkout and `--out`, outside the checkout, with `age`,
 `docker` and `flock` on the cron `PATH`; the stack is stopped for the length of the copy, so pick a quiet hour):
 
 ```
@@ -124,10 +133,46 @@ A daily job (30 days of backups, one a day; run it as the user that owns the che
 
 Retention does not shorten the exposure of the Vault unseal key: every backup holds it, and a 29-day-old leaked backup is as bad as a new one. Rotate the unseal key and root token separately.
 
-Then copy each new file off the server (the job does not), and record its sha256 off the server too. `update.sh` takes the
-same option (`--max-age-days 30`), so the pre-update backup also expires old ones; use the same `--out`.
+**systemd timer** (the same job; `Persistent=true` runs a missed night at the next boot). Put both files in `/etc/systemd/system/`,
+replace the user, paths and recipient file with yours, then `systemctl daemon-reload && systemctl enable --now magnet-backup.timer`:
 
-**One backup per `--out` at a time (#1108).** `backup.sh` takes a non-blocking `flock` on the `--out` directory before it stops the stack and holds it to the end, rotation included. A second `backup.sh` on the same `--out` (for example a cron job that overlaps a manual run) stops with `another backup.sh is running in DIR` and changes nothing, so rotation cannot delete the `.partial` of the run still writing. The kernel drops the lock when the process dies; no lock file is left in `--out`. Without `flock(1)` (util-linux) the script warns and runs unlocked. `update.sh` keeps its own `.update.lock` and is not affected. Not checked on NFS or other network file systems, where `flock` may not lock across hosts.
+```
+# magnet-backup.service
+[Unit]
+Description=Magnet encrypted backup (30-day retention)
+[Service]
+Type=oneshot
+User=magnet
+WorkingDirectory=/opt/magnet
+ExecStart=/opt/magnet/deploy/backup/backup.sh --out /var/backups/magnet --recipient-file /etc/magnet/backup-recipients.txt --max-age-days 30
+
+# magnet-backup.timer
+[Unit]
+Description=Daily Magnet backup
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
+The recipient file holds **public** post-quantum keys only (`backup.sh` refuses anything else); the private key stays off the server.
+Check it: `systemctl list-timers magnet-backup.timer`, `journalctl -u magnet-backup.service`, or (cron) the log file. Run it once by
+hand first (`systemctl start magnet-backup.service` or the cron command) and confirm that a file and its `.sha256` appear in `--out`.
+
+What a schedule does not do: copy the file off the server (do that in a second step, for example `rsync` or `rclone` of new
+files, record its sha256 off the server too, and expire those copies on the same 30 days yourself); tell you that it failed (read the exit status, the log, or
+alert on "newest `magnet-backup-*.tar.age` older than 36 hours"); or test a restore (try one on a spare host from time to
+time, see "Restore"). `backup.sh` stops the stack for the length of the copy, so every night has a short outage. A manual backup or an `update.sh` still
+running in the same `--out` when the job starts makes the job stop with `another backup.sh is running` and change nothing.
+`update.sh` takes the same option (`--max-age-days 30`), so the pre-update backup also expires old ones; use the same `--out`.
+
+**Helm / Kubernetes installs.** The chart has no backup mechanism, and `backup.sh`/`restore.sh` do not work there (they read Docker
+volumes). The state is outside what the chart deploys or in volumes the chart does not back up: the Postgres database (with
+CloudNativePG or an external server), Vault (data and unseal keys), the object store for shared files (`SHARED_FILES_S3_*`) and the
+agent computers' state. Back those up with the tools of your cluster (the database operator's or provider's backups, Vault
+snapshots, bucket versioning or replication) and apply the same 30 days to them. Nothing in this repository does it, none of it is
+tested here, and the "30 days" statement in `docs/architecture/account-erasure.md` holds only if you do.
 
 ## What the backup does not hold
 

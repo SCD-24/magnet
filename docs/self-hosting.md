@@ -406,7 +406,8 @@ check where they keep a caller allowlist.
 
 `deploy/proxy/` is a Caddy reverse proxy for a single-server Compose install. It terminates TLS and
 publishes an allow-list of routes. See [deploy/proxy/README.md](../deploy/proxy/README.md). For backups,
-see [deploy/backup/README.md](../deploy/backup/README.md).
+see [deploy/backup/README.md](../deploy/backup/README.md): the first backup is manual, and a daily job with
+`--max-age-days 30` (30-day retention) is yours to schedule ("Scheduled backup" there). Helm installs have no backup mechanism.
 
 `deploy/install.sh`, `deploy/update.sh`, `deploy/status.sh` and `deploy/uninstall.sh` install and manage
 that setup. **The installer has run end to end on a real host.** It is still a preview. The "Not

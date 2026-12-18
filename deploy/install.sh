@@ -1188,6 +1188,9 @@ $first_user_step
      b. Copy public-key.txt to this server, then run:
           deploy/backup/backup.sh --recipient-file public-key.txt --out DIR
         The stack stops while it copies and starts again. Details: deploy/backup/README.md, "Back up".
+  4. Schedule it: nothing does that for you, so without it you have only this one backup. Add --max-age-days 30 (the 30-day
+     retention) and run the same command daily from cron or a systemd timer. Examples: deploy/backup/README.md,
+     "Scheduled backup". Copying the files off this server is a separate step.
 EOF
 }
 
