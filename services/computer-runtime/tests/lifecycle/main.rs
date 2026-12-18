@@ -3,6 +3,7 @@
 mod common;
 
 mod delete;
+mod erase;
 mod fresh_root;
 mod identity;
 mod image;

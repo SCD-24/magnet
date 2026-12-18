@@ -155,7 +155,7 @@ and `pending` → `cancelled` (user).
 | - | --- | --- | --- |
 | 1 | `recheck` | `rechecked` | Assert the derived status is `erasure_pending`; cancel any task or VM still running for the user; stop public shares from resolving (infosec A9). If work cannot be stopped, stay and alert |
 | 2 | `secrets` (§6) | `secrets_done` | Provider revoke from DB references, then Vault delete and Vault re-list |
-| 3 | `agents` | `agents_done` | Archive, E1 folder release, `registry.purge_agent`, `runtime.purge_agent_plans` / `purge_agent_work_items`, per-agent VM disk, snapshot and archive, routines and schedules |
+| 3 | `agents` | `agents_done` | Archive, E1 folder release, `registry.purge_agent`, `runtime.purge_agent_plans` / `purge_agent_work_items`, per-agent VM disk, snapshot and archive, **the user's shared VM** (disk, snapshot and cold-tier archive; see below), routines and schedules |
 | 4 | `shared_files` | `files_done` | `computer.shared_file` rows and tombstones; erasure releases via `computer.record_erasure_release` |
 | 5 | `objects` | `objects_done` | Releases for every key under `<user>/` and `shared/<user>/`; wait until computer-runtime's sweep lists both prefixes empty |
 | 6 | `memory` | `memory_done` | The six `memory.*` tables, `index_state` last |
@@ -167,6 +167,32 @@ and `pending` → `cancelled` (user).
 | 12 | `registry.erasure_handoff(request_id, claim_id)` (worker) | `identity_pending` | Only from `vault_verified`. Sets the stage and **releases the lease** (`claimed_until = clock_timestamp()`), then the run ends (§7). The worker never calls Keycloak |
 | 13 | `identity-admin` (§7) | `identity_done` | Keycloak user deleted (404 is success) and read back as 404 |
 | 14 | `registry.erasure_finish(request_id, claim_id)` (**definer**) | `state = 'done'` | Runs the verification again, itself (below) |
+
+**Stage 3, the VMs (`EraseUserComputers`).** computer-runtime has a gRPC `EraseUserComputers(user_id)`
+(`proto/computer/v1/computer.proto`), built ahead of the worker so the stage has something to call.
+It destroys **every** VM row of that user, the isolated ones and the **shared VM** (which no other
+path destroys), through the driver's normal destroy (the VM's whole directory, its snapshot, and its
+cold-tier archive and interrupted archives), and deletes the rows. The worker calls it once per
+batch of stage 3 and repeats until `remaining` is 0:
+
+- **Caller.** Only `spiffe://magnet.local/agent-worker` (`check_executor`, the identity the worker
+  runs as: ASSUMPTION, an `erasure-worker` identity needs one constant changed there and in the
+  README). Every other caller gets `PERMISSION_DENIED`.
+- **Tenant bound.** The `user_id` is the only selector. Every query filters on it (the RPC reads
+  rows with `app.user_id` set to it, under row-level security), and the delete is by row id and
+  `user_id`. A test erases one user and asserts another user's rows, desktops, events and driver
+  calls are untouched.
+- **Cold tier down.** `UNAVAILABLE` with `cold_tier_unavailable`, and the VM it failed on is not
+  touched: the destroy checks the tier before it removes anything. The worker keeps the stage open
+  and retries; it must not skip the VM.
+- **Verification.** The response carries `remaining`, the user's VM rows left. Stage 10
+  (`erasure_verify`) must count `computer.vm` rows for the user as part of the inventory (§4.1), and
+  stage 3 is complete only when a call answers `remaining = 0`. The rows are the only record that a
+  VM's files exist, so a row count of 0 after a successful destroy is what "the files are gone"
+  rests on; that the bytes are really gone from the host filesystem, and from backups, is checked
+  live, not by this repository's tests.
+- **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
+  are not touched by it.
 
 Items from the infosec design that remain the slice 3 PR's job and are **not** redesigned here:
 the scheduler allow-list (A7, a hard prerequisite: do not ship slice 3 before it), cross-user rooms

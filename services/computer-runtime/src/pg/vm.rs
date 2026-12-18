@@ -163,6 +163,21 @@ impl VmStore for PgStore {
             .map_err(|e| backend(&e))
     }
 
+    async fn list_user_vms(&self, user_id: &str) -> Result<Vec<VmRow>, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!("SELECT {COLUMNS} FROM computer.vm WHERE user_id = $1::text ORDER BY id");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(user_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        rows.iter()
+            .map(row_of)
+            .collect::<Result<_, _>>()
+            .map_err(|e| backend(&e))
+    }
+
     async fn delete_vm(
         &self,
         row: &VmRow,

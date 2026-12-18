@@ -7,11 +7,13 @@
 
 ## Contract
 
-agent-worker is a gRPC client of `computer.v1.Computer` (`proto/computer/v1/computer.proto`). It calls two RPCs, both only after Policy Guard returned an ALLOW:
+agent-worker is a gRPC client of `computer.v1.Computer` (`proto/computer/v1/computer.proto`). It calls two RPCs for agent actions, both only after Policy Guard returned an ALLOW:
 - `ExecuteComputerAction` for `computer@…` tool refs, returning `{status, result, already_executed}`. Nothing from inside the VM comes back: a fresh run returns an empty `result`, and a replay returns the summary computer-runtime recorded, `{status, decision_id, tool_ref}` (`result_summary` in `services/computer-runtime/src/execute.rs`).
 - `ExecuteFileAction` for `files@…` tool refs on the agent's own `agents/<agent_id>/` folder, with the same response shape. A fresh run returns the tool's JSON result, which can carry file content written earlier and is untrusted. Expected failures come back as `{"error": code}` in `result` with status `executed`. A replay returns the same recorded summary as above.
 
-Request fields: `decision_id`, `request_id`, `task_id`, `user_id`, `agent_id`, `tool_ref`, `arguments` (RFC 8785 canonical JSON bytes), `destination`, `credential_handle`. computer-runtime recomputes the Action Hash from them. Errors propagate unchanged, and the caller decides which are retryable. The VM is placed and woken by computer-runtime, never chosen by the caller. agent-runtime has no Computer client.
+A third RPC is not an agent action and has no Guard decision: `EraseUserComputers(user_id)`, for account erasure (`docs/architecture/account-erasure-worker.md`, stage 3). It destroys every VM of that user, shared and isolated, with its files, and answers `{destroyed, remaining}`; `UNAVAILABLE` `cold_tier_unavailable` deletes nothing. Only `/agent-worker` may call it; no code of agent-worker calls it yet.
+
+Request fields (of the two action RPCs): `decision_id`, `request_id`, `task_id`, `user_id`, `agent_id`, `tool_ref`, `arguments` (RFC 8785 canonical JSON bytes), `destination`, `credential_handle`. computer-runtime recomputes the Action Hash from them. Errors propagate unchanged, and the caller decides which are retryable. The VM is placed and woken by computer-runtime, never chosen by the caller. agent-runtime has no Computer client.
 
 ## Auth
 

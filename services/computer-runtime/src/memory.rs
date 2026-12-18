@@ -335,6 +335,18 @@ impl VmStore for MemStore {
         }
     }
 
+    async fn list_user_vms(&self, user_id: &str) -> Result<Vec<VmRow>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let mut rows: Vec<VmRow> = g
+            .rows
+            .iter()
+            .filter(|r| r.user_id == user_id)
+            .cloned()
+            .collect();
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(rows)
+    }
+
     async fn delete_vm(
         &self,
         row: &VmRow,

@@ -82,6 +82,7 @@ mod action;
 mod action_gate;
 mod delete;
 mod desktop;
+mod erase;
 mod fence;
 mod guest_cache;
 mod keep_awake;
@@ -115,6 +116,7 @@ use desktop::DaemonGate;
 
 pub(crate) use lease::DEADLINE_LEASES;
 
+pub use erase::ErasedComputers;
 pub use recover_lost::LOST_VM_RECOVERY_CONCURRENCY;
 pub use restart::SettingsView;
 pub use rollout::{

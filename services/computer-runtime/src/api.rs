@@ -6,6 +6,7 @@
 mod auth;
 mod control;
 mod delete;
+mod erase;
 mod execute;
 pub(crate) mod packages;
 mod scratch;
@@ -40,9 +41,10 @@ use guard_proto::computer::v1::{
     SleepResponse, UpdateComputerSettingsRequest,
 };
 use guard_proto::computer::v1::{
-    ClearTaskScratchRequest, ClearTaskScratchResponse, GetRepoFactsRequest, GetRepoFactsResponse,
-    GetVerifyRunRequest, GetVerifyRunResponse, StartVerifyRunRequest, StartVerifyRunResponse,
-    StopVerifyRunRequest, StopVerifyRunResponse,
+    ClearTaskScratchRequest, ClearTaskScratchResponse, EraseUserComputersRequest,
+    EraseUserComputersResponse, GetRepoFactsRequest, GetRepoFactsResponse, GetVerifyRunRequest,
+    GetVerifyRunResponse, StartVerifyRunRequest, StartVerifyRunResponse, StopVerifyRunRequest,
+    StopVerifyRunResponse,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
@@ -389,5 +391,12 @@ impl Computer for ComputerService {
         request: Request<ClearTaskScratchRequest>,
     ) -> Result<Response<ClearTaskScratchResponse>, Status> {
         self.clear_task_scratch_of(request).await
+    }
+
+    async fn erase_user_computers(
+        &self,
+        request: Request<EraseUserComputersRequest>,
+    ) -> Result<Response<EraseUserComputersResponse>, Status> {
+        self.erase_user_computers_of(request).await
     }
 }
