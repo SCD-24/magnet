@@ -146,16 +146,16 @@ describe('configSchema', () => {
     expect(configSchema.safeParse({ AGENT_MESSAGE_MAX_FANOUT_PER_TASK: '0' }).success).toBe(false);
   });
 
-  it('defaults the work-item wake limits to 12 per item, 6 per recipient, 24 hours', () => {
+  it('defaults the work-item wake caps to 0 (no cap) and the window to 24 hours', () => {
     expect(DEFAULT_WORK_ITEM_WAKE_LIMITS).toEqual({
-      maxWakesPerItem: 12,
-      maxWakesPerRecipient: 6,
+      maxWakesPerItem: 0,
+      maxWakesPerRecipient: 0,
       wakeWindowHours: 24,
     });
     expect(workItemWakeLimits(configSchema.parse({}))).toEqual(DEFAULT_WORK_ITEM_WAKE_LIMITS);
   });
 
-  it('overrides the work-item wake limits from the environment and refuses 0', () => {
+  it('overrides the work-item wake limits from the environment, accepts 0 for a cap and refuses 0 for the window', () => {
     const config = configSchema.parse({
       WORK_ITEM_MAX_WAKES_PER_ITEM: '3',
       WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '2',
@@ -166,13 +166,22 @@ describe('configSchema', () => {
       maxWakesPerRecipient: 2,
       wakeWindowHours: 1,
     });
+    const noCaps = configSchema.parse({
+      WORK_ITEM_MAX_WAKES_PER_ITEM: '0',
+      WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '0',
+    });
+    expect(workItemWakeLimits(noCaps)).toMatchObject({
+      maxWakesPerItem: 0,
+      maxWakesPerRecipient: 0,
+    });
     for (const key of [
       'WORK_ITEM_MAX_WAKES_PER_ITEM',
       'WORK_ITEM_MAX_WAKES_PER_RECIPIENT',
       'WORK_ITEM_WAKE_WINDOW_HOURS',
     ]) {
-      expect(configSchema.safeParse({ [key]: '0' }).success, key).toBe(false);
+      expect(configSchema.safeParse({ [key]: '-1' }).success, key).toBe(false);
     }
+    expect(configSchema.safeParse({ WORK_ITEM_WAKE_WINDOW_HOURS: '0' }).success).toBe(false);
   });
 
   it('turns work-item wakes off only for WORK_ITEM_WAKES_ENABLED false or 0', () => {

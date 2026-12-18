@@ -54,20 +54,23 @@ export const DEFAULT_AGENT_MESSAGE_LIMITS: AgentMessageLimits = {
   maxPerUserPerHour: 200,
 };
 
-/** Tunable caps on the wakes work-item transitions cause (runtime config overrides each). */
+/**
+ * Tunable caps on the wakes work-item transitions cause (runtime config overrides each). A cap of
+ * 0 means no cap: that scope is never counted or refused.
+ */
 export interface WorkItemWakeLimits {
-  /** Max wakes all transitions of one work item may cause inside the window. */
+  /** Max wakes all transitions of one work item may cause inside the window; 0 = no cap. */
   maxWakesPerItem: number;
-  /** Max wakes one agent may get from work-item transitions inside the window. */
+  /** Max wakes one agent may get from work-item transitions inside the window; 0 = no cap. */
   maxWakesPerRecipient: number;
   /** Length, in hours, of the rolling window both caps count over. */
   wakeWindowHours: number;
 }
 
-/** Default work-item wake caps (ADR 0003). */
+/** Default work-item wake caps (ADR 0003): both off (0); an operator may set a cap again. */
 export const DEFAULT_WORK_ITEM_WAKE_LIMITS: WorkItemWakeLimits = {
-  maxWakesPerItem: 12,
-  maxWakesPerRecipient: 6,
+  maxWakesPerItem: 0,
+  maxWakesPerRecipient: 0,
   wakeWindowHours: 24,
 };
 

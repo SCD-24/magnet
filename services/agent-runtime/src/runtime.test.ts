@@ -244,7 +244,7 @@ describe('startRuntime work-item wake switch', () => {
       const runtime = await startRuntime(withSwitch(on), logger);
       expect(createWorkItemWakeSubscriber, String(on)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(createWorkItemWakeSubscriber).mock.calls[0]?.[0]).toMatchObject({
-        workItemWakeLimits: { maxWakesPerItem: 12, maxWakesPerRecipient: 6, wakeWindowHours: 24 },
+        workItemWakeLimits: { maxWakesPerItem: 0, maxWakesPerRecipient: 0, wakeWindowHours: 24 },
       });
       await runtime.close();
       vi.clearAllMocks();

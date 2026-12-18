@@ -409,10 +409,11 @@ services:
       # Work-item wakes (ADR 0003): the subscriber that wakes the agents a work_item.transitioned
       # event names. Default on; set false (or 0) to stop item wakes.
       WORK_ITEM_WAKES_ENABLED: 'true'
-      # Their budget (each an integer >= 1): wakes all recipients of one item may get per window,
-      # wakes one agent may get from all items per window, and the rolling window in hours.
-      WORK_ITEM_MAX_WAKES_PER_ITEM: '12'
-      WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '6'
+      # Their budget: wakes all recipients of one item may get per window, wakes one agent may get
+      # from all items per window (each an integer >= 0; 0 = no cap, the default), and the rolling
+      # window in hours (integer >= 1).
+      WORK_ITEM_MAX_WAKES_PER_ITEM: '0'
+      WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '0'
       WORK_ITEM_WAKE_WINDOW_HOURS: '24'
       # Purge of done work items (ADR 0003 WP6): an hourly pass deletes items done more than
       # RETENTION_DAYS ago. Default on; set false (or 0) to stop it. INTERVAL_MINUTES >= 1;
@@ -481,8 +482,8 @@ services:
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
         # Work-item wakes (ADR 0003); default on; set false (or 0) to stop item wakes (WORK_ITEM_WAKES_ENABLED in .env).
         WORK_ITEM_WAKES_ENABLED: '${WORK_ITEM_WAKES_ENABLED:-true}'
-        WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-12}'
-        WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '${WORK_ITEM_MAX_WAKES_PER_RECIPIENT:-6}'
+        WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-0}'
+        WORK_ITEM_MAX_WAKES_PER_RECIPIENT: '${WORK_ITEM_MAX_WAKES_PER_RECIPIENT:-0}'
         WORK_ITEM_WAKE_WINDOW_HOURS: '${WORK_ITEM_WAKE_WINDOW_HOURS:-24}'
         # Done work-item purge (ADR 0003 WP6); default on; false (or 0) stops it (WORK_ITEM_PURGE_* in .env).
         WORK_ITEM_PURGE_ENABLED: '${WORK_ITEM_PURGE_ENABLED:-true}'

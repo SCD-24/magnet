@@ -154,17 +154,17 @@ export const configSchema = z
      * (see {@link workItemWakesWarning}), so a typo never turns wakes on by accident.
      */
     WORK_ITEM_WAKES_ENABLED: z.preprocess(workItemWakesSetting, z.enum(['on', 'off', 'invalid'])),
-    /** Max wakes the transitions of one work item may cause per window. */
+    /** Max wakes the transitions of one work item may cause per window; 0 (the default) = no cap. */
     WORK_ITEM_MAX_WAKES_PER_ITEM: z.coerce
       .number()
       .int()
-      .min(1)
+      .min(0)
       .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.maxWakesPerItem),
-    /** Max wakes one agent may get from work-item transitions per window. */
+    /** Max wakes one agent may get from work-item transitions per window; 0 (the default) = no cap. */
     WORK_ITEM_MAX_WAKES_PER_RECIPIENT: z.coerce
       .number()
       .int()
-      .min(1)
+      .min(0)
       .default(DEFAULT_WORK_ITEM_WAKE_LIMITS.maxWakesPerRecipient),
     /** Length in hours of the window the two work-item wake caps count over. */
     WORK_ITEM_WAKE_WINDOW_HOURS: z.coerce

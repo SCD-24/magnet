@@ -70,7 +70,8 @@ export function windowStartId(nowMs: number, windowHours: number): string {
 
 /**
  * The budget policy: one more wake is allowed while the item has fewer than its cap and the
- * recipient fewer than theirs. The item cap is named first when both are reached.
+ * recipient fewer than theirs. The item cap is named first when both are reached. A cap of 0 means
+ * no cap: that scope never refuses.
  * @param counts - wakes already inside the window.
  * @param limits - the caps (workItemWakeLimits).
  */
@@ -78,8 +79,10 @@ export function wakeBudgetDecision(
   counts: WorkItemWakeCounts,
   limits: Pick<WorkItemWakeLimits, 'maxWakesPerItem' | 'maxWakesPerRecipient'>,
 ): WorkItemBudgetDecision {
-  if (counts.item >= limits.maxWakesPerItem) return { allowed: false, scope: 'item', counts };
-  if (counts.recipient >= limits.maxWakesPerRecipient) {
+  if (limits.maxWakesPerItem > 0 && counts.item >= limits.maxWakesPerItem) {
+    return { allowed: false, scope: 'item', counts };
+  }
+  if (limits.maxWakesPerRecipient > 0 && counts.recipient >= limits.maxWakesPerRecipient) {
     return { allowed: false, scope: 'recipient', counts };
   }
   return { allowed: true, counts };
@@ -119,7 +122,8 @@ export async function countWorkItemWakes(
  * on the recipient (always in that order, so two checks cannot deadlock), so two wakes of one item
  * cannot both read the last free slot of the item, nor two items both read the last free slot of
  * one recipient. The locks are released when that transaction ends. A replay of the event that already created the recipient's task is decided as
- * it was the first time, because that task does not count against itself.
+ * it was the first time, because that task does not count against itself. With both caps at 0 (no
+ * cap, the default) nothing is locked or counted and the wake is allowed.
  * @param c - client inside the user's context transaction (withUserContext).
  * @param request - the wake being decided.
  * @param limits - the caps from configuration (workItemWakeLimits).
@@ -131,6 +135,9 @@ export async function checkWorkItemWakeBudget(
   limits: WorkItemWakeLimits,
   nowMs: number = Date.now(),
 ): Promise<WorkItemBudgetDecision> {
+  if (limits.maxWakesPerItem === 0 && limits.maxWakesPerRecipient === 0) {
+    return { allowed: true, counts: { item: 0, recipient: 0 } };
+  }
   // Fixed order: item lock first, recipient lock second.
   await c.query(LOCK, [`work_item_wakes:${request.userId}:${request.itemId}`]);
   await c.query(LOCK, [`work_item_recipient_wakes:${request.userId}:${request.recipientAgentId}`]);
