@@ -269,6 +269,9 @@ impl VmProgramStore for Hung {
     async fn append_programs_restored(&self, vm: &VmRow, p: &Value) -> Result<(), StoreError> {
         self.0.append_programs_restored(vm, p).await
     }
+    async fn append_restore_fell_back(&self, vm: &VmRow, p: &Value) -> Result<(), StoreError> {
+        self.0.append_restore_fell_back(vm, p).await
+    }
 }
 
 /// The longest the exit check before a running reset may hold the reset up, well under a lease.

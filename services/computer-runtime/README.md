@@ -31,6 +31,14 @@ still in cold storage) and releases the claim. An ARCHIVED VM with nothing in co
 archived without a driver call, by an older release) answers `FAILED_PRECONDITION`
 (`vm_archive_missing`) and stays ARCHIVED; `Reset` brings it back.
 
+A restore (local or from cold storage) that cold-boots for any reason other than the routine identity
+renewal (`ColdBootReason::is_fallback`: no snapshot, snapshot refused or rejected, failed resume after
+the snapshot was consumed, owner mismatch) appends one `computer.restore_fell_back` event (migration
+0340; trust `system`, source `computer-runtime`; payload `vm_id` and `reason`, the `ColdBootReason`
+name, never a message or a path) once the VM's programs are forgotten. It is the audit record of the
+lost guest memory and the contract of the user notice. A failed append is logged and never fails the
+wake. The event is not in `runtime_subscriber_read`: the subscriber that reads it adds it there.
+
 `Sleep` never archives. It moves one step, RUNNING to PAUSED or PAUSED to HIBERNATED, and answers
 `FAILED_PRECONDITION` from HIBERNATED. Only the idle loop archives, because an archived wake is a
 slow cold-storage fetch that the caller of `Sleep` did not ask for.

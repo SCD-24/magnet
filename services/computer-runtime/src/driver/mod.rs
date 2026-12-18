@@ -71,6 +71,21 @@ impl ColdBootReason {
             Self::OwnerMismatch => "owner_mismatch",
         }
     }
+
+    /// Whether the cold boot is a fallback from a snapshot that could not be used, which loses the
+    /// guest's memory and is told to the user and audited (`computer.restore_fell_back`). Only the
+    /// identity renewal is routine. Every variant is named, so a new reason must be decided here.
+    #[must_use]
+    pub fn is_fallback(self) -> bool {
+        match self {
+            Self::IdentityRenewal => false,
+            Self::NoSnapshot
+            | Self::SnapshotRefused
+            | Self::SnapshotRejected
+            | Self::AfterConsume
+            | Self::OwnerMismatch => true,
+        }
+    }
 }
 
 /// What the driver needs to know about a VM.

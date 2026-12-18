@@ -24,6 +24,7 @@ mod replay;
 mod reset;
 mod restart;
 mod restart_shared;
+mod restore_fell_back;
 mod shared_computer;
 mod shutdown;
 mod size;

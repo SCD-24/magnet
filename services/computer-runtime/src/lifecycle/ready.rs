@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use serde_json::json;
 use tokio::time::{sleep_until, timeout_at, Instant};
 use tonic::{Code, Status};
 
@@ -12,7 +13,7 @@ use super::size::SizedBoot;
 use super::wake_timing::WakeTiming;
 use super::{vm_not_ready, Lifecycle};
 use crate::desktop::PackageDriver;
-use crate::driver::{DriverErrorKind, Restored, VmSpec};
+use crate::driver::{ColdBootReason, DriverErrorKind, Restored, VmSpec};
 use crate::machine::VmState;
 use crate::metrics::Outcome;
 use crate::packages::OfferCheck;
@@ -143,6 +144,9 @@ impl Lifecycle {
         if cold_booted {
             self.forget_programs(&leased.row).await;
         }
+        if let Restored::ColdBoot(reason) = restored {
+            self.report_fell_back(&leased.row, reason).await;
+        }
         let cold = matches!(how, BringUp::Start | BringUp::Reset { .. }) || cold_booted;
         leased = self.note_cold_boot(leased, cold, sized, &spec).await;
         let outcome = Outcome::of(&leased.done);
@@ -154,6 +158,25 @@ impl Lifecycle {
             self.offer_packages(&leased.row);
         }
         (leased, driven)
+    }
+
+    /// Appends the [`RESTORE_FELL_BACK_EVENT`](crate::vm_programs::RESTORE_FELL_BACK_EVENT) of a
+    /// restore that cold-booted because its snapshot was unusable: `{vm_id, reason}`, the reason
+    /// a closed [`ColdBootReason`] name, never a message or a path. Nothing for the routine
+    /// identity renewal. The driver call already succeeded and the guest's memory is gone, so a
+    /// lost event is logged and never fails the wake.
+    async fn report_fell_back(&self, vm: &VmRow, reason: ColdBootReason) {
+        if !reason.is_fallback() {
+            return;
+        }
+        let payload = json!({ "vm_id": vm.id, "reason": reason.as_str() });
+        if let Err(e) = self
+            .vm_programs
+            .append_restore_fell_back(vm, &payload)
+            .await
+        {
+            tracing::warn!(error = %e, vm_id = %vm.id, reason = reason.as_str(), "restore_fell_back event lost");
+        }
     }
 
     /// What the running guest of `row` (`spec`) gets before a reset stops it: the records of its
