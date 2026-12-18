@@ -1,0 +1,212 @@
+import { withUserContext } from '@magnet/db';
+import type { Logger } from '@magnet/service-kit';
+import pg from 'pg';
+import { monotonicFactory } from 'ulid';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { handleRestoreFellBack } from './restore-fell-back-subscriber.js';
+import type { EventRow, RoutingDeps } from './routing.js';
+
+const DATABASE_URL = process.env['DATABASE_URL'];
+const TIMEOUT_MS = 30_000;
+const ulid = monotonicFactory();
+
+describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
+  const admin = new pg.Pool({ connectionString: DATABASE_URL });
+  const runtime = new pg.Pool({ connectionString: DATABASE_URL });
+  runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
+  const reader = new pg.Pool({ connectionString: DATABASE_URL });
+  reader.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
+  const computer = new pg.Pool({ connectionString: DATABASE_URL });
+  computer.on('connect', (c) => void c.query('SET ROLE computer_service'));
+  const [userId, otherUser] = [ulid(), ulid()];
+  const [agentA, agentB, agentNoThread, otherAgent] = [ulid(), ulid(), ulid(), ulid()];
+  const [threadA, threadAOld, threadB, otherThread] = [ulid(), ulid(), ulid(), ulid()];
+  const vm = ulid();
+
+  const asUser = <T>(user: string, fn: (c: pg.PoolClient) => Promise<T>) =>
+    withUserContext(admin, user, fn);
+
+  /** One opening message of `agent` in `thread`: the event that lists the thread for the agent. */
+  const seedThread = (user: string, agent: string, thread: string) =>
+    asUser(user, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id,
+           source, trust) VALUES ($1, $2, NULL, 'message.received', $3, now(), $4, 'test', 'user')`,
+        [
+          ulid(),
+          agent,
+          JSON.stringify({ threadId: thread, text: 'hi', targetAgentId: agent }),
+          user,
+        ],
+      ),
+    );
+
+  beforeAll(async () => {
+    for (const [user, agents] of [
+      [userId, [agentA, agentB, agentNoThread]],
+      [otherUser, [otherAgent]],
+    ] as const) {
+      await asUser(user, async (c) => {
+        await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+          user,
+          `r-${user}`,
+        ]);
+        for (const id of agents) {
+          await c.query(
+            `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`,
+            [id, user],
+          );
+        }
+      });
+    }
+    await seedThread(userId, agentA, threadAOld);
+    await seedThread(userId, agentA, threadA);
+    await seedThread(userId, agentB, threadB);
+    await seedThread(otherUser, otherAgent, otherThread);
+  }, TIMEOUT_MS);
+
+  afterAll(async () => {
+    await Promise.all([runtime.end(), reader.end(), computer.end(), admin.end()]);
+  });
+
+  const deps = (): RoutingDeps => {
+    const noop = (): void => undefined;
+    const logger = { info: noop, warn: noop, error: noop } as unknown as Logger;
+    const agents = {
+      getAgent: ({ agentId }: { agentId: string }) => Promise.resolve({ id: agentId }),
+    };
+    return { pool: runtime, logger, newId: ulid, agents } as unknown as RoutingDeps;
+  };
+  const row = (payload: object, user = userId): EventRow => ({
+    id: ulid(),
+    user_id: user,
+    payload,
+  });
+  const notices = (thread: string) =>
+    asUser(userId, (c) =>
+      c.query<{ payload: Record<string, string>; agent_id: string; source: string; trust: string }>(
+        `SELECT payload, agent_id, source, trust FROM event_log.event
+          WHERE type = 'thread.computer_restarted' AND payload->>'threadId' = $1`,
+        [thread],
+      ),
+    );
+  /** The ids event_log.thread_event_ids returns for a thread, called as the history reader. */
+  const historyOf = (user: string, thread: string) =>
+    withUserContext(reader, user, (c) =>
+      c.query<{ id: string }>('SELECT id FROM event_log.thread_event_ids($1, NULL, 50)', [thread]),
+    ).then((r) => r.rows.map((x) => x.id));
+
+  it(
+    'writes an isolated notice to that agent latest thread only, once, and history returns it',
+    async () => {
+      const event = row({
+        vm_id: vm,
+        reason: 'identity_renewal',
+        kind: 'isolated',
+        agent_id: agentA,
+      });
+      expect(await handleRestoreFellBack(deps(), event)).toBe(true);
+      expect(await handleRestoreFellBack(deps(), event)).toBe(true);
+      const mine = (await notices(threadA)).rows;
+      expect(mine).toEqual([
+        {
+          payload: { threadId: threadA, kind: 'routine', sourceEventId: event.id },
+          agent_id: agentA,
+          source: 'agent-runtime',
+          trust: 'system',
+        },
+      ]);
+      expect((await notices(threadAOld)).rows).toEqual([]);
+      expect((await notices(threadB)).rows).toEqual([]);
+      const ids = await asUser(userId, (c) =>
+        c.query<{ id: string }>(
+          `SELECT id FROM event_log.event WHERE type = 'thread.computer_restarted'
+             AND payload->>'threadId' = $1`,
+          [threadA],
+        ),
+      );
+      const noticeIds = ids.rows.map((r) => r.id);
+      expect(noticeIds).toHaveLength(1);
+      expect(await historyOf(userId, threadA)).toEqual(expect.arrayContaining(noticeIds));
+      expect(await historyOf(userId, threadB)).not.toContain(noticeIds[0]);
+      expect(await historyOf(otherUser, threadA)).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "writes one fallback notice per agent for a shared VM, none for an agent with no thread, and never in another user's thread",
+    async () => {
+      const event = row({ vm_id: vm, reason: 'no_snapshot', kind: 'shared', agent_id: null });
+      await handleRestoreFellBack(deps(), event);
+      const a = await notices(threadA);
+      expect(a.rows.map((r) => r.payload['sourceEventId'])).toContain(event.id);
+      const b = await notices(threadB);
+      expect(b.rows.map((r) => [r.payload['kind'], r.payload['sourceEventId']])).toEqual([
+        ['fallback', event.id],
+      ]);
+      const total = await asUser(userId, (c) =>
+        c.query(
+          `SELECT 1 FROM event_log.event WHERE type = 'thread.computer_restarted'
+          AND payload->>'sourceEventId' = $1`,
+          [event.id],
+        ),
+      );
+      expect(total.rowCount).toBe(2);
+      expect((await notices(otherThread)).rows).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "writes nothing for another user's agent_id",
+    async () => {
+      const event = row({
+        vm_id: vm,
+        reason: 'no_snapshot',
+        kind: 'isolated',
+        agent_id: otherAgent,
+      });
+      // The registry stub finds every agent, so only RLS keeps the notice out of the other thread.
+      await handleRestoreFellBack(deps(), event);
+      for (const user of [userId, otherUser]) {
+        const found = await asUser(user, (c) =>
+          c.query(
+            `SELECT 1 FROM event_log.event WHERE type = 'thread.computer_restarted'
+              AND payload->>'sourceEventId' = $1`,
+            [event.id],
+          ),
+        );
+        expect(found.rowCount).toBe(0);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'admits the type for runtime_service as system/agent-runtime only',
+    async () => {
+      const insert = (pool: pg.Pool, source: string, trust: string) =>
+        withUserContext(pool, userId, (c) =>
+          c.query(
+            `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at,
+               user_id, source, trust) VALUES ($1, NULL, NULL, 'thread.computer_restarted', $2,
+               now(), $3, $4, $5)`,
+            [
+              ulid(),
+              JSON.stringify({ threadId: threadB, kind: 'fallback', sourceEventId: ulid() }),
+              userId,
+              source,
+              trust,
+            ],
+          ),
+        );
+      await expect(insert(runtime, 'agent-runtime', 'system')).resolves.toBeDefined();
+      await expect(insert(runtime, 'platform-api', 'system')).rejects.toThrow();
+      await expect(insert(runtime, 'agent-runtime', 'untrusted')).rejects.toThrow();
+      await expect(insert(runtime, 'agent-runtime', 'user')).rejects.toThrow();
+      await expect(insert(computer, 'agent-runtime', 'system')).rejects.toThrow();
+    },
+    TIMEOUT_MS,
+  );
+});

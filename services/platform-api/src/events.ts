@@ -18,6 +18,7 @@ const WAKE_ABANDONED_EVENT = 'agent_wake.event_abandoned';
 
 /** Event type of a thread's older turns summarised by /compact; shown as a divider in the thread. */
 const THREAD_COMPACTED_EVENT = 'thread.compacted';
+const THREAD_COMPUTER_RESTARTED_EVENT = 'thread.computer_restarted';
 
 /**
  * Event type of a policy-guard decision. Its payload has no threadId, so history returns only a
@@ -196,7 +197,8 @@ const THREAD_EVENTS_SQL = `${JOINED_SELECT}
   WHERE (
       (e.payload->>'threadId' = $1 AND (
         e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}',
-          '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}','${THREAD_COMPACTED_EVENT}')
+          '${LESSON_SERVED_EVENT}','${WAKE_ABANDONED_EVENT}','${THREAD_COMPACTED_EVENT}',
+          '${THREAD_COMPUTER_RESTARTED_EVENT}')
         OR e.type LIKE 'task.%'
       ))
       OR (e.type IN ${QUESTION_TYPES_SQL} AND e.payload->>'threadId' = $1)
