@@ -1778,6 +1778,188 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(archives(out).length, 5);
     });
 
+    describe('--max-age-days D (retention limit, #178)', () => {
+      /** Stamp of a backup made `days` days before now (UTC, as backup.sh names them). */
+      const AGO = (days, extra = 0) =>
+        `magnet-backup-${new Date(Date.now() - days * 86400e3 - extra * 1000)
+          .toISOString()
+          .replace(/[-:]/g, '')
+          .replace(/\.\d{3}/, '')}.tar.age`;
+      const put = (out, name) => {
+        writeFileSync(join(out, name), 'x');
+        writeFileSync(join(out, `${name}.sha256`), `sum  ${name}\n`);
+      };
+      const fresh = (label, ...ages) => {
+        const { inst: i, out } = withOld(label, 0);
+        const files = ages.map((a) => AGO(a));
+        for (const f of files) put(out, f);
+        return { inst: i, out, files };
+      };
+
+      test('deletes backups older than D days by the name, with their .sha256, and keeps the younger ones and the new one', () => {
+        const { inst, out, files } = fresh('age-basic', 31, 40, 29, 5);
+        writeFileSync(join(out, 'notes.txt'), 'mine');
+        const r = run(inst, out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        const left = names(out);
+        for (const old of [files[0], files[1]]) {
+          assert.equal(left.includes(old), false, `${old} expired`);
+          assert.equal(left.includes(`${old}.sha256`), false, `${old}.sha256 expired`);
+          assert.match(r.stdout, new RegExp(`rotated out ${old}`));
+        }
+        for (const young of [files[2], files[3]]) assert.ok(left.includes(young), young);
+        assert.ok(left.includes('notes.txt'));
+        assert.equal(archives(out).length, 3, '2 younger + the new backup');
+      });
+
+      test('age comes from the name, not the mtime', () => {
+        const { inst, out, files } = fresh('age-mtime', 40, 1);
+        const recent = new Date();
+        utimesSync(join(out, files[0]), recent, recent); // looks new, is old by name
+        const longAgo = new Date(Date.now() - 90 * 86400e3);
+        utimesSync(join(out, files[1]), longAgo, longAgo); // looks old, is young by name
+        assert.equal(run(inst, out, '--max-age-days', '30').status, 0);
+        assert.equal(existsSync(join(out, files[0])), false);
+        assert.ok(existsSync(join(out, files[1])));
+      });
+
+      test('the rollback target is exempt while younger than D and deleted once it is older', () => {
+        const young = fresh('age-target-young', 10, 5);
+        writeFileSync(
+          join(young.out, 'update.log'),
+          `20200101T000000Z pre-update file=${young.files[0]} sha256=aa commit=abc to=def\n`,
+        );
+        let r = run(young.inst, young.out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(existsSync(join(young.out, young.files[0])), 'young target stays');
+
+        const old = fresh('age-target-old', 45, 5);
+        writeFileSync(
+          join(old.out, 'update.log'),
+          `20200101T000000Z pre-update file=${old.files[0]} sha256=aa commit=abc to=def\n`,
+        );
+        r = run(old.inst, old.out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.equal(existsSync(join(old.out, old.files[0])), false, 'old target is expired');
+        assert.equal(existsSync(join(old.out, `${old.files[0]}.sha256`)), false);
+        assert.match(r.stdout, /rollback target but older than 30 days/);
+        assert.ok(existsSync(join(old.out, old.files[1])));
+      });
+
+      test('an old backup is deleted even when --keep would leave fewer than N; --keep still applies to young ones', () => {
+        const { inst, out, files } = fresh('age-and-keep', 60, 3, 2, 1);
+        const r = run(inst, out, '--max-age-days', '30', '--keep', '2');
+        assert.equal(r.status, 0, r.stderr);
+        const left = archives(out);
+        assert.equal(left.includes(files[0]), false, 'expired');
+        // the new backup and the 1-day-old one are the newest 2; the 2- and 3-day-old ones go by --keep
+        assert.equal(left.includes(files[1]), false);
+        assert.equal(left.includes(files[2]), false);
+        assert.ok(left.includes(files[3]));
+        assert.equal(left.length, 2);
+      });
+
+      test('the newest 2 backups are never expired by age, even when D is 1', () => {
+        const { inst, out, files } = fresh('age-newest2', 40, 41, 42);
+        const r = run(inst, out, '--max-age-days', '1');
+        assert.equal(r.status, 0, r.stderr);
+        assert.equal(archives(out).length, 2, 'the new backup and the one before it');
+        assert.ok(existsSync(join(out, files[0])), 'the newest older backup stays');
+        assert.match(r.stdout, /retention 1 days: 2 expired backup\(s\) deleted/);
+      });
+
+      test('a clock that runs 400 days fast leaves at least 2 backups (the new one and the one before it)', () => {
+        const { inst, out, files } = fresh('age-fastclock', 5, 10, 20);
+        const real = spawnSync('sh', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim();
+        const bin = join(inst.dir, 'fastdate');
+        mkdirSync(bin, { recursive: true });
+        // `date` with no -d (the stamp and "now") reads 400 days ahead; `date -d ...` is untouched.
+        writeFileSync(
+          join(bin, 'date'),
+          `#!/bin/sh\ncase " $* " in *" -d "*) exec ${real} "$@" ;; esac\nexec ${real} -d '400 days' "$@"\n`,
+        );
+        chmodSync(join(bin, 'date'), 0o755);
+        const r = sh(
+          inst,
+          'backup.sh',
+          ['--out', out, '--recipient', pub, '--max-age-days', '30'],
+          {
+            env: { ...inst.env, PATH: `${bin}:${inst.env.PATH}` },
+          },
+        );
+        assert.equal(r.status, 0, r.stderr);
+        const left = archives(out);
+        assert.equal(left.length, 2, left.join(' '));
+        assert.ok(left.includes(files[0]), 'the backup before the new one stays');
+        assert.equal(left.includes(files[1]) || left.includes(files[2]), false);
+      });
+
+      test('a backup dated up to a day ahead is kept with a warning; one dated further ahead is never expired and fails the run', () => {
+        const slight = fresh('age-future-slight', 40, 41, -0.5);
+        let r = run(slight.inst, slight.out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stderr, /dated slightly in the future/);
+        assert.ok(existsSync(join(slight.out, slight.files[2])));
+
+        const far = fresh('age-future-far', 40, 41, -3);
+        r = run(far.inst, far.out, '--max-age-days', '30');
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /dated more than a day in the future; it is NOT expired/);
+        assert.ok(existsSync(join(far.out, far.files[2])), 'kept');
+        assert.equal(
+          existsSync(join(far.out, far.files[1])),
+          false,
+          'the real old ones still expire',
+        );
+      });
+
+      test('a near-miss file name is warned about and never deleted', () => {
+        const { inst, out, files } = fresh('age-nearmiss', 40, 41);
+        const odd = `${files[0]}.bak`;
+        writeFileSync(join(out, odd), 'secrets');
+        const r = run(inst, out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(existsSync(join(out, odd)));
+        assert.match(
+          r.stderr,
+          new RegExp(`${odd.replace(/\./g, '\\.')} looks like a backup but is not named like one`),
+        );
+      });
+
+      test('an unreadable update.log stops the retention too: nothing is deleted', () => {
+        const { inst, out, files } = fresh('age-badlog', 40, 50);
+        mkdirSync(join(out, 'update.log'));
+        const r = run(inst, out, '--max-age-days', '30');
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /update\.log cannot be read; nothing was rotated/);
+        for (const f of files) assert.ok(existsSync(join(out, f)), f);
+      });
+
+      test('a failed backup deletes nothing', () => {
+        const { inst, out, files } = fresh('age-fail', 40);
+        rmSync(join(inst.state, 'volumes/p_vault-data'), { recursive: true });
+        assert.notEqual(run(inst, out, '--max-age-days', '30').status, 0);
+        assert.ok(existsSync(join(out, files[0])));
+      });
+
+      test('--max-age-days needs a whole number of at least 1, checked before anything is touched', () => {
+        const { inst, out, files } = fresh('age-arg', 40);
+        for (const bad of ['0', '-3', 'x', '', '1.5', '1000000']) {
+          const r = run(inst, out, '--max-age-days', bad);
+          assert.notEqual(r.status, 0, bad);
+          assert.match(r.stderr, /--max-age-days needs/, bad);
+        }
+        assert.notEqual(run(inst, out, '--max-age-days').status, 0);
+        assert.deepEqual(archives(out), files);
+      });
+
+      test('without --max-age-days an old backup stays (no implicit retention)', () => {
+        const { inst, out, files } = fresh('age-none', 400);
+        assert.equal(run(inst, out).status, 0);
+        assert.ok(existsSync(join(out, files[0])));
+      });
+    });
+
     test('leftover .partial files of earlier runs and old restore working copies are removed', () => {
       const { inst, out } = withOld('rot-left', 2);
       writeFileSync(join(out, `${OLD(1)}.partial`), 'half');

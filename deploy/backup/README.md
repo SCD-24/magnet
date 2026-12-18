@@ -57,7 +57,7 @@ quantum computer. It is a flag and not an environment variable on purpose, so it
 only until you have a post-quantum key. `deploy/update.sh` takes the same flag and hands it to `backup.sh`.
 
 The script stops the stack for a consistent copy, starts it again (also when the copy fails), and prints the path of
-the file. Record the printed sha256 somewhere that is not this server (restore needs it). Copy the file off the server. The directory is not rotated: delete old backups yourself. Each one is a copy
+the file. Record the printed sha256 somewhere that is not this server (restore needs it). Copy the file off the server. The directory is not rotated unless you pass `--keep N` or `--max-age-days D` (see "Rotation" and "Retention: 30 days" below); without them, delete old backups yourself. Each one is a copy
 of everything above, so treat each as sensitive even though it is encrypted. `--recipient-file` takes a file of
 public keys, so more than one person or key can open a backup; every line must be a post-quantum key (one classical
 line stops the backup, unless `--allow-legacy-recipient` is given). `--keep-running` skips the stop and may produce an
@@ -86,11 +86,46 @@ which then empties them, so the restored database is not paired with an old obje
 exactly `magnet-backup-YYYYMMDDTHHMMSSZ.tar.age` (regular files, no links followed, no subdirectories) and their
 `.sha256` are deleted, oldest by the time in the name first. Never deleted: the backup just made, the pre-update backup
 that `update.sh --rollback` would restore (the last `pre-update` line of `OUT/update.log`), and anything that would leave
-fewer than `N`. A `pre-update` line that names no backup file, or an `update.log` that exists but cannot be read
+fewer than `N` (`--max-age-days` deletes by age, see below). A `pre-update` line that names no backup file, or an `update.log` that exists but cannot be read
 (for example root-owned after `sudo update.sh`), stops the rotation (exit 1, the new backup is kept, nothing is deleted).
 `.partial` files of earlier runs and `.magnet-restore.*` directories older than a day are removed too. **Deleting is not
 scrubbing** (see Uninstall), and every backup holds every secret: expiring the copies you moved off this server is your
 job, `--keep` does not reach them.
+
+**Retention: 30 days (`--max-age-days D`, #178).** The retention rule for backups is **30 days**: run `backup.sh --max-age-days 30 ...`
+(or `update.sh --max-age-days 30 ...`). After the new backup is complete, every backup in `--out` whose file-name timestamp
+(UTC, not the file's mtime) is more than `D` days old is deleted with its `.sha256`. `D` is a whole number of at least 1;
+without the option nothing expires by age. Differences from `--keep N`:
+
+- The age rule is the limit. A backup older than `D` days is deleted even if `--keep` would leave fewer than `N`, and even
+  if it is the pre-update backup that `update.sh --rollback` would restore. That rollback target is exempt only while it
+  is younger than `D` days; after that a rollback needs a newer pre-update backup (the next `update.sh` makes one).
+- Never deleted by age: the backup just made and the one before it (the newest 2), whatever their age, so a host clock that
+  runs fast cannot leave you a single backup. A file named with a time more than a day ahead of this host's clock is not
+  expired either: the run prints a warning and exits 1 so your cron alert fires; check the clock, then delete such a file
+  yourself if it is stale. A `magnet-backup-*` file that does not match the exact name (a `.bak`, a `(1)` copy) is never
+  deleted; the run warns about it, and it holds every secret like a real backup. Only the real files older than `D` days
+  are deleted, and the run prints how many.
+- Everything else about file names, links, `update.log` errors (nothing is
+  deleted, exit 1) and leftover `.partial` files is as for `--keep`. With both options a backup goes when either says so.
+- Expiry runs only when `backup.sh` succeeds. If the nightly job stops (server down, stack broken, disk full) nothing
+  expires either, and the newest backup can be older than 30 days; watch the exit code or the newest file's date.
+- It covers `--out` on this server only. Copies you moved off the server are yours to expire on the same schedule, and
+  **deleting is not scrubbing** (see Uninstall). A backup made earlier keeps every account erased since; after a
+  restore, re-apply the erasures completed after that backup's date (`docs/architecture/account-erasure.md`).
+
+A daily job (30 days of backups, one a day; run it as the user that owns the checkout and `--out`, outside the checkout, with `age`,
+`docker` and `flock` on the cron `PATH`; the stack is stopped for the length of the copy, so pick a quiet hour):
+
+```
+# /etc/cron.d/magnet-backup  (minute hour day month weekday user command)
+17 3 * * * magnet umask 077 && cd /opt/magnet && deploy/backup/backup.sh --out /var/backups/magnet --recipient-file /etc/magnet/backup-recipients.txt --max-age-days 30 >> /var/log/magnet-backup.log 2>&1
+```
+
+Retention does not shorten the exposure of the Vault unseal key: every backup holds it, and a 29-day-old leaked backup is as bad as a new one. Rotate the unseal key and root token separately.
+
+Then copy each new file off the server (the job does not), and record its sha256 off the server too. `update.sh` takes the
+same option (`--max-age-days 30`), so the pre-update backup also expires old ones; use the same `--out`.
 
 **One backup per `--out` at a time (#1108).** `backup.sh` takes a non-blocking `flock` on the `--out` directory before it stops the stack and holds it to the end, rotation included. A second `backup.sh` on the same `--out` (for example a cron job that overlaps a manual run) stops with `another backup.sh is running in DIR` and changes nothing, so rotation cannot delete the `.partial` of the run still writing. The kernel drops the lock when the process dies; no lock file is left in `--out`. Without `flock(1)` (util-linux) the script warns and runs unlocked. `update.sh` keeps its own `.update.lock` and is not affected. Not checked on NFS or other network file systems, where `flock` may not lock across hosts.
 
@@ -110,8 +145,8 @@ it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the g
 
 - Every backup is encrypted (that is the rule of this script), and the recipient key must stay off the server.
 - The host disk that holds `computer-runtime-state` and the backup directory must be encrypted at rest.
-- An erased account stays in older backups. Expire the copies you moved off this server (`--keep` does not reach
-  them), and treat each backup as holding every user's data until it is deleted.
+- An erased account stays in older backups. Expire the copies you moved off this server (`--keep` and `--max-age-days`
+  do not reach them), and treat each backup as holding every user's data until it is deleted.
 - Account erasure does not delete a user's VM files yet (tracked under #11 as WP-4b), so it does not reach the
   state volume either.
 
@@ -260,6 +295,10 @@ post-quantum key and age 1.3.0 or newer, or add `--allow-legacy-recipient` to th
 
 Put `--out` **outside the repository** (as above, not under the checkout): the lock file, `update.log` or a backup
 inside it makes the git tree dirty, and the next update refuses to run.
+
+Add `--max-age-days D` to expire backups older than `D` days after the pre-update backup is complete (retention: 30 days, see
+"Retention" above): `update.sh` passes it to `backup.sh`. The rollback target is exempt only while younger than `D`; an older
+one is deleted. The option is refused with `--rollback`.
 
 Add `--keep N` (at least 2) to rotate old backups in `--out` after the pre-update backup is complete: `update.sh` passes
 it to `backup.sh`, so the rules of "Rotation" above apply (the backup just made and the previous rollback target are

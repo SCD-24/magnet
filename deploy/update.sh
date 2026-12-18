@@ -48,6 +48,9 @@
 #                           and keep the newest N (N is at least 2; the rollback target is never deleted, see
 #                           deploy/backup/backup.sh). If the rotation fails, backup.sh exits 1 and the update stops
 #                           before it changes anything, as for any failed backup (the new backup is kept).
+#   --max-age-days D       pass to backup.sh: after the pre-update backup is complete, delete backups in --out older than
+#                           D days by the time in the file name (D at least 1). The retention limit: it also deletes an
+#                           old rollback target, which is exempt only while younger than D. See deploy/backup/backup.sh.
 #   --build-from-checkout   needed while MAGNET_IMAGE_TAG is unset or one of "", dev, latest (not a pinned
 #                           release). The Magnet images are built from this checkout in every case; they are
 #                           not signed or pinned by digest, so they are as good as the commit you named.
@@ -214,14 +217,15 @@ start_stack() {
 }
 
 do_update() {
-  local ref="$1" out="$2" skip_vm="$3" build_ck="$4" keep="$5" legacy="$6"
-  shift 6
+  local ref="$1" out="$2" skip_vm="$3" build_ck="$4" keep="$5" legacy="$6" max_age="$7"
+  shift 7
   local -a backup_args=("$@")
   [ -n "$ref" ] || die "--ref is required: the tag or commit to update to"
   [ -n "$out" ] || die "--out DIR is required: backups and update.log go there"
   [ "${#backup_args[@]}" -gt 0 ] || [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ] || die "a backup is taken first and is always encrypted: give --recipient or --recipient-file"
   # --keep is added only after the recipient check above: on its own it is not a recipient (#1020, infosec I1/N1).
   [ -z "$keep" ] || backup_args+=(--keep "$keep")
+  [ -z "$max_age" ] || backup_args+=(--max-age-days "$max_age")
   # Like --keep, the legacy flag is not a recipient (the check above); it reaches backup.sh unchanged, next to --recipient.
   [ "$legacy" != 1 ] || backup_args+=(--allow-legacy-recipient)
   command -v git >/dev/null || die "git is not installed"
@@ -384,7 +388,7 @@ do_rollback() {
 }
 
 main() {
-  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0 keep="" legacy=0
+  local ref="" out="" skip_vm=0 build_ck=0 rollback=0 identity="" sha="" yes=0 keep="" legacy=0 max_age=""
   local -a backup_args=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -399,6 +403,10 @@ main() {
         [ "$#" -ge 2 ] || die "--keep needs a value"
         [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
         keep="$((10#$2))"; shift 2 ;;
+      --max-age-days)
+        [ "$#" -ge 2 ] || die "--max-age-days needs a value"
+        [[ "$2" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$2))" -ge 1 ] || die "--max-age-days needs a whole number of at least 1"
+        max_age="$((10#$2))"; shift 2 ;;
       --build-from-checkout) build_ck=1; shift ;;
       --rollback) rollback=1; shift ;;
       --identity) [ "$#" -ge 2 ] || die "--identity needs a value"; identity="$2"; shift 2 ;;
@@ -418,11 +426,12 @@ main() {
   if [ "$rollback" = 1 ]; then
     [ -z "$ref" ] || die "--rollback and --ref cannot be combined"
     [ -z "$keep" ] || die "--keep is for an update (it rotates backups after the pre-update backup); a rollback deletes no backup"
+    [ -z "$max_age" ] || die "--max-age-days is for an update (it expires backups after the pre-update backup); a rollback deletes no backup"
     [ "$legacy" = 0 ] || die "--allow-legacy-recipient is for an update (it is passed to backup.sh); a rollback decrypts and makes no backup"
     do_rollback "$out" "$identity" "$sha" "$yes"
   else
     [ -z "$identity" ] && [ -z "$sha" ] && [ "$yes" = 0 ] || die "--identity, --sha256 and --yes are for --rollback"
-    do_update "$ref" "$out" "$skip_vm" "$build_ck" "$keep" "$legacy" "${backup_args[@]}"
+    do_update "$ref" "$out" "$skip_vm" "$build_ck" "$keep" "$legacy" "$max_age" "${backup_args[@]}"
   fi
 }
 

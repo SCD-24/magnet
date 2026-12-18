@@ -34,6 +34,16 @@
 #                           files named exactly magnet-backup-YYYYMMDDTHHMMSSZ.tar.age and their .sha256 are touched.
 #                           Stale .partial files and .magnet-restore.* directories older than a day are removed too.
 #                           Deleting is not scrubbing, and copies off this server are yours to expire (README).
+#   --max-age-days D        after this backup is complete, delete the backups in --out whose file-name timestamp is
+#                           more than D days old (D is a whole number of at least 1). This is the retention limit:
+#                           a backup older than D days is deleted, with its .sha256, even if it is the pre-update
+#                           backup of OUT/update.log (that one is exempt only while it is younger than D) and even
+#                           if --keep N would leave fewer than N. Never expired by age: the newest 2 backups (a fast clock
+#                           must not leave one), and a file dated more than a day ahead (warns, exit 1). Never deleted: the
+#                           backup just made. Age is the
+#                           UTC time in the name, not the file's mtime. Same file-name rules and leftover clean-up
+#                           as --keep; with both options a backup goes when either one says so. It runs only when
+#                           backup.sh succeeds, so a server that stops making backups stops expiring them too.
 #   --keep-running          do not stop the stack. The copy may be inconsistent: only for a stack
 #                           that is already stopped, or a test.
 #
@@ -78,6 +88,7 @@ skip_vm=0
 keep_running=0
 light=0
 keep=
+max_age=
 legacy=0
 
 if [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ]; then recipients+=("$MAGNET_BACKUP_RECIPIENT"); fi
@@ -93,6 +104,10 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || die "--keep needs a value"
       [[ "$2" =~ ^[0-9]{1,6}$ ]] && [ "$((10#$2))" -ge 2 ] || die "--keep needs a whole number of at least 2 (the newest backup and the one before it are the way back)"
       keep=$((10#$2)); shift 2 ;;
+    --max-age-days)
+      [ $# -ge 2 ] || die "--max-age-days needs a value"
+      [[ "$2" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$2))" -ge 1 ] || die "--max-age-days needs a whole number of at least 1"
+      max_age=$((10#$2)); shift 2 ;;
     --keep-running) keep_running=1; shift ;;
     -h | --help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -270,7 +285,20 @@ echo "backup: copy it off this server. Restoring needs the age PRIVATE key; do n
 # written). Any failure above exits before this point and deletes nothing.
 BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 rotate() {
-  local f name target="" rec keepers=0 failed=0
+  local f name target="" rec keepers=0 failed=0 cutoff="" soon="" file_stamp too_old over_count
+  local recent=0 future=0 expired=0
+  # --max-age-days: a backup whose name stamp sorts before the cutoff stamp is too old (fixed-width UTC stamps
+  # compare as text). A clock that cannot be read leaves the age unknown: rotate nothing.
+  if [ -n "$max_age" ]; then
+    local now
+    now=$(date -u +%s) &&
+      cutoff=$(date -u -d "@$((now - max_age * 86400))" +%Y%m%dT%H%M%SZ) &&
+      soon=$(date -u -d "@$((now + 86400))" +%Y%m%dT%H%M%SZ) || cutoff=
+    if ! [[ "$cutoff" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || ! [[ "$soon" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+      echo "backup: WARNING: could not work out the cutoff for --max-age-days; nothing was rotated" >&2
+      return 1
+    fi
+  fi
   # The backup deploy/update.sh --rollback restores: the last pre-update record of OUT/update.log.
   # A log that exists but cannot be read (mode 000, root-owned, a directory, a dangling link) leaves the target
   # unknown: rotate nothing rather than delete the backup --rollback needs.
@@ -292,11 +320,53 @@ rotate() {
   while IFS= read -r name; do
     [[ "$name" =~ $BACKUP_RE ]] || continue
     keepers=$((keepers + 1))
-    [ "$keepers" -gt "$keep" ] || continue
+    file_stamp=${name#magnet-backup-}
+    file_stamp=${file_stamp%.tar.age}
+    too_old=0
+    if [ -n "$cutoff" ]; then
+      if [[ "$file_stamp" > "$stamp" ]]; then
+        # Dated after this run: the clock ran fast when it was written, or it has been set back since. Its age
+        # cannot be judged, so it is never expired by --max-age-days, and it does not count towards the newest 2.
+        if [[ "$file_stamp" > "$soon" ]]; then
+          echo "backup: WARNING: $name is dated more than a day in the future; it is NOT expired. Check the clock, then delete it yourself if it is stale" >&2
+          future=$((future + 1))
+        else
+          echo "backup: WARNING: $name is dated slightly in the future (after $stamp); it is kept" >&2
+        fi
+      else
+        recent=$((recent + 1))
+        # The newest 2 backups (the new one and the one before it) are never expired by age, so a clock that runs
+        # fast cannot leave a single, possibly bad, backup. The cost: after a gap longer than D days the one older
+        # backup is deleted by the next run, not this one.
+        if [ "$recent" -gt 2 ] && [[ "$file_stamp" < "$cutoff" ]]; then too_old=1; fi
+      fi
+    fi
+    over_count=0
+    if [ -n "$keep" ] && [ "$keepers" -gt "$keep" ]; then over_count=1; fi
+    [ "$over_count" -eq 1 ] || [ "$too_old" -eq 1 ] || continue
     [ "$name" != "$(basename "$final")" ] || continue # never the backup just made, even if the clock went back
-    [ "$name" != "$target" ] || { echo "backup: keeping $name: the pre-update backup of the last update (rollback target)"; continue; }
-    if rm -f -- "$out/$name" "$out/$name.sha256"; then echo "backup: rotated out $name"; else echo "backup: WARNING: could not delete $name" >&2; failed=1; fi
+    if [ "$name" = "$target" ]; then
+      if [ "$too_old" -eq 0 ]; then
+        echo "backup: keeping $name: the pre-update backup of the last update (rollback target)"
+        continue
+      fi
+      echo "backup: $name is the rollback target but older than $max_age days; deleting it (--max-age-days is the retention limit)"
+    fi
+    if rm -f -- "$out/$name" "$out/$name.sha256"; then
+      echo "backup: rotated out $name"
+      [ "$too_old" -eq 0 ] || expired=$((expired + 1))
+    else echo "backup: WARNING: could not delete $name" >&2; failed=1; fi
   done < <(cd "$out" && find . -maxdepth 1 -type f -name 'magnet-backup-*.tar.age' -printf '%f\n' | sort -r)
+  if [ -n "$max_age" ]; then
+    echo "backup: retention $max_age days: $expired expired backup(s) deleted"
+    [ "$future" -eq 0 ] || failed=1
+    # A copy with a near-miss name (a .bak, a "(1)", a rename) is not rotated: say so, never delete it.
+    while IFS= read -r name; do
+      [[ "$name" =~ $BACKUP_RE ]] && continue
+      [[ "$name" =~ ^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age\.(sha256|partial)$ ]] && continue
+      echo "backup: WARNING: $name looks like a backup but is not named like one, so it is never expired. It may hold secrets: delete it yourself if it is stale" >&2
+    done < <(cd "$out" && find . -maxdepth 1 -name 'magnet-backup-*' -printf '%f\n' | sort)
+  fi
   # Leftovers of runs that died: a .partial from an earlier stamp than this run, an old restore working copy.
   while IFS= read -r name; do
     [[ "$name" =~ ^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age\.partial$ ]] || continue
@@ -309,6 +379,6 @@ rotate() {
   done < <(cd "$out" && find . -maxdepth 1 -type d -name '.magnet-restore.*' -mmin +1440 -printf '%f\n')
   return "$failed"
 }
-if [ -n "$keep" ]; then
+if [ -n "$keep" ] || [ -n "$max_age" ]; then
   rotate || { echo "backup: this backup is complete, but the rotation did not finish (see above)" >&2; exit 1; }
 fi
