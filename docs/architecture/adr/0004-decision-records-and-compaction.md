@@ -1,6 +1,6 @@
 # 0004: Decision records and thread compaction
 
-Status: Proposed. Acceptance is the Architect's. This record changes no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
+Status: Accepted, when the Architect merges the change that flips this line. This record changes no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
 
 The number 0003 is taken by [0003-work-items](0003-work-items.md), so this record is 0004.
 
