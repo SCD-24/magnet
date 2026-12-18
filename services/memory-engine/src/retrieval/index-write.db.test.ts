@@ -103,6 +103,23 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
     });
   });
 
+  it('indexes a turn whose taint_complete is not true as untrusted `web`, whatever its labels', async () => {
+    await indexed(async (c, user) => {
+      const cases: [string, boolean | null, string[], 'trusted' | 'untrusted', string[]][] = [
+        ['complete and clean', true, [], 'trusted', []],
+        ['incomplete and clean', false, [], 'untrusted', ['web']],
+        ['unknown and clean', null, [], 'untrusted', ['web']],
+        ['complete and tainted', true, ['web'], 'untrusted', ['web']],
+        ['incomplete and tainted', false, ['web'], 'untrusted', ['web']],
+      ];
+      for (const [content, taintComplete, taint, trust, want] of cases) {
+        const turn = await seedTurn(c, user, { content, taint, taintComplete });
+        expect(await indexOne(c, user, { source: 'turn', sourceId: turn })).toBe('indexed');
+        expect((await chunksOf(c, user, turn))[0], content).toMatchObject({ trust, taint: want });
+      }
+    });
+  });
+
   it('keeps the chunks of an unchanged source; an update replaces them and clears their vectors', async () => {
     await indexed(async (c, user) => {
       const item = await seedMemory(c, user, { content: 'first' });

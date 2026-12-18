@@ -59,10 +59,13 @@ export const SOURCE_ROWS: ReadonlyArray<readonly [source: string, id: string, fr
 /** Taint of an untrusted memory item: its content came from outside. */
 const UNTRUSTED_MEMORY_TAINT = ['web'];
 
+/** The label a turn of unknown taint completeness carries (the Guard's only label, as the summary's). */
+const UNTRUSTED_TURN_TAINT = 'web';
+
 const MEMORY_SQL = `SELECT agent_id, scope, trust, kind, content, updated_at
   FROM memory.memory_item
   WHERE id = $1::text AND user_id = current_setting('app.user_id', true)`;
-const TURN_SQL = `SELECT agent_id, thread_id, role, content, taint, created_at
+const TURN_SQL = `SELECT agent_id, thread_id, role, content, taint, taint_complete, created_at
   FROM history.interaction_turn
   WHERE id = $1::text AND user_id = current_setting('app.user_id', true)`;
 const SKILL_SQL = `SELECT key, name, description, instructions, scope_agent_id, updated_at
@@ -84,6 +87,8 @@ interface TurnRow {
   role: string;
   content: string;
   taint: string[];
+  /** The row's taint_complete; null (a row from before the column) reads as not complete. */
+  taint_complete: boolean | null;
   created_at: Date;
 }
 
@@ -111,16 +116,27 @@ async function loadMemory(c: Db, id: string): Promise<LoadedSource> {
   };
 }
 
-/** A turn belongs to its thread; it is untrusted exactly when it carries taint. */
+/**
+ * The taint of an indexed turn. A turn whose `taint_complete` is not true (false, or null for a row
+ * from before the column) may be missing labels, so its empty or short `taint` does not show it is
+ * clean: it carries `web` whatever its labels say. A complete turn keeps exactly its own labels.
+ */
+export function turnTaint(taint: readonly string[], taintComplete: boolean | null): string[] {
+  if (taintComplete === true || taint.includes(UNTRUSTED_TURN_TAINT)) return [...taint];
+  return [...taint, UNTRUSTED_TURN_TAINT];
+}
+
+/** A turn belongs to its thread; it is untrusted exactly when its taint, as {@link turnTaint}, is not empty. */
 async function loadTurn(c: Db, id: string): Promise<LoadedSource> {
   const row = (await c.query<TurnRow>(TURN_SQL, [id])).rows[0];
   if (!row) return 'gone';
+  const taint = turnTaint(row.taint, row.taint_complete);
   return {
     agentId: row.agent_id,
     scope: 'thread',
     threadId: row.thread_id,
-    trust: row.taint.length > 0 ? 'untrusted' : 'trusted',
-    taint: row.taint,
+    trust: taint.length > 0 ? 'untrusted' : 'trusted',
+    taint,
     title: row.role,
     text: row.content,
     at: row.created_at,
