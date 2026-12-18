@@ -1,6 +1,7 @@
 import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { ChatState, Turn } from './chatTypes';
+import { restartNote, TYPE_COMPUTER_RESTARTED } from './computerRestartNote';
 import { chatWithSubAgents } from './subAgentSignals';
 import { TYPE_MESSAGE_RECEIVED } from './userTurns';
 
@@ -14,6 +15,7 @@ export const COMPACTED_TEXT = 'Earlier messages summarised';
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_AGENT_REPLY = 'agent.reply';
 const COMPACTED_PREFIX = 'compacted-';
+const RESTART_PREFIX = 'computer-restart-';
 
 function str(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -39,6 +41,14 @@ function applyCompacted(state: ChatState, event: ApiEvent, threadId: string): Ch
   if (str(event.payload, 'threadId') !== threadId) return state;
   const id = `${COMPACTED_PREFIX}${event.id}`;
   const turn: Turn = { id, role: 'note', text: COMPACTED_TEXT, reason: COMPACTED_REASON };
+  return withTurn(state, event, turn);
+}
+
+/** The note that the user's computer restarted: fixed text chosen by `kind` only. */
+function applyComputerRestart(state: ChatState, event: ApiEvent, threadId: string): ChatState {
+  if (str(event.payload, 'threadId') !== threadId) return state;
+  const { reason, text } = restartNote(event.payload['kind']);
+  const turn: Turn = { id: `${RESTART_PREFIX}${event.id}`, role: 'note', text, reason };
   return withTurn(state, event, turn);
 }
 
@@ -77,7 +87,8 @@ function applySide(state: ChatState, event: ApiEvent, threadId: string): ChatSta
 
 /**
  * Applies one thread item. Side questions (`/btw`) stay apart from the turn: their task never
- * shows as pending and their reply is a side answer; a thread.compacted event leaves a divider.
+ * shows as pending and their reply is a side answer; a thread.compacted event leaves a divider
+ * and a thread.computer_restarted event leaves a note.
  * Every other item goes to the conversation reducer.
  * @param state - current state.
  * @param event - the item.
@@ -88,6 +99,7 @@ export function applyThreadItem(state: ChatState, event: ThreadItem, threadId: s
   const plain = isAgentMessageItem(event) || state.seen.includes(event.id);
   if (plain) return chatWithSubAgents(state, { type: 'event', event, threadId });
   if (event.type === TYPE_THREAD_COMPACTED) return applyCompacted(state, event, threadId);
+  if (event.type === TYPE_COMPUTER_RESTARTED) return applyComputerRestart(state, event, threadId);
   if (isSide(event)) return applySide(state, event, threadId);
   return chatWithSubAgents(state, { type: 'event', event, threadId });
 }

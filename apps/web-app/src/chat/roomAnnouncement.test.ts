@@ -1,5 +1,12 @@
 import type { Agent } from '../api';
 import type { PendingView, Turn } from './chatTypes';
+import {
+  RESTART_FALLBACK_REASON,
+  RESTART_FALLBACK_TEXT,
+  RESTART_ROUTINE_REASON,
+  RESTART_ROUTINE_TEXT,
+} from './computerRestartNote';
+import { COMPACTED_REASON, COMPACTED_TEXT } from './sideTurns';
 import { USER_PAUSE_REASON, USER_PAUSE_TEXT } from './droppedNotes';
 import { pausedText } from './failureCopy';
 import { roomAnnouncement, threadAnnouncement } from './roomAnnouncement';
@@ -92,5 +99,21 @@ describe('roomAnnouncement status line', () => {
   it('lists each thinking agent once, in first-seen order', () => {
     const items = [placeholder('T1', ATLAS), placeholder('T2', BEA), placeholder('T3', ATLAS)];
     expect(roomAnnouncement([], AGENTS, items)).toBe('@atlas, @bea are thinking…');
+  });
+});
+
+describe('threadAnnouncement of a computer restart note', () => {
+  const note = (reason: string, text: string): Turn => ({ id: 'n', role: 'note', text, reason });
+
+  it.each([
+    [RESTART_FALLBACK_REASON, RESTART_FALLBACK_TEXT],
+    [RESTART_ROUTINE_REASON, RESTART_ROUTINE_TEXT],
+  ])('announces the %s note with its text', (reason, text) => {
+    expect(threadAnnouncement({ turns: [note(reason, text)], agents: AGENTS })).toBe(text);
+  });
+
+  it('announces nothing for a compaction note', () => {
+    const turns = [note(COMPACTED_REASON, COMPACTED_TEXT)];
+    expect(threadAnnouncement({ turns, agents: AGENTS })).toBe('');
   });
 });
