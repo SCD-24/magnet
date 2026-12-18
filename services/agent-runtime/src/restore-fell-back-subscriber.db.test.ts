@@ -233,34 +233,82 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
           WHERE rolname IN ('event_log_owner', 'registry_owner')`,
       );
       expect(owners.rows.filter((r) => r.rolcanlogin)).toEqual([]);
-      const wrongly: string[] = [];
-      for (const { rolname } of roles.rows) {
+      // A role we cannot SET ROLE to would be skipped silently. Login roles such as magnet_runtime
+      // only inherit INSERT from the service roles tried here, so the check is on roles that hold
+      // an INSERT grant on the table directly (a group role cannot be skipped through inheritance).
+      const unreachable = await admin.query<{ rolname: string }>(
+        `SELECT r.rolname FROM pg_class c
+           CROSS JOIN LATERAL aclexplode(c.relacl) a
+           JOIN pg_roles r ON r.oid = a.grantee
+          WHERE c.oid = 'event_log.event'::regclass AND a.privilege_type = 'INSERT'
+            AND r.rolname !~ '^pg_' AND r.rolname <> current_user AND NOT r.rolsuper
+            AND r.rolname NOT IN ('event_log_owner', 'registry_owner')
+            AND NOT pg_has_role(current_user, r.rolname, 'SET')`,
+      );
+      // A direct-grant login role the migrator cannot SET ROLE to (magnet_policy_guard) cannot be
+      // tried by insert here. It must instead be bound by a RESTRICTIVE insert policy whose check
+      // is an explicit allow-list: no wildcard, and the new type not named.
+      for (const { rolname } of unreachable.rows) {
+        const pol = await admin.query<{ with_check: string | null }>(
+          `SELECT with_check FROM pg_policies
+            WHERE schemaname = 'event_log' AND tablename = 'event' AND cmd = 'INSERT'
+              AND permissive = 'RESTRICTIVE' AND $1 = ANY (roles::text[])`,
+          [rolname],
+        );
+        expect(pol.rows.length, `${rolname} has a restrictive insert policy`).toBeGreaterThan(0);
+        for (const { with_check } of pol.rows) {
+          expect(with_check ?? '', `${rolname} allow-list`).not.toMatch(/computer_restarted|LIKE|~~|%/i);
+        }
+      }
+      // Every source in use, so a role's own source pin cannot be what rejects the insert.
+      const sources = [
+        'agent-runtime', 'platform-api', 'computer-runtime', 'task-scheduler', 'policy-guard',
+        'memory-engine', 'web-app', 'slack', 'teams', 'email', 'sms', 'test',
+      ];
+      const tryInsert = (pool: pg.Pool, source: string, trust: string) =>
+        withUserContext(pool, userId, (c) =>
+          c.query(
+            `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at,
+               user_id, source, trust) VALUES ($1, NULL, NULL, 'thread.computer_restarted',
+               $2, now(), $3, $4, $5)`,
+            [
+              ulid(),
+              JSON.stringify({ threadId: threadB, kind: 'fallback', sourceEventId: ulid() }),
+              userId,
+              source,
+              trust,
+            ],
+          ),
+        ).then(
+          () => true,
+          () => false,
+        );
+      // Positive control through the same SET ROLE setup: proves a rejection is the policy's.
+      const control = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+      control.on('connect', (c) => void c.query('SET ROLE runtime_service'));
+      try {
+        expect(await tryInsert(control, 'agent-runtime', 'system')).toBe(true);
+      } finally {
+        await control.end();
+      }
+      const combos = ['system', 'untrusted', 'user'].flatMap((trust) =>
+        sources.map((source) => ({ trust, source })),
+      );
+      const acceptedFor = async (rolname: string): Promise<string[]> => {
         const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
         pool.on('connect', (c) => void c.query(`SET ROLE ${pg.escapeIdentifier(rolname)}`));
+        const accepted: string[] = [];
         try {
-          for (const trust of ['system', 'untrusted', 'user']) {
-            const accepted = await withUserContext(pool, userId, (c) =>
-              c.query(
-                `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at,
-                   user_id, source, trust) VALUES ($1, NULL, NULL, 'thread.computer_restarted',
-                   $2, now(), $3, 'agent-runtime', $4)`,
-                [
-                  ulid(),
-                  JSON.stringify({ threadId: threadB, kind: 'fallback', sourceEventId: ulid() }),
-                  userId,
-                  trust,
-                ],
-              ),
-            ).then(
-              () => true,
-              () => false,
-            );
-            if (accepted) wrongly.push(`${rolname} (${trust})`);
+          for (const { trust, source } of combos) {
+            if (await tryInsert(pool, source, trust)) accepted.push(`${rolname} (${trust}, ${source})`);
           }
         } finally {
           await pool.end();
         }
-      }
+        return accepted;
+      };
+      const wrongly: string[] = [];
+      for (const { rolname } of roles.rows) wrongly.push(...(await acceptedFor(rolname)));
       expect(wrongly).toEqual([]);
     },
     TIMEOUT_MS,
