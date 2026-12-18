@@ -200,5 +200,15 @@ and `iproute2`.
   `.magnet-cold-tier` was created once in its root on that volume, after mounting it. The runtime
   never creates it: it refuses to start without it and refuses archive operations while it is
   missing, so an unmounted mountpoint is never mistaken for an empty cold tier.
+- [ ] The disk or volume behind `FIRECRACKER_STATE_DIR` and the one behind `FIRECRACKER_ARCHIVE_DIR`
+      are encrypted at rest (for example LUKS). Snapshots and archives hold guest memory unencrypted,
+      including browser sessions and the VM's 30-day key, and the runtime cannot check this. Only an
+      operator can.
+- [ ] The cold-tier volume is not in any backup (`deploy/backup/backup.sh` skips
+      `computer-runtime-cold-tier`). Backups of `computer-runtime-state` can hold guest memory from
+      local snapshots: keep them encrypted and erase them per account.
+- [ ] The host is a single self-hosted server. No hosted, multi-tenant or cloud deployment may run
+      until #11 ships with C11-2 and C11-3. Account erasure does not delete VM files yet (tracked
+      under #11 as WP-4b): erase them by hand.
 - Firecracker and jailer from `$OUT/bin` (or any v1.17.0 build) at the paths the runtime is
   configured with.

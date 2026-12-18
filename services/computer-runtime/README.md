@@ -187,6 +187,11 @@ The Firecracker driver (`driver/firecracker/`):
   the VM is up. An archive without a shared disk restores, and the next cold boot creates a fresh one. While a local workspace volume
   exists it is authoritative, so a leftover archive never overwrites it. Cold storage is a plain
   directory; tiering to object storage is not built.
+  **Guest memory is stored unencrypted.** A snapshot (`mem`) and an archive made from one hold the
+  guest's RAM as it was: browser sessions and the VM's 30-day key included. The runtime does not
+  encrypt them. The disk or volume behind `FIRECRACKER_STATE_DIR` and the one behind
+  `FIRECRACKER_ARCHIVE_DIR` must be encrypted at rest by the operator; the runtime cannot check it.
+  See "Deployment limits" below.
 - **Cold-tier marker.** The operator creates an empty file `.magnet-cold-tier` once in
   `FIRECRACKER_ARCHIVE_DIR` on the mounted cold-tier volume; the runtime never creates it.
   Startup fails without it, and every operation that reads or writes the archive directory
@@ -195,6 +200,9 @@ The Firecracker driver (`driver/firecracker/`):
   a VM with a local volume does not need it. So an unmounted
   mountpoint never reads as "nothing archived": no empty volume is created in place of an
   archived one, and no archive is written over.
+  The cold-tier volume must **not be backed up**: `deploy/backup/backup.sh` leaves
+  `computer-runtime-cold-tier` out on purpose, and any other backup tool must too. Its archives can
+  hold unencrypted guest memory, and a backup copy would outlive the erasure of the VM.
 - **Network.** The guest never has a network interface: no tap, no `eth0`, no address, no route.
   With `FIRECRACKER_NETWORK` true (the default; needs the jailer), each jailed VMM runs in its own
   empty network namespace `mgn-<vm_id lowercased>`, deleted when the VMM is stopped or killed.
@@ -552,6 +560,26 @@ Each finished bring-up logs one info line `wake finished` with `vm_id`, `how`, `
 
 Reserved, not emitted yet (no code exists, so no value is made up): the UFFD page-server phases of the cold-wake design (`handler_ready`, `handler_copy_done`, the guest fault count), the first frame per desktop (needs the first RFB framebuffer update to be parsed), and the Firecracker API-socket metrics and logs.
 
+## Deployment limits
+
+What an operator must know before running the Firecracker driver (issue #11):
+
+- **Guest memory is stored unencrypted.** Snapshots (`FIRECRACKER_STATE_DIR`) and archives
+  (`FIRECRACKER_ARCHIVE_DIR`) hold the guest's RAM, including browser sessions and the VM's 30-day
+  key. Whoever reads those files can use them.
+- **The host disk must be encrypted at rest.** This covers the disk or volume behind both
+  directories. The runtime cannot check it; the operator does.
+- **The cold tier is not backed up.** `deploy/backup/backup.sh` skips `computer-runtime-cold-tier`.
+  `computer-runtime-state` is backed up because it holds the home disks, so those backups can hold
+  guest memory from local snapshots: keep them encrypted (`backup.sh` always does) and erase them
+  per account (`deploy/backup/README.md`).
+- **Single server only.** This is accepted for one self-hosted server. No hosted, multi-tenant or
+  cloud deployment may run until #11 ships with C11-2 and C11-3.
+- **Account erasure does not delete VM files yet.** Erasing an account does not remove that user's
+  VM directory, snapshots or archives from the host. Until that ships (tracked under #11 as WP-4b),
+  an operator who must erase a user deletes those files by hand and expires the backups that hold
+  them.
+
 ## Shutdown
 
 On SIGTERM or SIGINT the service, in this order:
@@ -586,9 +614,9 @@ A VM not hibernated within the deadline stays as it was. Its VMM ends with the p
 | `FIRECRACKER_JAILER_BIN`                      | unset         | Absolute path of `jailer`; unset runs Firecracker unjailed                                                                                                                                                                                                                                                                                                              |
 | `FIRECRACKER_JAILER_UID`                      | unset         | Uid Firecracker drops to; a number, required with the jailer                                                                                                                                                                                                                                                                                                            |
 | `FIRECRACKER_JAILER_GID`                      | unset         | Gid Firecracker drops to; a number, required with the jailer                                                                                                                                                                                                                                                                                                            |
-| `FIRECRACKER_STATE_DIR`                       | required*     | Absolute per-VM state directory; created at startup                                                                                                                                                                                                                                                                                                                     |
+| `FIRECRACKER_STATE_DIR`                       | required*     | Absolute per-VM state directory; created at startup. Holds snapshots (guest memory, unencrypted): encrypt its disk at rest                                                                                                                                                                                                                                              |
 | `FIRECRACKER_IMAGE_DIR`                       | required*     | Absolute directory of `<version>/{rootfs.ext4,vmlinux}`; must exist                                                                                                                                                                                                                                                                                                     |
-| `FIRECRACKER_ARCHIVE_DIR`                     | required*     | Absolute cold-storage dir outside the state dir; holds `.magnet-cold-tier`                                                                                                                                                                                                                                                                                              |
+| `FIRECRACKER_ARCHIVE_DIR`                     | required*     | Absolute cold-storage dir outside the state dir; holds `.magnet-cold-tier`. Archives hold unencrypted guest memory: encrypt at rest, never back up                                                                                                                                                                                                                      |
 | `FIRECRACKER_NETWORK`                         | true          | `true` or `false`; `true` runs each jailed VMM in its own empty network namespace and needs the jailer. The guest has no network interface either way                                                                                                                                                                                                                   |
 | `FIRECRACKER_EGRESS_PROXY_ADDR`               | unset         | `host:port` of the Egress Proxy's forward-proxy listener, relayed from host vsock port 4212 over mTLS (for example `egress-proxy:4213`, which must be the Egress Proxy's VM listener, the only one that accepts the `MAGNET-VM` preamble the relay sends on 4212); needs `COMPUTER_TLS_CERT`, `_KEY` and `_BUNDLE`; unset means no relay and no egress for the desktops |
 | `FIRECRACKER_OBJECT_STORE_ADDR`               | see note      | `host:port` of the object store, relayed from host port 4243; default the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT`, else of `SHARED_FILES_S3_ENDPOINT`; none means no relay                                                                                                                                                                                   |

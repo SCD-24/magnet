@@ -24,8 +24,8 @@
 #   --out DIR               directory for the backup (created with mode 700). Required.
 #                           One backup.sh runs per --out at a time (a lock on the directory); a second one stops.
 #   --skip-vm-image         leave out .agent-vm-image (large, and rebuildable with `pnpm vm:image`).
-#   --light                 the install runs the light override (deploy/compose/light.yml, #1017): minio-data and the
-#                           two computer-runtime volumes may be missing; they are backed up when they exist.
+#   --light                 the install runs the light override (deploy/compose/light.yml, #1017): minio-data and
+#                           computer-runtime-state may be missing; they are backed up when they exist.
 #                           Without this option a missing volume stops the backup. Also set COMPOSE_FILE to
 #                           docker-compose.yml:deploy/compose/light.yml, as for every Compose command.
 #   --keep N                after this backup is complete, delete the older backups in --out and keep the newest N
@@ -50,7 +50,12 @@ umask 077
 
 VOLUMES=(postgres18-data vault-data vault-init-data spire-server-data spire-agent-data)
 # The volumes the light override removes (deploy/compose/light.yml). Required, like VOLUMES, unless --light.
-LIGHT_VOLUMES=(minio-data computer-runtime-state computer-runtime-cold-tier)
+LIGHT_VOLUMES=(minio-data computer-runtime-state)
+# Deliberately NOT backed up: computer-runtime-cold-tier holds the VM archives, and an archive that came from a
+# snapshot holds the guest's memory unencrypted (browser sessions, the VM's 30-day key). A copy would outlive the
+# account erasure of that data (#11). computer-runtime-state is backed up: it holds the home disks, and any
+# local snapshots in it are in the backup too (deploy/backup/README.md, "What the backup does not hold").
+COLD_TIER_VOLUME=computer-runtime-cold-tier
 # Only the bundled TLS proxy overlay creates this one (ACME account and issued certificates). It is backed up
 # when it exists, so an install without the proxy still works; restoring it saves four new certificate
 # requests, which Let's Encrypt rate-limits (#1020).
@@ -179,6 +184,9 @@ for v in "${OPTIONAL_VOLUMES[@]}"; do
   name="${project}_${v}"
   if docker volume inspect "$name" > /dev/null 2>&1; then mounts+=(-v "$name:/backup/volumes/$v:ro"); fi
 done
+if docker volume inspect "${project}_${COLD_TIER_VOLUME}" > /dev/null 2>&1; then
+  echo "backup: ${project}_${COLD_TIER_VOLUME} is not backed up on purpose (VM archives with unencrypted guest memory; see deploy/backup/README.md)"
+fi
 members=(volumes files/repo/.env files/tls)
 mounts+=(-v "$root/.env:/backup/files/repo/.env:ro" -v "$tls_dir:/backup/files/tls:ro")
 if [ "$skip_vm" -eq 0 ] && [ -d "$root/.agent-vm-image" ]; then

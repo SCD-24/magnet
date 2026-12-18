@@ -1,8 +1,8 @@
 # Encrypted backup and restore (Compose install)
 
-`backup.sh` writes one age-encrypted file with everything in the state table of #1020: the eight named volumes
+`backup.sh` writes one age-encrypted file with everything in the state table of #1020: the seven named volumes
 (`postgres18-data`, `minio-data`, `vault-data`, `vault-init-data`, `spire-server-data`, `spire-agent-data`,
-`computer-runtime-state`, `computer-runtime-cold-tier`; the last three are optional with `--light`, see below), the proxy's `proxy-data` volume when it exists (the ACME account
+`computer-runtime-state`; the last two are optional with `--light`, see below; `computer-runtime-cold-tier` is left out on purpose, see "What the backup does not hold"), the proxy's `proxy-data` volume when it exists (the ACME account
 and issued certificates; without it a restore asks Let's Encrypt for new ones, which is rate-limited), `.env`, the TLS directory (`MAGNET_TLS_DIR`) and, unless
 `--skip-vm-image` is given, `.agent-vm-image`.
 
@@ -65,7 +65,7 @@ inconsistent copy; use it only on a stack that is already stopped.
 
 **The light stack (#1017).** The override `deploy/compose/light.yml` has no `minio`, `computer-runtime` or
 `computer-cold-tier-init`, so their volumes (`minio-data`, `computer-runtime-state`, `computer-runtime-cold-tier`) do
-not exist. Add `--light` and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml` (the stop and start then use
+not exist (the cold-tier volume is never backed up in any case). Add `--light` and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml` (the stop and start then use
 the same files as your `up`):
 
 ```sh
@@ -73,7 +73,7 @@ export COMPOSE_FILE=docker-compose.yml:deploy/compose/light.yml
 deploy/backup/backup.sh --light --recipient age1pq1... --out /var/backups/magnet
 ```
 
-With `--light`, each of the three volumes is saved if it exists and skipped with a printed line if not. The five core
+With `--light`, each of the two volumes (`minio-data`, `computer-runtime-state`) is saved if it exists and skipped with a printed line if not. The five core
 volumes are never optional. Without `--light` a missing volume still stops the backup before anything is stopped, and
 the message names the option. `restore.sh` needs no option: it creates a volume only when the archive holds it, so a
 light backup restores into a light stack. Restoring a full backup into a light stack leaves `minio-data` and the
@@ -93,6 +93,31 @@ scrubbing** (see Uninstall), and every backup holds every secret: expiring the c
 job, `--keep` does not reach them.
 
 **One backup per `--out` at a time (#1108).** `backup.sh` takes a non-blocking `flock` on the `--out` directory before it stops the stack and holds it to the end, rotation included. A second `backup.sh` on the same `--out` (for example a cron job that overlaps a manual run) stops with `another backup.sh is running in DIR` and changes nothing, so rotation cannot delete the `.partial` of the run still writing. The kernel drops the lock when the process dies; no lock file is left in `--out`. Without `flock(1)` (util-linux) the script warns and runs unlocked. `update.sh` keeps its own `.update.lock` and is not affected. Not checked on NFS or other network file systems, where `flock` may not lock across hosts.
+
+## What the backup does not hold
+
+**The cold tier (`computer-runtime-cold-tier`) is not backed up, on purpose (#11).** It holds the archives of
+sleeping VMs. An archive made from a snapshot contains the guest's memory unencrypted: browser sessions and the
+VM's 30-day key. A backup copy of it would outlive the erasure of that VM and sit in every older backup. `backup.sh`
+prints a line when the volume exists and leaves it out. The cost is that a restore from backup brings back no
+archived VM data. The database still lists those VMs, but an archived VM's data is gone with the volume. If you keep your own
+copy of the cold-tier volume, it must be encrypted at rest and erasable per account. `restore.sh` still restores `computer-runtime-cold-tier` from a backup made before this change.
+A restore of a newer backup onto a host that still has the volume stops, like any non-empty volume, until you add
+`--force`, which empties it so old archives are not paired with the restored database.
+
+**`computer-runtime-state` is backed up, and it can hold guest memory.** It holds the VMs' home disks, which is why
+it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the guest's RAM, unencrypted). So:
+
+- Every backup is encrypted (that is the rule of this script), and the recipient key must stay off the server.
+- The host disk that holds `computer-runtime-state` and the backup directory must be encrypted at rest.
+- An erased account stays in older backups. Expire the copies you moved off this server (`--keep` does not reach
+  them), and treat each backup as holding every user's data until it is deleted.
+- Account erasure does not delete a user's VM files yet (tracked under #11 as WP-4b), so it does not reach the
+  state volume either.
+
+This deployment is accepted for a single server only. No hosted, multi-tenant or cloud deployment may run until #11
+ships with C11-2 and C11-3. Whether the host disk is really encrypted is something only you can check; nothing here
+verifies it. See `services/computer-runtime/README.md`, "Deployment limits".
 
 ## Restore
 

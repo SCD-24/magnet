@@ -37,6 +37,9 @@ const VOLUMES = [
   'computer-runtime-state',
   'computer-runtime-cold-tier',
 ];
+// The VM archives hold unencrypted guest memory, so backup.sh leaves this volume out on purpose (#11).
+const COLD_TIER = 'computer-runtime-cold-tier';
+const BACKED_UP = VOLUMES.filter((v) => v !== COLD_TIER);
 const MIGRATIONS = ['0001_foundation.sql', '0002_registry.sql', '0010_newer_thing.sql'];
 const UNSEAL = 'UNSEAL-KEY-PLAINTEXT-MARKER-7f3a';
 const ENV_SECRET = 'TEMPORAL_PAYLOAD_KEY=PAYLOAD-KEY-PLAINTEXT-MARKER-91bc';
@@ -506,7 +509,8 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(read(dst, 'p_vault-init-data/unseal-key'), UNSEAL);
     assert.equal(read(dst, 'p_vault-data/sub/file'), 'vault storage');
     assert.equal(read(dst, 'p_postgres18-data/PG_VERSION'), '18\n');
-    for (const v of VOLUMES) assert.ok(existsSync(join(dst.state, 'volumes', `p_${v}`)), v);
+    for (const v of BACKED_UP) assert.ok(existsSync(join(dst.state, 'volumes', `p_${v}`)), v);
+    assert.equal(existsSync(join(dst.state, 'volumes', 'p_' + COLD_TIER)), false, COLD_TIER);
     assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), `${ENV_SECRET}\n`);
     assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
   });
@@ -572,7 +576,7 @@ suite('backup.sh and restore.sh', () => {
     const created = dockerCalls
       .filter((c) => c.startsWith('volume create '))
       .map((c) => c.slice(14));
-    assert.deepEqual(created.sort(), [...VOLUMES, 'proxy-data'].map((v) => 'p_' + v).sort());
+    assert.deepEqual(created.sort(), [...BACKED_UP, 'proxy-data'].map((v) => 'p_' + v).sort());
     assert.equal(
       readFileSync(join(dst.state, 'volumes/p_proxy-data/caddy/acme-account'), 'utf8'),
       'ACME-ACCOUNT',
@@ -1283,6 +1287,37 @@ suite('backup.sh and restore.sh', () => {
     for (const v of LIGHT_GONE) rmSync(join(inst.state, `volumes/p_${v}`), { recursive: true });
   };
 
+  test('the cold-tier volume is never saved, with or without --light, and the backup says so (#11)', () => {
+    const src = makeInstall(base, 'cold-src');
+    seed(src);
+    writeFileSync(join(src.state, 'volumes', 'p_' + COLD_TIER, 'archive'), 'GUEST-MEMORY-MARKER');
+    const out = join(src.dir, 'out');
+    const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(b.status, 0, b.stderr);
+    assert.match(b.stdout, new RegExp(`p_${COLD_TIER} is not backed up on purpose`));
+    const members = membersOf(backupIn(out));
+    assert.equal(
+      members.some((m) => m.includes(COLD_TIER)),
+      false,
+      'no cold-tier member',
+    );
+    assert.ok(
+      members.some((m) => m.startsWith('volumes/computer-runtime-state')),
+      'the state volume is saved',
+    );
+    // A light stack without the volume prints nothing about it and does not stop.
+    rmSync(join(src.state, 'volumes', 'p_' + COLD_TIER), { recursive: true });
+    const light = sh(src, 'backup.sh', [
+      '--out',
+      join(src.dir, 'out2'),
+      '--recipient',
+      pub,
+      '--light',
+    ]);
+    assert.equal(light.status, 0, light.stderr);
+    assert.doesNotMatch(light.stdout, /not backed up on purpose/);
+  });
+
   test('--light backs up a stack without the object store and computer volumes, and restore does not create them (#1017)', () => {
     const src = makeInstall(base, 'light-src');
     seed(src);
@@ -1291,7 +1326,9 @@ suite('backup.sh and restore.sh', () => {
     const out = join(src.dir, 'out');
     const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub, '--light']);
     assert.equal(b.status, 0, b.stderr);
-    for (const v of LIGHT_GONE) assert.match(b.stdout, new RegExp(`no volume p_${v}, skipped`));
+    for (const v of LIGHT_GONE.filter((v) => v !== COLD_TIER))
+      assert.match(b.stdout, new RegExp(`no volume p_${v}, skipped`));
+    assert.doesNotMatch(b.stdout, /cold-tier, skipped/);
     const file = backupIn(out);
 
     const dst = makeInstall(base, 'light-dst');
@@ -1306,7 +1343,7 @@ suite('backup.sh and restore.sh', () => {
       .sort();
     assert.deepEqual(
       created,
-      VOLUMES.filter((v) => !LIGHT_GONE.includes(v))
+      BACKED_UP.filter((v) => !LIGHT_GONE.includes(v))
         .map((v) => 'p_' + v)
         .sort(),
     );
