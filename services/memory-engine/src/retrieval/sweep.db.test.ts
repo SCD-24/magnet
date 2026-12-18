@@ -15,9 +15,9 @@ import {
   queueOf,
   seedMemory,
   seedSkill,
-  seedTurn,
   unique,
 } from './retrieval-harness.js';
+import { seedTurn } from './turn-harness.js';
 import type { Db } from './sources.js';
 import { sweep } from './sweep.js';
 

@@ -19,9 +19,9 @@ import {
   queueOf,
   seedMemory,
   seedSkill,
-  seedTurn,
   unique,
 } from './retrieval-harness.js';
+import { seedTurn } from './turn-harness.js';
 import type { Db, SourceDocument, SourceLoader } from './sources.js';
 import { sweep } from './sweep.js';
 
@@ -100,6 +100,23 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
       expect(await chunksOf(c, user, 'agent-skill')).toMatchObject([
         { scope: 'private', agent_id: agent },
       ]);
+    });
+  });
+
+  it('indexes a turn whose taint_complete is not true as untrusted `web`, whatever its labels', async () => {
+    await indexed(async (c, user) => {
+      const cases: [string, boolean | null, string[], 'trusted' | 'untrusted', string[]][] = [
+        ['complete and clean', true, [], 'trusted', []],
+        ['incomplete and clean', false, [], 'untrusted', ['web']],
+        ['unknown and clean', null, [], 'untrusted', ['web']],
+        ['complete and tainted', true, ['web'], 'untrusted', ['web']],
+        ['incomplete and tainted', false, ['web'], 'untrusted', ['web']],
+      ];
+      for (const [content, taintComplete, taint, trust, want] of cases) {
+        const turn = await seedTurn(c, user, { content, taint, taintComplete });
+        expect(await indexOne(c, user, { source: 'turn', sourceId: turn })).toBe('indexed');
+        expect((await chunksOf(c, user, turn))[0], content).toMatchObject({ trust, taint: want });
+      }
     });
   });
 

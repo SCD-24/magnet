@@ -110,24 +110,6 @@ export async function seedMemory(c: Db, user: string, seed: MemorySeed = {}): Pr
   return id;
 }
 
-export interface TurnSeed {
-  thread?: string;
-  agent?: string | null;
-  content?: string;
-  taint?: string[];
-}
-
-/** Inserts a turn and returns its id. */
-export async function seedTurn(c: Db, user: string, seed: TurnSeed = {}): Promise<string> {
-  const id = unique();
-  await c.query(
-    `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, taint)
-     VALUES ($1, $2, $3, $4, 'user', $5, $6)`,
-    [id, user, seed.thread ?? unique(), seed.agent ?? null, seed.content ?? 'x', seed.taint ?? []],
-  );
-  return id;
-}
-
 /** Inserts many turns in one statement (ids in ascending order). */
 export async function seedTurns(c: Db, user: string, count: number): Promise<void> {
   await c.query(

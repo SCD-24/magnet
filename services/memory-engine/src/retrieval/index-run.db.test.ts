@@ -21,12 +21,12 @@ import {
   readAs,
   recordingPool,
   seedMemory,
-  seedTurn,
   transactions,
   unique,
   waitBlocked,
   withGuard,
 } from './retrieval-harness.js';
+import { seedTurn } from './turn-harness.js';
 import type { Db } from './sources.js';
 
 const USER_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended('retrieval:' || $1, 0))`;
