@@ -71,7 +71,7 @@ A state change that addresses another party wakes that party, without a message 
 
 Item wakes do not use the chat hop limit or the per-correlation cap. Both are keyed on a correlation id, and a transition wake has none (`routing.ts:187-195` skips the cap for a null correlation id).
 
-- **Budget.** Per item, 12 wakes; per recipient, 6 wakes. Both are counted over a rolling 24 hours.
+- **Budget.** Per item, 12 wakes; per recipient, 6 wakes. Both are counted over a rolling 24 hours. Since the limit was removed both caps default to 0 (no cap); `WORK_ITEM_MAX_WAKES_PER_ITEM` and `WORK_ITEM_MAX_WAKES_PER_RECIPIENT` set at 1 or more turn a cap back on (the original values were 12 and 6).
 - **Where it is checked.** In the subscriber, which is the trusted side. The tool never counts and an agent cannot raise its own limit.
 - **Where it is configured.** Environment variables in `services/agent-runtime/src/config.ts`, with defaults from `packages/runtime-contracts`, next to `DEFAULT_AGENT_MESSAGE_LIMITS` (`packages/runtime-contracts/src/agent-message.ts:41-46`) and the existing variables (`config.ts:115-135`; `agentMessageLimits` at `:264-275`).
 - **A stop keeps the state.** A wake over the budget is not delivered, and the state the agent set is kept. The stop clears when the window rolls.

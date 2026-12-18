@@ -179,6 +179,33 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     });
   });
 
+  it('allows every wake, and runs no count, when both caps are 0', async () => {
+    const off: WorkItemWakeLimits = { ...LIMITS, maxWakesPerItem: 0, maxWakesPerRecipient: 0 };
+    await inTx(async (c) => {
+      const item = ulid();
+      for (let i = 0; i < 20; i += 1) await wake(c, item, [alice]);
+      const decision = await asRuntime(c, () =>
+        checkWorkItemWakeBudget(c, request(item, alice), off),
+      );
+      expect(decision).toEqual({ allowed: true, counts: { item: 0, recipient: 0 } });
+      // The same state is refused once a cap is set again.
+      expect(await check(c, item, alice)).toMatchObject({ allowed: false, scope: 'item' });
+    });
+  });
+
+  it('enforces only the cap that is set when the other is 0', async () => {
+    const itemOff: WorkItemWakeLimits = { ...LIMITS, maxWakesPerItem: 0 };
+    await inTx(async (c) => {
+      const item = ulid();
+      await wake(c, item, [alice]);
+      await wake(c, item, [alice]);
+      const decide = (recipient: string) =>
+        asRuntime(c, () => checkWorkItemWakeBudget(c, request(item, recipient), itemOff));
+      expect(await decide(alice)).toMatchObject({ allowed: false, scope: 'recipient' });
+      expect((await decide(bob)).allowed).toBe(true);
+    });
+  });
+
   it('counts only wakes inside the rolling window', async () => {
     await inTx(async (c) => {
       const item = ulid();

@@ -37,6 +37,26 @@ describe('wakeBudgetDecision', () => {
     expect(wakeBudgetDecision({ item: 1, recipient: 1 }, tight).allowed).toBe(false);
     expect(wakeBudgetDecision({ item: 1, recipient: 0 }, tight).allowed).toBe(true);
   });
+
+  it('allows any count when both caps are 0 (no cap)', () => {
+    const off = { maxWakesPerItem: 0, maxWakesPerRecipient: 0 };
+    expect(wakeBudgetDecision({ item: 0, recipient: 0 }, off).allowed).toBe(true);
+    expect(wakeBudgetDecision({ item: 1_000, recipient: 1_000 }, off)).toEqual({
+      allowed: true,
+      counts: { item: 1_000, recipient: 1_000 },
+    });
+  });
+
+  it('skips only the cap that is 0 and still enforces the other', () => {
+    const noItemCap = { maxWakesPerItem: 0, maxWakesPerRecipient: 2 };
+    expect(wakeBudgetDecision({ item: 500, recipient: 1 }, noItemCap).allowed).toBe(true);
+    const refused = wakeBudgetDecision({ item: 500, recipient: 2 }, noItemCap);
+    expect(refused.allowed === false && refused.scope).toBe('recipient');
+    const noRecipientCap = { maxWakesPerItem: 2, maxWakesPerRecipient: 0 };
+    expect(wakeBudgetDecision({ item: 1, recipient: 500 }, noRecipientCap).allowed).toBe(true);
+    const itemRefused = wakeBudgetDecision({ item: 2, recipient: 500 }, noRecipientCap);
+    expect(itemRefused.allowed === false && itemRefused.scope).toBe('item');
+  });
 });
 
 describe('windowStartId', () => {
