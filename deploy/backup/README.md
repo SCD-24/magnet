@@ -263,16 +263,27 @@ made. `restore.sh` does not let that reach users silently:
 - The one-shot `erasure-guard` (`deploy/compose/proxy.yml`, `deploy/proxy/erasure-guard.sh`) exits 6 while that marker
   exists, so **the proxy does not start**. `deploy/update.sh` reports it like a closed-sign-up hold-back (exit 5,
   "PROXY HELD BACK"); `deploy/status.sh` lists it as a one-shot.
-- **The guard holds back inbound traffic only.** Nothing else waits for it: `task-scheduler`, `agent-runtime`,
-  `agent-worker`, `channel-gateway` and `connector-runner` start with the stack whether or not the marker exists. The
-  scheduler starts its cron, event and sweep loops on startup, so a restored routine of an erased user can fire, and an
-  agent can use that user's restored connector or channel credentials toward third parties, until the accounts are
-  erased again. So **re-erase before you start the stack**: start only the data stores (`postgres`, `vault`, `minio`,
-  `keycloak`; for example `docker compose ... up -d postgres vault minio keycloak` with the installer's flags), erase
-  the listed accounts again in the restored data (the worker's erasure covers Postgres, Vault, MinIO, the computer state
-  volume and Keycloak), delete `deploy/rendered/erasure-pending`, and then run the installer's start command. Do not
-  use the start command first and erase afterwards. Making the backend services wait for `erasure-guard` is open
-  (follow-up on #179).
+- **The guard holds back inbound traffic only.** No other service waits for it: every service except the proxy starts
+  with the stack whether or not the marker exists, for example `task-scheduler`, `agent-runtime`, `agent-worker`,
+  `channel-gateway`, `connector-runner`, `computer-runtime` and `oauth-broker`. The scheduler starts its cron, event and
+  sweep loops on startup, so a restored routine of an erased user can fire; an agent can use that user's restored
+  connector or channel credentials toward third parties; `computer-runtime` wakes hibernated VMs that have recorded
+  programs; and `oauth-broker` refreshes restored OAuth tokens at the providers, until the accounts are erased again.
+  So **re-erase before you start the stack**, in this order:
+  1. `deploy/install.sh --render-realm` (a backup does not hold `deploy/rendered/`, and with the installer's flags
+     `keycloak` waits for `proxy-guard`, which needs the rendered realm; without it `keycloak` does not come up).
+  2. Start only the data stores (`postgres`, `vault`, `minio`, `keycloak`; for example
+     `docker compose ... up -d postgres vault minio keycloak` with the installer's flags). Their start-up helpers
+     (bind-guard, tls-init, vault-volume-init, proxy-guard) start with them and run no user workloads.
+  3. Erase the listed accounts again **by hand in each store**, with the other services still stopped: Postgres,
+     Vault, MinIO, the computer state volume (`computer-runtime-state`) and Keycloak. The erasure worker lives in
+     `agent-runtime` and `agent-worker`, which must stay stopped, so it cannot do this for you (and the per-store
+     re-erase is not built yet, see below).
+  4. Delete `deploy/rendered/erasure-pending`.
+  5. Run the installer's start command.
+
+  Do not use the start command first and erase afterwards. Making every other service wait for `erasure-guard` is
+  open (follow-up on #179).
 
 **What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
 worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects, VM

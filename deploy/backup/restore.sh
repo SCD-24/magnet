@@ -50,7 +50,7 @@
 #                           changed. A ledger that is a symlink, is group- or world-writable, or is owned by neither root nor the
 #                           user running this script is refused. Every entry must be re-applied by hand after a
 #                           restore (the per-store re-erase is not built); until the marker is deleted, the proxy stays
-#                           down (only the proxy: the other services are not held back, so re-apply the erasures before
+#                           down (only the proxy: no other service is held back, so re-apply the erasures before
 #                           starting the stack, with only the data stores running): this script writes deploy/rendered/erasure-pending before it changes any volume and
 #                           the `erasure-guard` one-shot refuses to start the proxy while that file exists. No ledger
 #                           file, or an empty MAGNET_ERASURE_LEDGER: a warning, nothing new is held back, and an
@@ -381,15 +381,15 @@ envtmp=
 # The marker is removed only when a ledger was read in full and holds no entries; a missing ledger or an empty
 # MAGNET_ERASURE_LEDGER cannot show that an existing marker is stale, so it is kept.
 if [ -n "$ledger_entries" ]; then
-  echo "restore: $(printf '%s\n' "$ledger_entries" | wc -l | tr -d ' ') completed erasure(s) in $ledger must be re-applied to this restored data BEFORE the service takes traffic. DO NOT START THE FULL STACK YET: the erasure-guard holds back only the proxy (while $pending exists); task-scheduler, agent-runtime, agent-worker, channel-gateway and connector-runner would still start and could act for those accounts. Start only the data stores (postgres, vault, minio, keycloak), erase each listed account again, delete that file, then start the stack (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  echo "restore: $(printf '%s\n' "$ledger_entries" | wc -l | tr -d ' ') completed erasure(s) in $ledger must be re-applied to this restored data BEFORE the service takes traffic. DO NOT START THE FULL STACK YET: the erasure-guard holds back only the proxy (while $pending exists); every other service (for example task-scheduler, agent-runtime, agent-worker, channel-gateway, connector-runner, computer-runtime, oauth-broker) would still start and could act for those accounts. Run install.sh --render-realm, start only the data stores (postgres, vault, minio, keycloak), erase each listed account again by hand in each store (the erasure worker runs in agent-runtime/agent-worker, which must stay stopped), delete that file, then start the stack (deploy/backup/README.md, \"Erasures and restore\")." >&2
 elif [ "$ledger_read" -eq 1 ]; then
   rm -f "$pending"
 elif [ -e "$pending" ] || [ -L "$pending" ]; then
   echo "restore: WARNING: $pending is kept: no ledger was read, so it cannot be shown to be stale. The proxy stays down until you re-apply those erasures and delete it yourself. The guard holds back only the proxy: do not start the other services before that (deploy/backup/README.md, \"Erasures and restore\")." >&2
 fi
 cat <<'MSG'
-restore: done. If erasures are pending (see above), re-apply them first with only the data stores running; then start the stack the way the installer does, not with a bare `docker compose up -d`:
-  1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay needs it)
+restore: done. If erasures are pending (see above): run step 1, then start ONLY the data stores (docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml up -d postgres vault minio keycloak), re-erase by hand in each store, delete deploy/rendered/erasure-pending, then run step 2. Start the stack the way the installer does, not with a bare `docker compose up -d`:
+  1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay and keycloak need it)
   2. docker compose --env-file .env --env-file deploy/compose/production.env \
        -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
 The proxy starts only if sign-up is closed in the restored database (signup-guard). If it is open, the
