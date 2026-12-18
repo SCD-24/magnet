@@ -16,6 +16,11 @@ use crate::store::{StoreError, VmRow};
 /// The event that tells which of an agent's programs a cold boot started again and which not.
 pub const PROGRAMS_RESTORED_EVENT: &str = "computer.programs_restored";
 
+/// The audit event of a restore that came up by a cold boot because its snapshot was unusable
+/// (migration 0340): payload `{vm_id, reason}`, the reason a [`crate::driver::ColdBootReason`]
+/// name. Never appended for the routine identity renewal.
+pub const RESTORE_FELL_BACK_EVENT: &str = "computer.restore_fell_back";
+
 /// Most restarts of one program within one [`RESTART_WINDOW_S`].
 pub const RESTART_CAP: i32 = 3;
 /// Length of the rolling restart window, in seconds (24 h).
@@ -96,6 +101,9 @@ pub trait VmProgramStore: Send + Sync {
     ) -> Result<bool, StoreError>;
     /// Appends one [`PROGRAMS_RESTORED_EVENT`] with `payload` for the user of `vm`.
     async fn append_programs_restored(&self, vm: &VmRow, payload: &Value)
+        -> Result<(), StoreError>;
+    /// Appends one [`RESTORE_FELL_BACK_EVENT`] with `payload` for the user of `vm`.
+    async fn append_restore_fell_back(&self, vm: &VmRow, payload: &Value)
         -> Result<(), StoreError>;
 }
 
@@ -199,6 +207,19 @@ impl VmProgramStore for MemVmPrograms {
             .lock()
             .map_err(|e| StoreError::Backend(e.to_string()))?;
         events.push((PROGRAMS_RESTORED_EVENT.to_owned(), payload.clone()));
+        Ok(())
+    }
+
+    async fn append_restore_fell_back(
+        &self,
+        _vm: &VmRow,
+        payload: &Value,
+    ) -> Result<(), StoreError> {
+        let mut events = self
+            .events
+            .lock()
+            .map_err(|e| StoreError::Backend(e.to_string()))?;
+        events.push((RESTORE_FELL_BACK_EVENT.to_owned(), payload.clone()));
         Ok(())
     }
 }

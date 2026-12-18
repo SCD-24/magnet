@@ -5,7 +5,7 @@ use computer_runtime::store::VmRow;
 use computer_runtime::vm_programs::{VmProgram, VmProgramStore, RESTART_CAP, RESTART_WINDOW_S};
 use serde_json::json;
 
-use crate::common::pg::{env, seed, ulid, vms_undisturbed, Env};
+use crate::common::pg::{env, read_events, seed, ulid, vms_undisturbed, Env};
 use crate::common::{scoped, shared};
 
 const COUNT_ROWS: &str = "SELECT count(*) FROM computer.vm_program WHERE vm_id = $1::text";
@@ -164,4 +164,27 @@ async fn policy_guard_reads_its_tenants_rows_only() {
     let (stranger, _) = seed(&e.admin).await;
     assert_eq!(count_as(&e, "policy_owner", &vm.user_id, &vm).await, 1);
     assert_eq!(count_as(&e, "policy_owner", &stranger, &vm).await, 0);
+}
+
+#[tokio::test]
+async fn a_fallback_event_is_appended_as_a_system_event_of_the_vms_user() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (_, vm) = running(&e).await;
+    let payload = json!({ "vm_id": vm.id, "reason": "snapshot_rejected" });
+    e.store
+        .append_restore_fell_back(&vm, &payload)
+        .await
+        .unwrap();
+
+    let rows: Vec<(serde_json::Value,)> = read_events(
+        &e.admin,
+        &vm.user_id,
+        "SELECT payload FROM event_log.event WHERE type = 'computer.restore_fell_back' \
+         AND source = 'computer-runtime' AND trust = 'system' AND agent_id IS NULL \
+         AND task_id IS NULL AND payload ->> 'vm_id' = $1",
+        &vm.id,
+    )
+    .await;
+    assert_eq!(rows, [(payload,)]);
 }

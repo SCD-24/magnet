@@ -8,6 +8,7 @@ use sqlx::Row;
 use crate::store::{StoreError, VmRow};
 use crate::vm_programs::{
     VmProgram, VmProgramStore, PROGRAMS_RESTORED_EVENT, RESTART_CAP, RESTART_WINDOW_S,
+    RESTORE_FELL_BACK_EVENT,
 };
 
 use super::{backend, PgStore, EVENT_SOURCE};
@@ -156,10 +157,32 @@ impl VmProgramStore for PgStore {
         vm: &VmRow,
         payload: &Value,
     ) -> Result<(), StoreError> {
+        self.append_system_event(vm, PROGRAMS_RESTORED_EVENT, payload)
+            .await
+    }
+
+    async fn append_restore_fell_back(
+        &self,
+        vm: &VmRow,
+        payload: &Value,
+    ) -> Result<(), StoreError> {
+        self.append_system_event(vm, RESTORE_FELL_BACK_EVENT, payload)
+            .await
+    }
+}
+
+impl PgStore {
+    /// Appends one system event of `kind` for the user of `vm`, in its own transaction.
+    async fn append_system_event(
+        &self,
+        vm: &VmRow,
+        kind: &str,
+        payload: &Value,
+    ) -> Result<(), StoreError> {
         let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
         sqlx::query(EVENT_SQL)
             .bind(ulid::Ulid::generate().to_string())
-            .bind(PROGRAMS_RESTORED_EVENT)
+            .bind(kind)
             .bind(payload)
             .bind(&vm.user_id)
             .bind(EVENT_SOURCE)
