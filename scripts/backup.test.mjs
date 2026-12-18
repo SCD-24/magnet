@@ -1859,11 +1859,59 @@ suite('backup.sh and restore.sh', () => {
         assert.equal(left.length, 2);
       });
 
-      test('keeps the new backup and deletes every old one when D is 1', () => {
-        const { inst, out } = fresh('age-clock', 40);
+      test('the newest 2 backups are never expired by age, even when D is 1', () => {
+        const { inst, out, files } = fresh('age-newest2', 40, 41, 42);
         const r = run(inst, out, '--max-age-days', '1');
         assert.equal(r.status, 0, r.stderr);
-        assert.equal(archives(out).length, 1, 'only the new backup is left');
+        assert.equal(archives(out).length, 2, 'the new backup and the one before it');
+        assert.ok(existsSync(join(out, files[0])), 'the newest older backup stays');
+        assert.match(r.stdout, /retention 1 days: 2 expired backup\(s\) deleted/);
+      });
+
+      test('a clock that runs 400 days fast leaves at least 2 backups (the new one and the one before it)', () => {
+        const { inst, out, files } = fresh('age-fastclock', 5, 10, 20);
+        const real = spawnSync('sh', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim();
+        const bin = join(inst.dir, 'fastdate');
+        mkdirSync(bin, { recursive: true });
+        // `date` with no -d (the stamp and "now") reads 400 days ahead; `date -d ...` is untouched.
+        writeFileSync(
+          join(bin, 'date'),
+          `#!/bin/sh\ncase " $* " in *" -d "*) exec ${real} "$@" ;; esac\nexec ${real} -d '400 days' "$@"\n`,
+        );
+        chmodSync(join(bin, 'date'), 0o755);
+        const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--max-age-days', '30'], {
+          env: { ...inst.env, PATH: `${bin}:${inst.env.PATH}` },
+        });
+        assert.equal(r.status, 0, r.stderr);
+        const left = archives(out);
+        assert.equal(left.length, 2, left.join(' '));
+        assert.ok(left.includes(files[0]), 'the backup before the new one stays');
+        assert.equal(left.includes(files[1]) || left.includes(files[2]), false);
+      });
+
+      test('a backup dated up to a day ahead is kept with a warning; one dated further ahead is never expired and fails the run', () => {
+        const slight = fresh('age-future-slight', 40, 41, -0.5);
+        let r = run(slight.inst, slight.out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stderr, /dated slightly in the future/);
+        assert.ok(existsSync(join(slight.out, slight.files[2])));
+
+        const far = fresh('age-future-far', 40, 41, -3);
+        r = run(far.inst, far.out, '--max-age-days', '30');
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /dated more than a day in the future; it is NOT expired/);
+        assert.ok(existsSync(join(far.out, far.files[2])), 'kept');
+        assert.equal(existsSync(join(far.out, far.files[1])), false, 'the real old ones still expire');
+      });
+
+      test('a near-miss file name is warned about and never deleted', () => {
+        const { inst, out, files } = fresh('age-nearmiss', 40, 41);
+        const odd = `${files[0]}.bak`;
+        writeFileSync(join(out, odd), 'secrets');
+        const r = run(inst, out, '--max-age-days', '30');
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(existsSync(join(out, odd)));
+        assert.match(r.stderr, new RegExp(`${odd.replace(/\./g, '\\.')} looks like a backup but is not named like one`));
       });
 
       test('an unreadable update.log stops the retention too: nothing is deleted', () => {

@@ -100,7 +100,13 @@ without the option nothing expires by age. Differences from `--keep N`:
 - The age rule is the limit. A backup older than `D` days is deleted even if `--keep` would leave fewer than `N`, and even
   if it is the pre-update backup that `update.sh --rollback` would restore. That rollback target is exempt only while it
   is younger than `D` days; after that a rollback needs a newer pre-update backup (the next `update.sh` makes one).
-- Never deleted: the backup just made. Everything else about file names, links, `update.log` errors (nothing is
+- Never deleted by age: the backup just made and the one before it (the newest 2), whatever their age, so a host clock that
+  runs fast cannot leave you a single backup. A file named with a time more than a day ahead of this host's clock is not
+  expired either: the run prints a warning and exits 1 so your cron alert fires; check the clock, then delete such a file
+  yourself if it is stale. A `magnet-backup-*` file that does not match the exact name (a `.bak`, a `(1)` copy) is never
+  deleted; the run warns about it, and it holds every secret like a real backup. Only the real files older than `D` days
+  are deleted, and the run prints how many.
+- Everything else about file names, links, `update.log` errors (nothing is
   deleted, exit 1) and leftover `.partial` files is as for `--keep`. With both options a backup goes when either says so.
 - Expiry runs only when `backup.sh` succeeds. If the nightly job stops (server down, stack broken, disk full) nothing
   expires either, and the newest backup can be older than 30 days; watch the exit code or the newest file's date.
@@ -113,8 +119,10 @@ A daily job (30 days of backups, one a day; run it as the user that owns the che
 
 ```
 # /etc/cron.d/magnet-backup  (minute hour day month weekday user command)
-17 3 * * * magnet cd /opt/magnet && deploy/backup/backup.sh --out /var/backups/magnet --recipient-file /etc/magnet/backup-recipients.txt --max-age-days 30 >> /var/log/magnet-backup.log 2>&1
+17 3 * * * magnet umask 077 && cd /opt/magnet && deploy/backup/backup.sh --out /var/backups/magnet --recipient-file /etc/magnet/backup-recipients.txt --max-age-days 30 >> /var/log/magnet-backup.log 2>&1
 ```
+
+Retention does not shorten the exposure of the Vault unseal key: every backup holds it, and a 29-day-old leaked backup is as bad as a new one. Rotate the unseal key and root token separately.
 
 Then copy each new file off the server (the job does not), and record its sha256 off the server too. `update.sh` takes the
 same option (`--max-age-days 30`), so the pre-update backup also expires old ones; use the same `--out`.
