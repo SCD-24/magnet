@@ -4,6 +4,7 @@ mod common;
 
 mod delete;
 mod erase;
+mod erasure_create;
 mod fresh_root;
 mod identity;
 mod image;

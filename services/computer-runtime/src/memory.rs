@@ -57,6 +57,8 @@ struct Inner {
     folder_ok_left: Option<usize>,
     /// Users with a running erasure request ([`MemStore::set_erasure_running`]).
     erasures_running: HashSet<String>,
+    /// Whether `erasure_running` fails ([`MemStore::fail_erasure_reads`]).
+    erasure_read_fails: bool,
 }
 
 /// A VM write whose failures a test injects with [`MemStore::fail_writes`].
@@ -187,6 +189,11 @@ impl MemStore {
         } else {
             g.erasures_running.remove(user_id);
         }
+    }
+
+    /// Makes every `erasure_running` read fail (test hook; `false` clears it).
+    pub fn fail_erasure_reads(&self, fails: bool) {
+        self.0.lock().unwrap().erasure_read_fails = fails;
     }
 
     /// Every event appended so far, in order.
@@ -361,7 +368,13 @@ impl VmStore for MemStore {
     }
 
     async fn erasure_running(&self, user_id: &str) -> Result<bool, StoreError> {
-        Ok(self.0.lock().unwrap().erasures_running.contains(user_id))
+        let g = self.0.lock().unwrap();
+        if g.erasure_read_fails {
+            return Err(StoreError::Backend(
+                "injected erasure_running failure".into(),
+            ));
+        }
+        Ok(g.erasures_running.contains(user_id))
     }
 
     async fn delete_vm(

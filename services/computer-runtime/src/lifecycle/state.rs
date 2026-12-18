@@ -6,6 +6,7 @@ use tonic::Status;
 use crate::machine::{next, Transition, VmKind, VmState};
 use crate::store::{NewVm, VmKey, VmOp, VmRow};
 
+use super::erase::erasure_running;
 use super::fence::Settle;
 use super::lease::{Fault, Leased};
 use super::ready::BringUp;
@@ -28,21 +29,20 @@ impl Lifecycle {
     /// is woken). A STARTING VM without a claim (started by an instance from before claims
     /// existed) counts as claimed until `claim_timeout` after it started. A wake from ARCHIVED
     /// that finds nothing in cold storage answers `FAILED_PRECONDITION` (`vm_archive_missing`).
+    ///
+    /// Creating a VM is refused with `FAILED_PRECONDITION` (`erasure_running`) while the user's
+    /// account erasure request is running, and when the store cannot say (fail closed), so no VM
+    /// appears after the last erase call and outlives the purge. Waking an existing VM is not
+    /// refused: the erasure needs it awake to destroy it.
     pub async fn ensure_running(&self, key: &VmKey) -> Result<VmRow, Status> {
         let wants_shared = self.wants_shared(key).await?;
         for _ in 0..MAX_ATTEMPTS {
             let now = self.clock.now_secs();
             let Some(row) = self.store.get(key).await? else {
                 next(None, Transition::Create)?;
-                let new = NewVm {
-                    id: ulid::Ulid::generate().to_string(),
-                    key: key.clone(),
-                    image_version: self.image_version.clone(),
-                    shared_enabled: wants_shared,
-                    start_until: now + self.claim_timeout,
-                };
                 // `None`: a concurrent caller created it first; act on theirs.
-                let Some(created) = self.store.create(&new, now).await? else {
+                let Some(created) = self.create_unless_erasing(key, wants_shared, now).await?
+                else {
                     continue;
                 };
                 let started = self.cold_boot(created, BringUp::Start).await;
@@ -137,6 +137,29 @@ impl Lifecycle {
             }
         }
         Err(conflict())
+    }
+
+    /// Creates the VM row for `key`, unless the user's erasure runs: it would outlive the purge.
+    /// A failed erasure read refuses too (fail closed). Only a create is checked, never a wake.
+    /// `None` when a concurrent caller created the row first.
+    async fn create_unless_erasing(
+        &self,
+        key: &VmKey,
+        wants_shared: bool,
+        now: i64,
+    ) -> Result<Option<VmRow>, Status> {
+        if self.store.erasure_running(&key.user_id).await? {
+            tracing::warn!("ensure_running: create refused, the user's erasure is running");
+            return Err(erasure_running());
+        }
+        let new = NewVm {
+            id: ulid::Ulid::generate().to_string(),
+            key: key.clone(),
+            image_version: self.image_version.clone(),
+            shared_enabled: wants_shared,
+            start_until: now + self.claim_timeout,
+        };
+        Ok(self.store.create(&new, now).await?)
     }
 
     /// Cold-boots the start- or reset-claimed `claimed` ([`Self::bring_up`]) on the target image,

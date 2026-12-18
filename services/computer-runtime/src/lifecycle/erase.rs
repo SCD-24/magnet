@@ -13,6 +13,9 @@ use super::Lifecycle;
 /// The message of the `FAILED_PRECONDITION` answer when the user has no running erasure request.
 pub const ERASURE_NOT_RUNNING: &str = "erasure_not_running";
 
+/// The message of the `FAILED_PRECONDITION` answer to a VM create while the user's erasure runs.
+pub const ERASURE_RUNNING: &str = "erasure_running";
+
 /// What [`Lifecycle::erase_user_computers`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErasedComputers {
@@ -31,6 +34,11 @@ fn is_cold_tier_down(status: &Status) -> bool {
 /// on: the VM stays, is counted as left, and a later call takes it.
 fn is_busy(status: &Status) -> bool {
     status.code() == Code::Unavailable && status.message() == "vm_busy"
+}
+
+/// The refusal to create a VM for a user whose erasure request is running.
+pub(super) fn erasure_running() -> Status {
+    Status::failed_precondition(ERASURE_RUNNING)
 }
 
 /// The refusal to erase a user who has no running erasure request.
