@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
-import { Computer } from '@magnet/guard-proto';
+import { create, ScalarType } from '@bufbuild/protobuf';
+import { Computer, EraseUserComputersResponseSchema } from '@magnet/guard-proto';
 import {
   createComputerEraser,
   ERASE_COMPUTERS_MAX_CALLS,
@@ -236,5 +237,33 @@ describe('createComputerEraser wire call', () => {
 
   it('requires https and mTLS material without an injected transport', () => {
     expect(() => createComputerEraser({ url: 'https://x' })).toThrow('TLS material');
+  });
+});
+
+describe('EraseUserComputersResponse generated types (infosec F3)', () => {
+  it('declares destroyed and remaining as int32, so protobuf-es yields number, not bigint', () => {
+    const fields = EraseUserComputersResponseSchema.fields;
+    const scalars = Object.fromEntries(
+      fields.map((f) => [f.name, f.fieldKind === 'scalar' ? f.scalar : undefined]),
+    );
+    // A move to int64/uint64 would give bigint: Number.isInteger(bigint) is false, every answer
+    // would read as malformed and the stage would never finish. This fails first; convert with
+    // Number() after a bounds check if it ever does.
+    expect(scalars).toEqual({ destroyed: ScalarType.INT32, remaining: ScalarType.INT32 });
+  });
+
+  it('a real generated answer is read as done / not done, never as malformed', async () => {
+    const answers = [
+      create(EraseUserComputersResponseSchema, { destroyed: 1, remaining: 1 }),
+      create(EraseUserComputersResponseSchema, { destroyed: 1, remaining: 0 }),
+    ];
+    expect(typeof answers[0]?.destroyed).toBe('number');
+    const transport = createRouterTransport(({ service }) => {
+      service(Computer, {
+        eraseUserComputers: () => answers.shift() ?? { destroyed: 0, remaining: 9 },
+      });
+    });
+    const eraser = createComputerEraser({ url: 'unused', transport });
+    expect(await eraseUserComputersStage(eraser, USER)).toEqual({ done: true, destroyed: 2 });
   });
 });
