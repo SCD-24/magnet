@@ -6,6 +6,9 @@
  * it deletes belong to sources that no longer exist, which no source write touches. So a source
  * write never deadlocks with the indexer; it may wait for at most one drain batch.
  *
+ * It also queues, for re-indexing, the turns whose chunks were written before #169 and carry no
+ * `web` label although the turn's taint_complete is not true (relabelUntrustedTurns).
+ *
  * The orphan delete alone (sweepOrphans) also runs at the end of every indexer run for a user
  * whose state row is less than one hour old (index-run.ts).
  */
@@ -20,6 +23,8 @@ export const SWEEP_MAX_ROWS = 1_000;
 export interface SweepResult {
   ran: boolean;
   queued: number;
+  /** Turns queued again because their chunks lacked the `web` label of an incomplete turn. */
+  relabeled: number;
   retried: number;
   orphans: number;
 }
@@ -40,6 +45,24 @@ function missingSql(source: string, id: string, from: string): string {
     LIMIT $2
     ON CONFLICT (user_id, source, source_id) DO NOTHING`;
 }
+
+/**
+ * Queues up to `$2` turns whose taint_complete is not true (false, or NULL for a row from before
+ * the column) while a chunk of theirs lacks `web`: those chunks were indexed before #169 and the
+ * indexer, which now labels such a turn `web`, would write them differently (the document
+ * version covers trust and taint). Once re-indexed no chunk lacks `web`, so the turn drops out.
+ * Turns are never updated, so the trigger never queues them again.
+ */
+const RELABEL_SQL = `INSERT INTO memory.index_queue (user_id, source, source_id)
+  SELECT $1::text, 'turn', s.id::text FROM history.interaction_turn s
+  WHERE s.user_id = $1::text AND s.taint_complete IS NOT TRUE
+    AND EXISTS (SELECT 1 FROM memory.index_chunk c
+      WHERE c.user_id = $1::text AND c.source = 'turn' AND c.source_id = s.id::text
+        AND NOT ('web' = ANY(c.taint)))
+    AND NOT EXISTS (SELECT 1 FROM memory.index_queue q
+      WHERE q.user_id = $1::text AND q.source = 'turn' AND q.source_id = s.id::text)
+  LIMIT $2
+  ON CONFLICT (user_id, source, source_id) DO NOTHING`;
 
 /** Deletes up to `$2` chunk rows of one source whose source row no longer exists. */
 function orphanSql(source: string, id: string, from: string): string {
@@ -84,9 +107,29 @@ export function sweepOrphans(
 }
 
 /**
+ * Queues up to SWEEP_MAX_ROWS turns whose chunks carry a trust label from before #169 (see
+ * RELABEL_SQL); the drain then replaces those chunks with `untrusted`, `web` ones. It reads turn
+ * rows without locking them and takes only memory.index_queue rows, as the missing-source step.
+ * @param c - a client inside the user's transaction (app.user_id set, advisory lock held).
+ * @param userId - the user of that transaction.
+ * @param rows - the sources in play; nothing is queued unless `turn` is one of them.
+ * @returns how many turns it queued.
+ */
+export async function relabelUntrustedTurns(
+  c: Db,
+  userId: string,
+  rows: typeof SOURCE_ROWS = SOURCE_ROWS,
+): Promise<number> {
+  if (!rows.some(([source]) => source === 'turn')) return 0;
+  const res = await c.query(RELABEL_SQL, [userId, SWEEP_MAX_ROWS]);
+  return res.rowCount ?? 0;
+}
+
+/**
  * Reconciles one user's index, at most once an hour (memory.index_state.swept_at). It queues up
  * to SWEEP_MAX_ROWS source rows that have neither chunks nor a queue row (an anti-join per
- * source; this catches writes that raced the creation of the state row), sets attempts back to 0
+ * source; this catches writes that raced the creation of the state row), queues up to
+ * SWEEP_MAX_ROWS turns whose chunks need the trust label of an incomplete turn, sets attempts back to 0
  * on queue rows with MAX_ATTEMPTS or more attempts that were queued more than one hour ago, and
  * deletes up to SWEEP_MAX_ROWS chunk rows whose source row no longer exists (a delete the trigger
  * could not see).
@@ -101,9 +144,11 @@ export async function sweep(
   rows: typeof SOURCE_ROWS = SOURCE_ROWS,
 ): Promise<SweepResult> {
   const claimed = await c.query(CLAIM_SQL, [userId]);
-  if ((claimed.rowCount ?? 0) === 0) return { ran: false, queued: 0, retried: 0, orphans: 0 };
+  if ((claimed.rowCount ?? 0) === 0)
+    return { ran: false, queued: 0, relabeled: 0, retried: 0, orphans: 0 };
   const queued = await perSource(c, userId, missingSql, rows);
+  const relabeled = await relabelUntrustedTurns(c, userId, rows);
   const retried = (await c.query(RETRY_SQL, [userId, MAX_ATTEMPTS])).rowCount ?? 0;
   const orphans = await sweepOrphans(c, userId, rows);
-  return { ran: true, queued, retried, orphans };
+  return { ran: true, queued, relabeled, retried, orphans };
 }
