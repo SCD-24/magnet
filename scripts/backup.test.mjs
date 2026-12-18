@@ -885,6 +885,10 @@ suite('backup.sh and restore.sh', () => {
     };
     const restoreArgs = (file) => ['--identity', identity, '--sha256', sha256(file), file];
     const pendingFile = (inst) => join(inst.repo, 'deploy/rendered/erasure-pending');
+    const writeLedger = (inst, content, mode = 0o600) => {
+      writeFileSync(inst.env.MAGNET_ERASURE_LEDGER, content);
+      chmodSync(inst.env.MAGNET_ERASURE_LEDGER, mode);
+    };
 
     test('a ledger with entries restores, writes the pending marker and says so', () => {
       const file = backupOf('led1');
@@ -918,7 +922,7 @@ suite('backup.sh and restore.sh', () => {
     test('an empty ledger (comments only) leaves no marker and removes a stale one', () => {
       const file = backupOf('led3');
       const dst = makeInstall(base, 'led3-dst');
-      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, '# nothing yet\n\n');
+      writeLedger(dst, '# nothing yet\n\n');
       mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
       writeFileSync(pendingFile(dst), `20250101T000000Z ${H1}\n`);
       const r = sh(dst, 'restore.sh', restoreArgs(file));
@@ -936,7 +940,7 @@ suite('backup.sh and restore.sh', () => {
       test(`a malformed ledger (${name}) stops the restore before anything is changed`, () => {
         const file = backupOf(`led-bad-${name.replace(/\W/g, '')}`);
         const dst = makeInstall(base, `led-bad-${name.replace(/\W/g, '')}-dst`);
-        writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `${content}20261202T000000Z ${H2}\n`);
+        writeLedger(dst, `${content}20261202T000000Z ${H2}\n`);
         const r = sh(dst, 'restore.sh', restoreArgs(file));
         assert.equal(r.status, 1);
         assert.match(r.stderr, /erasure ledger .* 1 malformed line\(s\).*Nothing was changed/);
@@ -968,7 +972,7 @@ suite('backup.sh and restore.sh', () => {
       () => {
         const file = backupOf('led5');
         const dst = makeInstall(base, 'led5-dst');
-        writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1}\n`);
+        writeLedger(dst, `20261201T000000Z ${H1}\n`);
         chmodSync(dst.env.MAGNET_ERASURE_LEDGER, 0o000);
         const r = sh(dst, 'restore.sh', restoreArgs(file));
         assert.equal(r.status, 1);
@@ -990,7 +994,7 @@ suite('backup.sh and restore.sh', () => {
     test('a refused restore (stack running) writes no marker', () => {
       const file = backupOf('led7');
       const dst = makeInstall(base, 'led7-dst');
-      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1}\n`);
+      writeLedger(dst, `20261201T000000Z ${H1}\n`);
       const r = sh(dst, 'restore.sh', restoreArgs(file), {
         env: { ...dst.env, FAKE_DOCKER_RUNNING: '1' },
       });
@@ -998,10 +1002,66 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(pendingFile(dst)), false);
     });
 
+    test('a missing ledger keeps an existing marker (M1) and says so', () => {
+      const file = backupOf('led9');
+      const dst = makeInstall(base, 'led9-dst');
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      writeFileSync(pendingFile(dst), `20250101T000000Z ${H1}\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /erasure-pending is kept: no ledger was read/);
+      assert.equal(readFileSync(pendingFile(dst), 'utf8'), `20250101T000000Z ${H1}\n`);
+    });
+
+    test('an empty MAGNET_ERASURE_LEDGER keeps an existing marker (M1)', () => {
+      const file = backupOf('led10');
+      const dst = makeInstall(base, 'led10-dst');
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      writeFileSync(pendingFile(dst), `20250101T000000Z ${H1}\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file), {
+        env: { ...dst.env, MAGNET_ERASURE_LEDGER: '' },
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /is kept: no ledger was read/);
+      assert.equal(readFileSync(pendingFile(dst), 'utf8'), `20250101T000000Z ${H1}\n`);
+    });
+
+    test('a failed restore with ledger entries still leaves the marker (L1)', () => {
+      const file = backupOf('led11');
+      const dst = makeInstall(base, 'led11-dst');
+      writeLedger(dst, `20261201T000000Z ${H1}\n`);
+      // docker fails on the extraction (tar -xpf into the volumes), which comes after the destructive steps
+      const real = join(dst.dir, 'bin/docker');
+      const wrapped = readFileSync(real, 'utf8');
+      writeFileSync(
+        real,
+        `#!/bin/sh\ncase " $* " in *" -xpf "*) echo 'fake-docker: extraction failed' >&2; exit 1 ;; esac\n${wrapped.replace('#!/bin/sh\n', '')}`,
+      );
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.notEqual(r.status, 0);
+      assert.equal(existsSync(pendingFile(dst)), true);
+    });
+
+    for (const [name, mode] of [
+      ['group-writable', 0o660],
+      ['world-writable', 0o606],
+    ]) {
+      test(`a ${name} ledger is refused before anything is changed (L3)`, () => {
+        const file = backupOf(`led-mode-${name}`);
+        const dst = makeInstall(base, `led-mode-${name}-dst`);
+        writeLedger(dst, `20261201T000000Z ${H1}\n`, mode);
+        const r = sh(dst, 'restore.sh', restoreArgs(file));
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /must not be group- or world-writable.*Nothing was changed/);
+        assert.equal(existsSync(join(dst.state, 'volumes/p_vault-data')), false);
+        assert.equal(existsSync(pendingFile(dst)), false);
+      });
+    }
+
     test('the ledger and the marker hold subject hashes only: no plaintext id reaches the output', () => {
       const file = backupOf('led8');
       const dst = makeInstall(base, 'led8-dst');
-      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1} req-1\n`);
+      writeLedger(dst, `20261201T000000Z ${H1} req-1\n`);
       const r = sh(dst, 'restore.sh', restoreArgs(file));
       assert.equal(r.status, 0, r.stderr);
       assert.doesNotMatch(r.stdout + r.stderr, new RegExp(H1));

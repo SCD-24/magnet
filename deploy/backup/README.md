@@ -249,13 +249,17 @@ A backup cannot be edited per account, so restoring an older backup brings back 
 made. `restore.sh` does not let that reach users silently:
 
 - The **erasure ledger** is a host file that is not in any backup: `/var/lib/magnet/erasure-ledger`
-  (`MAGNET_ERASURE_LEDGER` overrides the path; mode 600, owned by root or the operator). One line per completed erasure:
+  (`MAGNET_ERASURE_LEDGER` overrides the path; mode 600, owned by root or the operator; `restore.sh` refuses a ledger that
+  is group- or world-writable or owned by anyone else). One line per completed erasure:
   `YYYYMMDDTHHMMSSZ <sha256 of the erased subject, 64 lower-case hex> [request id]`. Blank lines and `#` comments are
   allowed. It holds hashes only (the `erased_identity` hash of the worker design), never a user id or an e-mail.
 - `restore.sh` reads it **before it changes anything** and stops on a malformed line, a symlink, a directory or an
   unreadable file (a ledger it cannot read in full is not taken for an empty one). A restore with entries in the ledger
-  writes `deploy/rendered/erasure-pending` (the same lines, mode 600) and prints how many erasures are pending. A restore
-  with an empty or missing ledger removes an old marker, and says so when there is no ledger at all.
+  writes `deploy/rendered/erasure-pending` (the same lines, mode 600) **before it changes any volume**, so a restore that
+  fails half-way still holds the proxy back, and prints how many erasures are pending. The marker is removed only when a
+  ledger was read and has no entries. With no ledger file, or an empty `MAGNET_ERASURE_LEDGER` (for example after
+  `sudo` dropped the variable), an existing marker is **kept** with a warning: delete it yourself once the erasures are
+  re-applied.
 - The one-shot `erasure-guard` (`deploy/compose/proxy.yml`, `deploy/proxy/erasure-guard.sh`) exits 6 while that marker
   exists, so **the proxy does not start**. `deploy/update.sh` reports it like a closed-sign-up hold-back (exit 5,
   "PROXY HELD BACK"); `deploy/status.sh` lists it as a one-shot. Start the stack with the installer's command, erase
