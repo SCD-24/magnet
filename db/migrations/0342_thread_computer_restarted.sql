@@ -5,7 +5,8 @@
 -- the web app owns the wording. Each policy is re-created from its newest definition with every
 -- predicate kept and only the new type added:
 -- 1. runtime_insert_types (newest definition: 0279): + thread.computer_restarted, system trust,
---    source agent-runtime. Only agent-runtime may write it (no other role's policy admits it).
+--    source agent-runtime, and both payload keys of computer_restarted_uq present (a NULL key would
+--    skip the unique index). Only agent-runtime may write it (no other role's policy admits it).
 -- 2. scheduler_subscriber_read (newest definition: 0310): + thread.computer_restarted in the NOT IN
 --    list (platform-internal; the policy is a deny-list, so a type left out would be readable).
 -- 3. runtime_subscriber_read (newest definition: 0315): + computer.restore_fell_back, which 0340
@@ -45,7 +46,8 @@ CREATE POLICY runtime_insert_types ON event_log.event
         AND payload->>'via' = 'work_item_notice')
     OR (type = 'thread.compacted' AND trust = 'system' AND source = 'agent-runtime')
     OR (type = 'room.wake_held' AND trust = 'system' AND source = 'agent-runtime')
-    OR (type = 'thread.computer_restarted' AND trust = 'system' AND source = 'agent-runtime')
+    OR (type = 'thread.computer_restarted' AND trust = 'system' AND source = 'agent-runtime'
+        AND payload->>'threadId' IS NOT NULL AND payload->>'sourceEventId' IS NOT NULL)
   );
 
 DROP POLICY IF EXISTS scheduler_subscriber_read ON event_log.event;

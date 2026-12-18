@@ -209,4 +209,101 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'admits the type for no other role that can insert into event_log.event',
+    async () => {
+      // Discovered, not listed: a role added later that can insert is tried too.
+      const roles = await admin.query<{ rolname: string }>(
+        `SELECT rolname FROM pg_roles
+          WHERE rolname <> 'runtime_service' AND rolname !~ '^pg_'
+            AND rolname <> current_user
+            AND rolname NOT IN ('event_log_owner', 'registry_owner')
+            AND NOT rolsuper AND has_table_privilege(rolname, 'event_log.event', 'INSERT')
+            AND pg_has_role(current_user, rolname, 'SET')
+          ORDER BY rolname`,
+      );
+      expect(roles.rows.length).toBeGreaterThan(0);
+      // Not tried: the connecting migrator (current_user), and the two NOLOGIN owner roles that
+      // no policy restricts by type. event_log_owner owns the table (FORCE RLS leaves it bound only
+      // by tenant_isolation); registry_owner's 0136 policy is PERMISSIVE, so it restricts nothing
+      // (see 0262). Both are reachable only through SECURITY DEFINER functions, never a login.
+      const owners = await admin.query<{ rolname: string; rolcanlogin: boolean }>(
+        `SELECT rolname, rolcanlogin FROM pg_roles
+          WHERE rolname IN ('event_log_owner', 'registry_owner')`,
+      );
+      expect(owners.rows.filter((r) => r.rolcanlogin)).toEqual([]);
+      const wrongly: string[] = [];
+      for (const { rolname } of roles.rows) {
+        const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+        pool.on('connect', (c) => void c.query(`SET ROLE ${pg.escapeIdentifier(rolname)}`));
+        try {
+          for (const trust of ['system', 'untrusted', 'user']) {
+            const accepted = await withUserContext(pool, userId, (c) =>
+              c.query(
+                `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at,
+                   user_id, source, trust) VALUES ($1, NULL, NULL, 'thread.computer_restarted',
+                   $2, now(), $3, 'agent-runtime', $4)`,
+                [
+                  ulid(),
+                  JSON.stringify({ threadId: threadB, kind: 'fallback', sourceEventId: ulid() }),
+                  userId,
+                  trust,
+                ],
+              ),
+            ).then(
+              () => true,
+              () => false,
+            );
+            if (accepted) wrongly.push(`${rolname} (${trust})`);
+          }
+        } finally {
+          await pool.end();
+        }
+      }
+      expect(wrongly).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'rejects a notice without threadId or sourceEventId, which the unique index could not dedupe',
+    async () => {
+      for (const payload of [
+        { kind: 'fallback', sourceEventId: ulid() },
+        { threadId: threadB, kind: 'fallback' },
+        { kind: 'fallback' },
+      ]) {
+        await expect(
+          withUserContext(runtime, userId, (c) =>
+            c.query(
+              `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at,
+                 user_id, source, trust) VALUES ($1, NULL, NULL, 'thread.computer_restarted', $2,
+                 now(), $3, 'agent-runtime', 'system')`,
+              [ulid(), JSON.stringify(payload), userId],
+            ),
+          ),
+        ).rejects.toThrow();
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'keeps row-level security binding every role: FORCE is set on the table and no role has BYPASSRLS',
+    async () => {
+      const table = await admin.query<{ forced: boolean; enabled: boolean }>(
+        `SELECT relforcerowsecurity AS forced, relrowsecurity AS enabled FROM pg_class
+          WHERE oid = 'event_log.event'::regclass`,
+      );
+      expect(table.rows).toEqual([{ forced: true, enabled: true }]);
+      const bypass = await admin.query<{ rolname: string }>(
+        `SELECT rolname FROM pg_roles
+          WHERE rolbypassrls AND NOT rolsuper AND rolname !~ '^pg_'`,
+      );
+      // The login role CI connects as is not an application role and may differ; list what we find.
+      expect(bypass.rows.map((r) => r.rolname).filter((n) => n !== 'migrator')).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
 });
