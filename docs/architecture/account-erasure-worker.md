@@ -217,6 +217,12 @@ batch of stage 3 and repeats until `remaining` is 0:
   VM's files exist, so a row count of 0 after a successful destroy is what "the files are gone"
   rests on; that the bytes are really gone from the host filesystem, and from backups, is checked
   live, not by this repository's tests.
+- **Where it is built (#171).** `services/agent-worker/src/computer/erase-user-computers.ts`:
+  `eraseUserComputersStage` calls the RPC until `remaining = 0` and returns `done: false` with a
+  short reason on any error, on `cold_tier_unavailable`, on `erasure_not_running`, on `remaining > 0`
+  with no progress and after 20 calls; `runAgentsStage` runs `purgeAgents` only after it is done.
+  The worker loop, the claim and the gate of §3 are not built; the user id given to it must be the
+  one the gate returned.
 - **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
   are not touched by it.
 

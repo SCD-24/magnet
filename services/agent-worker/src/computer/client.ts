@@ -282,7 +282,12 @@ export function formatComputerResult(contentType: string, result: Uint8Array): s
   return `${set}changed=${changedText(o['changed'])} focused=${focusedText(o['focused'])}${err}`;
 }
 
-function buildTransport(options: ComputerClientOptions): Transport {
+/**
+ * The transport for the Computer Runtime: the injected one, else gRPC over https with mTLS.
+ * @param options - Computer URL and mTLS material (or an injected transport).
+ * @returns the transport.
+ */
+export function buildTransport(options: ComputerClientOptions): Transport {
   if (options.transport !== undefined) return options.transport;
   const { tls } = options;
   if (tls === undefined) throw new Error('Computer TLS material is required');
