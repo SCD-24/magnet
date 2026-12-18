@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::{DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
+use super::{ColdBootReason, DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 use crate::size::{BootSize, SizeLimits};
 
 /// One recorded driver call.
@@ -127,6 +127,7 @@ pub struct FakeDriver {
     delay: Mutex<Duration>,
     vms: Mutex<HashMap<String, FakeVm>>,
     renewals: Mutex<HashSet<String>>,
+    unusable: Mutex<HashMap<String, ColdBootReason>>,
     image_digest: Mutex<Option<String>>,
     boots: Mutex<Vec<Option<BootSize>>>,
     fresh_roots: Mutex<Vec<bool>>,
@@ -180,6 +181,15 @@ impl FakeDriver {
     /// Makes [`VmDriver::renewal_due`] answer due for `vm_id` until its next successful reset.
     pub fn set_renewal_due(&self, vm_id: &str) {
         self.renewals.lock().unwrap().insert(vm_id.to_string());
+    }
+
+    /// Makes the next restore of `vm_id` (either kind) cold-boot with `reason`, as the real driver's
+    /// does for an unusable snapshot, until it has.
+    pub fn set_snapshot_unusable(&self, vm_id: &str, reason: ColdBootReason) {
+        self.unusable
+            .lock()
+            .unwrap()
+            .insert(vm_id.to_string(), reason);
     }
 
     /// Makes [`VmDriver::image_digest`] answer `digest` for every VM (`None` by default).
@@ -290,25 +300,36 @@ impl FakeDriver {
         self.vms.lock().unwrap().get(&vm.id).is_some_and(read)
     }
 
-    /// Runs the restore `op`, which, as the real driver's does, cold-boots when `cold` and no VMM
-    /// answers yet; a cold boot renews the identity.
+    /// Runs the restore `op`, which, as the real driver's does, cold-boots for `cold` (the reason)
+    /// when no VMM answers yet; a cold boot renews the identity.
     async fn run_restore(
         &self,
         op: &'static str,
         vm: &VmSpec,
-        cold: bool,
+        cold: Option<ColdBootReason>,
     ) -> Result<Restored, DriverError> {
         let up = self.observed(vm, |v| v.vmm != VmmState::None);
-        if !up && cold {
+        if !up && cold.is_some() {
             self.cold_boot(vm)?;
         }
         self.run(op, vm).await?;
-        if up || !cold {
+        let Some(reason) = cold.filter(|_| !up) else {
             return Ok(Restored::Guest);
-        }
+        };
         self.grow(vm);
         self.renewals.lock().unwrap().remove(&vm.id);
-        Ok(Restored::ColdBoot)
+        self.unusable.lock().unwrap().remove(&vm.id);
+        Ok(Restored::ColdBoot(reason))
+    }
+
+    /// The reason the next restore of `vm` cold-boots: an unusable snapshot set with
+    /// [`Self::set_snapshot_unusable`], else a due renewal.
+    fn cold_reason(&self, vm: &VmSpec) -> Option<ColdBootReason> {
+        let unusable = self.unusable.lock().unwrap().get(&vm.id).copied();
+        unusable.or_else(|| {
+            let due = self.renewals.lock().unwrap().contains(&vm.id);
+            due.then_some(ColdBootReason::IdentityRenewal)
+        })
     }
 }
 
@@ -330,8 +351,7 @@ impl VmDriver for FakeDriver {
         self.run("hibernate", vm).await
     }
     async fn restore(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
-        let due = self.renewals.lock().unwrap().contains(&vm.id);
-        self.run_restore("restore", vm, due).await
+        self.run_restore("restore", vm, self.cold_reason(vm)).await
     }
     async fn reset(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.cold_boot(vm)?;
@@ -346,10 +366,11 @@ impl VmDriver for FakeDriver {
         self.run("archive", vm).await
     }
     async fn restore_archived(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
-        let due = self.renewals.lock().unwrap().contains(&vm.id);
         let no_snapshot = !self.observed(vm, |v| v.archived_snapshot);
-        self.run_restore("restore_archived", vm, due || no_snapshot)
-            .await
+        let cold = self
+            .cold_reason(vm)
+            .or_else(|| no_snapshot.then_some(ColdBootReason::NoSnapshot));
+        self.run_restore("restore_archived", vm, cold).await
     }
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("destroy", vm).await

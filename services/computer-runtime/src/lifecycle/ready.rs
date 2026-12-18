@@ -139,14 +139,17 @@ impl Lifecycle {
             self.after_bring_up(&spec, &leased.row, how, restored).await;
             timing.set_clock(since);
         }
-        if restored == Restored::ColdBoot {
+        let cold_booted = matches!(restored, Restored::ColdBoot(_));
+        if cold_booted {
             self.forget_programs(&leased.row).await;
         }
-        let cold =
-            matches!(how, BringUp::Start | BringUp::Reset { .. }) || restored == Restored::ColdBoot;
+        let cold = matches!(how, BringUp::Start | BringUp::Reset { .. }) || cold_booted;
         leased = self.note_cold_boot(leased, cold, sized, &spec).await;
         let outcome = Outcome::of(&leased.done);
-        timing.finish(&self.metrics, &leased.row.id, outcome, cold);
+        // Only a bring-up whose driver call ended says how the VM came up.
+        let how_restored = (driven && matches!(how, BringUp::Restore | BringUp::RestoreArchived))
+            .then_some(restored);
+        timing.finish(&self.metrics, &leased.row.id, outcome, cold, how_restored);
         if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
             self.offer_packages(&leased.row);
         }

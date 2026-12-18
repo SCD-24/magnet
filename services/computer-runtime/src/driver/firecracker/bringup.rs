@@ -8,7 +8,7 @@ use super::layout::{self, VmLayout};
 use super::ImageDriver;
 use super::{archive, files, grow, identity, rootfs, shared_disk};
 use crate::driver::launcher::{self, Machine, OpGuard};
-use crate::driver::{DriverError, VmSpec};
+use crate::driver::{ColdBootReason, DriverError, VmSpec};
 
 impl ImageDriver {
     /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
@@ -158,8 +158,14 @@ impl ImageDriver {
             .ok_or_else(|| DriverError::new("no vmm launched"))?;
         vmm.load_snapshot(layout).await?;
         files::rename(&layout.snapshot_dir(), &consumed)?;
-        files::sync(vec![layout.root().to_path_buf()]).await?;
-        vmm.set_paused(false).await
+        // From here the snapshot is consumed: a failure leaves only a cold boot.
+        let after_consume = |e: DriverError| {
+            DriverError::snapshot_unusable(ColdBootReason::AfterConsume, e.message())
+        };
+        files::sync(vec![layout.root().to_path_buf()])
+            .await
+            .map_err(after_consume)?;
+        vmm.set_paused(false).await.map_err(after_consume)
     }
 
     /// Cleanup once the guest runs and its VMM is registered: deletes the consumed snapshot

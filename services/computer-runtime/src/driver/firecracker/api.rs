@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-use crate::driver::DriverError;
+use crate::driver::{ColdBootReason, DriverError};
 
 /// Largest accepted response head.
 const MAX_HEAD: usize = 16 * 1024;
@@ -53,19 +53,26 @@ impl ApiClient {
         body: Option<&Value>,
     ) -> Result<Response, DriverError> {
         let what = format!("firecracker {method} {path}");
-        let resp = tokio::time::timeout(self.timeout, self.exchange(method, path, body))
-            .await
-            .map_err(|_| DriverError::new(format!("{what}: timed out after {:?}", self.timeout)))?
-            .map_err(|e| DriverError::new(format!("{what}: {e}")))?;
+        let resp = self.send(&what, method, path, body).await?;
         if (200..300).contains(&resp.status) {
             return Ok(resp);
         }
-        let fault = resp
-            .body
-            .get("fault_message")
-            .and_then(Value::as_str)
-            .map_or_else(|| resp.body.to_string(), str::to_string);
-        Err(DriverError::new(format!("{what}: {} {fault}", resp.status)))
+        Err(DriverError::new(status_error(&what, &resp)))
+    }
+
+    /// Sends one request and returns the reply whatever its status; an error only when no reply
+    /// came (a timeout, a socket error, a garbled reply).
+    async fn send(
+        &self,
+        what: &str,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Response, DriverError> {
+        tokio::time::timeout(self.timeout, self.exchange(method, path, body))
+            .await
+            .map_err(|_| DriverError::new(format!("{what}: timed out after {:?}", self.timeout)))?
+            .map_err(|e| DriverError::new(format!("{what}: {e}")))
     }
 
     /// `GET path`, returning the JSON body.
@@ -141,6 +148,13 @@ impl ApiClient {
     }
 
     /// `PUT /snapshot/load` from a memory file, resuming the guest when `resume_vm`.
+    ///
+    /// Firecracker answers 400 to every failed load, host faults (a memory file it cannot open,
+    /// no KVM, out of memory) included, so the status says nothing. Only a `fault_message` that
+    /// names a damaged or incompatible state file ([`rejects_snapshot`]) is a
+    /// [`DriverErrorKind::SnapshotUnusable`](crate::driver::DriverErrorKind) error with reason
+    /// [`ColdBootReason::SnapshotRejected`]. Any other reply, a message this build does not
+    /// know, a timeout and a socket error stay plain failures, so the snapshot is kept.
     pub async fn snapshot_load(
         &self,
         vmstate: &Path,
@@ -152,7 +166,18 @@ impl ApiClient {
             "mem_backend": { "backend_type": "File", "backend_path": mem },
             "resume_vm": resume_vm,
         });
-        self.put("/snapshot/load", &body).await
+        let what = "firecracker PUT /snapshot/load";
+        let resp = self
+            .send(what, "PUT", "/snapshot/load", Some(&body))
+            .await?;
+        match resp.status {
+            200..=299 => Ok(()),
+            400..=499 if rejects_snapshot(&resp) => Err(DriverError::snapshot_unusable(
+                ColdBootReason::SnapshotRejected,
+                status_error(what, &resp),
+            )),
+            _ => Err(DriverError::new(status_error(what, &resp))),
+        }
     }
 
     async fn exchange(
@@ -165,6 +190,43 @@ impl ApiClient {
         stream.write_all(&encode(method, path, body)).await?;
         read_response(&mut stream).await
     }
+}
+
+/// What Firecracker v1.17.0 (`deploy/agent-vm/firecracker/README.md`) puts in the
+/// `fault_message` of a failed `PUT /snapshot/load` when the vmstate file itself is bad: the
+/// `SnapshotError` cases of `Snapshot::load` (checksum, format version, magic, undecodable or
+/// oversized data) and the sanity check of the decoded state. `Failed to open snapshot file`,
+/// `IO Error`, guest memory, KVM, vCPU, device and seccomp failures are host faults and are not
+/// listed on purpose.
+const REJECTED_SNAPSHOT: [&str; 6] = [
+    "Failed to load snapshot state from file: CRC64 validation failed",
+    "Failed to load snapshot state from file: Invalid data version",
+    "Failed to load snapshot state from file: Magic value does not match arch",
+    "Failed to load snapshot state from file: An error occurred during bitcode serialization",
+    "Failed to load snapshot state from file: Snapshot size exceeds limit",
+    "Failed to restore from snapshot: Invalid snapshot state:",
+];
+
+/// Whether the reply to `PUT /snapshot/load` says the snapshot's state file is damaged or
+/// incompatible: a 4xx whose `fault_message` contains a [`REJECTED_SNAPSHOT`] text. A message
+/// that is missing or unknown is not a verdict on the snapshot.
+fn rejects_snapshot(resp: &Response) -> bool {
+    (400..=499).contains(&resp.status)
+        && resp
+            .body
+            .get("fault_message")
+            .and_then(Value::as_str)
+            .is_some_and(|m| REJECTED_SNAPSHOT.iter().any(|known| m.contains(known)))
+}
+
+/// `what: <status> <fault message>` of a non-2xx reply.
+fn status_error(what: &str, resp: &Response) -> String {
+    let fault = resp
+        .body
+        .get("fault_message")
+        .and_then(Value::as_str)
+        .map_or_else(|| resp.body.to_string(), str::to_string);
+    format!("{what}: {} {fault}", resp.status)
 }
 
 fn encode(method: &str, path: &str, body: Option<&Value>) -> Vec<u8> {

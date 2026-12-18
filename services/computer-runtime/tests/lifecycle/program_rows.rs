@@ -6,6 +6,7 @@ use std::time::Duration;
 use computer_runtime::clock::Clock;
 use computer_runtime::config::{IdleTimers, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
 use computer_runtime::desktop::START_PROGRAM_DEADLINE_S;
+use computer_runtime::driver::ColdBootReason;
 use computer_runtime::machine::{DeleteReason, Transition, VmState};
 use computer_runtime::programs::{ProgramStore, PROGRAM_START_TRACK_S};
 use serde_json::json;
@@ -339,6 +340,39 @@ async fn a_restore_that_cold_boots_forgets_the_rows_and_their_pending_stops() {
     assert_eq!(e.f.driver.count("restore"), 1);
     assert_eq!(e.programs.rows(), vec![]);
     assert_eq!(count(&e, "stop_programs"), 0, "nothing is left to stop");
+}
+
+/// A restore that cold-boots because its snapshot was unusable (not for a renewal) ends the VM
+/// RUNNING, forgets the program rows and their pending stops like any cold boot, from the local
+/// snapshot and from cold storage alike.
+#[tokio::test]
+async fn a_restore_that_fell_back_to_a_cold_boot_forgets_the_rows() {
+    for archived in [false, true] {
+        let e = env();
+        start_web(&e).await;
+        hibernate(&e).await;
+        delete_agent(&e).await;
+        let mut row = e.lifecycle.status(&shared(USER)).await.unwrap();
+        if archived {
+            e.lifecycle
+                .advance(&row, Transition::Archive)
+                .await
+                .unwrap();
+            row = e.lifecycle.status(&shared(USER)).await.unwrap();
+        }
+        e.f.driver
+            .set_snapshot_unusable(&row.id, ColdBootReason::SnapshotRejected);
+        let up = e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+        assert_eq!(up.state, VmState::Running, "archived={archived}");
+        let op = if archived {
+            "restore_archived"
+        } else {
+            "restore"
+        };
+        assert_eq!(e.f.driver.count(op), 1, "archived={archived}");
+        assert_eq!(e.programs.rows(), vec![], "archived={archived}");
+        assert_eq!(count(&e, "stop_programs"), 0, "nothing is left to stop");
+    }
 }
 
 #[tokio::test]

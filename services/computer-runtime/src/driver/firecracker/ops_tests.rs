@@ -12,7 +12,7 @@ use super::super::layout::{self as paths, VmLayout};
 use super::super::process::tests::assert_killed;
 use super::super::tests::{layout, running, serve_running, serve_seen, spec, Seen, FAULT, ID};
 use super::super::{config, process, vsock, ImageDriver};
-use crate::driver::{Observe, VmDriver, VmmState};
+use crate::driver::{ColdBootReason, Observe, Restored, VmDriver, VmmState};
 use crate::metrics::{global, Outcome, Phase, Series};
 
 /// A config whose `firecracker` is a stand-in script of the same name (so the VM layout is
@@ -247,10 +247,12 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
     hibernated(&l, true);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let tmp = |p: PathBuf| p.with_extension("tmp");
+    // A snapshot that names the config drive, as Firecracker writes it: one the restore accepts.
+    let drive = l.api_path(&l.config_drive()).unwrap().display().to_string();
     let (vmstate, mem) = (tmp(l.snapshot_vmstate()), tmp(l.snapshot_mem()));
     let (server, seen) = serve_seen(&api, move |line| {
         if line.starts_with("PUT /snapshot/create") {
-            std::fs::write(&vmstate, b"vmstate 2").unwrap();
+            std::fs::write(&vmstate, format!("vmstate 2 {drive}")).unwrap();
             std::fs::write(&mem, b"memory 2").unwrap();
         }
         running(line)
@@ -352,10 +354,10 @@ async fn a_snapshot_is_consumed_before_the_restored_guest_resumes() {
 }
 
 /// A resume that fails after the snapshot was consumed kills the VMM: the guest never ran, the
-/// volume is as hibernated, and the VM has no snapshot left. The lifecycle then fails the VM
-/// (`restore` finds no snapshot), and its reset cold-boots the same volume.
+/// volume is as hibernated, and only a cold boot is left. The restore cold-boots the same
+/// volume itself (`AfterConsume`; `restore_fallback_tests` covers both paths in full).
 #[tokio::test]
-async fn a_failed_resume_kills_the_vmm_and_a_reset_boots_the_volume() {
+async fn a_failed_resume_kills_the_vmm_and_the_restore_boots_the_volume() {
     let env = env();
     let l = layout(&env);
     hibernated(&l, true);
@@ -374,20 +376,27 @@ async fn a_failed_resume_kills_the_vmm_and_a_reset_boots_the_volume() {
         .await
         .unwrap();
     let volume = std::fs::read(l.workspace()).unwrap();
-
-    let err = d.restore(&spec(ID)).await.unwrap_err();
-    assert!(err.message().contains("PATCH /vm"), "{err}");
-    assert_killed(last_pid(&pids)).await;
+    let first = {
+        let restored = d.restore(&spec(ID)).await.unwrap();
+        assert_eq!(restored, Restored::ColdBoot(ColdBootReason::AfterConsume));
+        std::fs::read_to_string(&pids)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    assert_killed(first).await;
+    assert!(process::alive(last_pid(&pids)));
     let seen = d.observe(&spec(ID)).await.unwrap();
-    assert_eq!((seen.vmm, seen.snapshot), (VmmState::None, false));
+    assert_eq!((seen.vmm, seen.snapshot), (VmmState::Running, false));
     assert_eq!(seen.volume_id.as_deref(), Some("VOL1"));
+    assert_eq!(std::fs::read(l.workspace()).unwrap(), volume);
+    // With the cold-booted VMM running a restore is a no-op; once it is stopped there is no
+    // snapshot to restore.
+    d.stop(&spec(ID)).await.unwrap();
     let err = d.restore(&spec(ID)).await.unwrap_err();
     assert!(err.message().contains("has no snapshot"), "{err}");
-
-    d.reset(&spec(ID)).await.unwrap();
-    assert!(process::alive(last_pid(&pids)));
-    assert_eq!(std::fs::read(l.workspace()).unwrap(), volume);
-    assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::Running);
-    d.stop(&spec(ID)).await.unwrap();
     server.abort();
 }

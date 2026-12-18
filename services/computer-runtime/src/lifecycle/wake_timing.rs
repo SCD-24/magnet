@@ -6,6 +6,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::ready::BringUp;
+use crate::driver::Restored;
 use crate::metrics::{How, Metrics, Outcome, Phase, Series};
 
 /// Message of the one info line each finished bring-up logs.
@@ -63,8 +64,17 @@ impl WakeTiming {
 
     /// Records every phase that ended and the whole bring-up (`outcome`, `cold` boot) into
     /// `metrics`, and logs [`WAKE_FINISHED`] with the vm id and the times in milliseconds
-    /// (`-1` for a phase that never ended).
-    pub(super) fn finish(self, metrics: &Metrics, vm_id: &str, outcome: Outcome, cold: bool) {
+    /// (`-1` for a phase that never ended). For a restore (`restored` is `Some`) the line also
+    /// says how the VM came up: `restored="guest"`, or `restored="cold_boot"` with
+    /// `cold_boot_reason` (a closed set, [`crate::driver::ColdBootReason::as_str`]).
+    pub(super) fn finish(
+        self,
+        metrics: &Metrics,
+        vm_id: &str,
+        outcome: Outcome,
+        cold: bool,
+        restored: Option<Restored>,
+    ) {
         let total = self.started.elapsed();
         let step = |phase| Series::new(phase).how(self.how);
         if let Some((took, ok)) = self.driver {
@@ -81,6 +91,11 @@ impl WakeTiming {
         let ms = |d: Option<Duration>| {
             d.map_or(-1, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         };
+        let (restored, reason) = match restored {
+            Some(Restored::Guest) => (Some("guest"), None),
+            Some(Restored::ColdBoot(r)) => (Some("cold_boot"), Some(r.as_str())),
+            None => (None, None),
+        };
         tracing::info!(
             vm_id = %vm_id,
             how = self.how.as_str(),
@@ -90,6 +105,8 @@ impl WakeTiming {
             driver_ms = ms(self.driver.map(|p| p.0)),
             daemon_ready_ms = ms(self.daemon_ready.map(|p| p.0)),
             set_clock_ms = ms(self.set_clock),
+            restored,
+            cold_boot_reason = reason,
             "{WAKE_FINISHED}"
         );
     }

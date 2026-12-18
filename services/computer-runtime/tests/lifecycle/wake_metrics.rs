@@ -10,6 +10,7 @@ use crate::common::actions::{timed_env, Env};
 use crate::common::{shared, TimedFixture, AGENT, USER};
 use crate::row_of;
 use computer_runtime::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS as LEASE;
+use computer_runtime::driver::ColdBootReason;
 use computer_runtime::lifecycle::WAKE_FINISHED;
 use computer_runtime::metrics::{Histogram, How, Metrics, Outcome, Phase, Series};
 
@@ -136,6 +137,49 @@ async fn each_wake_kind_is_labelled_and_a_snapshot_restore_is_not_cold() {
         let wake = step(Phase::Wake, how).outcome(Outcome::Ok).cold_boot(false);
         assert_eq!(once(&m, wake), 6.0, "{how:?}");
     }
+}
+
+/// The `wake finished` line of a restore says how the VM came up: `restored="guest"`, or
+/// `restored="cold_boot"` with the reason (a closed set), and for a restore that cold-booted the
+/// wake is counted as a cold boot. Other wakes carry neither field.
+#[tokio::test(start_paused = true)]
+async fn a_restore_logs_how_the_vm_came_up_and_why_it_cold_booted() {
+    let (e, m) = metered();
+    let key = shared(USER);
+    let logs = Captured::default();
+    let guard = logs.capture();
+    e.lifecycle.ensure_running(&key).await.unwrap();
+    e.lifecycle.sleep(&key).await.unwrap();
+    e.lifecycle.sleep(&key).await.unwrap();
+    e.lifecycle.ensure_running(&key).await.unwrap();
+    e.lifecycle.sleep(&key).await.unwrap();
+    e.lifecycle.sleep(&key).await.unwrap();
+    let id = row_of(&e.f.store).id;
+    e.f.driver
+        .set_snapshot_unusable(&id, ColdBootReason::SnapshotRejected);
+    e.lifecycle.ensure_running(&key).await.unwrap();
+    drop(guard);
+
+    let lines = logs.lines_with(WAKE_FINISHED);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(
+        !lines[0].contains("restored="),
+        "a start says nothing: {}",
+        lines[0]
+    );
+    assert!(lines[1].contains(r#"restored="guest""#), "{}", lines[1]);
+    assert!(!lines[1].contains("cold_boot_reason"), "{}", lines[1]);
+    assert!(
+        lines[2].contains(r#"restored="cold_boot""#)
+            && lines[2].contains(r#"cold_boot_reason="snapshot_rejected""#)
+            && lines[2].contains("cold_boot=true"),
+        "{}",
+        lines[2]
+    );
+    let wake = step(Phase::Wake, How::Restore)
+        .outcome(Outcome::Ok)
+        .cold_boot(true);
+    assert_eq!(once(&m, wake), 6.0);
 }
 
 #[tokio::test(start_paused = true)]

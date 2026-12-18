@@ -172,10 +172,13 @@ pub(super) async fn check_snapshot(layout: &VmLayout) -> Result<(), DriverError>
     if !state.windows(needle.len()).any(|w| w == needle) {
         return Ok(());
     }
-    Err(DriverError::new(format!(
-        "restore: the snapshot of vm {} names its shared disk (/dev/vdd), which is missing; reset the vm",
-        layout.vm_id()
-    )))
+    Err(DriverError::snapshot_unusable(
+        crate::driver::ColdBootReason::SnapshotRefused,
+        format!(
+            "restore: the snapshot of vm {} names its shared disk (/dev/vdd), which is missing; reset the vm",
+            layout.vm_id()
+        ),
+    ))
 }
 
 #[cfg(test)]

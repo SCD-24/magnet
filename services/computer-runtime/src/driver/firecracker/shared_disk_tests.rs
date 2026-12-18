@@ -16,7 +16,7 @@ use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::ImageDriver;
 use super::*;
-use crate::driver::{Restored, VmDriver, VmSpec};
+use crate::driver::{ColdBootReason, Restored, VmDriver, VmSpec};
 
 const GIB: u64 = 1 << 30;
 /// Where an ext4 superblock's `s_volume_name` starts in its file.
@@ -166,10 +166,11 @@ async fn a_disk_that_fails_the_check_is_set_aside_and_replaced() {
 }
 
 /// A snapshot from before the shared disk restores with no disk and creates none; one naming the
-/// disk restores over the disk as it is, and is refused (kept, no VMM, no disk made) when the disk
-/// is missing.
+/// disk restores over the disk as it is; one naming the disk while the disk is missing is
+/// refused before any VMM is launched, and the restore cold-boots instead, which creates a fresh
+/// labelled disk.
 #[tokio::test]
-async fn a_snapshot_naming_a_missing_shared_disk_is_refused_and_no_disk_is_made() {
+async fn a_snapshot_naming_a_missing_shared_disk_cold_boots_with_a_fresh_disk() {
     for (names_it, present) in [(false, false), (true, true), (true, false)] {
         let env = env();
         let l = layout(&env);
@@ -185,23 +186,37 @@ async fn a_snapshot_naming_a_missing_shared_disk_is_refused_and_no_disk_is_made(
             std::fs::write(&disk, b"shared").unwrap();
         }
         let (d, seen, server) = driver(&env, 1).await;
-        let restored = d.restore(&spec(ID)).await;
+        let restored = d.restore(&spec(ID)).await.unwrap();
         let case = format!("names_it={names_it} present={present}");
         if present || !names_it {
-            restored.unwrap();
+            assert_eq!(restored, Restored::Guest, "{case}");
             assert_eq!(disk.is_file(), present, "{case}");
             if present {
                 assert_eq!(std::fs::read(&disk).unwrap(), b"shared", "{case}");
             }
-            d.stop(&spec(ID)).await.unwrap();
         } else {
-            let err = restored.unwrap_err();
-            assert!(err.message().contains("shared disk"), "{err}");
-            assert!(err.message().contains("reset the vm"), "{err}");
-            assert!(seen.lock().unwrap().is_empty(), "a vmm was launched");
-            assert!(archive::has_snapshot(&l), "the snapshot is kept");
-            assert!(!disk.exists(), "a disk was made for a snapshot");
+            assert_eq!(
+                restored,
+                Restored::ColdBoot(ColdBootReason::SnapshotRefused),
+                "{case}"
+            );
+            let loaded = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|r| r.contains("/snapshot/load"));
+            assert!(!loaded, "{case}: a snapshot was loaded");
+            assert!(
+                !archive::has_snapshot(&l),
+                "{case}: the snapshot is dropped"
+            );
+            assert_eq!(
+                label(&disk),
+                LABEL,
+                "{case}: the cold boot makes a fresh disk"
+            );
         }
+        d.stop(&spec(ID)).await.unwrap();
         server.abort();
     }
 }
@@ -223,7 +238,7 @@ async fn restoring_an_archive_without_the_shared_disk_boots_with_a_fresh_one() {
     std::fs::write(&manifest, raw.to_string()).unwrap();
     assert_eq!(
         d.restore_archived(&spec(ID)).await.unwrap(),
-        Restored::ColdBoot
+        Restored::ColdBoot(ColdBootReason::NoSnapshot)
     );
     assert_eq!(label(&l.shared_disk()), LABEL);
     assert_eq!(std::fs::metadata(l.shared_disk()).unwrap().len(), GIB);
