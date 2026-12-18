@@ -72,9 +72,11 @@ impl ColdBootReason {
         }
     }
 
-    /// Whether the cold boot is a fallback from a snapshot that could not be used, which loses the
-    /// guest's memory and is told to the user and audited (`computer.restore_fell_back`). Only the
-    /// identity renewal is routine. Every variant is named, so a new reason must be decided here.
+    /// Whether the cold boot is a fallback from a snapshot that could not be used (unexpected
+    /// loss of the guest's memory), as opposed to the routine identity renewal. It classifies the
+    /// loss; it no longer decides whether `computer.restore_fell_back` is appended: every cold
+    /// boot of a restore is reported, and the reader tells the two apart by the reason. Every
+    /// variant is named, so a new reason must be decided here.
     #[must_use]
     pub fn is_fallback(self) -> bool {
         match self {

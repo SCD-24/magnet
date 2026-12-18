@@ -171,7 +171,9 @@ async fn a_fallback_event_is_appended_as_a_system_event_of_the_vms_user() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (_, vm) = running(&e).await;
-    let payload = json!({ "vm_id": vm.id, "reason": "snapshot_rejected" });
+    let payload = json!({
+        "vm_id": vm.id, "reason": "identity_renewal", "kind": "shared", "agent_id": null,
+    });
     e.store
         .append_restore_fell_back(&vm, &payload)
         .await
@@ -187,4 +189,45 @@ async fn a_fallback_event_is_appended_as_a_system_event_of_the_vms_user() {
     )
     .await;
     assert_eq!(rows, [(payload,)]);
+}
+
+#[tokio::test]
+async fn computer_service_may_append_the_fell_back_type_only_as_a_system_event() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let insert = "INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, \
+         source, trust) VALUES ($1::text, 'computer.restore_fell_back', $2, now(), $3::text, $4, $5)";
+    let payload = json!({
+        "vm_id": ulid(), "reason": "identity_renewal", "kind": "shared", "agent_id": null,
+    });
+    let append = |source: &'static str, trust: &'static str| {
+        let (pool, user, payload) = (e.admin.clone(), user.clone(), payload.clone());
+        async move {
+            let mut tx = scoped(&pool, "computer_service", &user).await;
+            let done = sqlx::query(insert)
+                .bind(ulid())
+                .bind(payload)
+                .bind(&user)
+                .bind(source)
+                .bind(trust)
+                .execute(&mut *tx)
+                .await;
+            tx.rollback().await.unwrap();
+            done.map(|r| r.rows_affected()).map_err(|err| {
+                let code = err.as_database_error();
+                code.and_then(sqlx::error::DatabaseError::code)
+                    .map_or_default(|c| c.to_string())
+            })
+        }
+    };
+    assert_eq!(append("computer-runtime", "system").await, Ok(1));
+    for (source, trust) in [
+        ("computer-runtime", "untrusted"),
+        ("agent:a1", "system"),
+        ("agent-runtime", "system"),
+    ] {
+        let denied = append(source, trust).await;
+        assert_eq!(denied, Err("42501".into()), "{source} {trust}");
+    }
 }
