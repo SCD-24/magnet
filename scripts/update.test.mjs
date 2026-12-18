@@ -364,6 +364,50 @@ suite('deploy/update.sh', () => {
       assert.match(log, new RegExp(`pre-update file=${fresh[0]} `));
     });
 
+    test('--max-age-days is passed to backup.sh: an old backup and an old rollback target expire, a young one stays', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      mkdirSync(inst.out, { recursive: true, mode: 0o700 });
+      const stamp = (days) =>
+        new Date(Date.now() - days * 86400e3)
+          .toISOString()
+          .replace(/[-:]/g, '')
+          .replace(/\.\d{3}/, '');
+      const [oldTarget, old, young] = [45, 40, 3].map((d) => `magnet-backup-${stamp(d)}.tar.age`);
+      for (const f of [oldTarget, old, young]) {
+        writeFileSync(join(inst.out, f), 'x');
+        writeFileSync(join(inst.out, `${f}.sha256`), `sum  ${f}\n`);
+      }
+      writeFileSync(
+        join(inst.out, 'update.log'),
+        `20200101T010000Z pre-update file=${oldTarget} sha256=${'0'.repeat(64)} commit=x to=y\n`,
+        { mode: 0o600 },
+      );
+      const r = upd(inst, [...base_args(inst, 'v2.0.0'), '--max-age-days', '30']);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const left = readdirSync(inst.out).filter((f) => f.endsWith('.tar.age'));
+      assert.ok(!left.includes(oldTarget) && !left.includes(old), `expired: ${left}`);
+      assert.ok(left.includes(young));
+      assert.equal(left.length, 2, 'the young one and the new pre-update backup');
+      assert.notEqual(head(inst), inst.v1, 'the update ran');
+    });
+
+    test('refuses a bad --max-age-days before anything runs; rollback refuses it too', () => {
+      const inst = makeInstall();
+      release(inst.origin, 'v2.0.0');
+      for (const bad of [['--max-age-days'], ['--max-age-days', '0'], ['--max-age-days', 'x'], ['--max-age-days', '-1']]) {
+        const r = upd(inst, [...base_args(inst, 'v2.0.0'), ...bad]);
+        assert.notEqual(r.status, 0, bad.join(' '));
+        assert.match(r.stderr, /--max-age-days needs/, bad.join(' '));
+      }
+      const rb = upd(inst, ['--rollback', '--out', inst.out, '--identity', identity, '--yes', '--max-age-days', '30']);
+      assert.notEqual(rb.status, 0);
+      assert.match(rb.stderr, /--max-age-days is for an update/);
+      assert.equal(head(inst), inst.v1);
+      assert.equal(calls(inst).length, 0);
+      assert.equal(backups(inst).length, 0);
+    });
+
     test('an update without --keep deletes no backup', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');

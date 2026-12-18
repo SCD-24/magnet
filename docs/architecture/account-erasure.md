@@ -202,8 +202,12 @@ are listed here so they are not lost.
 - **Logs.** The Vault stage logs counts and the request id only: path segments carry connector ids and
   names the user chose.
 - **Keycloak, backups.** The Keycloak user is deleted last, after Postgres and Vault are clean, by a
-  service account with `manage-users` only. A backup statement ("kept N days, then gone; never restored
-  without re-applying completed erasures") must match the real retention, which is not in the repo.
+  service account with `manage-users` only. Backup statement: backups made by `deploy/backup/backup.sh --max-age-days 30` are
+  kept 30 days in the backup directory, then deleted (age by the time in the file name, #178); they are never restored
+  without re-applying the erasures completed after the backup was made. The 30 days hold only where the operator runs
+  that option (the daily cron example is in `deploy/backup/README.md`; nothing sets it up for them), only in `--out` on
+  the server (copies moved elsewhere are the operator's to expire), and only while backups keep succeeding. An account
+  erased today can therefore sit in a backup for up to 30 days, and longer in an off-server copy.
 - **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell
   found none), the `channel_*` columns beyond the migration, and the Vault init script beyond the policy
   wiring.
