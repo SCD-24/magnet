@@ -6,6 +6,12 @@ One Deployment and Service per enabled service in `values.yaml`, which is genera
 `deploy/services.yaml` (never hand-edit it). Temporal, Keycloak and SPIRE are optional
 dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`.
 
+## Backups
+
+The chart has **no backup mechanism**, and `deploy/backup/backup.sh` does not work on Kubernetes (it reads Docker volumes). Back up the
+Postgres database, Vault, the shared-files object store and the agent computers' state with your cluster's tools, and expire them on
+the same 30 days. See `deploy/backup/README.md`, "Scheduled backup" (Helm paragraph). Nothing here tests this.
+
 ## Values files
 
 - `values.yaml`: generated defaults for every service.
