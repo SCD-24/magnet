@@ -206,7 +206,7 @@ check_started() {
       echo "update: erasure-guard exited 6, but docker compose up failed (exit $up_rc) and keycloak, web-app, platform-api and event-ingestion are not all running: this is a failed start, not only a held-back proxy." >&2
       return 1
     fi
-    echo "update: PROXY HELD BACK: completed account erasures have not been re-applied to the restored data (deploy/rendered/erasure-pending exists), so the proxy did not start. Erase those accounts again, delete that file, then start the stack again with the installer's command (deploy/backup/README.md, 'Erasures and restore')." >&2
+    echo "update: PROXY HELD BACK: completed account erasures have not been re-applied to the restored data (deploy/rendered/erasure-pending exists), so the proxy did not start. The guard holds back only the proxy: the other services are running and can still act for those accounts. Stop the stack, erase those accounts again with only the data stores running, delete that file, then start the stack again with the installer's command (deploy/backup/README.md, 'Erasures and restore')." >&2
     return 5
   fi
   if [ "$sg" != 0 ]; then echo "update: signup-guard did not pass (exit $sg; stale or missing means it did not run in this update), so the proxy is not up." >&2; return 1; fi
