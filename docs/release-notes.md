@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore holds the proxy back while completed erasures are pending (#179)
+
+**Who:** operators of the Compose install with the bundled proxy. **A new one-shot `erasure-guard` is part of `deploy/compose/proxy.yml`; run `deploy/update.sh` or `up -d --build` with the installer's flags to get it. Nothing to do if you keep no erasure ledger.**
+
+- `deploy/backup/restore.sh` now reads `/var/lib/magnet/erasure-ledger` (`MAGNET_ERASURE_LEDGER`), a host file outside every backup, and refuses a malformed, linked, unreadable, group/world-writable or foreign-owned one before it changes anything. Entries make it write `deploy/rendered/erasure-pending` before it touches a volume; the proxy does not start while that file exists (`update.sh` exit 5). Only a ledger that was read and has no entries removes an old marker; with no ledger the marker is kept.
+- The guard holds back the proxy only. Every other service (for example the scheduler, agent runtime, worker, channel gateway, connector runner, computer runtime and OAuth broker) still starts and can act for a restored, erased account, so after a restore with pending erasures run `deploy/install.sh --render-realm`, start only the data stores (`postgres`, `vault`, `minio`, `keycloak`), re-apply the erasures by hand in each store (the erasure worker is in `agent-runtime`/`agent-worker`, which stay stopped), delete the marker, then start the stack.
+- It does not erase anything itself. Re-apply each erasure by hand, delete the marker, start again. See `deploy/backup/README.md`, "Erasures and restore". The ledger writer and the per-store restore steps (Postgres, Vault, MinIO, computer state, Keycloak) are still open.
+- Tested with the fake Docker of `scripts/*.test.mjs`; not run on a Docker host.
+
 ## Temporal server 1.32.3 and OpenTelemetry 1.47 (#30)
 
 **Who:** operators of the in-cluster Temporal (Helm) and of the Compose stack. **Schedule a Temporal restart; no schema change, no data migration.**

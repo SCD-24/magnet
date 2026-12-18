@@ -43,6 +43,18 @@
 #                      that git tracks; to use a directory outside the checkout, export MAGNET_TLS_DIR with that same
 #                      value. A '..' that is left after resolving is refused for a shell value too. The resolved
 #                      directory is printed.
+#   MAGNET_ERASURE_LEDGER   the host-side ledger of completed account erasures (#179, D4); default
+#                           /var/lib/magnet/erasure-ledger. It is NOT in any backup, so it knows erasures made after the
+#                           backup. One entry per line: `YYYYMMDDTHHMMSSZ <64 hex sha256 of the erased subject> [request id]`;
+#                           blank lines and `#` comments are allowed. A malformed ledger stops the restore before anything is
+#                           changed. A ledger that is a symlink, is group- or world-writable, or is owned by neither root nor the
+#                           user running this script is refused. Every entry must be re-applied by hand after a
+#                           restore (the per-store re-erase is not built); until the marker is deleted, the proxy stays
+#                           down (only the proxy: no other service is held back, so re-apply the erasures before
+#                           starting the stack, with only the data stores running): this script writes deploy/rendered/erasure-pending before it changes any volume and
+#                           the `erasure-guard` one-shot refuses to start the proxy while that file exists. No ledger
+#                           file, or an empty MAGNET_ERASURE_LEDGER: a warning, nothing new is held back, and an
+#                           existing marker is kept (it is removed only when a ledger was read and has no entries).
 #   MAGNET_RESTORE_TMPDIR   where the private (still encrypted) copy of the backup goes; default is the
 #                           directory of the backup file. It needs room for one more copy of the file.
 set -euo pipefail
@@ -94,6 +106,33 @@ else
 fi
 command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
 command -v docker > /dev/null || die "docker is not installed"
+
+# The ledger of completed erasures (#179, D4), read and checked before anything is changed. A malformed line stops the
+# restore: a ledger that cannot be read in full must not be taken for an empty one.
+ledger=${MAGNET_ERASURE_LEDGER-/var/lib/magnet/erasure-ledger}
+ledger_entries=
+ledger_read=0
+if [ -z "$ledger" ]; then
+  echo "restore: WARNING: MAGNET_ERASURE_LEDGER is empty, so erasures completed after this backup cannot be re-applied. Erase those accounts again before the service takes traffic." >&2
+elif [ -L "$ledger" ] || { [ -e "$ledger" ] && [ ! -f "$ledger" ]; }; then
+  die "the erasure ledger $ledger is not a regular file. Nothing was changed."
+elif [ -f "$ledger" ]; then
+  [ -r "$ledger" ] || die "cannot read the erasure ledger $ledger. Nothing was changed."
+  # Owner and mode (L3): a ledger that another local user could edit could be emptied, which would lift the hold-back.
+  lstat=$(stat -c '%u %a' "$ledger" 2> /dev/null || stat -f '%u %Lp' "$ledger" 2> /dev/null) || die "cannot stat the erasure ledger $ledger. Nothing was changed."
+  lowner=${lstat%% *}
+  lmode=${lstat##* }
+  { [ "$lowner" = 0 ] || [ "$lowner" = "$(id -u)" ]; } || die "the erasure ledger $ledger is owned by uid $lowner, not root or the user running this script. Nothing was changed."
+  [[ "$lmode" =~ ^[0-7]{3,4}$ ]] && [ $((8#$lmode & 8#022)) -eq 0 ] || die "the erasure ledger $ledger has mode $lmode: it must not be group- or world-writable (chmod 600). Nothing was changed."
+  ledger_entries=$(grep -Ev '^[[:space:]]*(#.*)?$' "$ledger" || true)
+  ledger_read=1
+  if [ -n "$ledger_entries" ]; then
+    bad=$(printf '%s\n' "$ledger_entries" | grep -Evc '^[0-9]{8}T[0-9]{6}Z [0-9a-f]{64}( [0-9A-Za-z-]{1,64})?$' || true)
+    [ "$bad" -eq 0 ] || die "the erasure ledger $ledger has $bad malformed line(s) (expected: YYYYMMDDTHHMMSSZ <64 hex sha256> [request id]). Nothing was changed."
+  fi
+else
+  echo "restore: WARNING: no erasure ledger at $ledger, so erasures completed after this backup cannot be re-applied. If any account was erased since, erase it again before the service takes traffic (deploy/backup/README.md, \"Erasures and restore\")." >&2
+fi
 
 project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
 
@@ -318,6 +357,16 @@ if [ "$force" -eq 0 ]; then
 $nonempty"
 fi
 
+# D4 (#179): hold the proxy back while erasures are not re-applied. The marker lists the subject hashes only. With
+# entries it is written BEFORE the first destructive step, so a restore that fails half-way still leaves the guard.
+pending=$root/deploy/rendered/erasure-pending
+if [ -n "$ledger_entries" ]; then
+  mkdir -p "$root/deploy/rendered"
+  pendingtmp=$(mktemp "$root/deploy/rendered/.erasure-pending.XXXXXX")
+  printf '%s\n' "$ledger_entries" > "$pendingtmp"
+  mv -f "$pendingtmp" "$pending"
+fi
+
 if [ "$force" -eq 1 ]; then
   # --force replaces, it does not merge: empty the targets first so no stale file survives.
   docker run --rm "${mounts[@]}" "$IMAGE" sh -c \
@@ -329,9 +378,18 @@ fi
 age -d -i "$identity" "$snap" | docker run --rm -i "${mounts[@]}" "$IMAGE" tar -C /restore -xpf - "${members[@]}"
 mv -f "$envtmp" "$root/.env"
 envtmp=
+# The marker is removed only when a ledger was read in full and holds no entries; a missing ledger or an empty
+# MAGNET_ERASURE_LEDGER cannot show that an existing marker is stale, so it is kept.
+if [ -n "$ledger_entries" ]; then
+  echo "restore: $(printf '%s\n' "$ledger_entries" | wc -l | tr -d ' ') completed erasure(s) in $ledger must be re-applied to this restored data BEFORE the service takes traffic. DO NOT START THE FULL STACK YET: the erasure-guard holds back only the proxy (while $pending exists); every other service (for example task-scheduler, agent-runtime, agent-worker, channel-gateway, connector-runner, computer-runtime, oauth-broker) would still start and could act for those accounts. Run install.sh --render-realm, start only the data stores (postgres, vault, minio, keycloak), erase each listed account again by hand in each store (the erasure worker runs in agent-runtime/agent-worker, which must stay stopped), delete that file, then start the stack (deploy/backup/README.md, \"Erasures and restore\")." >&2
+elif [ "$ledger_read" -eq 1 ]; then
+  rm -f "$pending"
+elif [ -e "$pending" ] || [ -L "$pending" ]; then
+  echo "restore: WARNING: $pending is kept: no ledger was read, so it cannot be shown to be stale. The proxy stays down until you re-apply those erasures and delete it yourself. The guard holds back only the proxy: do not start the other services before that (deploy/backup/README.md, \"Erasures and restore\")." >&2
+fi
 cat <<'MSG'
-restore: done. Start the stack the way the installer does, not with a bare `docker compose up -d`:
-  1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay needs it)
+restore: done. If erasures are pending (see above): run step 1, then start ONLY the data stores (docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml up -d postgres vault minio keycloak), re-erase by hand in each store, delete deploy/rendered/erasure-pending, then run step 2. Start the stack the way the installer does, not with a bare `docker compose up -d`:
+  1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay and keycloak need it)
   2. docker compose --env-file .env --env-file deploy/compose/production.env \
        -f docker-compose.yml -f deploy/compose/proxy.yml up -d --build
 The proxy starts only if sign-up is closed in the restored database (signup-guard). If it is open, the

@@ -181,12 +181,13 @@ tag_state() {
 # Check the one-shots after `up` and say what happened. $1 is the exit code of `up`.
 # Prints nothing and returns 0 on success, 5 when the proxy is held back, 1 on failure.
 check_started() {
-  local up_rc="$1" mig vi sg
+  local up_rc="$1" mig vi sg eg
   mig="$(oneshot_exit migrate "$up_rc")"
   vi="$(oneshot_exit vault-init "$up_rc")"
   sg="$(oneshot_exit signup-guard "$up_rc")"
-  log_rec "check migrate=$mig vault-init=$vi signup-guard=$sg up=$up_rc"
-  say "migrate exit: $mig, vault-init exit: $vi, signup-guard exit: $sg, docker compose up exit: $up_rc"
+  eg="$(oneshot_exit erasure-guard "$up_rc")"
+  log_rec "check migrate=$mig vault-init=$vi signup-guard=$sg erasure-guard=$eg up=$up_rc"
+  say "migrate exit: $mig, vault-init exit: $vi, signup-guard exit: $sg, erasure-guard exit: $eg, docker compose up exit: $up_rc"
   if [ "$mig" != 0 ]; then echo "update: the database migration did not complete (migrate: $mig). Services that need it are not running." >&2; return 1; fi
   if [ "$vi" != 0 ]; then echo "update: vault-init did not complete (exit $vi): model-gateway, oauth-broker and egress-proxy cannot start. Read the vault-init container log yourself to see why (this script does not print or save it)." >&2; return 1; fi
   if [ "$sg" = 5 ]; then
@@ -199,7 +200,17 @@ check_started() {
     echo "update: PROXY HELD BACK: live sign-up (or the magnet-web redirects) is not closed in Keycloak, so the proxy did not start. Not retried. Close it as described in deploy/proxy/README.md ('After a restore'), then start the stack again with the installer's command." >&2
     return 5
   fi
+  if [ "$eg" = 6 ]; then
+    # Same shape as the signup-guard case: `up` exits non-zero because the proxy waits on the guard (#179, D4).
+    if [ "$up_rc" != 0 ] && ! others_running; then
+      echo "update: erasure-guard exited 6, but docker compose up failed (exit $up_rc) and keycloak, web-app, platform-api and event-ingestion are not all running: this is a failed start, not only a held-back proxy." >&2
+      return 1
+    fi
+    echo "update: PROXY HELD BACK: completed account erasures have not been re-applied to the restored data (deploy/rendered/erasure-pending exists), so the proxy did not start. The guard holds back only the proxy: every other service is running and can still act for those accounts. Stop the stack, run install.sh --render-realm, erase those accounts again by hand with only the data stores (postgres, vault, minio, keycloak) running, delete that file, then start the stack again with the installer's command (deploy/backup/README.md, 'Erasures and restore')." >&2
+    return 5
+  fi
   if [ "$sg" != 0 ]; then echo "update: signup-guard did not pass (exit $sg; stale or missing means it did not run in this update), so the proxy is not up." >&2; return 1; fi
+  if [ "$eg" != 0 ]; then echo "update: erasure-guard did not pass (exit $eg; stale or missing means it did not run in this update), so the proxy is not up." >&2; return 1; fi
   if [ "$up_rc" != 0 ]; then echo "update: docker compose up failed (exit $up_rc)" >&2; return 1; fi
   return 0
 }

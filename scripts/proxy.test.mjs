@@ -64,9 +64,10 @@ describe('deploy/proxy files (static)', () => {
   test('compose overlay publishes only 80 and 443 and sets the Keycloak proxy headers', () => {
     const overlay = parse(read('deploy/compose/proxy.yml'));
     assert.deepEqual(overlay.services.proxy.ports, ['80:80', '443:443']);
-    // proxy-guard (#1042) and signup-guard (#1056) are one-shot gates the proxy waits on; they
+    // proxy-guard (#1042), signup-guard (#1056) and erasure-guard (#179) are one-shot gates the proxy waits on; they
     // publish nothing, so the proxy stays the only service with a port.
     assert.deepEqual(Object.keys(overlay.services).sort(), [
+      'erasure-guard',
       'keycloak',
       'proxy',
       'proxy-guard',

@@ -34,6 +34,8 @@ services:
         condition: service_completed_successfully
       signup-guard:
         condition: service_completed_successfully
+      erasure-guard:
+        condition: service_completed_successfully
       web-app:
         condition: service_started
       platform-api:
@@ -55,6 +57,20 @@ services:
     volumes:
       - ./deploy/proxy/proxy-guard.sh:/proxy-guard/check.sh:ro
       - ${MAGNET_REALM_DIR:?run deploy/install.sh --domain <name> first (it renders the realm)}:/realm:ro
+    restart: 'no'
+
+  # One-shot gate (#179, D4): the proxy does not start while deploy/rendered/erasure-pending exists. restore.sh writes
+  # it when the host's erasure ledger lists erasures that the restored data may hold again; the operator erases those
+  # accounts again and deletes the file. Exit 6. It gates the proxy only: the backend services do not depend on it
+  # (they are in docker-compose.yml, which does not know this overlay), so the operator re-erases before starting them.
+  # The file is mounted read-only; deploy/rendered is the host directory install.sh renders into, and it exists
+  # whenever MAGNET_REALM_DIR does.
+  erasure-guard:
+    image: alpine:3.24
+    entrypoint: ['/bin/sh', '/erasure-guard/check.sh']
+    volumes:
+      - ./deploy/proxy/erasure-guard.sh:/erasure-guard/check.sh:ro
+      - ./deploy/rendered:/rendered:ro
     restart: 'no'
 
   # One-shot gate on the LIVE realms (#1020, S5): the proxy does not start while the `magnet` or `master` realm

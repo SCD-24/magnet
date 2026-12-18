@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
@@ -828,6 +829,56 @@ describe('install.sh --verify (the gate)', () => {
     );
     const r = install(d, '--verify');
     assert.equal(r.status, 0, r.stderr);
+  });
+});
+
+describe('deploy/proxy/erasure-guard.sh (the one-shot that holds the proxy while erasures are pending, #179)', () => {
+  const guard = (file) =>
+    spawnSync('sh', [join(root, 'deploy/proxy/erasure-guard.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, MAGNET_ERASURE_PENDING: file },
+    });
+
+  test('passes when there is no marker', () => {
+    const d = mkdtempSync(join(tmpdir(), 'magnet-erasure-guard-'));
+    const r = guard(join(d, 'erasure-pending'));
+    assert.equal(r.status, 0, r.stderr);
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test('exits 6 while the marker exists, with the count, and also for an empty marker', () => {
+    const d = mkdtempSync(join(tmpdir(), 'magnet-erasure-guard-'));
+    const f = join(d, 'erasure-pending');
+    writeFileSync(f, `20261201T000000Z ${'a'.repeat(64)}\n20261202T000000Z ${'b'.repeat(64)}\n`);
+    let r = guard(f);
+    assert.equal(r.status, 6);
+    assert.match(r.stderr, /2 completed erasure\(s\) have not been re-applied/);
+    writeFileSync(f, '');
+    r = guard(f);
+    assert.equal(r.status, 6, 'an empty marker still holds the proxy');
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test('a dangling symlink as the marker also holds the proxy', () => {
+    const d = mkdtempSync(join(tmpdir(), 'magnet-erasure-guard-'));
+    const f = join(d, 'erasure-pending');
+    symlinkSync(join(d, 'nowhere'), f);
+    assert.equal(guard(f).status, 6);
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test('the overlay runs it as a one-shot the proxy waits on, with the rendered directory read-only', () => {
+    const overlay = parse(readFileSync(join(root, 'deploy/compose/proxy.yml'), 'utf8'));
+    const g = overlay.services['erasure-guard'];
+    assert.equal(g.restart, 'no');
+    assert.match(g.image, /^alpine:/);
+    assert.ok(g.volumes.includes('./deploy/proxy/erasure-guard.sh:/erasure-guard/check.sh:ro'));
+    assert.ok(g.volumes.includes('./deploy/rendered:/rendered:ro'));
+    assert.equal(
+      overlay.services.proxy.depends_on['erasure-guard'].condition,
+      'service_completed_successfully',
+    );
+    assert.equal(spawnSync('sh', ['-n', join(root, 'deploy/proxy/erasure-guard.sh')]).status, 0);
   });
 });
 
