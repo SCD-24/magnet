@@ -264,6 +264,7 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
       const sources = [
         'agent-runtime', 'platform-api', 'computer-runtime', 'task-scheduler', 'policy-guard',
         'memory-engine', 'web-app', 'slack', 'teams', 'email', 'sms', 'test',
+        'agent-worker', 'agent:01TEST',
       ];
       const tryInsert = (pool: pg.Pool, source: string, trust: string) =>
         withUserContext(pool, userId, (c) =>
