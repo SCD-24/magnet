@@ -116,6 +116,16 @@ export function mergedTaint(
 export interface Provenance {
   taint: string[];
   origin: OriginEntry[];
+  /**
+   * Whether `taint` holds every source: true only when EVERY input was complete. That is the gate
+   * in enforce at this round and at every earlier label decision of the step (an unreadable mode
+   * counts as enforce), every read turn stored with `taint_complete`, a waking turn whose labels are
+   * known complete (`input.taintComplete`), and a step that resumed from a state that was complete.
+   * Under `off` and `shadow` the labels of read turns, pins, connector reads and VM output are left
+   * out, so a row stored with `false` must be treated as possibly tainted by a reader that needs
+   * the full picture. Stored as `taint_complete`.
+   */
+  taintComplete: boolean;
 }
 
 /**
@@ -140,29 +150,40 @@ function resultOrigins(messages: readonly { blocks: readonly ModelBlock[] }[]): 
 }
 
 /**
+ * Whether the stored inputs of a round are known complete: the waking turn's labels and every read
+ * turn's. A missing flag counts as not complete (legacy row, old engine or payload).
+ */
+function inputsComplete(input: Pick<RunAgentStepInput, 'taintComplete' | 'context'>): boolean {
+  return input.taintComplete === true && input.context.turns.every((t) => t.taintComplete === true);
+}
+
+/**
  * The provenance of a round: {@link mergedTaint}, plus the taint of the turns the task read when the
  * Guard's gate is in enforce only, so a reload cannot launder a message, and under the same check
  * `web` when an untrusted pin of the agent is loaded in the prompt; and the origin of the task
  * input, the read turns and the results, in every mode (origin is display data and adds no hand-off
- * card). The mode is only asked for when a read turn or a pin carries taint.
+ * card). The mode is asked for on every call, because it also decides `taintComplete`: true only
+ * when every input is complete (see {@link Provenance}), the gate in enforce being one of them.
  * @param messages - the conversation so far.
  * @param ctx - tools offered to the step, and the gate mode.
  * @param input - the step's inherited taint and origin and its context turns.
- * @returns the distinct labels, `web` first, and the merged origin.
+ * @returns the distinct labels, `web` first, the merged origin and whether the labels are complete.
  */
 export async function roundProvenance(
   messages: readonly { blocks: readonly ModelBlock[] }[],
-  ctx: GateScope & { tools: readonly AgentTool[] },
-  input: Pick<RunAgentStepInput, 'taint' | 'origin' | 'context'>,
+  ctx: GateScope & { tools: readonly AgentTool[]; labels?: { incomplete: boolean } },
+  input: Pick<RunAgentStepInput, 'taint' | 'taintComplete' | 'origin' | 'context'>,
 ): Promise<Provenance> {
   const { turns, pinned } = input.context;
   const turnTaint = turns.flatMap((t) => t.taint ?? []);
   const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
   const readTaint = [...turnTaint, ...pinTaint];
-  const read = readTaint.length > 0 && (await ctx.gateEnforced()) ? readTaint : [];
+  const enforced = await ctx.gateEnforced();
+  const read = readTaint.length > 0 && enforced ? readTaint : [];
   return {
     taint: [...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...read])],
     origin: mergeOrigins(input.origin, ...turns.map((t) => t.origin), ...resultOrigins(messages)),
+    taintComplete: enforced && ctx.labels?.incomplete !== true && inputsComplete(input),
   };
 }
 

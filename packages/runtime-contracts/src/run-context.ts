@@ -153,6 +153,12 @@ export interface RunContextTurn {
   authorHandle?: string;
   /** Taint labels stored with the turn; marks the reader only under GATE_MODE=enforce. */
   taint?: string[];
+  /**
+   * True only when the turn's row records that its `taint` was computed with every source
+   * (`history.interaction_turn.taint_complete`). Absent or false: the labels may be missing
+   * sources (legacy row, off/shadow), so a reader must not read an empty `taint` as clean.
+   */
+  taintComplete?: boolean;
   /** Where the turn's content came from; display only. */
   origin?: OriginEntry[];
 }

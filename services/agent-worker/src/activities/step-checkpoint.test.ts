@@ -340,8 +340,8 @@ describe('runAgentStep routine delivery', () => {
     const run = h.runTurn().params;
     const [turn, event] = [h.copyTurns()[0]!.params, h.copyEvents()[0]!.params];
     const content = 'Routine: Digest\n\nnews';
-    // Taint and origin equal the run reply's (its turn params 11 and 12).
-    expect(turn).toEqual([event[0], base.userId, to, base.agentId, content, run[10], run[11]]);
+    // Taint, origin and the taint_complete flag equal the run reply's (its turn params 11 to 13).
+    expect(turn).toEqual([event[0], base.userId, to, base.agentId, content, ...run.slice(10, 13)]);
     expect(run[10]).toEqual(['web']);
     expect(event.slice(1, 4)).toEqual([base.agentId, base.taskId, 'agent.reply']);
     expect(JSON.parse(event[4] as string)).toEqual({

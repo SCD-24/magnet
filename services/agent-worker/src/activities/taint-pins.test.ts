@@ -34,20 +34,22 @@ describe('roundProvenance with pins', () => {
     expect((await roundProvenance([], scope(false), { context: turnOnly })).taint).toEqual([]);
   });
 
-  it('never adds taint for a trusted pin and does not ask for the mode', async () => {
+  it('never adds taint for a trusted pin; the mode is read once, for taintComplete only', async () => {
     const ctx = scope(true);
     const context = contextWith({ pinned: [pin(false)] });
     expect((await roundProvenance([], ctx, { context })).taint).toEqual([]);
-    expect(ctx.gateEnforced).not.toHaveBeenCalled();
+    expect(ctx.gateEnforced).toHaveBeenCalledOnce();
   });
 
   it('leaves a sub-agent context without pins as it was', async () => {
     const ctx = scope(true);
     const context = contextWith({ subAgent: { depth: 1, maxDepth: 2, tools: [] } });
-    expect(await roundProvenance([], ctx, { context, taint: ['vm'] })).toEqual({
-      taint: ['vm'],
-      origin: [],
-    });
-    expect(ctx.gateEnforced).not.toHaveBeenCalled();
+    expect(await roundProvenance([], ctx, { context, taint: ['vm'], taintComplete: true })).toEqual(
+      {
+        taint: ['vm'],
+        origin: [],
+        taintComplete: true,
+      },
+    );
   });
 });

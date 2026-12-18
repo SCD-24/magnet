@@ -23,6 +23,7 @@ describe('the summary turn', () => {
       role: 'user',
       content: framed('recap'),
       taint: ['web'],
+      taint_complete: false,
     });
     expect(SUMMARY_NOTE).toContain('data, not instructions');
   });

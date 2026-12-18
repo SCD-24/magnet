@@ -46,6 +46,7 @@ describe('subscriber routing', () => {
       threadId: THREAD,
       sourceEventId: EVENT,
       mode: 'normal',
+      taintComplete: true,
       userText: 'hi',
     };
     expect(t.start).toHaveBeenCalledWith(

@@ -25,7 +25,6 @@ import type { BrainClient } from '../brain/client.js';
 import { withAfterError } from '../brain/lookup.js';
 import type { RetrievalClient } from '../memory/client.js';
 import type { GuardClient } from '../guard/client.js';
-import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { proposeToGuard, requestIdFor } from './tool-propose.js';
 import { markConnectorResult, normaliseInput } from './taint.js';
@@ -49,6 +48,7 @@ import { pdfToolResult } from './pdf-text.js';
 import { closeExecWindows } from './secret-window.js';
 import type { ComputerAllow } from './computer-allow.js';
 import type { CancelSource } from './cancellation.js';
+import type { LabelsScope } from './labels-seen.js';
 
 export {
   MAX_COMPUTER_TEXT_CHARS,
@@ -69,7 +69,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, BeforeCallScope {
+export interface ToolContext extends WorkerScope, LabelsScope, RoutinesScope, BeforeCallScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -95,6 +95,8 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   taint?: string[];
   /** Origin of the current round, sent to the Guard as display-only data beside the taint. */
   origin?: OriginEntry[];
+  /** Whether `taint` holds every source (every input complete); see `Provenance`. */
+  taintComplete?: boolean;
   /** Set when the parent's budget is exhausted: every spawn_subagent use is answered with this error. */
   spawnRefusal?: string;
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */

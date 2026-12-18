@@ -26,6 +26,8 @@ export interface TurnRow {
   content: string;
   created_at: Date;
   taint: string[];
+  /** The row's taint_complete; null (legacy row), false or absent all read as not complete. */
+  taint_complete?: boolean | null;
   origin: unknown;
 }
 
@@ -65,7 +67,7 @@ const SELECT_CHAIN = `WITH RECURSIVE chain (depth, thread_id, cutoff, path) AS (
   ORDER BY c.depth`;
 
 /** The newest $5 turns of the windows; a parent thread gives only the requesting agent's ($4). */
-const SELECT_TURNS = `SELECT t.role, t.content, t.created_at, t.taint, t.origin
+const SELECT_TURNS = `SELECT t.role, t.content, t.created_at, t.taint, t.taint_complete, t.origin
   FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) AS w (thread_id, after_at, until_at)
   JOIN history.interaction_turn t ON t.thread_id = w.thread_id
   WHERE (w.after_at IS NULL OR date_trunc('milliseconds', t.created_at) > w.after_at)
@@ -97,7 +99,14 @@ function summaryTurn(row: ChainRow, floor: Date | null): TurnRow | undefined {
   if (cutoff !== null && until > cutoff) return undefined;
   if (floor !== null && until <= floor) return undefined;
   const content = frameSummary(summary);
-  return { role: 'user', content, created_at: until, taint: [SUMMARY_TAINT], origin: [] };
+  return {
+    role: 'user',
+    content,
+    created_at: until,
+    taint: [SUMMARY_TAINT],
+    taint_complete: false,
+    origin: [],
+  };
 }
 
 /** The chain's summary turns (nearest thread first) and the turn window of each thread. */

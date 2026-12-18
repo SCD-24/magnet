@@ -95,8 +95,28 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
         content: summary('recap'),
         created_at: at(2),
         taint: ['web'],
+        taint_complete: false,
         origin: [],
       });
+    }));
+
+  it('serves each turn with its taint_complete: true only for a stored true', () =>
+    scenario(async (c) => {
+      const thread = unique();
+      const stored = [true, false, null];
+      for (const [i, flag] of stored.entries()) {
+        await turn(c, thread, i + 1, `t${i}`);
+        await c.query(
+          'UPDATE history.interaction_turn SET taint_complete = $1 WHERE thread_id = $2 AND content = $3',
+          [flag, thread, `t${i}`],
+        );
+      }
+      const turns = await selectTurns(c, agent, thread, 50);
+      expect(turns.map((t) => [t.content, t.taint_complete])).toEqual([
+        ['t0', true],
+        ['t1', false],
+        ['t2', null],
+      ]);
     }));
 
   it('counts the summary toward the limit and keeps the newest turn', () =>
@@ -204,7 +224,10 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
       const req = { userId: user, agentId: agent, threadId: thread };
       const res = await h.client.buildContext(req);
       expect(res.turns).toMatchObject([
-        { role: 'user', text: summary('recap'), createdAt: at(1).toISOString(), taint: ['web'] },
+        {
+          ...{ role: 'user', text: summary('recap'), createdAt: at(1).toISOString() },
+          ...{ taint: ['web'], taintComplete: false },
+        },
       ]);
     } finally {
       // Service roles never delete state rows; the table owner removes the committed one.

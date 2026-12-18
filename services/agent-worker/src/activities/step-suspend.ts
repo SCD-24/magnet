@@ -3,7 +3,12 @@ import type { ModelMessage, PendingToolUse, StepResult } from '@magnet/runtime-c
 import type { QuestionCall } from '../questions/tool.js';
 import { Context } from '@temporalio/activity';
 import { inActivity } from './checkpoint.js';
+import { detachMessages } from './detach-images.js';
+import type { LabelsSeen } from './labels-seen.js';
+import { stripReasoning } from './reasoning.js';
 import type { ToolBatch } from './tools.js';
+import { toStepUsage } from './usage.js';
+import type { UsageTotal } from './usage.js';
 
 const MS_PER_MINUTE = 60_000;
 const TIME_MARGIN_MINUTES = 10;
@@ -110,4 +115,23 @@ export function suspensionOf(done: ToolBatch, messages: ModelMessage[]): Suspend
   const reasons = policyReasonsOf(done.approvalReasons ?? []);
   const approvalReasons = reasons.length > 0 ? { approvalReasons: reasons } : {};
   return { kind: 'awaiting_approval', approvalIds, state, ...approvalReasons };
+}
+
+/**
+ * A suspension as returned to the workflow: with the usage so far and whether every label decision
+ * of the step so far was complete, and image bytes and reasoning left in this run (reasoning is
+ * carried only within one step run, never in workflow state).
+ * @param ctx - the step's tool context, which holds the label ledger.
+ * @param waiting - the suspension.
+ * @param total - usage of the step so far.
+ * @returns the suspension with the state to resume from.
+ */
+export function suspendedLoop(
+  ctx: { labels?: LabelsSeen },
+  waiting: Suspended,
+  total: UsageTotal,
+): Suspended {
+  const messages = stripReasoning(detachMessages(waiting.state.messages));
+  const [usage, taintComplete] = [toStepUsage(total), ctx.labels?.incomplete !== true];
+  return { ...waiting, state: { ...waiting.state, messages, usage, taintComplete } };
 }
