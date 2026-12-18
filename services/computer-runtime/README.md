@@ -583,10 +583,13 @@ What an operator must know before running the Firecracker driver (issue #11):
   per account (`deploy/backup/README.md`).
 - **Single server only.** This is accepted for one self-hosted server. No hosted, multi-tenant or
   cloud deployment may run until #11 ships with C11-2 and C11-3.
-- **Account erasure does not delete VM files yet.** Erasing an account does not remove that user's
-  VM directory, snapshots or archives from the host. Until that ships (tracked under #11 as WP-4b),
-  an operator who must erase a user deletes those files by hand and expires the backups that hold
-  them.
+- **Account erasure does not delete VM files yet.** The RPC exists: `EraseUserComputers(user_id)`
+  (#173, WP-4b) destroys every VM of a user, the isolated ones and the shared VM, with their
+  directories, snapshots and archives. But nothing calls it. The erasure worker that should call
+  it in stage 3 is not built (#171; `docs/architecture/account-erasure-worker.md` is design only),
+  so erasing an account does not remove that user's VM directory, snapshots or archives from the
+  host. Until the worker calls it and checks that none are left, an operator who must erase a user
+  deletes those files by hand and expires the backups that hold them.
 
 ## Shutdown
 

@@ -147,8 +147,10 @@ it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the g
 - The host disk that holds `computer-runtime-state` and the backup directory must be encrypted at rest.
 - An erased account stays in older backups. Expire the copies you moved off this server (`--keep` and `--max-age-days`
   do not reach them), and treat each backup as holding every user's data until it is deleted.
-- Account erasure does not delete a user's VM files yet (tracked under #11 as WP-4b), so it does not reach the
-  state volume either.
+- Account erasure does not delete a user's VM files yet. The computer-runtime RPC that does it
+  (`EraseUserComputers`, #173) exists, but the erasure worker that must call it is not built (#171), so
+  erasure does not reach the state volume either. Delete those files by hand (see
+  `services/computer-runtime/README.md`, "Deployment limits").
 
 This deployment is accepted for a single server only. No hosted, multi-tenant or cloud deployment may run until #11
 ships with C11-2 and C11-3. Whether the host disk is really encrypted is something only you can check; nothing here
