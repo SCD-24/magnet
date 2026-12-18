@@ -2,6 +2,7 @@
 //! transient failure keeps the snapshot restorable. Stand-in `firecracker` and API, as in
 //! `ops_tests`.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::super::archive::{self, tests::env, tests::hibernated, tests::Env};
@@ -20,7 +21,7 @@ const HOST_FAULT: &str = r#"{"fault_message":"Load snapshot error: Failed to res
 
 /// A stand-in `then` that appends the stand-in's pid (kept across its `exec`) to `log`.
 fn log_pid(log: &Path) -> String {
-    format!("echo $ >> '{}'", log.display())
+    format!("echo $$ >> '{}'", log.display())
 }
 
 /// Every pid the stand-in logged, in launch order.
@@ -221,10 +222,16 @@ async fn a_failed_resume_after_consume_cold_boots() {
 #[tokio::test]
 async fn a_failed_launch_keeps_the_snapshot_restorable() {
     for archived in [false, true] {
-        let mut c = case(archived, (204, ""), (204, "")).await;
-        let mut cfg = c.env.cfg.clone();
-        cfg.firecracker_bin = c.env.cfg.image_dir.with_file_name("no-such-firecracker");
-        c.d = ImageDriver::open(cfg).await.unwrap();
+        let c = case(archived, (204, ""), (204, "")).await;
+        // The stand-in stops being executable after the driver checked it, so the spawn fails.
+        // (Another binary name would be another VM directory: `exec_name` is part of the layout.)
+        let script = c
+            .env
+            .cfg
+            .image_dir
+            .with_file_name("bin")
+            .join("firecracker");
+        std::fs::set_permissions(&script, PermissionsExt::from_mode(0o644)).unwrap();
         let at = format!("archived={archived}");
         let err = wake(&c, archived).await.unwrap_err();
         assert_eq!(err.kind(), DriverErrorKind::Failed, "{at}: {err}");

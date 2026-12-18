@@ -247,10 +247,12 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
     hibernated(&l, true);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let tmp = |p: PathBuf| p.with_extension("tmp");
+    // A snapshot that names the config drive, as Firecracker writes it: one the restore accepts.
+    let drive = l.api_path(&l.config_drive()).unwrap().display().to_string();
     let (vmstate, mem) = (tmp(l.snapshot_vmstate()), tmp(l.snapshot_mem()));
     let (server, seen) = serve_seen(&api, move |line| {
         if line.starts_with("PUT /snapshot/create") {
-            std::fs::write(&vmstate, b"vmstate 2").unwrap();
+            std::fs::write(&vmstate, format!("vmstate 2 {drive}")).unwrap();
             std::fs::write(&mem, b"memory 2").unwrap();
         }
         running(line)
@@ -391,8 +393,10 @@ async fn a_failed_resume_kills_the_vmm_and_the_restore_boots_the_volume() {
     assert_eq!((seen.vmm, seen.snapshot), (VmmState::Running, false));
     assert_eq!(seen.volume_id.as_deref(), Some("VOL1"));
     assert_eq!(std::fs::read(l.workspace()).unwrap(), volume);
+    // With the cold-booted VMM running a restore is a no-op; once it is stopped there is no
+    // snapshot to restore.
+    d.stop(&spec(ID)).await.unwrap();
     let err = d.restore(&spec(ID)).await.unwrap_err();
     assert!(err.message().contains("has no snapshot"), "{err}");
-    d.stop(&spec(ID)).await.unwrap();
     server.abort();
 }
