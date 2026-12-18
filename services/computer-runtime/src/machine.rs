@@ -136,6 +136,9 @@ pub enum DeleteReason {
     Unused,
     /// The agent itself is being deleted; its settings go too.
     AgentDeleted,
+    /// The user's account is being erased ([`crate::lifecycle::Lifecycle::erase_user_computers`]):
+    /// every VM of the user, isolated or shared. Never sent by a caller: no wire value maps to it.
+    AccountErased,
 }
 
 impl DeleteReason {
@@ -145,10 +148,12 @@ impl DeleteReason {
         match self {
             Self::Unused => "unused",
             Self::AgentDeleted => "agent_deleted",
+            Self::AccountErased => "account_erased",
         }
     }
 
-    /// Maps a protobuf enum value; `None` for unspecified or unknown values.
+    /// Maps a protobuf enum value; `None` for unspecified or unknown values (and for
+    /// [`Self::AccountErased`], which no request can name).
     #[must_use]
     pub fn from_proto(v: i32) -> Option<Self> {
         match pb::DeleteOwnComputerReason::try_from(v).ok()? {

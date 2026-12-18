@@ -17,8 +17,11 @@ fn own_computer_in_use() -> Status {
     Status::failed_precondition("own_computer_in_use")
 }
 
+/// The message of the `UNAVAILABLE` answer to a destroy that found the cold tier down.
+pub(super) const COLD_TIER_UNAVAILABLE: &str = "cold_tier_unavailable";
+
 fn cold_tier_unavailable() -> Status {
-    Status::unavailable("cold_tier_unavailable")
+    Status::unavailable(COLD_TIER_UNAVAILABLE)
 }
 
 /// The key of `agent_id`'s own VM.
@@ -132,7 +135,7 @@ impl Lifecycle {
     /// Claims `row` for a delete (`UNAVAILABLE`, `vm_busy`, while another claim is live or the
     /// row moved on) and drops what is kept about its guest ([`Self::forget_guest`]): the guest
     /// is about to be destroyed.
-    async fn claim_for_delete(&self, row: &VmRow) -> Result<VmRow, Status> {
+    pub(super) async fn claim_for_delete(&self, row: &VmRow) -> Result<VmRow, Status> {
         let now = self.clock.now_secs();
         if row.pending.is_some_and(|p| p.live(now)) {
             return Err(vm_busy());
@@ -171,7 +174,11 @@ impl Lifecycle {
     /// Ends a delete after its destroy: deletes the row on success; on a driver error releases
     /// the claim so the delete may be retried; past the deadline or with the lease lost, fails
     /// the VM as every other driver call does.
-    async fn finish_delete(&self, destroyed: Leased, reason: DeleteReason) -> Result<(), Status> {
+    pub(super) async fn finish_delete(
+        &self,
+        destroyed: Leased,
+        reason: DeleteReason,
+    ) -> Result<(), Status> {
         let Leased { row, unseen, done } = destroyed;
         let e = match done {
             Ok(()) => return self.remove_row(row, reason, &unseen).await,

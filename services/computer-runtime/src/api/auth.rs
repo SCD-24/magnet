@@ -20,7 +20,8 @@ pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// Refuses every workload except the Agent Worker, the only caller of `ExecuteComputerAction`.
+/// Refuses every workload except the Agent Worker, the only caller of `ExecuteComputerAction`
+/// and `EraseUserComputers`.
 pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == AGENT_WORKER_WORKLOAD {
         Ok(())

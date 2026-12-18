@@ -6,7 +6,7 @@ Every call is mTLS; the caller's SPIFFE id (`spiffe://magnet.local/<workload>`) 
 `/platform-api` and `/agent-runtime` for lifecycle, settings read, control and stream
 (`UpdateComputerSettings` and `RestartToApply` answer `/platform-api` only: the step-up check for
 `root_enabled` lives there, so no other caller may save settings); `/agent-worker` for
-`ExecuteComputerAction` and `ExecuteFileAction`; `/vm/<vm_id>` for the shared-file RPCs. Anyone else
+`ExecuteComputerAction`, `ExecuteFileAction` and `EraseUserComputers`; `/vm/<vm_id>` for the shared-file RPCs. Anyone else
 gets `PERMISSION_DENIED` (`caller_not_allowed`).
 
 The runtime also hosts `guard.v1.KeyDistribution` on the same listener. The Policy Guard pushes its

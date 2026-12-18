@@ -155,7 +155,7 @@ and `pending` → `cancelled` (user).
 | - | --- | --- | --- |
 | 1 | `recheck` | `rechecked` | Assert the derived status is `erasure_pending`; cancel any task or VM still running for the user; stop public shares from resolving (infosec A9). If work cannot be stopped, stay and alert |
 | 2 | `secrets` (§6) | `secrets_done` | Provider revoke from DB references, then Vault delete and Vault re-list |
-| 3 | `agents` | `agents_done` | Archive, E1 folder release, `registry.purge_agent`, `runtime.purge_agent_plans` / `purge_agent_work_items`, per-agent VM disk, snapshot and archive, routines and schedules |
+| 3 | `agents` | `agents_done` | Archive, E1 folder release, **`EraseUserComputers` (every VM of the user: per-agent VM disk, snapshot and archive, and the shared VM; see below) before `registry.purge_agent`**, then `registry.purge_agent`, `runtime.purge_agent_plans` / `purge_agent_work_items`, routines and schedules |
 | 4 | `shared_files` | `files_done` | `computer.shared_file` rows and tombstones; erasure releases via `computer.record_erasure_release` |
 | 5 | `objects` | `objects_done` | Releases for every key under `<user>/` and `shared/<user>/`; wait until computer-runtime's sweep lists both prefixes empty |
 | 6 | `memory` | `memory_done` | The six `memory.*` tables, `index_state` last |
@@ -167,6 +167,58 @@ and `pending` → `cancelled` (user).
 | 12 | `registry.erasure_handoff(request_id, claim_id)` (worker) | `identity_pending` | Only from `vault_verified`. Sets the stage and **releases the lease** (`claimed_until = clock_timestamp()`), then the run ends (§7). The worker never calls Keycloak |
 | 13 | `identity-admin` (§7) | `identity_done` | Keycloak user deleted (404 is success) and read back as 404 |
 | 14 | `registry.erasure_finish(request_id, claim_id)` (**definer**) | `state = 'done'` | Runs the verification again, itself (below) |
+
+**Stage 3, the VMs (`EraseUserComputers`).** computer-runtime has a gRPC `EraseUserComputers(user_id)`
+(`proto/computer/v1/computer.proto`), built ahead of the worker so the stage has something to call.
+It destroys **every** VM row of that user, the isolated ones and the **shared VM** (which no other
+path destroys), through the driver's normal destroy (the VM's whole directory, its snapshot, and its
+cold-tier archive and interrupted archives), and deletes the rows. The worker calls it once per
+batch of stage 3 and repeats until `remaining` is 0:
+
+- **Caller.** Only `spiffe://magnet.local/agent-worker` (`check_executor`, the identity the worker
+  runs as: ASSUMPTION, an `erasure-worker` identity needs one constant changed there and in the
+  README). Every other caller gets `PERMISSION_DENIED`.
+- **Order: VMs before agents (infosec M1 on WP-4b).** Stage 3 calls `EraseUserComputers` **before**
+  `registry.purge_agent` (which runs `DELETE FROM registry.agent`), and the worker must not call
+  `purge_agent` for any agent of the user until a call has answered `remaining = 0`. The reason is
+  row-level security: the `tenant_isolation` WITH CHECK on `computer.vm` (0028) lets a row of an
+  isolated VM be written only while `agent_id IN (SELECT id FROM registry.agent WHERE owner_id =
+  app.user_id)`, and the erase claims each VM (an UPDATE of `pending_op` and `version`) before it
+  destroys it. Once the agent row is gone, that claim is refused by Postgres with an error that is not
+  `vm_busy`, so the call fails (`INTERNAL`) on every retry, the VM's files stay on the host, and the
+  stage can never reach `remaining = 0`. The shared VM is not affected (the WITH CHECK takes its
+  `kind = 'shared'` arm). A Postgres test (`an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone`
+  in `tests/pg/vm/erase.rs`) deletes the agent row first and pins the failure, and erases in the
+  right order. The worker treats `remaining > 0`, and any error, as not done.
+- **Proof of an erasure request (infosec L1 on WP-4b).** The RPC takes only a `user_id`, so by
+  itself any code running as `agent-worker` could destroy any user's VMs. Before it reads or
+  destroys anything, computer-runtime asks Postgres, through the narrow read
+  `computer.erasure_running(user_id)` (migration 0341, `SECURITY DEFINER`, EXECUTE for
+  `computer_service` only, one boolean, no read of the request table), whether the user has a
+  `registry.erasure_request` in state `running` whose `grace_until` has passed. The read runs under
+  the user's own `app.user_id`, so another user's request is never visible. Any other answer (no
+  request, `pending`, `cancelled`, `done`, or still inside the grace period) is `FAILED_PRECONDITION`
+  `erasure_not_running`, and nothing is read further, claimed, destroyed or deleted. `pending` is
+  refused on purpose: the user may still cancel it. This does not prove the caller holds the
+  worker's current claim (`claim_id`, §3): that stays the worker's own gate. It narrows a wrong or
+  forged `user_id` to a user whose erasure is already running. When the dedicated `erasure-worker`
+  identity replaces the `agent-worker` ASSUMPTION, the RPC moves to that workload and this check
+  stays.
+- **Tenant bound.** The `user_id` is the only selector. Every query filters on it (the RPC reads
+  rows with `app.user_id` set to it, under row-level security), and the delete is by row id and
+  `user_id`. A test erases one user and asserts another user's rows, desktops, events and driver
+  calls are untouched.
+- **Cold tier down.** `UNAVAILABLE` with `cold_tier_unavailable`, and the VM it failed on is not
+  touched: the destroy checks the tier before it removes anything. The worker keeps the stage open
+  and retries; it must not skip the VM.
+- **Verification.** The response carries `remaining`, the user's VM rows left. Stage 10
+  (`erasure_verify`) must count `computer.vm` rows for the user as part of the inventory (§4.1), and
+  stage 3 is complete only when a call answers `remaining = 0`. The rows are the only record that a
+  VM's files exist, so a row count of 0 after a successful destroy is what "the files are gone"
+  rests on; that the bytes are really gone from the host filesystem, and from backups, is checked
+  live, not by this repository's tests.
+- **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
+  are not touched by it.
 
 Items from the infosec design that remain the slice 3 PR's job and are **not** redesigned here:
 the scheduler allow-list (A7, a hard prerequisite: do not ship slice 3 before it), cross-user rooms

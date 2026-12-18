@@ -321,7 +321,18 @@ pub trait VmStore: AgentRows + Send + Sync {
         pending: Option<Pending>,
     ) -> Result<Option<VmRow>, StoreError>;
 
-    /// Deletes the agent's own VM `row` if its stored `version` still equals `row.version`
+    /// Every VM row of `user_id`, isolated and shared, by id. The one filter is `user_id`: no
+    /// other user's row is ever returned.
+    async fn list_user_vms(&self, user_id: &str) -> Result<Vec<VmRow>, StoreError>;
+
+    /// Whether `user_id` has an account erasure request the worker is running (state `running`,
+    /// grace period over): the one fact that lets [`crate::lifecycle::Lifecycle::erase_user_computers`]
+    /// destroy VMs. A narrow read (`computer.erasure_running`, migration 0341); `false` when
+    /// there is no such request.
+    async fn erasure_running(&self, user_id: &str) -> Result<bool, StoreError>;
+
+    /// Deletes the VM `row` (an agent's own VM, or any VM of an erased account) if its stored
+    /// `version` still equals `row.version`
     /// (its desktops go with it), appends one `computer.deleted` event, and for
     /// [`DeleteReason::AgentDeleted`] deletes the agent's settings row, all in one transaction.
     /// `Ok(false)` when another writer got there first: then nothing changes.

@@ -22,7 +22,8 @@ package computer.v1;
 // per-agent input lock between the agent and the user; OpenStream only relays the desktop's RFB
 // bytes.
 // The verify RPCs (StartVerifyRun, GetVerifyRun, StopVerifyRun, GetRepoFacts) are callable by the
-// Agent Runtime's workload only, and take no action token.
+// Agent Runtime's workload only, and take no action token. EraseUserComputers (account erasure)
+// is callable by the Agent Worker's workload only.
 service Computer {
   // Creates the VM if there is none, or resumes/restores it from PAUSED or HIBERNATED.
   // Concurrent calls for one VM start only one VM. Idempotent while STARTING or RUNNING.
@@ -263,6 +264,22 @@ service Computer {
   // agent_id or task_id that is not a ULID; PERMISSION_DENIED "agent_not_owned" unless the user
   // owns the agent. Idempotent.
   rpc ClearTaskScratch(ClearTaskScratchRequest) returns (ClearTaskScratchResponse);
+  // Account erasure: destroys every VM of the user, the isolated ones and the shared one, with
+  // all the host files each owns (volume, snapshot, archive in the cold tier), and deletes
+  // their rows with one computer.deleted event each (reason "account_erased"). Only the Agent
+  // Worker may call it; every other caller gets PERMISSION_DENIED. Every statement and every
+  // driver call is scoped to user_id: no other user's VM is read, destroyed or deleted.
+  // UNAVAILABLE "cold_tier_unavailable" while the cold tier is down: nothing is deleted (a
+  // destroy checks the tier before it removes anything, so a VM that may hold an archive is
+  // never left half erased). A VM that is busy (a live claim) or whose destroy fails for another
+  // reason stays, is counted in remaining and does not stop the others. remaining is the number
+  // of the user's VM rows left after the call: the caller treats anything above 0 as not done
+  // and calls again. Idempotent: a user with no VM answers destroyed 0, remaining 0.
+  // INVALID_ARGUMENT for a user_id that is not a ULID. FAILED_PRECONDITION
+  // "erasure_not_running" unless the user has an account erasure request in state running whose
+  // grace period is over: nothing is read further, destroyed or deleted. Call it before the
+  // user's agents are purged: an isolated VM of a purged agent can no longer be claimed.
+  rpc EraseUserComputers(EraseUserComputersRequest) returns (EraseUserComputersResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -1166,6 +1183,17 @@ message GetRepoFactsResponse {
   string origin_url = 10;
   // One per ancestor_sha, in the same order: whether it is an ancestor of the head.
   repeated bool ancestors = 11;
+}
+
+message EraseUserComputersRequest {
+  string user_id = 1;
+}
+
+message EraseUserComputersResponse {
+  // VMs destroyed and deleted by this call.
+  int32 destroyed = 1;
+  // The user's VM rows left after the call; 0 means every VM and its files are gone.
+  int32 remaining = 2;
 }
 
 message ClearTaskScratchRequest {
