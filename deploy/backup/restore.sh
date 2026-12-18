@@ -43,6 +43,14 @@
 #                      that git tracks; to use a directory outside the checkout, export MAGNET_TLS_DIR with that same
 #                      value. A '..' that is left after resolving is refused for a shell value too. The resolved
 #                      directory is printed.
+#   MAGNET_ERASURE_LEDGER   the host-side ledger of completed account erasures (#179, D4); default
+#                           /var/lib/magnet/erasure-ledger. It is NOT in any backup, so it knows erasures made after the
+#                           backup. One entry per line: `YYYYMMDDTHHMMSSZ <64 hex sha256 of the erased subject> [request id]`;
+#                           blank lines and `#` comments are allowed. A malformed ledger stops the restore before anything is
+#                           changed. Every entry is re-applied after a restore (re-applying one that the backup already
+#                           lacks is a no-op), and until it is, the proxy stays down: this script writes
+#                           deploy/rendered/erasure-pending and the `erasure-guard` one-shot refuses to start the proxy
+#                           while that file exists. No ledger file: a warning, and nothing is held back.
 #   MAGNET_RESTORE_TMPDIR   where the private (still encrypted) copy of the backup goes; default is the
 #                           directory of the backup file. It needs room for one more copy of the file.
 set -euo pipefail
@@ -94,6 +102,25 @@ else
 fi
 command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
 command -v docker > /dev/null || die "docker is not installed"
+
+# The ledger of completed erasures (#179, D4), read and checked before anything is changed. A malformed line stops the
+# restore: a ledger that cannot be read in full must not be taken for an empty one.
+ledger=${MAGNET_ERASURE_LEDGER-/var/lib/magnet/erasure-ledger}
+ledger_entries=
+if [ -z "$ledger" ]; then
+  echo "restore: WARNING: MAGNET_ERASURE_LEDGER is empty, so erasures completed after this backup cannot be re-applied. Erase those accounts again before the service takes traffic." >&2
+elif [ -L "$ledger" ] || { [ -e "$ledger" ] && [ ! -f "$ledger" ]; }; then
+  die "the erasure ledger $ledger is not a regular file. Nothing was changed."
+elif [ -f "$ledger" ]; then
+  [ -r "$ledger" ] || die "cannot read the erasure ledger $ledger. Nothing was changed."
+  ledger_entries=$(grep -Ev '^[[:space:]]*(#.*)?$' "$ledger" || true)
+  if [ -n "$ledger_entries" ]; then
+    bad=$(printf '%s\n' "$ledger_entries" | grep -Evc '^[0-9]{8}T[0-9]{6}Z [0-9a-f]{64}( [0-9A-Za-z-]{1,64})?$' || true)
+    [ "$bad" -eq 0 ] || die "the erasure ledger $ledger has $bad malformed line(s) (expected: YYYYMMDDTHHMMSSZ <64 hex sha256> [request id]). Nothing was changed."
+  fi
+else
+  echo "restore: WARNING: no erasure ledger at $ledger, so erasures completed after this backup cannot be re-applied. If any account was erased since, erase it again before the service takes traffic (deploy/backup/README.md, \"Erasures and restore\")." >&2
+fi
 
 project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
 
@@ -329,6 +356,18 @@ fi
 age -d -i "$identity" "$snap" | docker run --rm -i "${mounts[@]}" "$IMAGE" tar -C /restore -xpf - "${members[@]}"
 mv -f "$envtmp" "$root/.env"
 envtmp=
+# D4 (#179): hold the proxy back while erasures are not re-applied. The marker lists the subject hashes only. It is
+# written (or removed) on every restore, so a restore of another backup never leaves a stale list.
+pending=$root/deploy/rendered/erasure-pending
+if [ -n "$ledger_entries" ]; then
+  mkdir -p "$root/deploy/rendered"
+  pendingtmp=$(mktemp "$root/deploy/rendered/.erasure-pending.XXXXXX")
+  printf '%s\n' "$ledger_entries" > "$pendingtmp"
+  mv -f "$pendingtmp" "$pending"
+  echo "restore: $(printf '%s\n' "$ledger_entries" | wc -l | tr -d ' ') completed erasure(s) in $ledger must be re-applied to this restored data BEFORE the service takes traffic. The proxy will not start while $pending exists (erasure-guard). Erase each listed account again in the restored data, then delete that file (deploy/backup/README.md, \"Erasures and restore\")." >&2
+else
+  rm -f "$pending"
+fi
 cat <<'MSG'
 restore: done. Start the stack the way the installer does, not with a bare `docker compose up -d`:
   1. deploy/install.sh --render-realm      (backups do not hold deploy/rendered; the proxy overlay needs it)

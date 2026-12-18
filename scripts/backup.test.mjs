@@ -93,6 +93,8 @@ function makeInstall(base, name) {
     FAKE_DOCKER_STATE: state,
     COMPOSE_PROJECT_NAME: 'p',
     MAGNET_TLS_DIR: tls,
+    // No ledger unless a test writes one: never the real /var/lib/magnet/erasure-ledger of the machine running the tests.
+    MAGNET_ERASURE_LEDGER: join(dir, 'erasure-ledger'),
   };
   delete env.MAGNET_BACKUP_RECIPIENT;
   return { dir, repo, state, tls, env };
@@ -869,6 +871,141 @@ suite('backup.sh and restore.sh', () => {
       readFileSync(join(dst.state, 'volumes/p_proxy-data/caddy/acme-account'), 'utf8'),
       'ACME-ACCOUNT',
     );
+  });
+
+  describe('erasure ledger (#179, D4)', () => {
+    const H1 = 'a'.repeat(64);
+    const H2 = 'b'.repeat(64);
+    const backupOf = (name) => {
+      const src = makeInstall(base, `${name}-src`);
+      seed(src);
+      const out = join(src.dir, 'out');
+      assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+      return backupIn(out);
+    };
+    const restoreArgs = (file) => ['--identity', identity, '--sha256', sha256(file), file];
+    const pendingFile = (inst) => join(inst.repo, 'deploy/rendered/erasure-pending');
+
+    test('a ledger with entries restores, writes the pending marker and says so', () => {
+      const file = backupOf('led1');
+      const dst = makeInstall(base, 'led1-dst');
+      writeFileSync(
+        dst.env.MAGNET_ERASURE_LEDGER,
+        `# completed erasures\n20261201T000000Z ${H1} req-1\n\n20261202T000000Z ${H2}\n`,
+      );
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /2 completed erasure\(s\).*BEFORE the service takes traffic/);
+      assert.match(r.stderr, /erasure-guard/);
+      const marker = readFileSync(pendingFile(dst), 'utf8');
+      assert.equal(marker, `20261201T000000Z ${H1} req-1\n20261202T000000Z ${H2}\n`);
+      assert.equal(statSync(pendingFile(dst)).mode & 0o777, 0o600);
+      assert.equal(
+        readFileSync(join(dst.state, 'volumes/p_vault-data/sub/file'), 'utf8'),
+        'vault storage',
+      );
+    });
+
+    test('no ledger file: a warning, no marker, the restore succeeds', () => {
+      const file = backupOf('led2');
+      const dst = makeInstall(base, 'led2-dst');
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /no erasure ledger at .*cannot be re-applied/);
+      assert.equal(existsSync(pendingFile(dst)), false);
+    });
+
+    test('an empty ledger (comments only) leaves no marker and removes a stale one', () => {
+      const file = backupOf('led3');
+      const dst = makeInstall(base, 'led3-dst');
+      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, '# nothing yet\n\n');
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      writeFileSync(pendingFile(dst), `20250101T000000Z ${H1}\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(existsSync(pendingFile(dst)), false);
+    });
+
+    for (const [name, content] of [
+      ['a short hash', `20261201T000000Z ${'a'.repeat(63)}\n`],
+      ['an upper-case hash', `20261201T000000Z ${'A'.repeat(64)}\n`],
+      ['a plain user id', '20261201T000000Z 01M6RDSP55V4WYJG6BJRYGCD4P\n'],
+      ['a missing stamp', `${H1}\n`],
+      ['an extra field', `20261201T000000Z ${H1} req-1 extra\n`],
+    ]) {
+      test(`a malformed ledger (${name}) stops the restore before anything is changed`, () => {
+        const file = backupOf(`led-bad-${name.replace(/\W/g, '')}`);
+        const dst = makeInstall(base, `led-bad-${name.replace(/\W/g, '')}-dst`);
+        writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `${content}20261202T000000Z ${H2}\n`);
+        const r = sh(dst, 'restore.sh', restoreArgs(file));
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /erasure ledger .* 1 malformed line\(s\).*Nothing was changed/);
+        assert.equal(existsSync(join(dst.state, 'volumes/p_vault-data')), false);
+        assert.equal(existsSync(join(dst.repo, '.env')), false);
+        assert.equal(existsSync(pendingFile(dst)), false);
+      });
+    }
+
+    test('a ledger that is a symlink or a directory is refused', () => {
+      const file = backupOf('led4');
+      const dst = makeInstall(base, 'led4-dst');
+      writeFileSync(join(dst.dir, 'real-ledger'), `20261201T000000Z ${H1}\n`);
+      symlinkSync(join(dst.dir, 'real-ledger'), dst.env.MAGNET_ERASURE_LEDGER);
+      let r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /not a regular file/);
+      rmSync(dst.env.MAGNET_ERASURE_LEDGER);
+      mkdirSync(dst.env.MAGNET_ERASURE_LEDGER);
+      r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /not a regular file/);
+      assert.equal(existsSync(join(dst.state, 'volumes/p_vault-data')), false);
+    });
+
+    test(
+      'an unreadable ledger is refused, not read as empty',
+      { skip: process.getuid?.() === 0 && 'root reads any file' },
+      () => {
+        const file = backupOf('led5');
+        const dst = makeInstall(base, 'led5-dst');
+        writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1}\n`);
+        chmodSync(dst.env.MAGNET_ERASURE_LEDGER, 0o000);
+        const r = sh(dst, 'restore.sh', restoreArgs(file));
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /cannot read the erasure ledger/);
+        assert.equal(existsSync(join(dst.state, 'volumes/p_vault-data')), false);
+      },
+    );
+
+    test('an empty MAGNET_ERASURE_LEDGER warns that erasures cannot be re-applied', () => {
+      const file = backupOf('led6');
+      const dst = makeInstall(base, 'led6-dst');
+      const r = sh(dst, 'restore.sh', restoreArgs(file), {
+        env: { ...dst.env, MAGNET_ERASURE_LEDGER: '' },
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stderr, /MAGNET_ERASURE_LEDGER is empty/);
+    });
+
+    test('a refused restore (stack running) writes no marker', () => {
+      const file = backupOf('led7');
+      const dst = makeInstall(base, 'led7-dst');
+      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1}\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file), {
+        env: { ...dst.env, FAKE_DOCKER_RUNNING: '1' },
+      });
+      assert.equal(r.status, 1);
+      assert.equal(existsSync(pendingFile(dst)), false);
+    });
+
+    test('the ledger and the marker hold subject hashes only: no plaintext id reaches the output', () => {
+      const file = backupOf('led8');
+      const dst = makeInstall(base, 'led8-dst');
+      writeFileSync(dst.env.MAGNET_ERASURE_LEDGER, `20261201T000000Z ${H1} req-1\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(r.stdout + r.stderr, new RegExp(H1));
+    });
   });
 
   test('an install without the proxy volume still backs up, and restore does not create proxy-data (#1020)', () => {

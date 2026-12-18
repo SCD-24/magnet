@@ -208,6 +208,9 @@ are listed here so they are not lost.
   that option (the daily cron example is in `deploy/backup/README.md`; nothing sets it up for them), only in `--out` on
   the server (copies moved elsewhere are the operator's to expire), and only while backups keep succeeding. An account
   erased today can therefore sit in a backup for up to 30 days, and longer in an off-server copy.
+  Restore side (D4, #179): `deploy/backup/restore.sh` reads the host's erasure ledger and holds the proxy back
+  (`erasure-guard`) while erasures are pending; the per-store re-erase is not built (`deploy/backup/README.md`,
+  "Erasures and restore").
 - **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell
   found none), the `channel_*` columns beyond the migration, and the Vault init script beyond the policy
   wiring.

@@ -243,6 +243,31 @@ volumes or proxy-data>`, `files/tls`, `files/VERSION`, `files/repo/.env` and `fi
 Restoring a backup you did not make is still dangerous: the volumes (Vault data, Postgres) and `.env` come from the
 backup, so a crafted one can plant its own secrets and data. The checksum is what stops that.
 
+### Erasures and restore (#179, D4)
+
+A backup cannot be edited per account, so restoring an older backup brings back an account that was erased after it was
+made. `restore.sh` does not let that reach users silently:
+
+- The **erasure ledger** is a host file that is not in any backup: `/var/lib/magnet/erasure-ledger`
+  (`MAGNET_ERASURE_LEDGER` overrides the path; mode 600, owned by root or the operator). One line per completed erasure:
+  `YYYYMMDDTHHMMSSZ <sha256 of the erased subject, 64 lower-case hex> [request id]`. Blank lines and `#` comments are
+  allowed. It holds hashes only (the `erased_identity` hash of the worker design), never a user id or an e-mail.
+- `restore.sh` reads it **before it changes anything** and stops on a malformed line, a symlink, a directory or an
+  unreadable file (a ledger it cannot read in full is not taken for an empty one). A restore with entries in the ledger
+  writes `deploy/rendered/erasure-pending` (the same lines, mode 600) and prints how many erasures are pending. A restore
+  with an empty or missing ledger removes an old marker, and says so when there is no ledger at all.
+- The one-shot `erasure-guard` (`deploy/compose/proxy.yml`, `deploy/proxy/erasure-guard.sh`) exits 6 while that marker
+  exists, so **the proxy does not start**. `deploy/update.sh` reports it like a closed-sign-up hold-back (exit 5,
+  "PROXY HELD BACK"); `deploy/status.sh` lists it as a one-shot. Start the stack with the installer's command, erase
+  the listed accounts again in the restored data (the worker's erasure covers Postgres, Vault, MinIO, the computer state
+  volume and Keycloak), delete `deploy/rendered/erasure-pending` and run the start command again.
+
+**What this does not do yet.** It holds the proxy back; it does not erase for you. The ledger is written by the erasure
+worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects, VM
+state or Keycloak users by hash yet (the Keycloak step needs open decision K2 of `docs/architecture/account-erasure-keycloak.md`).
+Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
+does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
+
 ### A backup is not restored into an older checkout
 
 Migrations only go forward (there are no down steps), so code that is older than the database it runs on is unsafe.

@@ -43,7 +43,7 @@ COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env
 ONESHOTS=(
   bind-guard db-bootstrap temporal-schema temporal-init keycloak-realm-security vault-volume-init vault-init
   seed-agent minio-init computer-cold-tier-init spire-socket-init spire-agent-preflight spire-bootstrap
-  migrate tls-init proxy-guard signup-guard
+  migrate tls-init proxy-guard signup-guard erasure-guard
 )
 # One-shots that an operator starts by hand with `docker compose run --rm` (seed-agent, profile `tools`). The
 # container is removed when the run ends, so having no container is the normal state, not a failure. A container

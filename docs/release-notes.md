@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore holds the proxy back while completed erasures are pending (#179)
+
+**Who:** operators of the Compose install with the bundled proxy. **A new one-shot `erasure-guard` is part of `deploy/compose/proxy.yml`; run `deploy/update.sh` or `up -d --build` with the installer's flags to get it. Nothing to do if you keep no erasure ledger.**
+
+- `deploy/backup/restore.sh` now reads `/var/lib/magnet/erasure-ledger` (`MAGNET_ERASURE_LEDGER`), a host file outside every backup, and refuses a malformed, linked or unreadable one before it changes anything. Entries make it write `deploy/rendered/erasure-pending`; the proxy does not start while that file exists (`update.sh` exit 5).
+- It does not erase anything itself. Re-apply each erasure by hand, delete the marker, start again. See `deploy/backup/README.md`, "Erasures and restore". The ledger writer and the per-store restore steps (Postgres, Vault, MinIO, computer state, Keycloak) are still open.
+- Tested with the fake Docker of `scripts/*.test.mjs`; not run on a Docker host.
+
 ## Temporal server 1.32.3 and OpenTelemetry 1.47 (#30)
 
 **Who:** operators of the in-cluster Temporal (Helm) and of the Compose stack. **Schedule a Temporal restart; no schema change, no data migration.**

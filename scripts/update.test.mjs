@@ -666,6 +666,40 @@ suite('deploy/update.sh', () => {
     assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /result proxy-held-back/);
   });
 
+  test('reports a held-back proxy (erasure-guard exit 6) as exit 5, not as a failure (#179)', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), { FAKE_DOCKER_EXIT_ERASURE_GUARD: '6' });
+    assert.equal(r.status, 5, r.stdout + r.stderr);
+    assert.match(r.stderr, /PROXY HELD BACK: completed account erasures/);
+    assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /erasure-guard=6/);
+    assert.match(readFileSync(join(inst.out, 'update.log'), 'utf8'), /result proxy-held-back/);
+  });
+
+  test('erasure-guard exit 6 with a failed up and a service not running is a failure, not exit 5 (#179)', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_EXIT_ERASURE_GUARD: '6',
+      FAKE_DOCKER_UP_RC: '1',
+      FAKE_DOCKER_DOWN: 'platform-api',
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stderr, /PROXY HELD BACK/);
+    assert.match(r.stderr, /erasure-guard exited 6/);
+  });
+
+  test('a stale erasure-guard container is a failed start, not a pass (#179)', () => {
+    const inst = makeInstall();
+    release(inst.origin, 'v2.0.0');
+    const r = upd(inst, base_args(inst, 'v2.0.0'), {
+      FAKE_DOCKER_UP_RC: '1',
+      FAKE_DOCKER_STALE: 'erasure-guard',
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /erasure-guard did not pass \(exit stale/);
+  });
+
   test('signup-guard exit 5 with a failed up is a held-back proxy only while the other services run', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
