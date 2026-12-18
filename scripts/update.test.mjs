@@ -395,12 +395,26 @@ suite('deploy/update.sh', () => {
     test('refuses a bad --max-age-days before anything runs; rollback refuses it too', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
-      for (const bad of [['--max-age-days'], ['--max-age-days', '0'], ['--max-age-days', 'x'], ['--max-age-days', '-1']]) {
+      for (const bad of [
+        ['--max-age-days'],
+        ['--max-age-days', '0'],
+        ['--max-age-days', 'x'],
+        ['--max-age-days', '-1'],
+      ]) {
         const r = upd(inst, [...base_args(inst, 'v2.0.0'), ...bad]);
         assert.notEqual(r.status, 0, bad.join(' '));
         assert.match(r.stderr, /--max-age-days needs/, bad.join(' '));
       }
-      const rb = upd(inst, ['--rollback', '--out', inst.out, '--identity', identity, '--yes', '--max-age-days', '30']);
+      const rb = upd(inst, [
+        '--rollback',
+        '--out',
+        inst.out,
+        '--identity',
+        identity,
+        '--yes',
+        '--max-age-days',
+        '30',
+      ]);
       assert.notEqual(rb.status, 0);
       assert.match(rb.stderr, /--max-age-days is for an update/);
       assert.equal(head(inst), inst.v1);

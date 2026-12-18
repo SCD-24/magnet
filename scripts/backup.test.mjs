@@ -1879,9 +1879,14 @@ suite('backup.sh and restore.sh', () => {
           `#!/bin/sh\ncase " $* " in *" -d "*) exec ${real} "$@" ;; esac\nexec ${real} -d '400 days' "$@"\n`,
         );
         chmodSync(join(bin, 'date'), 0o755);
-        const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', pub, '--max-age-days', '30'], {
-          env: { ...inst.env, PATH: `${bin}:${inst.env.PATH}` },
-        });
+        const r = sh(
+          inst,
+          'backup.sh',
+          ['--out', out, '--recipient', pub, '--max-age-days', '30'],
+          {
+            env: { ...inst.env, PATH: `${bin}:${inst.env.PATH}` },
+          },
+        );
         assert.equal(r.status, 0, r.stderr);
         const left = archives(out);
         assert.equal(left.length, 2, left.join(' '));
@@ -1901,7 +1906,11 @@ suite('backup.sh and restore.sh', () => {
         assert.notEqual(r.status, 0);
         assert.match(r.stderr, /dated more than a day in the future; it is NOT expired/);
         assert.ok(existsSync(join(far.out, far.files[2])), 'kept');
-        assert.equal(existsSync(join(far.out, far.files[1])), false, 'the real old ones still expire');
+        assert.equal(
+          existsSync(join(far.out, far.files[1])),
+          false,
+          'the real old ones still expire',
+        );
       });
 
       test('a near-miss file name is warned about and never deleted', () => {
@@ -1911,7 +1920,10 @@ suite('backup.sh and restore.sh', () => {
         const r = run(inst, out, '--max-age-days', '30');
         assert.equal(r.status, 0, r.stderr);
         assert.ok(existsSync(join(out, odd)));
-        assert.match(r.stderr, new RegExp(`${odd.replace(/\./g, '\\.')} looks like a backup but is not named like one`));
+        assert.match(
+          r.stderr,
+          new RegExp(`${odd.replace(/\./g, '\\.')} looks like a backup but is not named like one`),
+        );
       });
 
       test('an unreadable update.log stops the retention too: nothing is deleted', () => {
