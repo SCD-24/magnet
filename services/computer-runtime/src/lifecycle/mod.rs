@@ -116,7 +116,7 @@ use desktop::DaemonGate;
 
 pub(crate) use lease::DEADLINE_LEASES;
 
-pub use erase::ErasedComputers;
+pub use erase::{ErasedComputers, ERASURE_NOT_RUNNING};
 pub use recover_lost::LOST_VM_RECOVERY_CONCURRENCY;
 pub use restart::SettingsView;
 pub use rollout::{

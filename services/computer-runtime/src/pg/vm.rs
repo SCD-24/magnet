@@ -178,6 +178,17 @@ impl VmStore for PgStore {
             .map_err(|e| backend(&e))
     }
 
+    async fn erasure_running(&self, user_id: &str) -> Result<bool, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let running: bool = sqlx::query_scalar("SELECT computer.erasure_running($1::text)")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        Ok(running)
+    }
+
     async fn delete_vm(
         &self,
         row: &VmRow,

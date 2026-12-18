@@ -275,7 +275,10 @@ service Computer {
   // reason stays, is counted in remaining and does not stop the others. remaining is the number
   // of the user's VM rows left after the call: the caller treats anything above 0 as not done
   // and calls again. Idempotent: a user with no VM answers destroyed 0, remaining 0.
-  // INVALID_ARGUMENT for a user_id that is not a ULID.
+  // INVALID_ARGUMENT for a user_id that is not a ULID. FAILED_PRECONDITION
+  // "erasure_not_running" unless the user has an account erasure request in state running whose
+  // grace period is over: nothing is read further, destroyed or deleted. Call it before the
+  // user's agents are purged: an isolated VM of a purged agent can no longer be claimed.
   rpc EraseUserComputers(EraseUserComputersRequest) returns (EraseUserComputersResponse);
 }
 

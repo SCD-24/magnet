@@ -55,6 +55,8 @@ struct Inner {
     folder_events: Vec<(String, String, crate::store::FolderBatch)>,
     /// How many more folder release batches succeed before they fail (`None`: never fail).
     folder_ok_left: Option<usize>,
+    /// Users with a running erasure request ([`MemStore::set_erasure_running`]).
+    erasures_running: HashSet<String>,
 }
 
 /// A VM write whose failures a test injects with [`MemStore::fail_writes`].
@@ -174,6 +176,17 @@ impl MemStore {
             .unwrap()
             .agents
             .insert((user_id.to_string(), agent_id.to_string()));
+    }
+
+    /// Declares whether `user_id` has a running account erasure request, which
+    /// `Lifecycle::erase_user_computers` requires.
+    pub fn set_erasure_running(&self, user_id: &str, running: bool) {
+        let mut g = self.0.lock().unwrap();
+        if running {
+            g.erasures_running.insert(user_id.to_string());
+        } else {
+            g.erasures_running.remove(user_id);
+        }
     }
 
     /// Every event appended so far, in order.
@@ -345,6 +358,10 @@ impl VmStore for MemStore {
             .collect();
         rows.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(rows)
+    }
+
+    async fn erasure_running(&self, user_id: &str) -> Result<bool, StoreError> {
+        Ok(self.0.lock().unwrap().erasures_running.contains(user_id))
     }
 
     async fn delete_vm(

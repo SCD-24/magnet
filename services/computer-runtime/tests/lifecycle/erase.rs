@@ -3,7 +3,7 @@
 //! user's VM is touched.
 
 use crate::common::{isolated, shared, Fixture, AGENT, T0, USER};
-use computer_runtime::lifecycle::ErasedComputers;
+use computer_runtime::lifecycle::{ErasedComputers, ERASURE_NOT_RUNNING};
 use computer_runtime::machine::{DeleteReason, VmState};
 use computer_runtime::store::{Pending, VmDeleted, VmOp, VmRow, VmStore};
 use tonic::Code;
@@ -21,6 +21,10 @@ fn fixture() -> Fixture {
         f.store.add_agent(USER, agent);
     }
     f.store.add_agent(OTHER_USER, OTHER_AGENT);
+    // Both users have a running erasure request, so the tenant tests prove the user id is the
+    // only selector, not that the other user was refused.
+    f.store.set_erasure_running(USER, true);
+    f.store.set_erasure_running(OTHER_USER, true);
     f
 }
 
@@ -286,4 +290,44 @@ async fn a_vm_held_by_a_live_claim_stays_counted_and_the_others_go() {
     let left = f.store.rows();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, ids[0]);
+}
+
+#[tokio::test]
+async fn a_user_with_no_running_erasure_request_is_refused_and_nothing_is_destroyed() {
+    let f = fixture();
+    let ids = every_state(&f).await;
+    let destroys_before = f.driver.count("destroy");
+    let rows_before = f.store.rows();
+
+    // No request at all, and a request that is only another user's.
+    f.store.set_erasure_running(USER, false);
+    for _ in 0..2 {
+        let err = f.lifecycle.erase_user_computers(USER).await.unwrap_err();
+        assert_eq!(
+            (err.code(), err.message()),
+            (Code::FailedPrecondition, ERASURE_NOT_RUNNING)
+        );
+    }
+
+    assert_eq!(f.driver.count("destroy"), destroys_before);
+    assert_eq!(f.store.rows(), rows_before);
+    assert_eq!(f.store.deleted_events(), vec![]);
+
+    // Once the worker's request runs, the same call erases.
+    f.store.set_erasure_running(USER, true);
+    let erased = f.lifecycle.erase_user_computers(USER).await.unwrap();
+    assert_eq!((erased.destroyed, erased.remaining), (ids.len(), 0));
+}
+
+#[tokio::test]
+async fn another_users_running_request_is_no_proof_for_this_user() {
+    let f = fixture();
+    every_state(&f).await;
+    f.store.set_erasure_running(USER, false);
+    f.store.set_erasure_running(OTHER_USER, true);
+
+    let err = f.lifecycle.erase_user_computers(USER).await.unwrap_err();
+
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(f.store.rows().len(), 5);
 }

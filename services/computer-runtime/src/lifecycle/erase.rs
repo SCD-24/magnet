@@ -10,6 +10,9 @@ use super::delete::COLD_TIER_UNAVAILABLE;
 use super::lease::Leased;
 use super::Lifecycle;
 
+/// The message of the `FAILED_PRECONDITION` answer when the user has no running erasure request.
+pub const ERASURE_NOT_RUNNING: &str = "erasure_not_running";
+
 /// What [`Lifecycle::erase_user_computers`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ErasedComputers {
@@ -30,11 +33,22 @@ fn is_busy(status: &Status) -> bool {
     status.code() == Code::Unavailable && status.message() == "vm_busy"
 }
 
+/// The refusal to erase a user who has no running erasure request.
+fn erasure_not_running() -> Status {
+    Status::failed_precondition(ERASURE_NOT_RUNNING)
+}
+
 impl Lifecycle {
     /// Destroys every VM of `user_id`, isolated and shared, and deletes the rows (one
     /// `computer.deleted` event each, reason `account_erased`). Each VM goes through the same
     /// claim, lease and driver destroy as [`Self::delete_own_computer`]: the destroy removes the
     /// VM's directory (volume, snapshot, rootfs, config drive) and its cold-tier archive.
+    ///
+    /// Proof of an erasure: before anything is read or destroyed, the store must answer that
+    /// `user_id` has an erasure request in state `running` whose grace period is over
+    /// (`computer.erasure_running`, a narrow read). Otherwise `FAILED_PRECONDITION`
+    /// (`erasure_not_running`) and nothing changes, so a caller with the wrong user id, or a
+    /// request still in its grace period, destroys no VM.
     ///
     /// Tenant bound: the VMs come from [`crate::store::VmStore::list_user_vms`], which filters on
     /// `user_id`, and a row of any other user (a store that misbehaves) is never touched. Every
@@ -48,6 +62,10 @@ impl Lifecycle {
     /// Idempotent: a user with no VM answers `0` destroyed and `0` remaining, and a retry only
     /// finds what is left. The caller treats `remaining > 0` as not done and calls again.
     pub async fn erase_user_computers(&self, user_id: &str) -> Result<ErasedComputers, Status> {
+        if !self.store.erasure_running(user_id).await? {
+            tracing::warn!("erase: refused, the user has no running erasure request");
+            return Err(erasure_not_running());
+        }
         let mut destroyed = 0;
         for row in self.store.list_user_vms(user_id).await? {
             if row.user_id != user_id {

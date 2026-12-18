@@ -140,6 +140,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: "Which queued or running task holds an agent's due wakes; computer_service gets that one task's id and status and no read of tasks (0269)."
+      'computer.erasure_running(text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: "Whether the user has an account erasure request in state running whose grace period is over; computer-runtime asks it before EraseUserComputers destroys anything. computer_service gets this one boolean and no read of the request table, and rows stay filtered by erasure_request's tenant_isolation on app.user_id (0341)."
       'computer.image_version_counts()':
         owner: computer_owner
         execute: [computer_owner, computer_service]
