@@ -126,6 +126,13 @@ scheduled is not a retention policy. Set one up once, after the first manual bac
 **Cron.** A daily job (30 days of backups, one a day; run it as the user that owns the checkout and `--out`, outside the checkout, with `age`,
 `docker` and `flock` on the cron `PATH`; the stack is stopped for the length of the copy, so pick a quiet hour):
 
+Create the log file once, as root, before the first run. `/var/log` is usually writable only by root, and when the shell cannot open the
+redirect target it skips `backup.sh` altogether: no backup, no expiry, and the error goes nowhere useful. Or log to a path that `magnet` owns.
+
+```
+install -o magnet -m 640 /dev/null /var/log/magnet-backup.log
+```
+
 ```
 # /etc/cron.d/magnet-backup  (minute hour day month weekday user command)
 17 3 * * * magnet umask 077 && cd /opt/magnet && deploy/backup/backup.sh --out /var/backups/magnet --recipient-file /etc/magnet/backup-recipients.txt --max-age-days 30 >> /var/log/magnet-backup.log 2>&1
