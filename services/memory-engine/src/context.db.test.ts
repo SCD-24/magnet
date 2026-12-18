@@ -12,9 +12,9 @@ import {
   cleanup,
   MIGRATION_LOCK_KEY,
   seedChunk,
-  seedTurn,
   withGuard,
 } from './retrieval/retrieval-harness.js';
+import { seedTurn } from './retrieval/turn-harness.js';
 
 const BASE = Date.parse('2026-01-01T00:00:00Z');
 

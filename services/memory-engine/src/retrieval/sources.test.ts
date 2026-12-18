@@ -32,9 +32,12 @@ describe('the taint of an indexed turn', () => {
     ['false', false],
     ['null (a row from before the column)', null],
     ['absent', undefined],
-  ])('is untrusted and tainted `web` when taint_complete is %s and its labels are empty', async (_name, complete) => {
-    expect(await loaded([], complete)).toMatchObject({ trust: 'untrusted', taint: ['web'] });
-  });
+  ])(
+    'is untrusted and tainted `web` when taint_complete is %s and its labels are empty',
+    async (_name, complete) => {
+      expect(await loaded([], complete)).toMatchObject({ trust: 'untrusted', taint: ['web'] });
+    },
+  );
 
   it('is untrusted and keeps its labels when it is tainted and complete', async () => {
     expect(await loaded(['web'], true)).toMatchObject({ trust: 'untrusted', taint: ['web'] });
