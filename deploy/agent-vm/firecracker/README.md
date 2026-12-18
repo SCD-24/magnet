@@ -208,7 +208,8 @@ and `iproute2`.
       `computer-runtime-cold-tier`). Backups of `computer-runtime-state` can hold guest memory from
       local snapshots: keep them encrypted and erase them per account.
 - [ ] The host is a single self-hosted server. No hosted, multi-tenant or cloud deployment may run
-      until #11 ships with C11-2 and C11-3. Account erasure does not delete VM files yet (tracked
-      under #11 as WP-4b): erase them by hand.
+      until #11 ships with C11-2 and C11-3. Account erasure does not delete VM files yet:
+      `EraseUserComputers` (#173) exists, but the erasure worker that must call it is not built
+      (#171). Erase them by hand.
 - Firecracker and jailer from `$OUT/bin` (or any v1.17.0 build) at the paths the runtime is
   configured with.
