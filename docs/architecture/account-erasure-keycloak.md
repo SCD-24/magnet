@@ -152,7 +152,8 @@ Each is a reason this is a design note and not a small PR.
   stored hash cannot find the Keycloak user; for Keycloak the subject is the user id, so the
   restore step can iterate the restored Keycloak users, hash each id and delete the matches.
   Open decision K2: that, or keep the plain `kcId` (an id that points at nothing once the user is
-  gone).
+  gone). First step built (#179): `deploy/backup/reapply-erasures.sh --store keycloak` does the
+  iterate-hash-delete variant, so K2 is not needed for it; the ledger must hold `sha256(kcId text)`.
 
 ## 6. Tests the PR must have
 
