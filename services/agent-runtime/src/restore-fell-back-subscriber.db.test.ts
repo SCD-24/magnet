@@ -257,14 +257,27 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
         );
         expect(pol.rows.length, `${rolname} has a restrictive insert policy`).toBeGreaterThan(0);
         for (const { with_check } of pol.rows) {
-          expect(with_check ?? '', `${rolname} allow-list`).not.toMatch(/computer_restarted|LIKE|~~|%/i);
+          expect(with_check ?? '', `${rolname} allow-list`).not.toMatch(
+            /computer_restarted|LIKE|~~|%/i,
+          );
         }
       }
       // Every source in use, so a role's own source pin cannot be what rejects the insert.
       const sources = [
-        'agent-runtime', 'platform-api', 'computer-runtime', 'task-scheduler', 'policy-guard',
-        'memory-engine', 'web-app', 'slack', 'teams', 'email', 'sms', 'test',
-        'agent-worker', 'agent:01TEST',
+        'agent-runtime',
+        'platform-api',
+        'computer-runtime',
+        'task-scheduler',
+        'policy-guard',
+        'memory-engine',
+        'web-app',
+        'slack',
+        'teams',
+        'email',
+        'sms',
+        'test',
+        'agent-worker',
+        'agent:01TEST',
       ];
       const tryInsert = (pool: pg.Pool, source: string, trust: string) =>
         withUserContext(pool, userId, (c) =>
@@ -301,7 +314,8 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
         const accepted: string[] = [];
         try {
           for (const { trust, source } of combos) {
-            if (await tryInsert(pool, source, trust)) accepted.push(`${rolname} (${trust}, ${source})`);
+            if (await tryInsert(pool, source, trust))
+              accepted.push(`${rolname} (${trust}, ${source})`);
           }
         } finally {
           await pool.end();
