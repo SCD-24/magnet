@@ -21,7 +21,7 @@ Two lines, both owner-decided on 2026-12-18 (issue #182). Use them verbatim; do 
 | Case | Text |
 |---|---|
 | Fallback cold boot: the snapshot was unusable (`snapshot_refused`, `snapshot_rejected`, `after_consume`, `owner_mismatch`, and any later reason that means unexpected loss) | `Your computer had to restart. Open windows and running programs were lost. Files are kept.` |
-| Routine identity-renewal cold boot (`identity_renewal`) | `Your computer restarted for a routine security refresh.` |
+| Routine identity-renewal cold boot (`identity_renewal`) | `Your computer restarted for a routine security refresh. Open windows were closed. Files are kept.` |
 
 Rules for these lines:
 
@@ -43,18 +43,18 @@ Constants (web-app, next to `dropNoteCopy.ts`, or in the new notice module):
 ```ts
 export const RESTART_FALLBACK_TEXT =
   'Your computer had to restart. Open windows and running programs were lost. Files are kept.';
-export const RESTART_ROUTINE_TEXT = 'Your computer restarted for a routine security refresh.';
+export const RESTART_ROUTINE_TEXT =
+  'Your computer restarted for a routine security refresh. Open windows were closed. Files are kept.';
 ```
 
-### One open point for the owner (judgement, not tested with users)
+### Decided: the routine line also says windows were closed (judgement, not tested with users)
 
-A routine renewal is also a cold boot, so open windows are closed there too. The softer line does
-not say so. If a user has an unsaved document open in a window on a long-idle computer, that line
-under-informs. Recommended single-clause addition, if the owner agrees:
-
-`Your computer restarted for a routine security refresh. Open windows were closed.`
-
-Ship the owner's text above unless that is answered. This only changes `RESTART_ROUTINE_TEXT`.
+A routine renewal is also a cold boot, so open windows are closed there too. The owner's first
+sentence alone would under-inform a user with an unsaved document open in a window on a long-idle
+computer. The shipped line (`computer.restart_routine`, `computerRestartNote.ts`) keeps the owner's
+sentence verbatim and adds `Open windows were closed. Files are kept.` The owner's sentence alone was
+the first version of this page; if the owner objects to the addition, only `RESTART_ROUTINE_TEXT`
+changes.
 
 ## Dependency the routine line has on WP-1a2 and WP-1a3
 
@@ -82,7 +82,7 @@ dropped messages, compaction and cancellation (`role: 'note'`, `NoteTurn` in `Th
 | Position | in event order, indented like other notes (`--turn-indent`), 8px (`--space-2`) above and below the neighbouring turns, as `.turn-note` already does |
 | Fill, border, icon | none. The sentence carries the meaning; no colour or icon is needed to read it. A warning colour would make a harmless-to-the-files event look like an error |
 | Interactive | no. Not focusable, no button, no "Dismiss". It stays in the history like any note |
-| Width | wraps to the thread column (max 760px). At 390px wide it is three lines; no truncation, no ellipsis |
+| Width | wraps to the thread column (`--thread-max`: 760px minimum, 90% of the pane, 1200px cap) less `--turn-indent` (44px). At 390px wide the fallback line is two lines and the routine line is three (static render, Inter 13px, 298px of text width); on a 1280px window each is one line. No truncation, no ellipsis |
 
 I chose the quiet inline note over a banner or a divider with rules for these reasons. A banner
 needs dismissal state and is wrong once the user has read it. The compaction divider (rules on both
