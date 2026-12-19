@@ -252,6 +252,7 @@ describe.skipIf(!dbUrl)('erasure_stage_rank and verify_write hardening (0347, in
   it('rejects unknown stage strings via CHECK while allowing platform_api_erasure inserts (#201)', async () => {
     await inTx(async (c) => {
       await seedUsers(c);
+      await asTenant(c, A);
       await expectDenied(
         c,
         `INSERT INTO registry.erasure_request (id, user_id, reauth_at, stage)
@@ -259,7 +260,6 @@ describe.skipIf(!dbUrl)('erasure_stage_rank and verify_write hardening (0347, in
         [randomUlid(), A],
         PG_CHECK_VIOLATION,
       );
-      await asTenant(c, A);
       await c.query('SET LOCAL ROLE platform_api_erasure');
       await c.query(
         'INSERT INTO registry.erasure_request (id, user_id, reauth_at) VALUES ($1, $2, now())',
