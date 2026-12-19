@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore: resolve the user ids of pending erasures (#179, second store)
+
+**Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
+
+- New `deploy/backup/reapply-erasures.sh --store uids [--apply]`: with only `postgres` running, it reads the restored `registry."user"` in a read-only session, hashes each `oidc_subject` (sha256, as for Keycloak) and, with `--apply`, writes `<hash> <user id>` for the users whose hash is in `deploy/rendered/erasure-pending` to `deploy/rendered/erasure-uids` (mode 600). The Postgres rows, Vault, MinIO and the computer state volume are all keyed by that id, so this list is what a per-store re-erase starts from.
+- It deletes nothing, notes no store as re-erased, and never removes the marker: the proxy stays held back. `restore.sh` removes `erasure-uids` when it writes a new marker. Delete it together with the marker.
+- Tested with a fake `docker` and a fake `psql`; not run against a real Postgres or on a Docker host. The Postgres, Vault, MinIO and computer-state deletes are still by hand.
+
 ## Restore: re-apply pending erasures to Keycloak (#179, first store)
 
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
