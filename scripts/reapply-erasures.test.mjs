@@ -125,7 +125,8 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     assert.deepEqual(users(inst), [uuid(1), uuid(3)]);
     assert.ok(existsSync(inst.pending), 'the marker is never deleted by this script');
     const note = readFileSync(reapplied(inst), 'utf8');
-    for (const id of [uuid(2), uuid(5)]) assert.match(note, new RegExp(`${sha(id)} keycloak \\d{8}T\\d{6}Z`));
+    for (const id of [uuid(2), uuid(5)])
+      assert.match(note, new RegExp(`${sha(id)} keycloak \\d{8}T\\d{6}Z`));
     assert.match(r.stderr, /NOT removed/);
     assert.equal(statModeOf(reapplied(inst)), 0o600);
   });
@@ -161,7 +162,10 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /1 match 4001 pending erasure entries/);
     assert.deepEqual(users(inst), [uuid(victim + 1000)]);
-    assert.match(readFileSync(reapplied(inst), 'utf8'), new RegExp(`${sha(uuid(victim))} keycloak`));
+    assert.match(
+      readFileSync(reapplied(inst), 'utf8'),
+      new RegExp(`${sha(uuid(victim))} keycloak`),
+    );
   });
 
   test('a server that caps pages below 100 rows is still read to the end (infosec F2)', () => {
@@ -180,16 +184,23 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     // a PATH of symlinks to every command the scripts use, except sha256sum and shasum
     const tools = join(inst.dir, 'tools');
     mkdirSync(tools);
-    const need = 'bash sh env grep awk sort cut stat id mktemp wc tr date touch chmod cat sed rm mv tail head dirname uniq'.split(' ');
+    const need =
+      'bash sh env grep awk sort cut stat id mktemp wc tr date touch chmod cat sed rm mv tail head dirname uniq'.split(
+        ' ',
+      );
     for (const t of need) {
       const w = spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
       if (w) symlinkSync(w, join(tools, t));
     }
     symlinkSync(join(inst.dir, 'bin/docker'), join(tools, 'docker'));
-    const r = spawnSync(join(tools, 'bash'), [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), '--store', 'keycloak', '--apply'], {
-      env: { ...inst.env, PATH: tools },
-      encoding: 'utf8',
-    });
+    const r = spawnSync(
+      join(tools, 'bash'),
+      [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), '--store', 'keycloak', '--apply'],
+      {
+        env: { ...inst.env, PATH: tools },
+        encoding: 'utf8',
+      },
+    );
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /no working sha256 tool/);
     assert.deepEqual(users(inst), [uuid(1), uuid(2)]);
@@ -255,7 +266,13 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     // each `compose exec` logs in again (list, delete, read-back list); no other kcadm call sees the password
     const withPw = kc.split('\n').filter((l) => l.includes('pw-secret'));
     assert.ok(withPw.length >= 1 && withPw.every((l) => l.startsWith('config credentials')));
-    assert.doesNotMatch(kc.split('\n').filter((l) => !l.startsWith('config')).join('\n'), /--password|-p pw/);
+    assert.doesNotMatch(
+      kc
+        .split('\n')
+        .filter((l) => !l.startsWith('config'))
+        .join('\n'),
+      /--password|-p pw/,
+    );
     for (const text of [r.stdout, r.stderr]) {
       assert.doesNotMatch(text, new RegExp(uuid(2)));
       assert.doesNotMatch(text, new RegExp(sha(uuid(2))));
