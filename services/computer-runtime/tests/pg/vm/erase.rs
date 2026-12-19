@@ -415,3 +415,69 @@ async fn delete_agent_row(e: &Env, user: &str, agent: &str) {
         .unwrap();
     tx.commit().await.unwrap();
 }
+
+/// `computer.erasure_count(user)` as its only caller, `computer_owner` (the verify definer of
+/// stage 10 will run as that role); `computer_service` is checked to be refused separately.
+async fn erasure_count(e: &Env, user: &str) -> i32 {
+    let mut tx = e.admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL ROLE computer_owner")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let (n,): (i32,) = sqlx::query_as("SELECT computer.erasure_count($1::text)")
+        .bind(user)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    n
+}
+
+/// Stage 10 counts `computer.vm` rows per user: both kinds count, another user's rows do not, and
+/// the count is 0 after `EraseUserComputers` (the rows are the record that the files exist).
+#[tokio::test]
+async fn erasure_count_is_the_users_vm_rows_and_zero_after_the_erase() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other, _) = seed(&e.admin).await;
+    assert_eq!(erasure_count(&e, &user).await, 0);
+
+    save_isolated(&e, &user, &agent).await;
+    e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    e.lifecycle
+        .ensure_running(&isolated(&user, &agent))
+        .await
+        .unwrap();
+    e.lifecycle.ensure_running(&shared(&other)).await.unwrap();
+    assert_eq!(erasure_count(&e, &user).await, 2);
+    assert_eq!(erasure_count(&e, &other).await, 1);
+
+    running_erasure(&e, &user).await;
+    let erased = e.lifecycle.erase_user_computers(&user).await.unwrap();
+    assert_eq!((erased.destroyed, erased.remaining), (2, 0));
+    assert_eq!(erasure_count(&e, &user).await, 0);
+    assert_eq!(
+        erasure_count(&e, &other).await,
+        1,
+        "another user's VM stays counted"
+    );
+}
+
+/// The count crosses tenants by id, so the runtime's own role must not be able to call it.
+#[tokio::test]
+async fn erasure_count_is_refused_to_computer_service() {
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let mut tx = e.admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL ROLE computer_service")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let err = sqlx::query_as::<_, (i32,)>("SELECT computer.erasure_count($1::text)")
+        .bind(&user)
+        .fetch_one(&mut *tx)
+        .await
+        .expect_err("computer_service must not count VMs by user id");
+    assert!(err.to_string().contains("permission denied"), "{err}");
+}

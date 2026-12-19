@@ -144,6 +144,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: "Whether the user has an account erasure request in state running whose grace period is over; computer-runtime asks it before EraseUserComputers destroys anything. computer_service gets this one boolean and no read of the request table, and rows stay filtered by erasure_request's tenant_isolation on app.user_id (0341)."
+      'computer.erasure_count(text)':
+        owner: computer_owner
+        execute: [computer_owner]
+        reason: "How many computer.vm rows (shared and isolated) a user has, counted across tenants by id for the account-erasure verify (stage 10, #1430); returns one integer. EXECUTE stays with computer_owner only: no service role may count another tenant's VMs, and the verify function is granted it by its own migration (0343)."
       'computer.image_version_counts()':
         owner: computer_owner
         execute: [computer_owner, computer_service]
