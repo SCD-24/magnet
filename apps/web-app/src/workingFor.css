@@ -96,6 +96,11 @@
   margin-top: var(--space-2);
 }
 
+/* Two computer-restart notes in a row stay two separate lines, not one paragraph. */
+.turn-note[data-reason^='computer.restart'] + .turn-note[data-reason^='computer.restart'] {
+  margin-top: var(--space-2);
+}
+
 /* Tablet icon rail: the row text is hidden, so a dot on the avatar carries the state. */
 @media (min-width: 640px) and (max-width: 1023px) {
   .rail-item[data-working] {
