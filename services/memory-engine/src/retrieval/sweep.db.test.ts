@@ -21,7 +21,7 @@ import { seedTurn } from './turn-harness.js';
 import type { Db } from './sources.js';
 import { sweep } from './sweep.js';
 
-const NOT_RUN = { ran: false, queued: 0, retried: 0, orphans: 0 };
+const NOT_RUN = { ran: false, queued: 0, relabeled: 0, retried: 0, orphans: 0 };
 
 describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
   let pool: pg.Pool;
@@ -53,6 +53,7 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
       expect(await sweep(recording, user)).toEqual({
         ran: true,
         queued: 3,
+        relabeled: 0,
         retried: 0,
         orphans: 0,
       });
@@ -60,7 +61,8 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
         [item, turn, 'my-skill'].sort(),
       );
       const inserts = seen.filter((text) => text.includes('INSERT INTO memory.index_queue'));
-      expect(inserts).toHaveLength(3);
+      // Three source anti-joins and the turn relabel step.
+      expect(inserts).toHaveLength(4);
       for (const text of inserts) {
         expect(text).toContain('ON CONFLICT (user_id, source, source_id) DO NOTHING');
       }
@@ -80,7 +82,13 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
       ]);
 
       // `lost` itself now has neither a chunk nor a queue row, so it is queued again.
-      expect(await sweep(c, user)).toEqual({ ran: true, queued: 1, retried: 0, orphans: 1 });
+      expect(await sweep(c, user)).toEqual({
+        ran: true,
+        queued: 1,
+        relabeled: 0,
+        retried: 0,
+        orphans: 1,
+      });
       expect((await chunksOf(c, user)).map((r) => r.source_id)).toEqual([kept]);
       expect(await queueOf(c, user)).toMatchObject([{ source_id: lost }]);
     });
@@ -120,12 +128,74 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
           [user, id, attempts, age],
         );
       }
-      expect(await sweep(c, user)).toEqual({ ran: true, queued: 0, retried: 1, orphans: 0 });
+      expect(await sweep(c, user)).toEqual({
+        ran: true,
+        queued: 0,
+        relabeled: 0,
+        retried: 1,
+        orphans: 0,
+      });
       expect((await queueOf(c, user)).map((q) => [q.source_id, q.attempts])).toEqual([
         ['old-failing', MAX_ATTEMPTS - 1],
         ['old-parked', 0],
         ['young-parked', MAX_ATTEMPTS + 1],
       ]);
+    });
+  });
+
+  it('queues a turn whose chunks predate the web label of an incomplete turn, and only that turn', async () => {
+    await tx(async (c, user) => {
+      await ensureUser(c, user);
+      const complete = await seedTurn(c, user, { taintComplete: true });
+      const legacy = await seedTurn(c, user, { content: 'legacy', taintComplete: true });
+      const partial = await seedTurn(c, user, { taint: ['file'], taintComplete: true });
+      const already = await seedTurn(c, user, { content: 'web', taint: ['web'] });
+      for (const id of [complete, legacy, partial, already]) {
+        await indexOne(c, user, { source: 'turn', sourceId: id });
+      }
+      // The two turns were indexed as complete, which is what an indexer from before #169 did
+      // for a NULL or false flag; the column is changed without a trigger (a turn is never updated).
+      await c.query(`UPDATE history.interaction_turn SET taint_complete = NULL WHERE id = $1`, [
+        legacy,
+      ]);
+      await c.query(`UPDATE history.interaction_turn SET taint_complete = false WHERE id = $1`, [
+        partial,
+      ]);
+      expect(await queueOf(c, user)).toEqual([]);
+      expect((await chunksOf(c, user, legacy)).map((r) => r.trust)).toEqual(['trusted']);
+
+      expect(await sweep(c, user)).toMatchObject({ ran: true, queued: 0, relabeled: 2 });
+      expect((await queueOf(c, user)).map((q) => q.source_id).sort()).toEqual(
+        [legacy, partial].sort(),
+      );
+      for (const id of [legacy, partial]) {
+        await indexOne(c, user, { source: 'turn', sourceId: id });
+      }
+
+      expect(await chunksOf(c, user, legacy)).toMatchObject([
+        { trust: 'untrusted', taint: ['web'] },
+      ]);
+      expect(await chunksOf(c, user, partial)).toMatchObject([
+        { trust: 'untrusted', taint: ['file', 'web'] },
+      ]);
+      expect(await chunksOf(c, user, complete)).toMatchObject([{ trust: 'trusted', taint: [] }]);
+      expect(await chunksOf(c, user, already)).toMatchObject([
+        { trust: 'untrusted', taint: ['web'] },
+      ]);
+
+      // Nothing is left to relabel: the next sweep queues nothing.
+      await c.query(
+        `UPDATE memory.index_state SET swept_at = now() - interval '61 minutes' WHERE user_id = $1`,
+        [user],
+      );
+      expect(await sweep(c, user)).toEqual({
+        ran: true,
+        queued: 0,
+        relabeled: 0,
+        retried: 0,
+        orphans: 0,
+      });
+      expect(await queueOf(c, user)).toEqual([]);
     });
   });
 });
