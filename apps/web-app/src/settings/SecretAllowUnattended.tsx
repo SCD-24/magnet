@@ -7,13 +7,12 @@ export type SecretAllowUnattendedProps = Pick<RowProps, 'row' | 'secrets'> & {
   control: Pick<RowProps['control'], 'run' | 'stepUp'>;
 };
 
-const ON_DONE =
-  'Routines and other unattended runs may now use this secret. It can take up to a minute to apply.';
-const OFF_DONE = 'Routines and other unattended runs can no longer use this secret.';
+const ON_DONE = 'Routines may now use this secret. It can take up to a minute to apply.';
+const OFF_DONE = 'Routines can no longer use this secret.';
 const STEP_UP_TEXT = "Confirm it's you to turn this on.";
 const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
-  'Lets an agent run a command that uses this secret in a routine or other unattended run, with nobody to approve each use. Only commands the routine already has your grant for run, and each use is logged. Turning this on needs you to confirm it is you.';
+  "Lets an agent run a command with this secret in a routine's run, where nobody approves each use. Any command the agent runs in that routine can use it. Each command that uses it is logged. Turning this on needs you to confirm it is you.";
 const ASKING_HELP = 'Turn off "Ask me each time" first: a run with nobody there cannot be asked.';
 
 /** Whether a failed call asks for a step-up (403 `step_up_required`). */
@@ -72,7 +71,7 @@ function Switch({ form, row, asking }: { form: Form; row: RowProps['row']; askin
         type="button"
         role="switch"
         aria-checked={form.on}
-        aria-label={`Allow routines and unattended runs to use ${row.name}`}
+        aria-label={`Allow routines to use ${row.name}`}
         aria-describedby={`secret-${row.id}-unattended-help`}
         disabled={form.busy || asking}
         className="routine-switch"
@@ -80,13 +79,13 @@ function Switch({ form, row, asking }: { form: Form; row: RowProps['row']; askin
       >
         <span className="routine-switch-thumb" aria-hidden="true" />
       </button>
-      <span aria-hidden="true">Allow routines and unattended runs</span>
+      <span aria-hidden="true">Allow routines to use this secret</span>
     </div>
   );
 }
 
 /**
- * The "Allow routines and unattended runs" switch of one secret (#198). Off by default. Turning it
+ * The "Allow routines" switch of one secret (#198). Off by default. Turning it
  * on needs a fresh step-up: the backend answers `step_up_required` and the row then offers Verify,
  * which signs in again and returns to Settings (the user flips it again). It cannot be on while
  * "Ask me each time" is. Renders nothing for a revoked secret.
@@ -112,7 +111,7 @@ export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
       {form.verify && props.control.stepUp && (
         <button type="button" className="button" onClick={form.startStepUp}>
           Verify
-          <span className="visually-hidden"> to allow unattended runs to use {row.name}</span>
+          <span className="visually-hidden"> to allow routines to use {row.name}</span>
         </button>
       )}
     </div>
