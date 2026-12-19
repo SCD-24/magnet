@@ -53,6 +53,32 @@ describe.skipIf(databaseUrl === undefined)('stream delivery (requires DATABASE_U
     b.close();
   });
 
+  it('delivers thread.computer_restarted live, with its payload, to its owner only (#182)', async () => {
+    const threadId = ulid();
+    const a = await login('a');
+    const b = await login('b');
+    const toB = nextFrame(b);
+    const got = nextFrame(a);
+    const id = ulid();
+    const payload = { threadId, kind: 'routine', sourceEventId: ulid() };
+    await withUserContext(pool, USER_A, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, 'thread.computer_restarted', $2, now(), $3, 'agent-runtime', 'system')`,
+        [id, JSON.stringify(payload), USER_A],
+      ),
+    );
+    const frame = (await got) as {
+      type: string;
+      event?: { id: string; type: string; payload: unknown };
+    };
+    expect(frame.type).toBe('event');
+    expect(frame.event).toMatchObject({ id, type: 'thread.computer_restarted', payload });
+    await expectNothingBefore(toB);
+    a.close();
+    b.close();
+  });
+
   it("repeats a sub-agent's alive notice for its waiting root task, to its owner only", async () => {
     const [root, child] = [ulid(), ulid()];
     await withUserContext(pool, USER_A, (c) =>
