@@ -21,11 +21,13 @@ fn fixture() -> Fixture {
         f.store.add_agent(USER, agent);
     }
     f.store.add_agent(OTHER_USER, OTHER_AGENT);
-    // Both users have a running erasure request, so the tenant tests prove the user id is the
-    // only selector, not that the other user was refused.
-    f.store.set_erasure_running(USER, true);
-    f.store.set_erasure_running(OTHER_USER, true);
     f
+}
+
+/// `USER`'s erasure request starts running. Done after the VMs exist: a running erasure refuses
+/// creating one.
+fn start_erasure(f: &Fixture) {
+    f.store.set_erasure_running(USER, true);
 }
 
 /// Every state a VM can sleep in: the shared VM RUNNING, then one isolated VM each PAUSED,
@@ -70,6 +72,7 @@ async fn every_state(f: &Fixture) -> Vec<String> {
         .unwrap()
         .unwrap();
     ids.push(failed.id);
+    start_erasure(f);
     ids
 }
 
@@ -145,6 +148,7 @@ async fn erases_the_shared_and_every_isolated_vm_in_every_state() {
 #[tokio::test]
 async fn a_user_with_no_vm_has_nothing_to_erase() {
     let f = fixture();
+    start_erasure(&f);
     let erased = f.lifecycle.erase_user_computers(USER).await.unwrap();
     assert_eq!(
         erased,
@@ -187,6 +191,9 @@ async fn erasing_one_user_leaves_every_vm_of_another_user() {
         .ensure_running(&isolated(OTHER_USER, OTHER_AGENT))
         .await
         .unwrap();
+    // Both users have a running erasure request, so this proves the user id is the only selector,
+    // not that the other user was refused.
+    f.store.set_erasure_running(OTHER_USER, true);
     let other_before = row_of_user(&f, OTHER_USER);
     let other_ids = sorted(vec![other_shared.id.clone(), other_own.id.clone()]);
 
