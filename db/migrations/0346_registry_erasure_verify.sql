@@ -26,7 +26,7 @@
 -- (0343 left that grant to this migration), and an UPDATE policy on registry.erasure_request limited
 -- to current_user = 'registry_owner' (0313 gave it a SELECT policy only; the table is FORCE RLS).
 -- The policy lets registry_owner's own definer functions update a request row; no other role is
--- affected, and registry_owner is not a login role.
+-- affected, and registry_owner cannot sign in (it is a nologin role).
 -- Locks: CREATE POLICY and CREATE OR REPLACE FUNCTION take a brief catalog lock and a lock on the
 -- small registry.erasure_request, bounded by lock_timeout.
 -- Forward-only: a defect is fixed by a later migration, never by editing this file.
