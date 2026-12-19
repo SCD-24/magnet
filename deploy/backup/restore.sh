@@ -366,10 +366,10 @@ if [ -n "$ledger_entries" ]; then
   printf '%s\n' "$ledger_entries" > "$pendingtmp"
   mv -f "$pendingtmp" "$pending"
 fi
-# A progress note of reapply-erasures.sh belongs to the data of an earlier restore: this restore brings the erased
+# A progress note (and the user ids of reapply-erasures.sh --store uids) belong to the data of an earlier restore: this restore brings the erased
 # accounts back again, so the note must not suggest a store is already clean. Removed on every restore, also one with
 # no ledger entries that keeps an existing marker.
-rm -f "$root/deploy/rendered/erasure-reapplied"
+rm -f "$root/deploy/rendered/erasure-reapplied" "$root/deploy/rendered/erasure-uids"
 
 if [ "$force" -eq 1 ]; then
   # --force replaces, it does not merge: empty the targets first so no stale file survives.

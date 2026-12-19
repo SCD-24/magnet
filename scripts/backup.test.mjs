@@ -923,6 +923,19 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(pendingFile(dst)), true);
     });
 
+    test('a restore removes a stale erasure-uids file of reapply-erasures.sh --store uids (#179)', () => {
+      const file = backupOf('led1d');
+      const dst = makeInstall(base, 'led1d-dst');
+      writeLedger(dst, `20261201T000000Z ${H1}\n`);
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      const uids = join(dst.repo, 'deploy/rendered/erasure-uids');
+      writeFileSync(uids, `${H1} 01ARZ3NDEKTSV4RRFFQ69G5FAV\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(existsSync(uids), false, 'the data came back, so the old user ids are stale');
+      assert.equal(existsSync(pendingFile(dst)), true);
+    });
+
     test('a restore with no ledger keeps the marker but removes a stale progress note (#179, infosec F3)', () => {
       const file = backupOf('led1c');
       const dst = makeInstall(base, 'led1c-dst');

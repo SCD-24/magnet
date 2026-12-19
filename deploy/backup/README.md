@@ -341,6 +341,16 @@ made. `restore.sh` does not let that reach users silently:
      then notes `<hash> keycloak <time>` in `deploy/rendered/erasure-reapplied`. It never deletes the marker and never
      takes an id from the marker or an argument. `restore.sh` removes the note when it writes a new marker. Keycloak's own
      login and admin events (if an operator turned them on) are not touched.
+     **The Magnet user id** (second store of #179, resolves only): Postgres rows, Vault keys, MinIO prefixes and VM
+     directories are all keyed by the Magnet user id (`registry."user".id`), which a hash cannot give back. With only
+     `postgres` running, `deploy/backup/reapply-erasures.sh --store uids` is a dry run (counts only); `--apply` writes
+     `deploy/rendered/erasure-uids` (mode 600, not in any backup, replaced as a whole, removed by the next `restore.sh`):
+     one `<hash> <user id>` line per restored user whose `oidc_subject` hashes (sha256 of the text, the same bytes as for
+     Keycloak) to an entry of the marker. It reads in a read-only session with a constant query, **deletes nothing**,
+     writes no progress note and prints counts only. An entry that matches no user is reported ("matched no user"): the
+     account was created after the backup, or its row is gone, so there is nothing left to erase by id. An entry has no
+     issuer, so a subject that exists under two issuers resolves to both users. Delete `erasure-uids` together with the
+     marker. The Postgres rows, Vault, MinIO and the computer state volume are still erased by hand from this list.
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
@@ -349,8 +359,10 @@ made. `restore.sh` does not let that reach users silently:
 
 **What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
 worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
-state by hash yet. Only the Keycloak step exists (`reapply-erasures.sh --store keycloak`, above), and it works only if the
-ledger holds `sha256(Keycloak user id)`.
+state by hash yet. Only the Keycloak step (`reapply-erasures.sh --store keycloak`, above) deletes, and it works only if the
+ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other stores need; the
+Postgres, Vault, MinIO and computer-state deletes are not built (they need the erasure worker's stage functions and a
+one-shot mode of computer-runtime).
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
 

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Re-apply completed account erasures to ONE store of a restored install (#179, D4). First store: Keycloak.
+# Re-apply completed account erasures to ONE store of a restored install (#179, D4). Stores: keycloak (deletes), uids
+# (resolves, deletes nothing).
 #
 #   deploy/backup/reapply-erasures.sh --store keycloak            # dry run: counts only, deletes nothing
 #   deploy/backup/reapply-erasures.sh --store keycloak --apply    # deletes the matching Keycloak users
+#   deploy/backup/reapply-erasures.sh --store uids                # dry run: counts the registry users that match
+#   deploy/backup/reapply-erasures.sh --store uids --apply        # writes deploy/rendered/erasure-uids (mode 600)
 #
 # restore.sh writes deploy/rendered/erasure-pending when the host's erasure ledger lists erasures made after the
 # backup. Each line is `YYYYMMDDTHHMMSSZ <sha256 of the erased subject> [request id]`. For Keycloak the subject is the
@@ -21,12 +24,21 @@
 # deletes it when it writes a new marker. THIS SCRIPT NEVER DELETES THE MARKER. The proxy stays held back, and the
 # other stores (Postgres, Vault, MinIO, computer-runtime-state) still have to be re-erased before the marker goes.
 #
-# Environment: KC_REALM (default magnet). Exit: 0 done (or dry run), 1 refused or failed (nothing recorded), 2 usage.
+# --store uids is the step every other store waits for (Postgres, Vault, MinIO, computer-runtime-state all key their
+# data by the Magnet user id, which a hash cannot give back). With only postgres running it reads the restored
+# registry."user" in a READ-ONLY session (PGOPTIONS default_transaction_read_only=on), hashes each oidc_subject (sha256 of
+# the text, as for Keycloak) and writes `<hash> <user id>` for every user whose hash is in the marker to
+# deploy/rendered/erasure-uids (mode 600, replaced as a whole, not in any backup; `#` lines are comments, an empty list
+# still gets its header so "resolved, none" differs from "not run"). It DELETES NOTHING and writes no progress note: no
+# store is re-erased by it. Delete erasure-uids together with the marker. A subject that exists under two issuers
+# resolves to both users (an entry has no issuer). It prints counts only, never an id or a hash.
+#
+# Environment: KC_REALM (default magnet, keycloak only). Exit: 0 done (or dry run), 1 refused or failed (nothing recorded), 2 usage.
 set -euo pipefail
 umask 077
 
 die() { echo "reapply-erasures: $*" >&2; exit 1; }
-usage() { echo "usage: reapply-erasures.sh --store keycloak [--apply]" >&2; exit 2; }
+usage() { echo "usage: reapply-erasures.sh --store keycloak|uids [--apply]" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 store=
@@ -39,10 +51,15 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[ "$store" = keycloak ] || { echo "reapply-erasures: only --store keycloak is built; Postgres, Vault, MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage; }
+case "$store" in
+  keycloak | uids) ;;
+  *) echo "reapply-erasures: only --store keycloak and --store uids are built; the Postgres rows, Vault, MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
+esac
 realm=${KC_REALM:-magnet}
 # The realm name goes into a URL path: plain realm-name characters only, never '.' or '..'.
-[[ "$realm" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && [ "$realm" != . ] && [ "$realm" != .. ] || die "KC_REALM '$realm' is not a plain realm name"
+if [ "$store" = keycloak ]; then
+  [[ "$realm" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && [ "$realm" != . ] && [ "$realm" != .. ] || die "KC_REALM '$realm' is not a plain realm name"
+fi
 
 pending=$root/deploy/rendered/erasure-pending
 reapplied=$root/deploy/rendered/erasure-reapplied
@@ -73,6 +90,48 @@ sha256_of() {
 # Known-answer check before anything else is asked of Keycloak: sha256("abc").
 [ "$(sha256_of abc || true)" = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ] || die "no working sha256 tool (sha256sum or shasum): nothing was deleted or recorded"
 compose_cmd() { (cd "$root" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
+
+# --store uids: resolve the marker's hashes to Magnet user ids (nothing is deleted, nothing is noted as re-erased).
+# The SQL is a constant: no marker value, argument or environment variable reaches it. The hash is made in SQL,
+# the comparison with the marker here, as for Keycloak.
+if [ "$store" = uids ]; then
+  uidsfile=$root/deploy/rendered/erasure-uids
+  PG_SQL='SELECT id, encode(sha256(convert_to(oidc_subject, '"'UTF8'"')), '"'hex'"') FROM registry."user" WHERE oidc_subject IS NOT NULL ORDER BY id;'
+  PG_CMD='PGOPTIONS="-c default_transaction_read_only=on" psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d magnet -At -F " "'
+  [ -n "$(compose_cmd ps -q postgres 2> /dev/null)" ] || die "the postgres container is not running; start only the data stores first (postgres vault minio keycloak)"
+  rc=0
+  listing=$(printf '%s\n' "$PG_SQL" | compose_cmd exec -T postgres sh -c "$PG_CMD") || rc=$?
+  [ "$rc" -eq 0 ] || die "psql in the postgres container failed (exit $rc); nothing was written"
+  declare -A want=()
+  while IFS= read -r h; do [ -z "$h" ] || want[$h]=1; done <<< "$hashes"
+  total=0
+  pairs=
+  while IFS=' ' read -r id h extra; do
+    [ -n "$id$h" ] || continue
+    [[ "$id" =~ ^[0-9A-HJKMNP-TV-Z]{26}$ ]] && [[ "$h" =~ ^[0-9a-f]{64}$ ]] && [ -z "$extra" ] || die "Postgres answered with something other than 'user id, hash' rows; nothing was written"
+    total=$((total + 1))
+    if [ -n "${want[$h]-}" ]; then pairs+="$h $id"$'\n'; fi
+  done <<< "$listing"
+  nmatch=0
+  nresolved=0
+  if [ -n "$pairs" ]; then
+    nmatch=$(printf '%s' "$pairs" | wc -l | tr -d ' ')
+    nresolved=$(printf '%s' "$pairs" | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
+  fi
+  nentries=$(printf '%s\n' "$hashes" | wc -l | tr -d ' ')
+  echo "reapply-erasures: registry has $total user(s) with an OIDC subject; $nmatch user(s) match $nresolved of $nentries pending erasure entr$([ "$nentries" -eq 1 ] && echo y || echo ies); $((nentries - nresolved)) entr$([ $((nentries - nresolved)) -eq 1 ] && echo y || echo ies) matched no user." >&2
+  if [ "$apply" -eq 0 ]; then
+    echo "reapply-erasures: dry run, nothing written. Run again with --apply to write $uidsfile." >&2
+    exit 0
+  fi
+  tmp=$(mktemp "$root/deploy/rendered/.erasure-uids.XXXXXX") || die "cannot write in $root/deploy/rendered"
+  trap 'rm -f "$tmp"' EXIT
+  chmod 600 "$tmp"
+  { printf '# resolved %s from registry."user"; one "<hash> <user id>" per user; delete together with erasure-pending\n' "$(date -u +%Y%m%dT%H%M%SZ)"; printf '%s' "$pairs"; } > "$tmp"
+  mv -f "$tmp" "$uidsfile"
+  echo "reapply-erasures: wrote $nmatch user id(s) to $uidsfile (mode 600). NOTHING was deleted: the Postgres rows, Vault, MinIO and computer-runtime-state still have to be re-erased by hand, and the marker $pending stays." >&2
+  exit 0
+fi
 
 # Runs inside the keycloak container as `sh -c SCRIPT sh REALM OP`. OP list: print every user id of the realm, one per
 # line (pages of up to 100; the server may return fewer, so only an empty page ends the list). OP delete: read ids on stdin (one per line, UUIDs only), delete each, print nothing.

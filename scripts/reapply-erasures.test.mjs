@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -317,6 +318,229 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
       assert.equal(r.status, 1, `${realm}: ${r.stderr}`);
     }
     assert.equal(existsSync(join(inst.state, 'calls.log')), false);
+  });
+});
+
+// --store uids: `docker compose exec -T postgres sh -c PSQL_CMD` runs here with a fake psql that records its
+// environment and stdin and prints the rows of a file (`<user id> <sha256 of oidc_subject>`, as the real SQL does).
+const FAKE_DOCKER_PG = `#!/bin/sh
+echo "$*" >> "$FAKE_STATE/calls.log"
+[ "$1" = compose ] || exit 99
+shift
+while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done
+if [ "$1" = ps ]; then [ -z "\${FAKE_PG_DOWN:-}" ] && echo pg123; exit 0; fi
+if [ "$1" = exec ]; then
+  shift 3 # exec -T postgres
+  exec env POSTGRES_USER=magnet "$@"
+fi
+exit 98
+`;
+const FAKE_PSQL = `#!/bin/sh
+echo "PGOPTIONS=$PGOPTIONS ARGS=$*" >> "$FAKE_STATE/psql.log"
+cat >> "$FAKE_STATE/psql.sql"
+[ -z "\${FAKE_PG_FAIL:-}" ] || exit 2
+cat "$FAKE_STATE/pgusers"
+`;
+const ulid = (n) =>
+  `01ARZ3NDEKTSV4RRFFQ69G5F${String(n)
+    .padStart(2, '0')
+    .replace(/[0-9]/g, (d) => 'ABCDEFGHJK'[d])}`;
+
+describe('deploy/backup/reapply-erasures.sh --store uids', () => {
+  let base;
+  let n = 0;
+  before(() => {
+    base = mkdtempSync(join(tmpdir(), 'magnet-reapply-uids-test-'));
+  });
+  after(() => rmSync(base, { recursive: true, force: true }));
+
+  /** `subjects`: oidc_subject of each registry user (user i has id ulid(i+1)); `erased`: subjects in the marker. */
+  function makeInstall({ erased = [], subjects = [], rows, marker } = {}) {
+    const dir = join(base, `i${n++}`);
+    const repo = join(dir, 'p');
+    const state = join(dir, 'state');
+    const bin = join(dir, 'bin');
+    for (const d of [join(repo, 'deploy/backup'), join(repo, 'deploy/rendered'), state, bin])
+      mkdirSync(d, { recursive: true });
+    cpSync(
+      join(repoRoot, 'deploy/backup/reapply-erasures.sh'),
+      join(repo, 'deploy/backup/reapply-erasures.sh'),
+    );
+    for (const [f, body] of [
+      ['docker', FAKE_DOCKER_PG],
+      ['psql', FAKE_PSQL],
+    ]) {
+      writeFileSync(join(bin, f), body);
+      chmodSync(join(bin, f), 0o755);
+    }
+    writeFileSync(
+      join(state, 'pgusers'),
+      rows ?? subjects.map((s, i) => `${ulid(i + 1)} ${sha(s)}\n`).join(''),
+    );
+    const pending = join(repo, 'deploy/rendered/erasure-pending');
+    writeFileSync(
+      pending,
+      marker ?? erased.map((s, i) => `${STAMP} ${sha(s)} req-${i}\n`).join(''),
+    );
+    chmodSync(pending, 0o600);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_STATE: state };
+    return { dir, repo, state, pending, env };
+  }
+  const run = (inst, args, extraEnv = {}) =>
+    spawnSync('bash', [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), ...args], {
+      env: { ...inst.env, ...extraEnv },
+      encoding: 'utf8',
+    });
+  const uidsFile = (inst) => join(inst.repo, 'deploy/rendered/erasure-uids');
+  const leftovers = (inst) =>
+    readdirSync(join(inst.repo, 'deploy/rendered')).filter((f) => f.startsWith('.erasure-uids'));
+
+  test('--apply writes <hash> <user id> for the matching users only, mode 600, and keeps the marker', () => {
+    const inst = makeInstall({
+      erased: ['sub-b', 'sub-d'],
+      subjects: ['sub-a', 'sub-b', 'sub-c', 'sub-d'],
+    });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    const lines = readFileSync(uidsFile(inst), 'utf8').split('\n').filter(Boolean);
+    assert.match(lines[0], /^# resolved \d{8}T\d{6}Z/);
+    assert.deepEqual(lines.slice(1), [`${sha('sub-b')} ${ulid(2)}`, `${sha('sub-d')} ${ulid(4)}`]);
+    assert.equal(statModeOf(uidsFile(inst)), 0o600);
+    assert.ok(existsSync(inst.pending), 'the marker is never deleted by this script');
+    assert.equal(
+      existsSync(join(inst.repo, 'deploy/rendered/erasure-reapplied')),
+      false,
+      'no progress note: nothing was erased',
+    );
+    assert.deepEqual(leftovers(inst), []);
+    assert.match(r.stderr, /2 user\(s\) match 2 of 2 pending erasure entries/);
+    assert.match(r.stderr, /NOTHING was deleted/);
+  });
+
+  test('dry run writes no file and prints counts only', () => {
+    const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-a', 'sub-b'] });
+    const r = run(inst, ['--store', 'uids']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(existsSync(uidsFile(inst)), false);
+    assert.match(r.stderr, /1 user\(s\) match 1 of 1 pending erasure entry/);
+    assert.match(r.stderr, /dry run/);
+  });
+
+  test('the session is read-only, the SQL is a constant and no id, hash or password is printed', () => {
+    const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    const log = readFileSync(join(inst.state, 'psql.log'), 'utf8');
+    assert.match(log, /PGOPTIONS=-c default_transaction_read_only=on/);
+    const sql = readFileSync(join(inst.state, 'psql.sql'), 'utf8');
+    assert.match(
+      sql,
+      /^SELECT id, encode\(sha256\(convert_to\(oidc_subject, 'UTF8'\)\), 'hex'\) FROM registry\."user"/,
+    );
+    assert.doesNotMatch(sql, /INSERT|UPDATE|DELETE|DROP/i);
+    assert.doesNotMatch(sql, new RegExp(sha('sub-b')), 'no marker value reaches the SQL');
+    const calls = readFileSync(join(inst.state, 'calls.log'), 'utf8');
+    assert.doesNotMatch(calls, new RegExp(sha('sub-b')));
+    for (const text of [r.stdout, r.stderr]) {
+      assert.doesNotMatch(text, new RegExp(ulid(1)));
+      assert.doesNotMatch(text, new RegExp(sha('sub-b')));
+    }
+  });
+
+  test('an entry that matches no user is counted, and an empty result still writes the header', () => {
+    const inst = makeInstall({ erased: ['gone'], subjects: ['sub-a'] });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stderr,
+      /0 user\(s\) match 0 of 1 pending erasure entry; 1 entry matched no user/,
+    );
+    const lines = readFileSync(uidsFile(inst), 'utf8').split('\n').filter(Boolean);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^# resolved /);
+  });
+
+  test('a subject under two issuers resolves to both users', () => {
+    const inst = makeInstall({
+      erased: ['sub-b'],
+      rows: `${ulid(1)} ${sha('sub-b')}\n${ulid(2)} ${sha('sub-b')}\n`,
+    });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /2 user\(s\) match 1 of 1 pending erasure entry/);
+    assert.deepEqual(
+      readFileSync(uidsFile(inst), 'utf8')
+        .split('\n')
+        .filter((l) => !l.startsWith('#') && l),
+      [`${sha('sub-b')} ${ulid(1)}`, `${sha('sub-b')} ${ulid(2)}`],
+    );
+  });
+
+  test('a run replaces the file as a whole: an older answer does not survive', () => {
+    const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
+    writeFileSync(uidsFile(inst), `${sha('stale')} ${ulid(9)}\n`);
+    assert.equal(run(inst, ['--store', 'uids', '--apply']).status, 0);
+    assert.doesNotMatch(readFileSync(uidsFile(inst), 'utf8'), new RegExp(ulid(9)));
+  });
+
+  test('a marker of thousands of entries still finds the user whose hash sorts first', () => {
+    let victim = 'v0';
+    for (let i = 0; !sha(victim).startsWith('0'); i++) victim = `v${i}`;
+    const filler = Array.from({ length: 4000 }, (_, i) => `ff${String(i).padStart(62, '0')}`);
+    const lines = [sha(victim), ...filler].map((h) => `${STAMP} ${h}\n`).join('');
+    const inst = makeInstall({ marker: lines, subjects: ['other', victim] });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /1 user\(s\) match 1 of 4001 pending erasure entries/);
+    assert.match(readFileSync(uidsFile(inst), 'utf8'), new RegExp(`${sha(victim)} ${ulid(2)}`));
+  });
+
+  test('a stopped postgres, a failing psql and an unreadable answer write nothing', () => {
+    for (const [env, rows, re] of [
+      [{ FAKE_PG_DOWN: '1' }, undefined, /postgres container is not running/],
+      [{ FAKE_PG_FAIL: '1' }, undefined, /psql in the postgres container failed/],
+      [{}, '<html>not rows</html>\n', /something other than/],
+      [{}, `${ulid(1)} nothex\n`, /something other than/],
+      [{}, `lower-case-id ${sha('sub-b')}\n`, /something other than/],
+      [{}, `${ulid(1)} ${sha('sub-b')} extra\n`, /something other than/],
+    ]) {
+      const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'], rows });
+      writeFileSync(uidsFile(inst), 'earlier answer\n');
+      const r = run(inst, ['--store', 'uids', '--apply'], env);
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, re);
+      assert.equal(
+        readFileSync(uidsFile(inst), 'utf8'),
+        'earlier answer\n',
+        'the earlier file is untouched',
+      );
+      assert.deepEqual(leftovers(inst), []);
+    }
+  });
+
+  test('refuses a bad marker before any call', () => {
+    const cases = {
+      missing: (i) => rmSync(i.pending),
+      writable: (i) => chmodSync(i.pending, 0o660),
+      malformed: (i) => writeFileSync(i.pending, 'not a ledger line\n'),
+    };
+    for (const [name, mutate] of Object.entries(cases)) {
+      const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
+      mutate(inst);
+      const r = run(inst, ['--store', 'uids', '--apply']);
+      assert.equal(r.status, 1, `${name}: ${r.stderr}`);
+      assert.equal(existsSync(join(inst.state, 'calls.log')), false, `${name}: docker was called`);
+      assert.equal(existsSync(uidsFile(inst)), false);
+    }
+  });
+
+  test('KC_REALM does not matter for uids; vault, minio and postgres stay unbuilt (exit 2)', () => {
+    const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
+    assert.equal(run(inst, ['--store', 'uids'], { KC_REALM: '..' }).status, 0);
+    for (const store of ['postgres', 'vault', 'minio']) {
+      const r = run(inst, ['--store', store]);
+      assert.equal(r.status, 2, r.stderr);
+    }
   });
 });
 
