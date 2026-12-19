@@ -221,8 +221,13 @@ batch of stage 3 and repeats until `remaining` is 0:
   `eraseUserComputersStage` calls the RPC until `remaining = 0` and returns `done: false` with a
   short reason on any error, on `cold_tier_unavailable`, on `erasure_not_running`, on `remaining > 0`
   with no progress and after 20 calls; `runAgentsStage` runs `purgeAgents` only after it is done.
-  The worker loop, the claim and the gate of §3 are not built; the user id given to it must be the
-  one the gate returned.
+  `services/agent-worker/src/computer/agents-stage.ts` (`createAgentsStage`, `createAgentsStageFor`)
+  is the one call site that gives it the real runtime client and the purge: the function the stage
+  table registers for stage 3. Nothing calls it yet. The worker loop, the claim and the gate of §3
+  are not built, so no running process destroys a VM for an account erasure; the user id given to
+  it must be the one the gate returned. Migration 0343 adds `computer.erasure_count(user_id)`, the
+  `computer.vm` count that stage 10 will read (EXECUTE for `computer_owner` only; the verify
+  function gets its own grant when it exists).
 - **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
   are not touched by it.
 
