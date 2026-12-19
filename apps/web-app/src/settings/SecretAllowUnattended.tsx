@@ -8,11 +8,12 @@ export type SecretAllowUnattendedProps = Pick<RowProps, 'row' | 'secrets'> & {
 };
 
 const ON_DONE = 'Routines may now use this secret. It can take up to a minute to apply.';
-const OFF_DONE = 'Routines can no longer use this secret.';
+const OFF_DONE =
+  'Routines can no longer start new uses of this secret. A use that is already open can last up to 10 minutes.';
 const STEP_UP_TEXT = "Confirm it's you to turn this on.";
 const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
-  "Lets an agent run a command with this secret in a routine's run, where nobody approves each use. Any command the agent runs in that routine can use it. Each command that uses it is logged. Turning this on needs you to confirm it is you.";
+  "Lets an agent run commands with this secret in a routine's run, where nobody approves each use. While a command's window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new uses; one already open can last up to 10 minutes.";
 const ASKING_HELP = 'Turn off "Ask me each time" first: a run with nobody there cannot be asked.';
 
 /** Whether a failed call asks for a step-up (403 `step_up_required`). */

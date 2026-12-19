@@ -71,6 +71,13 @@ describe('SecretAllowUnattended', () => {
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('says what the switch cannot promise: any process as the agent, and a window that outlasts off', async () => {
+    const { run } = setup(ON);
+    expect(screen.getByText(/anything running as that agent on its computer can use the secret/)).toBeInTheDocument();
+    await toggle();
+    expect(run.mock.calls[0]?.[1]).toMatch(/already open can last up to 10 minutes/);
+  });
+
   it('asks to verify when turning on needs a step-up, and starts it for Settings', async () => {
     const { stepUp } = setup(ROW, stepUpError());
     await toggle();
