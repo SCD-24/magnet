@@ -333,15 +333,24 @@ made. `restore.sh` does not let that reach users silently:
      Vault, MinIO, the computer state volume (`computer-runtime-state`) and Keycloak. The erasure worker lives in
      `agent-runtime` and `agent-worker`, which must stay stopped, so it cannot do this for you (and the per-store
      re-erase is not built yet, see below).
-  4. Delete `deploy/rendered/erasure-pending`.
+     **Keycloak** has a script (first store of #179): `deploy/backup/reapply-erasures.sh --store keycloak` is a dry run
+     (counts only); add `--apply` to delete. For each pending entry the subject is the Keycloak user id, so it lists
+     the realm's user ids (inside the `keycloak` container, with that container's admin login, like
+     `install.sh --create-user`), hashes each one (sha256 of the id text, lower-case hex, no newline) and deletes the
+     users whose hash is in `deploy/rendered/erasure-pending`. It reads the realm back and fails unless none is left,
+     then notes `<hash> keycloak <time>` in `deploy/rendered/erasure-reapplied`. It never deletes the marker and never
+     takes an id from the marker or an argument. `restore.sh` removes the note when it writes a new marker. Keycloak's own
+     login and admin events (if an operator turned them on) are not touched.
+  4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
   Do not use the start command first and erase afterwards. Making every other service wait for `erasure-guard` is
   open (follow-up on #179).
 
 **What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
-worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects, VM
-state or Keycloak users by hash yet (the Keycloak step needs open decision K2 of `docs/architecture/account-erasure-keycloak.md`).
+worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
+state by hash yet. Only the Keycloak step exists (`reapply-erasures.sh --store keycloak`, above), and it works only if the
+ledger holds `sha256(Keycloak user id)`.
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
 

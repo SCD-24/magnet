@@ -910,6 +910,19 @@ suite('backup.sh and restore.sh', () => {
       );
     });
 
+    test('a restore with entries removes the progress note of reapply-erasures.sh (#179)', () => {
+      const file = backupOf('led1b');
+      const dst = makeInstall(base, 'led1b-dst');
+      writeLedger(dst, `20261201T000000Z ${H1}\n`);
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      const note = join(dst.repo, 'deploy/rendered/erasure-reapplied');
+      writeFileSync(note, `${H1} keycloak 20261203T000000Z\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(existsSync(note), false, 'the data came back, so the old note is stale');
+      assert.equal(existsSync(pendingFile(dst)), true);
+    });
+
     test('no ledger file: a warning, no marker, the restore succeeds', () => {
       const file = backupOf('led2');
       const dst = makeInstall(base, 'led2-dst');
