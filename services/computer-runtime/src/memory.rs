@@ -19,6 +19,7 @@ use crate::store::{
 };
 
 mod agent_rows;
+mod home_disk;
 mod scratch;
 mod settings;
 mod wake;
@@ -32,6 +33,8 @@ struct Inner {
     events: Vec<StateChange>,
     deleted: Vec<VmDeleted>,
     desktops: Vec<DesktopRow>,
+    /// Home-disk placement by VM id ([`MemStore::set_home_disk`]); absent means the default.
+    home_disks: HashMap<String, crate::home_disk::HomeDisk>,
     /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
     /// `(user_id, agent_id)` pairs [`MemStore::remove_agent`] purged: the `agent.deleted` evidence
