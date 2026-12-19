@@ -5,8 +5,9 @@
 //! `vm_restarted` under the same deferral; a Stop or the agent leaving drops wakes without an
 //! event; a wake fires exactly once.
 
+use std::cell::RefCell;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
@@ -175,13 +176,25 @@ async fn a_failed_holding_task_lookup_defers_the_fire_until_it_recovers() {
     assert_eq!(fired(&wakes), [(id, FiredReason::Condition, deadline)]);
 }
 
-/// Collects what a test subscriber writes.
+/// Collects what the test subscriber writes on the thread that holds a capture.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
-impl io::Write for Captured {
+thread_local! {
+    /// The capture open on this thread, if any.
+    static CURRENT: RefCell<Option<Captured>> = const { RefCell::new(None) };
+}
+
+/// Writes into this thread's open capture, and drops everything when none is open.
+struct ThreadLines;
+
+impl io::Write for ThreadLines {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        CURRENT.with(|c| {
+            if let Some(lines) = c.borrow().as_ref() {
+                lines.0.lock().unwrap().extend_from_slice(buf);
+            }
+        });
         Ok(buf.len())
     }
 
@@ -190,15 +203,38 @@ impl io::Write for Captured {
     }
 }
 
-impl Captured {
-    /// Installs a subscriber for the current thread that ends with the returned guard.
-    fn capture(&self) -> tracing::subscriber::DefaultGuard {
-        let lines = self.clone();
+/// Ends the capture of its thread when dropped.
+struct CaptureGuard;
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        CURRENT.with(|c| *c.borrow_mut() = None);
+    }
+}
+
+/// Installs the one process-wide test subscriber, once. A per-test `set_default` is not
+/// parallel-safe: tests on other threads race on the callsite interest cache and a log line of
+/// this test can be dropped (`tests/shared/agent_delete.rs` has the same fix). The global
+/// subscriber is the same for every thread, and each thread keeps its own lines in [`CURRENT`] (a
+/// `#[tokio::test]` runs on its own thread).
+fn install_subscriber() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
         let sub = tracing_subscriber::fmt()
-            .with_writer(move || lines.clone())
+            .with_writer(|| ThreadLines)
             .with_ansi(false)
-            .with_max_level(tracing::Level::INFO);
-        tracing::subscriber::set_default(sub.finish())
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        tracing::subscriber::set_global_default(sub).expect("no other global subscriber");
+    });
+}
+
+impl Captured {
+    /// Starts capturing what this thread logs, until the returned guard is dropped.
+    fn capture(&self) -> CaptureGuard {
+        install_subscriber();
+        CURRENT.with(|c| *c.borrow_mut() = Some(self.clone()));
+        CaptureGuard
     }
 
     fn lines_with(&self, part: &str) -> Vec<String> {
