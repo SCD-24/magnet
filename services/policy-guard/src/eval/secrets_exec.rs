@@ -31,7 +31,9 @@ pub const REASON_INVALID: &str = "with_secret_invalid";
 pub const REASON_NOT_SUPPORTED: &str = "with_secret_not_supported";
 /// A sub-agent never runs a command with a secret.
 pub const REASON_SUB_AGENT: &str = "with_secret_sub_agent";
-/// The task runs for, or descends from, a routine: a routine's grant covers commands, not secrets.
+/// The task runs for, or descends from, a routine, and the owner has not allowed this secret for
+/// unattended runs (`allow_unattended`, #198), or the lineage cannot be read: a routine's grant
+/// covers commands, not secrets.
 pub const REASON_ROUTINE: &str = "with_secret_routine";
 /// The agent has no computer row to run the command on.
 pub const REASON_NO_COMPUTER: &str = "no_computer";
@@ -100,7 +102,7 @@ pub fn sub_agent() -> Decision {
     block(REASON_SUB_AGENT)
 }
 
-/// The BLOCK of a `with_secret` under a routine.
+/// The BLOCK of a `with_secret` under a routine that the owner did not allow for this secret.
 #[must_use]
 pub fn routine() -> Decision {
     block(REASON_ROUTINE)
@@ -161,6 +163,18 @@ pub fn check_secret(agent_id: &str, secret: Option<&UserSecret>) -> Result<Need,
     } else {
         Need::Window
     })
+}
+
+/// Whether a routine's task may run a command with this secret (#198): the owner turned
+/// `allow_unattended` on, and the secret passes every plain check ([`check_secret`]: it exists, is
+/// set and lists the agent) without asking each time. A secret that is missing, not allowed, or
+/// both allowed and asking each time (which the table forbids) is not.
+#[must_use]
+pub fn unattended_allowed(agent_id: &str, secret: Option<&UserSecret>) -> bool {
+    let Some(secret) = secret else {
+        return false;
+    };
+    secret.allow_unattended && check_secret(agent_id, Some(secret)) == Ok(Need::Window)
 }
 
 /// The BLOCK for a window that was not opened, `None` when it was. `AlreadyOpen` is the plain

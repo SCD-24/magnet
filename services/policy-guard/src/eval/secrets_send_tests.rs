@@ -30,6 +30,7 @@ fn secret(host: &str, prefixes: &[&str], agents: &[&str]) -> UserSecret {
         path_prefixes: prefixes.iter().map(ToString::to_string).collect(),
         agent_ids: agents.iter().map(ToString::to_string).collect(),
         ask_each_time: false,
+        allow_unattended: false,
     }
 }
 

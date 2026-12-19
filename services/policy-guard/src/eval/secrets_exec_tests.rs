@@ -15,6 +15,7 @@ fn secret(status: &str, agents: &[&str], ask: bool) -> UserSecret {
         path_prefixes: Vec::new(),
         agent_ids: agents.iter().map(ToString::to_string).collect(),
         ask_each_time: ask,
+        allow_unattended: false,
     }
 }
 
@@ -168,6 +169,56 @@ fn an_ask_each_time_secret_still_fails_the_plain_checks_first() {
         let asking = secret(status, &[AGENT], true);
         assert_eq!(reason(check_secret(AGENT, Some(&asking)).unwrap_err()), why);
     }
+}
+
+/// A set secret that lists the agent, with the owner's `allow_unattended` as given.
+fn allowing(allow: bool) -> UserSecret {
+    UserSecret {
+        allow_unattended: allow,
+        ..secret("set", &[AGENT], false)
+    }
+}
+
+#[test]
+fn a_routine_may_use_only_a_secret_the_owner_allowed_for_unattended_runs() {
+    assert!(unattended_allowed(AGENT, Some(&allowing(true))));
+    assert!(
+        !unattended_allowed(AGENT, Some(&allowing(false))),
+        "off by default"
+    );
+    assert!(!unattended_allowed(AGENT, None), "no such secret");
+}
+
+#[test]
+fn an_allowed_secret_still_fails_every_plain_check_for_a_routine() {
+    let allowed = |s: UserSecret| unattended_allowed(AGENT, Some(&s));
+    for status in ["revoked", "pending"] {
+        let s = UserSecret {
+            status: status.into(),
+            ..allowing(true)
+        };
+        assert!(!allowed(s), "{status}");
+    }
+    let other = UserSecret {
+        agent_ids: vec![OTHER.into()],
+        ..allowing(true)
+    };
+    assert!(!allowed(other), "not attached to this agent");
+    let nobody = UserSecret {
+        agent_ids: Vec::new(),
+        ..allowing(true)
+    };
+    assert!(!allowed(nobody), "no agent ticked is nobody's");
+}
+
+#[test]
+fn ask_each_time_wins_over_allow_unattended_even_if_a_row_held_both() {
+    // The table forbids the pair; a row that somehow held it must still not pass unattended.
+    let both = UserSecret {
+        ask_each_time: true,
+        ..allowing(true)
+    };
+    assert!(!unattended_allowed(AGENT, Some(&both)));
 }
 
 #[test]

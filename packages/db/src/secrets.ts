@@ -36,6 +36,11 @@ export interface UserSecretRow {
   respect_existing_auth: boolean;
   /** "Ask me each time" (#45): the egress proxy injects it only while a secret window is open. */
   ask_each_time: boolean;
+  /**
+   * The owner let routines and other unattended runs use this secret with `exec` `with_secret`
+   * (#198). Default false; never true together with `ask_each_time` (a table check).
+   */
+  allow_unattended: boolean;
   /** The headers of a `headers` secret; empty for every other scheme. */
   injections: SecretInjection[];
 }
@@ -73,6 +78,12 @@ export interface UpdateSecretRoutingInput extends SecretRoutingInput {
    * always stored with the column default (false).
    */
   askEachTime?: boolean;
+  /**
+   * "Allow routines and unattended runs to use this secret" (#198). Same rule as `askEachTime`:
+   * only the owner's session sets it, a new request is always stored with the default (false), and
+   * the table refuses a row where both are true.
+   */
+  allowUnattended?: boolean;
 }
 
 /** The live secrets of one user on one host. */
@@ -83,17 +94,19 @@ export interface ListActiveHostSecretsInput {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time,
+  allow_unattended`;
 const INSERT_SQL = `INSERT INTO runtime.user_secret
   (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id,
     path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ${COLUMNS}`;
-const ROUTING_COLUMNS: [keyof SecretRoutingInput | 'askEachTime', string][] = [
+const ROUTING_COLUMNS: [keyof SecretRoutingInput | 'askEachTime' | 'allowUnattended', string][] = [
   ['pathPrefixes', 'path_prefixes'],
   ['agentIds', 'agent_ids'],
   ['unscopedDefault', 'unscoped_default'],
   ['respectExistingAuth', 'respect_existing_auth'],
   ['askEachTime', 'ask_each_time'],
+  ['allowUnattended', 'allow_unattended'],
 ];
 const LIST_ACTIVE_HOST_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND host = $2 AND status <> 'revoked' ORDER BY created_at, name`;

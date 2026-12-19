@@ -539,9 +539,24 @@ schemas:
     owner: runtime_owner
     writers:
       agent_worker_secrets:
-        reason: 'agent_worker_secrets reads and creates pending secret requests (0086).'
-        tables:
-          user_secret: [INSERT]
+        reason: 'agent_worker_secrets reads and creates pending secret requests (0086). Since 0345 it holds INSERT on the request columns only (the ones insertSecretRequest writes), so status, ask_each_time, allow_unattended and every later column keep their defaults: an agent can never create a row with the unattended switch on.'
+        tables: {}
+        columns:
+          user_secret:
+            agent_ids: [INSERT]
+            header: [INSERT]
+            host: [INSERT]
+            injections: [INSERT]
+            name: [INSERT]
+            path_prefixes: [INSERT]
+            reason: [INSERT]
+            requested_by_agent: [INSERT]
+            respect_existing_auth: [INSERT]
+            scheme: [INSERT]
+            task_id: [INSERT]
+            unscoped_default: [INSERT]
+            user_id: [INSERT]
+            username: [INSERT]
       platform_api_agent_templates:
         reason: "Platform API writes the user's agent definition overrides and custom definitions (0080)."
         tables:
@@ -646,7 +661,7 @@ schemas:
             outcome: [UPDATE]
             reason: [UPDATE]
       policy_owner:
-        reason: "The Policy Guard (a member of policy_owner) opens and closes secret windows: it inserts a window's ids and expiry, never opened_at or closed_at, and may change closed_at only, so a window cannot be extended; rows are never deleted by it (0324). It also records that an exec ended (secret_exec_end: INSERT of user_id, task_id and exec_id only, never ended_at; no UPDATE, no DELETE), so an open that arrives after its exec's close is refused (0329)."
+        reason: "The Policy Guard (a member of policy_owner) opens and closes secret windows: it inserts a window's ids, expiry and, since 0345, the unattended flag (set only for a secret its owner allowed in routines), never opened_at or closed_at, and may change closed_at only, so a window cannot be extended; rows are never deleted by it (0324). It also records that an exec ended (secret_exec_end: INSERT of user_id, task_id and exec_id only, never ended_at; no UPDATE, no DELETE), so an open that arrives after its exec's close is refused (0329)."
         tables: {}
         columns:
           secret_exec_end:
@@ -660,6 +675,7 @@ schemas:
             id: [INSERT]
             secret_id: [INSERT]
             task_id: [INSERT]
+            unattended: [INSERT]
             user_id: [INSERT]
             vm_id: [INSERT]
             closed_at: [UPDATE]
