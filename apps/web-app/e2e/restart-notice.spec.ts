@@ -7,7 +7,7 @@ import { MOCK_URL } from './support/visual';
 const FALLBACK =
   'Your computer had to restart. Open windows and running programs were lost. Files are kept.';
 const ROUTINE =
-  'Your computer restarted for a routine security refresh. Open windows were closed. Files are kept.';
+  'Your computer restarted for a routine security refresh. Open windows were closed. Files in your home folder are kept.';
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 /** The note's gap to the line above it (--space-2). */
