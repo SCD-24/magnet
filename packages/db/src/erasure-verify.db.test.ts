@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   A,
   B,
+  PG_CHECK_VIOLATION,
   PG_INSUFFICIENT_PRIVILEGE,
   asTenant,
   dbUrl,
@@ -13,10 +14,27 @@ import {
 } from './__fixtures__/db.js';
 
 /**
- * registry.erasure_verify (0346): the stage 10 count of the user's computer.vm rows, the rewind to
- * before stage 3 on a non-zero count, and the refusals. It never sets db_verified (the other
- * schemas have no count yet), which the tests pin.
+ * registry.erasure_verify (0346, 0347): the stage 10 count of the user's computer.vm rows, the
+ * rewind to before stage 3 via registry.erasure_stage_rank(), the gate-scoped verify_write RLS
+ * policy, and the refusals. It never sets db_verified (the other schemas have no count yet), which
+ * the tests pin.
  */
+
+const ORDERED_STAGES = [
+  'rechecked',
+  'secrets_done',
+  'agents_done',
+  'files_done',
+  'objects_done',
+  'memory_done',
+  'rows_done',
+  'user_deleted',
+  'caches_waited',
+  'db_verified',
+  'vault_verified',
+  'identity_pending',
+  'identity_done',
+] as const;
 
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
@@ -75,12 +93,29 @@ async function seedRequest(
   return id;
 }
 
-/** Calls registry.erasure_verify as its one grantee, registry_owner. */
+/** Calls registry.erasure_verify as its one grantee, registry_owner, with no tenant context. */
 async function verify(c: pg.Client, requestId: string): Promise<VerifyResult> {
+  await c.query("SELECT set_config('app.user_id', '', true)");
   await c.query('SET LOCAL ROLE registry_owner');
   try {
     const r = await c.query<{ result: VerifyResult }>(VERIFY_SQL, [requestId]);
     return r.rows[0]!.result;
+  } finally {
+    await c.query('RESET ROLE');
+  }
+}
+
+/** Runs an UPDATE on registry.erasure_request as registry_owner with no tenant context. */
+async function ownerCrossTenantUpdate(
+  c: pg.Client,
+  sql: string,
+  params: unknown[],
+): Promise<number> {
+  await c.query("SELECT set_config('app.user_id', '', true)");
+  await c.query('SET LOCAL ROLE registry_owner');
+  try {
+    const r = await c.query(sql, params);
+    return r.rowCount ?? 0;
   } finally {
     await c.query('RESET ROLE');
   }
@@ -195,6 +230,86 @@ describe.skipIf(!dbUrl)('registry.erasure_verify (0346, integration)', () => {
         await c.query('RESET ROLE');
       }
       expect(await stageOf(c, A, req)).toBe('agents_done');
+    });
+  });
+});
+
+describe.skipIf(!dbUrl)('erasure_stage_rank and verify_write hardening (0347, integration)', () => {
+  it('ranks every section 4 stage 1..13 in order and returns null for unknown or null (#201)', async () => {
+    await inTx(async (c) => {
+      const sql = 'SELECT registry.erasure_stage_rank($1) AS rank';
+      for (let i = 0; i < ORDERED_STAGES.length; i += 1) {
+        const r = await c.query<{ rank: number | null }>(sql, [ORDERED_STAGES[i]]);
+        expect(r.rows[0]?.rank).toBe(i + 1);
+      }
+      for (const bad of [null, '', 'unknown_stage', 'AGENTS_DONE']) {
+        const r = await c.query<{ rank: number | null }>(sql, [bad]);
+        expect(r.rows[0]?.rank).toBeNull();
+      }
+    });
+  });
+
+  it('rejects unknown stage strings via CHECK while allowing platform_api_erasure inserts (#201)', async () => {
+    await inTx(async (c) => {
+      await seedUsers(c);
+      await asTenant(c, A);
+      await expectDenied(
+        c,
+        `INSERT INTO registry.erasure_request (id, user_id, reauth_at, stage)
+         VALUES ($1, $2, now(), 'bogus_stage')`,
+        [randomUlid(), A],
+        PG_CHECK_VIOLATION,
+      );
+      await c.query('SET LOCAL ROLE platform_api_erasure');
+      await c.query(
+        'INSERT INTO registry.erasure_request (id, user_id, reauth_at) VALUES ($1, $2, now())',
+        [randomUlid(), A],
+      );
+      await c.query('RESET ROLE');
+    });
+  });
+
+  it('blocks cross-tenant registry_owner UPDATE on non-running or in-grace rows (#202)', async () => {
+    await inTx(async (c) => {
+      await seedUsers(c);
+      const blocked = [
+        await seedRequest(c, A, 'pending', 'agents_done', true),
+        await seedRequest(c, B, 'running', 'agents_done', false),
+        await seedRequest(c, A, 'cancelled', 'agents_done', true),
+        await seedRequest(c, A, 'done', 'identity_done', true),
+      ];
+      for (const id of blocked) {
+        const count = await ownerCrossTenantUpdate(
+          c,
+          "UPDATE registry.erasure_request SET stage = 'secrets_done' WHERE id = $1",
+          [id],
+        );
+        expect(count).toBe(0);
+      }
+      expect(await stageOf(c, A, blocked[0]!)).toBe('agents_done');
+      expect(await stageOf(c, B, blocked[1]!)).toBe('agents_done');
+    });
+  });
+
+  it('blocks cross-tenant registry_owner UPDATE from leaving state running or extending grace (#202)', async () => {
+    await inTx(async (c) => {
+      await seedUsers(c);
+      const req = await seedRequest(c, A, 'running', 'agents_done', true);
+      await c.query("SELECT set_config('app.user_id', '', true)");
+      await c.query('SET LOCAL ROLE registry_owner');
+      await expectDenied(
+        c,
+        "UPDATE registry.erasure_request SET state = 'done' WHERE id = $1",
+        [req],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        "UPDATE registry.erasure_request SET grace_until = now() + interval '30 days' WHERE id = $1",
+        [req],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await c.query('RESET ROLE');
     });
   });
 });

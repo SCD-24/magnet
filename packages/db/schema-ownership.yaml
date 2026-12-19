@@ -486,7 +486,7 @@ schemas:
       'registry.erasure_verify(ulid)':
         owner: registry_owner
         execute: [registry_owner]
-        reason: "Stage 10 of the account erasure (#1430): counts the request user's computer.vm rows (the user id comes from the running request row, never from the caller) and rewinds the request to secrets_done when a row is left after stage 3. Returns counts as jsonb; it does not yet set db_verified. EXECUTE stays with registry_owner only until the worker's claim gate and its role grant exist (0346)."
+        reason: "Stage 10 of the account erasure (#1430): counts the request user's computer.vm rows (the user id comes from the running request row, never from the caller) and rewinds the request to secrets_done when a row is left after stage 3, using registry.erasure_stage_rank() and a gate-scoped verify_write RLS policy. Returns counts as jsonb; it does not yet set db_verified. EXECUTE stays with registry_owner only until the worker's claim gate and its role grant exist (0346, 0347)."
       'registry.get_account_status(ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service, scheduler_service]
