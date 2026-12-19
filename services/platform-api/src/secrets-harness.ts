@@ -80,6 +80,7 @@ export function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow
     respect_existing_auth: false,
     injections: [],
     ask_each_time: false,
+    allow_unattended: false,
     ...over,
   };
 }

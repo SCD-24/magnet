@@ -77,6 +77,7 @@ fn window<'a>(seed: &'a Seed, secret: &'a str, exec: &'a str) -> NewWindow<'a> {
         task_id: &seed.task,
         exec_id: exec,
         ttl_secs: 60,
+        unattended: false,
     }
 }
 
@@ -385,6 +386,7 @@ async fn an_open_racing_the_close_of_its_exec_never_leaves_a_window_open() {
                 task_id: &t2,
                 exec_id: &e1,
                 ttl_secs: 60,
+                unattended: false,
             };
             late.open_secret_window(&w).await.unwrap()
         });
@@ -1342,13 +1344,11 @@ async fn w3_x_a_block_or_an_ask_by_a_later_stage_opens_no_window() {
     assert_eq!(window_rows(&seed).await.len(), 0, "a BLOCK opens nothing");
 }
 
-#[tokio::test]
-async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret() {
-    let Some((h, seed, _)) = ticked().await else {
-        return;
-    };
+/// Makes `seed`'s task the run of a new routine and adds a child task that descends from it;
+/// returns `(routine id, child task id)`.
+async fn make_routine_task(seed: &Seed) -> (String, String) {
     let routine = new_id();
-    registry_agent(&seed, &seed.agent).await;
+    registry_agent(seed, &seed.agent).await;
     let mut tx = seed.tx().await;
     sqlx::query(
         "INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt) \
@@ -1360,24 +1360,22 @@ async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret() {
     .execute(&mut *tx)
     .await
     .unwrap();
-    // A child task that descends from the routine, and one that is not under it at all.
+    // A child task that descends from the routine.
     let child = new_id();
-    for (id, origin) in [(&child, Some(&routine))] {
-        sqlx::query(
-            "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
-             definition_version, parent_task_id, origin_routine_id, unattended) \
-             VALUES ($1::text, $2::text, $3::text, 'normal', 1, $4, $5::text, $6::text, true)",
-        )
-        .bind(id)
-        .bind(&seed.agent)
-        .bind(&seed.user)
-        .bind(common::DEF_VERSION)
-        .bind(&seed.task)
-        .bind(origin)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    }
+    sqlx::query(
+        "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
+         definition_version, parent_task_id, origin_routine_id, unattended) \
+         VALUES ($1::text, $2::text, $3::text, 'normal', 1, $4, $5::text, $6::text, true)",
+    )
+    .bind(&child)
+    .bind(&seed.agent)
+    .bind(&seed.user)
+    .bind(common::DEF_VERSION)
+    .bind(&seed.task)
+    .bind(&routine)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query("UPDATE runtime.task SET routine_id = $2::text WHERE id = $1::text")
         .bind(&seed.task)
         .bind(&routine)
@@ -1385,13 +1383,254 @@ async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    (routine, child)
+}
+
+#[tokio::test]
+async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret_the_owner_did_not_allow() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let (_, child) = make_routine_task(&seed).await;
     // The routine's own task, with the routine-grant stage off.
     blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_ROUTINE);
     // A task that descends from the routine.
     let mut req = exec_req(&seed, NAME);
     req.task_id = child;
     blocked(&run(&h, &seed, req).await, REASON_ROUTINE);
-    // The same routine's exec without a secret is not this gate's business.
+    assert_eq!(window_rows(&seed).await.len(), 0);
+    assert_eq!(
+        seed.task_events("policy.secret_unattended_window")
+            .await
+            .len(),
+        0
+    );
+}
+
+/// Sets the owner's `allow_unattended` of the secret `name`, as the migrator.
+async fn allow_unattended(seed: &Seed, name: &str, on: bool) {
+    let mut tx = seed.tx().await;
+    sqlx::query("UPDATE runtime.user_secret SET allow_unattended = $2 WHERE name = $1")
+        .bind(name)
+        .bind(on)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn i198_a_routine_task_may_run_a_command_with_a_secret_the_owner_allowed() {
+    let Some((h, seed, vm)) = ticked().await else {
+        return;
+    };
+    let (routine, _) = make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    let req = exec_req(&seed, NAME);
+    let out = run(&h, &seed, req.clone()).await;
+    allowed(&out);
+    let rows = window_rows(&seed).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].0.as_str(), rows[0].1.as_str()),
+        (vm.as_str(), req.request_id.as_str())
+    );
+    assert!(rows[0].3 <= f64::from(MAX_WINDOW_SECS));
+    // The audit event names the routine, the agent, the secret, the host and the action hash.
+    let events = seed.task_events("policy.secret_unattended_window").await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    let want = json!({
+        "secret": NAME, "routine_id": routine, "request_id": req.request_id,
+        "host": "example-key.example.com", "tool_ref": "computer@1:exec",
+        "action_hash": hex::encode(decision_hash(&seed, &out.decision_id).await),
+    });
+    assert_eq!(events[0], want);
+    assert_eq!(
+        seed.task_event_origins("policy.secret_unattended_window")
+            .await,
+        vec![("policy-guard".to_string(), "system".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn i198_a_task_that_descends_from_a_routine_is_judged_like_the_routines_own() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    let (routine, child) = make_routine_task(&seed).await;
+    let mut req = exec_req(&seed, NAME);
+    req.task_id = child.clone();
+    blocked(&run(&h, &seed, req.clone()).await, REASON_ROUTINE);
+    allow_unattended(&seed, NAME, true).await;
+    // A new request: the same request id would replay the first answer.
+    req.request_id = new_id();
+    allowed(&run(&h, &seed, req).await);
+    let mut tx = seed.tx().await;
+    let (task, event_routine): (String, String) = sqlx::query_as(
+        "SELECT task_id, payload->>'routine_id' FROM event_log.event \
+         WHERE type = 'policy.secret_unattended_window'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!((task, event_routine), (child, routine));
+}
+
+#[tokio::test]
+async fn i198_the_flag_is_read_again_at_every_command_and_off_blocks_again() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    // The owner turns it off; the next command of the routine is refused and opens nothing.
+    allow_unattended(&seed, NAME, false).await;
+    let before = window_rows(&seed).await.len();
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_ROUTINE);
+    // Nothing new opens, and the window the routine already had is closed by that check.
+    assert_eq!(window_rows(&seed).await.len(), before);
+    assert_eq!(open_rows(&seed).await, 0);
+}
+
+#[tokio::test]
+async fn i198_turning_the_flag_off_ends_a_window_a_routine_already_opened() {
+    let Some((h, seed, vm)) = ticked().await else {
+        return;
+    };
+    make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    let handle = format!("user.{NAME}");
+    assert_eq!(listed(&h, &seed.user, &seed.agent, &vm).await, [handle]);
+    allow_unattended(&seed, NAME, false).await;
+    // The proxy's list no longer has it, and the window is closed for good.
+    assert_eq!(listed(&h, &seed.user, &seed.agent, &vm).await.len(), 0);
+    assert_eq!(open_rows(&seed).await, 0);
+    allow_unattended(&seed, NAME, true).await;
+    assert_eq!(listed(&h, &seed.user, &seed.agent, &vm).await.len(), 0);
+}
+
+#[tokio::test]
+async fn i198_an_allowed_secret_still_fails_every_plain_check_for_a_routine() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    make_routine_task(&seed).await;
+    // Not set, revoked, missing, and attached to another agent: all with_secret_routine, and
+    // nothing opens. A routine's run learns no more than before the switch existed.
+    for (name, status, agents) in [
+        ("pending-key", "pending", vec![seed.agent.clone()]),
+        ("revoked-key", "revoked", vec![seed.agent.clone()]),
+        ("other-key", "set", vec![new_id()]),
+        ("nobody-key", "set", Vec::new()),
+    ] {
+        let refs: Vec<&str> = agents.iter().map(String::as_str).collect();
+        add_secret(&seed, name, status, &refs).await;
+        allow_unattended(&seed, name, true).await;
+        blocked(&run(&h, &seed, exec_req(&seed, name)).await, REASON_ROUTINE);
+    }
+    blocked(
+        &run(&h, &seed, exec_req(&seed, "missing-key")).await,
+        REASON_ROUTINE,
+    );
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn i198_a_lineage_that_cannot_be_resolved_is_refused_even_for_an_allowed_secret() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    allow_unattended(&seed, NAME, true).await;
+    // A chain deeper than the Guard reads (32 levels) with no routine seen: unresolved, never
+    // "no routine".
+    let mut parent = seed.task.clone();
+    let mut tx = seed.tx().await;
+    for _ in 0..34 {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
+             definition_version, parent_task_id, unattended) \
+             VALUES ($1::text, $2::text, $3::text, 'normal', 1, $4, $5::text, true)",
+        )
+        .bind(&id)
+        .bind(&seed.agent)
+        .bind(&seed.user)
+        .bind(common::DEF_VERSION)
+        .bind(&parent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        parent = id;
+    }
+    tx.commit().await.unwrap();
+    let mut req = exec_req(&seed, NAME);
+    req.task_id = parent;
+    blocked(&run(&h, &seed, req).await, REASON_ROUTINE);
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn i198_a_sub_agent_of_a_routine_is_blocked_as_a_sub_agent() {
+    let Some((h, top, _)) = ticked().await else {
+        return;
+    };
+    make_routine_task(&top).await;
+    allow_unattended(&top, NAME, true).await;
+    let ceiling = tool_list(&[tool_entry("computer", &["exec"])]);
+    let sub = SubAgent::spawned(&top, None, &ceiling).await;
+    blocked(
+        &run(&h, &sub.task, exec_req(&sub.task, NAME)).await,
+        REASON_SUB_AGENT,
+    );
+    assert_eq!(window_rows(&top).await.len(), 0);
+}
+
+#[tokio::test]
+async fn i198_other_command_actions_still_refuse_with_secret_in_a_routine() {
+    let Some((h, seed, _)) = ticked().await else {
+        return;
+    };
+    make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    for action in ["run_job", "start_program", "exec_root"] {
+        let req = exec_with(&seed, action, &json!({"with_secret": NAME}));
+        blocked(&run(&h, &seed, req).await, REASON_NOT_SUPPORTED);
+    }
+    assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+#[tokio::test]
+async fn i198_an_ask_each_time_secret_stays_blocked_unattended_and_the_table_forbids_both_flags() {
+    let Some((h, seed)) = exec_setup().await else {
+        return;
+    };
+    add_vm(&seed, None).await;
+    add_asking_secret(&seed, "asking-key", &[seed.agent.as_str()]).await;
+    // An unattended task that is no routine's is refused as ask-each-time, as before.
+    let mut req = exec_req(&seed, "asking-key");
+    req.unattended = true;
+    blocked(&run(&h, &seed, req).await, REASON_UNATTENDED_SECRET_ASK);
+    // The flag cannot be turned on beside ask_each_time: the table refuses the row.
+    let mut tx = seed.tx().await;
+    let both =
+        sqlx::query("UPDATE runtime.user_secret SET allow_unattended = true WHERE name = $1")
+            .bind("asking-key")
+            .execute(&mut *tx)
+            .await;
+    assert!(
+        both.is_err(),
+        "ask_each_time and allow_unattended are exclusive"
+    );
+    drop(tx);
+    // In a routine, the asking secret is refused as a routine's: the flag is off.
+    make_routine_task(&seed).await;
+    blocked(
+        &run(&h, &seed, exec_req(&seed, "asking-key")).await,
+        REASON_ROUTINE,
+    );
     assert_eq!(window_rows(&seed).await.len(), 0);
 }
 

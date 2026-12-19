@@ -370,6 +370,7 @@ async fn open_window(h: &Harness, seed: &Seed, secret: &str, exec: &str) -> Open
         task_id: &seed.task,
         exec_id: exec,
         ttl_secs: 60,
+        unattended: false,
     };
     h.deps.store.open_secret_window(&w).await.unwrap()
 }

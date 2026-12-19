@@ -10,9 +10,10 @@
 //! (`store_unavailable`), and no ALLOW of a command that names a secret leaves without its window.
 
 use guard_proto::guard::v1::ActionKind;
+use serde_json::json;
 use tonic::Status;
 
-use super::convert::store_err;
+use super::convert::{new_ulid, store_err};
 use super::decide::{Evaluated, Facts};
 use super::propose::Call;
 use super::routine_grant_gate::Origin;
@@ -22,11 +23,25 @@ use crate::eval::secrets_send;
 use crate::eval::{Decision, Outcome};
 use crate::store::NewWindow;
 
+/// The event type recorded when a window opens for a command of a routine's run (#198): who (the
+/// event's agent and task), which routine, which secret and host, and the action hash of the
+/// command. It is appended after the window opened and before the ALLOW is returned; when it
+/// cannot be appended the window is closed again and the proposal fails.
+const EVENT_UNATTENDED_WINDOW: &str = "policy.secret_unattended_window";
+
+/// What an owner-allowed unattended use records: the routine the task runs for and the secret's host.
+pub(super) struct UnattendedUse {
+    routine_id: String,
+    host: String,
+}
+
 /// The window an exec will get if every stage allows it.
 pub(super) struct PendingWindow {
     secret: String,
     vm_id: String,
     ttl_secs: u32,
+    /// Set when the task belongs to a routine and the owner allowed this secret there (#198).
+    unattended: Option<UnattendedUse>,
 }
 
 /// What the gate found about a call's `with_secret`.
@@ -85,9 +100,13 @@ impl Call<'_> {
         if self.sub.is_some() {
             return Ok(ExecSecret::Block(exec::sub_agent()));
         }
-        if let Some(blocked) = self.routine_lineage_block().await? {
-            return Ok(ExecSecret::Block(blocked));
-        }
+        // The lineage first, and a lineage that cannot be read refuses at once (#198). A routine's
+        // task goes on to the secret checks below, where it needs the owner's `allow_unattended`.
+        let routine = match self.routine_of_task().await.map_err(|e| store_err(&e))? {
+            Origin::NoRoutine => None,
+            Origin::Unresolved => return Ok(ExecSecret::Block(exec::routine())),
+            Origin::Routine(routine_id) => Some(routine_id),
+        };
         let Some(ttl_secs) = exec::window_ttl(&self.args) else {
             return Ok(ExecSecret::Block(exec::invalid()));
         };
@@ -102,6 +121,18 @@ impl Call<'_> {
         ended.map_err(|e| store_err(&e))?;
         let found = self.d.store.user_secret(user, &secret).await;
         let found = found.map_err(|e| store_err(&e))?;
+        // A routine's task needs the owner's allow_unattended on this very secret (#198). Judged on
+        // the row the plain checks below read, and the window opens only for that flag (OPEN_SQL).
+        let unattended = match routine {
+            None => None,
+            Some(_) if !exec::unattended_allowed(agent, found.as_ref()) => {
+                return Ok(ExecSecret::Block(exec::routine()));
+            }
+            Some(routine_id) => Some(UnattendedUse {
+                routine_id,
+                host: found.as_ref().map_or_else(String::new, |f| f.host.clone()),
+            }),
+        };
         let need = match exec::check_secret(agent, found.as_ref()) {
             Ok(need) => need,
             Err(blocked) => return Ok(ExecSecret::Block(blocked)),
@@ -125,18 +156,8 @@ impl Call<'_> {
             secret,
             vm_id,
             ttl_secs,
+            unattended,
         }))
-    }
-
-    /// A task of a routine, or descending from one, never runs a command with a secret: the
-    /// routine's grant covers commands, not secrets, and must not gain one silently. A lineage that
-    /// cannot be read refuses too (never "no routine"). Read whatever the routine-grant mode is.
-    async fn routine_lineage_block(&self) -> Result<Option<Decision>, Status> {
-        let origin = self.routine_of_task().await.map_err(|e| store_err(&e))?;
-        Ok(match origin {
-            Origin::NoRoutine => None,
-            Origin::Routine(_) | Origin::Unresolved => Some(exec::routine()),
-        })
     }
 
     /// Opens the window `plan` asks for when `ev` is an ALLOW, and turns the ALLOW into a BLOCK when
@@ -177,10 +198,12 @@ impl Call<'_> {
             task_id: &self.req.task_id,
             exec_id: &self.req.request_id,
             ttl_secs: pending.ttl_secs,
+            unattended: pending.unattended.is_some(),
         };
         let opened = self.d.store.open_secret_window(&window).await;
         let opened = opened.map_err(|e| store_err(&e))?;
         let Some(blocked) = exec::refused(opened) else {
+            self.audit_unattended_window(&pending).await?;
             return Ok(ev);
         };
         // The window this very exec opened earlier (a replay, or the other half of a race on the
@@ -188,6 +211,8 @@ impl Call<'_> {
         if blocked.reason == exec::REASON_BUSY {
             let own = self.d.store.exec_has_open_window(&window).await;
             if own.map_err(|e| store_err(&e))? {
+                // A replay is allowed only with its audit event: the first append may have failed.
+                self.audit_unattended_window(&pending).await?;
                 return Ok(ev);
             }
         }
@@ -195,6 +220,33 @@ impl Call<'_> {
             decision: blocked,
             ..ev
         })
+    }
+
+    /// Records that a window opened for a command of a routine's run, when it did (#198). Fails
+    /// closed: when the event cannot be appended the window is closed again and the proposal fails,
+    /// so no unattended use of a secret goes without its audit event. A replay of the same request
+    /// appends a second event; the request id ties them to one command.
+    async fn audit_unattended_window(&self, pending: &PendingWindow) -> Result<(), Status> {
+        let Some(window_use) = &pending.unattended else {
+            return Ok(());
+        };
+        let payload = json!({
+            "request_id": self.req.request_id, "tool_ref": self.req.tool_ref,
+            "secret": pending.secret, "host": window_use.host, "routine_id": window_use.routine_id,
+            "action_hash": hex::encode(self.hash),
+        });
+        let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
+        let id = new_ulid();
+        let appended = self
+            .d
+            .store
+            .append_task_event((&id, user, agent, task), EVENT_UNATTENDED_WINDOW, &payload)
+            .await;
+        if let Err(e) = appended {
+            self.close_unrecorded_exec_window().await;
+            return Err(store_err(&e));
+        }
+        Ok(())
     }
 
     /// Ends the window of this exec when its ALLOW could not be recorded: nobody was told "allowed",

@@ -22,16 +22,20 @@ const CLOSE_EXPIRED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at = 
        AND w.closed_at IS NULL AND w.expires_at <= now() AND w.opened_at <= now()";
 
 /// Opens one window for the secret `$4` of the user. The secret must exist, be `set`, and list the
-/// agent (a secret that lists no agent is nobody's, #45 W8): the same rule `secrets@1:send` applies. The secret's
+/// agent (a secret that lists no agent is nobody's, #45 W8): the same rule `secrets@1:send` applies.
+/// `$8` is true for a command of a routine's run: the secret must then also have `allow_unattended`
+/// on at this very write (#198), so an owner who turned it off a moment ago is not raced. The secret's
 /// id comes from a subselect on `user_secret`, so the caller never names it. One row on success,
 /// none when the secret does not qualify or an unexpired window is already open.
 const OPEN_SQL: &str = "INSERT INTO runtime.secret_window \
-         (user_id, agent_id, secret_id, vm_id, task_id, exec_id, expires_at) \
+         (user_id, agent_id, secret_id, vm_id, task_id, exec_id, expires_at, unattended) \
      SELECT s.user_id, ($2::text)::public.ulid, s.id, ($3::text)::public.ulid, \
-            ($5::text)::public.ulid, $6, now() + make_interval(secs => $7::double precision) \
+            ($5::text)::public.ulid, $6, now() + make_interval(secs => $7::double precision), \
+            $8::boolean \
        FROM runtime.user_secret s \
       WHERE s.user_id = $1::text AND s.name = $4 AND s.status = 'set' \
         AND $2::text = ANY (s.agent_ids) \
+        AND (NOT $8::boolean OR (s.allow_unattended AND NOT s.ask_each_time)) \
      ON CONFLICT DO NOTHING";
 
 /// The names of the secrets with an open window for the agent on the VM. A window counts only
@@ -45,6 +49,7 @@ const LIST_OPEN_SQL: &str = "SELECT DISTINCT s.name \
        AND w.closed_at IS NULL AND w.expires_at > now() \
        AND s.status = 'set' \
        AND $2::text = ANY (s.agent_ids) \
+       AND (NOT w.unattended OR (s.allow_unattended AND NOT s.ask_each_time)) \
      ORDER BY s.name";
 
 /// Closes the open windows an agent's exec opened. Idempotent: a closed window is not touched. A
@@ -56,7 +61,8 @@ const CLOSE_SQL: &str = "UPDATE runtime.secret_window SET closed_at = now() \
        AND opened_at <= now()";
 
 /// Closes, for good, the open windows of an agent whose secret is no longer usable by it: revoked,
-/// not `set`, or detached from the agent. The table's close is final (no reopening), so attaching
+/// not `set`, detached from the agent, or (a window opened for a routine's run, #198) no longer
+/// allowed unattended by its owner. The table's close is final (no reopening), so attaching
 /// the secret again never brings such a window back. Run before every read of windows and before
 /// every open, in the reader's own transaction; the list and the send gate also ignore such a
 /// window by their own join, so a window is never usable in the meantime (L1).
@@ -66,7 +72,8 @@ const CLOSE_DETACHED_SQL: &str = "UPDATE runtime.secret_window w SET closed_at =
        AND s.user_id = w.user_id AND s.id = w.secret_id \
        AND w.closed_at IS NULL AND w.opened_at <= now() \
        AND (s.status <> 'set' \
-            OR NOT ($2::text = ANY (s.agent_ids)))";
+            OR NOT ($2::text = ANY (s.agent_ids)) \
+            OR (w.unattended AND NOT (s.allow_unattended AND NOT s.ask_each_time)))";
 
 /// Whether the exec has ended: its end was recorded (`MARK_ENDED_SQL`, G2), or it already has a
 /// closed window (it ended, or its window ran out or was detached). An exec that ended opens nothing
@@ -91,7 +98,8 @@ const TASK_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
        AND w.task_id = ($3::text)::public.ulid AND s.name = $4 \
        AND w.closed_at IS NULL AND w.expires_at > now() \
        AND s.status = 'set' \
-       AND $2::text = ANY (s.agent_ids))";
+       AND $2::text = ANY (s.agent_ids) \
+       AND (NOT w.unattended OR (s.allow_unattended AND NOT s.ask_each_time)))";
 
 /// Whether the exec `$4` of the agent in task `$3` has an open window for the secret `$5`.
 const EXEC_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
@@ -99,7 +107,8 @@ const EXEC_WINDOW_SQL: &str = "SELECT EXISTS (SELECT 1 \
      JOIN runtime.user_secret s ON s.user_id = w.user_id AND s.id = w.secret_id \
      WHERE w.user_id = $1::text AND w.agent_id = ($2::text)::public.ulid \
        AND w.task_id = ($3::text)::public.ulid AND w.exec_id = $4 AND s.name = $5 \
-       AND w.closed_at IS NULL AND w.expires_at > now())";
+       AND w.closed_at IS NULL AND w.expires_at > now() \
+       AND (NOT w.unattended OR (s.allow_unattended AND NOT s.ask_each_time)))";
 
 /// Serializes the open and the close of one exec, so a close cannot run between an open's check
 /// and its insert (I1). Released at the end of the transaction.
@@ -123,6 +132,9 @@ pub struct NewWindow<'a> {
     pub exec_id: &'a str,
     /// How long the window lasts, from now.
     pub ttl_secs: u32,
+    /// The command belongs to a routine's run (#198): open only if the secret has
+    /// `allow_unattended` on (and does not ask each time) at this write.
+    pub unattended: bool,
 }
 
 /// Whether `open_secret_window` opened a window.
@@ -183,6 +195,7 @@ impl Store {
             .bind(w.task_id)
             .bind(w.exec_id)
             .bind(f64::from(w.ttl_secs.clamp(1, MAX_WINDOW_SECS)))
+            .bind(w.unattended)
             .execute(&mut *tx)
             .await?
             .rows_affected();
@@ -190,11 +203,13 @@ impl Store {
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS (SELECT 1 FROM runtime.user_secret s \
                   WHERE s.user_id = $1::text AND s.name = $3 AND s.status = 'set' \
-                    AND $2::text = ANY (s.agent_ids))",
+                    AND $2::text = ANY (s.agent_ids) \
+                    AND (NOT $4::boolean OR (s.allow_unattended AND NOT s.ask_each_time)))",
             )
             .bind(w.user_id)
             .bind(w.agent_id)
             .bind(w.secret)
+            .bind(w.unattended)
             .fetch_one(&mut *tx)
             .await?
         } else {
