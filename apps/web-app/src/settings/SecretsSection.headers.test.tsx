@@ -21,6 +21,7 @@ const HEADERS: SecretSummary = {
   unscopedDefault: false,
   respectExistingAuth: false,
   askEachTime: false,
+  allowUnattended: false,
   injections: [
     { in: 'header', name: 'X-Api-Key', secret: true },
     { in: 'header', name: 'X-Org', secret: false },

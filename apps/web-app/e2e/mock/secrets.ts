@@ -57,6 +57,7 @@ export function seedPendingSecret(over: Partial<SecretSummary> = {}): SecretSumm
     unscopedDefault: false,
     respectExistingAuth: false,
     askEachTime: false,
+    allowUnattended: false,
     injections: [],
     ...over,
   };

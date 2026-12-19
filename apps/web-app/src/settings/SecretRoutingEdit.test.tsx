@@ -22,6 +22,7 @@ const ROW: SecretSummary = {
   unscopedDefault: true,
   respectExistingAuth: false,
   askEachTime: false,
+  allowUnattended: false,
   injections: [],
 };
 

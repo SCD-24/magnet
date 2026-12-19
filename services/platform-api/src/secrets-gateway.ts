@@ -47,6 +47,12 @@ const REFUSALS = {
   // is idempotent) but the outcome of this attempt is unknown.
   timeout: [HTTP_UNAVAILABLE, 'secrets_timeout', 'secret store timed out'],
   upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
+  // #198: "ask me each time" and "allow routines and unattended runs" never both hold.
+  unattended_exclusive: [
+    HTTP_CONFLICT,
+    'unattended_exclusive',
+    'allowUnattended and askEachTime cannot both be on',
+  ],
   step_up_required: [HTTP_FORBIDDEN, 'step_up_required', 'step-up required'],
   unknown: [HTTP_NOT_FOUND, 'unknown_secret', 'unknown secret'],
   not_configured: [HTTP_UNAVAILABLE, 'unavailable', 'secret store not configured'],

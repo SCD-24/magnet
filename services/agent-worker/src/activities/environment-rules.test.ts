@@ -69,10 +69,10 @@ describe('SECRET_RULES shared-computer window rule (#45 W7)', () => {
     );
   });
 
-  it('says every send and every with_secret exec is refused unattended, whatever the setting', () => {
+  it('says every send is refused unattended, and an exec with_secret only unless the owner allowed that secret', () => {
     expect(SECRET_RULES).toContain('every secrets send is refused in any unattended run');
     expect(SECRET_RULES).toContain(
-      'every exec with with_secret is refused under a routine, whatever the setting of the secret',
+      'an exec with with_secret is refused under a routine unless the user turned on the Allow routines switch for that one secret, which is off by default',
     );
     expect(SECRET_RULES).not.toContain('does not work in an unattended run');
   });

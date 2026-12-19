@@ -304,11 +304,19 @@ export const UpdateSecretRoutingRequest = z
     respectExistingAuth: z.boolean().optional(),
     /** "Ask me each time": the egress proxy injects the secret only while a window is open. */
     askEachTime: z.boolean().optional(),
+    /**
+     * "Allow routines and unattended runs to use this secret" (#198). Only the signed-in owner
+     * sends it (turning it on needs a fresh step-up); never both this and `askEachTime` true.
+     */
+    allowUnattended: z.boolean().optional(),
   })
   .strict()
   .superRefine((req, ctx) => {
     if (Object.keys(req).length === 0) {
       ctx.addIssue({ code: 'custom', message: 'at least one routing field is required' });
+    }
+    if (req.askEachTime === true && req.allowUnattended === true) {
+      refuse(ctx, ['allowUnattended'], 'allowUnattended and askEachTime cannot both be true');
     }
     checkRouting(req, '', ctx);
   });
@@ -350,6 +358,8 @@ export const SecretSummary = z.object({
   respectExistingAuth: z.boolean(),
   /** "Ask me each time": injected only while a secret window is open; may lag up to ~30 s. */
   askEachTime: z.boolean(),
+  /** The owner let routines and unattended runs use it with `exec` `with_secret` (#198). */
+  allowUnattended: z.boolean(),
   /** The headers of a `headers` secret; empty for other schemes. */
   injections: z.array(SecretInjectionSummary),
 });
