@@ -6,6 +6,7 @@ mod delete;
 mod erase;
 mod erasure_create;
 mod fresh_root;
+mod home_disk;
 mod identity;
 mod image;
 mod image_quiet;
