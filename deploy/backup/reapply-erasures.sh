@@ -63,14 +63,20 @@ fi
 
 pending=$root/deploy/rendered/erasure-pending
 reapplied=$root/deploy/rendered/erasure-reapplied
-[ ! -L "$pending" ] && [ -f "$pending" ] || die "$pending does not exist (or is not a regular file): restore.sh found no completed erasure to re-apply"
-[ -r "$pending" ] || die "cannot read $pending"
-# Same owner and mode rule as the ledger in restore.sh: a marker another local user could edit could hide an entry.
-lstat=$(stat -c '%u %a' "$pending" 2> /dev/null || stat -f '%u %Lp' "$pending" 2> /dev/null) || die "cannot stat $pending"
-lowner=${lstat%% *}
-lmode=${lstat##* }
-{ [ "$lowner" = 0 ] || [ "$lowner" = "$(id -u)" ]; } || die "$pending is owned by uid $lowner, not root or the user running this script"
-[[ "$lmode" =~ ^[0-7]{3,4}$ ]] && [ $((8#$lmode & 8#022)) -eq 0 ] || die "$pending has mode $lmode: it must not be group- or world-writable"
+# A file this script trusts (the marker, erasure-uids): a regular file (not a symlink), readable, owned by root or the user
+# running the script, not writable by group or others. $2 is appended to the "does not exist" message.
+check_private_file() {
+  local f=$1 hint=${2-} st fowner fmode
+  [ ! -L "$f" ] && [ -f "$f" ] || die "$f does not exist (or is not a regular file)$hint"
+  [ -r "$f" ] || die "cannot read $f"
+  # Same owner and mode rule as the ledger in restore.sh: a file another local user could edit could hide an entry.
+  st=$(stat -c '%u %a' "$f" 2> /dev/null || stat -f '%u %Lp' "$f" 2> /dev/null) || die "cannot stat $f"
+  fowner=${st%% *}
+  fmode=${st##* }
+  { [ "$fowner" = 0 ] || [ "$fowner" = "$(id -u)" ]; } || die "$f is owned by uid $fowner, not root or the user running this script"
+  [[ "$fmode" =~ ^[0-7]{3,4}$ ]] && [ $((8#$fmode & 8#022)) -eq 0 ] || die "$f has mode $fmode: it must not be group- or world-writable"
+}
+check_private_file "$pending" ": restore.sh found no completed erasure to re-apply"
 entries=$(grep -Ev '^[[:space:]]*(#.*)?$' "$pending" || true)
 [ -n "$entries" ] || die "$pending has no entries: nothing to re-apply"
 bad=$(printf '%s\n' "$entries" | grep -Evc '^[0-9]{8}T[0-9]{6}Z [0-9a-f]{64}( [0-9A-Za-z-]{1,64})?$' || true)
@@ -123,6 +129,12 @@ if [ "$store" = uids ]; then
   if [ "$apply" -eq 0 ]; then
     echo "reapply-erasures: dry run, nothing written. Run again with --apply to write $uidsfile." >&2
     exit 0
+  fi
+  # An empty registry is a wrong or half-done restore (infosec L1): writing "resolved, none" would let later stores skip every erasure.
+  [ "$total" -gt 0 ] || die "the restored registry has no user with an OIDC subject: wrong or half-done restore? nothing written"
+  # An erased user who never signed in to Magnet has no row, so fewer resolved than entries is possible: warn, do not fail.
+  if [ "$nresolved" -lt "$nentries" ]; then
+    echo "reapply-erasures: warning: $((nentries - nresolved)) of $nentries pending erasure entr$([ "$nentries" -eq 1 ] && echo y || echo ies) matched no registry user (a user who never signed in to Magnet has no row); written anyway." >&2
   fi
   tmp=$(mktemp "$root/deploy/rendered/.erasure-uids.XXXXXX") || die "cannot write in $root/deploy/rendered"
   trap 'rm -f "$tmp"' EXIT

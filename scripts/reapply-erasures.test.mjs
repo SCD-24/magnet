@@ -460,6 +460,38 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     assert.match(lines[0], /^# resolved /);
   });
 
+  test('--apply with no registry user at all refuses and writes nothing; the dry run only reports (infosec L1)', () => {
+    const inst = makeInstall({ erased: ['sub-b'], rows: '' });
+    writeFileSync(uidsFile(inst), 'earlier answer\n');
+    const dry = run(inst, ['--store', 'uids']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stderr, /registry has 0 user\(s\)/);
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /no user with an OIDC subject: wrong or half-done restore\? nothing written/);
+    assert.equal(readFileSync(uidsFile(inst), 'utf8'), 'earlier answer\n');
+    assert.deepEqual(leftovers(inst), []);
+  });
+
+  test('fewer users resolved than entries warns (counts only) and still writes (infosec L1)', () => {
+    const inst = makeInstall({ erased: ['sub-b', 'gone'], subjects: ['sub-a', 'sub-b'] });
+    const r = run(inst, ['--store', 'uids', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /warning: 1 of 2 pending erasure entries matched no registry user/);
+    assert.deepEqual(
+      readFileSync(uidsFile(inst), 'utf8')
+        .split('\n')
+        .filter((l) => !l.startsWith('#') && l),
+      [`${sha('sub-b')} ${ulid(2)}`],
+    );
+    const all = run(makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] }), [
+      '--store',
+      'uids',
+      '--apply',
+    ]);
+    assert.doesNotMatch(all.stderr, /warning/, 'no warning when every entry resolved');
+  });
+
   test('a subject under two issuers resolves to both users', () => {
     const inst = makeInstall({
       erased: ['sub-b'],
