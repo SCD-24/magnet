@@ -23,6 +23,7 @@ import {
   refuse,
 } from './secrets-gateway.js';
 import type { Refusal } from './secrets-gateway.js';
+import { holdsBoth, turnsAskOff, turnsUnattendedOn } from './secrets-patch-rules.js';
 import { putSecretOrClean, replaceValue } from './secrets-value.js';
 import { readWhere, sendWhere } from './secrets-where.js';
 import {
@@ -260,11 +261,6 @@ async function getValues(c: Ctx, id: string): Promise<void> {
   }
 }
 
-/** Whether a patch turns `ask_each_time` off on a row where it is on: it weakens the gate. */
-function turnsAskOff(row: UserSecretRow, patch: UpdateSecretRoutingRequest): boolean {
-  return row.ask_each_time && patch.askEachTime === false;
-}
-
 /** Change a live secret's routing and send its host's routes; only a set secret routes. */
 async function patchRow(
   client: pg.PoolClient,
@@ -274,7 +270,11 @@ async function patchRow(
   const row = await lockLiveSecret(client, at.userId, at.id);
   if (typeof row === 'string') return row;
   // Judged on the row as locked, so a concurrent flip cannot make a stale read skip the step-up.
-  if (turnsAskOff(row, at.patch) && !at.stepUp) return 'step_up_required';
+  if ((turnsAskOff(row, at.patch) || turnsUnattendedOn(row, at.patch)) && !at.stepUp) {
+    return 'step_up_required';
+  }
+  // Nothing is switched on the owner's behalf: both flags at once is refused, not resolved (#198).
+  if (holdsBoth(row, at.patch)) return 'unattended_exclusive';
   const done = await changeRouting(client, row, at.patch);
   if (done.status !== 'set') return done;
   const write = await hostWrite(client, done, true);
@@ -353,7 +353,7 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
  * each set secret works; 502 when unknown), `POST /v1/secrets` (create and store the value; 409 when the name, host or route is taken), `PUT /v1/secrets/:id/value` (fill or
  * replace; 400 when the body does not fit the scheme, 409 when revoked),
  * `GET /v1/secrets/:id/public-values` (the non-secret values of a set `headers` secret; empty when
- * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes; 403 `step_up_required` when it turns `askEachTime` off without a fresh step-up),
+ * pending or another scheme, 409 when a `headers` secret is revoked), `PATCH /v1/secrets/:id/routing` (409 when revoked or the route clashes; 403 `step_up_required` when it turns `askEachTime` off or `allowUnattended` on without a fresh step-up; 409 `unattended_exclusive` when both would be on),
  * `DELETE /v1/secrets/:id` (revoke, idempotent) and `DELETE /v1/secrets/:id/record` (delete a
  * revoked row; 409 when not revoked, 404 once gone). A value goes to the model gateway and is not
  * stored or logged here; only the gateway's non-secret values are ever returned.
@@ -363,7 +363,8 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
  * @param path - request path.
  * @param res - response.
  * @param stepUp - the caller holds a fresh step-up; turning `askEachTime` off on a secret where it
- *   is on needs it, else 403 `step_up_required` and nothing changes (turning it on needs none).
+ *   is on, or `allowUnattended` on where it is off, needs it, else 403 `step_up_required` and nothing
+ *   changes (turning `askEachTime` on, or `allowUnattended` off, needs none).
  * @returns the handler promise, or null when no secret route matches.
  */
 export function dispatchSecrets(

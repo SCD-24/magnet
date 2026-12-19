@@ -47,7 +47,8 @@ export interface RouteClash {
 
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
   requested_by_agent, task_id, created_at, updated_at, set_at,
-  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time`;
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time,
+  allow_unattended`;
 /** The route trigger's per-(user, host) advisory lock (migration 0169, seed 169), same key. */
 const HOST_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text, 169))`;
 const LOCK_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
@@ -76,6 +77,7 @@ export function toSummary(row: UserSecretRow): SecretSummary {
     unscopedDefault: row.unscoped_default,
     respectExistingAuth: row.respect_existing_auth,
     askEachTime: row.ask_each_time,
+    allowUnattended: row.allow_unattended,
     injections: row.injections,
   };
 }

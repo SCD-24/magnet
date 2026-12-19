@@ -102,6 +102,7 @@ describe('SecretSummary fields', () => {
       unscopedDefault: false,
       respectExistingAuth: true,
       askEachTime: false,
+      allowUnattended: false,
       injections: [],
     };
     expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
@@ -191,6 +192,19 @@ describe('UpdateSecretRoutingRequest', () => {
     const body = create('api.github.com');
     expect(CreateSecretRequest.safeParse(body).success).toBe(true);
     expect(CreateSecretRequest.safeParse({ ...body, askEachTime: true }).success).toBe(false);
+    expect(CreateSecretRequest.safeParse({ ...body, allowUnattended: true }).success).toBe(false);
+  });
+
+  it('accepts allowUnattended alone, only as a boolean, and never beside askEachTime true (#198)', () => {
+    const parses = (body: unknown) => UpdateSecretRoutingRequest.safeParse(body).success;
+    expect(parses({ allowUnattended: true })).toBe(true);
+    expect(parses({ allowUnattended: false })).toBe(true);
+    expect(parses({ allowUnattended: 'true' })).toBe(false);
+    expect(parses({ allowUnattended: null })).toBe(false);
+    expect(parses({ allowUnattended: true, extra: 1 })).toBe(false);
+    expect(parses({ allowUnattended: true, askEachTime: true })).toBe(false);
+    expect(parses({ allowUnattended: true, askEachTime: false })).toBe(true);
+    expect(parses({ allowUnattended: false, askEachTime: true })).toBe(true);
   });
 });
 

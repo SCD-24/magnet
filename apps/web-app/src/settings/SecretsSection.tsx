@@ -12,6 +12,7 @@ import {
 import { isSecretAuthError, secretErrorText, type SecretsApi } from '../secretsApi';
 import { SecretAddForm } from './SecretAddForm';
 import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
+import { SecretAllowUnattended } from './SecretAllowUnattended';
 import { SecretAskEachTime } from './SecretAskEachTime';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
@@ -270,6 +271,7 @@ function SecretCard(props: RowProps) {
       <SecretFacts row={row} control={control} />
       <WhereBlock {...props} />
       <SecretAskEachTime {...props} />
+      <SecretAllowUnattended {...props} />
       <div className="settings-actions secret-card-actions">
         {revoked ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
       </div>

@@ -21,6 +21,7 @@ const SET: SecretSummary = {
   unscopedDefault: false,
   respectExistingAuth: false,
   askEachTime: false,
+  allowUnattended: false,
   injections: [],
 };
 const PENDING: SecretSummary = {

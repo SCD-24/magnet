@@ -26,6 +26,7 @@ export const SET: SecretSummary = {
   unscopedDefault: false,
   respectExistingAuth: false,
   askEachTime: false,
+  allowUnattended: false,
   injections: [],
 };
 /** Test fixture or helper for the Where-it-works specs. */
