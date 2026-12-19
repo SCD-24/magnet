@@ -119,10 +119,11 @@ async fn erases_the_shared_and_the_isolated_vm_in_every_state() {
         VmState::Failed,
     ] {
         let (user, agent) = seed(&e.admin).await;
-        running_erasure(&e, &user).await;
         save_isolated(&e, &user, &agent).await;
         let shared_vm = drive_to(&e, &shared(&user), state).await;
         let own_vm = drive_to(&e, &isolated(&user, &agent), state).await;
+        // After the VMs exist: a running erasure refuses creating one.
+        running_erasure(&e, &user).await;
         e.lifecycle
             .ensure_desktop(&isolated(&user, &agent), &agent)
             .await
@@ -159,8 +160,8 @@ async fn running_it_twice_finds_nothing_the_second_time() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, _) = seed(&e.admin).await;
-    running_erasure(&e, &user).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    running_erasure(&e, &user).await;
 
     let first = e.lifecycle.erase_user_computers(&user).await.unwrap();
     let second = e.lifecycle.erase_user_computers(&user).await.unwrap();
@@ -178,8 +179,6 @@ async fn erasing_one_user_leaves_the_other_users_vms_rows_and_events() {
     let Some(e) = env().await else { return };
     let (a, a_agent) = seed(&e.admin).await;
     let (b, b_agent) = seed(&e.admin).await;
-    running_erasure(&e, &a).await;
-    running_erasure(&e, &b).await;
     save_isolated(&e, &a, &a_agent).await;
     save_isolated(&e, &b, &b_agent).await;
     e.lifecycle.ensure_running(&shared(&a)).await.unwrap();
@@ -197,6 +196,10 @@ async fn erasing_one_user_leaves_the_other_users_vms_rows_and_events() {
         .ensure_desktop(&isolated(&b, &b_agent), &b_agent)
         .await
         .unwrap();
+    // Both users have a running erasure request, so the user id is the only selector, not that
+    // the other user was refused. Filed after the VMs exist: a running erasure refuses creating one.
+    running_erasure(&e, &a).await;
+    running_erasure(&e, &b).await;
     let b_before = e.store.list_user_vms(&b).await.unwrap();
     assert_eq!(b_before.len(), 2);
     assert!(e
@@ -233,13 +236,13 @@ async fn an_unavailable_cold_tier_deletes_nothing_and_a_retry_finishes() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
-    running_erasure(&e, &user).await;
     save_isolated(&e, &user, &agent).await;
     let shared_vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     e.lifecycle
         .ensure_running(&isolated(&user, &agent))
         .await
         .unwrap();
+    running_erasure(&e, &user).await;
     // This test's own fake driver (`env` makes one per test).
     e.driver.fail_cold_tier_on("destroy");
 
@@ -312,8 +315,8 @@ async fn only_a_running_erasure_request_past_its_grace_period_lets_the_vms_go() 
 
     // Running and past its grace period: it goes.
     let (user, _) = seed(&e.admin).await;
-    running_erasure(&e, &user).await;
     e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    running_erasure(&e, &user).await;
     let erased = e.lifecycle.erase_user_computers(&user).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (1, 0));
 }
@@ -343,19 +346,18 @@ async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
 
     // The right order: VMs first, then the agent.
     let (user, agent) = seed(&e.admin).await;
-    running_erasure(&e, &user).await;
     save_isolated(&e, &user, &agent).await;
     e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     e.lifecycle
         .ensure_running(&isolated(&user, &agent))
         .await
         .unwrap();
+    running_erasure(&e, &user).await;
     let erased = e.lifecycle.erase_user_computers(&user).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (2, 0));
 
     // The wrong order: the agent row is deleted first (what registry.purge_agent does).
     let (user, agent) = seed(&e.admin).await;
-    running_erasure(&e, &user).await;
     save_isolated(&e, &user, &agent).await;
     let shared_vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     let own_vm = e
@@ -363,6 +365,7 @@ async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
         .ensure_running(&isolated(&user, &agent))
         .await
         .unwrap();
+    running_erasure(&e, &user).await;
     delete_agent_row(&e, &user, &agent).await;
     let before = e.driver.count("destroy");
 
