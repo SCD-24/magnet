@@ -161,15 +161,20 @@ impl Lifecycle {
     }
 
     /// Appends the [`RESTORE_FELL_BACK_EVENT`](crate::vm_programs::RESTORE_FELL_BACK_EVENT) of a
-    /// restore that cold-booted because its snapshot was unusable: `{vm_id, reason}`, the reason
-    /// a closed [`ColdBootReason`] name, never a message or a path. Nothing for the routine
-    /// identity renewal. The driver call already succeeded and the guest's memory is gone, so a
+    /// restore that cold-booted instead of loading the snapshot, whatever the reason: the lost
+    /// snapshot of a fallback ([`ColdBootReason::is_fallback`]) and the routine identity renewal
+    /// alike, since both close the guest's windows and the user is told of both. The payload is
+    /// `{vm_id, reason, kind, agent_id}`: the reason a closed [`ColdBootReason`] name, `kind` the
+    /// VM's `shared` or `isolated`, `agent_id` its agent (null if and only if shared), never a
+    /// message or a path. The driver call already succeeded and the guest's memory is gone, so a
     /// lost event is logged and never fails the wake.
     async fn report_fell_back(&self, vm: &VmRow, reason: ColdBootReason) {
-        if !reason.is_fallback() {
-            return;
-        }
-        let payload = json!({ "vm_id": vm.id, "reason": reason.as_str() });
+        let payload = json!({
+            "vm_id": vm.id,
+            "reason": reason.as_str(),
+            "kind": vm.kind.as_str(),
+            "agent_id": vm.agent_id,
+        });
         if let Err(e) = self
             .vm_programs
             .append_restore_fell_back(vm, &payload)

@@ -44,6 +44,11 @@ export * from './tool-started.js';
 export * from './wake-when.js';
 export * from './work-item-notice.js';
 export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
+export {
+  THREAD_COMPUTER_RESTARTED_KINDS,
+  threadComputerRestartedPayloadSchema,
+} from './thread-computer-restarted.js';
+export type { ThreadComputerRestartedPayload } from './thread-computer-restarted.js';
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
 /** Temporal task queue served by agent-worker (agent step activities). */
@@ -87,6 +92,7 @@ export const EVENT_TYPES = {
   workItemTransitioned: 'work_item.transitioned',
   threadCompactRequested: 'thread.compact_requested',
   threadCompacted: 'thread.compacted',
+  threadComputerRestarted: 'thread.computer_restarted',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

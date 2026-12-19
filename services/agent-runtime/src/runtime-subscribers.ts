@@ -14,6 +14,7 @@ import { createControlSubscriber } from './control-subscriber.js';
 import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
 import { createKeepAwakeCheckSubscriber } from './keep-awake-check-subscriber.js';
 import { createProgramsRestoredSubscriber } from './programs-restored-subscriber.js';
+import { createRestoreFellBackSubscriber } from './restore-fell-back-subscriber.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 import { createQuestionAnsweredSubscriber } from './question-answered-subscriber.js';
@@ -23,7 +24,7 @@ import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
 import { createWorkItemWakeSubscriber } from './work-item-wake-budget.js';
 import type { RuntimeConfig } from './runtime-clients.js';
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies, failures and cancels), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels, answers to option questions, work-item wakes, thread compaction requests, account erasure requests. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies, failures and cancels), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, restart notices, user task cancels, answers to option questions, work-item wakes, thread compaction requests, account erasure requests. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -37,6 +38,7 @@ export const SUBSCRIBERS = [
   createKeepAwakeCheckSubscriber,
   createWakeFiredSubscriber,
   createProgramsRestoredSubscriber,
+  createRestoreFellBackSubscriber,
   createTaskCancelSubscriber,
   createQuestionAnsweredSubscriber,
   createWorkItemWakeSubscriber,

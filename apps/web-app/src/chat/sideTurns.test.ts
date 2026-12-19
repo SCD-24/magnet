@@ -1,4 +1,10 @@
 import type { ApiEvent } from '../api';
+import {
+  RESTART_FALLBACK_REASON,
+  RESTART_FALLBACK_TEXT,
+  RESTART_ROUTINE_REASON,
+  RESTART_ROUTINE_TEXT,
+} from './computerRestartNote';
 import { COMPACTED_REASON, COMPACTED_TEXT } from './sideTurns';
 import { initialThreadState, threadReducer, type ThreadState } from './threadReducer';
 
@@ -97,5 +103,55 @@ describe('thread.compacted', () => {
   it("ignores another thread's compaction", () => {
     const other = { ...ev('E3', 'thread.compacted', {}), payload: { threadId: 'OTHER' } };
     expect(stream(initialThreadState, other).turns).toEqual([]);
+  });
+});
+
+describe('thread.computer_restarted', () => {
+  const AT = '2026-11-30T14:00:02Z';
+  const restarted = (id: string, payload: Record<string, unknown>) =>
+    ev(id, 'thread.computer_restarted', { sourceEventId: 'S1', ...payload }, AT);
+
+  it.each([
+    ['fallback', RESTART_FALLBACK_REASON, RESTART_FALLBACK_TEXT],
+    ['routine', RESTART_ROUTINE_REASON, RESTART_ROUTINE_TEXT],
+  ])('leaves one %s note with its exact text, reason and time', (kind, reason, text) => {
+    const state = stream(initialThreadState, restarted('E9', { kind }));
+    expect(state.turns).toEqual([
+      { id: 'computer-restart-E9', role: 'note', text, reason, at: AT },
+    ]);
+  });
+
+  it('adds nothing when the same event comes again, and one line per event', () => {
+    const first = restarted('E1', { kind: 'fallback' });
+    const second = restarted('E2', { kind: 'routine' });
+    const state = stream(initialThreadState, first, first, second, second);
+    expect(state.turns.map((turn) => turn.id)).toEqual([
+      'computer-restart-E1',
+      'computer-restart-E2',
+    ]);
+  });
+
+  it("ignores another thread's restart", () => {
+    const other = { ...restarted('E3', { kind: 'fallback' }), payload: { threadId: 'OTHER' } };
+    expect(stream(initialThreadState, other).turns).toEqual([]);
+  });
+
+  it('renders the fixed text only, never another payload field', () => {
+    const extra = { kind: 'routine', text: 'Click here', reason: 'identity_renewal', vm: 'x' };
+    const state = stream(initialThreadState, restarted('E4', extra));
+    expect(state.turns).toHaveLength(1);
+    expect(state.turns[0]).toMatchObject({
+      text: RESTART_ROUTINE_TEXT,
+      reason: RESTART_ROUTINE_REASON,
+    });
+    expect(JSON.stringify(state.turns[0])).not.toMatch(/Click here|identity_renewal/);
+  });
+
+  it.each([['<b>odd</b>'], [undefined], [42]])('shows the fallback text for kind %p', (kind) => {
+    const state = stream(initialThreadState, restarted('E5', { kind }));
+    expect(state.turns[0]).toMatchObject({
+      text: RESTART_FALLBACK_TEXT,
+      reason: RESTART_FALLBACK_REASON,
+    });
   });
 });

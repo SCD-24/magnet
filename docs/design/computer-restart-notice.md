@@ -56,15 +56,16 @@ under-informs. Recommended single-clause addition, if the owner agrees:
 
 Ship the owner's text above unless that is answered. This only changes `RESTART_ROUTINE_TEXT`.
 
-## Dependency the routine line has on WP-1a2
+## Dependency the routine line has on WP-1a2 and WP-1a3
 
-The shipped contract (`computer.restore_fell_back`, WP-1a2, migration 0340) excludes
+The contract first shipped (`computer.restore_fell_back`, WP-1a2, migration 0340) excluded
 `identity_renewal`: `ColdBootReason::is_fallback()` is false for it, and
-`RESTORE_FELL_BACK_REASONS` rejects it. `plan-answers-open-questions.md` §3 had decided "no line for
-renewal"; the owner decision in #182 reverses that. So **the routine line cannot be shown until the
-runtime also emits the event for `identity_renewal`** (or emits a second event type). That is a
-change to a security-sensitive package and is not part of this page. Until then WP-1b ships the
-fallback line only and keeps `RESTART_ROUTINE_TEXT` unused, or does not add it.
+`RESTORE_FELL_BACK_REASONS` rejected it. `plan-answers-open-questions.md` §3 had decided "no line for
+renewal"; the owner decision in #182 reverses that. WP-1a3 closes the gap: the runtime now emits the
+same event for `identity_renewal` (the `is_fallback()` guard in `report_fell_back` is gone, and
+`RESTORE_FELL_BACK_REASONS` accepts `identity_renewal`). The payload also carries `kind`
+(`shared` | `isolated`) and `agent_id` (null iff shared). `is_fallback()` stays as a classifier only:
+WP-1b maps a fallback reason to the fallback line and `identity_renewal` to the routine line.
 
 ## Where and how it is shown
 

@@ -4,6 +4,7 @@ import {
   INTERNAL_EVENT_TYPES,
   messageReceivedSchema,
   threadCompactedPayloadSchema,
+  threadComputerRestartedPayloadSchema,
   threadCompactRequestedPayloadSchema,
 } from './index.js';
 
@@ -47,5 +48,30 @@ describe('message.received side flag', () => {
     expect(messageReceivedSchema.parse({ ...message, side: true }).side).toBe(true);
     expect(messageReceivedSchema.parse(message)).not.toHaveProperty('side');
     expect(messageReceivedSchema.safeParse({ ...message, side: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('thread.computer_restarted contract', () => {
+  const restarted = { threadId: ULID, kind: 'fallback', sourceEventId: ULID };
+
+  it('registers the type as internal', () => {
+    expect(EVENT_TYPES.threadComputerRestarted).toBe('thread.computer_restarted');
+    expect(INTERNAL_EVENT_TYPES.has('thread.computer_restarted')).toBe(true);
+  });
+
+  it.each(['fallback', 'routine'])('round-trips kind %s', (kind) => {
+    const payload = { ...restarted, kind };
+    expect(threadComputerRestartedPayloadSchema.parse(payload)).toEqual(payload);
+  });
+
+  it.each([
+    ['an unknown kind', { kind: 'other' }],
+    ['a non-ULID thread', { threadId: 't' }],
+    ['a non-ULID source event', { sourceEventId: 'e' }],
+    ['an extra field', { text: 'hello' }],
+  ])('rejects a payload with %s', (_name, patch) => {
+    expect(threadComputerRestartedPayloadSchema.safeParse({ ...restarted, ...patch }).success).toBe(
+      false,
+    );
   });
 });

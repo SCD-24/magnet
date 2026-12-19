@@ -16,9 +16,12 @@ use crate::store::{StoreError, VmRow};
 /// The event that tells which of an agent's programs a cold boot started again and which not.
 pub const PROGRAMS_RESTORED_EVENT: &str = "computer.programs_restored";
 
-/// The audit event of a restore that came up by a cold boot because its snapshot was unusable
-/// (migration 0340): payload `{vm_id, reason}`, the reason a [`crate::driver::ColdBootReason`]
-/// name. Never appended for the routine identity renewal.
+/// The audit event of a restore that came up by a cold boot instead of loading the snapshot
+/// (migration 0340): payload `{vm_id, reason, kind, agent_id}`, the reason a
+/// [`crate::driver::ColdBootReason`] name, `kind` `shared` or `isolated`, `agent_id` null if and
+/// only if shared. Also appended for the routine `identity_renewal` (no migration needed: the
+/// type is the same). The name is imperfect, as a renewal is not a fallback; it is kept, not
+/// renamed, so the stored type and its policies stay as they are.
 pub const RESTORE_FELL_BACK_EVENT: &str = "computer.restore_fell_back";
 
 /// Most restarts of one program within one [`RESTART_WINDOW_S`].

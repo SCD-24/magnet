@@ -13,6 +13,7 @@ import {
   WAITING_TEXT,
 } from './failureCopy';
 import { RESUME_COPY, type PendingView, type Turn } from './chatState';
+import { isRestartReason } from './computerRestartNote';
 import { isPauseNote } from './droppedNotes';
 import { formatHandle } from './handle';
 import { NO_TARGET_TEXT, noteBody } from './noteBody';
@@ -145,6 +146,7 @@ export function threadAnnouncement(view: AnnouncementView): string {
     return failureAnnouncement(last.code ?? 'unknown', name, facts);
   }
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
+  if (last?.role === 'note' && isRestartReason(last.reason)) return last.text;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
   return '';
 }

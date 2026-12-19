@@ -339,6 +339,29 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
     expect(theirs.events).toEqual([]);
   });
 
+  it('shows thread.computer_restarted in the history of its own thread only', async () => {
+    const thread = ulid();
+    const other = ulid();
+    await step(thread, '2026-12-01T10:00:00Z', '2026-12-01T10:00:01Z');
+    await step(other, '2026-12-01T10:00:00Z', '2026-12-01T10:00:01Z');
+    const payload = { threadId: thread, kind: 'fallback', sourceEventId: ulid() };
+    const restarted = await event({
+      type: 'thread.computer_restarted',
+      payload,
+      at: '2026-12-01T10:00:02Z',
+    });
+    const page = (t: string) => `/v1/threads/${t}/events?latest=true&messages=30`;
+    const forward = `/v1/threads/${thread}/events?limit=50`;
+    const ids = async (path: string, who: 'a' | 'b'): Promise<string[]> =>
+      (
+        await json<{ events: { id: string }[] }>(await h.call('GET', path, who), HTTP_OK)
+      ).events.map((e) => e.id);
+    expect(await ids(page(thread), 'a')).toContain(restarted);
+    expect(await ids(forward, 'a')).toContain(restarted);
+    expect(await ids(page(other), 'a')).not.toContain(restarted);
+    expect(await ids(page(thread), 'b')).toEqual([]);
+  });
+
   it("reads the context use of the thread's newest task, for its owner only", async () => {
     const thread = ulid();
     const task = ulid();

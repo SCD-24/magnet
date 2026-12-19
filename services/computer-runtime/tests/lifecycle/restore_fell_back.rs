@@ -1,6 +1,7 @@
-//! A restore that cold-boots because its snapshot was unusable appends one
-//! `computer.restore_fell_back` event `{vm_id, reason}` (migration 0340); the routine identity
-//! renewal, a restore of the guest and a failed append change nothing for the wake.
+//! A restore that cold-boots instead of loading the snapshot appends one
+//! `computer.restore_fell_back` event `{vm_id, reason, kind, agent_id}` (migration 0340), for the
+//! routine identity renewal too; a restore of the guest appends nothing and a failed append
+//! changes nothing for the wake.
 
 use std::sync::Arc;
 
@@ -16,10 +17,14 @@ use computer_runtime::vm_programs::{
 use serde_json::{json, Value};
 
 use crate::common::actions::{env, start_web, Env};
-use crate::common::{shared, Fixture, USER};
+use computer_runtime::store::VmKey;
 
-/// Every reason a snapshot restore falls back for, each one reported.
-const FALLBACKS: [ColdBootReason; 5] = [
+use crate::common::{isolated, shared, Fixture, AGENT, USER};
+
+/// Every reason a snapshot restore cold-boots for, each one reported: the five fallbacks and the
+/// routine identity renewal.
+const REASONS: [ColdBootReason; 6] = [
+    ColdBootReason::IdentityRenewal,
     ColdBootReason::NoSnapshot,
     ColdBootReason::SnapshotRefused,
     ColdBootReason::SnapshotRejected,
@@ -36,46 +41,66 @@ fn fell_back(e: &Env<Fixture>) -> Vec<Value> {
     kept.map(|(_, payload)| payload).collect()
 }
 
-/// Puts the shared VM to sleep until it holds a snapshot, or (`archived`) is in cold storage.
-async fn asleep(e: &Env<Fixture>, archived: bool) -> VmRow {
-    e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
-    e.lifecycle.sleep(&shared(USER)).await.unwrap();
-    e.lifecycle.sleep(&shared(USER)).await.unwrap();
-    let mut row = e.lifecycle.status(&shared(USER)).await.unwrap();
+/// Puts the VM of `key` to sleep until it holds a snapshot, or (`archived`) is in cold storage.
+async fn asleep_as(e: &Env<Fixture>, key: &VmKey, archived: bool) -> VmRow {
+    e.lifecycle.ensure_running(key).await.unwrap();
+    e.lifecycle.sleep(key).await.unwrap();
+    e.lifecycle.sleep(key).await.unwrap();
+    let mut row = e.lifecycle.status(key).await.unwrap();
     if archived {
         e.lifecycle
             .advance(&row, Transition::Archive)
             .await
             .unwrap();
-        row = e.lifecycle.status(&shared(USER)).await.unwrap();
+        row = e.lifecycle.status(key).await.unwrap();
     }
     row
 }
 
+/// [`asleep_as`] for the user's shared VM.
+async fn asleep(e: &Env<Fixture>, archived: bool) -> VmRow {
+    asleep_as(e, &shared(USER), archived).await
+}
+
+/// Makes the next restore of `row` cold-boot for `reason`: the renewal is due, or the snapshot is
+/// unusable.
+fn cold_boots_for(e: &Env<Fixture>, row: &VmRow, reason: ColdBootReason) {
+    match reason {
+        ColdBootReason::IdentityRenewal => e.f.driver.set_renewal_due(&row.id),
+        _ => e.f.driver.set_snapshot_unusable(&row.id, reason),
+    }
+}
+
 #[tokio::test]
-async fn a_fallback_cold_boot_appends_one_event_with_the_vm_and_the_reason_only() {
+async fn every_cold_boot_appends_one_event_with_vm_reason_kind_and_agent_only() {
     for archived in [false, true] {
-        for reason in FALLBACKS {
+        for reason in REASONS {
             let e = env();
             let row = asleep(&e, archived).await;
-            e.f.driver.set_snapshot_unusable(&row.id, reason);
+            cold_boots_for(&e, &row, reason);
             let up = e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
             let case = format!("archived={archived} {}", reason.as_str());
             assert_eq!(up.state, VmState::Running, "{case}");
-            let payload = json!({ "vm_id": row.id, "reason": reason.as_str() });
+            let payload = json!({
+                "vm_id": row.id, "reason": reason.as_str(), "kind": "shared", "agent_id": null,
+            });
             assert_eq!(fell_back(&e), [payload], "{case}");
         }
     }
 }
 
 #[tokio::test]
-async fn an_identity_renewal_cold_boot_appends_nothing() {
-    for archived in [false, true] {
+async fn an_isolated_vm_reports_its_agent() {
+    for reason in REASONS {
         let e = env();
-        let row = asleep(&e, archived).await;
-        e.f.driver.set_renewal_due(&row.id);
-        e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
-        assert_eq!(fell_back(&e), Vec::<Value>::new(), "archived={archived}");
+        let key = isolated(USER, AGENT);
+        let row = asleep_as(&e, &key, false).await;
+        cold_boots_for(&e, &row, reason);
+        e.lifecycle.ensure_running(&key).await.unwrap();
+        let payload = json!({
+            "vm_id": row.id, "reason": reason.as_str(), "kind": "isolated", "agent_id": AGENT,
+        });
+        assert_eq!(fell_back(&e), [payload], "{}", reason.as_str());
     }
 }
 
