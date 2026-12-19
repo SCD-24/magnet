@@ -10,6 +10,7 @@ mod boot;
 mod control;
 mod delete;
 mod files;
+mod home_disk;
 mod keep_awake;
 mod packages;
 mod programs;

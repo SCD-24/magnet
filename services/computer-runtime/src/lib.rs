@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod driver;
 pub mod execute;
 pub mod files;
+pub mod home_disk;
 pub mod idle;
 pub mod keep_awake;
 pub mod lifecycle;
