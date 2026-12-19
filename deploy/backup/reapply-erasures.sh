@@ -60,14 +60,22 @@ bad=$(printf '%s\n' "$entries" | grep -Evc '^[0-9]{8}T[0-9]{6}Z [0-9a-f]{64}( [0
 [ "$bad" -eq 0 ] || die "$pending has $bad malformed line(s)"
 hashes=$(printf '%s\n' "$entries" | awk '{print $2}' | sort -u)
 
+# sha256 of the id text as 64 lower-case hex characters. Returns 1 (prints nothing) when no hash tool works or its
+# answer is not a hash: an empty "hash" would match nothing and let a run look clean while the erased user is still there.
 sha256_of() {
-  if command -v sha256sum > /dev/null; then printf '%s' "$1" | sha256sum | cut -d' ' -f1
-  else printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; fi
+  local h
+  if command -v sha256sum > /dev/null 2>&1; then h=$(printf '%s' "$1" | sha256sum 2> /dev/null | cut -d' ' -f1) || return 1
+  elif command -v shasum > /dev/null 2>&1; then h=$(printf '%s' "$1" | shasum -a 256 2> /dev/null | cut -d' ' -f1) || return 1
+  else return 1; fi
+  [[ "$h" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$h"
 }
+# Known-answer check before anything else is asked of Keycloak: sha256("abc").
+[ "$(sha256_of abc || true)" = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ] || die "no working sha256 tool (sha256sum or shasum): nothing was deleted or recorded"
 compose_cmd() { (cd "$root" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
 
 # Runs inside the keycloak container as `sh -c SCRIPT sh REALM OP`. OP list: print every user id of the realm, one per
-# line (pages of 100). OP delete: read ids on stdin (one per line, UUIDs only), delete each, print nothing.
+# line (pages of up to 100; the server may return fewer, so only an empty page ends the list). OP delete: read ids on stdin (one per line, UUIDs only), delete each, print nothing.
 # Exit codes: 10 cannot log in, 14 unexpected answer, 21 no admin credentials, 22 bad argument, 23 a delete failed.
 read -r -d '' KC_SCRIPT <<'EOS' || true
 set -u
@@ -95,7 +103,11 @@ is_uuid() {
 case "$OP" in
   list)
     first=0
+    pages=0
     while :; do
+      # A server that ignores `first` would repeat page one for ever: stop after 1,000,000 users' worth of pages.
+      pages=$((pages + 1))
+      [ "$pages" -le 10000 ] || exit 14
       page="$(kc get users -r "$REALM" --fields id --format csv --noquotes -q "first=$first" -q max=100 2> /dev/null)" || exit 14
       n=0
       while IFS= read -r id; do
@@ -106,7 +118,7 @@ case "$OP" in
       done <<PAGE
 $page
 PAGE
-      [ "$n" -ge 100 ] || break
+      [ "$n" -gt 0 ] || break
       first=$((first + n))
     done
     ;;
@@ -138,7 +150,11 @@ explain() {
 
 # ids of the realm whose hash is in the marker, one per line (stdout), the realm's user count on fd 3 is not needed.
 matching_ids() {
-  local listing rc=0 id
+  local listing rc=0 id h
+  # The marker's hashes as a set. No `printf | grep -q` here: under pipefail, grep -q exiting early gives printf a
+  # SIGPIPE, so a match is read as "no match" once the marker is larger than the pipe buffer (infosec H1).
+  local -A want=()
+  while IFS= read -r h; do [ -z "$h" ] || want[$h]=1; done <<< "$hashes"
   listing=$(kc_run list) || rc=$?
   [ "$rc" -eq 0 ] || explain "$rc"
   total=0
@@ -146,7 +162,8 @@ matching_ids() {
     [ -n "$id" ] || continue
     [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || die "Keycloak listed an id that is not a UUID; nothing was deleted or recorded"
     total=$((total + 1))
-    if printf '%s\n' "$hashes" | grep -Fxq -- "$(sha256_of "$id")"; then printf '%s\n' "$id"; fi
+    h=$(sha256_of "$id") || die "cannot hash a Keycloak user id; nothing was deleted or recorded"
+    if [ -n "${want[$h]-}" ]; then printf '%s\n' "$id"; fi
   done <<< "$listing"
   echo "$total" > "$tmpcount"
 }

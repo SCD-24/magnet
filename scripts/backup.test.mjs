@@ -923,6 +923,19 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(pendingFile(dst)), true);
     });
 
+    test('a restore with no ledger keeps the marker but removes a stale progress note (#179, infosec F3)', () => {
+      const file = backupOf('led1c');
+      const dst = makeInstall(base, 'led1c-dst');
+      mkdirSync(join(dst.repo, 'deploy/rendered'), { recursive: true });
+      writeFileSync(pendingFile(dst), `20261201T000000Z ${H1}\n`);
+      const note = join(dst.repo, 'deploy/rendered/erasure-reapplied');
+      writeFileSync(note, `${H1} keycloak 20261203T000000Z\n`);
+      const r = sh(dst, 'restore.sh', restoreArgs(file));
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(existsSync(pendingFile(dst)), true, 'the marker is kept');
+      assert.equal(existsSync(note), false, 'the note is stale after any restore');
+    });
+
     test('no ledger file: a warning, no marker, the restore succeeds', () => {
       const file = backupOf('led2');
       const dst = makeInstall(base, 'led2-dst');

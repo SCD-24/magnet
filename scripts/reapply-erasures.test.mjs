@@ -52,6 +52,8 @@ case "$1 $2" in
       if [ "$1" = -q ]; then case "$2" in first=*) first=\${2#first=} ;; max=*) max=\${2#max=} ;; esac; fi
       shift
     done
+    # FAKE_KC_PAGE_CAP: a server that returns fewer rows per page than asked for.
+    [ -z "\${FAKE_KC_PAGE_CAP:-}" ] || [ "$max" -le "$FAKE_KC_PAGE_CAP" ] || max=$FAKE_KC_PAGE_CAP
     tail -n +$((first + 1)) "$FAKE_STATE/users" | head -n "$max"
     exit 0 ;;
   "delete users/"*) ;;
@@ -146,6 +148,53 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(users(inst).length, 228);
     assert.ok(!users(inst).includes(uuid(101)) && !users(inst).includes(uuid(230)));
+  });
+
+  test('a marker of thousands of entries still finds the erased user, whose hash sorts first (infosec H1)', () => {
+    // `printf hashes | grep -q` under pipefail loses a match once the marker outgrows the pipe buffer.
+    let victim = 1;
+    while (!sha(uuid(victim)).startsWith('0')) victim++;
+    const filler = Array.from({ length: 4000 }, (_, i) => `ff${String(i).padStart(62, '0')}`);
+    const lines = [sha(uuid(victim)), ...filler].map((h) => `${STAMP} ${h}\n`).join('');
+    const inst = makeInstall({ marker: lines, users: [uuid(victim), uuid(victim + 1000)] });
+    const r = run(inst, ['--store', 'keycloak', '--apply']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /1 match 4001 pending erasure entries/);
+    assert.deepEqual(users(inst), [uuid(victim + 1000)]);
+    assert.match(readFileSync(reapplied(inst), 'utf8'), new RegExp(`${sha(uuid(victim))} keycloak`));
+  });
+
+  test('a server that caps pages below 100 rows is still read to the end (infosec F2)', () => {
+    const all = Array.from({ length: 150 }, (_, i) => uuid(i + 1));
+    const inst = makeInstall({ erased: [uuid(121)], users: all });
+    const r = run(inst, ['--store', 'keycloak', '--apply'], { FAKE_KC_PAGE_CAP: '50' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(users(inst).length, 149);
+    assert.ok(!users(inst).includes(uuid(121)));
+    assert.match(r.stderr, /realm magnet has 150 user/);
+    assert.match(readFileSync(reapplied(inst), 'utf8'), new RegExp(sha(uuid(121))));
+  });
+
+  test('without a working sha256 tool nothing is deleted or recorded (infosec F1)', () => {
+    const inst = makeInstall({ erased: [uuid(2)], users: [uuid(1), uuid(2)] });
+    // a PATH of symlinks to every command the scripts use, except sha256sum and shasum
+    const tools = join(inst.dir, 'tools');
+    mkdirSync(tools);
+    const need = 'bash sh env grep awk sort cut stat id mktemp wc tr date touch chmod cat sed rm mv tail head dirname uniq'.split(' ');
+    for (const t of need) {
+      const w = spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
+      if (w) symlinkSync(w, join(tools, t));
+    }
+    symlinkSync(join(inst.dir, 'bin/docker'), join(tools, 'docker'));
+    const r = spawnSync(join(tools, 'bash'), [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), '--store', 'keycloak', '--apply'], {
+      env: { ...inst.env, PATH: tools },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /no working sha256 tool/);
+    assert.deepEqual(users(inst), [uuid(1), uuid(2)]);
+    assert.equal(existsSync(reapplied(inst)), false);
+    assert.equal(existsSync(join(inst.state, 'calls.log')), false, 'docker was not called');
   });
 
   test('an entry with no user in the realm is fine: the realm is clean for it', () => {
