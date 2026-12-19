@@ -146,8 +146,8 @@ schemas:
         reason: "Whether the user has an account erasure request in state running whose grace period is over; computer-runtime asks it before EraseUserComputers destroys anything. computer_service gets this one boolean and no read of the request table, and rows stay filtered by erasure_request's tenant_isolation on app.user_id (0341)."
       'computer.erasure_count(text)':
         owner: computer_owner
-        execute: [computer_owner]
-        reason: "How many computer.vm rows (shared and isolated) a user has, counted across tenants by id for the account-erasure verify (stage 10, #1430); returns one integer. EXECUTE stays with computer_owner only: no service role may count another tenant's VMs, and the verify function is granted it by its own migration (0343)."
+        execute: [computer_owner, registry_owner]
+        reason: "How many computer.vm rows (shared and isolated) a user has, counted across tenants by id for the account-erasure verify (stage 10, #1430); returns one integer. EXECUTE goes to computer_owner and registry_owner only (the owner of registry.erasure_verify, granted in 0346): no service role may count another tenant's VMs (0343, 0346)."
       'computer.image_version_counts()':
         owner: computer_owner
         execute: [computer_owner, computer_service]
@@ -483,6 +483,10 @@ schemas:
         owner: registry_owner
         execute: [registry_owner, registry_service]
         reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136); admin auto-approve stays pending at the passed account cap (0250); stores the verified email of an approved or suspended account at sign-in (0251); returns registry.get_account_status, so an approved account with an open erasure request reads erasure_pending (0314).'
+      'registry.erasure_verify(ulid)':
+        owner: registry_owner
+        execute: [registry_owner]
+        reason: "Stage 10 of the account erasure (#1430): counts the request user's computer.vm rows (the user id comes from the running request row, never from the caller) and rewinds the request to secrets_done when a row is left after stage 3. Returns counts as jsonb; it does not yet set db_verified. EXECUTE stays with registry_owner only until the worker's claim gate and its role grant exist (0346)."
       'registry.get_account_status(ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service, scheduler_service]
