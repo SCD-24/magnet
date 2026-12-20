@@ -127,6 +127,8 @@ Only hosts for which the VM's user has a secret are intercepted. Everything else
 
 ### Secret routing
 
+The secret's `allowUnattended` flag is read only by the Guard. It is not written to the host index and never reaches the proxy.
+
 The host index (`secret/data/users/<uid>/hosts/<host>`) is read as either the old `{handle}` or the new `{routes}` list; each route has `handle`, `prefixes`, `agents` (empty = no agent: the route is never selected, #45 W8; a legacy `{handle}` entry stands for one such route), `unscoped_default`, `respect_existing_auth` and `ask_each_time` (absent reads as false, so documents written before it stay valid). Roll the proxy first: it reads both shapes, so the writers can switch afterwards.
 
 - Per request, in order: (1) agent gate: a route is eligible only for the agents it lists; a route that lists no agent is eligible for nobody, and `system` and v1 callers get no route at all; (2) the longest whole-segment prefix match, the first listed winning a tie; (3) the host default (a route with no prefixes, or `unscoped_default`), the first listed winning; (4) otherwise nothing is injected and the client's headers, `Authorization` included, are forwarded. A `CONNECT` with no eligible route for the caller is an opaque tunnel.
