@@ -53,7 +53,7 @@ set -euo pipefail
 umask 077
 
 die() { echo "reapply-erasures: $*" >&2; exit 1; }
-usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres|vault|minio [--apply]" >&2; exit 2; }
+usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres|vault|minio|computer [--apply]" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 store=
@@ -67,8 +67,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$store" in
-  keycloak | uids | postgres | vault | minio) ;;
-  *) echo "reapply-erasures: only --store keycloak, uids, postgres, vault and minio are built; computer-runtime-state is still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
+  keycloak | uids | postgres | vault | minio | computer) ;;
+  *) echo "reapply-erasures: only --store keycloak, uids, postgres, vault, minio and computer are built (deploy/backup/README.md)." >&2; usage ;;
 esac
 realm=${KC_REALM:-magnet}
 if [ "$store" = keycloak ]; then
@@ -476,7 +476,7 @@ if [ "$store" = vault ]; then
     grep -Fxq -- "$h vault" <(awk '{print $1, $2}' "$reapplied") || printf '%s vault %s\n' "$h" "$stamp" >> "$reapplied"
   done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
   echo "reapply-erasures: $v_keys key(s) of $v_users user(s) deleted from Vault (all versions); read back: none left. Progress noted in $reapplied as vault." >&2
-  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: computer-runtime-state; Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi
 
@@ -571,7 +571,114 @@ EOS
     grep -Fxq -- "$h minio" < <(awk '{print $1, $2}' "$reapplied") || printf '%s minio %s\n' "$h" "$stamp" >> "$reapplied"
   done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
   echo "reapply-erasures: MinIO is clean for $nentries entr$([ "$nentries" -eq 1 ] && echo y || echo ies) ($nobjects object(s) deleted); progress noted in $reapplied as minio." >&2
-  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  exit 0
+fi
+
+if [ "$store" = computer ]; then
+  load_erasure_uids
+  project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+  vol=${project}_computer-runtime-state
+  [[ "$vol" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "the computer state volume name '$vol' is not a plain volume name"
+  image=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
+
+  read -r -d '' VM_SCRIPT << 'EOS' || true
+set -u
+LC_ALL=C
+export LC_ALL
+STATE="${STATE_ROOT:-/state}"
+OP="${1:-}"
+case "$OP" in count | delete) ;; *) exit 22 ;; esac
+[ -d "$STATE" ] || exit 11
+is_ulid() {
+  case "$1" in *[!0-9A-HJKMNP-TV-Z]*) return 1 ;; esac
+  [ "${#1}" -eq 26 ]
+}
+ids=""
+while IFS= read -r id; do
+  [ -n "$id" ] || continue
+  is_ulid "$id" || exit 22
+  ids="$ids
+$id"
+done
+ids="$ids
+"
+matched=0
+unattributed=0
+rc=0
+for d in "$STATE"/*/*/; do
+  [ -e "$d" ] || continue
+  d="${d%/}"
+  name="${d##*/}"
+  case "$name" in '' | *[!0-9A-HJKMNP-TV-Z]*) continue ;; esac
+  [ "${#name}" -le 64 ] || continue
+  [ -d "$d" ] && [ ! -L "$d" ] || { unattributed=$((unattributed + 1)); continue; }
+  owner=""
+  if [ -f "$d/root/owner" ] && [ ! -L "$d/root/owner" ] && [ ! -L "$d/root" ]; then
+    owner="$(head -c 64 "$d/root/owner" 2> /dev/null)" || owner=""
+  fi
+  if is_ulid "$owner"; then
+    case "$ids" in
+      *"
+$owner
+"*)
+        matched=$((matched + 1))
+        if [ "$OP" = delete ]; then
+          rm -rf -- "$d" > /dev/null 2>&1 < /dev/null || rc=23
+        fi
+        ;;
+    esac
+  else
+    unattributed=$((unattributed + 1))
+  fi
+done
+[ "$rc" -eq 0 ] || exit "$rc"
+printf '%s %s\n' "$matched" "$unattributed"
+EOS
+
+  vm_run() {
+    printf '%s\n' "$uids" | docker run --rm -i --network none --read-only --security-opt no-new-privileges -v "$vol:/state" "$image" sh -c "$VM_SCRIPT" sh "$1"
+  }
+  vm_count() {
+    local op=$1 rc=0 out
+    out=$(vm_run "$op") || rc=$?
+    case "$rc" in
+      0) ;;
+      11) die "the computer state volume holds no state directory; nothing was deleted or recorded" ;;
+      22) die "the helper container refused an argument or a user id; nothing was deleted or recorded" ;;
+      23) die "at least one VM directory could not be deleted; run again, nothing was recorded" ;;
+      *) die "the computer state step failed (exit $rc); nothing was recorded" ;;
+    esac
+    [[ "$out" =~ ^[0-9]+\ [0-9]+$ ]] || die "the helper answered with something other than two counts; nothing was recorded"
+    printf '%s\n' "$out"
+  }
+
+  docker volume inspect "$vol" > /dev/null 2>&1 || die "the volume $vol does not exist (a light-stack install, a backup without computer-runtime-state, or another COMPOSE_PROJECT_NAME); nothing was deleted or recorded"
+  running=$(compose_cmd ps -q computer-runtime 2> /dev/null) || die "cannot ask docker compose whether computer-runtime runs; nothing was deleted or recorded"
+  [ -z "$running" ] || die "computer-runtime is running; stop it first (docker compose stop computer-runtime): it must not hold or recreate VM directories while they are deleted"
+  nentries=$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
+  counts=$(vm_count count)
+  read -r nmatch nunattr <<< "$counts"
+  echo "reapply-erasures: the volume $vol holds $nmatch VM director$([ "$nmatch" -eq 1 ] && echo y || echo ies) owned by the $nuids user id(s) in erasure-uids, and $nunattr director$([ "$nunattr" -eq 1 ] && echo y || echo ies) with no readable owner." >&2
+  if [ "$apply" -eq 0 ]; then
+    echo "reapply-erasures: dry run, nothing deleted. Run again with --apply to delete $nmatch VM director$([ "$nmatch" -eq 1 ] && echo y || echo ies)." >&2
+    exit 0
+  fi
+
+  vm_count delete > /dev/null
+  counts=$(vm_count count)
+  read -r nleft nunattr <<< "$counts"
+  [ "$nleft" -eq 0 ] || die "$nleft VM director$([ "$nleft" -eq 1 ] && echo y || echo ies) of the listed users are still in $vol after the delete; nothing was recorded"
+  [ "$nunattr" -eq 0 ] || die "$nunattr VM director$([ "$nunattr" -eq 1 ] && echo y || echo ies) in $vol with no readable owner file: this script cannot tell whose they are; the listed users' directories were deleted but nothing was recorded. Check computer.vm and delete them by hand, then run again"
+
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  touch "$reapplied"
+  chmod 600 "$reapplied"
+  while IFS= read -r h; do
+    grep -Fxq -- "$h computer-state" < <(awk '{print $1, $2}' "$reapplied") || printf '%s computer-state %s\n' "$h" "$stamp" >> "$reapplied"
+  done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
+  echo "reapply-erasures: computer-runtime-state is clean for $nentries entr$([ "$nentries" -eq 1 ] && echo y || echo ies) ($nmatch VM director$([ "$nmatch" -eq 1 ] && echo y || echo ies) deleted); progress noted in $reapplied as computer-state. The database rows of those VMs stay until the erasure worker removes them." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi
 

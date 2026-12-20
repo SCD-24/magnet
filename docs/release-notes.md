@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore: delete the VM directories of pending erasures (#179, computer-runtime-state)
+
+**Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
+
+- New `deploy/backup/reapply-erasures.sh --store computer [--apply]`, after `--store uids --apply`, with `computer-runtime` stopped: for each user id in `deploy/rendered/erasure-uids` it counts (dry run) or deletes (`--apply`) every VM directory in `<project>_computer-runtime-state` whose `root/owner` file holds that id, then counts again and fails unless none is left. Only then it notes `<hash> computer-state <time>` in `erasure-reapplied`. The marker and `erasure-uids` stay and the proxy stays held back. - It runs one throwaway container from the image `restore.sh` uses (`MAGNET_BACKUP_IMAGE`), with no network, a read-only root and only that volume mounted. It does not start `computer-runtime` and refuses to run while it is up.
+- A directory with no readable owner (no `owner` file, an empty or malformed one, or a link) is never deleted. It stops the run before anything is noted; check `computer.vm` and delete it by hand.
+- It deletes no database row and does not touch `computer-runtime-cold-tier` (never in a backup).
+- Tested with a fake `docker` and a real `sh` over a temporary directory tree; not run against a real Docker volume or on a Docker host.
+
 ## Restore: delete a re-erased account's MinIO objects (#179, fourth store)
 
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
