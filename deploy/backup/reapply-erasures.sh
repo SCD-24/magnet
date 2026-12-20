@@ -612,7 +612,7 @@ for d in "$STATE"/*/*/; do
   name="${d##*/}"
   case "$name" in '' | *[!0-9A-HJKMNP-TV-Z]*) continue ;; esac
   [ "${#name}" -le 64 ] || continue
-  [ -d "$d" ] && [ ! -L "$d" ] || { unattributed=$((unattributed + 1)); continue; }
+  [ -d "$d" ] && [ ! -L "$d" ] && [ ! -L "${d%/*}" ] || { unattributed=$((unattributed + 1)); continue; }
   owner=""
   if [ -f "$d/root/owner" ] && [ ! -L "$d/root/owner" ] && [ ! -L "$d/root" ]; then
     owner="$(head -c 64 "$d/root/owner" 2> /dev/null)" || owner=""

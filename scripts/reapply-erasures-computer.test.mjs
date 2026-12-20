@@ -283,6 +283,23 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
     assert.equal(existsSync(note(inst)), false);
   });
 
+  test('a symlinked first-level entry of the state volume is never followed (infosec L1)', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'] });
+    const outside = join(inst.dir, 'outside');
+    mkdirSync(join(outside, vmId(1), 'root'), { recursive: true });
+    writeFileSync(join(outside, vmId(1), 'root/owner'), a);
+    symlinkSync(outside, join(inst.state, 'state/lp'));
+    const r = apply(inst);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(
+      r.stderr,
+      /1 VM directory in p_computer-runtime-state with no readable owner file/,
+    );
+    assert.ok(existsSync(join(outside, vmId(1), 'root/owner')), 'the link target is untouched');
+    assert.equal(existsSync(note(inst)), false);
+  });
+
   test('entries whose name is not a VM id are ignored', () => {
     const a = uidOf('sub-a');
     const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
