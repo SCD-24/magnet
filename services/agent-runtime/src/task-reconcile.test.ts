@@ -26,6 +26,7 @@ vi.mock('./task-cancel-record.js', () => ({
     closed.push(record);
     return { kind: closeKind };
   },
+  closeLostTask: async () => 'failed',
 }));
 
 const { classifyStatus, cutoffId, MAX_PER_PASS, reconcileTasks } =

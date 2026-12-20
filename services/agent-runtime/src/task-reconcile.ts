@@ -4,12 +4,13 @@ import type { Logger } from '@magnet/service-kit';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import type pg from 'pg';
 import { encodeTime, ulid } from 'ulid';
-import { closeCancelledTask } from './task-cancel-record.js';
+import { closeCancelledTask, closeLostTask } from './task-cancel-record.js';
 import { DEFAULT_RECONCILE_SETTINGS } from './task-reconcile-config.js';
 import type { TaskReconcileMode, TaskReconcileSettings } from './task-reconcile-config.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 
 const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 3_600_000;
 
 const ULID_TIME_LEN = 10;
 const ULID_RANDOM_LEN = 16;
@@ -110,6 +111,7 @@ type Tally = Omit<TaskReconcileResult, 'next'>;
 
 type PassDeps = Required<Pick<ReconcileDeps, 'pool' | 'logger' | 'newId'>> & {
   temporal: WorkflowDescriber;
+  notFoundCutoff: string | null;
 };
 
 interface TaskRow {
@@ -173,6 +175,81 @@ async function closeOne(
 const TOP_LEVEL_TEXT =
   'unfinished top-level task of a closed workflow: no cancel reason to record, left as it is';
 
+async function parentRunning(temporal: WorkflowDescriber, parentTaskId: string): Promise<boolean> {
+  try {
+    const described = await temporal.workflow.getHandle(`task-${parentTaskId}`).describe();
+    return classifyStatus(described.status.name) === 'running';
+  } catch (error) {
+    if (error instanceof WorkflowNotFoundError) return false;
+    return true;
+  }
+}
+
+const NOT_FOUND_TEXT =
+  'unfinished task whose workflow Temporal does not know: left as it is (it may not have started yet)';
+const NOT_FOUND_PARENT_RUNNING_TEXT =
+  'unfinished task whose workflow Temporal does not know: parent workflow is still running';
+
+function warnNotFound(
+  deps: PassDeps,
+  fields: Record<string, string>,
+  tally: Tally,
+  message: string,
+): void {
+  tally.reported += 1;
+  deps.logger.warn({ event: 'task_reconcile.workflow_not_found', ...fields }, message);
+}
+
+async function applyLostClose(
+  deps: PassDeps,
+  mode: TaskReconcileMode,
+  candidate: Candidate,
+  row: TaskRow,
+  fields: Record<string, string>,
+  tally: Tally,
+): Promise<void> {
+  if (mode !== 'close') {
+    tally.wouldClose += 1;
+    deps.logger.info({ event: 'task_reconcile.would_close_lost', ...fields }, 'would close lost');
+    return;
+  }
+  const outcome = await closeLostTask(deps.pool, deps.newId, {
+    userId: candidate.user_id,
+    taskId: row.id,
+    agentId: row.agent_id,
+    ...(row.thread_id === null ? {} : { threadId: row.thread_id }),
+  });
+  if (outcome === 'finished') tally.alreadyEnded += 1;
+  else {
+    tally.closed += 1;
+    deps.logger.info({ event: 'task_reconcile.closed_lost', ...fields, outcome }, 'closed lost');
+  }
+}
+
+async function closeLostOne(
+  deps: PassDeps,
+  mode: TaskReconcileMode,
+  candidate: Candidate,
+  status: string,
+  tally: Tally,
+): Promise<void> {
+  const fields = logFields(candidate, status);
+  if (deps.notFoundCutoff === null || candidate.id >= deps.notFoundCutoff) {
+    warnNotFound(deps, fields, tally, NOT_FOUND_TEXT);
+    return;
+  }
+  const row = await readTask(deps.pool, candidate);
+  if (row === undefined) {
+    tally.alreadyEnded += 1;
+    return;
+  }
+  if (row.parent_task_id !== null && (await parentRunning(deps.temporal, row.parent_task_id))) {
+    warnNotFound(deps, fields, tally, NOT_FOUND_PARENT_RUNNING_TEXT);
+    return;
+  }
+  await applyLostClose(deps, mode, candidate, row, fields, tally);
+}
+
 async function reconcileOne(
   deps: PassDeps,
   mode: TaskReconcileMode,
@@ -185,11 +262,7 @@ async function reconcileOne(
   } else if (state === 'closed_cancelled') {
     await closeOne(deps, mode, candidate, status, tally);
   } else if (state === 'gone') {
-    tally.reported += 1;
-    deps.logger.warn(
-      { event: 'task_reconcile.workflow_not_found', ...logFields(candidate, status) },
-      'unfinished task whose workflow Temporal does not know: left as it is (it may not have started yet)',
-    );
+    await closeLostOne(deps, mode, candidate, status, tally);
   } else {
     tally.reported += 1;
     deps.logger.warn(
@@ -241,10 +314,13 @@ export async function reconcileTasks(
   after: string | null = null,
 ): Promise<TaskReconcileResult> {
   const settings = deps.settings ?? DEFAULT_RECONCILE_SETTINGS;
-  const cutoff = cutoffId((deps.now ?? Date.now)() - settings.minAgeMinutes * MS_PER_MINUTE);
+  const nowMs = (deps.now ?? Date.now)();
+  const cutoff = cutoffId(nowMs - settings.minAgeMinutes * MS_PER_MINUTE);
+  const notFoundHours = settings.notFoundMinAgeHours ?? 0;
+  const notFoundCutoff = notFoundHours > 0 ? cutoffId(nowMs - notFoundHours * MS_PER_HOUR) : null;
   const listed = await deps.pool.query<Candidate>(LIST_CANDIDATES, [cutoff, MAX_PER_PASS, after]);
   const tally = await reconcileAll(
-    { ...deps, newId: deps.newId ?? ulid },
+    { ...deps, newId: deps.newId ?? ulid, notFoundCutoff },
     settings.mode,
     listed.rows,
   );

@@ -9,16 +9,20 @@ export const DEFAULT_RECONCILE_MIN_AGE_MINUTES = 15;
 
 export const MIN_RECONCILE_AGE_MINUTES = 5;
 
+export const DEFAULT_RECONCILE_NOT_FOUND_MIN_AGE_HOURS = 48;
+
 export interface TaskReconcileSettings {
   mode: TaskReconcileMode;
   intervalMinutes: number;
   minAgeMinutes: number;
+  notFoundMinAgeHours?: number;
 }
 
 export const DEFAULT_RECONCILE_SETTINGS: TaskReconcileSettings = {
   mode: 'log',
   intervalMinutes: DEFAULT_RECONCILE_INTERVAL_MINUTES,
   minAgeMinutes: DEFAULT_RECONCILE_MIN_AGE_MINUTES,
+  notFoundMinAgeHours: DEFAULT_RECONCILE_NOT_FOUND_MIN_AGE_HOURS,
 };
 
 function modeSetting(v: unknown): unknown {
@@ -41,6 +45,11 @@ export const taskReconcileShape = {
     .int()
     .min(MIN_RECONCILE_AGE_MINUTES)
     .default(DEFAULT_RECONCILE_MIN_AGE_MINUTES),
+  TASK_RECONCILE_NOT_FOUND_MIN_AGE_HOURS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(DEFAULT_RECONCILE_NOT_FOUND_MIN_AGE_HOURS),
 };
 
 export function taskReconcileWarning(config: Config): string | undefined {
@@ -54,5 +63,6 @@ export function taskReconcileSettings(config: Config): TaskReconcileSettings {
     mode: config.TASK_RECONCILE_MODE === 'invalid' ? 'off' : config.TASK_RECONCILE_MODE,
     intervalMinutes: config.TASK_RECONCILE_INTERVAL_MINUTES,
     minAgeMinutes: config.TASK_RECONCILE_MIN_AGE_MINUTES,
+    notFoundMinAgeHours: config.TASK_RECONCILE_NOT_FOUND_MIN_AGE_HOURS,
   };
 }
