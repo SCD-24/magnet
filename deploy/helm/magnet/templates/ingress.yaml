@@ -26,6 +26,10 @@ metadata:
   name: {{ .Release.Name }}
   labels:
     {{- include "magnet.labels" . | nindent 4 }}
+  {{- if .Values.ingress.tls.enabled }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  {{- end }}
 spec:
   {{- with .Values.ingress.className }}
   ingressClassName: {{ . }}

@@ -67,6 +67,7 @@
 
 (common) {
 	header -Server
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 }
 
 # Web app: the SPA and its /oauth/callback page. It has no route to Keycloak or to any service.
