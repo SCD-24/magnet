@@ -372,15 +372,19 @@ encoded=$(printf '%s' "$done_json" | tr -d ' \t\r\n' | sed -n 's/.*"encoded_toke
 [ -n "$encoded" ] || exit 10
 root=$(printf '%s\n' "$encoded" | vault operator generate-root -decode=- -otp="$otp" 2> /dev/null) || { root=""; exit 10; }
 [ -n "$root" ] || exit 10
-child=$(VAULT_TOKEN="$root" vault token create -policy=magnet-services -no-default-policy -renewable=false -ttl=5m -field=token 2> /dev/null < /dev/null) || exit 10
-[ -n "$child" ] || exit 10
+child_json=$(VAULT_TOKEN="$root" vault token create -policy=magnet-services -no-default-policy -renewable=false -ttl=5m -format=json 2> /dev/null < /dev/null) || exit 10
+child_flat=$(printf '%s' "$child_json" | tr -d ' \t\r\n')
+child=$(printf '%s' "$child_flat" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+accessor=$(printf '%s' "$child_flat" | sed -n 's/.*"accessor":"\([^"]*\)".*/\1/p')
+child_json="" child_flat=""
+[ -n "$child" ] && [ -n "$accessor" ] || exit 10
 plain_name() {
   base=${1%/}
   case "$base" in '' | . | .. | *[!A-Za-z0-9._:-]*) return 1 ;; esac
   return 0
 }
 check_caps() {
-  caps=$(VAULT_TOKEN="$child" vault token capabilities "secret/metadata/users/$1/" 2> /dev/null < /dev/null) || exit 15
+  caps=$(VAULT_TOKEN="$root" vault token capabilities -accessor "$accessor" "secret/metadata/users/$1/" 2> /dev/null < /dev/null) || exit 15
   caps=",$(printf '%s' "$caps" | tr -d ' \t\r\n'),"
   case "$caps" in *,list,*) ;; *) exit 15 ;; esac
   case "$caps" in *,delete,*) ;; *) exit 15 ;; esac

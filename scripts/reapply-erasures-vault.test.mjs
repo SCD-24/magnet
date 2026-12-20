@@ -62,7 +62,8 @@ if (a === 'operator' && b === 'generate-root') {
 if (a === 'token' && b === 'create') {
   if (token !== 'ROOT-TOKEN') fail('Error: permission denied');
   if (!args.includes('-policy=magnet-services') || !args.includes('-no-default-policy')) fail('Error: wrong policy');
-  console.log('CHILD-TOKEN');
+  if (!args.includes('-format=json')) fail('Error: expected json output');
+  console.log(JSON.stringify({ auth: { client_token: 'CHILD-TOKEN', accessor: 'CHILD-ACCESSOR', policies: ['magnet-services'] } }));
   process.exit(0);
 }
 if (a === 'token' && b === 'revoke') {
@@ -70,7 +71,8 @@ if (a === 'token' && b === 'revoke') {
   process.exit(0);
 }
 if (a === 'token' && b === 'capabilities') {
-  if (token !== 'CHILD-TOKEN') fail('Error: permission denied');
+  if (token !== 'ROOT-TOKEN' || !has('-accessor') || args[args.indexOf('-accessor') + 1] !== 'CHILD-ACCESSOR')
+    fail('Error: permission denied');
   console.log(process.env.FAKE_VAULT_CAPS || 'delete, list');
   process.exit(0);
 }
@@ -308,6 +310,21 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
     const r = apply(inst);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /read back: none left/);
+  });
+
+  test('capabilities are read with the root token and the child accessor, never with the child token', () => {
+    const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /read back: none left/);
+    const caps = vaultLog(inst).filter((l) => l.startsWith('token capabilities'));
+    assert.ok(caps.length > 0);
+    for (const l of caps) {
+      assert.match(l, /-accessor CHILD-ACCESSOR /);
+      assert.match(l, /token=ROOT-TOKEN$/);
+      assert.equal(l.includes('CHILD-TOKEN'), false);
+    }
+    assert.equal((r.stdout + r.stderr).includes('CHILD-ACCESSOR'), false);
   });
 
   test('a token without list and delete on the user subtree is refused before any listing', () => {
