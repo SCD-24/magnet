@@ -6,7 +6,15 @@ import {
   languageOf,
   pinnedHeaderEnd,
 } from './allowlist.mjs';
-import { scanGo, scanRust, scanShell, scanSql, scanTs } from './scanners.mjs';
+import {
+  scanDockerfile,
+  scanDockerignore,
+  scanGo,
+  scanRust,
+  scanShell,
+  scanSql,
+  scanTs,
+} from './scanners.mjs';
 
 const SAFETY_LINE = /^\/\/\s*SAFETY:/;
 
@@ -15,6 +23,8 @@ function scan(language, text, ext) {
   if (language === 'rust') return scanRust(text);
   if (language === 'go') return scanGo(text);
   if (language === 'sql') return scanSql(text);
+  if (language === 'dockerfile') return scanDockerfile(text);
+  if (language === 'dockerignore') return scanDockerignore(text);
   return scanShell(text);
 }
 
@@ -65,7 +75,7 @@ function keepGroup(ctx, group) {
 export function analyse(path, text) {
   const language = languageOf(path);
   if (!language) return null;
-  const ext = path.slice(path.lastIndexOf('.'));
+  const ext = path.includes('.') ? path.slice(path.lastIndexOf('.')) : '';
   const { comments, firstCode } = scan(language, text, ext);
   const helpEnd = language === 'shell' ? helpHeaderEnd(text) : -1;
   const pinnedEnd = pinnedHeaderEnd(path, text);

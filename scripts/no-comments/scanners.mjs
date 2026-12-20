@@ -353,6 +353,77 @@ export function scanShell(text) {
   return { comments, firstCode };
 }
 
+const DOCKER_DIRECTIVE = /^#\s*(syntax|escape|check)\s*=\s*(\S*)/i;
+const DOCKER_HEREDOC = /<<(-?)(?:"([^"\n]+)"|'([^'\n]+)'|([A-Za-z_][A-Za-z0-9_]*))/g;
+const DOCKER_HEREDOC_INSTRUCTION = /^(?:RUN|COPY|ADD)\s/i;
+
+function dockerHeredocs(logical) {
+  if (!DOCKER_HEREDOC_INSTRUCTION.test(logical.trimStart())) return [];
+  return [...logical.matchAll(DOCKER_HEREDOC)].map((m) => ({
+    dash: m[1] === '-',
+    word: m[2] ?? m[3] ?? m[4],
+  }));
+}
+
+function endsHeredoc(line, heredoc) {
+  const bare = line.replace(/\r$/, '');
+  return (heredoc.dash ? bare.replace(/^\t+/, '') : bare) === heredoc.word;
+}
+
+export function scanDockerfile(text) {
+  const comments = [];
+  let firstCode = -1;
+  let directives = true;
+  let escape = '\\';
+  let logical = '';
+  let heredocs = [];
+  let i = 0;
+  while (i < text.length) {
+    const end = lineEnd(text, i);
+    const line = text.slice(i, end);
+    const trimmed = line.trimStart();
+    const at = i + (line.length - trimmed.length);
+    i = end + 1;
+    if (heredocs.length > 0) {
+      if (endsHeredoc(line, heredocs[0])) heredocs.shift();
+    } else if (trimmed.startsWith('#')) {
+      const directive = directives ? DOCKER_DIRECTIVE.exec(trimmed) : null;
+      if (directive) {
+        if (directive[1].toLowerCase() === 'escape' && directive[2]) escape = directive[2];
+      } else {
+        directives = false;
+        comments.push(make('line', at, end, text));
+      }
+    } else if (trimmed.trim() === '') {
+      directives = false;
+    } else {
+      directives = false;
+      if (firstCode === -1) firstCode = at;
+      logical += `${line}\n`;
+      if (!line.replace(/\s+$/, '').endsWith(escape)) {
+        heredocs = dockerHeredocs(logical);
+        logical = '';
+      }
+    }
+  }
+  return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
+}
+
+export function scanDockerignore(text) {
+  const comments = [];
+  let firstCode = -1;
+  let i = 0;
+  while (i < text.length) {
+    const end = lineEnd(text, i);
+    const trimmed = text.slice(i, end).trimStart();
+    const at = end - trimmed.length;
+    if (trimmed.startsWith('#')) comments.push(make('line', at, end, text));
+    else if (trimmed.trim() !== '' && firstCode === -1) firstCode = at;
+    i = end + 1;
+  }
+  return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
+}
+
 const SCRIPT_KINDS = {
   '.ts': ts.ScriptKind.TS,
   '.mts': ts.ScriptKind.TS,
