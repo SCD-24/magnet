@@ -58,7 +58,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
 
 - New `deploy/backup/reapply-erasures.sh --store keycloak [--apply]`: after `restore.sh`, `install.sh --render-realm` and starting only the data stores, it deletes the Keycloak users whose id hashes (sha256 of the user id) are in `deploy/rendered/erasure-pending`, reads the realm back, and notes progress in `deploy/rendered/erasure-reapplied`. Without `--apply` it only counts.
-- It never deletes the marker: the proxy stays held back until you have re-erased Postgres, Vault, MinIO and computer-runtime-state by hand and removed it. Those stores are not built yet. The ledger writer is not built either: the hash in the ledger must be the sha256 of the Keycloak user id text.
+- It never deletes the marker: the proxy stays held back until you have run the other stores (`--store uids`, `postgres`, `vault`, `minio`, `computer`) and removed it yourself. The ledger writer is not built either: the hash in the ledger must be the sha256 of the Keycloak user id text.
 - Tested with a fake `docker` and a fake `kcadm`; not run against a real Keycloak or on a Docker host.
 
 ## Restore holds the proxy back while completed erasures are pending (#179)

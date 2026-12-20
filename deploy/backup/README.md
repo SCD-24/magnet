@@ -329,10 +329,18 @@ made. `restore.sh` does not let that reach users silently:
   2. Start only the data stores (`postgres`, `vault`, `minio`, `keycloak`; for example
      `docker compose ... up -d postgres vault minio keycloak` with the installer's flags). Their start-up helpers
      (bind-guard, tls-init, vault-volume-init, proxy-guard) start with them and run no user workloads.
-  3. Erase the listed accounts again **by hand in each store**, with the other services still stopped: Postgres,
-     Vault, MinIO, the computer state volume (`computer-runtime-state`) and Keycloak. The erasure worker lives in
-     `agent-runtime` and `agent-worker`, which must stay stopped, so it cannot do this for you (and the per-store
-     re-erase is not built yet, see below).
+  3. Erase the listed accounts again with `deploy/backup/reapply-erasures.sh`, one store at a time, with the other
+     services still stopped. The erasure worker lives in `agent-runtime` and `agent-worker`, which must stay stopped,
+     so it cannot do this for you. Run each store as a dry run first, then with `--apply`, in this order: `--store uids`
+     (needs only `postgres`; resolves the Magnet user ids every later store waits for), `--store postgres` (re-opens
+     the erasure request, deletes no row), `--store vault`, `--store minio`, `--store computer`
+     (`computer-runtime-state`, with `computer-runtime` stopped), `--store keycloak`. Every store notes
+     `<hash> <store> <time>` in `deploy/rendered/erasure-reapplied` only after it read the store back and found nothing
+     left (`postgres-reopened`, `vault`, `minio`, `computer-state`, `keycloak`; `--store uids` writes no note). No
+     script removes the marker. The marker may be removed once `erasure-reapplied` holds, for every hash in
+     `erasure-pending`, one line for each of those five stores, and no run ended with an error. A run that failed or
+     stopped on "no readable owner" leaves its note out: fix that first. The Postgres line means "re-opened", not
+     "rows deleted" (see "What this does not do yet").
      **Keycloak** has a script (first store of #179): `deploy/backup/reapply-erasures.sh --store keycloak` is a dry run
      (counts only); add `--apply` to delete. For each pending entry the subject is the Keycloak user id, so it lists
      the realm's user ids (inside the `keycloak` container, with that container's admin login, like
@@ -412,18 +420,21 @@ made. `restore.sh` does not let that reach users silently:
      notes `<hash> computer-state <time>` in `erasure-reapplied`. It deletes no database row (the VM rows stay, blocked, until the erasure
      worker removes them) and never touches `computer-runtime-cold-tier`, which is not in any backup (a host that kept an old cold-tier
      volume must empty it by hand or restore with `--force`). It never removes the marker or `erasure-uids`.
-  4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
+  4. Delete `deploy/rendered/erasure-pending` and `deploy/rendered/erasure-uids` once **every** store has its note
+     (condition in step 3). The scripts never do it.
   5. Run the installer's start command.
 
   Do not use the start command first and erase afterwards. Making every other service wait for `erasure-guard` is
   open (follow-up on #179).
 
-**What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
-worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
-state by hash yet. Only the Keycloak, Vault, MinIO and computer-state steps (`reapply-erasures.sh --store keycloak`, `--store vault`, `--store minio` and `--store computer`, above) delete, and it works only if the
-ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other stores need; the
-Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes
-are not built (they need the erasure worker's stage functions).
+**What this does not do yet.** It holds the proxy back (and only the proxy). The ledger is written by the erasure
+worker's last stage, which is not built (#1430, E2 slice 3). The scripts delete Keycloak users, Vault keys, MinIO
+objects and VM directories (`--store keycloak`, `--store vault`, `--store minio`, `--store computer`, above), and
+only work if the ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other
+stores need; the Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the
+Postgres row deletes are not built (they need the erasure worker's stage functions), so until then a restored erased
+account keeps its rows, blocked as `erasure_pending`. None of the scripts has run against a real Vault, MinIO,
+Keycloak, Docker volume or Postgres; their tests use fakes. Removing the marker is a manual step.
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
 

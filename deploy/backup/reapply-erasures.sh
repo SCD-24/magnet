@@ -24,7 +24,7 @@
 # appends `<hash> keycloak <UTC stamp>` for every entry to deploy/rendered/erasure-reapplied (mode 600, not in any
 # backup). That file is a progress note for the operator: this script never reads it to skip work, and restore.sh
 # deletes it when it writes a new marker. THIS SCRIPT NEVER DELETES THE MARKER. The proxy stays held back, and the
-# other stores (Postgres, Vault, MinIO, computer-runtime-state) still have to be re-erased before the marker goes.
+# other stores (Postgres, Vault, MinIO, computer-runtime-state) must have their own note before the marker goes.
 #
 # --store uids is the step every other store waits for (Postgres, Vault, MinIO, computer-runtime-state all key their
 # data by the Magnet user id, which a hash cannot give back). With only postgres running it reads the restored
@@ -146,7 +146,7 @@ if [ "$store" = uids ]; then
   chmod 600 "$tmp"
   { printf '# resolved %s from registry."user"; one "<hash> <user id>" per user; delete together with erasure-pending\n' "$(date -u +%Y%m%dT%H%M%SZ)"; printf '%s' "$pairs"; } > "$tmp"
   mv -f "$tmp" "$uidsfile"
-  echo "reapply-erasures: wrote $nmatch user id(s) to $uidsfile (mode 600). NOTHING was deleted: the Postgres rows, Vault, MinIO and computer-runtime-state still have to be re-erased by hand, and the marker $pending stays." >&2
+  echo "reapply-erasures: wrote $nmatch user id(s) to $uidsfile (mode 600). NOTHING was deleted: run --store postgres, vault, minio, computer and keycloak next (deploy/backup/README.md, \"Erasures and restore\"), and the marker $pending stays." >&2
   exit 0
 fi
 
@@ -320,7 +320,7 @@ COMMIT;'
   # 8. Final message: counts only, never an id or a hash.
   echo "reapply-erasures: $a_reopened account(s) re-opened ($a_inserted new running request(s), $a_updated pending moved to running), $a_already already had a running request, $a_nouser had no registry row." >&2
   echo "reapply-erasures: NO ROW WAS DELETED. Each re-opened account is blocked (erasure_pending: no sign-in, API or routine, no new VM, tool actions refused; a wake still starts a model run: #179 N-b); the erasure worker removes its rows once its row stages exist (#1430, slice 3). Progress noted in $reapplied as postgres-reopened." >&2
-  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: Vault, MinIO, computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to run: --store vault, minio, computer and keycloak (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi
 
@@ -805,4 +805,4 @@ while IFS= read -r h; do
   grep -Fxq -- "$h keycloak" <(awk '{print $1, $2}' "$reapplied") || printf '%s keycloak %s\n' "$h" "$stamp" >> "$reapplied"
 done <<< "$hashes"
 echo "reapply-erasures: Keycloak is clean for all $nentries entr$([ "$nentries" -eq 1 ] && echo y || echo ies) ($nmatch user(s) deleted); progress noted in $reapplied." >&2
-echo "reapply-erasures: the marker $pending is NOT removed and the proxy stays held back. Still to re-erase by hand: Postgres, Vault, MinIO, computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
+echo "reapply-erasures: the marker $pending is NOT removed and the proxy stays held back. Remove it yourself only when every store has its note in $reapplied (deploy/backup/README.md, \"Erasures and restore\")." >&2

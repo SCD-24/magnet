@@ -726,7 +726,7 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
       /2 account\(s\) re-opened \(1 new running request\(s\), 1 pending moved to running\), 1 already had a running request, 1 had no registry row/,
     );
     assert.match(r.stderr, /NO ROW WAS DELETED/);
-    assert.match(r.stderr, /Vault, MinIO, computer-runtime-state/);
+    assert.match(r.stderr, /Still to run: --store vault, minio, computer and keycloak/);
     const lines = readFileSync(note(inst), 'utf8').split('\n').filter(Boolean);
     assert.deepEqual(
       lines.map((l) => l.split(' ').slice(0, 2).join(' ')).sort(),
