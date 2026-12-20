@@ -8,6 +8,15 @@ function lineEnd(text, i) {
   return n === -1 ? text.length : n;
 }
 
+function tsLineEnd(text, i) {
+  for (let j = i; j < text.length; j++) {
+    const c = text[j];
+    if (c === '\n' || c === '\u2028' || c === '\u2029') return j;
+    if (c === '\r' && text[j + 1] !== '\n') return j;
+  }
+  return text.length;
+}
+
 function make(kind, start, end, text) {
   return { kind, start, end, text: text.slice(start, end) };
 }
@@ -345,7 +354,7 @@ function triviaComments(text, from, to) {
   if (from === 0 && text.startsWith('#!')) i = lineEnd(text, 0);
   while (i < to) {
     if (text.startsWith('//', i)) {
-      const end = Math.min(lineEnd(text, i), to);
+      const end = Math.min(tsLineEnd(text, i), to);
       comments.push(make('line', i, end, text));
       i = end;
     } else if (text.startsWith('/*', i)) {

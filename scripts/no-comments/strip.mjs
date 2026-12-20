@@ -148,7 +148,7 @@ function cutRange(text, range, breaksStatements) {
     while (from > 0 && /[ \t]/.test(text[from - 1])) from--;
     return { from, to, insert: '' };
   }
-  if (breaksStatements && text.slice(range.start, range.end).includes('\n')) {
+  if (breaksStatements && /[\n\r\u2028\u2029]/.test(text.slice(range.start, range.end))) {
     return cutKeepingBreak(text, range, before);
   }
   const spaceBefore = /\s/.test(text[from - 1] ?? ' ');

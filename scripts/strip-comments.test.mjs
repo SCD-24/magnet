@@ -328,3 +328,38 @@ test('shell: a hash right after a process substitution or array assignment is pa
   removed('a.sh', 'a=(x y) # note\n', 'a=(x y)\n');
   removed('a.sh', 'diff <(ls # inner\n) b\n', 'diff <(ls\n) b\n');
 });
+
+test('jsx: removing a comment container never adds or drops a text child (R2)', () => {
+  for (const code of [
+    'const x = <p><b/>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}{/* c */}{y}</p>;\n',
+    'const x = <p>{/* c */}</p>;\n',
+    'const x = <>{/* c */}</>;\n',
+    'const x = <p>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}{/* c */}</p>;\n',
+    'const x = <p><b>x</b> {/* c */}\n<i>y</i></p>;\n',
+  ]) {
+    const out = strip('a.tsx', code);
+    assert.deepEqual(violations('a.tsx', out), [], code);
+    assert.equal(jsxChildren(out), jsxChildren(code), code);
+  }
+});
+
+test('ts: every line terminator in a removed comment keeps the statement break (R4)', () => {
+  const emit = (code) =>
+    ts
+      .transpileModule(code, { compilerOptions: { target: 'esnext', removeComments: true } })
+      .outputText.replace(/\s+/g, ' ');
+  for (const code of [
+    'function f(){ return /*\r*/ 1; }\n',
+    'function f(){ return /*\u2028*/ 1; }\n',
+    'function f(){ return /*\u2029*/ 1; }\n',
+    'function f(){ return // c\u2028 1; }\n',
+    'function f(){ return // c\u2029 1; }\n',
+    'function f(){ return // c\r 1; }\n',
+  ]) {
+    const out = strip('a.ts', code);
+    assert.deepEqual(violations('a.ts', out), [], JSON.stringify(code));
+    assert.equal(emit(out), emit(code), JSON.stringify(code));
+  }
+});
