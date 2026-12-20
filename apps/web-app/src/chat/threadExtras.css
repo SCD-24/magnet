@@ -64,7 +64,7 @@
 .turn-note[data-reason='forked']::before,
 .turn-note[data-reason='forked']::after {
   content: '';
-  flex: 1;
+  flex: 1 0 var(--space-4);
   border-top: 1px solid var(--color-border-strong);
 }
 

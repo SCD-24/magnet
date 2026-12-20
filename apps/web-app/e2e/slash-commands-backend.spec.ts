@@ -109,6 +109,15 @@ test.describe('backend slash commands in a 1:1 chat', () => {
     }
   });
 
+  test('a compaction event without the tainted flag says the summary is based on web content', async ({
+    page,
+  }) => {
+    const push = await openChat(page);
+    const event = compactedEvent(PLANNING_ID);
+    push({ ...event, payload: { ...event.payload, tainted: undefined } });
+    await expect(divider(page)).toHaveText(`${DIVIDER}. Summary based on web content.`);
+  });
+
   test('/compact marks the thread live and after a reload; /context shows use', async ({
     page,
   }) => {

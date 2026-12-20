@@ -5,7 +5,7 @@ import {
   RESTART_ROUTINE_REASON,
   RESTART_ROUTINE_TEXT,
 } from './computerRestartNote';
-import { COMPACTED_REASON, COMPACTED_TEXT } from './sideTurns';
+import { COMPACTED_REASON, COMPACTED_TAINTED_TEXT, COMPACTED_TEXT } from './sideTurns';
 import { initialThreadState, threadReducer, type ThreadState } from './threadReducer';
 
 const T = 'TH1';
@@ -86,7 +86,7 @@ describe('thread.compacted', () => {
     const compacted = ev(
       'E3',
       'thread.compacted',
-      { summaryUntil: 'x', turnCount: 2 },
+      { summaryUntil: 'x', turnCount: 2, tainted: false },
       '2026-11-30T14:00:02Z',
     );
     const state = stream(
@@ -98,6 +98,20 @@ describe('thread.compacted', () => {
     );
     expect(state.turns.map((turn) => turn.text)).toEqual(['a', COMPACTED_TEXT, 'b']);
     expect(state.turns[1]).toMatchObject({ role: 'note', reason: COMPACTED_REASON });
+  });
+
+  it.each([
+    ['false', false, COMPACTED_TEXT],
+    ['true', true, COMPACTED_TAINTED_TEXT],
+    ['absent', undefined, COMPACTED_TAINTED_TEXT],
+    ['the string false', 'false', COMPACTED_TAINTED_TEXT],
+    ['null', null, COMPACTED_TAINTED_TEXT],
+    ['zero', 0, COMPACTED_TAINTED_TEXT],
+  ])('words the divider for tainted %s', (_name, tainted, text) => {
+    const payload = { threadId: T, summaryUntil: 'x', turnCount: 2, tainted };
+    const turns = stream(initialThreadState, ev('E3', 'thread.compacted', payload)).turns;
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ role: 'note', reason: COMPACTED_REASON, text });
   });
 
   it("ignores another thread's compaction", () => {

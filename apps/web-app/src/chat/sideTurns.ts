@@ -8,6 +8,7 @@ import { TYPE_MESSAGE_RECEIVED } from './userTurns';
 export const TYPE_THREAD_COMPACTED = 'thread.compacted';
 export const COMPACTED_REASON = 'thread.compacted';
 export const COMPACTED_TEXT = 'Earlier messages summarised';
+export const COMPACTED_TAINTED_TEXT = 'Earlier messages summarised. Summary based on web content.';
 
 const TYPE_TASK_CREATED = 'task.created';
 const TYPE_AGENT_REPLY = 'agent.reply';
@@ -35,7 +36,8 @@ function withTurn(state: ChatState, event: ApiEvent, turn: Turn): ChatState {
 function applyCompacted(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   if (str(event.payload, 'threadId') !== threadId) return state;
   const id = `${COMPACTED_PREFIX}${event.id}`;
-  const turn: Turn = { id, role: 'note', text: COMPACTED_TEXT, reason: COMPACTED_REASON };
+  const text = event.payload['tainted'] === false ? COMPACTED_TEXT : COMPACTED_TAINTED_TEXT;
+  const turn: Turn = { id, role: 'note', text, reason: COMPACTED_REASON };
   return withTurn(state, event, turn);
 }
 

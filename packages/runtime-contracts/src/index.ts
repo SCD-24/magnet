@@ -120,6 +120,7 @@ export const threadCompactedPayloadSchema = z.object({
   threadId: ulid,
   summaryUntil: z.iso.datetime({ offset: true }),
   turnCount: z.number().int().nonnegative(),
+  tainted: z.boolean().optional(),
 });
 
 export type ThreadCompactedPayload = z.infer<typeof threadCompactedPayloadSchema>;

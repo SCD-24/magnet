@@ -31,11 +31,17 @@ describe('thread compaction contract', () => {
     expect(threadCompactedPayloadSchema.parse(compacted)).toEqual(compacted);
   });
 
+  it.each([[true], [false], [undefined]])('accepts tainted %s', (tainted) => {
+    const parsed = threadCompactedPayloadSchema.parse({ ...compacted, tainted });
+    expect(parsed.tainted).toBe(tainted);
+  });
+
   it.each([
     ['a non-ULID thread', { threadId: 't' }],
     ['a bad time', { summaryUntil: 'yesterday' }],
     ['a negative turn count', { turnCount: -1 }],
     ['a fractional turn count', { turnCount: 1.5 }],
+    ['a non-boolean tainted flag', { tainted: 'yes' }],
   ])('rejects a compacted payload with %s', (_name, patch) => {
     expect(threadCompactedPayloadSchema.safeParse({ ...compacted, ...patch }).success).toBe(false);
   });

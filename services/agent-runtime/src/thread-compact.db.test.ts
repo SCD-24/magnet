@@ -228,7 +228,9 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       expect(await record(thread, '  ', t2)).toEqual({ recorded: false });
       const once = await stateOf(thread);
       expect(once.state).toMatchObject({ agent_id: solo, summary: 'first', until: t1, version: 1 });
-      expect(once.events).toEqual([{ threadId: thread, summaryUntil: t1, turnCount: 3 }]);
+      expect(once.events).toEqual([
+        { threadId: thread, summaryUntil: t1, turnCount: 3, tainted: true },
+      ]);
       expect(await record(thread, 'second', t2)).toEqual({ recorded: true });
       const twice = await stateOf(thread);
       expect(twice.state).toMatchObject({ summary: 'second', until: t2, version: 2 });
@@ -246,12 +248,17 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
         '2026-01-03T00:00:00.000Z',
         '2026-01-04T00:00:00.000Z',
       ];
+      const flags = async () =>
+        (await stateOf(thread)).events.map((e) => (e as { tainted?: boolean }).tainted);
       expect(await record(thread, 'old worker', t1)).toEqual({ recorded: true });
       expect((await stateOf(thread)).state?.summary_taint).toBeNull();
+      expect(await flags()).toEqual([true]);
       expect(await record(thread, 'clean', t2, false, [])).toEqual({ recorded: true });
       expect((await stateOf(thread)).state?.summary_taint).toEqual([]);
+      expect(await flags()).toEqual([true, false]);
       expect(await record(thread, 'web', t3, false, ['web'])).toEqual({ recorded: true });
       expect((await stateOf(thread)).state?.summary_taint).toEqual(['web']);
+      expect(await flags()).toEqual([true, false, true]);
       expect(await record(thread, 'stale', t2, false, [])).toEqual({ recorded: false });
       expect((await stateOf(thread)).state?.summary_taint).toEqual(['web']);
     },

@@ -6,7 +6,7 @@ import {
   RESTART_ROUTINE_REASON,
   RESTART_ROUTINE_TEXT,
 } from './computerRestartNote';
-import { COMPACTED_REASON, COMPACTED_TEXT } from './sideTurns';
+import { COMPACTED_REASON, COMPACTED_TAINTED_TEXT, COMPACTED_TEXT } from './sideTurns';
 import { USER_PAUSE_REASON, USER_PAUSE_TEXT } from './droppedNotes';
 import { pausedText } from './failureCopy';
 import { roomAnnouncement, threadAnnouncement } from './roomAnnouncement';
@@ -112,8 +112,8 @@ describe('threadAnnouncement of a computer restart note', () => {
     expect(threadAnnouncement({ turns: [note(reason, text)], agents: AGENTS })).toBe(text);
   });
 
-  it('announces nothing for a compaction note', () => {
-    const turns = [note(COMPACTED_REASON, COMPACTED_TEXT)];
+  it.each([COMPACTED_TEXT, COMPACTED_TAINTED_TEXT])('announces nothing for the note %s', (text) => {
+    const turns = [note(COMPACTED_REASON, text)];
     expect(threadAnnouncement({ turns, agents: AGENTS })).toBe('');
   });
 });
