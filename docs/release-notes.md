@@ -10,7 +10,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 - New `deploy/backup/reapply-erasures.sh --store postgres [--apply]`, after `--store uids --apply`: for each user id in `deploy/rendered/erasure-uids` it makes the user's `registry.erasure_request` `running` with its grace period over (a new row, or a `pending` one moved on; a `running` one stays), in one transaction, reads it back in a second read-only session and notes `<hash> postgres-reopened <time>` in `erasure-reapplied`. A second run changes nothing. The account is then blocked (`erasure_pending`: no sign-in, API, routine or agent run, no new VM).
 - **It deletes no row.** The erasure worker removes the rows once its row stages exist (#1430, slice 3); until then they stay in the restored database, blocked. The marker and `erasure-uids` stay and the proxy stays held back. Vault, MinIO and computer-runtime-state are still by hand.
 - It re-checks `erasure-uids` first (regular file, owner, no group/other write, line format, hashes in the marker) and refuses one hash that maps to several user ids, or one user id on several lines (exit 1, counts only, no override).
-- Tested with a fake `docker` and a fake `psql`; not run against a real Postgres or on a Docker host.
+- Tested with a fake `docker` and a fake `psql`. The SQL was verified against a migrated PostgreSQL 17 (single-user backend, all migrations applied); not run on a Docker host.
 
 ## Audit event when the owner flips "allow in routines" on a secret (#198)
 

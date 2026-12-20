@@ -368,8 +368,11 @@ made. `restore.sh` does not let that reach users silently:
      group/other write), requires every line to be `<hash> <user id>` with the hash in the marker, and refuses (exit 1) a hash
      that maps to more than one user id (one of them may be another person's account: resolve it by hand, then remove the
      extra lines; there is no override flag) and a user id on more than one line. It prints counts only and never removes the
-     marker. Open question for the owner: is "re-opened and blocked, rows deleted later by the worker" enough for this
-     step? If rows must be gone before traffic, #179 stays blocked on the worker's stages 4-8.
+     marker. Decided (plan-mag, on the owner's delegation): "re-opened and blocked, rows deleted later by the worker"
+     is accepted for this step, on three conditions, each covered by a test: the block and the re-queued erasure are
+     written in the same transaction, before traffic is released; no login, API token, routine, wake or agent run works
+     for a blocked account; a failed worker run retries, and the block is lifted only when the deletion is done, never
+     by a timeout. The rows are deleted later by the worker (#1430, slice 3).
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
