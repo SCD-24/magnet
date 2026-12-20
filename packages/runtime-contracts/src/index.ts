@@ -294,6 +294,7 @@ export interface SummariseThreadResult {
   summary: string;
   summaryUntil: string | null;
   turnCount: number;
+  taint?: string[];
 }
 
 export interface WorkerActivities {

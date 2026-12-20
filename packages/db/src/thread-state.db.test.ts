@@ -25,7 +25,16 @@ const agentB = fixture('GB');
 const READERS: [string, string[]][] = [
   [
     'memory_engine_reader',
-    ['agent_id', 'parent_cutoff_at', 'parent_thread_id', 'summary', 'summary_until', 'thread_id'],
+    [
+      'agent_id',
+      'parent_cutoff_at',
+      'parent_thread_id',
+      'summary',
+      'summary_taint',
+      'summary_taint_until',
+      'summary_until',
+      'thread_id',
+    ],
   ],
   ['event_ingestion_writer', ['archived_at', 'thread_id', 'user_id']],
 ];
@@ -51,7 +60,18 @@ const WRITERS: [string, string[]][] = [
       'user_id',
     ],
   ],
-  ['runtime_service', ['agent_id', 'summary', 'summary_until', 'thread_id', 'user_id']],
+  [
+    'runtime_service',
+    [
+      'agent_id',
+      'summary',
+      'summary_taint',
+      'summary_taint_until',
+      'summary_until',
+      'thread_id',
+      'user_id',
+    ],
+  ],
 ];
 
 async function seed(c: pg.Client): Promise<void> {

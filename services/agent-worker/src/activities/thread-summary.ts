@@ -16,6 +16,7 @@ import { capStepRetry, stepAttempt } from './step-retry.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import {
   readThreadMaterial,
+  unionTaint,
   type SummaryTurn,
   type ThreadMaterial,
 } from './thread-summary-turns.js';
@@ -145,12 +146,13 @@ async function compact(
   const read = (c: pg.PoolClient) => readInputs(c, input);
   const { material, model } = await withUserContext(deps.pool, input.userId, read);
   const newest = material.turns[material.turns.length - 1];
-  if (newest === undefined) return { summary: '', summaryUntil: null, turnCount: 0 };
+  if (newest === undefined) return { summary: '', summaryUntil: null, turnCount: 0, taint: [] };
   if (model === undefined) throw ApplicationFailure.nonRetryable('agent not found');
   const request = summaryRequest(input, model, material);
   const summary = summaryOf(await budgetedSummary(deps, input, request));
   const summaryUntil = newest.created_at.toISOString();
-  return { summary, summaryUntil, turnCount: material.turns.length };
+  const taint = unionTaint(material.summaryTaint, ...material.turns.map((t) => t.taint));
+  return { summary, summaryUntil, turnCount: material.turns.length, taint };
 }
 
 export async function summariseThread(

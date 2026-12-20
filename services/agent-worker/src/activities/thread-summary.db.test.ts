@@ -19,7 +19,15 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
     await admin.end();
   });
 
-  async function seed() {
+  interface Marks {
+    taint: string[];
+    complete: boolean | null;
+    summaryTaint: string[] | null;
+    labelUntil?: string | null;
+  }
+  const UNMARKED: Marks = { taint: [], complete: null, summaryTaint: null };
+
+  async function seed(marks: Marks = UNMARKED) {
     const [userId, agentId, threadId, parent] = [ulid(), ulid(), ulid(), ulid()];
     const turn = (thread: string, second: number, content: string, by = agentId) => [
       ...[ulid(), userId, thread, by, content],
@@ -38,9 +46,16 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
       );
       await c.query(
         `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, summary, summary_until,
-           parent_thread_id, parent_cutoff_at)
-         VALUES ($1, $2, $3, 'recap', '2026-01-01T00:00:02Z', $4, '2026-01-01T00:00:03Z')`,
-        [threadId, userId, agentId, parent],
+           parent_thread_id, parent_cutoff_at, summary_taint, summary_taint_until)
+         VALUES ($1, $2, $3, 'recap', '2026-01-01T00:00:02Z', $4, '2026-01-01T00:00:03Z', $5, $6)`,
+        [
+          threadId,
+          userId,
+          agentId,
+          parent,
+          marks.summaryTaint,
+          marks.labelUntil === undefined ? '2026-01-01T00:00:02Z' : marks.labelUntil,
+        ],
       );
       const rows = [
         turn(parent, 1, 'covered'),
@@ -53,9 +68,9 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
       for (const row of rows) {
         await c.query(
           `INSERT INTO history.interaction_turn
-             (id, user_id, thread_id, agent_id, role, content, created_at)
-           VALUES ($1, $2, $3, $4, 'user', $5, $6)`,
-          row,
+             (id, user_id, thread_id, agent_id, role, content, created_at, taint, taint_complete)
+           VALUES ($1, $2, $3, $4, 'user', $5, $6, $7, $8)`,
+          [...row, marks.taint, marks.complete],
         );
       }
     });
@@ -72,6 +87,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
       summary: 'next',
       summaryUntil: '2026-01-01T00:00:06.000Z',
       turnCount: 3,
+      taint: ['web'],
     });
     const req = generate.mock.calls[0]?.[0];
     expect(req).toMatchObject({ provider: 'openai', model: 'gpt-x' });
@@ -85,6 +101,52 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
       c.query(`SELECT task_id FROM event_log.event WHERE agent_id = $1`, [ids.agentId]),
     );
     expect(spend.rows).toEqual([{ task_id: null }]);
+  });
+
+  it.each([
+    ['complete turns with no labels over a clean summary', [], true, [], [], undefined],
+    ['complete turns with a web label', ['web'], true, [], ['web'], undefined],
+    ['incomplete turns with no labels (written under shadow)', [], false, [], ['web'], undefined],
+    ['turns with no flag (written before the column)', [], null, [], ['web'], undefined],
+    ['complete clean turns over a web summary', [], true, ['web'], ['web'], undefined],
+    ['complete clean turns over a summary with no labels', [], true, null, ['web'], undefined],
+    [
+      'complete clean turns over a clean label of an older summary',
+      [],
+      true,
+      [],
+      ['web'],
+      '2026-01-01T00:00:01Z',
+    ],
+    ['complete clean turns over a clean label with no label time', [], true, [], ['web'], null],
+  ])(
+    'labels the summary of %s',
+    async (_name, taint, complete, summaryTaint, expected, labelUntil) => {
+      const ids = await seed({ taint, complete, summaryTaint, labelUntil });
+      const generate = vi.fn<ActivityDeps['model']['generate']>(() =>
+        Promise.resolve(textRes('next')),
+      );
+      const acts = createActivities({ pool: worker, model: { generate } });
+      await expect(acts.summariseThread(ids)).resolves.toMatchObject({ taint: expected });
+    },
+  );
+
+  it('lets the worker role read summary_taint of its own user only, and never write it', async () => {
+    const mine = await seed({ taint: [], complete: true, summaryTaint: ['web'] });
+    const other = await seed();
+    const read = (user: string, thread: string) =>
+      withUserContext(worker, user, (c) =>
+        c.query('SELECT summary_taint FROM runtime.thread_state WHERE thread_id = $1', [thread]),
+      );
+    expect((await read(mine.userId, mine.threadId)).rows).toEqual([{ summary_taint: ['web'] }]);
+    expect((await read(other.userId, mine.threadId)).rows).toEqual([]);
+    await expect(
+      withUserContext(worker, mine.userId, (c) =>
+        c.query(`UPDATE runtime.thread_state SET summary_taint = '{}' WHERE thread_id = $1`, [
+          mine.threadId,
+        ]),
+      ),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("returns no pinned model for another user's agent", async () => {

@@ -15,14 +15,23 @@ export interface SummaryTurn {
 
 export interface ThreadMaterial {
   summaries: string[];
+  summaryTaint: string[];
   turns: SummaryTurn[];
 }
+
+interface TurnRow extends SummaryTurn {
+  taint_complete: boolean | null;
+}
+
+export const UNKNOWN_TAINT = 'web';
 
 interface ChainRow {
   thread_id: string;
   cutoff: Date | null;
   summary: string | null;
   summary_until: Date | null;
+  summary_taint: string[] | null;
+  summary_taint_until: Date | null;
 }
 
 interface Window {
@@ -40,12 +49,13 @@ const SELECT_CHAIN = `WITH RECURSIVE chain (depth, thread_id, cutoff, path) AS (
     WHERE s.agent_id = $2 AND s.parent_cutoff_at IS NOT NULL AND c.depth < $3
       AND s.parent_thread_id::text <> ALL (c.path)
   )
-  SELECT c.thread_id, c.cutoff, s.summary, s.summary_until
+  SELECT c.thread_id, c.cutoff, s.summary, s.summary_until, s.summary_taint,
+    s.summary_taint_until
   FROM chain c LEFT JOIN runtime.thread_state s ON s.thread_id = c.thread_id
   WHERE c.depth = 0 OR s.thread_id IS NULL OR s.agent_id = $2
   ORDER BY c.depth`;
 
-const SELECT_TURNS = `SELECT t.role, t.agent_id, t.content, t.created_at, t.taint
+const SELECT_TURNS = `SELECT t.role, t.agent_id, t.content, t.created_at, t.taint, t.taint_complete
   FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) AS w (thread_id, after_at, until_at)
   JOIN history.interaction_turn t ON t.thread_id = w.thread_id
   WHERE (w.after_at IS NULL OR date_trunc('milliseconds', t.created_at) > w.after_at)
@@ -53,25 +63,53 @@ const SELECT_TURNS = `SELECT t.role, t.agent_id, t.content, t.created_at, t.tain
     AND (t.thread_id = $6 OR t.agent_id = $4)
   ORDER BY t.created_at ASC, (t.role = 'user') DESC, t.id ASC LIMIT $5`;
 
-function applying(row: ChainRow, floor: Date | null): { text: string; until: Date } | undefined {
+interface Applied {
+  text: string;
+  until: Date;
+  taint: string[];
+}
+
+function storedLabel(row: ChainRow): string[] {
+  const { summary_taint: label, summary_until: until, summary_taint_until: labelUntil } = row;
+  if (!label || !until || !labelUntil) return [UNKNOWN_TAINT];
+  return labelUntil.getTime() === until.getTime() ? label : [UNKNOWN_TAINT];
+}
+
+function applying(row: ChainRow, floor: Date | null): Applied | undefined {
   const { summary, summary_until: until, cutoff } = row;
   if (!summary || until === null) return undefined;
   if (cutoff !== null && until > cutoff) return undefined;
   if (floor !== null && until <= floor) return undefined;
-  return { text: summary, until };
+  return { text: summary, until, taint: storedLabel(row) };
 }
 
-function planChain(rows: readonly ChainRow[]): { summaries: string[]; windows: Window[] } {
+function planChain(rows: readonly ChainRow[]): {
+  summaries: string[];
+  summaryTaint: string[][];
+  windows: Window[];
+} {
   const summaries: string[] = [];
+  const summaryTaint: string[][] = [];
   const windows: Window[] = [];
   let floor: Date | null = null;
   for (const row of rows) {
     const summary = applying(row, floor);
-    if (summary !== undefined) summaries.unshift(summary.text);
+    if (summary !== undefined) {
+      summaries.unshift(summary.text);
+      summaryTaint.push(summary.taint);
+    }
     floor = summary?.until ?? floor;
     windows.push({ threadId: row.thread_id, after: floor, until: row.cutoff });
   }
-  return { summaries, windows };
+  return { summaries, summaryTaint, windows };
+}
+
+export function unionTaint(...sets: readonly (readonly string[])[]): string[] {
+  return [...new Set(sets.flat())].sort();
+}
+
+function turnTaint(row: TurnRow): string[] {
+  return row.taint_complete === true ? row.taint : unionTaint(row.taint, [UNKNOWN_TAINT]);
 }
 
 function byMillisecond(turns: readonly SummaryTurn[]): SummaryTurn[][] {
@@ -118,8 +156,8 @@ export async function readThreadMaterial(
   threadId: string,
 ): Promise<ThreadMaterial> {
   const chain = await c.query<ChainRow>(SELECT_CHAIN, [threadId, agentId, MAX_FORK_PARENTS]);
-  const { summaries, windows } = planChain(chain.rows);
-  const res = await c.query<SummaryTurn>(SELECT_TURNS, [
+  const { summaries, summaryTaint, windows } = planChain(chain.rows);
+  const res = await c.query<TurnRow>(SELECT_TURNS, [
     windows.map((w) => w.threadId),
     windows.map((w) => w.after),
     windows.map((w) => w.until),
@@ -127,5 +165,6 @@ export async function readThreadMaterial(
     SUMMARY_MAX_TURNS + 1,
     threadId,
   ]);
-  return { summaries, turns: oldestWithinCaps(res.rows) };
+  const rows = res.rows.map((row): SummaryTurn => ({ ...row, taint: turnTaint(row) }));
+  return { summaries, summaryTaint: unionTaint(...summaryTaint), turns: oldestWithinCaps(rows) };
 }
