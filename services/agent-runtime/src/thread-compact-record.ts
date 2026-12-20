@@ -36,10 +36,11 @@ const SELECT_RUNNING = `SELECT EXISTS (
   WHERE t.status = 'running') AS running`;
 
 const UPSERT_SUMMARY = `INSERT INTO runtime.thread_state AS s
-    (thread_id, user_id, agent_id, summary, summary_until)
-  VALUES ($1, $2, $3, $4, $5)
+    (thread_id, user_id, agent_id, summary, summary_until, summary_taint, summary_taint_until)
+  VALUES ($1, $2, $3, $4, $5, $6::text[], $5)
   ON CONFLICT (user_id, thread_id) DO UPDATE SET summary = EXCLUDED.summary,
-    summary_until = EXCLUDED.summary_until, version = s.version + 1, updated_at = now()
+    summary_until = EXCLUDED.summary_until, summary_taint = EXCLUDED.summary_taint,
+    summary_taint_until = EXCLUDED.summary_until, version = s.version + 1, updated_at = now()
   WHERE s.user_id = EXCLUDED.user_id
     AND (s.summary_until IS NULL OR s.summary_until < EXCLUDED.summary_until)
   RETURNING s.thread_id`;
@@ -84,7 +85,7 @@ async function recordSummary(
   if (!stands) return false;
   const payload = threadCompactedPayloadSchema.parse({ threadId, summaryUntil, turnCount });
   const stateAgent = input.room ? null : agentId;
-  const params = [threadId, userId, stateAgent, input.summary, summaryUntil];
+  const params = [threadId, userId, stateAgent, input.summary, summaryUntil, input.taint ?? null];
   const written = await c.query(UPSERT_SUMMARY, params);
   if (written.rows.length === 0) return false;
   await c.query(INSERT_COMPACTED, [newId(), agentId, JSON.stringify(payload), userId]);

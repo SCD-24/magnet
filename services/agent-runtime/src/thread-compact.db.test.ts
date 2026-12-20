@@ -187,9 +187,10 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
         until: string;
         version: number;
         goal: string | null;
+        summary_taint: string[] | null;
       }>(
         `SELECT agent_id, summary, to_char(summary_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS until,
-           version, goal FROM runtime.thread_state WHERE thread_id = $1`,
+           version, goal, summary_taint FROM runtime.thread_state WHERE thread_id = $1`,
         [thread],
       );
       const e = await c.query<{ payload: object }>(
@@ -200,10 +201,16 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       return { state: s.rows[0], events: e.rows.map((r) => r.payload) };
     });
 
-  const record = (thread: string, summary: string, summaryUntil: string, room = false) =>
+  const record = (
+    thread: string,
+    summary: string,
+    summaryUntil: string,
+    room = false,
+    taint?: string[],
+  ) =>
     acts.recordThreadSummary({
       ...{ userId, threadId: thread, agentId: room ? lead : solo, room },
-      ...{ summary, summaryUntil, turnCount: 3 },
+      ...{ summary, summaryUntil, turnCount: 3, ...(taint === undefined ? {} : { taint }) },
     });
 
   it(
@@ -226,6 +233,54 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       const twice = await stateOf(thread);
       expect(twice.state).toMatchObject({ summary: 'second', until: t2, version: 2 });
       expect(twice.events).toHaveLength(2);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'stores the labels with the summary: none sent is NULL, [] stays [], a later write replaces them',
+    async () => {
+      const thread = ulid();
+      const [t1, t2, t3] = [
+        '2026-01-02T00:00:00.000Z',
+        '2026-01-03T00:00:00.000Z',
+        '2026-01-04T00:00:00.000Z',
+      ];
+      expect(await record(thread, 'old worker', t1)).toEqual({ recorded: true });
+      expect((await stateOf(thread)).state?.summary_taint).toBeNull();
+      expect(await record(thread, 'clean', t2, false, [])).toEqual({ recorded: true });
+      expect((await stateOf(thread)).state?.summary_taint).toEqual([]);
+      expect(await record(thread, 'web', t3, false, ['web'])).toEqual({ recorded: true });
+      expect((await stateOf(thread)).state?.summary_taint).toEqual(['web']);
+      expect(await record(thread, 'stale', t2, false, [])).toEqual({ recorded: false });
+      expect((await stateOf(thread)).state?.summary_taint).toEqual(['web']);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    "never overwrites or exposes another user's labels",
+    async () => {
+      const thread = ulid();
+      await asUser(otherUser, (c) =>
+        c.query(
+          `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, summary_taint)
+           VALUES ($1, $2, $3, ARRAY['web'])`,
+          [thread, otherUser, otherAgent],
+        ),
+      );
+      expect(await record(thread, 'mine', '2026-01-02T00:00:00.000Z', false, [])).toEqual({
+        recorded: true,
+      });
+      const theirs = await asUser(otherUser, (c) =>
+        c.query('SELECT summary_taint FROM runtime.thread_state WHERE thread_id = $1', [thread]),
+      );
+      expect(theirs.rows).toEqual([{ summary_taint: ['web'] }]);
+      expect((await stateOf(thread)).state?.summary_taint).toEqual([]);
+      const seen = await asUser(otherUser, (c) =>
+        c.query('SELECT summary_taint FROM runtime.thread_state WHERE user_id = $1', [userId]),
+      );
+      expect(seen.rows).toEqual([]);
     },
     TIMEOUT_MS,
   );
