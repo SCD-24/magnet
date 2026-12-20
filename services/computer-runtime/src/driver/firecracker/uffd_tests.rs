@@ -991,6 +991,7 @@ fn real_userfaultfd_serves_a_data_page_and_a_zero_page() {
     let toucher = std::thread::spawn(move || {
         // SAFETY: both addresses are inside the live mapping; the reads fault into the page server.
         let data = unsafe { std::ptr::read_volatile((addr + 8) as *const u8) };
+        // SAFETY: addr + 3 * PAGE + 8 is inside the live mapping; the read faults into the page server.
         let zero = unsafe { std::ptr::read_volatile((addr + 3 * PAGE + 8) as *const u8) };
         (data, zero)
     });
