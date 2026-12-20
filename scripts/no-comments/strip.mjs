@@ -1,7 +1,6 @@
 import {
   helpHeaderEnd,
   isDirective,
-  hasPinnedHeader,
   isProvenance,
   isSafetyGroup,
   languageOf,
@@ -70,7 +69,7 @@ export function analyse(path, text) {
   const { comments, firstCode } = scan(language, text, ext);
   const helpEnd = language === 'shell' ? helpHeaderEnd(text) : -1;
   const pinnedEnd = pinnedHeaderEnd(path, text);
-  const ctx = { text, language, firstCode, helpEnd, pinned: hasPinnedHeader(path) };
+  const ctx = { text, language, firstCode, helpEnd, pinned: pinnedEnd >= 0 };
   const stripped = [];
   for (const group of groupComments(text, comments, language)) {
     const keepAll = keepGroup(ctx, group);
@@ -130,7 +129,9 @@ function cutKeepingBreak(text, range, before) {
   return { from, to, insert: /^[ \t]*$/.test(before) ? '' : '\n' };
 }
 
-function cutRange(text, range, breaksStatements) {
+const LINE_BREAKS = { ts: /[\n\r\u2028\u2029]/, go: /\n/ };
+
+function cutRange(text, range, lineBreak) {
   const ls = lineStartOf(text, range.start);
   const le = lineEndOf(text, range.end);
   const before = text.slice(ls, range.start);
@@ -148,7 +149,7 @@ function cutRange(text, range, breaksStatements) {
     while (from > 0 && /[ \t]/.test(text[from - 1])) from--;
     return { from, to, insert: '' };
   }
-  if (breaksStatements && /[\n\r\u2028\u2029]/.test(text.slice(range.start, range.end))) {
+  if (lineBreak?.test(text.slice(range.start, range.end))) {
     return cutKeepingBreak(text, range, before);
   }
   const spaceBefore = /\s/.test(text[from - 1] ?? ' ');
@@ -168,10 +169,10 @@ export function strip(path, text) {
       ? { start: c.start, end: c.end, jsx: false }
       : r;
   });
-  const breaksStatements = result.language === 'ts' || result.language === 'go';
+  const lineBreak = LINE_BREAKS[result.language];
   let out = text;
   for (const range of mergeRanges(ranges).reverse()) {
-    const cut = cutRange(out, range, breaksStatements);
+    const cut = cutRange(out, range, lineBreak);
     out = out.slice(0, cut.from) + cut.insert + out.slice(cut.to);
   }
   return out;

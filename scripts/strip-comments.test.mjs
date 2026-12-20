@@ -209,8 +209,8 @@ test('go: only the 3-line attribution block of infra/temporal-server/main.go is 
     `${header}\n${body}\n// Magnet (#946): note\nfunc f() {}\n`,
     `${header}\n${bodyStripped}\nfunc f() {}\n`,
   );
-  removed(path, `${header} extra\n${bodyStripped}`, `${bodyStripped}`);
-  removed(path, `// stale header (MIT, Copyright (c) X)\n${bodyStripped}`, bodyStripped);
+  kept(path, `${header} extra\n${bodyStripped}`);
+  kept(path, `// stale header (MIT, Copyright (c) X)\n${bodyStripped}`);
   kept('other/main.go', `${header}\n// Keep in step.\n${bodyStripped}`);
 });
 
@@ -343,6 +343,21 @@ test('jsx: removing a comment container never adds or drops a text child (R2)', 
     assert.deepEqual(violations('a.tsx', out), [], code);
     assert.equal(jsxChildren(out), jsxChildren(code), code);
   }
+});
+
+test('go: only a line feed is a newline, so other terminators in a comment add no break', () => {
+  for (const terminator of ['\r', '\u2028', '\u2029']) {
+    removed(
+      'a.go',
+      `package m\n\nfunc g() (err error) {\n\treturn /*${terminator}*/ h()\n}\n`,
+      'package m\n\nfunc g() (err error) {\n\treturn h()\n}\n',
+    );
+  }
+  removed(
+    'a.go',
+    'package m\n\nfunc g() (err error) {\n\treturn /*\n*/ h()\n}\n',
+    'package m\n\nfunc g() (err error) {\n\treturn\nh()\n}\n',
+  );
 });
 
 test('ts: every line terminator in a removed comment keeps the statement break (R4)', () => {
