@@ -297,6 +297,28 @@ test('dockerignore: comment lines are removed, patterns stay', () => {
   kept('a.dockerignore', '\\#literal\n*.log\n');
 });
 
+test('hcl: #, // and block comments are removed from .tf, .hcl and .tfvars', () => {
+  removed('a.tf', '# note\nresource "a" "b" {}\n', 'resource "a" "b" {}\n');
+  removed('a.tf', 'a = 1 // note\nb = 2\n', 'a = 1\nb = 2\n');
+  removed('a.hcl', 'a = 1\n/* x\n y */\nb = 2\n', 'a = 1\nb = 2\n');
+  removed('x/terraform.tfvars', '# plan = ""\nname = "a"\n', 'name = "a"\n');
+  removed('a.tf', 'a {\n  b = 1 # why\n}\n', 'a {\n  b = 1\n}\n');
+});
+
+test('hcl: comment markers inside strings, templates and heredocs stay', () => {
+  kept('a.tf', 'a = "http://x/#frag"\nb = "a // b"\n');
+  kept('a.tf', 'a = "x ${lookup(m, "#k", "//v")} y"\n');
+  kept('a.tf', 'a = "esc \\" # still string"\n');
+  kept('a.tf', 'a = "$${not_a_template} # text"\n');
+  kept('a.tf', 'a = <<-EOT\n  #cloud-config\n  // data\n  /* data */\n  EOT\nb = 1\n');
+  kept('a.tf', 'a = <<EOT\n# data\nEOT\n');
+  removed(
+    'a.tf',
+    'a = <<-EOT\n  # data\n  EOT\n# gone\nb = 1\n',
+    'a = <<-EOT\n  # data\n  EOT\nb = 1\n',
+  );
+});
+
 test('unknown extensions and excluded paths are not scanned', () => {
   assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
   assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);

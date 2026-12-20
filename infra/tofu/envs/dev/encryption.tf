@@ -1,4 +1,3 @@
-# Passphrase comes from the environment: export TF_VAR_state_passphrase=...
 terraform {
   encryption {
     key_provider "pbkdf2" "main" {

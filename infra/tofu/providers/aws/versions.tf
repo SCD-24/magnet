@@ -18,7 +18,6 @@ terraform {
       source  = "hashicorp/random"
       version = "= 3.6.3"
     }
-    # Transitive requirements of terraform-aws-modules/eks 20.31.0, pinned exactly.
     tls = {
       source  = "hashicorp/tls"
       version = "= 4.0.6"

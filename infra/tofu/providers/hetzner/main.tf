@@ -50,7 +50,6 @@ resource "hcloud_server" "k3s" {
   depends_on = [hcloud_network_subnet.subnet]
 }
 
-# Fetches /etc/rancher/k3s/k3s.yaml over SSH (requires bash, ssh, jq on the runner).
 data "external" "kubeconfig" {
   program = ["bash", "${path.module}/scripts/fetch-kubeconfig.sh"]
 
@@ -85,7 +84,6 @@ provider "helm" {
   }
 }
 
-# Token comes from the VAULT_TOKEN environment variable.
 provider "vault" {
   address          = local.vault_provider_addr
   skip_child_token = true

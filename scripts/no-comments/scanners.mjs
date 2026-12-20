@@ -424,6 +424,77 @@ export function scanDockerignore(text) {
   return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
 }
 
+const HCL_HEREDOC = /^<<-?([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\r?\n/;
+
+function skipHclTemplate(text, i) {
+  let depth = 1;
+  let j = i;
+  while (j < text.length && depth > 0) {
+    if (text[j] === '"') j = skipHclString(text, j + 1);
+    else if (text[j] === '{') {
+      depth++;
+      j++;
+    } else if (text[j] === '}') {
+      depth--;
+      j++;
+    } else j++;
+  }
+  return j;
+}
+
+function skipHclString(text, i) {
+  let j = i;
+  while (j < text.length) {
+    if (text[j] === '\\') j += 2;
+    else if (text[j] === '"') return j + 1;
+    else if ((text[j] === '$' || text[j] === '%') && text[j + 1] === '{') {
+      if (text[j - 1] === text[j]) j += 2;
+      else j = skipHclTemplate(text, j + 2);
+    } else j++;
+  }
+  return text.length;
+}
+
+function skipHclHeredoc(text, i, heredoc) {
+  let j = i + heredoc[0].length;
+  while (j < text.length) {
+    const end = lineEnd(text, j);
+    const line = text.slice(j, end).replace(/\r$/, '');
+    j = end + 1;
+    if (line.trimStart() === heredoc[1]) return Math.min(j, text.length);
+  }
+  return text.length;
+}
+
+function hclLiteralEnd(text, i) {
+  if (text[i] === '"') return skipHclString(text, i + 1);
+  if (text[i] !== '<' || text[i + 1] !== '<') return -1;
+  const heredoc = HCL_HEREDOC.exec(text.slice(i, i + 80));
+  return heredoc ? skipHclHeredoc(text, i, heredoc) : -1;
+}
+
+export function scanHcl(text) {
+  const comments = [];
+  let firstCode = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '#' || text.startsWith('//', i)) {
+      const end = lineEnd(text, i);
+      comments.push(make('line', i, end, text));
+      i = end;
+    } else if (text.startsWith('/*', i)) {
+      const end = skipBlock(text, i, false);
+      comments.push(make('block', i, end, text));
+      i = end;
+    } else {
+      if (firstCode === -1 && !WS.test(text[i])) firstCode = i;
+      const end = hclLiteralEnd(text, i);
+      i = end === -1 ? i + 1 : end;
+    }
+  }
+  return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
+}
+
 const SCRIPT_KINDS = {
   '.ts': ts.ScriptKind.TS,
   '.mts': ts.ScriptKind.TS,

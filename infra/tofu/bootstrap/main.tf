@@ -2,9 +2,6 @@ provider "aws" {
   region = var.region
 }
 
-# Run once with local state, then migrate. Creates the remote state bucket,
-# per-env KMS keys and GitHub OIDC trust.
-
 resource "aws_s3_bucket" "state" {
   bucket = var.state_bucket_name
 }
@@ -110,7 +107,6 @@ resource "aws_iam_role_policy_attachment" "plan_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-# Plan needs only the lock object and state read plus KMS use; no resource writes.
 data "aws_iam_policy_document" "plan_state" {
   for_each = var.environments
 
@@ -132,7 +128,6 @@ resource "aws_iam_role_policy" "plan_state" {
   policy   = data.aws_iam_policy_document.plan_state[each.key].json
 }
 
-# Apply is gated by the trust policy (main branch / GitHub environment).
 resource "aws_iam_role_policy_attachment" "apply_admin" {
   for_each   = var.environments
   role       = aws_iam_role.apply[each.key].name

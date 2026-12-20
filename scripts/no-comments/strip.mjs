@@ -10,6 +10,7 @@ import {
   scanDockerfile,
   scanDockerignore,
   scanGo,
+  scanHcl,
   scanRust,
   scanShell,
   scanSql,
@@ -25,6 +26,7 @@ function scan(language, text, ext) {
   if (language === 'sql') return scanSql(text);
   if (language === 'dockerfile') return scanDockerfile(text);
   if (language === 'dockerignore') return scanDockerignore(text);
+  if (language === 'hcl') return scanHcl(text);
   return scanShell(text);
 }
 
