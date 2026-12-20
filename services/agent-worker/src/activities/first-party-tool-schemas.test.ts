@@ -52,6 +52,8 @@ describe('seeded first-party tool input schemas', () => {
     'files.grep': { pattern: 'x', max_results: 5 },
     'files.glob': { pattern: '**/*.md', max_results: 5 },
     'files.edit': { path: 'a.txt', old_string: 'a', new_string: 'b' },
+    'files.move': { from: 'tmp/a.txt', to: 'decisions/a.txt' },
+    'files.delete_folder': { path: 'tmp/pr-1' },
     'computer.move': { x: 1, y: 2 },
     'computer.click': { button: '1' },
     'computer.type': { text: 'hi' },

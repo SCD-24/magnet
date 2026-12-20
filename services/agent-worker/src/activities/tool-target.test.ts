@@ -14,7 +14,7 @@ const FAKE_TOKEN = ['ghp', '_', 'x'.repeat(36)].join('');
 const LONG = 'a'.repeat(MASK_INPUT_MAX_CHARS * 2);
 
 describe('toolTargetOf', () => {
-  it.each(['read', 'view', 'write', 'edit', 'delete', 'create'])(
+  it.each(['read', 'view', 'write', 'edit', 'delete', 'delete_folder', 'create'])(
     'shows only the path of files %s',
     (action) => {
       const input = {
@@ -33,6 +33,12 @@ describe('toolTargetOf', () => {
 
   it.each([
     ['files@1:list', { prefix: '~/repo', cursor: HIDDEN }, 'path', '~/repo'],
+    [
+      'files@1:move',
+      { from: 'tmp/a.md', to: 'decisions/a.md' },
+      'path',
+      'tmp/a.md -> decisions/a.md',
+    ],
     ['files@1:grep', { pattern: 'TODO', path: '/src' }, 'query', 'TODO in /src'],
     ['files@2:glob', { pattern: '**/*.ts' }, 'query', '**/*.ts'],
     ['computer@1:move', { x: 3, y: 4 }, 'point', '3,4'],

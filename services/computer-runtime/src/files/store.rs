@@ -24,9 +24,25 @@ pub struct Written {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMove {
+    pub from: String,
+    pub to: String,
+    pub to_folder: String,
+    pub expected_version: Option<i32>,
+    pub folder_quota: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Removed {
     pub file: SharedFile,
     pub discard: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRemoved {
+    pub deleted_count: usize,
+    pub has_more: bool,
+    pub discard: Vec<String>,
 }
 
 #[async_trait]
@@ -49,6 +65,15 @@ pub trait FileStore: AttachmentSource + RoomMembership + Send + Sync {
         path: &str,
         expected_version: Option<i32>,
     ) -> Result<Removed, SharedError>;
+
+    async fn move_file(&self, agent: &Caller, mv: &FileMove) -> Result<SharedFile, SharedError>;
+
+    async fn remove_prefix(
+        &self,
+        agent: &Caller,
+        prefix: &str,
+        limit: i64,
+    ) -> Result<FolderRemoved, SharedError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

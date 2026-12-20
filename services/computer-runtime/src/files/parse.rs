@@ -31,6 +31,14 @@ pub enum Action {
         path: String,
         expected_version: Option<i32>,
     },
+    Move {
+        from: String,
+        to: String,
+        expected_version: Option<i32>,
+    },
+    DeleteFolder {
+        path: String,
+    },
     Edit(Edit),
     Grep(Search),
     Glob(Search),
@@ -112,6 +120,8 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
         "list" => &["prefix", "cursor"],
         "write" => &["path", "content", "expected_version"],
         "delete" => &["path", "expected_version"],
+        "move" => &["from", "to", "expected_version"],
+        "delete_folder" => &["path"],
         "edit" => &["path", "old_string", "new_string", "expected_version"],
         "grep" => &["path", "pattern", "ignore_case", "max_results"],
         "glob" => &["path", "pattern", "max_results"],
@@ -152,6 +162,18 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
         "edit" => Action::Edit(edit_of(obj)?),
         "grep" => Action::Grep(search_of(obj, MAX_GREP_RESULTS)?),
         "glob" => Action::Glob(search_of(obj, MAX_GLOB_RESULTS)?),
+        "move" => {
+            let expected_version = match opt(obj, "expected_version", version)? {
+                Some(0) => return None,
+                other => other,
+            };
+            Action::Move {
+                from: opt(obj, "from", string).flatten()?,
+                to: opt(obj, "to", string).flatten()?,
+                expected_version,
+            }
+        }
+        "delete_folder" => Action::DeleteFolder { path: path()? },
         _ => Action::Delete {
             path: path()?,
             expected_version: opt(obj, "expected_version", version)?,

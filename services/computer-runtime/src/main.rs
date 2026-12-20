@@ -170,7 +170,11 @@ fn spawn_loops(
         lifecycle.control.clone(),
         CONTROL_SCAN_INTERVAL,
     ));
-    let orphan_loop = tokio::spawn(run_orphan_loop(lifecycle.clone(), ORPHAN_SCAN_INTERVAL));
+    let orphan_loop = tokio::spawn(run_orphan_loop(
+        lifecycle.clone(),
+        ORPHAN_SCAN_INTERVAL,
+        cfg.shared_tmp_ttl_secs,
+    ));
     let mut loops = vec![idle_loop, control_loop, orphan_loop];
     if cfg.shared_release_sweep != ReleaseSweepMode::Off {
         tracing::info!(mode = ?cfg.shared_release_sweep, "shared release sweep loop started");

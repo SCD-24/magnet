@@ -262,3 +262,83 @@ async fn the_reconcile_releases_a_purged_agents_late_folder_and_keeps_an_existin
     );
     assert_eq!(f.store.folder_releases(USER).len(), 2);
 }
+
+#[tokio::test]
+async fn the_reconcile_releases_a_purged_rooms_folder_and_keeps_live_rooms() {
+    const LIVE_ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB8";
+    const GONE_ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB9";
+    let (f, _desktops) = with_desktops().await;
+    f.store.add_room(USER, LIVE_ROOM);
+    f.store.add_room(USER, GONE_ROOM);
+    f.store.add_folder_file(
+        USER,
+        &format!("rooms/{LIVE_ROOM}/decisions/keep.md"),
+        &format!("{USER}/rk1"),
+    );
+    f.store.add_folder_file(
+        USER,
+        &format!("rooms/{GONE_ROOM}/work/a.md"),
+        &format!("{USER}/rk2"),
+    );
+    f.store.add_folder_file(
+        USER,
+        &format!("rooms/{GONE_ROOM}/work/b.md"),
+        &format!("{USER}/rk3"),
+    );
+
+    assert_eq!(f.lifecycle.reconcile_orphans().await, 0);
+    f.store.remove_room(USER, GONE_ROOM);
+    assert_eq!(f.lifecycle.reconcile_orphans().await, 2);
+    assert_eq!(
+        f.store.folder_paths(USER),
+        vec![format!("rooms/{LIVE_ROOM}/decisions/keep.md")]
+    );
+    assert_eq!(f.store.room_folder_events().len(), 1);
+    assert_eq!(f.store.room_folder_events()[0].2.files, 2);
+}
+
+#[tokio::test]
+async fn reconcile_expired_tmp_removes_only_stale_tmp_files() {
+    const ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB9";
+    let (f, _desktops) = with_desktops().await;
+    let ttl = 7 * 24 * 60 * 60;
+    let stale = T0 - ttl - 10;
+    let fresh = T0 - 60;
+
+    f.store.add_folder_file_at(
+        USER,
+        &format!("agents/{AGENT}/tmp/old.md"),
+        &format!("{USER}/t1"),
+        stale,
+    );
+    f.store.add_folder_file_at(
+        USER,
+        &format!("rooms/{ROOM}/tmp/pr-1/draft.md"),
+        &format!("{USER}/t2"),
+        stale,
+    );
+    f.store.add_folder_file_at(
+        USER,
+        &format!("agents/{AGENT}/tmp/fresh.md"),
+        &format!("{USER}/t3"),
+        fresh,
+    );
+    f.store.add_folder_file_at(
+        USER,
+        &format!("rooms/{ROOM}/decisions/arch.md"),
+        &format!("{USER}/t4"),
+        stale,
+    );
+
+    assert_eq!(f.lifecycle.reconcile_expired_tmp(0).await, 0);
+    assert_eq!(f.lifecycle.reconcile_expired_tmp(ttl).await, 2);
+    assert_eq!(
+        f.store.folder_paths(USER),
+        vec![
+            format!("agents/{AGENT}/tmp/fresh.md"),
+            format!("rooms/{ROOM}/decisions/arch.md"),
+        ]
+    );
+    assert_eq!(f.store.tmp_expired_events().len(), 1);
+    assert_eq!(f.store.tmp_expired_events()[0].1.files, 2);
+}

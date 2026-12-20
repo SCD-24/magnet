@@ -38,10 +38,33 @@ impl EventSource for tokio::sync::mpsc::Receiver<FsEvent> {
     }
 }
 
+const IGNORED_NAMES: &[&str] = &[
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".DS_Store",
+    "Thumbs.db",
+];
+
+const IGNORED_EXTENSIONS: &[&str] = &[
+    ".swp",
+    ".swo",
+    ".crdownload",
+    ".pyc",
+    ".pyo",
+    ".tmp",
+    ".part",
+];
+
 #[must_use]
-#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn is_ignored_name(name: &str) -> bool {
-    name.starts_with(".~") || name.ends_with(".swp") || name.ends_with(".crdownload")
+    name.starts_with(".~")
+        || IGNORED_NAMES.contains(&name)
+        || IGNORED_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
 }
 
 #[must_use]

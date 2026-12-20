@@ -3,7 +3,17 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 
 use crate::shared::key_belongs_to;
-use crate::store::{AgentRef, AgentRows, DesktopRow, FolderBatch, StoreError};
+use crate::store::{AgentRef, AgentRows, DesktopRow, FolderBatch, RoomRef, StoreError};
+
+fn is_tmp_path(path: &str) -> bool {
+    let rest = path
+        .strip_prefix("agents/")
+        .or_else(|| path.strip_prefix("rooms/"));
+    let Some((id, tail)) = rest.and_then(|r| r.split_once('/')) else {
+        return false;
+    };
+    service_kit::mtls::is_ulid(id) && tail.starts_with("tmp/")
+}
 
 use super::MemStore;
 
@@ -21,12 +31,48 @@ impl MemStore {
     }
 
     pub fn add_folder_file(&self, user_id: &str, path: &str, object_key: &str) {
-        let row = (
+        self.add_folder_file_at(user_id, path, object_key, i64::MAX);
+    }
+
+    pub fn add_folder_file_at(
+        &self,
+        user_id: &str,
+        path: &str,
+        object_key: &str,
+        updated_at_secs: i64,
+    ) {
+        let mut g = self.0.lock().unwrap();
+        g.folder_files.push((
             user_id.to_string(),
             path.to_string(),
             object_key.to_string(),
-        );
-        self.0.lock().unwrap().folder_files.push(row);
+        ));
+        g.folder_file_times
+            .insert((user_id.to_string(), path.to_string()), updated_at_secs);
+    }
+
+    pub fn add_room(&self, user_id: &str, room_id: &str) {
+        let pair = (user_id.to_string(), room_id.to_string());
+        let mut g = self.0.lock().unwrap();
+        g.purged_rooms.remove(&pair);
+        g.rooms.insert(pair);
+    }
+
+    pub fn remove_room(&self, user_id: &str, room_id: &str) {
+        let pair = (user_id.to_string(), room_id.to_string());
+        let mut g = self.0.lock().unwrap();
+        g.rooms.remove(&pair);
+        g.purged_rooms.insert(pair);
+    }
+
+    #[must_use]
+    pub fn room_folder_events(&self) -> Vec<(String, String, FolderBatch)> {
+        self.0.lock().unwrap().room_folder_events.clone()
+    }
+
+    #[must_use]
+    pub fn tmp_expired_events(&self) -> Vec<(String, FolderBatch)> {
+        self.0.lock().unwrap().tmp_expired_events.clone()
     }
 
     #[must_use]
@@ -185,5 +231,139 @@ impl AgentRows for MemStore {
         Ok(after_start
             .take(usize::try_from(limit).unwrap_or(0))
             .collect())
+    }
+
+    async fn room_exists(&self, user_id: &str, room_id: &str) -> Result<bool, StoreError> {
+        let pair = (user_id.to_string(), room_id.to_string());
+        Ok(self.0.lock().unwrap().rooms.contains(&pair))
+    }
+
+    async fn rooms_with_folders(
+        &self,
+        after: Option<&RoomRef>,
+        limit: i64,
+    ) -> Result<Vec<RoomRef>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let ulid = |s: &str| service_kit::mtls::is_ulid(s);
+        let found = g.folder_files.iter().filter_map(|(u, p, _)| {
+            let rest = p.strip_prefix("rooms/")?;
+            let room = rest.split('/').next().filter(|r| ulid(r))?;
+            g.purged_rooms
+                .contains(&(u.clone(), room.to_string()))
+                .then_some(())?;
+            Some(RoomRef {
+                user_id: u.clone(),
+                room_id: room.to_string(),
+            })
+        });
+        let all: BTreeSet<RoomRef> = found.collect();
+        let after_start = all.into_iter().filter(|r| after.is_none_or(|a| r > a));
+        Ok(after_start
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect())
+    }
+
+    async fn release_room_folder_batch(
+        &self,
+        user_id: &str,
+        room_id: &str,
+        limit: i64,
+    ) -> Result<FolderBatch, StoreError> {
+        if !service_kit::mtls::is_ulid(room_id) {
+            return Err(StoreError::Backend("room id is not a ULID".into()));
+        }
+        let mut g = self.0.lock().unwrap();
+        let (folder, bare) = (format!("rooms/{room_id}/"), format!("rooms/{room_id}"));
+        let mut mine: Vec<(String, String)> = (g.folder_files.iter())
+            .filter(|(u, p, _)| u == user_id && (p.starts_with(&folder) || *p == bare))
+            .map(|(_, p, k)| (p.clone(), k.clone()))
+            .collect();
+        mine.sort();
+        mine.truncate(usize::try_from(limit).unwrap_or(0));
+        let gone: BTreeSet<&String> = mine.iter().map(|(p, _)| p).collect();
+        let keys: BTreeSet<String> = mine.iter().map(|(_, k)| k.clone()).collect();
+        let (own, other): (Vec<_>, Vec<_>) = keys.iter().partition(|k| key_belongs_to(user_id, k));
+        let batch = FolderBatch {
+            files: mine.len(),
+            keys: own.len(),
+            skipped: other.len(),
+        };
+        let released: Vec<(String, String)> = (own.iter())
+            .map(|k| (user_id.to_string(), (*k).clone()))
+            .collect();
+        g.folder_files
+            .retain(|(u, p, _)| !(u == user_id && gone.contains(p)));
+        g.folder_releases.extend(released);
+        if batch.files > 0 {
+            g.room_folder_events
+                .push((user_id.to_string(), room_id.to_string(), batch));
+        }
+        Ok(batch)
+    }
+
+    async fn users_with_expired_tmp(
+        &self,
+        cutoff_secs: i64,
+        after_user: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<String>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let users: BTreeSet<String> = g
+            .folder_files
+            .iter()
+            .filter(|(u, p, _)| {
+                is_tmp_path(p)
+                    && g.folder_file_times
+                        .get(&(u.clone(), p.clone()))
+                        .is_some_and(|&t| t < cutoff_secs)
+            })
+            .map(|(u, _, _)| u.clone())
+            .collect();
+        Ok(users
+            .into_iter()
+            .filter(|u| after_user.is_none_or(|a| u.as_str() > a))
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect())
+    }
+
+    async fn expire_tmp_batch(
+        &self,
+        user_id: &str,
+        cutoff_secs: i64,
+        limit: i64,
+    ) -> Result<FolderBatch, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let mut mine: Vec<(String, String)> = g
+            .folder_files
+            .iter()
+            .filter(|(u, p, _)| {
+                u == user_id
+                    && is_tmp_path(p)
+                    && g.folder_file_times
+                        .get(&(u.clone(), p.clone()))
+                        .is_some_and(|&t| t < cutoff_secs)
+            })
+            .map(|(_, p, k)| (p.clone(), k.clone()))
+            .collect();
+        mine.sort();
+        mine.truncate(usize::try_from(limit).unwrap_or(0));
+        let gone: BTreeSet<&String> = mine.iter().map(|(p, _)| p).collect();
+        let keys: BTreeSet<String> = mine.iter().map(|(_, k)| k.clone()).collect();
+        let (own, other): (Vec<_>, Vec<_>) = keys.iter().partition(|k| key_belongs_to(user_id, k));
+        let batch = FolderBatch {
+            files: mine.len(),
+            keys: own.len(),
+            skipped: other.len(),
+        };
+        let released: Vec<(String, String)> = (own.iter())
+            .map(|k| (user_id.to_string(), (*k).clone()))
+            .collect();
+        g.folder_files
+            .retain(|(u, p, _)| !(u == user_id && gone.contains(p)));
+        g.folder_releases.extend(released);
+        if batch.files > 0 {
+            g.tmp_expired_events.push((user_id.to_string(), batch));
+        }
+        Ok(batch)
     }
 }

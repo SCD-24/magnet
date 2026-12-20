@@ -11,6 +11,8 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("files", "grep", true),
     ("files", "glob", true),
     ("files", "edit", true),
+    ("files", "move", true),
+    ("files", "delete_folder", true),
     ("computer", "move", true),
     ("computer", "click", true),
     ("computer", "type", true),

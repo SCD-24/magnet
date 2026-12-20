@@ -52,7 +52,18 @@ describe('POST /v1/agents', () => {
         {
           tool_id: 'files',
           version: 1,
-          actions: ['read', 'view', 'write', 'list', 'delete', 'grep', 'glob', 'edit'],
+          actions: [
+            'read',
+            'view',
+            'write',
+            'list',
+            'delete',
+            'grep',
+            'glob',
+            'edit',
+            'move',
+            'delete_folder',
+          ],
         },
         {
           tool_id: 'computer',
