@@ -34,7 +34,7 @@ Define general standards, style guides, and testing rules for your AI agents to 
 
 ## AI Agent Rules
 - **Before writing code, explain your implementation plan first**
-- **Preserve all existing comment blocks and license headers**
+- **Write no code comments; keep license headers and the functional comments allowed by scripts/no-comments**
 - **Reference exact file paths and line numbers when discussing code**
 - **Ask for clarification when requirements are ambiguous instead of guessing**
 - **Never commit, push, or open pull requests unless explicitly asked**

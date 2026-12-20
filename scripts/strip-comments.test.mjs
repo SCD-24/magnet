@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import ts from 'typescript';
+import { strip, violations } from './no-comments/strip.mjs';
+
+const kept = (path, text) => {
+  assert.deepEqual(violations(path, text), [], `expected no violations in ${path}`);
+  assert.equal(strip(path, text), text);
+};
+
+const removed = (path, text, expected) => {
+  assert.notDeepEqual(violations(path, text), []);
+  assert.equal(strip(path, text), expected);
+  assert.deepEqual(violations(path, strip(path, text)), []);
+};
+
+test('ts: line, block and jsdoc comments are removed', () => {
+  removed('a.ts', 'const a = 1; // note\n', 'const a = 1;\n');
+  removed('a.ts', '/** Doc. */\nexport const a = 1;\n', 'export const a = 1;\n');
+  removed('a.ts', 'const a = /* x */ 1;\n', 'const a = 1;\n');
+  removed('a.ts', 'a();\n\n// one\n// two\n\nb();\n', 'a();\n\nb();\n');
+});
+
+test('ts: allowlist keeps functional comments', () => {
+  kept('a.ts', '#!/usr/bin/env node\nconst a = 1;\n');
+  kept('a.ts', '// eslint-disable-next-line no-console\nconsole.log(1);\n');
+  kept('a.ts', '/* eslint-disable @typescript-eslint/no-explicit-any */\nconst a = 1;\n');
+  kept('a.ts', 'const a = 1; // eslint-disable-line no-console\n');
+  kept('a.ts', '// @ts-expect-error TS7016\nimport x from "x";\n');
+  kept('a.ts', '/// <reference types="vite/client" />\n');
+  kept('a.ts', '/* global process, console */\nconst a = 1;\n');
+  kept('a.ts', '/** @jest-environment node */\nconst a = 1;\n');
+  kept('a.ts', 'const a = /* @__PURE__ */ f();\n');
+  kept('a.ts', '// prettier-ignore\nconst a  =  1;\n');
+});
+
+test('ts: license and provenance header before the first code is kept', () => {
+  kept('a.ts', '// Adapted from X (MIT, Copyright (c) 2026 Y)\n// more\nconst a = 1;\n');
+  removed('a.ts', 'const a = 1;\n// Copyright later\n', 'const a = 1;\n');
+});
+
+test('ts: a directive inside a removed group stays while its neighbours go', () => {
+  removed(
+    'a.ts',
+    '// why\n// eslint-disable-next-line no-console\nconsole.log(1);\n',
+    '// eslint-disable-next-line no-console\nconsole.log(1);\n',
+  );
+});
+
+test('ts: comment markers inside literals are not comments', () => {
+  kept('a.ts', 'const u = "http://example.com";\n');
+  kept('a.ts', "const u = 'a // b';\n");
+  kept('a.ts', 'const u = `a // ${b} /* c */`;\n');
+  kept('a.ts', 'const r = /\\/\\//;\n');
+  kept('a.ts', 'const r = /[/*]/;\n');
+  kept('a.tsx', 'const x = <p>see http://x // not a comment</p>;\n');
+  kept('a.tsx', 'const x = <a href="//cdn">/* text */</a>;\n');
+  kept('a.ts', 'const t = `${"//"} ${`inner // ${1}`}`;\n');
+});
+
+test('ts: jsx comment braces are removed with the comment', () => {
+  removed(
+    'a.tsx',
+    'const x = (\n  <div>\n    {/* note */}\n    <b />\n  </div>\n);\n',
+    'const x = (\n  <div>\n    <b />\n  </div>\n);\n',
+  );
+  kept('a.tsx', 'const x = <div>{/* eslint-disable-next-line */}<b /></div>;\n');
+});
+
+test('rust: line, doc and nested block comments are removed', () => {
+  removed('a.rs', '/// Doc.\nfn a() {}\n', 'fn a() {}\n');
+  removed('a.rs', '//! Crate doc.\nfn a() {}\n', 'fn a() {}\n');
+  removed('a.rs', 'fn a() { /* x /* y */ z */ }\n', 'fn a() { }\n');
+  removed('a.rs', 'fn a() {} // trailing\n', 'fn a() {}\n');
+});
+
+test('rust: literals, raw strings and chars are not comments', () => {
+  kept('a.rs', 'const A: &str = "http://x // y";\n');
+  kept('a.rs', 'const A: &str = r#"//"#;\n');
+  kept('a.rs', 'const A: &str = r##"a "# // b"##;\n');
+  kept('a.rs', "const A: char = '/';\n");
+  kept('a.rs', "const A: char = '\\'';\nconst B: &str = \"//\";\n");
+  kept('a.rs', "fn f<'a>(x: &'a str) -> &'a str { x } // no\n".replace(' // no', ''));
+  kept('a.rs', 'const A: &[u8] = b"//";\nconst B: &[u8] = br#"/*"#;\n');
+});
+
+test('rust: only a SAFETY comment directly above unsafe is kept', () => {
+  kept('a.rs', 'fn f() {\n    // SAFETY: valid pointer.\n    unsafe { g() };\n}\n');
+  kept(
+    'a.rs',
+    'fn f() {\n    // SAFETY: valid.\n    // still valid.\n    let x = unsafe { g() };\n}\n',
+  );
+  removed(
+    'a.rs',
+    'fn f() {\n    // SAFETY: valid.\n    let x = 1;\n}\n',
+    'fn f() {\n    let x = 1;\n}\n',
+  );
+  removed('a.rs', '// SAFETY: fine\nfn f() {}\n', 'fn f() {}\n');
+});
+
+test('rust: a plain comment above a SAFETY comment is removed, the SAFETY comment stays', () => {
+  removed(
+    'a.rs',
+    'fn f() {\n    // note\n    // SAFETY: valid.\n    unsafe { g() };\n}\n',
+    'fn f() {\n    // SAFETY: valid.\n    unsafe { g() };\n}\n',
+  );
+});
+
+test('sql: line and nested block comments are removed', () => {
+  removed('a.sql', '-- header\nSELECT 1; -- tail\n', 'SELECT 1;\n');
+  removed('a.sql', 'SELECT /* a /* b */ c */ 1;\n', 'SELECT 1;\n');
+});
+
+test('sql: dashes inside strings and dollar quotes are data', () => {
+  kept('a.sql', "SELECT '-- not a comment';\n");
+  kept('a.sql', "SELECT 'it''s -- still';\n");
+  kept('a.sql', "SELECT E'a\\' -- b';\n");
+  kept(
+    'a.sql',
+    "DO $$ BEGIN\n  RAISE NOTICE 'x'; -- $$ inside quotes? no\nEND $$;\n".replace(
+      ' -- $$ inside quotes? no',
+      '',
+    ),
+  );
+  kept('a.sql', 'SELECT $$ -- $$;\n');
+  kept('a.sql', 'SELECT $body$ -- x $$ /* y */ $body$;\n');
+  kept('a.sql', 'SELECT "col--name" FROM t;\n');
+  removed('a.sql', 'SELECT $$ -- kept $$; -- gone\n', 'SELECT $$ -- kept $$;\n');
+});
+
+test('shell: comments are removed, shebang and directives stay', () => {
+  removed('a.sh', '#!/bin/sh\n# note\necho hi # tail\n', '#!/bin/sh\necho hi\n');
+  kept('a.sh', '#!/usr/bin/env bash\n# shellcheck disable=SC2034\nA=1\n');
+  kept('a.sh', '# syntax=docker/dockerfile:1\nA=1\n');
+});
+
+test('shell: hash inside words, strings, expansions and heredocs is not a comment', () => {
+  kept('a.sh', 'echo "a # b"\necho \'a # b\'\necho a#b\n');
+  kept('a.sh', 'echo "${#arr[@]}" $# ${x#prefix} ${x##*/}\n');
+  kept('a.sh', 'cat <<EOF\n# generated line\nEOF\n');
+  kept('a.sh', "cat <<'EOF'\n# literal $x\nEOF\n");
+  kept('a.sh', 'cat <<-EOF\n\t# indented\n\tEOF\n');
+  kept('a.sh', 'x=$(echo "#")\ny=`echo \'#\'`\n');
+  removed('a.sh', 'cat <<EOF\n# kept\nEOF\n# gone\n', 'cat <<EOF\n# kept\nEOF\n');
+  kept('a.sh', 'printf "%s\\n" "# Agent computer size"\n');
+});
+
+test('shell: the header read by --help through sed is kept', () => {
+  const script =
+    "#!/usr/bin/env bash\n# Usage: x\n# More.\nset -euo pipefail\n# gone\ncase $1 in -h) sed -n '2,/^set -euo/p' \"${BASH_SOURCE[0]}\" | sed '$d'; exit 0 ;; esac\n";
+  removed(
+    'a.sh',
+    script,
+    "#!/usr/bin/env bash\n# Usage: x\n# More.\nset -euo pipefail\ncase $1 in -h) sed -n '2,/^set -euo/p' \"${BASH_SOURCE[0]}\" | sed '$d'; exit 0 ;; esac\n",
+  );
+});
+
+test('go: line and block comments are removed, directives and strings stay', () => {
+  removed('a.go', 'package main\n\n// Doc.\nfunc main() {}\n', 'package main\n\nfunc main() {}\n');
+  kept('a.go', 'package main\n\nvar a = "http://x"\nvar b = `// raw`\nvar c = \'/\'\n');
+  kept('a.go', '//go:build linux\n\npackage main\n');
+});
+
+test('unknown extensions and excluded paths are not scanned', () => {
+  assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
+  assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);
+});
+
+test('shell: a hash after a brace inside a word is not a comment', () => {
+  kept('a.sh', 'echo {#,a}\n');
+  kept('a.sh', 'echo a}#b\n');
+  kept('a.sh', 'echo ${a}#b\n');
+  removed('a.sh', '{ # note\n  echo hi\n}\n', '{\n  echo hi\n}\n');
+  removed('a.sh', 'f() { echo hi; } # note\n', 'f() { echo hi; }\n');
+});
+
+test('ts and go: removing a block comment that spans lines keeps the line break', () => {
+  removed('a.ts', 'function f() {\n  return /*\n*/ 1;\n}\n', 'function f() {\n  return\n1;\n}\n');
+  removed('a.ts', 'a /*\n*/ ++b;\n', 'a\n++b;\n');
+  removed(
+    'a.go',
+    'package m\n\nfunc f() int {\n\treturn /*\n*/ 1\n}\n',
+    'package m\n\nfunc f() int {\n\treturn\n1\n}\n',
+  );
+  removed('a.ts', 'f(a, /* one line */ b);\n', 'f(a, b);\n');
+});
+
+test('ts: stripping never changes what the compiler emits for line-break comments', () => {
+  const emit = (code) =>
+    ts
+      .transpileModule(code, { compilerOptions: { target: 'esnext', removeComments: true } })
+      .outputText.replace(/\s+/g, ' ');
+  for (const code of [
+    'function f() {\n  return /*\n*/ 1;\n}\n',
+    'let a = 1, b = 1;\na /*\n*/ ++b;\n',
+  ]) {
+    assert.equal(emit(strip('a.ts', code)), emit(code));
+  }
+});
+
+const jsxChildren = (code) => {
+  const out = ts.transpileModule(code, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: 'esnext', removeComments: true },
+    fileName: 'a.tsx',
+  }).outputText;
+  return out.replace(/\s+/g, ' ');
+};
+
+test('jsx: a comment between visible text keeps the braces so the rendered text is unchanged', () => {
+  const inline = 'const x = <p>a{/* n */}b</p>;\n';
+  removed('a.tsx', inline, 'const x = <p>a{}b</p>;\n');
+  assert.equal(jsxChildren(strip('a.tsx', inline)), jsxChildren(inline));
+  const lines = 'const x = <p>\n  Hello\n  {/* note */}\n  world\n</p>;\n';
+  removed('a.tsx', lines, 'const x = <p>\n  Hello\n  {}\n  world\n</p>;\n');
+  assert.equal(jsxChildren(strip('a.tsx', lines)), jsxChildren(lines));
+});
+
+test('jsx: a comment between elements or blank text is removed with its braces', () => {
+  removed(
+    'a.tsx',
+    'const x = <p>\n  <b />\n  {/* note */}\n  <i />\n</p>;\n',
+    'const x = <p>\n  <b />\n  <i />\n</p>;\n',
+  );
+});
+
+test('shell: a left shift inside (( )) or $(( )) is not a heredoc', () => {
+  removed('a.sh', '(( x = y << z ))\n# gone\nz\n# gone too\n', '(( x = y << z ))\nz\n');
+  removed('a.sh', 'x=$(( 1 << 2 ))\n# gone\n', 'x=$(( 1 << 2 ))\n');
+  kept('a.sh', 'cat <<EOF\n# body\nEOF\n');
+});
+
+test('ts: tool-reading comments are kept', () => {
+  for (const d of [
+    '// @vitest-environment jsdom\n',
+    '// @jest-environment node\n',
+    '/** @jsxImportSource preact */\n',
+    '/* @jsx h */\n',
+    '/** @jsxFrag Fragment */\n',
+    '//# sourceMappingURL=a.js.map\n',
+    '//# sourceURL=a.js\n',
+    '// biome-ignore lint/suspicious/noExplicitAny: x\n',
+    '// noinspection JSUnused\n',
+  ]) {
+    kept('a.ts', `const a = 1;\n${d}const b = 2;\n`);
+  }
+});
