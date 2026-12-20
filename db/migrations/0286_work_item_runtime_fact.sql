@@ -31,8 +31,6 @@ BEGIN
     ELSE NULL
   END;
   IF v_claim IS NULL THEN RAISE EXCEPTION 'work_item_invalid'; END IF;
-  -- The observer must be a party to the item (owner, assigner, the agent it waits on, or an access
-  -- row: the same test as work_item_snapshot), so a fact can name no agent that has no part in it.
   IF NOT EXISTS (
     SELECT 1 FROM runtime.work_item i
     WHERE i.id = p_item_id AND i.user_id = v_user

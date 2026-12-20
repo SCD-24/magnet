@@ -30,7 +30,6 @@ BEGIN
   IF p_id IS NULL OR p_issuer IS NULL OR p_subject IS NULL OR p_username IS NULL THEN
     RAISE EXCEPTION 'ensure_user requires id, issuer, subject and username';
   END IF;
-  -- An unverified email is stored for display only and never matches anything.
   IF p_email IS NOT NULL AND btrim(p_email) <> '' THEN
     v_email := lower(btrim(p_email));
     IF coalesce(p_email_verified, false) THEN
@@ -39,7 +38,6 @@ BEGIN
   END IF;
   v_admin := coalesce(p_is_admin_email, false) AND v_verified_email IS NOT NULL;
   IF v_admin THEN
-    -- The account cap lock (same key in decide_account and apply_account_cap).
     PERFORM pg_advisory_xact_lock(hashtextextended('registry.account_cap', 0));
     v_under_cap := (SELECT count(*) FROM registry.account_status s WHERE s.status = 'approved')
       < greatest(coalesce(p_cap, 1), 1);
@@ -48,7 +46,6 @@ BEGIN
     SELECT u.id INTO v_existing FROM registry."user" u
       WHERE u.oidc_issuer = p_issuer AND u.oidc_subject = p_subject;
     IF FOUND THEN
-      -- #977 phase 2: day-granular activity stamp. The WHERE keeps most calls from writing.
       UPDATE registry."user" u SET last_seen_at = now()
         WHERE u.id = v_existing
           AND (u.last_seen_at IS NULL OR u.last_seen_at < now() - interval '1 day');
@@ -125,7 +122,6 @@ BEGIN
     RAISE EXCEPTION 'decide_account actor must differ from target';
   END IF;
   IF p_status = 'approved' THEN
-    -- The account cap lock (same key in ensure_user and apply_account_cap).
     PERFORM pg_advisory_xact_lock(hashtextextended('registry.account_cap', 0));
   END IF;
   SELECT s.status INTO v_current FROM registry.account_status s
@@ -167,7 +163,6 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, registry
 AS $$
 BEGIN
-  -- The account cap lock (same key in ensure_user and decide_account).
   PERFORM pg_advisory_xact_lock(hashtextextended('registry.account_cap', 0));
   WITH admins AS (
     SELECT DISTINCT lower(btrim(e)) AS email

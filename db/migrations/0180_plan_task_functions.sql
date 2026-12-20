@@ -117,7 +117,6 @@ BEGIN
       tainted = tainted OR a.tainted, updated_at = now()
     WHERE id = v_plan.id AND user_id = a.user_id;
   EXCEPTION WHEN unique_violation THEN
-    -- A reopen met the one-open-plan index: the repo key has another plan that is not closed.
     RAISE EXCEPTION 'plan_open_exists';
   END;
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id));

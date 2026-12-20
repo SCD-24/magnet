@@ -74,24 +74,18 @@ BEGIN
     v_status_moved := OLD.status IS DISTINCT FROM NEW.status;
     v_into_live := NOT (OLD.status = ANY (v_live)) AND NEW.status = ANY (v_live);
   END IF;
-  -- (i) The gate was computed on this branch.
   IF v_branch_moved AND EXISTS (SELECT 1 FROM runtime.plan_gate g
       WHERE g.plan_id = NEW.id AND g.user_id = NEW.user_id) THEN
     RAISE EXCEPTION 'plan_branch_frozen' USING ERRCODE = 'P0001';
   END IF;
   IF NEW.repo_key LIKE 'local:%' THEN RETURN NEW; END IF;
-  -- (ii) Work on the base itself.
   IF (v_insert OR v_branch_moved OR v_key_moved OR v_into_live
       OR OLD.base_ref IS DISTINCT FROM NEW.base_ref)
      AND runtime.plan_ref_norm(NEW.branch) = runtime.plan_ref_norm(NEW.base_ref) THEN
     RAISE EXCEPTION 'plan_branch_is_base' USING ERRCODE = 'P0001';
   END IF;
-  -- (iii) Another agent's live plan on the same branch.
   IF NEW.status = ANY (v_live) AND (v_insert OR v_branch_moved OR v_key_moved OR v_status_moved)
   THEN
-    -- Serialises the writers of one user and key, so two cannot pass this test together. Safe:
-    -- the writer already holds this plan row, and no function takes a 'plan_branch:' lock before
-    -- a plan row, so no lock cycle can form.
     PERFORM pg_advisory_xact_lock(
       hashtextextended('plan_branch:' || NEW.user_id || ':' || NEW.repo_key, 0));
     IF EXISTS (SELECT 1 FROM runtime.plan p

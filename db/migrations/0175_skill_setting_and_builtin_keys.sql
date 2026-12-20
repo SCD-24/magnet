@@ -98,7 +98,6 @@ BEGIN
     RAISE NOTICE 'skill key renamed: % -> % (user %)', clash.key, candidate, clash.user_id;
   END LOOP;
 
-  -- Dependent rows first, user_skills last.
   UPDATE runtime.skill_version v SET key = m.new_key
   FROM skill_key_rename m
   WHERE v.user_id = m.user_id AND v.key = m.old_key;

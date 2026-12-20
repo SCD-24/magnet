@@ -19,7 +19,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION runtime.plan_review_supersede(p_plan runtime.plan) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
-DECLARE max_reviews constant integer := 20; -- PLAN_MAX_REVIEWS of the plan contract.
+DECLARE max_reviews constant integer := 20;
 BEGIN
   PERFORM 1 FROM runtime.plan_review r
   WHERE r.plan_id = p_plan.id AND r.user_id = p_plan.user_id
@@ -54,7 +54,7 @@ $$;
 CREATE OR REPLACE FUNCTION runtime.plan_record_args(p_plan runtime.plan, p_args jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
-  max_findings constant integer := 200; -- PLAN_MAX_FINDINGS of the plan contract.
+  max_findings constant integer := 200;
   v_findings jsonb := coalesce(p_args->'findings', '[]'::jsonb);
 BEGIN
   IF jsonb_typeof(v_findings) <> 'array' OR NOT coalesce(p_args->'verdict' IN ('"pass"',

@@ -8,8 +8,6 @@ BEGIN
     END IF;
   END LOOP;
   FOREACH r IN ARRAY ARRAY['platform_api_files', 'computer_service'] LOOP
-    -- Same as 0012: keep SET (tests SET ROLE into these) but drop INHERIT so the RESTRICTIVE
-    -- insert policies below do not bind the migrator.
     IF pg_has_role(current_user, r, 'USAGE')
        AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
       EXECUTE format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE', r, current_user);

@@ -14,8 +14,6 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
 DECLARE
-  -- The closed, ordered list of section 4 up to stage 3: a stage at or after agents_done has
-  -- already been past the VM step.
   v_stages constant text[] := ARRAY[
     'rechecked', 'secrets_done', 'agents_done', 'files_done', 'objects_done', 'memory_done',
     'rows_done', 'user_deleted', 'caches_waited', 'db_verified', 'vault_verified',

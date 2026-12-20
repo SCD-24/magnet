@@ -3,7 +3,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_rooms') THEN
     CREATE ROLE platform_api_rooms NOLOGIN;
   END IF;
-  -- Keep SET (tests SET ROLE into it) but drop INHERIT, as for the other service roles.
   IF pg_has_role(current_user, 'platform_api_rooms', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     GRANT platform_api_rooms TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
@@ -81,7 +80,6 @@ CREATE TRIGGER room_member_limit BEFORE INSERT ON runtime.room_member
 CREATE OR REPLACE FUNCTION runtime.room_lead_is_member() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  -- Re-read the room: it may have been changed or deleted since this event was queued.
   IF EXISTS (
     SELECT 1 FROM runtime.room WHERE id = NEW.id AND lead_agent_id IS NOT NULL
   ) AND NOT EXISTS (

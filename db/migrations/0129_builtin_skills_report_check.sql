@@ -7,7 +7,6 @@ BEGIN
   ALTER TABLE runtime.agent_skill_optouts NO FORCE ROW LEVEL SECURITY;
   ALTER TABLE runtime.skill_proposal NO FORCE ROW LEVEL SECURITY;
 
-  -- Dependent rows first: they are matched through the custom user_skills row, renamed last.
   UPDATE runtime.skill_version v SET key = v.key || '-custom'
   FROM runtime.user_skills s
   WHERE s.user_id = v.user_id AND s.key = v.key AND NOT s.builtin

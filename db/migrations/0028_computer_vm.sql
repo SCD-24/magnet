@@ -6,8 +6,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'computer_service') THEN
     CREATE ROLE computer_service NOLOGIN;
   END IF;
-  -- Same as 0012: keep SET (tests SET ROLE into it) but drop INHERIT, so the RESTRICTIVE
-  -- insert policy below does not bind the migrator.
   IF pg_has_role(current_user, 'computer_service', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     EXECUTE format('GRANT %I TO %I WITH INHERIT FALSE, SET TRUE',

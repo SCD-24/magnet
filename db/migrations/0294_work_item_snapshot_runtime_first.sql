@@ -20,7 +20,6 @@ BEGIN
       AND x.user_id = v.user_id AND x.agent_id = p_recipient) THEN 'handed'
     END;
   IF v_role IS NULL THEN RETURN NULL; END IF;
-  -- 250 is the most an item can hold (200 agent facts + 50 runtime facts, 0292), so this reads all.
   v_json := runtime.work_item_json(v, 250);
   RETURN jsonb_set(v_json, '{facts}', coalesce((
       SELECT jsonb_agg(s.j ORDER BY s.is_agent, s.n)

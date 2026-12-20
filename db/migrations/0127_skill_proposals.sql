@@ -50,7 +50,6 @@ DECLARE
   crockford constant text := '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   v_user text := current_setting('app.user_id');
   v_ms bigint := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
-  -- Bytes 0-5 of a v4 uuid are fully random; two uuids give the 80 random bits of a ULID.
   v_rand bytea := substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5)
     || substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5);
   v_half bigint;
@@ -66,7 +65,6 @@ BEGIN
     RAISE EXCEPTION 'proposal_cap';
   END IF;
 
-  -- ULID: 10 characters of millisecond time, then 16 of randomness (two 40-bit halves).
   FOR i IN 1..10 LOOP
     v_id := substr(crockford, (v_ms % 32)::int + 1, 1) || v_id;
     v_ms := v_ms / 32;

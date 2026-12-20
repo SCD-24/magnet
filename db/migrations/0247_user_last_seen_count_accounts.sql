@@ -25,7 +25,6 @@ BEGIN
   IF p_id IS NULL OR p_issuer IS NULL OR p_subject IS NULL OR p_username IS NULL THEN
     RAISE EXCEPTION 'ensure_user requires id, issuer, subject and username';
   END IF;
-  -- An unverified email is stored for display only and never matches anything.
   IF p_email IS NOT NULL AND btrim(p_email) <> '' THEN
     v_email := lower(btrim(p_email));
     IF coalesce(p_email_verified, false) THEN
@@ -37,7 +36,6 @@ BEGIN
     SELECT u.id INTO v_existing FROM registry."user" u
       WHERE u.oidc_issuer = p_issuer AND u.oidc_subject = p_subject;
     IF FOUND THEN
-      -- #977 phase 2: day-granular activity stamp. The WHERE keeps most calls from writing.
       UPDATE registry."user" u SET last_seen_at = now()
         WHERE u.id = v_existing
           AND (u.last_seen_at IS NULL OR u.last_seen_at < now() - interval '1 day');

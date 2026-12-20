@@ -252,7 +252,6 @@ BEGIN
     AND coalesce(f.ref_kind, '') = coalesce(v_ref->>'kind', '') AND f.source = v_source
     AND coalesce(f.relayed_from_agent_id::text, '') = coalesce(v_from, '');
   IF v_id IS NOT NULL THEN
-    -- A repeat is no new fact, but a tainted repeat still taints the fact and the item.
     IF a.tainted THEN
       UPDATE runtime.work_item_fact SET tainted = true WHERE id = v_id AND user_id = a.user_id;
       UPDATE runtime.work_item SET tainted = true, updated_at = now()

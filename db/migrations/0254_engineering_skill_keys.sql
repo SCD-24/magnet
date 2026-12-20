@@ -77,7 +77,6 @@ BEGIN
     RAISE NOTICE 'skill key renamed: % -> % (user %)', clash.key, candidate, clash.user_id;
   END LOOP;
 
-  -- Dependent rows first, user_skills last.
   UPDATE runtime.skill_version v SET key = m.new_key
   FROM skill_key_rename m
   WHERE v.user_id = m.user_id AND v.key = m.old_key;
@@ -87,7 +86,6 @@ BEGIN
   UPDATE runtime.skill_setting t SET skill_key = m.new_key
   FROM skill_key_rename m
   WHERE t.user_id = m.user_id AND t.skill_key = m.old_key;
-  -- One pass per setup rebuilds the whole array: a joined UPDATE would apply only one mapping.
   UPDATE runtime.user_setup u SET skills = ARRAY(
     SELECT COALESCE(m.new_key, e.key)
     FROM unnest(u.skills) WITH ORDINALITY AS e (key, position)
