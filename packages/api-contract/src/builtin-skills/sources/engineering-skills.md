@@ -847,7 +847,7 @@ Write it in the language of the project, using the cache store the project alrea
 
 ## The shape
 
-1. **State the allowed staleness** in the docs or the wiring's constant name: "product names may be up to five minutes old". If no staleness is acceptable, there is no cache, only eviction-on-write with its own risks.
+1. **State the allowed staleness** in the wiring comment: "product names may be up to five minutes old". If no staleness is acceptable, there is no cache, only eviction-on-write with its own risks.
 2. **Choose placement.** In-process for small, hot, per-instance data where inconsistency across instances is acceptable. A shared store for anything that must agree across instances. HTTP caching headers for responses a client or CDN can hold.
 3. **Pattern.** Cache-aside by default: look up, on miss read the source and store. Read-through where a library provides it. Write-through only when writes are rare and reads must see them immediately.
 4. **The key contains everything that changes the answer**: tenant, user when the answer is per user, locale, version of the shape. A missing dimension is a data leak between callers.
@@ -921,7 +921,7 @@ Write it in the language of the project. A library is not required; a map from (
 6. **Side effects happen on transitions**, triggered by the use case after a successful transition, often via `idempotency-and-outbox`. Nothing polls states to decide what to do.
 7. **Persist with a version** so two concurrent transitions cannot both succeed. See `optimistic-concurrency`.
 
-Draw the table in the docs or in a test that lists every transition. A reader should see every path without reading the code.
+Draw the table in a comment or in the docs. A reader should see every path without reading the code.
 
 ## Limits
 

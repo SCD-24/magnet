@@ -39,7 +39,7 @@ export const STATE_MACHINES: EngineeringSkill = {
     '6. **Side effects happen on transitions**, triggered by the use case after a successful transition, often via `idempotency-and-outbox`. Nothing polls states to decide what to do.',
     '7. **Persist with a version** so two concurrent transitions cannot both succeed. See `optimistic-concurrency`.',
     '',
-    'Draw the table in the docs or in a test that lists every transition. A reader should see every path without reading the code.',
+    'Draw the table in a comment or in the docs. A reader should see every path without reading the code.',
     '',
     '## Limits',
     '',

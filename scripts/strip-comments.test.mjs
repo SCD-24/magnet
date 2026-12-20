@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isExcluded } from './no-comments/allowlist.mjs';
 import { strip, violations } from './no-comments/strip.mjs';
 
 const kept = (path, text) => {
@@ -377,4 +378,13 @@ test('ts: every line terminator in a removed comment keeps the statement break (
     assert.deepEqual(violations('a.ts', out), [], JSON.stringify(code));
     assert.equal(emit(out), emit(code), JSON.stringify(code));
   }
+});
+
+test('skill source documents and connector fixtures are data and stay excluded', () => {
+  assert.ok(isExcluded('packages/api-contract/src/builtin-skills/sources/engineering-skills.md'));
+  assert.ok(isExcluded('packages/api-contract/src/builtin-skills/sources/testing-skills.md'));
+  assert.ok(isExcluded('services/connector-runner/src/connectors/fixtures/a.ts'));
+  assert.ok(
+    !isExcluded('packages/api-contract/src/builtin-skills/engineering/caching-strategy.ts'),
+  );
 });

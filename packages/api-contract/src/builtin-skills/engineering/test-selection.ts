@@ -36,7 +36,7 @@ export const TEST_SELECTION: EngineeringSkill = {
     '## The shape',
     '',
     '1. **Start from the requirement, not the code.** Write the test name as a sentence about observable behaviour: "a suspended project cannot accept new members". Not "test_add_member_suspended".',
-    '2. **Name the bug it catches** before writing the body. Put it in the test name; if the name cannot carry it, the test is doing too much.',
+    '2. **Name the bug it catches** before writing the body. Put it in the test name or a one-line comment if the name cannot carry it.',
     '3. **One behaviour per test.** One action, one assertion cluster about one outcome. Several outcomes of one action may share a test if they are one fact to the reader.',
     '4. **Assert outcomes and recorded effects**, in domain terms: the returned value, the state afterwards, the message that was sent (see `fakes`). Never that a method was called, how many times, or with which arguments.',
     '5. **Same behaviour across values is one parameterised test** with a table of inputs and expected outputs. Never a copy with one value changed.',
