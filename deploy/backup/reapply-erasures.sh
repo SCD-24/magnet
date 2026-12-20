@@ -53,7 +53,7 @@ set -euo pipefail
 umask 077
 
 die() { echo "reapply-erasures: $*" >&2; exit 1; }
-usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres [--apply]" >&2; exit 2; }
+usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres|vault [--apply]" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 store=
@@ -67,8 +67,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$store" in
-  keycloak | uids | postgres) ;;
-  *) echo "reapply-erasures: only --store keycloak, uids and postgres are built; Vault, MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
+  keycloak | uids | postgres | vault) ;;
+  *) echo "reapply-erasures: only --store keycloak, uids, postgres and vault are built; MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
 esac
 realm=${KC_REALM:-magnet}
 if [ "$store" = keycloak ]; then
@@ -153,8 +153,8 @@ fi
 # --store postgres: re-open the erasure of every user in erasure-uids (nothing is deleted; see the header).
 # Every SQL text below is a constant. The validated user ids (and the request ids made here) reach psql as COPY data on
 # stdin after the constant SQL, never inside it; no marker value, hash, argument or environment variable is ever SQL text.
-if [ "$store" = postgres ]; then
-  uidsfile=$root/deploy/rendered/erasure-uids
+uidsfile=$root/deploy/rendered/erasure-uids
+load_erasure_uids() {
   # 1. Re-validate erasure-uids before any database call (infosec N2): it is read again here, so it is checked again.
   check_private_file "$uidsfile" ": run --store uids --apply first (nothing to re-open)"
   uentries=$(grep -Ev '^[[:space:]]*(#.*)?$' "$uidsfile" || true)
@@ -174,6 +174,9 @@ if [ "$store" = postgres ]; then
   [ "$ndupuid" -eq 0 ] || die "$ndupuid user id(s) in $uidsfile appear on more than one line; remove the extra lines; nothing was changed"
   uids=$(printf '%s\n' "$uentries" | awk '{print $2}')
   nuids=$(printf '%s\n' "$uids" | wc -l | tr -d ' ')
+}
+if [ "$store" = postgres ]; then
+  load_erasure_uids
 
   # 3. Postgres must be running (and only the data stores).
   [ -n "$(compose_cmd ps -q postgres 2> /dev/null)" ] || die "the postgres container is not running; start only the data stores first (postgres vault minio keycloak)"
@@ -318,6 +321,162 @@ COMMIT;'
   echo "reapply-erasures: $a_reopened account(s) re-opened ($a_inserted new running request(s), $a_updated pending moved to running), $a_already already had a running request, $a_nouser had no registry row." >&2
   echo "reapply-erasures: NO ROW WAS DELETED. Each re-opened account is blocked (erasure_pending: no sign-in, API or routine, no new VM, tool actions refused; a wake still starts a model run: #179 N-b); the erasure worker removes its rows once its row stages exist (#1430, slice 3). Progress noted in $reapplied as postgres-reopened." >&2
   echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: Vault, MinIO, computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  exit 0
+fi
+
+read -r -d '' VAULT_SCRIPT <<'EOS' || true
+set -u
+OP="${1:-}"
+KEY_FILE="${VAULT_UNSEAL_KEY_FILE:-/vault/init/unseal-key}"
+MAX_STEPS=20000
+MAX_LEAVES=100000
+case "$OP" in list | delete) ;; *) exit 22 ;; esac
+[ -s "$KEY_FILE" ] && [ -r "$KEY_FILE" ] || exit 21
+root=""
+tmp=""
+cleanup() {
+  rc=$?
+  trap - EXIT
+  [ -z "$tmp" ] || rm -rf "$tmp"
+  if [ -n "$root" ]; then
+    VAULT_TOKEN="$root" vault token revoke -self > /dev/null 2>&1 < /dev/null || { [ "$rc" -ne 0 ] || rc=24; }
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
+tmp=$(mktemp -d) || exit 10
+cat > "$tmp/uids"
+while IFS= read -r u; do
+  [ -n "$u" ] || continue
+  [ "${#u}" -eq 26 ] || exit 22
+  case "$u" in *[!0-9A-HJKMNP-TV-Z]*) exit 22 ;; esac
+done < "$tmp/uids"
+vault operator generate-root -cancel > /dev/null 2>&1 < /dev/null || true
+otp=$(vault operator generate-root -generate-otp 2> /dev/null < /dev/null) || exit 10
+start=$(vault operator generate-root -init -otp="$otp" -format=json 2> /dev/null < /dev/null) || exit 10
+nonce=$(printf '%s' "$start" | tr -d ' \t\r\n' | sed -n 's/.*"nonce":"\([^"]*\)".*/\1/p')
+[ -n "$nonce" ] || exit 10
+done_json=$(vault operator generate-root -nonce="$nonce" -format=json - 2> /dev/null < "$KEY_FILE") || exit 10
+encoded=$(printf '%s' "$done_json" | tr -d ' \t\r\n' | sed -n 's/.*"encoded_token":"\([^"]*\)".*/\1/p')
+[ -n "$encoded" ] || exit 10
+root=$(printf '%s\n' "$encoded" | vault operator generate-root -decode=- -otp="$otp" 2> /dev/null) || { root=""; exit 10; }
+[ -n "$root" ] || exit 10
+child_json=$(VAULT_TOKEN="$root" vault token create -policy=magnet-services -no-default-policy -renewable=false -ttl=5m -format=json 2> /dev/null < /dev/null) || exit 10
+child_flat=$(printf '%s' "$child_json" | tr -d ' \t\r\n')
+child=$(printf '%s' "$child_flat" | sed -n 's/.*"client_token":"\([^"]*\)".*/\1/p')
+accessor=$(printf '%s' "$child_flat" | sed -n 's/.*"accessor":"\([^"]*\)".*/\1/p')
+child_json="" child_flat=""
+[ -n "$child" ] && [ -n "$accessor" ] || exit 10
+plain_name() {
+  base=${1%/}
+  case "$base" in '' | . | .. | *[!A-Za-z0-9._:-]*) return 1 ;; esac
+  return 0
+}
+check_caps() {
+  caps=$(VAULT_TOKEN="$root" vault token capabilities -accessor "$accessor" "secret/metadata/users/$1/" 2> /dev/null < /dev/null) || exit 15
+  caps=",$(printf '%s' "$caps" | tr -d ' \t\r\n'),"
+  case "$caps" in *,list,*) ;; *) exit 15 ;; esac
+  case "$caps" in *,delete,*) ;; *) exit 15 ;; esac
+}
+walk() {
+  check_caps "$1"
+  : > "$tmp/leaves"
+  printf 'users/%s/\n' "$1" > "$tmp/queue"
+  steps=0
+  while [ -s "$tmp/queue" ]; do
+    cur=$(sed -n 1p "$tmp/queue")
+    sed 1d "$tmp/queue" > "$tmp/queue.next"
+    mv "$tmp/queue.next" "$tmp/queue"
+    steps=$((steps + 1))
+    [ "$steps" -le "$MAX_STEPS" ] || exit 14
+    code=0
+    out=$(VAULT_TOKEN="$child" vault kv list -mount=secret -format=json "$cur" 2> "$tmp/err" < /dev/null) || code=$?
+    if [ "$code" -ne 0 ]; then
+      [ "$code" -eq 2 ] && [ "$out" = '{}' ] && [ ! -s "$tmp/err" ] || exit 14
+      continue
+    fi
+    printf '%s\n' "$out" | grep -o '"[^"]*"' | sed 's/^"//; s/"$//' > "$tmp/names" || true
+    while IFS= read -r name; do
+      plain_name "$name" || exit 14
+      case "$name" in
+        */) printf '%s%s\n' "$cur" "$name" >> "$tmp/queue" ;;
+        *) printf '%s%s\n' "$cur" "$name" >> "$tmp/leaves" ;;
+      esac
+    done < "$tmp/names"
+    [ "$(wc -l < "$tmp/leaves")" -le "$MAX_LEAVES" ] || exit 14
+  done
+}
+case "$OP" in
+  list)
+    users=0
+    keys=0
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      walk "$u"
+      n=$(wc -l < "$tmp/leaves" | tr -d ' ')
+      [ "$n" -eq 0 ] || users=$((users + 1))
+      keys=$((keys + n))
+    done < "$tmp/uids"
+    printf '%s %s\n' "$users" "$keys"
+    ;;
+  delete)
+    failed=0
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      walk "$u"
+      while IFS= read -r leaf; do
+        VAULT_TOKEN="$child" vault kv metadata delete -mount=secret "$leaf" > /dev/null 2>&1 < /dev/null || failed=1
+      done < "$tmp/leaves"
+    done < "$tmp/uids"
+    [ "$failed" -eq 0 ] || exit 23
+    ;;
+esac
+EOS
+
+if [ "$store" = vault ]; then
+  load_erasure_uids
+  [ -n "$(compose_cmd ps -q vault 2> /dev/null)" ] || die "the vault container is not running; start only the data stores first (postgres vault minio keycloak)"
+  vault_run() { printf '%s\n' "$uids" | compose_cmd exec -T vault sh -c "$VAULT_SCRIPT" sh "$@"; }
+  explain_vault() {
+    case "$1" in
+      10) die "cannot get a short-lived token from Vault inside the vault container (sealed, or the unseal key on vault-init-data is not the restored one?); nothing was deleted or recorded" ;;
+      14) die "Vault answered with something other than plain key names or an empty listing (a failed listing counts), or the listing was too large; nothing was recorded" ;;
+      15) die "the short-lived Vault token cannot list and delete under users/<id>/ (is the magnet-services policy written in the restored Vault?); nothing was deleted or recorded" ;;
+      21) die "the vault container has no unseal key at /vault/init/unseal-key (is vault-init-data restored?); nothing was deleted or recorded" ;;
+      22) die "a user id was refused inside the vault container; nothing was deleted or recorded" ;;
+      23) die "Vault refused to delete at least one key; run again, nothing was recorded" ;;
+      24) die "the short-lived Vault root token could not be revoked: revoke it by hand; nothing was recorded" ;;
+      *) die "the Vault step failed (exit $1); nothing was recorded" ;;
+    esac
+  }
+  rc=0
+  counts=$(vault_run list) || rc=$?
+  [ "$rc" -eq 0 ] || explain_vault "$rc"
+  [[ "$counts" =~ ^[0-9]+\ [0-9]+$ ]] || die "Vault answered with something other than two counts; nothing was recorded"
+  read -r v_users v_keys <<< "$counts"
+  echo "reapply-erasures: $nuids user id(s) in erasure-uids: $v_users have $v_keys key(s) under users/<id>/ in Vault." >&2
+  if [ "$apply" -eq 0 ]; then
+    echo "reapply-erasures: dry run, nothing deleted. Run again with --apply to delete those keys (every version)." >&2
+    exit 0
+  fi
+  if [ "$v_keys" -gt 0 ]; then
+    rc=0
+    vault_run delete || rc=$?
+    [ "$rc" -eq 0 ] || explain_vault "$rc"
+  fi
+  rc=0
+  left=$(vault_run list) || rc=$?
+  [ "$rc" -eq 0 ] || explain_vault "$rc"
+  [ "$left" = "0 0" ] || die "keys of the listed users are still in Vault after the delete; nothing was recorded. Run the dry run to see the counts"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  touch "$reapplied"
+  chmod 600 "$reapplied"
+  while IFS= read -r h; do
+    grep -Fxq -- "$h vault" <(awk '{print $1, $2}' "$reapplied") || printf '%s vault %s\n' "$h" "$stamp" >> "$reapplied"
+  done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
+  echo "reapply-erasures: $v_keys key(s) of $v_users user(s) deleted from Vault (all versions); read back: none left. Progress noted in $reapplied as vault." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: MinIO, computer-runtime-state; Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi
 

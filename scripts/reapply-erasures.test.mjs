@@ -295,7 +295,7 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
 
   test('usage: an unbuilt store, no store and an unknown option exit 2 and call nothing', () => {
-    for (const args of [['--store', 'vault'], [], ['--store', 'keycloak', '--force']]) {
+    for (const args of [['--store', 'minio'], [], ['--store', 'keycloak', '--force']]) {
       const inst = makeInstall({ erased: [uuid(2)], users: [uuid(2)] });
       const r = run(inst, args);
       assert.equal(r.status, 2, r.stderr);
@@ -558,10 +558,10 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     }
   });
 
-  test('KC_REALM does not matter for uids; vault and minio stay unbuilt (exit 2)', () => {
+  test('KC_REALM does not matter for uids; minio stays unbuilt (exit 2)', () => {
     const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
     assert.equal(run(inst, ['--store', 'uids'], { KC_REALM: '..' }).status, 0);
-    for (const store of ['vault', 'minio']) {
+    for (const store of ['minio']) {
       const r = run(inst, ['--store', store]);
       assert.equal(r.status, 2, r.stderr);
     }
