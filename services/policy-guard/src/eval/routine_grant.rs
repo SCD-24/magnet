@@ -20,6 +20,7 @@ pub const REASON_ORIGIN_UNRESOLVED: &str = "grant_origin_unresolved";
 const COMPUTER_TOOL: &str = "computer";
 const MAX_TTL_S: i64 = 2_592_000;
 const MAX_COMMANDS: usize = 32;
+const SECRET_NAME_MAX: usize = 40;
 const EXEC_TIMEOUT_MAX_S: i64 = 600;
 const RUN_JOB_DEFAULT_MINUTES: i64 = 30;
 const SECONDS_PER_MINUTE: i64 = 60;
@@ -71,6 +72,7 @@ struct Command {
     cwd: Option<String>,
     net: Option<String>,
     safe: Option<bool>,
+    with_secret: Option<String>,
 }
 
 impl Command {
@@ -80,6 +82,8 @@ impl Command {
             && (shell || (self.cwd.is_none() && self.net.is_none() && self.safe.is_none()))
             && (self.safe.is_none()
                 || (self.action == Action::Exec && self.cwd.is_some() && self.net.is_none()))
+            && (self.with_secret.is_none() || self.action == Action::Exec)
+            && self.with_secret.as_deref().is_none_or(is_secret_name)
             && !self.command.is_empty()
     }
 }
@@ -122,6 +126,12 @@ fn parse_grant(g: &StoredGrant) -> Option<Grant> {
     })
 }
 
+fn is_secret_name(s: &str) -> bool {
+    (1..=SECRET_NAME_MAX).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
+}
+
 fn is_sha256_hex(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
@@ -158,6 +168,7 @@ struct Call {
     cwd: Option<String>,
     net: Option<String>,
     safe: Option<bool>,
+    with_secret: Option<String>,
     timeout_s: Num,
     minutes: Num,
     keep_awake_minutes: Num,
@@ -165,7 +176,7 @@ struct Call {
 
 fn known_keys(action: Action) -> &'static [&'static str] {
     match action {
-        Action::Exec => &["command", "cwd", "net", "safe", "timeout_s"],
+        Action::Exec => &["command", "cwd", "net", "safe", "timeout_s", "with_secret"],
         Action::RunJob => &["command", "cwd", "minutes", "name", "net"],
         Action::StartProgram => &[
             "command",
@@ -221,6 +232,7 @@ impl Call {
             cwd: text(args, "cwd").ok()?,
             net: text(args, "net").ok()?,
             safe: flag(args, "safe").ok()?,
+            with_secret: text(args, "with_secret").ok()?,
             timeout_s: num(args, "timeout_s"),
             minutes: num(args, "minutes"),
             keep_awake_minutes: num(args, "keep_awake_minutes"),
@@ -240,6 +252,7 @@ fn entry_covers(c: &Command, call: &Call) -> bool {
         && c.cwd == call.cwd
         && c.net == call.net
         && c.safe.unwrap_or(false) == call.safe.unwrap_or(false)
+        && c.with_secret == call.with_secret
 }
 
 fn fits_wall_clock(grant: &Grant, call: &Call) -> bool {

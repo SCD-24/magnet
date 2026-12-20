@@ -45,6 +45,7 @@ function callOf(c: Case, specHash: string): RoutineGrantCall {
     cwd: str('cwd'),
     net: str('net'),
     safe: typeof a['safe'] === 'boolean' ? a['safe'] : undefined,
+    withSecret: str('with_secret'),
     timeoutS: num('timeout_s'),
     minutes: num('minutes'),
     keepAwakeMinutes: num('keep_awake_minutes'),

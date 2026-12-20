@@ -175,6 +175,38 @@ fn a_stored_grant_that_does_not_parse_is_unreadable_and_never_covers() {
             Box::new(|g| g.commands[0]["cwd"] = json!("~/x")),
         ),
         (
+            "a start entry with a secret",
+            Box::new(|g| g.commands[0]["with_secret"] = json!("magnet-gh-pat")),
+        ),
+        (
+            "a run_job entry with a secret",
+            Box::new(|g| {
+                g.commands = json!([{"action":"run_job","command":"ls","mode":"none","ports":[],
+                    "with_secret":"magnet-gh-pat"}]);
+            }),
+        ),
+        (
+            "an exec entry with a secret that is not a name",
+            Box::new(|g| {
+                g.commands = json!([{"action":"exec","command":"ls","mode":"none","ports":[],
+                    "with_secret":"Not A Name"}]);
+            }),
+        ),
+        (
+            "an exec entry with an empty secret",
+            Box::new(|g| {
+                g.commands = json!([{"action":"exec","command":"ls","mode":"none","ports":[],
+                    "with_secret":""}]);
+            }),
+        ),
+        (
+            "an exec entry with a secret that is not a string",
+            Box::new(|g| {
+                g.commands = json!([{"action":"exec","command":"ls","mode":"none","ports":[],
+                    "with_secret":7}]);
+            }),
+        ),
+        (
             "limits missing a cap",
             Box::new(|g| g.limits = json!({"wall_clock_s": 60})),
         ),
@@ -230,6 +262,10 @@ fn an_argument_the_grant_does_not_know_refuses_the_call() {
             "a numeric command",
             json!({"name":"b","command":7,"display":true}),
         ),
+        (
+            "a with_secret on start_program",
+            json!({"name":"b","command":"open-browser","display":true,"with_secret":"magnet-gh-pat"}),
+        ),
         ("no command", json!({"name":"b","display":true})),
         ("a non-object", json!(["open-browser"])),
         ("null", Value::Null),
@@ -263,4 +299,32 @@ fn the_stage_gives_only_reasons_the_workers_hints_know() {
     let all = super::routine_grant::reasons();
     assert_eq!(all.len(), 10);
     assert!(all.iter().all(|r| r.starts_with("grant_")));
+}
+
+#[test]
+fn an_exec_entry_may_name_a_secret_and_an_old_entry_without_one_still_parses() {
+    let mut facts = facts_of(&covered_case());
+    facts.grant.as_mut().unwrap().commands = json!([
+        {"action":"exec","command":"git push","mode":"none","ports":[],"with_secret":"magnet-gh-pat"},
+        {"action":"exec","command":"ls","mode":"none","ports":[]}
+    ]);
+    let exec = command_action("computer@1:exec").unwrap();
+    let call = |args: Value| refusal(Some(&facts), AGENT, exec, &args);
+    assert_eq!(
+        call(json!({"command":"git push","timeout_s":60,"with_secret":"magnet-gh-pat"})),
+        None
+    );
+    assert_eq!(call(json!({"command":"ls","timeout_s":60})), None);
+    for args in [
+        json!({"command":"git push","timeout_s":60}),
+        json!({"command":"git push","timeout_s":60,"with_secret":"other"}),
+        json!({"command":"ls","timeout_s":60,"with_secret":"magnet-gh-pat"}),
+        json!({"command":"git push","timeout_s":60,"with_secret":["magnet-gh-pat"]}),
+    ] {
+        assert_eq!(
+            call(args.clone()),
+            Some(REASON_COMMAND_NOT_GRANTED),
+            "{args}"
+        );
+    }
 }

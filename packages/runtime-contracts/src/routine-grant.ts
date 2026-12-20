@@ -57,6 +57,7 @@ export function isGrantableHost(host: string): boolean {
   return !PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith('.' + suffix));
 }
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+const SECRET_NAME = /^[a-z0-9-]{1,40}$/;
 
 export interface RoutineSpec {
   agent_id: string;
@@ -105,6 +106,7 @@ export const routineGrantCommandSchema = z
     cwd: homeFolder.optional(),
     net: z.literal('registries').optional(),
     safe: z.literal(true).optional(),
+    with_secret: z.string().regex(SECRET_NAME).optional(),
   })
   .strict()
   .refine((c) => c.action === 'start_program' || (c.mode === 'none' && c.ports.length === 0), {
@@ -118,6 +120,9 @@ export const routineGrantCommandSchema = z
   )
   .refine((c) => c.safe === undefined || c.action === 'exec', {
     message: 'only exec can be a safe run',
+  })
+  .refine((c) => c.with_secret === undefined || c.action === 'exec', {
+    message: 'only exec can carry a secret',
   })
   .refine((c) => c.safe === undefined || (c.cwd !== undefined && c.net === undefined), {
     message: 'a safe run needs a cwd and has no net',
@@ -168,6 +173,7 @@ export interface RoutineGrantCall {
   cwd?: string | undefined;
   net?: string | undefined;
   safe?: boolean | undefined;
+  withSecret?: string | undefined;
   timeoutS?: number | undefined;
   minutes?: number | undefined;
   keepAwakeMinutes?: number | undefined;
@@ -209,7 +215,8 @@ function entryCovers(c: RoutineGrantCommand, call: RoutineGrantCall): boolean {
     c.mode === mode &&
     c.cwd === call.cwd &&
     c.net === call.net &&
-    (c.safe ?? false) === (call.safe ?? false)
+    (c.safe ?? false) === (call.safe ?? false) &&
+    c.with_secret === call.withSecret
   );
 }
 
@@ -219,6 +226,7 @@ function takesOnlyItsOptions(call: RoutineGrantCall): boolean {
   if (call.action !== 'exec' && (call.safe !== undefined || call.timeoutS !== undefined)) {
     return false;
   }
+  if (call.action !== 'exec' && call.withSecret !== undefined) return false;
   if (call.action !== 'run_job' && call.minutes !== undefined) return false;
   if (call.action !== 'start_program' && call.keepAwakeMinutes !== undefined) return false;
   if (call.action !== 'start_program' && call.display) return false;

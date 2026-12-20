@@ -86,6 +86,56 @@ describe('exec safe and timeout_s', () => {
     ).toEqual(notGranted);
   });
 
+  it('lets only an exec entry name a secret, by a valid secret name', () => {
+    const entry = (over: Record<string, unknown>) =>
+      routineGrantSchema.safeParse(
+        grant({ commands: [{ action: 'exec', command: 'x', mode: 'none', ports: [], ...over }] }),
+      ).success;
+    expect(entry({ with_secret: 'magnet-gh-pat' })).toBe(true);
+    expect(entry({ with_secret: 'a'.repeat(40) })).toBe(true);
+    expect(entry({ with_secret: 'a'.repeat(41) })).toBe(false);
+    for (const bad of ['', 'Upper', 'has space', 'under_score', 7, null]) {
+      expect(entry({ with_secret: bad }), String(bad)).toBe(false);
+    }
+    expect(entry({ with_secret: 'magnet-gh-pat', action: 'run_job' })).toBe(false);
+    expect(entry({ with_secret: 'magnet-gh-pat', action: 'start_program' })).toBe(false);
+  });
+
+  it('binds with_secret exactly: neither side may have one the other lacks', () => {
+    const named = execGrant({ with_secret: 'magnet-gh-pat' });
+    const plain = execGrant({});
+    const run = (g: RoutineGrant, withSecret?: string) =>
+      routineGrantCovers(g, call({ command: 'ls', withSecret }), NOW);
+    expect(run(named, 'magnet-gh-pat')).toEqual({ ok: true });
+    expect(run(named, 'other-secret')).toEqual(notGranted);
+    expect(run(named)).toEqual(notGranted);
+    expect(run(plain)).toEqual({ ok: true });
+    expect(run(plain, 'magnet-gh-pat')).toEqual(notGranted);
+  });
+
+  it('refuses with_secret on run_job and start_program calls', () => {
+    const g = parsed();
+    expect(
+      routineGrantCovers(
+        g,
+        call({ action: 'run_job', command: 'cargo test', withSecret: 'magnet-gh-pat' }),
+        NOW,
+      ),
+    ).toEqual(notGranted);
+    expect(
+      routineGrantCovers(
+        g,
+        call({
+          action: 'start_program',
+          command: 'open-browser',
+          display: true,
+          withSecret: 'magnet-gh-pat',
+        }),
+        NOW,
+      ),
+    ).toEqual(notGranted);
+  });
+
   it('caps exec timeout_s at 600 and at the wall-clock limit, and requires it', () => {
     const over = { ok: false, reason: 'grant_limit_exceeded' };
     const run = (g: RoutineGrant, timeoutS?: number) =>

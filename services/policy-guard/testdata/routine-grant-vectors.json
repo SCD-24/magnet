@@ -2716,6 +2716,555 @@
       },
       "now": 9999,
       "expected": "grant_spec_changed"
+    },
+    {
+      "name": "exec with the secret the entry names",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "git push",
+            "mode": "none",
+            "ports": [],
+            "with_secret": "magnet-gh-pat"
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "git push",
+        "timeout_s": 60,
+        "with_secret": "magnet-gh-pat"
+      },
+      "now": 2000,
+      "expected": null
+    },
+    {
+      "name": "exec with a secret the entry does not name",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "git push",
+            "mode": "none",
+            "ports": [],
+            "with_secret": "magnet-gh-pat"
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "git push",
+        "timeout_s": 60,
+        "with_secret": "other-secret"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec with a secret where the entry has none",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "git push",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "git push",
+        "timeout_s": 60,
+        "with_secret": "magnet-gh-pat"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec without the secret the entry names",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "git push",
+            "mode": "none",
+            "ports": [],
+            "with_secret": "magnet-gh-pat"
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "git push",
+        "timeout_s": 60
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "exec with a secret name that is not a string",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "git push",
+            "mode": "none",
+            "ports": [],
+            "with_secret": "magnet-gh-pat"
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "exec",
+      "arguments": {
+        "command": "git push",
+        "timeout_s": 60,
+        "with_secret": 7
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "run_job with a secret",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "run_job",
+            "command": "git push",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "run_job",
+      "arguments": {
+        "command": "git push",
+        "with_secret": "magnet-gh-pat"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
+    },
+    {
+      "name": "start_program with a secret",
+      "routine": {
+        "agent_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "kind": "event",
+        "event_filter": {
+          "source": "room",
+          "room_id": "r1"
+        },
+        "prompt": "Summarise the room."
+      },
+      "grant": {
+        "created_at": 1000,
+        "expires_at": 5000,
+        "commands": [
+          {
+            "action": "start_program",
+            "command": "open-browser",
+            "mode": "display",
+            "ports": []
+          },
+          {
+            "action": "start_program",
+            "command": "python3 -m http.server 41000",
+            "mode": "none",
+            "ports": [41000]
+          },
+          {
+            "action": "exec",
+            "command": "ls -la",
+            "mode": "none",
+            "ports": []
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "net": "registries"
+          },
+          {
+            "action": "exec",
+            "command": "cargo test",
+            "mode": "none",
+            "ports": [],
+            "cwd": "~/proj",
+            "safe": true
+          },
+          {
+            "action": "run_job",
+            "command": "cargo build",
+            "mode": "none",
+            "ports": []
+          }
+        ],
+        "hosts": ["example.com"],
+        "limits": {
+          "wall_clock_s": 3600,
+          "cpu_s": 3600,
+          "memory_mib": 512,
+          "processes": 32
+        }
+      },
+      "action": "start_program",
+      "arguments": {
+        "command": "open-browser",
+        "display": true,
+        "with_secret": "magnet-gh-pat"
+      },
+      "now": 2000,
+      "expected": "grant_command_not_granted"
     }
   ]
 }
