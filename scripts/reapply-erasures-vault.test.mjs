@@ -407,11 +407,11 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
     noCalls(gone, 'missing');
   });
 
-  test('--store minio is still unbuilt (exit 2) and calls nothing', () => {
+  test('--store computer is still unbuilt (exit 2) and calls nothing', () => {
     const inst = makeInstall({ marker: ['sub-a'] });
-    const r = run(inst, ['--store', 'minio']);
+    const r = run(inst, ['--store', 'computer']);
     assert.equal(r.status, 2, r.stderr);
-    noCalls(inst, 'minio');
+    noCalls(inst, 'computer');
   });
 });
 

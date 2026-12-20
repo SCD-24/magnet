@@ -352,7 +352,7 @@ made. `restore.sh` does not let that reach users silently:
      issuer, so a subject that exists under two issuers resolves to both users. `--apply` refuses (exit 1, nothing written) when
      the registry has no user with an OIDC subject at all (a wrong or half-done restore), and prints a warning when fewer
      entries resolve than the marker has (an erased user who never signed in to Magnet has no row). Delete `erasure-uids` together with the
-     marker. MinIO and the computer state volume are still erased by hand from this list.
+     marker. The computer state volume is still erased by hand from this list.
      **Postgres** (third store of #179, **re-opens, deletes no row**): with only `postgres` running and `erasure-uids` written,
      `deploy/backup/reapply-erasures.sh --store postgres` is a dry run (counts only, read-only session); `--apply` makes
      every listed user's erasure request `running` with its grace period over, in one transaction as the container's
@@ -388,6 +388,18 @@ made. `restore.sh` does not let that reach users silently:
      not plain (`A-Za-z0-9._:-`) or a listing of more than 100,000 keys stops the run before any delete. It prints counts
      only, never an id, a hash, a key path or a token. A listing counts as empty only when Vault answers exit 2 with `{}` and nothing on stderr; any other failure (403, sealed, TLS, expired token) stops the run with nothing recorded, and the child token must hold `list` and `delete` on the user's subtree (`vault token capabilities -accessor`, read with the root token because the child has no default policy) before the first listing. If the run is killed with SIGKILL its root token is not revoked: list the token accessors and revoke any stray root token by hand. Not a substitute for the worker's `vault_verify` stage; it uses
      the Compose policy `magnet-services`, not `magnet-erasure-worker` (which nothing ships yet). Helm installs are not covered.
+     **MinIO** (fourth store of #179, **deletes objects**): with only `minio` running and `erasure-uids` written,
+     `deploy/backup/reapply-erasures.sh --store minio` is a dry run (counts only); `--apply` deletes every object under
+     `<user id>/` and `shared/<user id>/` in the shared-files bucket for each user id in `erasure-uids`. The bucket is
+     `SHARED_FILES_S3_BUCKET` from the environment, then from `.env`, then `magnet-shared`. `mc` runs inside the `minio`
+     container with that container's root login (as `minio-init` does); the user ids reach it on stdin, are checked there
+     as ULIDs, and no id, hash or password is on a command line or printed. It lists the prefixes again after the delete,
+     fails unless they are empty, and only then notes `<hash> minio <time>` in `erasure-reapplied`. Before it lists anything it reads the bucket's versioning state and stops, with nothing deleted or recorded, unless the bucket was never
+     versioned (a versioned bucket would keep every version behind a delete marker; delete those by hand with `--versions`). It touches no other
+     prefix (`step-checkpoints/` belongs to no user) and no other bucket, never deletes the marker or `erasure-uids`, and a
+     user id with no objects is clean. "MinIO is clean" covers only the two prefixes above: it does not cover legacy keys outside the user's
+     own folder, or `step-checkpoints/` (tool results of running steps, which expire after 7 days). It re-checks `erasure-uids` exactly like `--store postgres`. Run `--store uids
+--apply` first; it does not need `--store postgres`.
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
@@ -396,9 +408,9 @@ made. `restore.sh` does not let that reach users silently:
 
 **What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
 worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
-state by hash yet. Only the Keycloak and Vault steps (`reapply-erasures.sh --store keycloak` and `--store vault`, above) delete, and it works only if the
+state by hash yet. Only the Keycloak, Vault and MinIO steps (`reapply-erasures.sh --store keycloak`, `--store vault` and `--store minio`, above) delete, and it works only if the
 ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other stores need; the
-Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes, MinIO and
+Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes and the
 computer-state deletes are not built (they need the erasure worker's stage functions and a one-shot mode of computer-runtime).
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
