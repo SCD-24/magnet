@@ -326,7 +326,7 @@ COMMIT;'
 
   # 8. Final message: counts only, never an id or a hash.
   echo "reapply-erasures: $a_reopened account(s) re-opened ($a_inserted new running request(s), $a_updated pending moved to running), $a_already already had a running request, $a_nouser had no registry row." >&2
-  echo "reapply-erasures: NO ROW WAS DELETED. Each re-opened account is blocked (erasure_pending: no sign-in, API, routine or agent run, no new VM); the erasure worker removes its rows once its row stages exist (#1430, slice 3). Progress noted in $reapplied as postgres-reopened." >&2
+  echo "reapply-erasures: NO ROW WAS DELETED. Each re-opened account is blocked (erasure_pending: no sign-in, API or routine, no new VM, tool actions refused; a wake still starts a model run: #179 N-b); the erasure worker removes its rows once its row stages exist (#1430, slice 3). Progress noted in $reapplied as postgres-reopened." >&2
   echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: Vault, MinIO, computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi

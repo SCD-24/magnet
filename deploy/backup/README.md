@@ -361,8 +361,10 @@ made. `restore.sh` does not let that reach users silently:
      (if one is still inside its grace period the whole transaction fails and nothing is committed: a clock or ledger
      problem for a person to look at); a `running` one is left alone, so a second run changes nothing; a user with no
      `registry."user"` row is counted and skipped. The ids reach psql as data on stdin; the SQL is constant. The account is
-     then `erasure_pending` (no sign-in, API call, routine, wake or agent run; `computer.erasure_running` is true, so
-     computer-runtime creates no VM for it). **It deletes no row from any table**: the erasure worker removes the rows once
+     then `erasure_pending` (no sign-in or API call; the scheduler skips its routines; policy-guard refuses every tool
+     action; `computer.erasure_running` is true, so computer-runtime creates no VM for it). **Not stopped:** a wake or
+     task seed in agent-runtime still creates a task and starts a model run for that account, and whether the model's
+     final text reply is still delivered to chat or a room is not verified. Only the tool actions are refused. **It deletes no row from any table**: the erasure worker removes the rows once
      its row stages exist (#1430, slice 3), so until then those rows remain in the restored database, blocked.
      Before any database call it re-checks `erasure-uids` like the marker (regular file, not a link, owned by root or you, no
      group/other write), requires every line to be `<hash> <user id>` with the hash in the marker, and refuses (exit 1) a hash
@@ -370,8 +372,9 @@ made. `restore.sh` does not let that reach users silently:
      extra lines; there is no override flag) and a user id on more than one line. It prints counts only and never removes the
      marker. Decided (plan-mag, on the owner's delegation): "re-opened and blocked, rows deleted later by the worker"
      is accepted for this step, on three conditions, each covered by a test: the block and the re-queued erasure are
-     written in the same transaction, before traffic is released; no login, API token, routine, wake or agent run works
-     for a blocked account; a failed worker run retries, and the block is lifted only when the deletion is done, never
+     written in the same transaction, before traffic is released; no login, API token or routine works for a blocked
+     account, and every tool action of a wake or agent run is refused by policy-guard (the wake and the model run
+     themselves are not stopped yet: #179 N-b); a failed worker run retries, and the block is lifted only when the deletion is done, never
      by a timeout. The rows are deleted later by the worker (#1430, slice 3).
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
