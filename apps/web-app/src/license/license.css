@@ -1,4 +1,3 @@
-/* The License settings page: a text badge, a details list and a copyable example. */
 .license-status,
 .license-sentence {
   margin: 0;
@@ -29,7 +28,6 @@
   background: var(--color-approval-bg);
 }
 
-/* A warning says "Warning" or what is wrong in words; the tint only draws the eye. */
 .license-warning {
   margin: var(--space-2) 0 0;
   padding: var(--space-2) var(--space-3);
@@ -115,7 +113,6 @@
   outline-offset: var(--focus-width);
 }
 
-/* The paste field for the license key: monospace, wraps anywhere, error as a sentence under it. */
 .license-key-form {
   display: flex;
   flex-direction: column;
@@ -188,7 +185,6 @@
   }
 }
 
-/* The license notice reuses .version-banner; on narrow screens the text gets its own line. */
 @media (max-width: 480px) {
   .license-notice {
     flex-wrap: wrap;

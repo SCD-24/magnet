@@ -1,5 +1,3 @@
-/* Shared files viewer (FileViewer.tsx): the file page, its previews and the text editor. */
-
 .files-file {
   padding: 0;
   border: 0;
@@ -16,7 +14,6 @@
 }
 
 .file-view-header .file-view-title {
-  /* Sized to its text so the focus ring hugs the name; the margin keeps the actions at the end. */
   flex: 0 1 auto;
   margin-inline-end: auto;
   min-width: 0;

@@ -1,6 +1,3 @@
-/* Files in the composer: the tray above the message box, and the limits line below it. Then the
-   files of a sent user turn. */
-
 .composer-box {
   flex-wrap: wrap;
 }
@@ -15,22 +12,17 @@
   flex: none;
 }
 
-/* Positioning context for the tooltip; hovering the tooltip keeps it open, so it sits inside. */
 .composer-attach-wrap {
   position: relative;
   display: inline-flex;
   flex: none;
 }
 
-/* Above the button, right edges aligned. Same look as .rail-tooltip. Send and Send now sit to the
-   right of the button, so below 640px the tooltip would be clipped at the left edge; it is hidden
-   there (the limits line is visible and starts with the same sentence). */
 .composer-attach-tip {
   position: absolute;
   right: 0;
   bottom: 100%;
   z-index: var(--z-tooltip);
-  /* A padded wrapper rather than a margin, so the pointer can cross the gap onto the tooltip. */
   padding-bottom: var(--space-2);
 }
 
@@ -51,8 +43,6 @@
   }
 }
 
-/* The cue while files are dragged over the chat. No pointer events: the drag events keep reaching
-   the elements underneath and bubble to the conversation, so it cannot flicker. */
 .chat-drop-overlay {
   position: absolute;
   inset: 0;
@@ -236,8 +226,6 @@
   }
 }
 
-/* Files of a sent user turn: thumbnails and download chips under (or instead of) the text bubble. */
-
 .turn-user-body {
   display: flex;
   flex-direction: column;
@@ -321,7 +309,6 @@
 
 .composer-attach[aria-disabled='true'] {
   cursor: not-allowed;
-  /* 0.5, not the 0.4 of --opacity-disabled: the icon stays at 3:1 contrast in both themes. */
   opacity: 0.5;
 }
 
@@ -336,8 +323,6 @@
     font-size: var(--font-size-sm);
   }
 }
-
-/* Image viewer: a native modal <dialog> that fills the window; the picture scales to fit. */
 
 .image-viewer {
   box-sizing: border-box;

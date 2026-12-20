@@ -1,5 +1,3 @@
-/* Agent reply markdown (Markdown.tsx), code blocks (CodeBlock.tsx) and reply actions. */
-
 .md {
   min-width: 0;
   font-size: var(--font-size-md);
@@ -89,7 +87,6 @@
   border-top: 1px solid var(--color-border-subtle);
 }
 
-/* Lesson marker under an agent reply (LessonMarker.tsx): small muted line, accent link. */
 .lesson-marker {
   font-size: var(--font-size-sm);
   color: var(--color-text-2);
@@ -110,7 +107,6 @@
   box-shadow: var(--focus-ring);
 }
 
-/* Judge-block marker under an agent reply (BlockedMarker.tsx): plain, wrapped text. */
 .blocked-marker {
   font-size: var(--font-size-sm);
   color: var(--color-text-2);
@@ -118,7 +114,6 @@
   white-space: pre-wrap;
 }
 
-/* Tables scroll inside the bubble; they never widen it or the page. */
 .md-table {
   max-width: 100%;
   overflow-x: auto;
@@ -143,7 +138,6 @@
   font-weight: var(--weight-semibold);
 }
 
-/* Code block: header row (language + Copy) above the scrollable code. */
 .code-block {
   min-width: 0;
   overflow: hidden;
@@ -209,7 +203,6 @@
   flex: none;
 }
 
-/* Reply actions: a row under the bubble; hidden until hover/focus on hover-capable screens. */
 .reply-actions {
   display: flex;
   gap: var(--space-1);
@@ -250,7 +243,6 @@
   }
 }
 
-/* Link to another agent in a reply (AgentPill): an inline button, not a URL. */
 .agent-pill {
   --avatar-size: 16px;
   display: inline-flex;
@@ -284,7 +276,6 @@
   outline-offset: 2px;
 }
 
-/* Touch: keep the 24px pill, grow only the hit area to the tap target (as .routine-switch does). */
 @media (pointer: coarse) {
   .agent-pill {
     position: relative;
@@ -313,7 +304,6 @@
   font-weight: var(--weight-regular);
 }
 
-/* The "Attach file" button an agent reply can show (AttachInline.tsx): inline, wraps whole. */
 .md .md-attach {
   margin-block: var(--space-1);
   vertical-align: middle;
@@ -322,7 +312,6 @@
 
 .md .md-attach[aria-disabled='true'] {
   cursor: not-allowed;
-  /* 0.5, not --opacity-disabled: the label stays readable in both themes. */
   opacity: 0.5;
 }
 

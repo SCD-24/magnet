@@ -1,12 +1,7 @@
-/* Notices that a /fork or /rewind the user left behind has ended: in flow, below the version banner. */
-
 .away-notices {
   display: flex;
   flex: none;
   flex-direction: column;
-  /* Three notices must not fill a phone screen: the rest scrolls inside the bar.
-     The floor keeps one whole notice (about 147px with a 2-line title and detail)
-     visible on a short viewport; 35vh is the fallback for browsers without dvh. */
   max-height: 35vh;
   max-height: max(35dvh, 160px);
   overflow-y: auto;
@@ -76,7 +71,6 @@
   outline-offset: var(--focus-width);
 }
 
-/* Inside the box: the button sits on the scroll box's top and right edge, where an outside ring is clipped. */
 .away-notice-dismiss:focus-visible {
   outline-offset: calc(var(--focus-width) * -1);
 }
@@ -119,7 +113,6 @@
   }
 }
 
-/* Focus moved here by script after the last dismissal: no ring, as the user did not Tab to it. */
 [data-away-focus]:focus {
   outline: none;
 }

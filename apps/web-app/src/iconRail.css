@@ -1,5 +1,3 @@
-/* Tablet (640-1023px): a 64px icon rail with handle tooltips and the agent panel as a right sheet. */
-
 .rail-tooltip {
   display: none;
 }
@@ -14,7 +12,6 @@
     padding: var(--space-3) var(--space-2);
   }
 
-  /* Show only the mark of the wordmark. */
   .rail-brand {
     width: var(--wordmark-height);
     margin: 0 auto var(--space-4);
@@ -32,7 +29,6 @@
     box-shadow: inset var(--space-1) 0 0 var(--color-accent);
   }
 
-  /* The label stays in the accessibility tree as the button's name. */
   .rail-item-text {
     position: absolute;
     width: 1px;
@@ -54,17 +50,14 @@
     display: none;
   }
 
-  /* The icon rail has no room for the section label. */
   .rail-label {
     display: none;
   }
 
-  /* ...or the first-room hint. `.rail` raises specificity: rooms.css loads after this file. */
   .rail .rail-rooms-hint {
     display: none;
   }
 
-  /* The Hidden group collapses to its chevron icon with a count badge; the text stays the name. */
   .rail-hidden-toggle {
     position: relative;
     justify-content: center;
@@ -97,7 +90,6 @@
     display: none;
   }
 
-  /* On the icon rail the count badge is the header's ::after; an unread section rings it. */
   .rail-section-toggle[data-unread]::after {
     width: auto;
     height: auto;
@@ -114,7 +106,6 @@
     justify-content: center;
   }
 
-  /* Compact account row: the avatar alone, so the menu opens inside the viewport. */
   .account-button {
     justify-content: center;
     width: var(--icon-button-size);

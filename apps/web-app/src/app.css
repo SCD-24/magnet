@@ -188,7 +188,6 @@ body {
   overflow-y: auto;
 }
 
-/* Section caps label above the agent rows. */
 .rail-label {
   margin: 0 0 var(--space-2);
   padding: 0 var(--space-3);
@@ -238,7 +237,6 @@ body {
   background: var(--color-surface-2);
 }
 
-/* Active row: soft accent fill and a heavier name; no bar, no accent text. */
 .rail-item[aria-current='true'] {
   background: var(--color-accent-soft);
 }
@@ -292,8 +290,6 @@ img.agent-avatar,
   min-height: 0;
 }
 
-/* Positioning context for the new-messages pill and Jump to latest: the conversation column,
-   so they stay above the composer whatever the viewport does. */
 .thread-frame {
   position: relative;
   display: flex;
@@ -779,7 +775,6 @@ samp {
 .composer {
   position: relative;
   width: 100%;
-  /* The thread column's 90% is of .thread's content box (minus its gutters); ours is of .conversation. */
   max-width: calc(
     clamp(
         var(--thread-min),
@@ -852,7 +847,6 @@ samp {
   }
 }
 
-/* The length note is the one hint that stays on phones: in flow, so a wrapped sentence cannot overlap the box. */
 .composer-limit .composer-box {
   margin-bottom: 0;
 }

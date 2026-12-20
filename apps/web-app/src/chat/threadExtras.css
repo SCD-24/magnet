@@ -1,6 +1,3 @@
-/* Thread state in the chat: the goal chip, the archived notice, compaction and fork dividers,
-   side questions and their answers, and a fork's inherited messages. */
-
 .thread-meta-bar {
   display: flex;
   padding: var(--space-2) var(--space-4) 0;
@@ -51,7 +48,6 @@
   font-weight: var(--weight-medium);
 }
 
-/* Compaction and fork dividers: the note text between two rules. */
 .turn-note[data-reason='thread.compacted'],
 .turn-note[data-reason='forked'] {
   display: flex;
@@ -72,7 +68,6 @@
   border-top: 1px solid var(--color-border-strong);
 }
 
-/* A fork's inherited messages: muted text, no fill, a rule on the side. */
 .turn-inherited {
   color: var(--color-text-2);
 }
@@ -85,7 +80,6 @@
   color: var(--color-text-2);
 }
 
-/* A side question: the user's bubble outlined, not filled, so it reads apart from the thread. */
 .turn-user.turn-side .turn-bubble {
   border: 1px dashed var(--color-accent);
   background: var(--color-surface);

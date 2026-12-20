@@ -67,7 +67,6 @@
   font-size: var(--font-size-xs);
 }
 
-/* Own class (not .rail-list) so selectors for the active agent rows stay unique. */
 .rail-archived-list {
   margin: 0;
   padding: 0;
@@ -78,7 +77,6 @@
   margin-top: var(--space-3);
 }
 
-/* Same style as the TEAMMATES / ARCHIVED section labels; the text stays 'Hidden (N)'. */
 .rail-hidden-toggle {
   display: flex;
   align-items: center;
@@ -161,7 +159,6 @@
   color: var(--color-text-2);
 }
 
-/* User-made sections reuse the Hidden group's toggle; the name is cut with an ellipsis, not the count. */
 .rail-section {
   margin-bottom: var(--space-3);
 }
@@ -182,7 +179,6 @@
   vertical-align: bottom;
 }
 
-/* A collapsed section with unread replies shows the same dot as an unread row. */
 .rail-section-toggle[data-unread]::after {
   content: '';
   flex: none;
@@ -199,7 +195,6 @@
   font-size: var(--font-size-xs);
 }
 
-/* With sections on, the TEAMMATES label is a button that opens the New section menu. */
 .rail-label-button {
   display: flex;
   align-items: center;
@@ -230,11 +225,9 @@
   }
 }
 
-/* Move to section dialog: one radio per destination, 44px rows on touch. */
 .section-pick {
   display: flex;
   flex-direction: column;
-  /* A fieldset's default min-width is min-content, which keeps a long name from truncating. */
   min-width: 0;
   max-height: 40vh;
   margin: 0;
@@ -298,7 +291,6 @@
   }
 }
 
-/* Sections that cannot be stored: a notice over the top of the chat, under dialogs and above the drawer. */
 .section-notice {
   position: fixed;
   top: var(--space-4);

@@ -495,6 +495,87 @@ export function scanHcl(text) {
   return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
 }
 
+function skipCssUrl(text, i) {
+  const open = /^url\([ \t\r\n]*(?!["'])/i.exec(text.slice(i, i + 40));
+  if (!open) return -1;
+  const close = text.indexOf(')', i + open[0].length);
+  return close === -1 ? text.length : close + 1;
+}
+
+function cssLiteralEnd(text, i) {
+  const c = text[i];
+  if (c === '"' || c === "'") return skipQuoted(text, i + 1, c, true);
+  if ((c === 'u' || c === 'U') && !IDENT.test(text[i - 1] ?? ' ')) return skipCssUrl(text, i);
+  return -1;
+}
+
+export function scanCss(text) {
+  const comments = [];
+  let firstCode = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith('/*', i)) {
+      const end = skipBlock(text, i, false);
+      comments.push(make('block', i, end, text));
+      i = end;
+    } else {
+      if (firstCode === -1 && !WS.test(text[i])) firstCode = i;
+      const end = cssLiteralEnd(text, i);
+      i = end === -1 ? i + 1 : end;
+    }
+  }
+  return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
+}
+
+function skipTomlMultiline(text, i, quote) {
+  const close = quote.repeat(3);
+  let j = i + 3;
+  while (j < text.length) {
+    if (quote === '"' && text[j] === '\\') j += 2;
+    else if (text.startsWith(close, j)) {
+      let end = j + 3;
+      while (text[end] === quote && end < j + 5) end++;
+      return end;
+    } else j++;
+  }
+  return text.length;
+}
+
+function skipTomlString(text, i, quote) {
+  let j = i + 1;
+  while (j < text.length && text[j] !== '\n') {
+    if (quote === '"' && text[j] === '\\') j += 2;
+    else if (text[j] === quote) return j + 1;
+    else j++;
+  }
+  return j;
+}
+
+function tomlLiteralEnd(text, i) {
+  const c = text[i];
+  if (c !== '"' && c !== "'") return -1;
+  if (text.startsWith(c.repeat(3), i)) return skipTomlMultiline(text, i, c);
+  return skipTomlString(text, i, c);
+}
+
+export function scanToml(text) {
+  const comments = [];
+  let firstCode = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '#') {
+      const end = lineEnd(text, i);
+      comments.push(make('line', i, end, text));
+      i = end;
+    } else {
+      if (firstCode === -1 && !WS.test(text[i])) firstCode = i;
+      const end = tomlLiteralEnd(text, i);
+      i = end === -1 ? i + 1 : end;
+    }
+  }
+  return { comments, firstCode: firstCode === -1 ? text.length : firstCode };
+}
+
 const SCRIPT_KINDS = {
   '.ts': ts.ScriptKind.TS,
   '.mts': ts.ScriptKind.TS,

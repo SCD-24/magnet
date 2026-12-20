@@ -1,5 +1,3 @@
-/* Magnet identity tokens — drop-in for apps/web-app/src/theme.css.
-   Faces are self-hosted so the PWA works offline and tenants do not call a font CDN. */
 @import '@fontsource/inter/latin-400.css';
 @import '@fontsource/inter/latin-500.css';
 @import '@fontsource/inter/latin-600.css';
@@ -12,11 +10,11 @@
   --color-bg: #f6f5fb;
   --color-surface: #ffffff;
   --color-surface-2: #efedf8;
-  --color-text: #17152b; /* 16.9:1 on bg */
-  --color-text-2: #55526b; /* 7.2:1 on surface */
+  --color-text: #17152b;
+  --color-text-2: #55526b;
   --color-border-subtle: #e2dff0;
   --color-border-strong: #b9b4d1;
-  --color-accent: #5a49e8; /* 5.6:1 on white, AA text */
+  --color-accent: #5a49e8;
   --color-accent-strong: #4535c9;
   --color-on-accent: #ffffff;
   --color-accent-soft: #ecebff;
@@ -110,21 +108,16 @@
   --z-tooltip: 40;
 }
 
-/*
-  Dark palette. Kept in two places on purpose: an explicit theme, and OS dark
-  mode when the user has not pinned light. The custom properties match; see
-  theme.test.ts.
-*/
 :root[data-theme='dark'] {
   color-scheme: dark;
   --color-bg: #0f0e1d;
   --color-surface: #1c1a33;
   --color-surface-2: #29274a;
-  --color-text: #ecebf7; /* 15.6:1 */
-  --color-text-2: #a7a4c2; /* 7.6:1 */
+  --color-text: #ecebf7;
+  --color-text-2: #a7a4c2;
   --color-border-subtle: #34315a;
   --color-border-strong: #45426a;
-  --color-accent: #9d92ff; /* 6.4:1 on surface */
+  --color-accent: #9d92ff;
   --color-accent-strong: #b8b0ff;
   --color-on-accent: #14123a;
   --color-accent-soft: #29265a;
@@ -152,11 +145,11 @@
     --color-bg: #0f0e1d;
     --color-surface: #1c1a33;
     --color-surface-2: #29274a;
-    --color-text: #ecebf7; /* 15.6:1 */
-    --color-text-2: #a7a4c2; /* 7.6:1 */
+    --color-text: #ecebf7;
+    --color-text-2: #a7a4c2;
     --color-border-subtle: #34315a;
     --color-border-strong: #45426a;
-    --color-accent: #9d92ff; /* 6.4:1 on surface */
+    --color-accent: #9d92ff;
     --color-accent-strong: #b8b0ff;
     --color-on-accent: #14123a;
     --color-accent-soft: #29265a;

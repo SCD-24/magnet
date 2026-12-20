@@ -30,11 +30,6 @@
   flex: 1;
 }
 
-/*
-  Settings is wider than the other dialogs. Phones keep the full-screen .modal rule in
-  account.css: this rule is scoped to 640px and up so its .modal.settings-modal selector
-  (higher specificity) cannot override that rule under 639px.
-*/
 @media (min-width: 640px) {
   .modal.settings-modal {
     width: min(var(--settings-modal-width), 100vw - var(--space-7));
@@ -42,13 +37,11 @@
   }
 }
 
-/* Vertical tab list on the left, the active panel on the right. */
 .settings-page {
   display: grid;
   grid-template-columns: var(--modal-tabs-width) minmax(0, 1fr);
 }
 
-/* Boxed card; the agent panel keeps this look. */
 .settings-section {
   margin-bottom: var(--space-4);
   padding: var(--space-4);
@@ -63,7 +56,6 @@
   font-weight: var(--weight-medium);
 }
 
-/* In the settings modal sections are not boxed: a hairline separates groups. */
 .settings-page .settings-section {
   margin: 0;
   padding: 0;
@@ -158,7 +150,6 @@
   display: none;
 }
 
-/* Mobile: the tabs become a scrollable row above the panel. */
 @media (max-width: 639px) {
   .settings-page {
     grid-template-columns: minmax(0, 1fr);
@@ -193,7 +184,6 @@
   font-size: var(--font-size-sm);
 }
 
-/* An empty list is followed by the add form: set it off with space and a rule. */
 .account-group .settings-empty {
   margin-bottom: var(--space-4);
 }
@@ -242,7 +232,6 @@
   list-style: none;
 }
 
-/* Account page groups. One column by default; two from 1440px; three from 2200px. */
 .account-group {
   display: flex;
   flex-direction: column;
@@ -255,7 +244,6 @@
   min-width: 0;
 }
 
-/* One column: forms and prose keep a readable line; wide blocks (tables) use the full column. */
 .account-group .settings-section:not(.settings-wide-block) {
   max-width: 720px;
 }
@@ -292,7 +280,6 @@
   }
 }
 
-/* The Models group places its cards by id, so the three share a row on wide screens. */
 .account-group-models > #model-providers {
   grid-area: providers;
 }
@@ -305,9 +292,6 @@
   grid-area: search;
 }
 
-/* A blocked submit on the Account page: an empty outline (a shape change, not only a colour one)
-   with a hint beside it that says what unblocks it. A disabled control is exempt from contrast
-   rules, so the hint carries the meaning. */
 .account-group .button-primary:disabled {
   border: 1px solid var(--color-border-strong);
   background: transparent;
@@ -316,7 +300,6 @@
   cursor: not-allowed;
 }
 
-/* Helper text on the Account page: 14px with a bounded line length, so it reads on wide screens. */
 .account-group .settings-help,
 .account-group .settings-status {
   max-width: 68ch;
@@ -324,7 +307,6 @@
   line-height: var(--line-height);
 }
 
-/* A radio that cannot be chosen: only the control looks disabled, the label stays readable. */
 .account-group .settings-radio {
   min-height: 32px;
 }
@@ -343,12 +325,10 @@
   margin-top: 0;
 }
 
-/* Wide screens stretch the Add form's inputs to the whole block; cap it. */
 .account-group .secret-add-form {
   max-width: 40rem;
 }
 
-/* A checklist of many agents scrolls inside its own box instead of making the card tall. */
 .agent-options {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
@@ -365,7 +345,6 @@
   margin: 0;
 }
 
-/* Key rows: providers, Brave Search, TypeSafe. One line closed; the key field opens in place. */
 .account-rows {
   margin: 0;
   padding: 0;
@@ -402,7 +381,6 @@
   font-weight: var(--weight-medium);
 }
 
-/* Brand dot: decoration only (aria-hidden in KeyRow); the heading text names the provider. */
 .account-row-dot {
   flex: none;
   width: 10px;
@@ -411,7 +389,6 @@
   background: var(--dot, var(--color-border-strong));
 }
 
-/* Focused by script after a save, like the page's h1, h2 and h3. */
 .account-row-name:focus {
   outline: none;
 }
@@ -484,7 +461,6 @@
   --dot: var(--model-gemini);
 }
 
-/* An empty live region keeps its place in the DOM; only its margin goes. Never display:none it. */
 .account-group .settings-status:empty {
   margin: 0;
 }
@@ -518,7 +494,6 @@
   font-family: var(--font-mono);
 }
 
-/* Key entry (model provider rows and web search): an accent focus ring. */
 .key-controls .button:focus-visible,
 .key-controls .field input:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -543,7 +518,6 @@
   margin: 0;
 }
 
-/* Narrow dialogs scroll the table sideways; the right-edge shadow cues more columns. */
 .settings-table-scroll {
   overflow-x: auto;
   background:
@@ -570,8 +544,6 @@
   font-weight: var(--weight-regular);
 }
 
-/* One card per secret: the header, facts, where it works, the Ask switch and the buttons stack, and
-   an open editor takes its own line under the buttons at card width. */
 .secret-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
@@ -592,7 +564,6 @@
   background: var(--color-surface-2);
 }
 
-/* Shape, not only colour: a revoked secret has a dashed edge and no fill. */
 .secret-card[data-status='revoked'] {
   border-style: dashed;
   background: transparent;
@@ -641,7 +612,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The 300px minimum of .where-lines was for a table cell. */
 .secret-card .where-lines {
   min-width: 0;
 }
@@ -738,7 +708,6 @@
   color: var(--color-positive);
 }
 
-/* Lessons page: a compact stats strip and in-page tabs. */
 .brain-stats {
   display: flex;
   flex-wrap: wrap;
@@ -789,7 +758,6 @@
 .threshold-lock[aria-pressed='true'] {
   border-color: var(--color-accent);
 }
-/* Approved packages: one row each, name + tag left, Remove right. */
 .package-list {
   display: flex;
   flex-direction: column;
@@ -814,7 +782,6 @@
   margin-left: auto;
 }
 
-/* Admin activity log: the table scrolls in its own box. */
 .activity-scroll {
   max-height: 24rem;
   overflow: auto;
@@ -838,7 +805,6 @@
   background: var(--color-surface);
 }
 
-/* "Where it works" lines of a secret (#45 P3). */
 .where-lines {
   display: flex;
   flex-direction: column;

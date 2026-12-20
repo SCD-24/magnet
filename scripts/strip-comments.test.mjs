@@ -319,6 +319,45 @@ test('hcl: comment markers inside strings, templates and heredocs stay', () => {
   );
 });
 
+test('css: block comments are removed', () => {
+  removed('a.css', '/* note */\na { b: c; }\n', 'a { b: c; }\n');
+  removed('a.css', 'a {\n  b: c; /* why */\n}\n', 'a {\n  b: c;\n}\n');
+  removed('a.css', 'a {\n  /* x\n     y */\n  b: c;\n}\n', 'a {\n  b: c;\n}\n');
+  removed('a.css', 'a { b: /* x */ c; }\n', 'a { b: c; }\n');
+});
+
+test('css: comment markers inside strings and urls stay, directives stay', () => {
+  kept('a.css', 'a::after { content: "/* x */"; }\n');
+  kept('a.css', "a::after { content: '/* x */'; }\n");
+  kept('a.css', 'a { b: url(data:image/svg+xml;utf8,<svg>/* x */</svg>); }\n');
+  kept('a.css', 'a { b: url( http://x/*y ); }\n');
+  kept('a.css', '/* stylelint-disable no-descending-specificity */\na { b: c; }\n');
+  kept('a.css', 'a { b: c; }\n/*# sourceMappingURL=a.css.map */\n');
+  kept('a.css', '/*! keep */\na { b: c; }\n');
+  kept('a.css', 'a::after { content: "\\" /* x */"; }\n');
+});
+
+test('toml: comments are removed', () => {
+  removed('a.toml', '# note\n[a]\nb = 1\n', '[a]\nb = 1\n');
+  removed('a.toml', '[a]\nb = 1 # why\n', '[a]\nb = 1\n');
+  removed('a.toml', '[a]\n# x\n# y\nb = 1\n', '[a]\nb = 1\n');
+});
+
+test('toml: markers inside strings stay, directives stay', () => {
+  kept('a.toml', '[a]\nb = "x # y"\nc = \'x # y\'\n');
+  kept('a.toml', '[a]\nb = "esc \\" # still string"\n');
+  kept('a.toml', '[a]\nb = """\n# data\n"""\nc = 1\n');
+  kept('a.toml', "[a]\nb = '''\n# data\n'''\nc = 1\n");
+  kept('a.toml', '[a]\nb = """x""" \n');
+  kept('a.toml', '#:schema https://example.com/a.json\n[a]\nb = 1\n');
+  removed(
+    'a.toml',
+    '[a]\nb = """\n# data\n"""\n# gone\nc = 1\n',
+    '[a]\nb = """\n# data\n"""\nc = 1\n',
+  );
+  removed('a.toml', '[a]\nb = "x" # gone\n', '[a]\nb = "x"\n');
+});
+
 test('unknown extensions and excluded paths are not scanned', () => {
   assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
   assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);

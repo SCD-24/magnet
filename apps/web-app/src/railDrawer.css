@@ -1,5 +1,3 @@
-/* Mobile (under 640px): a 56px chat header with a menu button and a left drawer for the rail. */
-
 .rail-drawer-root {
   position: fixed;
   inset: 0;
@@ -13,8 +11,6 @@
   animation: rail-drawer-fade var(--motion-med) ease-out;
 }
 
-/* Slides with `left`, not a transform: a transform would become the containing block of the
-   fixed row context menu inside the rail. */
 .rail-drawer {
   position: absolute;
   top: 0;
