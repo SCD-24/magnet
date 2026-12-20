@@ -14,13 +14,11 @@ provider "helm" {
   }
 }
 
-# Token comes from the VAULT_TOKEN environment variable.
 provider "vault" {
   address          = local.vault_provider_addr
   skip_child_token = true
 }
 
-# Initialising/unsealing a non-dev in-cluster Vault is out of scope.
 resource "terraform_data" "guard" {
   lifecycle {
     precondition {
@@ -53,7 +51,6 @@ resource "helm_release" "vault" {
   depends_on = [terraform_data.guard]
 }
 
-# Kubernetes auth so the External Secrets ClusterSecretStore becomes Ready (dev-mode Vault only).
 resource "kubernetes_cluster_role_binding_v1" "vault_auth_delegator" {
   count = local.vault_configure ? 1 : 0
 

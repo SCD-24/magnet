@@ -36,10 +36,6 @@ resource "google_container_cluster" "gke" {
 
   ip_allocation_policy {}
 
-  # GKE does not enforce Kubernetes NetworkPolicy unless the cluster turns it on, so the chart's
-  # policies (Keycloak #936, Temporal #906) would be inert here (#961). Calico (the network_policy
-  # block plus the addon) is an in-place change; Dataplane V2 (the advanced datapath provider) is
-  # ForceNew and would replace the cluster, and it cannot be combined with this block.
   network_policy {
     enabled  = true
     provider = "CALICO"
@@ -98,7 +94,6 @@ provider "helm" {
   }
 }
 
-# Token comes from the VAULT_TOKEN environment variable.
 provider "vault" {
   address          = local.vault_provider_addr
   skip_child_token = true
@@ -118,7 +113,6 @@ resource "random_password" "db" {
   special = false
 }
 
-# Private services access so Cloud SQL gets a private IP only.
 resource "google_compute_global_address" "private_services" {
   name          = "${var.name}-private-services"
   purpose       = "VPC_PEERING"
@@ -140,7 +134,6 @@ resource "google_sql_database_instance" "pg" {
   deletion_protection = true
 
   settings {
-    # Cloud SQL defaults PostgreSQL 16+ instances to Enterprise Plus, which does not offer custom tiers such as the default db_tier db-custom-2-7680.
     edition = "ENTERPRISE"
     tier    = var.db_tier
 

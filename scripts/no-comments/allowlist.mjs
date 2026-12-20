@@ -10,6 +10,9 @@ export const LANGUAGES = {
   '.go': 'go',
   '.sql': 'sql',
   '.sh': 'shell',
+  '.tf': 'hcl',
+  '.hcl': 'hcl',
+  '.tfvars': 'hcl',
 };
 
 export const EXCLUDED_PREFIXES = [
@@ -80,6 +83,7 @@ const DIRECTIVES = {
   shell: SHELL_DIRECTIVES,
   dockerfile: [],
   dockerignore: [],
+  hcl: [],
 };
 
 const DOCKERFILE_NAME = /(^|\/)([^/]+\.)?Dockerfile$/;

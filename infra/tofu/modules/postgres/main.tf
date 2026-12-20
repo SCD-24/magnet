@@ -42,8 +42,6 @@ resource "kubernetes_secret_v1" "superuser" {
   }
 }
 
-# Cluster CR ships as a tiny local chart (not kubernetes_manifest) so planning works
-# before the CNPG CRDs exist.
 resource "helm_release" "cluster" {
   count     = local.cnpg ? 1 : 0
   name      = var.cluster_name
@@ -72,8 +70,6 @@ resource "terraform_data" "dsn_guard" {
   }
 }
 
-# Admin DSN goes straight to Vault; only the reference is ever output.
-# Roles and databases are NOT created here (handled by the app's migrations/bootstrap).
 resource "vault_kv_secret_v2" "admin_dsn" {
   count = local.cnpg ? 1 : 0
   mount = var.vault_kv_mount
