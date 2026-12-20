@@ -8,6 +8,30 @@ resource "helm_release" "traefik" {
   wait             = true
   timeout          = 600
 
+  values = [yamlencode({
+    extraObjects = [{
+      apiVersion = "traefik.io/v1alpha1"
+      kind       = "Middleware"
+      metadata = {
+        name      = "hsts"
+        namespace = "traefik"
+      }
+      spec = {
+        headers = {
+          stsSeconds           = 31536000
+          stsIncludeSubdomains = true
+        }
+      }
+    }]
+    ports = {
+      websecure = {
+        http = {
+          middlewares = ["traefik-hsts@kubernetescrd"]
+        }
+      }
+    }
+  })]
+
   set {
     name  = "service.spec.type"
     value = var.ingress_service_type

@@ -52,6 +52,13 @@ describe('deploy/proxy files (static)', () => {
       assert.ok(code.includes(`header_up X-Forwarded-${h}`), h);
   });
 
+  test('sends HSTS from the common block', () => {
+    assert.match(
+      code,
+      /\(common\) \{[^}]*header Strict-Transport-Security "max-age=31536000; includeSubDomains"/,
+    );
+  });
+
   test('routes only the Keycloak magnet realm and resources', () => {
     assert.doesNotMatch(code, /\/admin|realms\/master|welcome/);
     assert.ok(code.includes('path_regexp ^/(realms/magnet(/|$)|resources/)'));
@@ -357,5 +364,11 @@ suite('deploy/proxy/Caddyfile routing (real Caddy, fake upstreams)', () => {
       const r = await get('', '/');
       assert.equal(r.headers.server, undefined);
     });
+
+    for (const sub of ['', 'api', 'events', 'auth'])
+      test(`${sub || 'web'}: Strict-Transport-Security is sent`, async () => {
+        const r = await get(sub, sub === 'auth' ? '/realms/magnet/' : '/healthz');
+        assert.equal(r.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains');
+      });
   });
 });
