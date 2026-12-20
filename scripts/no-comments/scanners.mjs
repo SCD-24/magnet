@@ -273,6 +273,10 @@ class ShellScanner {
         if (this.firstCode === -1 && !inSubshell) this.firstCode = i;
         i = this.arithmetic(i - 1);
         wordStart = false;
+      } else if (c === '(' && /[<>=]/.test(text[i - 1] ?? '')) {
+        if (this.firstCode === -1 && !inSubshell) this.firstCode = i;
+        i = this.command(i + 1);
+        wordStart = false;
       } else if (c === '<' && text.startsWith('<<', i) && text[i + 2] !== '<') {
         i = this.heredocStart(i);
         wordStart = true;
@@ -357,10 +361,16 @@ function isJsxContainer(node) {
   return node?.kind === ts.SyntaxKind.JsxElement || node?.kind === ts.SyntaxKind.JsxFragment;
 }
 
-function hasVisibleTextNeighbour(parent) {
+function isLayoutOnlyText(node) {
+  return /^\s*$/.test(node.text) && node.text.includes('\n');
+}
+
+function hasMeaningfulTextNeighbour(parent) {
   const siblings = parent.parent.children;
   const at = siblings.indexOf(parent);
-  return [siblings[at - 1], siblings[at + 1]].some((n) => n && isJsxText(n) && /\S/.test(n.text));
+  return [siblings[at - 1], siblings[at + 1]].some(
+    (n) => n && isJsxText(n) && !isLayoutOnlyText(n),
+  );
 }
 
 function emptyJsxBraces(leaf, sourceFile) {
@@ -369,7 +379,7 @@ function emptyJsxBraces(leaf, sourceFile) {
     return null;
   }
   if (parent.expression || !isJsxContainer(parent.parent)) return null;
-  if (hasVisibleTextNeighbour(parent)) return null;
+  if (hasMeaningfulTextNeighbour(parent)) return null;
   return { start: parent.getStart(sourceFile), end: parent.end };
 }
 

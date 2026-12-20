@@ -297,3 +297,34 @@ test('ts: tool-reading comments are kept', () => {
     kept('a.ts', `const a = 1;\n${d}const b = 2;\n`);
   }
 });
+
+test('jsx: braces next to whitespace-only text without a newline keep the children unchanged (N1)', () => {
+  for (const code of [
+    'const x = <p><b/> {/* c */} <i/></p>;\n',
+    'const x = <p><b/>\n  {/* c */} <i/></p>;\n',
+    'const x = <p><b/>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}\n  {/* c */} {y}</p>;\n',
+    'const x = <p>{/* c */} <i/></p>;\n',
+  ]) {
+    assert.equal(jsxChildren(strip('a.tsx', code)), jsxChildren(code), code);
+    assert.deepEqual(violations('a.tsx', strip('a.tsx', code)), [], code);
+  }
+});
+
+test('jsx: braces between tags are still removed when the text around them is only layout', () => {
+  removed(
+    'a.tsx',
+    'const x = <p>\n  <b />{/* c */}\n  <i />\n</p>;\n',
+    'const x = <p>\n  <b />\n  <i />\n</p>;\n',
+  );
+  removed('a.tsx', 'const x = <p><b />{/* c */}</p>;\n', 'const x = <p><b /></p>;\n');
+});
+
+test('shell: a hash right after a process substitution or array assignment is part of the word (N2)', () => {
+  kept('a.sh', 'diff <(ls)#x\n');
+  kept('a.sh', 'cat >(tee f)#x\n');
+  kept('a.sh', 'a=(x y)#z\n');
+  removed('a.sh', 'diff <(ls) # note\n', 'diff <(ls)\n');
+  removed('a.sh', 'a=(x y) # note\n', 'a=(x y)\n');
+  removed('a.sh', 'diff <(ls # inner\n) b\n', 'diff <(ls\n) b\n');
+});

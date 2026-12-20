@@ -108,8 +108,7 @@ function mergeRanges(ranges) {
     if (last && r.start <= last.end) {
       last.end = Math.max(last.end, r.end);
       last.jsx = last.jsx && r.jsx;
-    }
-    else merged.push({ ...r });
+    } else merged.push({ ...r });
   }
   return merged;
 }
