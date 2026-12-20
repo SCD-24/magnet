@@ -352,7 +352,24 @@ made. `restore.sh` does not let that reach users silently:
      issuer, so a subject that exists under two issuers resolves to both users. `--apply` refuses (exit 1, nothing written) when
      the registry has no user with an OIDC subject at all (a wrong or half-done restore), and prints a warning when fewer
      entries resolve than the marker has (an erased user who never signed in to Magnet has no row). Delete `erasure-uids` together with the
-     marker. The Postgres rows, Vault, MinIO and the computer state volume are still erased by hand from this list.
+     marker. Vault, MinIO and the computer state volume are still erased by hand from this list.
+     **Postgres** (third store of #179, **re-opens, deletes no row**): with only `postgres` running and `erasure-uids` written,
+     `deploy/backup/reapply-erasures.sh --store postgres` is a dry run (counts only, read-only session); `--apply` makes
+     every listed user's erasure request `running` with its grace period over, in one transaction as the container's
+     Postgres superuser, then reads it back in a second read-only session and notes `<hash> postgres-reopened <time>` in
+     `erasure-reapplied`. A user with no open request gets a new `running` request; a `pending` one is moved to `running`
+     (if one is still inside its grace period the whole transaction fails and nothing is committed: a clock or ledger
+     problem for a person to look at); a `running` one is left alone, so a second run changes nothing; a user with no
+     `registry."user"` row is counted and skipped. The ids reach psql as data on stdin; the SQL is constant. The account is
+     then `erasure_pending` (no sign-in, API call, routine, wake or agent run; `computer.erasure_running` is true, so
+     computer-runtime creates no VM for it). **It deletes no row from any table**: the erasure worker removes the rows once
+     its row stages exist (#1430, slice 3), so until then those rows remain in the restored database, blocked.
+     Before any database call it re-checks `erasure-uids` like the marker (regular file, not a link, owned by root or you, no
+     group/other write), requires every line to be `<hash> <user id>` with the hash in the marker, and refuses (exit 1) a hash
+     that maps to more than one user id (one of them may be another person's account: resolve it by hand, then remove the
+     extra lines; there is no override flag) and a user id on more than one line. It prints counts only and never removes the
+     marker. Open question for the owner: is "re-opened and blocked, rows deleted later by the worker" enough for this
+     step? If rows must be gone before traffic, #179 stays blocked on the worker's stages 4-8.
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
@@ -363,8 +380,8 @@ made. `restore.sh` does not let that reach users silently:
 worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
 state by hash yet. Only the Keycloak step (`reapply-erasures.sh --store keycloak`, above) deletes, and it works only if the
 ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other stores need; the
-Postgres, Vault, MinIO and computer-state deletes are not built (they need the erasure worker's stage functions and a
-one-shot mode of computer-runtime).
+Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes, Vault, MinIO and
+computer-state deletes are not built (they need the erasure worker's stage functions and a one-shot mode of computer-runtime).
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
 
