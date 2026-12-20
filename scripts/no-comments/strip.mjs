@@ -114,7 +114,15 @@ function protectedJsx(comments, stripped) {
   return blocked;
 }
 
-function cutRange(text, range) {
+function cutKeepingBreak(text, range, before) {
+  let from = range.start;
+  let to = range.end;
+  while (from > 0 && /[ \t]/.test(text[from - 1])) from--;
+  while (/[ \t]/.test(text[to] ?? '')) to++;
+  return { from, to, insert: /^[ \t]*$/.test(before) ? '' : '\n' };
+}
+
+function cutRange(text, range, breaksStatements) {
   const ls = lineStartOf(text, range.start);
   const le = lineEndOf(text, range.end);
   const before = text.slice(ls, range.start);
@@ -132,9 +140,13 @@ function cutRange(text, range) {
     while (from > 0 && /[ \t]/.test(text[from - 1])) from--;
     return { from, to, insert: '' };
   }
+  if (breaksStatements && text.slice(range.start, range.end).includes('\n')) {
+    return cutKeepingBreak(text, range, before);
+  }
   const spaceBefore = /\s/.test(text[from - 1] ?? ' ');
   if (spaceBefore) while (/[ \t]/.test(text[to] ?? '')) to++;
-  const needsSpace = !spaceBefore && !/\s/.test(text[to] ?? ' ');
+  const emptyBraces = text[from - 1] === '{' && text[to] === '}';
+  const needsSpace = !spaceBefore && !emptyBraces && !/\s/.test(text[to] ?? ' ');
   return { from, to, insert: needsSpace ? ' ' : '' };
 }
 
@@ -146,9 +158,10 @@ export function strip(path, text) {
     const r = removalRange(text, c);
     return c.jsxBraces && blocked.has(c.jsxBraces.start) ? { start: c.start, end: c.end } : r;
   });
+  const breaksStatements = result.language === 'ts' || result.language === 'go';
   let out = text;
   for (const range of mergeRanges(ranges).reverse()) {
-    const cut = cutRange(out, range);
+    const cut = cutRange(out, range, breaksStatements);
     out = out.slice(0, cut.from) + cut.insert + out.slice(cut.to);
   }
   return out;

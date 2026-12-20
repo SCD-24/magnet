@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import ts from 'typescript';
 import { strip, violations } from './no-comments/strip.mjs';
 
 const kept = (path, text) => {
@@ -163,4 +164,83 @@ test('go: line and block comments are removed, directives and strings stay', () 
 test('unknown extensions and excluded paths are not scanned', () => {
   assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
   assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);
+});
+
+test('shell: a hash after a brace inside a word is not a comment', () => {
+  kept('a.sh', 'echo {#,a}\n');
+  kept('a.sh', 'echo a}#b\n');
+  kept('a.sh', 'echo ${a}#b\n');
+  removed('a.sh', '{ # note\n  echo hi\n}\n', '{\n  echo hi\n}\n');
+  removed('a.sh', 'f() { echo hi; } # note\n', 'f() { echo hi; }\n');
+});
+
+test('ts and go: removing a block comment that spans lines keeps the line break', () => {
+  removed('a.ts', 'function f() {\n  return /*\n*/ 1;\n}\n', 'function f() {\n  return\n1;\n}\n');
+  removed('a.ts', 'a /*\n*/ ++b;\n', 'a\n++b;\n');
+  removed(
+    'a.go',
+    'package m\n\nfunc f() int {\n\treturn /*\n*/ 1\n}\n',
+    'package m\n\nfunc f() int {\n\treturn\n1\n}\n',
+  );
+  removed('a.ts', 'f(a, /* one line */ b);\n', 'f(a, b);\n');
+});
+
+test('ts: stripping never changes what the compiler emits for line-break comments', () => {
+  const emit = (code) =>
+    ts
+      .transpileModule(code, { compilerOptions: { target: 'esnext', removeComments: true } })
+      .outputText.replace(/\s+/g, ' ');
+  for (const code of [
+    'function f() {\n  return /*\n*/ 1;\n}\n',
+    'let a = 1, b = 1;\na /*\n*/ ++b;\n',
+  ]) {
+    assert.equal(emit(strip('a.ts', code)), emit(code));
+  }
+});
+
+const jsxChildren = (code) => {
+  const out = ts.transpileModule(code, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: 'esnext', removeComments: true },
+    fileName: 'a.tsx',
+  }).outputText;
+  return out.replace(/\s+/g, ' ');
+};
+
+test('jsx: a comment between visible text keeps the braces so the rendered text is unchanged', () => {
+  const inline = 'const x = <p>a{/* n */}b</p>;\n';
+  removed('a.tsx', inline, 'const x = <p>a{}b</p>;\n');
+  assert.equal(jsxChildren(strip('a.tsx', inline)), jsxChildren(inline));
+  const lines = 'const x = <p>\n  Hello\n  {/* note */}\n  world\n</p>;\n';
+  removed('a.tsx', lines, 'const x = <p>\n  Hello\n  {}\n  world\n</p>;\n');
+  assert.equal(jsxChildren(strip('a.tsx', lines)), jsxChildren(lines));
+});
+
+test('jsx: a comment between elements or blank text is removed with its braces', () => {
+  removed(
+    'a.tsx',
+    'const x = <p>\n  <b />\n  {/* note */}\n  <i />\n</p>;\n',
+    'const x = <p>\n  <b />\n  <i />\n</p>;\n',
+  );
+});
+
+test('shell: a left shift inside (( )) or $(( )) is not a heredoc', () => {
+  removed('a.sh', '(( x = y << z ))\n# gone\nz\n# gone too\n', '(( x = y << z ))\nz\n');
+  removed('a.sh', 'x=$(( 1 << 2 ))\n# gone\n', 'x=$(( 1 << 2 ))\n');
+  kept('a.sh', 'cat <<EOF\n# body\nEOF\n');
+});
+
+test('ts: tool-reading comments are kept', () => {
+  for (const d of [
+    '// @vitest-environment jsdom\n',
+    '// @jest-environment node\n',
+    '/** @jsxImportSource preact */\n',
+    '/* @jsx h */\n',
+    '/** @jsxFrag Fragment */\n',
+    '//# sourceMappingURL=a.js.map\n',
+    '//# sourceURL=a.js\n',
+    '// biome-ignore lint/suspicious/noExplicitAny: x\n',
+    '// noinspection JSUnused\n',
+  ]) {
+    kept('a.ts', `const a = 1;\n${d}const b = 2;\n`);
+  }
 });

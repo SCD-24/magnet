@@ -269,6 +269,10 @@ class ShellScanner {
       } else if (c === '\n') {
         i = this.heredocs.length > 0 ? this.skipHeredocBodies(i + 1) : i + 1;
         wordStart = true;
+      } else if (c === '(' && text[i + 1] === '(' && wordStart) {
+        if (this.firstCode === -1 && !inSubshell) this.firstCode = i;
+        i = this.arithmetic(i - 1);
+        wordStart = false;
       } else if (c === '<' && text.startsWith('<<', i) && text[i + 2] !== '<') {
         i = this.heredocStart(i);
         wordStart = true;
@@ -276,7 +280,7 @@ class ShellScanner {
         if (this.firstCode === -1 && !inSubshell && !WS.test(c)) this.firstCode = i;
         if (c === '(') depth++;
         if (c === ')' && inSubshell && --depth === 0) return i + 1;
-        wordStart = /[\s;&|(){}<>]/.test(c);
+        wordStart = /[\s;&|()<>]/.test(c);
         i++;
       }
     }
@@ -349,12 +353,23 @@ function triviaComments(text, from, to) {
   return comments;
 }
 
+function isJsxContainer(node) {
+  return node?.kind === ts.SyntaxKind.JsxElement || node?.kind === ts.SyntaxKind.JsxFragment;
+}
+
+function hasVisibleTextNeighbour(parent) {
+  const siblings = parent.parent.children;
+  const at = siblings.indexOf(parent);
+  return [siblings[at - 1], siblings[at + 1]].some((n) => n && isJsxText(n) && /\S/.test(n.text));
+}
+
 function emptyJsxBraces(leaf, sourceFile) {
   const parent = leaf.parent;
   if (leaf.kind !== ts.SyntaxKind.CloseBraceToken || parent?.kind !== ts.SyntaxKind.JsxExpression) {
     return null;
   }
-  if (parent.expression) return null;
+  if (parent.expression || !isJsxContainer(parent.parent)) return null;
+  if (hasVisibleTextNeighbour(parent)) return null;
   return { start: parent.getStart(sourceFile), end: parent.end };
 }
 
