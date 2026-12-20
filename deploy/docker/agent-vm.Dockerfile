@@ -88,7 +88,7 @@ RUN apt-get update \
  && apt-mark auto gpg \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
- && groupadd --system shared \
+ && groupadd --system --gid 19991 shared \
  && groupadd --system --gid 19990 magnet-verify \
  && useradd --system --uid 19990 --gid 19990 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin magnet-verify \
  && mkdir -p /usr/local/libexec/magnet /run/magnet

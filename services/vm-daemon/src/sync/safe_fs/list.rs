@@ -15,10 +15,10 @@ pub struct Entry {
     pub is_file: bool,
 }
 
-struct Dir(NonNull<libc::DIR>);
+pub(super) struct Dir(NonNull<libc::DIR>);
 
 impl Dir {
-    fn new(fd: OwnedFd) -> io::Result<Self> {
+    pub(super) fn new(fd: OwnedFd) -> io::Result<Self> {
         let raw = fd.into_raw_fd();
         // SAFETY: `raw` is a live dir fd we own; on success the stream owns it.
         let dir = unsafe { libc::fdopendir(raw) };
@@ -30,12 +30,12 @@ impl Dir {
         })
     }
 
-    fn fd(&self) -> RawFd {
+    pub(super) fn fd(&self) -> RawFd {
         // SAFETY: the stream is open until drop.
         unsafe { libc::dirfd(self.0.as_ptr()) }
     }
 
-    fn next_name(&mut self) -> io::Result<Option<Vec<u8>>> {
+    pub(super) fn next_name(&mut self) -> io::Result<Option<Vec<u8>>> {
         loop {
             // SAFETY: errno is thread-local; clearing it tells end of stream from an error.
             unsafe { *libc::__errno_location() = 0 };

@@ -223,6 +223,13 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
 
+  it('pins the shared group to gid 19991 so persistent shared disks never drift across image rebuilds', () => {
+    expect(text).toContain('groupadd --system --gid 19991 shared');
+    const strip = text.indexOf('chmod a-s');
+    expect(strip).toBeGreaterThan(0);
+    expect(text.indexOf('groupadd --system --gid 19991 shared')).toBeLessThan(strip);
+  });
+
   it('creates the magnet-verify user with uid and gid 19990, no home and no login, before the setuid strip', () => {
     expect(text).toContain('groupadd --system --gid 19990 magnet-verify');
     const useradd = /useradd ([^&\n]*) magnet-verify(?= |$)/m.exec(text);

@@ -56,6 +56,11 @@ async fn watch_and_sync(
         let groups = std::fs::read_to_string("/etc/group").unwrap_or_default();
         cfg.gid = gid_of_group(&groups, crate::shared::SHARED_GROUP);
     }
+    if cfg.gid.is_some() {
+        if let Err(e) = super::safe_fs::normalize_tree(&cfg.root, "", super::DIR_MODE, cfg.gid) {
+            tracing::warn!(error = %e, "shared permissions repair failed");
+        }
+    }
     let Some(source) = open_watch(&cfg.root, &health) else {
         return;
     };
