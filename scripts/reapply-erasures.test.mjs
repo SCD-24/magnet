@@ -468,7 +468,10 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     assert.match(dry.stderr, /registry has 0 user\(s\)/);
     const r = run(inst, ['--store', 'uids', '--apply']);
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /no user with an OIDC subject: wrong or half-done restore\? nothing written/);
+    assert.match(
+      r.stderr,
+      /no user with an OIDC subject: wrong or half-done restore\? nothing written/,
+    );
     assert.equal(readFileSync(uidsFile(inst), 'utf8'), 'earlier answer\n');
     assert.deepEqual(leftovers(inst), []);
   });
@@ -784,7 +787,10 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     assert.match(dry.stderr, /1 pending request\(s\) are still in their grace period/);
     const r = apply(inst);
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /1 pending erasure request\(s\) are still in their grace period.*rolled back/);
+    assert.match(
+      r.stderr,
+      /1 pending erasure request\(s\) are still in their grace period.*rolled back/,
+    );
     assert.equal(JSON.stringify(db(inst)), before, 'user a got no request either');
     assert.equal(existsSync(note(inst)), false);
   });
@@ -834,7 +840,11 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     const data = readFileSync(join(inst.state, 'psql.data'), 'utf8');
     assert.match(data, hasUid(uidOf('sub-a')), 'the ids go in as data on stdin');
     const calls = readFileSync(join(inst.state, 'calls.log'), 'utf8');
-    assert.doesNotMatch(calls, /[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{64}/, 'no id or hash on a command line');
+    assert.doesNotMatch(
+      calls,
+      /[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{64}/,
+      'no id or hash on a command line',
+    );
     for (const text of [r.stdout, r.stderr]) {
       assert.doesNotMatch(text, /[0-9A-HJKMNP-TV-Z]{26}/);
       assert.doesNotMatch(text, /[0-9a-f]{64}/);
@@ -871,7 +881,10 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     };
     for (const [label, opts] of Object.entries(cases)) {
       const inst = makeInstall({ marker: ['sub-a'], users: ['sub-a'], ...opts });
-      for (const args of [['--store', 'postgres'], ['--store', 'postgres', '--apply']]) {
+      for (const args of [
+        ['--store', 'postgres'],
+        ['--store', 'postgres', '--apply'],
+      ]) {
         const r = run(inst, args);
         assert.equal(r.status, 1, `${label}: ${r.stderr}`);
         noCalls(inst, label);
