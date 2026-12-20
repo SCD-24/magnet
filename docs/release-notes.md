@@ -3,6 +3,13 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Audit event when the owner flips "allow in routines" on a secret (#198)
+
+**Who:** operators. **Migration only (0348): no worker restart, no VM image change.**
+
+- Turning a secret's `allow_unattended` switch on or off now appends one `policy.secret_allow_unattended_changed` event in the same transaction, with the secret's name and host, `from`, `to` and `changed_by` (the owner's user id). It never holds a value or token. A repeat write of the stored value appends nothing.
+- The event is written by a trigger (a `SECURITY DEFINER` function of `runtime_owner`), so it covers every writer. `platform_api_secrets` gets no grant on the event log. The type starts with `policy.`, so triggers and runtime subscribers cannot read it.
+
 ## Restore: resolve the user ids of pending erasures (#179, second store)
 
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**

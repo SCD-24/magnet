@@ -748,6 +748,10 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_secrets, runtime_owner]
         reason: "The platform API's host-index resync loop (#45 W8) must find the hosts migration 0337 queued across tenants before any tenant is known; returns user id and host only, oldest first, at most 100, and writes nothing. Its read of runtime.user_secret_host_resync is admitted by the policy resync_read, which holds only while current_user is runtime_owner (inside this function); the loop then rewrites each host in that tenant's own context and deletes its row (0337)."
+      'runtime.user_secret_unattended_audit()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: 'Trigger on runtime.user_secret: when allow_unattended changes (or a row is created with it on), appends one policy.secret_allow_unattended_changed event (secret name, host, from, to, changed_by; never a value) in the changing transaction, whatever role wrote it, so platform_api_secrets needs no grant on the event log. runtime_owner_insert_types holds the function to that one type (0348).'
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
