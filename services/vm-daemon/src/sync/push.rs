@@ -8,7 +8,7 @@ use unicode_normalization::{is_nfc, UnicodeNormalization};
 
 use super::local_only::KeptLocal;
 use super::state::Known;
-use super::{is_ignored, safe_fs, sha_hex, SyncError, Syncer, MAX_FILE_BYTES};
+use super::{is_ignored, safe_fs, sha_hex, SyncError, Syncer, DIR_MODE, MAX_FILE_BYTES};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Pushed {
@@ -114,6 +114,7 @@ impl Syncer {
         if !is_dir {
             return self.upload_file(rel, uid).await.map(|_| ());
         }
+        self.normalize_shared(rel);
         let entries = match self.list_normalized(rel) {
             Ok(entries) => entries,
             Err(e) if e.kind() == ErrorKind::NotFound || safe_fs::is_unusable_path(&e) => {
@@ -151,9 +152,19 @@ impl Syncer {
         let rel = &self
             .normalize_on_disk(rel)
             .inspect_err(|e| self.note_upload(rel, Err(e)))?;
+        self.normalize_shared(rel);
         let saved = self.push_guarded(rel, &agent).await;
         self.note_upload(rel, saved.as_ref().copied());
         saved
+    }
+
+    fn normalize_shared(&self, rel: &str) {
+        if self.cfg.gid.is_none() {
+            return;
+        }
+        if let Err(e) = safe_fs::normalize_path(&self.cfg.root, rel, DIR_MODE, self.cfg.gid) {
+            tracing::warn!(path = rel, error = %e, "shared path permissions not normalized");
+        }
     }
 
     async fn push_guarded(&mut self, rel: &str, agent: &str) -> Result<bool, SyncError> {

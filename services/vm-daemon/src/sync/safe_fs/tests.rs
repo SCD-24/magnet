@@ -244,3 +244,81 @@ fn write_file_if_syncs_the_file_before_the_rename_and_the_directory_after_it() {
     assert!(is_changed(&e), "{e}");
     assert_eq!(take(), [Step::SyncFile]);
 }
+
+#[test]
+fn shared_file_mode_adds_group_rw_keeps_exec_and_strips_other() {
+    assert_eq!(perms::shared_file_mode(0o600), 0o660);
+    assert_eq!(perms::shared_file_mode(0o700), 0o770);
+    assert_eq!(perms::shared_file_mode(0o644), 0o660);
+    assert_eq!(perms::shared_file_mode(0o755), 0o770);
+    assert_eq!(perms::shared_file_mode(0o400), 0o660);
+    assert_eq!(perms::shared_file_mode(0o4755), 0o770);
+}
+
+#[test]
+fn normalize_tree_repairs_modes_without_following_symlinks_or_hardlinks() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_file = outside.path().join("secret");
+    fs::write(&outside_file, b"s").unwrap();
+    fs::set_permissions(&outside_file, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let sub = dir.path().join("zoho/nested");
+    fs::create_dir_all(&sub).unwrap();
+    let plain = sub.join("note.md");
+    let script = sub.join("run.sh");
+    let hard = sub.join("linked");
+    fs::write(&plain, b"hi").unwrap();
+    fs::write(&script, b"#!/bin/sh").unwrap();
+    fs::write(&hard, b"h").unwrap();
+    fs::hard_link(&hard, sub.join("linked2")).unwrap();
+    symlink(&outside_file, sub.join("sym_file")).unwrap();
+    symlink(outside.path(), dir.path().join("sym_dir")).unwrap();
+
+    fs::set_permissions(&plain, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&hard, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(dir.path().join("zoho"), fs::Permissions::from_mode(0o700)).unwrap();
+
+    normalize_tree(dir.path(), "", 0o770, None).unwrap();
+
+    assert_eq!(
+        fs::metadata(dir.path().join("zoho")).unwrap().mode() & 0o777,
+        0o770
+    );
+    assert_eq!(fs::metadata(&sub).unwrap().mode() & 0o777, 0o770);
+    assert_eq!(fs::metadata(&plain).unwrap().mode() & 0o777, 0o660);
+    assert_eq!(fs::metadata(&script).unwrap().mode() & 0o777, 0o770);
+    assert_eq!(fs::metadata(&hard).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(fs::metadata(&outside_file).unwrap().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn normalize_path_repairs_ancestors_and_target_subtree() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("rooms/r1/work");
+    fs::create_dir_all(&nested).unwrap();
+    let draft = nested.join("pr.md");
+    fs::write(&draft, b"draft").unwrap();
+    fs::set_permissions(&draft, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(
+        dir.path().join("rooms/r1"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+
+    normalize_path(dir.path(), "rooms/r1/work/pr.md", 0o770, None).unwrap();
+
+    assert_eq!(
+        fs::metadata(dir.path().join("rooms/r1")).unwrap().mode() & 0o777,
+        0o770
+    );
+    assert_eq!(fs::metadata(&nested).unwrap().mode() & 0o777, 0o770);
+    assert_eq!(fs::metadata(&draft).unwrap().mode() & 0o777, 0o660);
+}
