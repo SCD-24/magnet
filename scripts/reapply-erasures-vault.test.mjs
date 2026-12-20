@@ -69,9 +69,18 @@ if (a === 'token' && b === 'revoke') {
   if (process.env.FAKE_VAULT_REVOKE_FAIL) fail('Error: revoke failed');
   process.exit(0);
 }
+if (a === 'token' && b === 'capabilities') {
+  if (token !== 'CHILD-TOKEN') fail('Error: permission denied');
+  console.log(process.env.FAKE_VAULT_CAPS || 'delete, list');
+  process.exit(0);
+}
 if (a === 'kv' && token !== 'CHILD-TOKEN') fail('Error: permission denied');
 const path = args[args.length - 1];
+const deletedAny = () => fs.readFileSync(st + '/vault.log', 'utf8').includes('kv metadata delete');
 if (a === 'kv' && b === 'list') {
+  if (process.env.FAKE_VAULT_LIST_ERROR && (!process.env.FAKE_VAULT_LIST_ERROR_AFTER_DELETE || deletedAny())) {
+    fail(process.env.FAKE_VAULT_LIST_ERROR, 2);
+  }
   if (process.env.FAKE_VAULT_BAD_NAME && kv().some((p) => p.startsWith(path))) {
     console.log(JSON.stringify(['ok', 'x"; rm -rf /; "']));
     process.exit(0);
@@ -83,7 +92,7 @@ if (a === 'kv' && b === 'list') {
     const i = rest.indexOf('/');
     names.add(i < 0 ? rest : rest.slice(0, i + 1));
   }
-  if (names.size === 0) fail('No value found at ' + path, 2);
+  if (names.size === 0) { console.log('{}'); process.exit(2); }
   console.log(JSON.stringify([...names]));
   process.exit(0);
 }
@@ -262,6 +271,55 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
     assert.equal(deletes(inst).length, 0);
     assert.equal(kvOf(inst).length, 4);
     assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('a failed listing is not an empty one: a 403 stops the run before any delete and notes nothing', () => {
+    const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
+    const r = apply(inst, { FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: permission denied (403)' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /something other than plain key names or an empty listing/);
+    assert.doesNotMatch(r.stderr, /read back: none left/);
+    assert.equal(deletes(inst).length, 0);
+    assert.equal(kvOf(inst).length, 4);
+    assert.equal(existsSync(note(inst)), false);
+    assert.match(vaultLog(inst).at(-1), /^token revoke -self \| token=ROOT-TOKEN$/);
+  });
+
+  test('a sealed Vault on listing stops the dry run too', () => {
+    const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
+    const r = run(inst, ['--store', 'vault'], { FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: Vault is sealed (503)' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('a listing that fails only on the read-back pass records nothing', () => {
+    const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
+    const r = apply(inst, {
+      FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: permission denied (403)',
+      FAKE_VAULT_LIST_ERROR_AFTER_DELETE: '1',
+    });
+    assert.equal(r.status, 1, r.stderr);
+    assert.doesNotMatch(r.stderr, /read back: none left/);
+    assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('exit 2 with an empty object on stdout and no stderr is the only empty listing', () => {
+    const inst = makeInstall({ marker: ['sub-a'], keys: {} });
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /read back: none left/);
+  });
+
+  test('a token without list and delete on the user subtree is refused before any listing', () => {
+    for (const caps of ['deny', 'list', 'delete', 'read']) {
+      const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
+      const r = apply(inst, { FAKE_VAULT_CAPS: caps });
+      assert.equal(r.status, 1, `${caps}: ${r.stderr}`);
+      assert.match(r.stderr, /cannot list and delete/);
+      assert.equal(vaultLog(inst).filter((l) => l.startsWith('kv ')).length, 0);
+      assert.equal(existsSync(note(inst)), false);
+      assert.match(vaultLog(inst).at(-1), /^token revoke -self \| token=ROOT-TOKEN$/);
+    }
   });
 
   test('a missing unseal key is refused before any Vault call', () => {

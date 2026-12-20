@@ -379,7 +379,14 @@ plain_name() {
   case "$base" in '' | . | .. | *[!A-Za-z0-9._:-]*) return 1 ;; esac
   return 0
 }
+check_caps() {
+  caps=$(VAULT_TOKEN="$child" vault token capabilities "secret/metadata/users/$1/" 2> /dev/null < /dev/null) || exit 15
+  caps=",$(printf '%s' "$caps" | tr -d ' \t\r\n'),"
+  case "$caps" in *,list,*) ;; *) exit 15 ;; esac
+  case "$caps" in *,delete,*) ;; *) exit 15 ;; esac
+}
 walk() {
+  check_caps "$1"
   : > "$tmp/leaves"
   printf 'users/%s/\n' "$1" > "$tmp/queue"
   steps=0
@@ -390,9 +397,9 @@ walk() {
     steps=$((steps + 1))
     [ "$steps" -le "$MAX_STEPS" ] || exit 14
     code=0
-    out=$(VAULT_TOKEN="$child" vault kv list -mount=secret -format=json "$cur" 2> /dev/null < /dev/null) || code=$?
+    out=$(VAULT_TOKEN="$child" vault kv list -mount=secret -format=json "$cur" 2> "$tmp/err" < /dev/null) || code=$?
     if [ "$code" -ne 0 ]; then
-      [ "$code" -eq 2 ] || exit 14
+      [ "$code" -eq 2 ] && [ "$out" = '{}' ] && [ ! -s "$tmp/err" ] || exit 14
       continue
     fi
     printf '%s\n' "$out" | grep -o '"[^"]*"' | sed 's/^"//; s/"$//' > "$tmp/names" || true
@@ -440,7 +447,8 @@ if [ "$store" = vault ]; then
   explain_vault() {
     case "$1" in
       10) die "cannot get a short-lived token from Vault inside the vault container (sealed, or the unseal key on vault-init-data is not the restored one?); nothing was deleted or recorded" ;;
-      14) die "Vault answered with something other than plain key names, or the listing was too large; nothing was recorded" ;;
+      14) die "Vault answered with something other than plain key names or an empty listing (a failed listing counts), or the listing was too large; nothing was recorded" ;;
+      15) die "the short-lived Vault token cannot list and delete under users/<id>/ (is the magnet-services policy written in the restored Vault?); nothing was deleted or recorded" ;;
       21) die "the vault container has no unseal key at /vault/init/unseal-key (is vault-init-data restored?); nothing was deleted or recorded" ;;
       22) die "a user id was refused inside the vault container; nothing was deleted or recorded" ;;
       23) die "Vault refused to delete at least one key; run again, nothing was recorded" ;;
