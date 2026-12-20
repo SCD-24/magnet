@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore: delete a re-erased account's MinIO objects (#179, fourth store)
+
+**Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
+
+- New `deploy/backup/reapply-erasures.sh --store minio [--apply]`, after `--store uids --apply`: with only `minio` running, it counts (dry run) or deletes (`--apply`) the objects under `<user id>/` and `shared/<user id>/` in the shared-files bucket (`SHARED_FILES_S3_BUCKET`, from the environment, then `.env`, then `magnet-shared`) for each user id in `deploy/rendered/erasure-uids`. It lists again afterwards, fails unless those prefixes are empty, and only then notes `<hash> minio <time>` in `erasure-reapplied`.
+- It deletes only those two prefixes of the listed users; `step-checkpoints/`, other users and other buckets are untouched. The marker and `erasure-uids` stay and the proxy stays held back. computer-runtime-state is still by hand.
+- `mc` runs inside the `minio` container with that container's root login; ids go in on stdin and nothing secret is printed or put on a command line.
+- Tested with a fake `docker` and a fake `mc`. Not run against a real MinIO or Silo container.
+
 ## Restore: delete a pending erasure's Vault keys (#179, fourth store)
 
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**

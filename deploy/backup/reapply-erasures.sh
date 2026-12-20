@@ -53,7 +53,7 @@ set -euo pipefail
 umask 077
 
 die() { echo "reapply-erasures: $*" >&2; exit 1; }
-usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres|vault [--apply]" >&2; exit 2; }
+usage() { echo "usage: reapply-erasures.sh --store keycloak|uids|postgres|vault|minio [--apply]" >&2; exit 2; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 store=
@@ -67,8 +67,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$store" in
-  keycloak | uids | postgres | vault) ;;
-  *) echo "reapply-erasures: only --store keycloak, uids, postgres and vault are built; MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
+  keycloak | uids | postgres | vault | minio) ;;
+  *) echo "reapply-erasures: only --store keycloak, uids, postgres, vault and minio are built; computer-runtime-state is still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
 esac
 realm=${KC_REALM:-magnet}
 if [ "$store" = keycloak ]; then
@@ -476,7 +476,99 @@ if [ "$store" = vault ]; then
     grep -Fxq -- "$h vault" <(awk '{print $1, $2}' "$reapplied") || printf '%s vault %s\n' "$h" "$stamp" >> "$reapplied"
   done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
   echo "reapply-erasures: $v_keys key(s) of $v_users user(s) deleted from Vault (all versions); read back: none left. Progress noted in $reapplied as vault." >&2
-  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: MinIO, computer-runtime-state; Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: computer-runtime-state; Postgres rows are only re-opened (deploy/backup/README.md, \"Erasures and restore\")." >&2
+  exit 0
+fi
+
+if [ "$store" = minio ]; then
+  load_erasure_uids
+  bucket=${SHARED_FILES_S3_BUCKET:-}
+  if [ -z "$bucket" ] && [ -f "$root/.env" ]; then
+    bucket=$(sed -n 's/^SHARED_FILES_S3_BUCKET=//p' "$root/.env" | tail -n 1 | tr -d "\"'[:space:]")
+  fi
+  bucket=${bucket:-magnet-shared}
+  [[ "$bucket" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || die "the shared-files bucket name '$bucket' is not a plain bucket name"
+
+  read -r -d '' MC_SCRIPT << 'EOS' || true
+set -u
+LC_ALL=C
+export LC_ALL
+BUCKET="${1:-}"
+OP="${2:-}"
+case "$OP" in count | delete) ;; *) exit 22 ;; esac
+[ -n "${MINIO_ROOT_USER:-}" ] && [ -n "${MINIO_ROOT_PASSWORD:-}" ] || exit 21
+case "$BUCKET" in '' | .* | -* | *[!a-z0-9.-]*) exit 22 ;; esac
+CONFIG="$(mktemp -d)" || exit 14
+trap 'rm -rf "$CONFIG"' EXIT
+trap 'exit 143' HUP INT TERM
+m() { mc --config-dir "$CONFIG" "$@"; }
+is_ulid() {
+  case "$1" in *[!0-9A-HJKMNP-TV-Z]*) return 1 ;; esac
+  [ "${#1}" -eq 26 ]
+}
+export MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@localhost:9000"
+m ls local > /dev/null 2>&1 < /dev/null || exit 10
+m ls "local/$BUCKET" > /dev/null 2>&1 < /dev/null || exit 11
+total=0
+rc=0
+while IFS= read -r id; do
+  [ -n "$id" ] || continue
+  is_ulid "$id" || exit 22
+  for prefix in "$id/" "shared/$id/"; do
+    listing="$(m ls --recursive "local/$BUCKET/$prefix" 2> /dev/null < /dev/null)" || exit 14
+    n=0
+    while IFS= read -r line; do
+      [ -z "$line" ] || n=$((n + 1))
+    done << LIST
+$listing
+LIST
+    total=$((total + n))
+    if [ "$OP" = delete ] && [ "$n" -gt 0 ]; then
+      m rm --recursive --force "local/$BUCKET/$prefix" > /dev/null 2>&1 < /dev/null || rc=23
+    fi
+  done
+done
+[ "$rc" -eq 0 ] || exit "$rc"
+printf '%s\n' "$total"
+EOS
+
+  mc_run() { printf '%s\n' "$uids" | compose_cmd exec -T minio sh -c "$MC_SCRIPT" sh "$bucket" "$1"; }
+  mc_count() {
+    local op=$1 rc=0 out
+    out=$(mc_run "$op") || rc=$?
+    case "$rc" in
+      0) ;;
+      10) die "cannot log in to MinIO inside the minio container with its root credentials; nothing was deleted or recorded" ;;
+      11) die "bucket $bucket does not exist in MinIO (a backup without minio-data, or a different SHARED_FILES_S3_BUCKET); nothing was deleted or recorded" ;;
+      14) die "MinIO answered with something unexpected; nothing was recorded" ;;
+      21) die "the minio container has no MINIO_ROOT_USER / MINIO_ROOT_PASSWORD" ;;
+      23) die "MinIO refused to delete at least one object; run again, nothing was recorded" ;;
+      *) die "the MinIO step failed (exit $rc)" ;;
+    esac
+    [[ "$out" =~ ^[0-9]+$ ]] || die "MinIO answered with something other than a count; nothing was recorded"
+    printf '%s\n' "$out"
+  }
+
+  [ -n "$(compose_cmd ps -q minio 2> /dev/null)" ] || die "the minio container is not running; start only the data stores first (postgres vault minio keycloak)"
+  nentries=$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
+  nobjects=$(mc_count count)
+  echo "reapply-erasures: bucket $bucket holds $nobjects object(s) under the prefixes of the $nuids user id(s) in erasure-uids." >&2
+  if [ "$apply" -eq 0 ]; then
+    echo "reapply-erasures: dry run, nothing deleted. Run again with --apply to delete $nobjects object(s)." >&2
+    exit 0
+  fi
+
+  mc_count delete > /dev/null
+  left=$(mc_count count)
+  [ "$left" -eq 0 ] || die "$left object(s) are still under those prefixes after the delete; nothing was recorded"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  touch "$reapplied"
+  chmod 600 "$reapplied"
+  while IFS= read -r h; do
+    grep -Fxq -- "$h minio" < <(awk '{print $1, $2}' "$reapplied") || printf '%s minio %s\n' "$h" "$stamp" >> "$reapplied"
+  done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
+  echo "reapply-erasures: MinIO is clean for $nentries entr$([ "$nentries" -eq 1 ] && echo y || echo ies) ($nobjects object(s) deleted); progress noted in $reapplied as minio." >&2
+  echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to re-erase by hand: computer-runtime-state (deploy/backup/README.md, \"Erasures and restore\")." >&2
   exit 0
 fi
 

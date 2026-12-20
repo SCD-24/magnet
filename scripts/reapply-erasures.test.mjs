@@ -295,7 +295,7 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
 
   test('usage: an unbuilt store, no store and an unknown option exit 2 and call nothing', () => {
-    for (const args of [['--store', 'minio'], [], ['--store', 'keycloak', '--force']]) {
+    for (const args of [['--store', 'computer'], [], ['--store', 'keycloak', '--force']]) {
       const inst = makeInstall({ erased: [uuid(2)], users: [uuid(2)] });
       const r = run(inst, args);
       assert.equal(r.status, 2, r.stderr);
@@ -558,10 +558,10 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     }
   });
 
-  test('KC_REALM does not matter for uids; minio stays unbuilt (exit 2)', () => {
+  test('KC_REALM does not matter for uids; computer stays unbuilt (exit 2)', () => {
     const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
     assert.equal(run(inst, ['--store', 'uids'], { KC_REALM: '..' }).status, 0);
-    for (const store of ['minio']) {
+    for (const store of ['computer']) {
       const r = run(inst, ['--store', store]);
       assert.equal(r.status, 2, r.stderr);
     }
@@ -951,5 +951,285 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /read-back: 0 of 1 user\(s\)/);
     assert.equal(existsSync(note(inst)), false);
+  });
+});
+
+const FAKE_DOCKER_MINIO = `#!/bin/sh
+echo "$*" >> "$FAKE_STATE/calls.log"
+[ "$1" = compose ] || exit 99
+shift
+while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done
+if [ "$1" = ps ]; then [ -z "\${FAKE_MINIO_DOWN:-}" ] && echo mn123; exit 0; fi
+if [ "$1" = exec ]; then
+  shift 3
+  exec env MINIO_ROOT_USER=rootuser MINIO_ROOT_PASSWORD=pw-secret "$@"
+fi
+exit 98
+`;
+
+const FAKE_MC = `#!/bin/sh
+echo "$*" >> "$FAKE_STATE/mc.log"
+[ "$1" = --config-dir ] && shift 2
+objs="$FAKE_STATE/objects"
+case "$1" in
+  ls)
+    shift
+    rec=
+    if [ "$1" = --recursive ]; then rec=1; shift; fi
+    [ -z "\${FAKE_MC_LOGIN_FAIL:-}" ] || exit 1
+    case "$1" in local) exit 0 ;; esac
+    path=\${1#local/}
+    bucket=\${path%%/*}
+    [ "$bucket" = "\${FAKE_MC_BUCKET:-magnet-shared}" ] || exit 1
+    [ -n "$rec" ] || exit 0
+    [ -z "\${FAKE_MC_LIST_FAIL:-}" ] || exit 1
+    awk -v p="$path" -v b="$bucket" 'index($0, p) == 1 { print "[2026-01-01 00:00:00 UTC]     1B STANDARD " substr($0, length(b) + 2) }' "$objs"
+    exit 0 ;;
+  rm)
+    shift 3
+    [ -z "\${FAKE_MC_DELETE_FAIL:-}" ] || exit 1
+    [ -z "\${FAKE_MC_DELETE_NOOP:-}" ] || exit 0
+    path=\${1#local/}
+    awk -v p="$path" 'index($0, p) != 1' "$objs" > "$objs.new"
+    mv "$objs.new" "$objs"
+    exit 0 ;;
+esac
+exit 97
+`;
+
+describe('deploy/backup/reapply-erasures.sh --store minio', () => {
+  let base;
+  let n = 0;
+  before(() => {
+    base = mkdtempSync(join(tmpdir(), 'magnet-reapply-minio-test-'));
+  });
+  after(() => rmSync(base, { recursive: true, force: true }));
+
+  const SUBJECTS = ['sub-a', 'sub-b', 'sub-c', 'sub-d'];
+  const uidOf = (s) => ulid(SUBJECTS.indexOf(s) + 1);
+  const B = 'magnet-shared';
+
+  function makeInstall({ marker = [], uids, objects = [], uidsText, dotenv } = {}) {
+    const dir = join(base, `i${n++}`);
+    const repo = join(dir, 'p');
+    const state = join(dir, 'state');
+    const bin = join(dir, 'bin');
+    for (const d of [join(repo, 'deploy/backup'), join(repo, 'deploy/rendered'), state, bin])
+      mkdirSync(d, { recursive: true });
+    cpSync(
+      join(repoRoot, 'deploy/backup/reapply-erasures.sh'),
+      join(repo, 'deploy/backup/reapply-erasures.sh'),
+    );
+    for (const [f, body] of [
+      ['docker', FAKE_DOCKER_MINIO],
+      ['mc', FAKE_MC],
+    ]) {
+      writeFileSync(join(bin, f), body);
+      chmodSync(join(bin, f), 0o755);
+    }
+    writeFileSync(join(state, 'objects'), objects.map((o) => `${o}\n`).join(''));
+    if (dotenv !== undefined) writeFileSync(join(repo, '.env'), dotenv);
+    const pending = join(repo, 'deploy/rendered/erasure-pending');
+    writeFileSync(pending, marker.map((s, i) => `${STAMP} ${sha(s)} req-${i}\n`).join(''));
+    chmodSync(pending, 0o600);
+    const uidsPath = join(repo, 'deploy/rendered/erasure-uids');
+    writeFileSync(
+      uidsPath,
+      uidsText ??
+        `# resolved 20260101T000000Z\n${(uids ?? marker).map((s) => `${sha(s)} ${uidOf(s)}\n`).join('')}`,
+    );
+    chmodSync(uidsPath, 0o600);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_STATE: state };
+    delete env.SHARED_FILES_S3_BUCKET;
+    return { dir, repo, state, pending, uidsPath, env };
+  }
+  const run = (inst, args, extraEnv = {}) =>
+    spawnSync('bash', [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), ...args], {
+      env: { ...inst.env, ...extraEnv },
+      encoding: 'utf8',
+    });
+  const apply = (inst, extraEnv) => run(inst, ['--store', 'minio', '--apply'], extraEnv);
+  const objects = (inst) =>
+    readFileSync(join(inst.state, 'objects'), 'utf8').split('\n').filter(Boolean);
+  const note = (inst) => join(inst.repo, 'deploy/rendered/erasure-reapplied');
+  const noCalls = (inst, label) =>
+    assert.equal(existsSync(join(inst.state, 'calls.log')), false, `${label}: docker was called`);
+  const noDeleteCall = (inst) =>
+    assert.doesNotMatch(
+      existsSync(join(inst.state, 'mc.log'))
+        ? readFileSync(join(inst.state, 'mc.log'), 'utf8')
+        : '',
+      /(^|\s)rm /m,
+    );
+
+  test('--apply deletes both prefixes of the listed users only, notes minio, keeps the marker and the list', () => {
+    const [a, b, c] = ['sub-a', 'sub-b', 'sub-c'].map(uidOf);
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b'],
+      objects: [
+        `${B}/${a}/01F`,
+        `${B}/${a}/nested/deeper`,
+        `${B}/shared/${a}/agent/${'0'.repeat(64)}`,
+        `${B}/${b}/01G`,
+        `${B}/${c}/01H`,
+        `${B}/shared/${c}/agent/aa`,
+        `${B}/${a}x/01I`,
+        `${B}/step-checkpoints/${a}`,
+        `other-bucket/${a}/01J`,
+      ],
+    });
+    const before = readFileSync(inst.uidsPath, 'utf8');
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(objects(inst).sort(), [
+      `${B}/${a}x/01I`,
+      `${B}/${c}/01H`,
+      `${B}/shared/${c}/agent/aa`,
+      `${B}/step-checkpoints/${a}`,
+      `other-bucket/${a}/01J`,
+    ]);
+    assert.match(r.stderr, /holds 4 object\(s\) under the prefixes of the 2 user id\(s\)/);
+    assert.match(r.stderr, /MinIO is clean for 2 entries \(4 object\(s\) deleted\)/);
+    assert.match(r.stderr, /Still to re-erase by hand: computer-runtime-state/);
+    const lines = readFileSync(note(inst), 'utf8').split('\n').filter(Boolean);
+    assert.deepEqual(
+      lines.map((l) => l.split(' ').slice(0, 2).join(' ')).sort(),
+      ['sub-a', 'sub-b'].map((s) => `${sha(s)} minio`).sort(),
+    );
+    assert.equal(statModeOf(note(inst)), 0o600);
+    assert.ok(existsSync(inst.pending), 'the marker stays');
+    assert.equal(readFileSync(inst.uidsPath, 'utf8'), before, 'erasure-uids is not changed');
+  });
+
+  test('dry run counts only: nothing is deleted or noted, and no delete command is run', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({
+      marker: ['sub-a'],
+      objects: [`${B}/${a}/01F`, `${B}/shared/${a}/x`],
+    });
+    const r = run(inst, ['--store', 'minio']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /holds 2 object\(s\)/);
+    assert.match(r.stderr, /dry run, nothing deleted/);
+    assert.equal(objects(inst).length, 2);
+    assert.equal(existsSync(note(inst)), false);
+    noDeleteCall(inst);
+  });
+
+  test('a second --apply deletes nothing more and notes each hash once', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+    assert.equal(apply(inst).status, 0);
+    const note1 = readFileSync(note(inst), 'utf8');
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /holds 0 object\(s\)/);
+    assert.equal(readFileSync(note(inst), 'utf8'), note1);
+  });
+
+  test('a user with no objects is clean and noted', () => {
+    const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${uidOf('sub-c')}/01F`] });
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(objects(inst).length, 1);
+    assert.match(readFileSync(note(inst), 'utf8'), new RegExp(`${sha('sub-a')} minio`));
+  });
+
+  test('objects still listed after the delete stop the run before anything is noted', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+    const r = apply(inst, { FAKE_MC_DELETE_NOOP: '1' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /1 object\(s\) are still under those prefixes/);
+    assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('a failed delete, login, bucket, listing or stopped minio exits 1 and notes nothing', () => {
+    const a = uidOf('sub-a');
+    const cases = {
+      'delete fails': [{ FAKE_MC_DELETE_FAIL: '1' }, /refused to delete/],
+      'login fails': [{ FAKE_MC_LOGIN_FAIL: '1' }, /cannot log in to MinIO/],
+      'bucket missing': [{ FAKE_MC_BUCKET: 'other' }, /bucket magnet-shared does not exist/],
+      'listing fails': [{ FAKE_MC_LIST_FAIL: '1' }, /MinIO answered with something unexpected/],
+      'minio down': [{ FAKE_MINIO_DOWN: '1' }, /minio container is not running/],
+    };
+    for (const [label, [extra, msg]] of Object.entries(cases)) {
+      const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+      const r = apply(inst, extra);
+      assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+      assert.match(r.stderr, msg, label);
+      assert.equal(existsSync(note(inst)), false, label);
+    }
+  });
+
+  test('a bad or missing erasure-uids is refused before any docker call', () => {
+    const cases = {
+      'hash not in the marker': { uidsText: `${sha('sub-z')} ${ulid(1)}\n` },
+      'malformed line': { uidsText: 'not a pair\n' },
+      'only comments': { uidsText: '# resolved\n' },
+      'one hash, two ids': {
+        uidsText: `${sha('sub-a')} ${ulid(1)}\n${sha('sub-a')} ${ulid(2)}\n`,
+      },
+    };
+    for (const [label, opts] of Object.entries(cases)) {
+      const inst = makeInstall({ marker: ['sub-a'], ...opts });
+      for (const args of [
+        ['--store', 'minio'],
+        ['--store', 'minio', '--apply'],
+      ]) {
+        const r = run(inst, args);
+        assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+        noCalls(inst, label);
+        assert.equal(existsSync(note(inst)), false, label);
+      }
+    }
+    const missing = makeInstall({ marker: ['sub-a'] });
+    rmSync(missing.uidsPath);
+    const r = apply(missing);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /run --store uids --apply first/);
+    noCalls(missing, 'missing');
+    const open = makeInstall({ marker: ['sub-a'] });
+    chmodSync(open.uidsPath, 0o666);
+    assert.equal(apply(open).status, 1);
+    noCalls(open, 'world-writable');
+  });
+
+  test('the bucket comes from SHARED_FILES_S3_BUCKET, then .env, then magnet-shared; a bad name is refused', () => {
+    const a = uidOf('sub-a');
+    const fromEnv = makeInstall({ marker: ['sub-a'], objects: [`custom-bkt/${a}/01F`] });
+    assert.equal(
+      apply(fromEnv, { SHARED_FILES_S3_BUCKET: 'custom-bkt', FAKE_MC_BUCKET: 'custom-bkt' }).status,
+      0,
+    );
+    assert.deepEqual(objects(fromEnv), []);
+    const fromDotenv = makeInstall({
+      marker: ['sub-a'],
+      objects: [`dot-bkt/${a}/01F`],
+      dotenv: 'X=1\nSHARED_FILES_S3_BUCKET="dot-bkt"\n',
+    });
+    assert.equal(apply(fromDotenv, { FAKE_MC_BUCKET: 'dot-bkt' }).status, 0);
+    assert.deepEqual(objects(fromDotenv), []);
+    for (const bad of ['../x', 'A_B', 'a b', '-x', 'x;y']) {
+      const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+      const r = apply(inst, { SHARED_FILES_S3_BUCKET: bad });
+      assert.equal(r.status, 1, `${bad}: ${r.stderr}`);
+      noCalls(inst, bad);
+    }
+  });
+
+  test('no id, hash or credential is printed or put on a command line; ids reach the container on stdin only', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    for (const text of [r.stdout, r.stderr]) {
+      assert.doesNotMatch(text, /[0-9A-HJKMNP-TV-Z]{26}/);
+      assert.doesNotMatch(text, /[0-9a-f]{64}/);
+      assert.doesNotMatch(text, /pw-secret/);
+    }
+    const calls = readFileSync(join(inst.state, 'calls.log'), 'utf8');
+    assert.doesNotMatch(calls, /[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{64}|pw-secret/);
+    assert.doesNotMatch(readFileSync(join(inst.state, 'mc.log'), 'utf8'), /pw-secret/);
   });
 });
