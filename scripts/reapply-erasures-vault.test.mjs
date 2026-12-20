@@ -277,7 +277,9 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
 
   test('a failed listing is not an empty one: a 403 stops the run before any delete and notes nothing', () => {
     const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
-    const r = apply(inst, { FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: permission denied (403)' });
+    const r = apply(inst, {
+      FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: permission denied (403)',
+    });
     assert.equal(r.status, 1, r.stderr);
     assert.match(r.stderr, /something other than plain key names or an empty listing/);
     assert.doesNotMatch(r.stderr, /read back: none left/);
@@ -289,7 +291,9 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
 
   test('a sealed Vault on listing stops the dry run too', () => {
     const inst = makeInstall({ marker: ['sub-a'], keys: { a: keysOf('sub-a') } });
-    const r = run(inst, ['--store', 'vault'], { FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: Vault is sealed (503)' });
+    const r = run(inst, ['--store', 'vault'], {
+      FAKE_VAULT_LIST_ERROR: 'Error listing secret/metadata/users/: Vault is sealed (503)',
+    });
     assert.equal(r.status, 1, r.stderr);
     assert.equal(existsSync(note(inst)), false);
   });
