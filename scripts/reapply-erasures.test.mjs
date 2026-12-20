@@ -303,7 +303,7 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
 
   test('usage: an unbuilt store, no store and an unknown option exit 2 and call nothing', () => {
-    for (const args of [['--store', 'postgres'], [], ['--store', 'keycloak', '--force']]) {
+    for (const args of [['--store', 'vault'], [], ['--store', 'keycloak', '--force']]) {
       const inst = makeInstall({ erased: [uuid(2)], users: [uuid(2)] });
       const r = run(inst, args);
       assert.equal(r.status, 2, r.stderr);
@@ -566,10 +566,10 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     }
   });
 
-  test('KC_REALM does not matter for uids; vault, minio and postgres stay unbuilt (exit 2)', () => {
+  test('KC_REALM does not matter for uids; vault and minio stay unbuilt (exit 2)', () => {
     const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
     assert.equal(run(inst, ['--store', 'uids'], { KC_REALM: '..' }).status, 0);
-    for (const store of ['postgres', 'vault', 'minio']) {
+    for (const store of ['vault', 'minio']) {
       const r = run(inst, ['--store', store]);
       assert.equal(r.status, 2, r.stderr);
     }
@@ -580,3 +580,386 @@ function statModeOf(file) {
   const r = spawnSync('stat', ['-c', '%a', file], { encoding: 'utf8' });
   return parseInt(r.stdout.trim(), 8);
 }
+
+// --store postgres (third store of #179): `docker compose exec -T postgres sh -c PSQL_CMD` runs here with a fake psql
+// (a node script) that models the three constant SQL blocks over a JSON file of users and erasure requests:
+// the read-only dry run, the one-transaction apply and the read-back. It records the SQL text (everything but the COPY
+// data) and the COPY data apart, so a test can assert that no id or hash ever reaches the SQL text. The real SQL runs
+// against a real Postgres only by hand (see the PR text); this model proves the script's own logic.
+const FAKE_PSQL_PG = `#!/usr/bin/env node
+const fs = require('fs');
+const st = process.env.FAKE_STATE;
+const END = String.fromCharCode(92) + '.';
+const lines = fs.readFileSync(0, 'utf8').split('\\n');
+fs.appendFileSync(st + '/psql.log', 'PGOPTIONS=' + (process.env.PGOPTIONS || '') + ' ARGS=' + process.argv.slice(2).join(' ') + '\\n');
+const ci = lines.findIndex((l) => l.startsWith('COPY '));
+const ei = lines.indexOf(END, ci);
+if (ci < 0 || ei < 0) { process.stderr.write('ERROR:  malformed stream\\n'); process.exit(3); }
+const head = lines.slice(0, ci + 1).join('\\n');
+const tail = lines.slice(ei + 1).join('\\n');
+const data = lines.slice(ci + 1, ei).filter(Boolean).map((l) => l.split('\\t'));
+fs.appendFileSync(st + '/psql.sql', head + '\\n' + tail + '\\n----\\n');
+fs.appendFileSync(st + '/psql.data', data.map((r) => r.join(' ')).join('\\n') + '\\n');
+if (process.env.FAKE_PG_FAIL) process.exit(2);
+const file = st + '/db.json';
+const db = JSON.parse(fs.readFileSync(file, 'utf8'));
+const readOnly = /default_transaction_read_only=on/.test(process.env.PGOPTIONS || '');
+const apply = tail.includes('reopen_pending_in_grace');
+if (apply && readOnly) { process.stderr.write('ERROR:  cannot execute INSERT in a read-only transaction\\n'); process.exit(3); }
+if (!apply && !readOnly) { process.stderr.write('ERROR:  a read block ran read-write\\n'); process.exit(3); }
+const open = (u) => db.reqs.filter((r) => r.user_id === u && (r.state === 'pending' || r.state === 'running'));
+const ids = data.map((r) => r[0]);
+const has = (u) => db.users.includes(u);
+const count = (f) => ids.filter(f).length;
+if (apply) {
+  const ingrace = count((u) => has(u) && open(u).some((r) => r.state === 'pending' && !r.grace_past));
+  if (ingrace > 0) { process.stderr.write('ERROR:  reopen_pending_in_grace=' + ingrace + '\\n'); process.exit(3); }
+  let ins = 0, upd = 0;
+  for (const [u, req] of data) {
+    if (!has(u)) continue;
+    const pend = open(u).find((r) => r.state === 'pending');
+    if (pend) { pend.state = 'running'; upd += 1; continue; }
+    if (open(u).length === 0) { db.reqs.push({ id: req, user_id: u, state: 'running', grace_past: true }); ins += 1; }
+  }
+  if (!process.env.FAKE_PG_NOOP_APPLY) fs.writeFileSync(file, JSON.stringify(db));
+  console.log([ids.length, count((u) => !has(u)), ins, upd].join(' '));
+} else if (tail.includes('WHERE u.id IS NULL')) {
+  const user = (f) => count((u) => has(u) && f(u));
+  const st2 = (s) => (u) => open(u).some((r) => r.state === s);
+  console.log([
+    count((u) => !has(u)),
+    user(st2('running')),
+    user(st2('pending')),
+    user((u) => open(u).some((r) => r.state === 'pending' && !r.grace_past)),
+    user((u) => open(u).length === 0),
+  ].join(' '));
+} else {
+  const ok = (u) => open(u).length === 1 && open(u)[0].state === 'running' && open(u)[0].grace_past;
+  console.log([count(has), count((u) => has(u) && ok(u))].join(' '));
+}
+`;
+
+describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
+  let base;
+  let n = 0;
+  before(() => {
+    base = mkdtempSync(join(tmpdir(), 'magnet-reapply-pg-test-'));
+  });
+  after(() => rmSync(base, { recursive: true, force: true }));
+
+  const SUBJECTS = ['sub-a', 'sub-b', 'sub-c', 'sub-d', 'sub-e'];
+  const uidOf = (s) => ulid(SUBJECTS.indexOf(s) + 1);
+  const hasUid = (id) => new RegExp(id);
+
+  /**
+   * `marker`: subjects in the marker; `uids`: subjects listed in erasure-uids (default: the marker's);
+   * `users`: subjects that have a registry row; `reqs`: [subject, state, graceOver] rows of erasure_request.
+   */
+  function makeInstall({ marker = [], uids, users = [], reqs = [], uidsText } = {}) {
+    const dir = join(base, `i${n++}`);
+    const repo = join(dir, 'p');
+    const state = join(dir, 'state');
+    const bin = join(dir, 'bin');
+    for (const d of [join(repo, 'deploy/backup'), join(repo, 'deploy/rendered'), state, bin])
+      mkdirSync(d, { recursive: true });
+    cpSync(
+      join(repoRoot, 'deploy/backup/reapply-erasures.sh'),
+      join(repo, 'deploy/backup/reapply-erasures.sh'),
+    );
+    for (const [f, body] of [
+      ['docker', FAKE_DOCKER_PG],
+      ['psql', FAKE_PSQL_PG],
+    ]) {
+      writeFileSync(join(bin, f), body);
+      chmodSync(join(bin, f), 0o755);
+    }
+    writeFileSync(
+      join(state, 'db.json'),
+      JSON.stringify({
+        users: users.map(uidOf),
+        reqs: reqs.map(([s, st, over], i) => ({
+          id: ulid(40 + i),
+          user_id: uidOf(s),
+          state: st,
+          grace_past: over,
+        })),
+      }),
+    );
+    const pending = join(repo, 'deploy/rendered/erasure-pending');
+    writeFileSync(pending, marker.map((s, i) => `${STAMP} ${sha(s)} req-${i}\n`).join(''));
+    chmodSync(pending, 0o600);
+    const uidsPath = join(repo, 'deploy/rendered/erasure-uids');
+    writeFileSync(
+      uidsPath,
+      uidsText ??
+        `# resolved 20260101T000000Z\n${(uids ?? marker).map((s) => `${sha(s)} ${uidOf(s)}\n`).join('')}`,
+    );
+    chmodSync(uidsPath, 0o600);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_STATE: state };
+    return { dir, repo, state, pending, uidsPath, env };
+  }
+  const run = (inst, args, extraEnv = {}) =>
+    spawnSync('bash', [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), ...args], {
+      env: { ...inst.env, ...extraEnv },
+      encoding: 'utf8',
+    });
+  const apply = (inst, extraEnv) => run(inst, ['--store', 'postgres', '--apply'], extraEnv);
+  const db = (inst) => JSON.parse(readFileSync(join(inst.state, 'db.json'), 'utf8'));
+  const reqsOf = (inst, s) => db(inst).reqs.filter((r) => r.user_id === uidOf(s));
+  const note = (inst) => join(inst.repo, 'deploy/rendered/erasure-reapplied');
+  const noCalls = (inst, label) => {
+    assert.equal(existsSync(join(inst.state, 'calls.log')), false, `${label}: docker was called`);
+    assert.equal(existsSync(join(inst.state, 'psql.log')), false, `${label}: psql was called`);
+  };
+
+  test('--apply re-opens each case, skips a user without a row, notes postgres-reopened, keeps the marker and the list', () => {
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b', 'sub-c', 'sub-d'],
+      users: ['sub-a', 'sub-b', 'sub-c'],
+      reqs: [
+        ['sub-b', 'pending', true],
+        ['sub-c', 'running', true],
+      ],
+    });
+    const before = readFileSync(inst.uidsPath, 'utf8');
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    // a: no open request -> one running row with its grace over; b: pending -> running; c: running, untouched; d: no row.
+    assert.deepEqual(
+      reqsOf(inst, 'sub-a').map((x) => [x.state, x.grace_past]),
+      [['running', true]],
+    );
+    assert.match(reqsOf(inst, 'sub-a')[0].id, /^[0-9A-HJKMNP-TV-Z]{26}$/);
+    assert.deepEqual(
+      reqsOf(inst, 'sub-b').map((x) => [x.id, x.state]),
+      [[ulid(40), 'running']],
+    );
+    assert.deepEqual(
+      reqsOf(inst, 'sub-c').map((x) => [x.id, x.state]),
+      [[ulid(41), 'running']],
+    );
+    assert.deepEqual(reqsOf(inst, 'sub-d'), []);
+    assert.match(
+      r.stderr,
+      /2 account\(s\) re-opened \(1 new running request\(s\), 1 pending moved to running\), 1 already had a running request, 1 had no registry row/,
+    );
+    assert.match(r.stderr, /NO ROW WAS DELETED/);
+    assert.match(r.stderr, /Vault, MinIO, computer-runtime-state/);
+    const lines = readFileSync(note(inst), 'utf8').split('\n').filter(Boolean);
+    assert.deepEqual(
+      lines.map((l) => l.split(' ').slice(0, 2).join(' ')).sort(),
+      ['sub-a', 'sub-b', 'sub-c', 'sub-d'].map((s) => `${sha(s)} postgres-reopened`).sort(),
+    );
+    assert.equal(statModeOf(note(inst)), 0o600);
+    assert.ok(existsSync(inst.pending), 'the marker stays');
+    assert.equal(readFileSync(inst.uidsPath, 'utf8'), before, 'erasure-uids is not changed');
+    assert.equal(db(inst).users.length, 3, 'no registry row is deleted');
+  });
+
+  test('a second --apply changes nothing: same requests, same notes', () => {
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b'],
+      users: ['sub-a', 'sub-b'],
+      reqs: [['sub-b', 'pending', true]],
+    });
+    assert.equal(apply(inst).status, 0);
+    const state1 = JSON.stringify(db(inst));
+    const note1 = readFileSync(note(inst), 'utf8');
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.stringify(db(inst)), state1);
+    assert.equal(readFileSync(note(inst), 'utf8'), note1);
+    assert.match(r.stderr, /0 account\(s\) re-opened .* 2 already had a running request/);
+  });
+
+  test('a pending request still in its grace period fails the whole transaction: nothing changes, nothing is noted', () => {
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b'],
+      users: ['sub-a', 'sub-b'],
+      reqs: [['sub-b', 'pending', false]],
+    });
+    const before = JSON.stringify(db(inst));
+    const dry = run(inst, ['--store', 'postgres']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stderr, /1 pending request\(s\) are still in their grace period/);
+    const r = apply(inst);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /1 pending erasure request\(s\) are still in their grace period.*rolled back/);
+    assert.equal(JSON.stringify(db(inst)), before, 'user a got no request either');
+    assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('dry run prints counts only: read-only session, no write SQL, nothing changes, no note', () => {
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b', 'sub-c', 'sub-d'],
+      users: ['sub-a', 'sub-b', 'sub-c'],
+      reqs: [
+        ['sub-b', 'pending', true],
+        ['sub-c', 'running', true],
+      ],
+    });
+    const before = JSON.stringify(db(inst));
+    const r = run(inst, ['--store', 'postgres']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stderr,
+      /4 user id\(s\) in erasure-uids: 1 have no registry row .*, 1 already have a running erasure request, 1 have a pending one \(0 of them still in the 14-day grace period\), 1 have none/,
+    );
+    assert.match(r.stderr, /dry run, nothing written/);
+    const log = readFileSync(join(inst.state, 'psql.log'), 'utf8').trim().split('\n');
+    assert.equal(log.length, 1);
+    assert.match(log[0], /PGOPTIONS=-c default_transaction_read_only=on/);
+    const sql = readFileSync(join(inst.state, 'psql.sql'), 'utf8');
+    const readSql = sql.replace(/CREATE TEMP TABLE[^;]*;/, ''); // the temp table is the only write of a dry run
+    assert.doesNotMatch(readSql, /\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE)\b/i);
+    assert.equal(JSON.stringify(db(inst)), before);
+    assert.equal(existsSync(note(inst)), false);
+  });
+
+  test('--apply runs one read-write transaction, then a read-only read-back; the SQL text holds no id and no hash', () => {
+    const inst = makeInstall({ marker: ['sub-a', 'sub-b'], users: ['sub-a', 'sub-b'] });
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    const log = readFileSync(join(inst.state, 'psql.log'), 'utf8').trim().split('\n');
+    assert.equal(log.length, 3, 'dry-run counts, the apply transaction, the read-back');
+    assert.match(log[0], /PGOPTIONS=-c default_transaction_read_only=on/);
+    assert.doesNotMatch(log[1], /read_only/);
+    assert.match(log[2], /PGOPTIONS=-c default_transaction_read_only=on/);
+    const sql = readFileSync(join(inst.state, 'psql.sql'), 'utf8');
+    assert.match(sql, /BEGIN;\nLOCK TABLE registry\.erasure_request/);
+    assert.match(sql, /COMMIT;/);
+    assert.doesNotMatch(sql, /\bDELETE\b|\bDROP TABLE\b|\bTRUNCATE\b/i);
+    assert.doesNotMatch(sql, /[0-9A-HJKMNP-TV-Z]{26}/, 'no ULID in the SQL text');
+    assert.doesNotMatch(sql, /[0-9a-f]{64}/, 'no hash in the SQL text');
+    const data = readFileSync(join(inst.state, 'psql.data'), 'utf8');
+    assert.match(data, hasUid(uidOf('sub-a')), 'the ids go in as data on stdin');
+    const calls = readFileSync(join(inst.state, 'calls.log'), 'utf8');
+    assert.doesNotMatch(calls, /[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{64}/, 'no id or hash on a command line');
+    for (const text of [r.stdout, r.stderr]) {
+      assert.doesNotMatch(text, /[0-9A-HJKMNP-TV-Z]{26}/);
+      assert.doesNotMatch(text, /[0-9a-f]{64}/);
+      assert.doesNotMatch(text, /pw-secret|password/i);
+    }
+  });
+
+  test('a user who is not in erasure-uids gets no request, even when their hash is in the marker (tenant bound)', () => {
+    const inst = makeInstall({
+      marker: ['sub-a', 'sub-b'],
+      uids: ['sub-a'],
+      users: ['sub-a', 'sub-b', 'sub-c'],
+    });
+    assert.equal(apply(inst).status, 0);
+    assert.equal(reqsOf(inst, 'sub-a').length, 1);
+    assert.deepEqual(reqsOf(inst, 'sub-b'), [], 'in the marker, not in the list');
+    assert.deepEqual(reqsOf(inst, 'sub-c'), [], 'in neither');
+    assert.equal(
+      readFileSync(note(inst), 'utf8').split('\n').filter(Boolean).length,
+      1,
+      'only the listed hash is noted',
+    );
+  });
+
+  test('a hash that is not in the marker, a malformed line, an empty or a missing list: exit 1, no docker, no psql (N2)', () => {
+    const cases = {
+      'hash not in the marker': { uidsText: `${sha('sub-z')} ${ulid(1)}\n` },
+      'malformed line': { uidsText: `not a pair\n` },
+      'uppercase hash': { uidsText: `${sha('sub-a').toUpperCase()} ${ulid(1)}\n` },
+      'lowercase id': { uidsText: `${sha('sub-a')} ${ulid(1).toLowerCase()}\n` },
+      'extra column': { uidsText: `${sha('sub-a')} ${ulid(1)} extra\n` },
+      'only comments': { uidsText: '# resolved\n\n' },
+      'empty file': { uidsText: '' },
+    };
+    for (const [label, opts] of Object.entries(cases)) {
+      const inst = makeInstall({ marker: ['sub-a'], users: ['sub-a'], ...opts });
+      for (const args of [['--store', 'postgres'], ['--store', 'postgres', '--apply']]) {
+        const r = run(inst, args);
+        assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+        noCalls(inst, label);
+        assert.equal(existsSync(note(inst)), false, label);
+      }
+    }
+    const missing = makeInstall({ marker: ['sub-a'], users: ['sub-a'] });
+    rmSync(missing.uidsPath);
+    const r = apply(missing);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /run --store uids --apply first/);
+    noCalls(missing, 'missing');
+  });
+
+  test('erasure-uids that is a symlink, a directory, group-writable or world-writable is refused before any call (N2)', () => {
+    const cases = {
+      symlink: (i) => {
+        const real = join(i.dir, 'real-uids');
+        writeFileSync(real, readFileSync(i.uidsPath));
+        chmodSync(real, 0o600);
+        rmSync(i.uidsPath);
+        symlinkSync(real, i.uidsPath);
+      },
+      directory: (i) => {
+        rmSync(i.uidsPath);
+        mkdirSync(i.uidsPath);
+      },
+      'group-writable': (i) => chmodSync(i.uidsPath, 0o660),
+      'world-writable 666': (i) => chmodSync(i.uidsPath, 0o666),
+      'world-writable 602': (i) => chmodSync(i.uidsPath, 0o602),
+    };
+    for (const [label, mutate] of Object.entries(cases)) {
+      const inst = makeInstall({ marker: ['sub-a'], users: ['sub-a'] });
+      mutate(inst);
+      const r = apply(inst);
+      assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+      assert.match(r.stderr, /erasure-uids/);
+      noCalls(inst, label);
+    }
+    // Not faked here: a file owned by another uid (the test cannot chown without root); the owner check is the same
+    // code path as the marker's, which the keycloak and uids suites exercise.
+  });
+
+  test('one hash on two lines, or one id on two lines, is refused with counts only (N1)', () => {
+    const twoIds = makeInstall({
+      marker: ['sub-a'],
+      users: ['sub-a'],
+      uidsText: `${sha('sub-a')} ${ulid(1)}\n${sha('sub-a')} ${ulid(2)}\n`,
+    });
+    const r = apply(twoIds);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /1 hash\(es\) in .*erasure-uids map to more than one user id/);
+    assert.match(r.stderr, /nothing was changed/);
+    noCalls(twoIds, 'two ids');
+    for (const text of [r.stdout, r.stderr.replace(/\S*erasure-uids/g, '')]) {
+      assert.doesNotMatch(text, /[0-9A-HJKMNP-TV-Z]{26}/);
+      assert.doesNotMatch(text, /[0-9a-f]{64}/);
+    }
+    const sameId = makeInstall({
+      marker: ['sub-a', 'sub-b'],
+      users: ['sub-a'],
+      uidsText: `${sha('sub-a')} ${ulid(1)}\n${sha('sub-b')} ${ulid(1)}\n`,
+    });
+    const r2 = apply(sameId);
+    assert.equal(r2.status, 1, r2.stderr);
+    assert.match(r2.stderr, /1 user id\(s\) .* appear on more than one line/);
+    noCalls(sameId, 'same id');
+  });
+
+  test('a failing psql, a stopped postgres and an unreadable answer write nothing and note nothing', () => {
+    const base0 = { marker: ['sub-a'], users: ['sub-a'] };
+    const failing = makeInstall(base0);
+    assert.equal(apply(failing, { FAKE_PG_FAIL: '1' }).status, 1);
+    assert.deepEqual(db(failing).reqs, []);
+    assert.equal(existsSync(note(failing)), false);
+    const down = makeInstall(base0);
+    const r = apply(down, { FAKE_PG_DOWN: '1' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /postgres container is not running/);
+    assert.equal(existsSync(join(down.state, 'psql.log')), false);
+    assert.equal(existsSync(note(down)), false);
+  });
+
+  test('a read-back that does not confirm the re-open exits 1 and notes nothing', () => {
+    const inst = makeInstall({ marker: ['sub-a'], users: ['sub-a'] });
+    const r = apply(inst, { FAKE_PG_NOOP_APPLY: '1' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /read-back: 0 of 1 user\(s\)/);
+    assert.equal(existsSync(note(inst)), false);
+  });
+});
