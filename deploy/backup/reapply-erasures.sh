@@ -509,6 +509,8 @@ is_ulid() {
 export MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@localhost:9000"
 m ls local > /dev/null 2>&1 < /dev/null || exit 10
 m ls "local/$BUCKET" > /dev/null 2>&1 < /dev/null || exit 11
+vinfo="$(m version info "local/$BUCKET" 2> /dev/null < /dev/null)" || exit 12
+case "$vinfo" in *nabled* | *uspended*) exit 12 ;; *un-versioned* | *unversioned*) ;; *) exit 12 ;; esac
 total=0
 rc=0
 while IFS= read -r id; do
@@ -540,6 +542,7 @@ EOS
       0) ;;
       10) die "cannot log in to MinIO inside the minio container with its root credentials; nothing was deleted or recorded" ;;
       11) die "bucket $bucket does not exist in MinIO (a backup without minio-data, or a different SHARED_FILES_S3_BUCKET); nothing was deleted or recorded" ;;
+      12) die "bucket $bucket is or was versioned, or its versioning state could not be read; delete with --versions by hand; nothing was deleted or recorded" ;;
       14) die "MinIO answered with something unexpected; nothing was recorded" ;;
       21) die "the minio container has no MINIO_ROOT_USER / MINIO_ROOT_PASSWORD" ;;
       23) die "MinIO refused to delete at least one object; run again, nothing was recorded" ;;

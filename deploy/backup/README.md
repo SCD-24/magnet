@@ -394,9 +394,11 @@ made. `restore.sh` does not let that reach users silently:
      `SHARED_FILES_S3_BUCKET` from the environment, then from `.env`, then `magnet-shared`. `mc` runs inside the `minio`
      container with that container's root login (as `minio-init` does); the user ids reach it on stdin, are checked there
      as ULIDs, and no id, hash or password is on a command line or printed. It lists the prefixes again after the delete,
-     fails unless they are empty, and only then notes `<hash> minio <time>` in `erasure-reapplied`. It touches no other
+     fails unless they are empty, and only then notes `<hash> minio <time>` in `erasure-reapplied`. Before it lists anything it reads the bucket's versioning state and stops, with nothing deleted or recorded, unless the bucket was never
+     versioned (a versioned bucket would keep every version behind a delete marker; delete those by hand with `--versions`). It touches no other
      prefix (`step-checkpoints/` belongs to no user) and no other bucket, never deletes the marker or `erasure-uids`, and a
-     user id with no objects is clean. It re-checks `erasure-uids` exactly like `--store postgres`. Run `--store uids
+     user id with no objects is clean. "MinIO is clean" covers only the two prefixes above: it does not cover legacy keys outside the user's
+     own folder, or `step-checkpoints/` (tool results of running steps, which expire after 7 days). It re-checks `erasure-uids` exactly like `--store postgres`. Run `--store uids
 --apply` first; it does not need `--store postgres`.
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.

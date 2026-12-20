@@ -972,6 +972,14 @@ echo "$*" >> "$FAKE_STATE/mc.log"
 [ "$1" = --config-dir ] && shift 2
 objs="$FAKE_STATE/objects"
 case "$1" in
+  version)
+    [ "$2" = info ] || exit 97
+    case "\${FAKE_MC_VERSIONING:-un-versioned}" in
+      fail) exit 1 ;;
+      un-versioned) echo "$3 is un-versioned" ;;
+      *) echo "$3 versioning is \${FAKE_MC_VERSIONING}" ;;
+    esac
+    exit 0 ;;
   ls)
     shift
     rec=
@@ -1159,6 +1167,34 @@ describe('deploy/backup/reapply-erasures.sh --store minio', () => {
       assert.equal(r.status, 1, `${label}: ${r.stderr}`);
       assert.match(r.stderr, msg, label);
       assert.equal(existsSync(note(inst)), false, label);
+    }
+  });
+
+  test('a bucket that is or was versioned, or whose state cannot be read, stops --apply and the dry run before any delete', () => {
+    const a = uidOf('sub-a');
+    const cases = {
+      enabled: 'enabled',
+      suspended: 'suspended',
+      unreadable: 'fail',
+      unexpected: 'whatever',
+    };
+    for (const [label, state] of Object.entries(cases)) {
+      for (const args of [
+        ['--store', 'minio'],
+        ['--store', 'minio', '--apply'],
+      ]) {
+        const inst = makeInstall({ marker: ['sub-a'], objects: [`${B}/${a}/01F`] });
+        const r = run(inst, args, { FAKE_MC_VERSIONING: state });
+        assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+        assert.match(
+          r.stderr,
+          /is or was versioned, or its versioning state could not be read/,
+          label,
+        );
+        assert.equal(objects(inst).length, 1, label);
+        assert.equal(existsSync(note(inst)), false, label);
+        noDeleteCall(inst);
+      }
     }
   });
 
