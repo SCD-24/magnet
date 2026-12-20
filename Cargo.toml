@@ -36,7 +36,6 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "json", "tls-rustls-aws-lc-rs"] }
-# 0.2 formats integers above 2^53 as doubles (RFC 8785); action-hash canonical_arguments rejects those before any hash, so hashes are unchanged
 serde_jcs = "0.2"
 sha2 = "0.11"
 hex = "0.4"
@@ -46,8 +45,6 @@ libc = "0.2"
 tempfile = "3"
 base64 = "0.23"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
-# TLS comes from service_kit::http_client (aws-lc-rs, bundled webpki roots), never reqwest's own
-# rustls setup: `rustls-no-provider` keeps reqwest from choosing a provider, and a client built without it panics.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
 webpki-roots = "1"
 tower = { version = "0.5", features = ["util"] }
@@ -60,12 +57,9 @@ rand = "0.10"
 ring = "0.17"
 futures-util = "0.3"
 unicode-normalization = "0.1"
-# vm-daemon read_page: HTML to Markdown. The rcdom backend (MIT/Apache-2.0) instead of the
-# default ego-tree one (ISC).
 htmd = { version = "0.6", default-features = false, features = ["rcdom"] }
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
-# devflow: secret, declaration and manifest patterns (d-4, d-5, d-7 build on it)
 regex = "1.13"
 guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }

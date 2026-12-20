@@ -1,4 +1,3 @@
-/* Local output of a slash command, in the thread. */
 .command-notice {
   display: flex;
   flex-direction: column;
@@ -70,7 +69,6 @@
   }
 }
 
-/* Notices under a thread's empty state, outside the thread list. */
 .command-notices {
   display: flex;
   flex-direction: column;
@@ -80,7 +78,6 @@
   list-style: none;
 }
 
-/* The '/' command popup: the mention list's box, wider for a description line. */
 .slash-list {
   max-width: min(420px, calc(100% - 2 * var(--space-5)));
 }
@@ -106,7 +103,6 @@
   color: inherit;
 }
 
-/* A gauge on a notice, e.g. /context: the bar, then the reading in words. */
 .command-notice-meter {
   display: flex;
   flex-wrap: wrap;

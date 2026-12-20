@@ -1,4 +1,3 @@
-/* Pending, still-working and failure states of a reply (issue #233). */
 .turn-streaming .pending-text {
   display: flex;
   align-items: center;
@@ -70,7 +69,6 @@
   color: var(--color-text);
 }
 
-/* The cause is the agent's setup, not a platform fault: warning edge, text stays text colour. */
 .failure-card-config {
   border-left-color: var(--color-warning);
 }
@@ -176,7 +174,6 @@
   }
 }
 
-/* Live tool lines under the pending reply. */
 .tool-progress-list {
   display: flex;
   flex-direction: column;
@@ -238,7 +235,6 @@
   color: var(--color-text);
 }
 
-/* Sub-agents of a task, under its working row or its reply. */
 .sub-agents {
   box-sizing: border-box;
   width: 100%;
@@ -417,7 +413,6 @@
   }
 }
 
-/* 'Ask for status' and its snapshot card: dashed border and the word "snapshot" set it apart from an agent reply. */
 .status-ask {
   display: flex;
   flex-direction: column;

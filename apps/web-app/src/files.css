@@ -1,4 +1,3 @@
-/* Shared files view: a header, a folder trail, a table of files and the upload list. */
 @import './files/viewer.css';
 @import './files/selection.css';
 
@@ -131,7 +130,6 @@
   white-space: nowrap;
 }
 
-/* The actions column shrinks to its trigger and pins it to the row's right edge. */
 .files-table .files-actions {
   width: 0;
   text-align: right;
@@ -161,7 +159,6 @@
   margin: 0;
 }
 
-/* Helper line: who can read the files and how to add them. */
 .files-hint {
   margin: 0;
   color: var(--color-text-2);
@@ -230,7 +227,6 @@
   color: var(--color-positive);
 }
 
-/* Under 720px the name leads with its size and date below it; the agent stays visible. */
 @media (max-width: 719px) {
   .files-view {
     padding: var(--space-4);
@@ -312,7 +308,6 @@
   outline-offset: var(--focus-width);
 }
 
-/* Move dialog: a scrolling list of folders indented by --dest-depth (set per row). */
 .files-dest-list {
   display: flex;
   flex-direction: column;
@@ -354,7 +349,6 @@
   font-size: var(--font-size-label);
 }
 
-/* Rail item that opens the view; on the icon rail only the folder icon shows. */
 .rail-shared-files {
   display: flex;
   align-items: center;
@@ -399,8 +393,6 @@
   }
 }
 
-/* Item 13: the agents' folders sit after the user's own files and read as secondary.
-   The "Agent folders" label carries the meaning; the muted colour only supports it. */
 .files-folder.files-folder-agents {
   color: var(--color-text-2);
   font-weight: var(--weight-regular, 400);

@@ -1,4 +1,3 @@
-/* Destination gate surfaces. Colors are theme tokens only; their pairs are in theme.contrast.test. */
 .gate-list {
   margin: 0 0 var(--space-3);
   padding: 0;
@@ -161,7 +160,6 @@
   display: block;
 }
 
-/* A number field under its switch: its own labelled line, a short input (up to two digits). */
 .gate-days {
   display: flex;
   flex-direction: column;
@@ -174,7 +172,6 @@
   width: 64px;
 }
 
-/* The choice groups sit inside a card: no second, browser-default border. */
 .gate-choice {
   min-width: 0;
   margin: 0 0 var(--space-3);

@@ -5,7 +5,6 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-# Exposes `test_certs`, a generator of throwaway CA + SPIFFE SVID PEMs.
 test-certs = ["dep:rcgen"]
 
 [dependencies]

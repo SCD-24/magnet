@@ -1,18 +1,3 @@
-/*
- * The ring of a waiting or blocked mark (AgentMark.tsx): the cue that does not depend on motion,
- * so it sits outside any reduced-motion query. The stroke does not scale with the mark, so it is
- * 2px at 24 and at 72 px. The ring follows the slab at a fixed gap (avatar/ring.ts), so it reaches
- * a few px past the svg (avatar/slab.test.ts bounds it).
- * Both colours are at least 3:1 against the rail surface in light and dark (AgentMark.test.tsx).
- * The mark's motion is not CSS: avatar/useMarkPose.ts writes it.
- * A still mark stays inside its box; a moving one may spill a few px past it (avatar/slab.ts),
- * so the svg does not clip.
- * The role colour is the svg's `color`, which the magnet and the outlines of its white parts paint
- * with: the strong tint on a light page, the light one on a dark page. AgentMark.tsx sets both
- * tints; light-dark() picks by the page's color-scheme (theme.css), so a pinned theme and the OS
- * one both apply. The build lowers light-dark() for its targets. The magnet's base copy is the
- * side, the role colour darkened: AgentMark.tsx works out both shades, picked the same way.
- */
 .agent-mark {
   overflow: visible;
   color: light-dark(var(--agent-mark-strong), var(--agent-mark-light));
@@ -33,7 +18,5 @@
 
 .agent-mark-ring[data-ring='blocked'] {
   stroke: var(--color-destructive);
-  /* A second cue besides the colour: dashed, where waiting is solid. Red and the qa orange are
-     close in dark. The dash is in screen px, like the stroke (vector-effect in AgentMark.tsx). */
   stroke-dasharray: 5 3;
 }

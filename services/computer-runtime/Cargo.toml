@@ -8,7 +8,6 @@ publish.workspace = true
 action-hash.workspace = true
 async-trait.workspace = true
 base64.workspace = true
-# Snapshot pack (`snapshot_pack`): `Bytes` chunks and independent zstd frames.
 bytes = "1"
 call-shape.workspace = true
 exec-token.workspace = true
@@ -17,12 +16,8 @@ guard-proto.workspace = true
 hex.workspace = true
 hyper-util.workspace = true
 libc.workspace = true
-# Mints each Firecracker guest's leaf certificate from the issuer CA; `x509-parser` lets it
-# sign with an existing CA certificate (`CertificateParams::from_ca_cert_pem`).
 rcgen = { workspace = true, features = ["x509-parser"] }
-# Splits a configured CA certificate's PEM block (`driver::firecracker::config`).
 x509-parser.workspace = true
-# Pattern matching of the files@1 grep and glob actions.
 regex = "1.13"
 reqwest.workspace = true
 rustls.workspace = true
@@ -54,8 +49,6 @@ tracing-subscriber = { workspace = true }
 vm-daemon = { path = "../vm-daemon" }
 
 [features]
-# Builds tests/driver_firecracker.rs, the driver contract against real Firecracker VMs (needs
-# KVM and an image; see that file for its FIRECRACKER_IT_* variables).
 firecracker-it = []
 
 [[test]]

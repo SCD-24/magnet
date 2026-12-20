@@ -1,5 +1,3 @@
-/* Working-for status (sidebar row, chat header) and the loop-guard note in the thread. */
-
 .working-dot {
   display: inline-block;
   flex: none;
@@ -23,7 +21,6 @@
   }
 }
 
-/* Replaces the model badge in the row's second line, so the row keeps its height. */
 .rail-item-working {
   display: flex;
   align-items: center;
@@ -43,7 +40,6 @@
   white-space: nowrap;
 }
 
-/* Header status strip under the 56px chat header; it has no box while nobody is working. */
 .chat-working-line {
   display: flex;
   align-items: center;
@@ -79,7 +75,6 @@
   text-decoration: underline;
 }
 
-/* Loop-guard note: a muted inline line, not a bubble. */
 .turn-note {
   margin: 0;
   padding-left: var(--turn-indent);
@@ -96,12 +91,10 @@
   margin-top: var(--space-2);
 }
 
-/* Two computer-restart notes in a row stay two separate lines, not one paragraph. */
 .turn-note[data-reason^='computer.restart'] + .turn-note[data-reason^='computer.restart'] {
   margin-top: var(--space-2);
 }
 
-/* Tablet icon rail: the row text is hidden, so a dot on the avatar carries the state. */
 @media (min-width: 640px) and (max-width: 1023px) {
   .rail-item[data-working] {
     position: relative;
@@ -120,7 +113,6 @@
   }
 }
 
-/* Reduced motion: the pulse becomes a static dot. */
 @media (prefers-reduced-motion: reduce) {
   .working-dot,
   .rail-item[data-working]::before {

@@ -7,6 +7,7 @@ import {
   pinnedHeaderEnd,
 } from './allowlist.mjs';
 import {
+  scanCss,
   scanDockerfile,
   scanDockerignore,
   scanGo,
@@ -14,6 +15,7 @@ import {
   scanRust,
   scanShell,
   scanSql,
+  scanToml,
   scanTs,
 } from './scanners.mjs';
 
@@ -27,6 +29,8 @@ function scan(language, text, ext) {
   if (language === 'dockerfile') return scanDockerfile(text);
   if (language === 'dockerignore') return scanDockerignore(text);
   if (language === 'hcl') return scanHcl(text);
+  if (language === 'css') return scanCss(text);
+  if (language === 'toml') return scanToml(text);
   return scanShell(text);
 }
 

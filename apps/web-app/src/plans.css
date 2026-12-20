@@ -1,5 +1,3 @@
-/* Plan view: the agent's plans, one plan in full and the user's actions on it. */
-
 .plan-tab {
   display: flex;
   flex-direction: column;

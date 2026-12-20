@@ -1,5 +1,3 @@
-/* New agent: rail button, role cards and the modal form. */
-
 .rail-new-agent {
   display: flex;
   align-items: center;
@@ -159,7 +157,6 @@
   font-size: var(--font-size-sm);
 }
 
-/* Under 720px the modal is a full-screen sheet and the cards stack. */
 @media (max-width: 720px) {
   .modal.new-agent-modal {
     width: 100vw;
@@ -181,7 +178,6 @@
   }
 }
 
-/* Tablet icon rail: the button shows the plus alone; the label stays as its accessible name. */
 @media (min-width: 640px) and (max-width: 1023px) {
   .rail-new-agent {
     padding: 0;

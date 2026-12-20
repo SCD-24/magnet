@@ -1,8 +1,3 @@
-/* Settings pages: explicit heading scale (h1 > h2 > h3) and section spacing. */
-
-/* One column for every settings page: 720px at most, left-aligned against the view's fixed
-   gutter (.files-view padding), so the h1 sits in the same place on every page.
-   Two classes beat .system-column's single-class max-width and centring. */
 .system-column.settings-view {
   --settings-view-width: 720px;
 
@@ -11,20 +6,14 @@
   margin-inline: 0;
 }
 
-/* Table and data-heavy pages (SettingsPage width="wide") use the available width, to 1880px. The
-   column stays left-aligned, so the h1 does not move. Three classes beat the rule above. */
 .system-column.settings-view.settings-view-wide {
   --settings-view-width: 1880px;
 }
 
-/* Inside a wide page, text and form sections keep a readable line length; only the blocks that
-   hold a table or a list of rows (.settings-wide-block) take the full column. */
 .settings-view-wide > :not(.settings-view-header, .settings-wide-block, .settings-view-section) {
   max-width: 720px;
 }
 
-/* A group of the Account page with nothing in its grid (no secrets client, no gate) shows no
-   heading either. Scoped to wide pages: other pages use SettingsSection without .account-group. */
 .settings-view-wide .settings-view-section:not(:has(.account-group > *)) {
   display: none;
 }
@@ -84,7 +73,6 @@
   min-width: 0;
 }
 
-/* Sections sit --space-6 apart (column gap + margin), every one after the first under a rule. */
 .settings-view-section ~ .settings-view-section {
   margin-top: calc(var(--space-6) - var(--space-4));
   padding-top: var(--space-6);
@@ -122,13 +110,10 @@
   margin: 0;
 }
 
-/* Headings are focused by script (tabIndex -1) on navigation, not by the user: no ring on them.
-   The global :focus-visible rule in app.css still rings every interactive control. */
 .settings-view :is(h1, h2, h3)[tabindex='-1']:focus {
   outline: none;
 }
 
-/* Setting row: label and help on the left, control on the right. */
 .settings-view-row {
   display: flex;
   align-items: center;
@@ -167,7 +152,6 @@
   }
 }
 
-/* Overflow menu: a dots trigger opening a list of actions. */
 .settings-view-overflow {
   position: relative;
   display: inline-block;
@@ -211,7 +195,6 @@
   outline-offset: var(--focus-width);
 }
 
-/* Skills filter chips: a row of toggle buttons. */
 .skill-filters {
   display: flex;
   flex-wrap: wrap;
@@ -224,8 +207,6 @@
   color: var(--color-accent-strong);
 }
 
-/* Settings nav on narrow screens: fade the scrolling edge(s) that still have links beyond them.
-   SettingsShell sets data-fade-start / data-fade-end from the scroll position. */
 @media (max-width: 639px) {
   .settings-shell-nav {
     --settings-nav-fade-start: 0px;

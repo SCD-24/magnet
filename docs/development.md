@@ -350,6 +350,16 @@ The Cargo workspace (`Cargo.toml`) holds seven crates under `crates/` (`action-h
 - `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`.
 - `pnpm test` runs `cargo test --workspace`.
 
+Comments in `.toml` files are not kept, so the reasons behind them live here.
+
+- `.cargo/audit.toml`: each ignored advisory is a reviewed, non-exploitable finding (security review on #804, item E part 1). Remove an entry when the upstream fix lands. `RUSTSEC-2023-0071` (RSA Marvin timing attack) needs a private-key operation, and policy-guard only verifies RS256 with public JWKs (through `jsonwebtoken`). `RUSTSEC-2026-0387` is a timing leak on secret integers, and policy-guard only does ES256 verification, where every operand is public. `RUSTSEC-2026-0459` is `libsqlite3-sys`, only an optional `sqlx` dependency in `Cargo.lock`; the workspace uses `sqlx` with postgres only, so it is never compiled.
+- `serde_jcs` 0.2 formats integers above 2^53 as doubles (RFC 8785). `action-hash` `canonical_arguments` rejects those before any hash, so hashes are unchanged.
+- `reqwest` takes its TLS from `service_kit::http_client` (aws-lc-rs, bundled webpki roots), never its own rustls setup. `rustls-no-provider` keeps reqwest from choosing a provider, and a client built without it panics.
+- `htmd` (used by the vm-daemon `read_page`, HTML to Markdown) uses the `rcdom` backend (MIT/Apache-2.0) instead of the default `ego-tree` one (ISC).
+- `regex` in the workspace is for devflow's secret, declaration and manifest patterns.
+- `service-kit` feature `test-certs` exposes `test_certs`, a generator of throwaway CA and SPIFFE SVID PEMs.
+- `computer-runtime` dependencies: `bytes` for the snapshot pack (`snapshot_pack`: `Bytes` chunks and independent zstd frames); `rcgen` with `x509-parser` mints each Firecracker guest's leaf certificate from the issuer CA and can sign with an existing CA certificate (`CertificateParams::from_ca_cert_pem`); `x509-parser` splits a configured CA certificate's PEM block (`driver::firecracker::config`); `regex` matches the files@1 grep and glob actions. Feature `firecracker-it` builds `tests/driver_firecracker.rs`, the driver contract against real Firecracker VMs. It needs KVM and an image; see that file for its `FIRECRACKER_IT_*` variables.
+
 ## Protobuf contract
 
 The contracts live in `proto/` (`guard`, `platform`, `registry`, `oauth`, `computer`, `runtime` and `vmdaemon`; `spire` and `vendor` are vendored). `proto/guard/v1` defines the Policy Guard contract: the `PolicyGuard` and `KeyDistribution` services and

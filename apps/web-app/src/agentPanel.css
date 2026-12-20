@@ -295,7 +295,6 @@
   display: none;
 }
 
-/* Profile: read-only summary, edit form with counters and a Cancel / Save footer. */
 .profile-head {
   display: flex;
   align-items: center;
@@ -308,7 +307,6 @@
   margin: 0;
 }
 
-/* The live region stays mounted (empty) so a screen reader announces the text it later gets. */
 .profile-status {
   margin: 0;
 }
@@ -318,7 +316,6 @@
 }
 
 .profile-read {
-  /* The spec's 24px body line; no line-height token has it, --space-5 is the same 24px. */
   --profile-line: var(--space-5);
   display: flex;
   flex-direction: column;
@@ -350,7 +347,6 @@
   font-style: italic;
 }
 
-/* Four lines until Show all; the height animates unless the user prefers reduced motion. */
 .profile-clamp {
   max-height: calc(var(--profile-line) * 4);
   overflow: hidden;
@@ -437,8 +433,6 @@
   background: var(--color-surface-2);
 }
 
-/* Live regions stay mounted (empty) so a screen reader announces the text they later get; empty,
-   they take no room. */
 .profile-conflict:empty {
   margin: 0;
   padding: 0;

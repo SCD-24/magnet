@@ -1,5 +1,3 @@
-/* Routine dialog: segmented schedule control, textarea, preview and read-only trigger. */
-
 .routine-dialog .field textarea {
   min-height: calc(var(--control-height) * 2.5);
   padding: var(--space-2) var(--space-3);

@@ -13,6 +13,8 @@ export const LANGUAGES = {
   '.tf': 'hcl',
   '.hcl': 'hcl',
   '.tfvars': 'hcl',
+  '.css': 'css',
+  '.toml': 'toml',
 };
 
 export const EXCLUDED_PREFIXES = [
@@ -62,6 +64,14 @@ const SHELL_DIRECTIVES = [
   /^#\s*-\*-.*-\*-$/,
 ];
 
+const CSS_DIRECTIVES = [
+  /^\/\*\s*stylelint-(disable|enable)\b/,
+  /^\/\*[#@]\s*sourceMappingURL=/,
+  /^\/\*!/,
+];
+
+const TOML_DIRECTIVES = [/^#:schema\s/, /^#\s*taplo:/];
+
 const PROVENANCE =
   /Copyright|SPDX-License-Identifier|Licensed under|(?<![\w-])(MIT|Apache-2\.0|BSD-[23]-Clause)(?![\w-])/;
 
@@ -84,6 +94,8 @@ const DIRECTIVES = {
   dockerfile: [],
   dockerignore: [],
   hcl: [],
+  css: CSS_DIRECTIVES,
+  toml: TOML_DIRECTIVES,
 };
 
 const DOCKERFILE_NAME = /(^|\/)([^/]+\.)?Dockerfile$/;
