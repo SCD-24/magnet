@@ -56,7 +56,9 @@ function useAllowSave({ row, secrets, control }: SecretAllowUnattendedProps) {
 
 type Form = ReturnType<typeof useAllowSave>;
 
-function Switch({ form, row, asking }: { form: Form; row: RowProps['row']; asking: boolean }) {
+type SwitchProps = { form: Form; row: RowProps['row']; asking: boolean; describedBy: string };
+
+function Switch({ form, row, asking, describedBy }: SwitchProps) {
   return (
     <div className="settings-row">
       <button
@@ -64,7 +66,7 @@ function Switch({ form, row, asking }: { form: Form; row: RowProps['row']; askin
         role="switch"
         aria-checked={form.on}
         aria-label={`Allow routines to use ${row.name}`}
-        aria-describedby={`secret-${row.id}-unattended-help`}
+        aria-describedby={describedBy}
         disabled={form.busy || asking}
         className="routine-switch"
         onClick={() => void form.toggle()}
@@ -76,28 +78,53 @@ function Switch({ form, row, asking }: { form: Form; row: RowProps['row']; askin
   );
 }
 
-export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
-  const { row } = props;
-  const form = useAllowSave(props);
-  if (row.status === 'revoked') return null;
-  const id = `secret-${row.id}-unattended`;
+function PrefixWarning({ id, host }: { id: string; host: string }) {
   return (
-    <div>
-      <Switch form={form} row={row} asking={row.askEachTime && !form.on} />
-      <p id={`${id}-help`} className="settings-help">
-        {row.askEachTime && !form.on ? ASKING_HELP : HELP}
-      </p>
+    <p id={id} className="secret-unattended-warning">
+      <strong>Warning:</strong> no path limit. A routine&apos;s command can send this secret on
+      every request to {host === '' ? "this secret's host" : host}. Add a path in &quot;Edit
+      routing&quot; to limit it.
+    </p>
+  );
+}
+
+type FeedbackProps = { form: Form; row: RowProps['row']; canVerify: boolean };
+
+function Feedback({ form, row, canVerify }: FeedbackProps) {
+  return (
+    <>
       {form.error !== '' && (
-        <p id={`${id}-error`} className="field-error" role="alert">
+        <p id={`secret-${row.id}-unattended-error`} className="field-error" role="alert">
           {form.error}
         </p>
       )}
-      {form.verify && props.control.stepUp && (
+      {form.verify && canVerify && (
         <button type="button" className="button" onClick={form.startStepUp}>
           Verify
           <span className="visually-hidden"> to allow routines to use {row.name}</span>
         </button>
       )}
+    </>
+  );
+}
+
+export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
+  const { row } = props;
+  const form = useAllowSave(props);
+  if (row.status === 'revoked') return null;
+  const id = `secret-${row.id}-unattended`;
+  const asking = row.askEachTime && !form.on;
+  const noLimit = row.pathPrefixes.length === 0 && !asking;
+  const warningId = `${id}-prefix-warning`;
+  const describedBy = noLimit ? `${warningId} ${id}-help` : `${id}-help`;
+  return (
+    <div>
+      <Switch form={form} row={row} asking={asking} describedBy={describedBy} />
+      {noLimit && <PrefixWarning id={warningId} host={row.host} />}
+      <p id={`${id}-help`} className="settings-help">
+        {asking ? ASKING_HELP : HELP}
+      </p>
+      <Feedback form={form} row={row} canVerify={Boolean(props.control.stepUp)} />
     </div>
   );
 }
